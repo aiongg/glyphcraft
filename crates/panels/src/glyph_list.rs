@@ -2,13 +2,13 @@
 //! otherwise puts it in the place of the open letter. With ⌥ the double click adds it to the line beside the open letter.
 
 use glyphcraft_components::compose::is_mark;
-use glyphcraft_glyphquery::closeness;
+use glyphcraft_glyphquery::{closeness, exact_glyph};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use egui::{Align, Align2, Color32, CursorIcon, FontId, Layout, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{icon_button, search, words_in};
+use glyphcraft_kit::controls::{icon_button, search_entered, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::menu::{menu_button_on, menu_check, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
@@ -17,6 +17,7 @@ use glyphcraft_widgets::asked::{Answer, COMPARED};
 use glyphcraft_widgets::glyph_menu;
 use glyphcraft_widgets::name_field::put;
 use glyphcraft_widgets::offer::{self, ADD_GLYPHS, Taken};
+use glyphcraft_widgets::shape_menu;
 use glyphcraft_widgets::{Asked, GlyphCell, Marks, Named, Offer, Signs};
 
 use crate::kerning::Dragged;
@@ -37,6 +38,8 @@ struct Entry {
 #[derive(Default)]
 pub struct GlyphList {
     typed: String,
+    /// Return was pressed in the search field: the glyph that is found opens once the list answers what was typed.
+    entered: bool,
     /// The sidebar entry whose glyphs are shown, as its place in `entries`; the first stands for all.
     entry: usize,
     entries: Vec<Entry>,
@@ -78,11 +81,18 @@ impl GlyphList {
         ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
         ui.horizontal(|ui| {
             let width = (ui.available_width() - size::CONTROL - gap::XS).max(0.0);
-            search(ui, "Find Glyph", &mut self.typed, false, width);
+            self.entered |= search_entered(ui, "Find Glyph", &mut self.typed, false, width).1;
             self.funnel(ui);
         });
         self.chip(ui);
         self.read(ui, cx, master);
+        if self.entered && self.list.is_current() {
+            self.entered = false;
+            let found = exact_glyph(&doc.font, &self.names, &self.typed).or_else(|| self.names.first().map(String::as_str));
+            if let Some(name) = found.filter(|_| !self.typed.trim().is_empty()) {
+                shape_menu::open(cx, vec![name.to_owned()], master.to_owned());
+            }
+        }
         if self.names.is_empty() {
             if self.list_from.is_some() {
                 self.nothing(ui, cx);
@@ -109,7 +119,7 @@ impl GlyphList {
         // Only with a letter open is there something to add beside.
         let beside = cx.tab().is_some_and(|tab| tab.open_place().is_some()) && cx.tool() != Tool::Text;
         let mac = ui.ctx().os().is_mac();
-        let hint = format!("{} and double-click: add to the line", if mac { "⌥" } else { "Alt" });
+        let hint = format!("Double-click: replace · with {}: add", if mac { "⌥" } else { "Alt" });
         let mut clicked = None;
         let mut add = None;
         let mut over = false;
@@ -126,12 +136,18 @@ impl GlyphList {
                     let chosen = added.as_deref().or(open) == Some(name);
                     let signs = Signs::of(doc, glyph, master).with(marks.get(name));
                     let selected = self.selected.contains(name);
-                    let cell = GlyphCell { glyph, chosen: chosen || selected, current: selected, named: false, more: &[], nameless: false, signs };
-                    let mut response = cell.show(ui, rect, cx, master);
-                    if beside {
-                        over |= response.hovered();
-                        response = response.on_hover_text(&hint);
-                    }
+                    let cell = GlyphCell {
+                        glyph,
+                        chosen: chosen || selected,
+                        current: selected,
+                        named: false,
+                        more: &[],
+                        nameless: false,
+                        signs,
+                        how: beside.then_some(hint.as_str()),
+                    };
+                    let response = cell.show(ui, rect, cx, master);
+                    over |= beside && response.hovered();
                     // As the click had them: ⌥ may be up again by the time the frame is drawn.
                     let keys = ui.input(|input| {
                         let clicks = input.events.iter().filter_map(|event| match event {
@@ -201,7 +217,7 @@ impl GlyphList {
     /// In the place of the cells when there are none: the glyphs known by what was typed.
     fn nothing(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let room = ui.available_rect_before_wrap();
-        match self.offer.show(ui, cx, room, &self.typed, "No glyph found") {
+        match self.offer.show(ui, cx, room, &self.typed, &json!({"query": self.typed.trim()}), "No glyph found") {
             Some(Taken::Add(name)) => {
                 self.entry = 0;
                 let marked = Rc::clone(&self.added);
@@ -220,6 +236,7 @@ impl GlyphList {
                 self.entry = 0;
                 *self.added.borrow_mut() = Some(name);
             }
+            Some(Taken::All) => self.entry = 0,
             None => {}
         }
     }
@@ -296,9 +313,9 @@ impl GlyphList {
         {
             let names = answer["glyphs"].as_array().into_iter().flatten();
             self.names = names.filter_map(Value::as_str).map(str::to_owned).collect();
-            // The exact name first; the others stay in the order of the font.
+            // The exact name first, then the names that begin with what was typed; each group stays in the order of the font.
             if !self.typed.trim().is_empty() {
-                self.names.sort_by_key(|name| closeness(name, &self.typed).min(2));
+                self.names.sort_by_key(|name| closeness(name, &self.typed));
             }
             self.list_from = Some(answer.value);
         }

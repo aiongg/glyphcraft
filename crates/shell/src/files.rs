@@ -6,7 +6,7 @@ use craft::dialogs::service::{FilePanels, FileService};
 use craft::host::{Files as _, PickId, PickRequest, Picked, Wake};
 use glyphcraft_kit::cx::{FilesAsk, PickAsk};
 use glyphcraft_kit::engine::io::SaveFormat;
-use glyphcraft_kit::{FilePick, Value, json};
+use glyphcraft_kit::{FilePick, Value, json, plain};
 
 use crate::app::App;
 
@@ -127,13 +127,26 @@ impl App {
         }
     }
 
-    /// Asks where to save, with `format` or that of the font's own file chosen.
+    /// Why a font can't be a UFO: it has several masters.
+    pub(crate) fn too_many_for_ufo(&self, font: u64) -> Option<String> {
+        SaveFormat::Ufo.check_font(&self.doc_of(font)?.font).err().map(|e| plain(&e))
+    }
+
+    /// The same for a font whose own file is a UFO: it can only be saved in another format.
+    pub(crate) fn outgrew_file(&self, font: u64) -> Option<String> {
+        let own = SaveFormat::of_source(self.doc_of(font)?.file_format());
+        self.too_many_for_ufo(font).filter(|_| matches!(own, Some(SaveFormat::Ufo | SaveFormat::Ufoz)))
+    }
+
+    /// Asks where to save, with `format` or that of the font's own file chosen. A format that can't hold the font isn't offered.
     pub(crate) fn ask_save(&mut self, whose: Whose, format: Option<SaveFormat>) {
         let Some(doc) = whose.font.and_then(|font| self.doc_of(font)) else { return };
         let own = format.or_else(|| SaveFormat::of_source(doc.file_format())).unwrap_or(SaveFormat::Native);
+        let holds = |format: &SaveFormat| format.check_font(&doc.font).is_ok();
+        let own = if holds(&own) { own } else { SaveFormat::Designspace };
         let name = format!("{}.{}", doc.file_name(), own.name());
         let request = PickRequest::save("document").title("Save As");
-        self.files.offered = SaveFormat::offered(own);
+        self.files.offered = SaveFormat::offered(own).into_iter().filter(holds).collect();
         let request = self.files.offered.iter().fold(request, |request, format| request.filter(format.label(), &[format.name()]));
         let request = request.file_name(name).suggested_extension(own.name());
         self.files.ask(whose, request, For::Font);
@@ -258,6 +271,32 @@ mod tests {
         assert!(app.notices.is_empty(), "{:?}", app.notices);
         assert_ne!(std::fs::read(&path).unwrap(), b"not this");
         assert_eq!(saved(path, Some(SaveFormat::Glyphs))["path"], json!(folder.join("Old.glyphs")));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A UFO that got a second master: Save says so and offers a format that holds both, and no file is written.
+    #[test]
+    fn a_ufo_with_two_masters_is_saved_as_another_format() {
+        let folder = std::env::temp_dir().join(format!("glyphcraft-two-masters-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut app = App::for_test();
+        app.session.execute("file.new", &json!({})).unwrap();
+        app.session.execute("file.saveAs", &json!({ "path": folder.join("One.ufo") })).unwrap();
+        app.session.execute("font.axes.add", &json!({})).unwrap();
+        app.session.execute("font.master.add", &json!({ "axes": { "wght": 700 }, "name": "Bold" })).unwrap();
+        app.settle();
+        let font = app.session.active().unwrap().id;
+        let window = app.window_of(font).unwrap();
+        assert!(app.turn_to(window));
+
+        let whose = Whose { window, font: Some(font) };
+        app.save(whose);
+        assert_eq!(app.notices.len(), 1);
+        assert!(app.doc_of(font).unwrap().modified());
+        app.files.answer(vec![folder.join("Two.designspace")], true).unwrap();
+        app.ask_save(whose, None);
+        assert_eq!(app.files.offered.first(), Some(&SaveFormat::Designspace));
+        assert!(!app.files.offered.contains(&SaveFormat::Ufo));
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -28,16 +28,16 @@ details = [
 id = "2.1.2"
 name = "Subtract or intersect"
 what = "Cut one shape out of another, or keep only the overlap."
-how = "Select both › control bar"
+how = "Select both › control bar, or menu *Path*"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "*Subtract* cuts one shape out of the other. *Intersect* keeps only the area they share.",
+  "*Subtract* cuts one shape out of the other. *Intersect* keeps only the area they share. *Exclude*, in the menu, keeps both without that area.",
   "The result counts at once. To keep both shapes movable, use a mask.",
   "Open paths are left alone, with a message.",
   "Components must be decomposed first; a message says so.",
   "Shapes that don’t overlap: nothing changes, with a message.",
-  "With ⌥: in all masters.",
+  "With ⌥ on the button: in all masters.",
 ]
 open = [
   ["With two shapes selected, which one is cut away?", "the one higher in *Layers*. With only one selected, it is cut out of all it overlaps."],

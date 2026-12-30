@@ -11,7 +11,7 @@ use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::scrub;
-use glyphcraft_kit::{Cx, NoteKind, Part, Tool, Ui, Value, json, plain, size};
+use glyphcraft_kit::{Cx, NoteKind, Part, RowDef, RowState, Tool, Ui, Value, json, plain, size};
 use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
 use glyphcraft_widgets::fields::{Line, Num, above_zero, not_zero};
 use glyphcraft_widgets::handle::Handle;
@@ -151,6 +151,49 @@ fn whole(layer: &Layer, chosen: &Chosen) -> Vec<usize> {
         _ => false,
     };
     layer.shapes.iter().enumerate().filter(|(number, shape)| whole(*number, shape)).map(|(number, _)| number).collect()
+}
+
+/// The buttons that combine paths, as rows of the menu Path. *Unite* is *Remove Overlap* there.
+pub(crate) const ROWS: [RowDef; 3] = [
+    RowDef::new("path.subtract", |cx| combine_selected(cx, "transform.booleanSubtract")).when(can_combine).needs(TWO_PATHS),
+    RowDef::new("path.intersect", |cx| combine_selected(cx, "transform.booleanIntersect")).when(can_combine).needs(TWO_PATHS),
+    RowDef::new("path.exclude", |cx| combine_selected(cx, "transform.booleanExclude")).when(can_combine).needs(TWO_PATHS),
+];
+const TWO_PATHS: &str = "Select a closed path that lies on another one first";
+
+/// The drawing that is worked on and the paths selected in it that can be combined with others, for a row of the menu.
+fn combined(cx: &Cx<'_>) -> Option<(Value, Vec<usize>)> {
+    let target = target(cx)?;
+    let glyph = cx.font()?.glyph(cx.letter()?).filter(|glyph| !glyph.info.locked)?;
+    let layer = glyph.layers.iter().find(|layer| Some(layer.id.as_str()) == cx.layer())?;
+    let layer = side_view(layer, if cx.in_background() { LayerSide::Background } else { LayerSide::Foreground });
+    let paths = combinable(&layer, &cx.tab()?.selection);
+    (!paths.is_empty()).then(|| (drawing(&target), paths))
+}
+
+/// The closed paths selected whole, where there is another one to combine them with.
+fn combinable(layer: &Layer, chosen: &Chosen) -> Vec<usize> {
+    let closed = layer.shapes.iter().filter(|shape| matches!(shape, Shape::Path(path) if path.closed)).count();
+    if closed > 1 { whole(layer, chosen) } else { Vec::new() }
+}
+
+fn can_combine(cx: &Cx<'_>) -> RowState {
+    if combined(cx).is_some() { RowState::ON } else { RowState::OFF }
+}
+
+fn combine_selected(cx: &Cx<'_>, command: &'static str) {
+    if let Some((of, paths)) = combined(cx) {
+        run(cx, command, of, json!({ "shapes": paths }));
+    }
+}
+
+/// The drawing alone of what a command is about.
+fn drawing(asked: &Value) -> Value {
+    let mut of = json!({ "glyph": asked.get("glyph"), "layer": asked.get("layer") });
+    if let (Some(side), Some(of)) = (asked.get("side"), of.as_object_mut()) {
+        of.insert("side".to_owned(), side.clone());
+    }
+    of
 }
 
 /// What is selected, as far as the bar differs.
@@ -464,12 +507,18 @@ impl Shown<'_> {
         }
     }
 
+    /// Combines the selected paths with the others, in every master with ⌥.
     fn combine(&self, ui: &mut Ui, icon: &str, tip: &str, command: &'static str) {
         let chosen = self.cx.tab().map(|tab| &tab.selection);
-        let paths = self.layer.zip(chosen).map(|(layer, chosen)| whole(layer, chosen)).unwrap_or_default();
-        let closed = self.layer.map_or(0, |layer| layer.shapes.iter().filter(|shape| matches!(shape, Shape::Path(path) if path.closed)).count());
-        if icon_button(ui, icon, tip, self.boxed() && !paths.is_empty() && closed > 1) {
-            self.own(command, json!({ "shapes": paths }));
+        let paths = self.layer.zip(chosen).map(|(layer, chosen)| combinable(layer, chosen)).unwrap_or_default();
+        if icon_button(ui, icon, tip, self.boxed() && !paths.is_empty()) {
+            if self.all {
+                let params = json!({ "glyph": self.asked.get("glyph"), "layer": self.asked.get("layer"), "shapes": paths });
+                let steps = json!([{ "command": command, "params": params }]);
+                run(self.cx, "command.batch", json!({ "label": tip, "everyMaster": true }), json!({ "steps": steps }));
+            } else {
+                self.own(command, json!({ "shapes": paths }));
+            }
         }
     }
 
@@ -643,11 +692,7 @@ impl Shown<'_> {
 
     /// Changes only what `more` names.
     fn own(&self, command: &'static str, more: Value) {
-        let mut of = json!({ "glyph": self.asked.get("glyph"), "layer": self.asked.get("layer") });
-        if let (Some(side), Some(of)) = (self.asked.get("side"), of.as_object_mut()) {
-            of.insert("side".to_owned(), side.clone());
-        }
-        run(self.cx, command, of, more);
+        run(self.cx, command, drawing(self.asked), more);
     }
 }
 

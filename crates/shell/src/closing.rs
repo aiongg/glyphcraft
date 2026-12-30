@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::{Asked, json};
 
 use crate::app::App;
-use crate::asking::{dialog, paragraph};
+use crate::asking::{SAVE_AS, dialog, paragraph};
 use crate::files::Whose;
 
 /// What happens once every question is answered.
@@ -112,6 +112,7 @@ impl App {
                     closing.saving = true;
                     closing.reason = None;
                     match self.asks_in(id) {
+                        Some(window) if self.outgrew_file(id).is_some() => self.ask_save(Whose { window, font: Some(id) }, None),
                         Some(window) => self.save(Whose { window, font: Some(id) }),
                         None => self.after_save(self.window.id, Err("The font is no longer open.".to_owned())),
                     }
@@ -141,7 +142,7 @@ impl App {
                 if self.saves.stay() {
                     self.bring(window);
                 }
-                self.notice(window, e);
+                self.not_saved(window, e);
             }
             return;
         };
@@ -200,6 +201,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let Some(mut closing) = app.closing.take_if(|closing| closing.window == app.window.id) else { return };
     let reverts = closing.guard.scope() == CloseScope::Revert;
     let left = if reverts { 1 } else { closing.guard.remaining() };
+    let outgrew = closing.guard.current().filter(|_| !reverts).and_then(|font| app.outgrew_file(*font));
     let (asked, answers): (Dialog, &[CloseAnswer]) = if reverts {
         let buttons = vec![Button::new("Revert", Role::Loses), Button::action("Keep")];
         let title = match &closing.saved {
@@ -208,11 +210,12 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         };
         (Dialog::question("revert", title, QUESTION, buttons), &[CloseAnswer::DontSave, CloseAnswer::Cancel])
     } else {
-        let buttons = vec![Button::new("Don’t Save", Role::Loses), Button::cancel(), Button::action("Save")];
+        let buttons =
+            vec![Button::new("Don’t Save", Role::Loses), Button::cancel(), Button::action(if outgrew.is_some() { SAVE_AS } else { "Save" })];
         let title = format!("Save “{name}”?");
         (Dialog::question("unsaved", title, QUESTION, buttons), &[CloseAnswer::DontSave, CloseAnswer::Cancel, CloseAnswer::Save])
     };
-    let (reason, for_all, body) = (closing.reason.as_deref(), &mut closing.for_all, &mut closing.body);
+    let (reason, for_all, body) = (closing.reason.as_deref().or(outgrew.as_deref()), &mut closing.for_all, &mut closing.body);
     let given = dialog(ui, &asked, |ui| {
         if let Some(body) = body {
             app.with_cx(|cx| body.show(ui, cx));

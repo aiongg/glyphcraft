@@ -3281,6 +3281,7 @@ dependencies = [
  "glyphcraft-kit",
  "glyphcraft-panels",
  "glyphcraft-shell",
+ "glyphcraft-widgets",
  "glyphcraft-windows",
  "winresource",
 ]

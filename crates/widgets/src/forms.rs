@@ -1,13 +1,16 @@
-//! Add Form: the submenu of a letter in the line and of a glyph cell, and the glyphs it makes.
+//! Add Form: the submenu of a letter and of a glyph cell, the same in the menu Glyph, and the glyphs it makes.
 
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::list::Node;
-use glyphcraft_kit::{json, plain};
+use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Tool, json, plain};
 
-use crate::shape_menu::{Act, Line, line, tidy};
+use crate::acting;
+use crate::code_place::show_languages;
+use crate::offer::ADD_GLYPHS;
+use crate::shape_menu::{Act, Line, line, rows_of, tidy};
 
 /// The ending of a form that starts as a copy of the letter, by its row.
 const COPIES: [(&str, &str); 15] = [
@@ -32,27 +35,162 @@ const COPIES: [(&str, &str); 15] = [
 const SMALL: [(&str, &str); 4] =
     [("above-the-fraction-bar", "numr"), ("below-the-fraction-bar", "dnom"), ("superscript", "sups"), ("subscript", "subs")];
 
+/// The rows inside Add Form, as the menu of a letter in the line lists them.
+fn listed() -> &'static [Node] {
+    let form = |node: &'static Node| match node {
+        Node::Row(row) if row.id.ends_with(".add-form") => Some(row.rows.as_slice()),
+        _ => None,
+    };
+    rows_of("21.2.11").iter().find_map(form).unwrap_or_default()
+}
+
 /// The rows of Add Form for `glyphs`: a form that all of them have is gray.
-pub fn rows(font: &Font, glyphs: &[String], rows: &'static [Node]) -> Vec<Option<Line>> {
-    let rows = rows.iter().filter_map(|node| {
+pub fn rows(font: &Font, glyphs: &[String]) -> Vec<Option<Line>> {
+    rows_in(font, glyphs, listed())
+}
+
+fn rows_in(font: &Font, glyphs: &[String], rows: &'static [Node]) -> Vec<Option<Line>> {
+    tidy(rows.iter().filter_map(|node| {
         let Node::Row(row) = node else { return Some(None) };
         if !row.rows.is_empty() {
-            return line(row.label, Some(Act::Rows(self::rows(font, glyphs, &row.rows)))).map(Some);
+            return line(row.label, Some(Act::Rows(rows_in(font, glyphs, &row.rows)))).map(Some);
         }
         let slug = row.id.rsplit('.').next().unwrap_or("");
-        let ending = COPIES.iter().chain(&SMALL).find(|(own, _)| *own == slug).map(|(_, ending)| *ending);
         let act = match slug {
-            // A form belongs to one letter there.
-            "for-a-language" => glyphs.first().filter(|_| glyphs.len() == 1).map(|glyph| Act::Languages(glyph.clone())),
-            "other" => Some(Act::Dialog("23.2.1")),
-            "small-capital" => Some(Act::Own(slug_of(slug)?)),
-            "alternate" => Some(Act::Own(slug_of(slug)?)),
-            // A form the font has is not made again.
-            _ => ending.filter(|ending| lacking(font, glyphs, ending).next().is_some()).and_then(|_| Some(Act::Own(slug_of(slug)?))),
+            "for-a-language" => glyphs.first().map(|glyph| Act::Languages(glyph.clone())),
+            "other" => Some(Act::Dialog(ADD_GLYPHS)),
+            slug => slug_of(slug).map(Act::Own),
         };
-        line(row.label, act).map(Some)
+        line(row.label, act.filter(|_| can(font, glyphs, slug))).map(Some)
+    }))
+}
+
+/// Whether the row `slug` has something to do for `glyphs`.
+fn can(font: &Font, glyphs: &[String], slug: &str) -> bool {
+    match slug {
+        // A form belongs to one letter there.
+        "for-a-language" => glyphs.len() == 1,
+        "other" => true,
+        "small-capital" | "alternate" => !glyphs.is_empty(),
+        // A form the font has is not made again.
+        slug => {
+            let ending = COPIES.iter().chain(&SMALL).find(|(own, _)| *own == slug).map(|(_, ending)| *ending);
+            ending.is_some_and(|ending| lacking(font, glyphs, ending).next().is_some())
+        }
+    }
+}
+
+/// A row of Add Form in the menu Glyph.
+macro_rules! in_menu {
+    ($row:literal, $slug:literal) => {
+        in_menu!($row, $slug, "Open a letter or select glyphs without this form first")
+    };
+    ($row:literal, $slug:literal, $needs:literal) => {
+        RowDef::new(concat!("glyph.add-form.", $row), |cx| from_menu(cx, $slug)).when(|cx| state(cx, $slug)).needs($needs)
+    };
+}
+
+/// Add Form in the menu Glyph: for the open letter, or for the letters or cells that are selected.
+pub const ROWS: [RowDef; 23] = [
+    in_menu!("small-capital", "small-capital", "Open a letter or select glyphs first"),
+    in_menu!("alternate", "alternate", "Open a letter or select glyphs first"),
+    in_menu!("start-of-a-word", "start-of-a-word"),
+    in_menu!("middle-of-a-word", "middle-of-a-word"),
+    in_menu!("end-of-a-word", "end-of-a-word"),
+    in_menu!("figures.tabular", "tabular"),
+    in_menu!("figures.old-style", "old-style"),
+    in_menu!("figures.tabular-old-style", "tabular-old-style"),
+    in_menu!("figures.lining", "lining"),
+    in_menu!("figures.above-the-fraction-bar", "above-the-fraction-bar"),
+    in_menu!("figures.below-the-fraction-bar", "below-the-fraction-bar"),
+    in_menu!("figures.superscript", "superscript"),
+    in_menu!("figures.subscript", "subscript"),
+    in_menu!("capital-form", "capital-form"),
+    in_menu!("vertical-form", "vertical-form"),
+    in_menu!("for-a-place.left", "left"),
+    in_menu!("for-a-place.right", "right"),
+    in_menu!("for-a-place.top", "top"),
+    in_menu!("for-a-place.bottom", "bottom"),
+    in_menu!("for-a-place.middle", "middle"),
+    in_menu!("for-a-place.around", "around"),
+    in_menu!("for-a-language", "for-a-language", "Open one letter or select one glyph first"),
+    in_menu!("other", "other"),
+];
+
+fn state(cx: &Cx<'_>, slug: &str) -> RowState {
+    match cx.font() {
+        Some(font) if can(font, &acting::chosen(cx), slug) => RowState::ON,
+        _ => RowState::OFF,
+    }
+}
+
+fn from_menu(cx: &Cx<'_>, slug: &'static str) {
+    let glyphs = acting::targets(cx);
+    match (slug, cx.tab()) {
+        ("other", _) => cx.open(ADD_GLYPHS),
+        ("for-a-language", _) => {
+            if let [letter] = glyphs.as_slice() {
+                show_languages(cx, letter);
+            }
+        }
+        (_, None) => add_and_pick(cx, glyphs, slug),
+        (_, Some(tab)) => {
+            // In the order of the line, where the new ones stand behind the last.
+            let selected = if cx.tool() == Tool::Text { tab.selected_letters().concat() } else { Vec::new() };
+            let in_font = |name: &&str| cx.font().is_some_and(|font| font.glyph(name).is_some());
+            let names: Vec<String> = selected.iter().filter_map(|place| tab.letter(*place)).filter(in_font).map(str::to_owned).collect();
+            match selected.last().filter(|_| !names.is_empty()) {
+                Some(last) => add_to_line(cx, names, Some(*last), slug),
+                None => add_to_line(cx, glyphs, tab.open_place(), slug),
+            }
+        }
+    }
+}
+
+/// Makes the form of one or more letters. The new ones stand in the line after `place`; a single one is open when a drawing
+/// tool is on, several are selected.
+pub fn add_to_line(cx: &Cx<'_>, glyphs: Vec<String>, place: Option<Place>, form: &'static str) {
+    cx.work(move |session, desk, stand| {
+        let (new, said) = match add(session, &glyphs, form) {
+            Ok(made) => made,
+            Err(words) => return Some(words),
+        };
+        if let (Some(place), Front::Tab(id)) = (place, stand.front)
+            && let Some(tab) = desk.tab_mut(id)
+        {
+            let (line, first) = (place.line, place.letter.saturating_add(1));
+            if tab.lines().get(line).is_some_and(|line| first <= line.letters.len()) {
+                let several = new.len() > 1;
+                let mut at = first;
+                for letter in new {
+                    tab.insert_added(Place { line, letter: at }, letter);
+                    at = at.saturating_add(1);
+                }
+                if stand.tool != Tool::Text {
+                    tab.open_at(Place { line, letter: first });
+                } else if several {
+                    tab.select_text(Caret { line, at: first }, Caret { line, at });
+                } else {
+                    tab.set_caret(Caret { line, at });
+                }
+                if stand.tool == Tool::Text {
+                    tab.leave_text();
+                }
+            }
+        }
+        Some(said)
     });
-    tidy(rows)
+}
+
+/// Makes the form of glyphs of the Glyphs view and selects the new ones.
+pub fn add_and_pick(cx: &Cx<'_>, glyphs: Vec<String>, form: &'static str) {
+    cx.work(move |session, _, stand| match add(session, &glyphs, form) {
+        Ok((new, said)) => {
+            stand.picked = new.into_iter().collect();
+            Some(said)
+        }
+        Err(words) => Some(words),
+    });
 }
 
 fn slug_of(slug: &str) -> Option<&'static str> {

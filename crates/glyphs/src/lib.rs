@@ -23,7 +23,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use egui::Rect;
-use glyphcraft_glyphquery::exact_glyph;
+use glyphcraft_glyphquery::{closeness, exact_glyph};
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Desk, Fit, Front, Look, Part, Stand, Ui, json, plain, size};
@@ -154,12 +154,13 @@ impl Glyphs {
         let width = WIDTH.min(page.width() * 0.9);
         let top = page.top() + page.height() * FROM_TOP;
         let room = Rect::from_min_max(egui::pos2(page.center().x - width / 2.0, top), egui::pos2(page.center().x + width / 2.0, page.bottom()));
-        match self.offer.show(ui, cx, room, &overview.search, &words) {
+        match self.offer.show(ui, cx, room, &overview.search, &shown::search(overview), &words) {
             Some(offer::Taken::Add(name)) => add(name, cx),
             Some(offer::Taken::Show(name)) => cx.desk(move |_, stand| {
                 stand.picked = Picked::from_iter([name]);
                 stand.overview.wish = Some(rows::SHOW);
             }),
+            Some(offer::Taken::All) => cx.desk(|_, stand| stand.overview.show_all()),
             None => {}
         }
     }
@@ -245,9 +246,10 @@ impl Glyphs {
             }
             "edit.paste" => ask_paste(ui.ctx()),
             sidebar::OPEN_FOUND => {
-                // The exact glyph, else the first that was found.
-                let exact = cx.font().and_then(|font| exact_glyph(font, &list.names, &cx.stand.overview.search));
-                if let Some(name) = exact.or_else(|| list.names.first().map(String::as_str)) {
+                // The exact glyph, else the first whose name begins with what was typed, else the first that was found.
+                let typed = &cx.stand.overview.search;
+                let exact = cx.font().and_then(|font| exact_glyph(font, &list.names, typed));
+                if let Some(name) = exact.or_else(|| list.names.iter().min_by_key(|name| closeness(name, typed)).map(String::as_str)) {
                     self.pick_one(name, cx);
                     self.open(name, cx, list);
                 }

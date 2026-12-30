@@ -21,34 +21,10 @@ use crate::rows::delete;
 use crate::shown::List;
 use crate::{Glyphs, open, review};
 
-/// The rows of the menu, read once: each reading keeps the ids it makes. The list names the submenu *Add Form* only in the menu
-/// of a letter in the line.
+/// The rows of the menu, read once: each reading keeps the ids it makes.
 fn rows() -> &'static [Node] {
     static ROWS: OnceLock<Vec<Node>> = OnceLock::new();
-    ROWS.get_or_init(|| {
-        let read = |id| list::context_menu(id).map(|menu| menu.rows).unwrap_or_default();
-        let form = |node: &Node| matches!(node, Node::Row(row) if row.id.ends_with(".add-form"));
-        let mut rows = read("21.2.14");
-        if let Some(Node::Row(own)) = rows.iter_mut().find(|node| form(node))
-            && let Some(Node::Row(line)) = read("21.2.11").into_iter().find(form)
-        {
-            own.rows = line.rows;
-        }
-        rows
-    })
-}
-
-/// The rows inside Add Form: those of the menu of a letter in a line.
-fn form_rows() -> &'static [Node] {
-    static ROWS: OnceLock<Vec<Node>> = OnceLock::new();
-    ROWS.get_or_init(|| {
-        let line = list::context_menu("21.2.11").map(|menu| menu.rows).unwrap_or_default();
-        let form = line.into_iter().find_map(|node| match node {
-            Node::Row(row) if row.id.ends_with(".add-form") => Some(row.rows),
-            _ => None,
-        });
-        form.unwrap_or_default()
-    })
+    ROWS.get_or_init(|| list::context_menu("21.2.14").map(|menu| menu.rows).unwrap_or_default())
 }
 
 /// The formats of Copy Glyph Names, by the row.
@@ -235,8 +211,8 @@ fn menu_rows(ui: &mut Ui, cx: &Cx<'_>, list: &List, facts: &Facts, opened: &dyn 
             "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, facts)),
             "add-form" => submenu(ui, row.label, |ui| {
                 let Some(font) = cx.font().filter(|_| any) else { return };
-                if let Some(form) = draw(ui, cx, &Right::default(), &forms::rows(font, glyphs, form_rows())) {
-                    add_form(cx, glyphs.to_vec(), form);
+                if let Some(form) = draw(ui, cx, &Right::default(), &forms::rows(font, glyphs)) {
+                    forms::add_and_pick(cx, glyphs.to_vec(), form);
                 }
             }),
             _ => {
@@ -244,17 +220,6 @@ fn menu_rows(ui: &mut Ui, cx: &Cx<'_>, list: &List, facts: &Facts, opened: &dyn 
             }
         }
     }
-}
-
-/// Makes the form of the glyphs and selects the new ones.
-fn add_form(cx: &Cx<'_>, glyphs: Vec<String>, form: &'static str) {
-    cx.work(move |session, _, stand| match forms::add(session, &glyphs, form) {
-        Ok((new, said)) => {
-            stand.picked = new.into_iter().collect();
-            Some(said)
-        }
-        Err(words) => Some(words),
-    });
 }
 
 /// What the menu shows of the glyphs it acts on, worked out once while it is open: they can be all of a large font.
