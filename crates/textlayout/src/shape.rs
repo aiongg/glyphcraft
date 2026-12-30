@@ -131,7 +131,7 @@ impl PreviewShaper {
         let font = ShapingFont::new(bytes, private_use)?;
         let names: Arc<[Arc<str>]> = glyph_order.iter().take(usize::from(u16::MAX) + 1).map(|n| Arc::from(n.as_str())).collect();
         let mut ids = HashMap::with_capacity(names.len());
-        for (gid, name) in (0u16..).zip(names.iter()) {
+        for (gid, name) in (0..=u16::MAX).zip(names.iter()) {
             ids.entry(name.clone()).or_insert(gid);
         }
         let mut reverse = HashMap::with_capacity(private_use.len());

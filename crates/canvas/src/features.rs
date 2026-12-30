@@ -19,6 +19,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use egui::Ui;
+use glyphcraft_kit::engine::guard::catch_panic;
 use glyphcraft_kit::engine::model::{Font, Glyph, GlyphTable, Shape};
 use glyphcraft_kit::engine::prelude::SessionFeaturesExt as _;
 use glyphcraft_kit::engine::preview_shapers::{FeatureSummary, PreviewPlace, code_differs_by_master, full_shaper, opened, text_shaper, text_state};
@@ -265,7 +266,8 @@ fn state_of(font: &Font) -> u64 {
 
 /// What shapes the lines before the first compile: the layout tables `font` was opened with, if it was a compiled font.
 fn as_opened(font: &Arc<Font>) -> Compiled {
-    let Some((shaper, features)) = opened(font) else { return Compiled::default() };
+    // The tables of a foreign file, read outside of the canvas: a fault here would end the app.
+    let Some((shaper, features)) = catch_panic(|| opened(font)).ok().flatten() else { return Compiled::default() };
     let marks = Arc::new(shaper.marks().map(|name| name.to_string()).collect());
     let master = font.masters.first().map(|master| master.id.clone()).unwrap_or_default();
     let placed = places_accents(font).then(|| Arc::clone(font));

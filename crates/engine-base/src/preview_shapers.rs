@@ -34,7 +34,7 @@ use crate::{EngineError, Result, Session};
 /// Shapers kept.
 const MAX_SHAPERS: usize = 8;
 
-/// Most bytes of an opened font's layout tables that are kept. Those of the largest fonts for Chinese have about 4 MB.
+/// Most bytes of an opened font's layout tables that are kept. Those of a font for Chinese with 65,535 glyphs have less than 1 MB.
 const MAX_OPENED: usize = 32 << 20;
 /// What a shaper reads of a font.
 const SHAPED_WITH: [&[u8; 4]; 8] = [b"head", b"hhea", b"maxp", b"hmtx", b"cmap", b"GDEF", b"GSUB", b"GPOS"];
@@ -197,7 +197,7 @@ pub fn keep_opened(font: &mut Font, sfnt: &[u8], face: Option<u32>, read: glyphc
         shaped.insert(*tag, table.to_vec());
     }
     let Ok(bytes) = sfnt::write(&shaped, &sfnt::WriteOptions::default()) else { return };
-    let gone = (0u16..).zip(read.names).filter(|(_, name)| font.glyph(name).is_none()).collect();
+    let gone = (0..=u16::MAX).zip(read.names).filter(|(_, name)| font.glyph(name).is_none()).collect();
     let tables = LayoutTables { font: bytes, gone, given_back: read.given_back, of: text_state(font) };
     font.source.opened_layout = OpenedLayout(Some(Arc::new(tables)));
 }
@@ -220,7 +220,7 @@ pub fn opened(font: &Font) -> Option<(Arc<PreviewShaper>, Vec<FeatureSummary>)> 
     let mut free = (0..).map_while(private_use_code_point).filter(|code| !taken.contains(code));
     let bare = |name: &String| font.glyph(name).is_none_or(|glyph| glyph.unicodes.is_empty());
     let private_use: Vec<(u32, u16)> =
-        (0u16..).zip(&names).skip(1).filter(|(_, name)| bare(name)).map_while(|(gid, _)| Some((free.next()?, gid))).collect();
+        (0..=u16::MAX).zip(&names).skip(1).filter(|(_, name)| bare(name)).map_while(|(gid, _)| Some((free.next()?, gid))).collect();
     let features = features_of(&sfnt::read(&tables.font, 0).ok()?);
     let tags: Vec<Tag> = features.iter().map(|feature| feature.tag).collect();
     let shaper = PreviewShaper::new(Arc::from(tables.font.as_slice()), &names, &private_use, &tags).ok()?;
