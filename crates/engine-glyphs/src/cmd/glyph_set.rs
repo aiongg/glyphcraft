@@ -799,6 +799,7 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         ClipGlyph { glyph, metrics: Vec::new() }
     });
     let parts = parts.collect();
+    let side_by_side = if shown.is_none() { svg_of_all(font, &glyphs, &active) } else { None };
     let clip_master = |m: &Master| {
         let label = Some(font.master_label(m)).filter(|label| *label != m.name).map(str::to_string);
         ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location: m.location.in_order(&font.axes).into_owned() }
@@ -824,6 +825,9 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
     };
     let text = serde_json::to_string(&clip).map_err(|e| crate::EngineError::Internal(format!("copied glyphs could not be written: {e}")))?;
     let mut out = json!({"json": text, "glyphs": names});
+    if let (Some(svg), Some(o)) = (side_by_side, out.as_object_mut()) {
+        o.insert("svg".into(), json!(svg));
+    }
     if let (Some((layer, side)), [name], Some(o)) = (shown, names.as_slice(), out.as_object_mut()) {
         let (_, fragment) = super::clipboard::whole_side(name, layer, side);
         // The glyph is copied also when it draws nothing, or nothing that other apps could read.
@@ -837,6 +841,28 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         }
     }
     Ok(out)
+}
+
+/// What other apps get of glyphs copied whole: the drawings on `master` next to each other, each a width further right. `None`
+/// when nothing is drawn or it cannot be written.
+fn svg_of_all(font: &Font, glyphs: &[ClipGlyph], master: &str) -> Option<String> {
+    let mut all = Layer::new(master.to_string(), 0.0);
+    for one in glyphs {
+        let Some(own) = one.glyph.layer(master) else { continue };
+        let mut own = own.clone();
+        shift_layer(&mut own, all.width).ok()?;
+        all.width += own.width;
+        if all.shapes.len().saturating_add(own.shapes.len()) > MAX_OUTLINE_ELEMENTS {
+            return None;
+        }
+        all.shapes.append(&mut own.shapes);
+    }
+    let name = glyphs.first()?.glyph.name.to_string();
+    let (_, fragment) = super::clipboard::whole_side(&name, &all, LayerSide::Foreground);
+    if fragment.is_empty() {
+        return None;
+    }
+    super::clipboard::for_others(font, &name, &all, &fragment).ok().map(|(svg, _)| svg)
 }
 
 pub(super) fn decode(p: &Params, text: &str) -> Result<GlyphClip> {

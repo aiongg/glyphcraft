@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use egui::{Align, Align2, FontId, Layout, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{
-    Face, button, check, font_as, fresh, icon_button, icon_toggle, keys_free, list_row, rename_field, words, words_as_in, words_in,
+    Face, button, check, clip_free, font_as, fresh, icon_button, icon_toggle, keys_free, list_row, no_cut, rename_field, words, words_as_in, words_in,
 };
 use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::Session;
@@ -312,11 +312,12 @@ impl Features {
 
     /// ↑ and ↓, Copy and Paste for the list, while no field has the keys.
     fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries) {
-        if self.table || !fresh(ui) || !keys_free(ui) {
+        if self.table || !clip_free(ui) {
             return;
         }
+        no_cut(ui);
         let (up, down) = ui.input(|input| (input.key_pressed(egui::Key::ArrowUp), input.key_pressed(egui::Key::ArrowDown)));
-        if up || down {
+        if keys_free(ui) && (up || down) {
             let keys: Vec<Key> = self.order(all).collect();
             let now = keys.iter().position(|key| Some(key) == self.chosen.as_ref()).unwrap_or(0);
             let next = if up { now.checked_sub(1) } else { now.checked_add(1) };

@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use egui::Context;
+use glyphcraft_kit::clip;
 use glyphcraft_kit::controls::ask_paste;
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::list::{self, Node};
@@ -49,7 +50,9 @@ fn copy_answer(cx: &Cx<'_>, ctx: &Context, command: &'static str, params: Value,
             Err(e) => return Some(e.to_string()),
         };
         if let Some(text) = answer.get(key).and_then(Value::as_str) {
-            ctx.copy_text(text.to_owned());
+            // Other apps read the drawing, this one finds its own copy inside it.
+            let drawing = answer.get("svg").and_then(Value::as_str);
+            ctx.copy_text(drawing.map_or_else(|| text.to_owned(), |svg| clip::both(text, svg)));
         }
         None
     });

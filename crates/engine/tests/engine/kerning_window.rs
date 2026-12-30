@@ -142,9 +142,15 @@ fn kerning_copy_pairs_and_paste_pairs_into_another_master() {
     let mut s = session();
     let copied = run(&mut s, "kerning.copyPairs", json!({}));
     assert_eq!(copied["count"], 5);
-    assert_eq!(copied["text"], "kerning-text\t1\nmaster\tRegular\ndirection\tltr\n@T\t@o\t-60\nT\toacute\t-20\nA\tV\t-80\n@A\t@V\t-50\nV\tA\t-80\n");
+    assert_eq!(
+        copied["text"],
+        "kerning-text\t1\nmaster\tRegular\nunitsPerEm\t1000\ndirection\tltr\n@T\t@o\t-60\nT\toacute\t-20\nA\tV\t-80\n@A\t@V\t-50\nV\tA\t-80\n"
+    );
     let some = run(&mut s, "kerning.copyPairs", json!({"pairs": [{"left": "@A", "right": "@V"}, {"left": "T", "right": "oacute"}]}));
-    assert_eq!(some["text"], "kerning-text\t1\nmaster\tRegular\ndirection\tltr\n@A\t@V\t-50\nT\toacute\t-20\n", "selected pairs in the order given");
+    assert_eq!(
+        some["text"], "kerning-text\t1\nmaster\tRegular\nunitsPerEm\t1000\ndirection\tltr\n@A\t@V\t-50\nT\toacute\t-20\n",
+        "selected pairs in the order given"
+    );
     s.execute("kerning.copyPairs", &json!({"pairs": [{"left": "T", "right": "o"}]})).expect_err("a pair the master lacks");
 
     let before = s.doc().unwrap().font.clone();
@@ -159,6 +165,18 @@ fn kerning_copy_pairs_and_paste_pairs_into_another_master() {
     let out = run(&mut s, "kerning.pastePairs", json!({"pairs": [{"left": "@T", "right": "@o", "value": -12.5}], "master": "m02"}));
     assert_eq!(out["added"], 1);
     assert_eq!(ltr(&s, "m02", "@MMK_L_T", "@MMK_R_o"), Some(-12.0), "rounded half up, as a typed value");
+}
+
+#[test]
+fn kerning_pasted_into_a_font_of_other_units_per_em_is_scaled() {
+    let mut s = session();
+    let text = run(&mut s, "kerning.copyPairs", json!({}))["text"].clone();
+    let mut other = Font::new("Other");
+    other.units_per_em = 2048;
+    s.add_document(other, None).unwrap();
+    run(&mut s, "kerning.pastePairs", json!({"text": text}));
+    assert_eq!(ltr(&s, "m01", "A", "V"), Some(-164.0), "-80 of 1000 is -163.84 of 2048, rounded");
+    assert_eq!(ltr(&s, "m01", "T", "oacute"), Some(-41.0));
 }
 
 #[test]

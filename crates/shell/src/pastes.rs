@@ -4,8 +4,8 @@
 //! there the request would wait for ever. This plugin takes it out of the frame's output and puts the clipboard into the next
 //! input of the window that asked, as eframe does for the root window. From there on it is the same as ⌘V of a keyboard.
 
-use egui::{Context, Event, FullOutput, Plugin, RawInput, ViewportCommand, ViewportId};
-use glyphcraft_kit::clip::not_for_fields;
+use egui::{Context, Event, FullOutput, Key, Plugin, RawInput, ViewportCommand, ViewportId};
+use glyphcraft_kit::clip::{keep_pairs, not_for_fields};
 
 /// Answers the paste requests of the windows that are drawn within another one's frame.
 struct Pastes {
@@ -20,7 +20,7 @@ struct Pastes {
 
 /// Before craft's own plugins: they take the keys and the pastes out of the input.
 pub fn install(ctx: &Context) {
-    install_with(ctx, || crate::apart::clipboard().map(Event::Paste));
+    install_with(ctx, || crate::apart::clipboard().or_else(crate::drawing_clip::pdf).map(Event::Paste));
 }
 
 fn install_with(ctx: &Context, read: fn() -> Option<Event>) {
@@ -32,11 +32,19 @@ impl Plugin for Pastes {
         "glyphcraft pastes"
     }
 
-    fn input_hook(&mut self, _: &Context, input: &mut RawInput) {
+    fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         let here = input.viewport_id;
         if self.asked.contains(&here) {
             self.asked.retain(|at| *at != here);
             input.events.extend((self.read)());
+        }
+        // eframe sends nothing for ⌘V with no text on the clipboard; another app's drawing may be there as a PDF. The press is
+        // gone, so this is read as the key is let go. (A Mac's ⌘V is its menu bar's.)
+        if !cfg!(target_os = "macos")
+            && input.events.iter().any(|event| matches!(event, Event::Key { key: Key::V, pressed: false, modifiers, .. } if modifiers.command))
+            && crate::apart::clipboard().is_none()
+        {
+            input.events.extend(crate::drawing_clip::pdf().map(Event::Paste));
         }
         // A field takes words and numbers only. With anything the app copied, a field that has the keys (also after Return or
         // Tab) gives them back, and the paste comes in the next frame, where it goes to what it fits.
@@ -50,6 +58,7 @@ impl Plugin for Pastes {
             let taken = input.events.extract_if(.., |event| matches!(event, Event::Paste(text) if not_for_fields(text)));
             self.held.extend(taken.map(|event| (here, event)));
         }
+        keep_pairs(ctx, here, &mut input.events);
         if here == ViewportId::ROOT {
             // A window that closed has no more input to put it into.
             self.asked.retain(|at| input.viewports.contains_key(at));

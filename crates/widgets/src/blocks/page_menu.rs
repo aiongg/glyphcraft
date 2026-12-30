@@ -2,7 +2,7 @@
 //! arrows go through.
 
 use egui::{Align2, FontId, Key, Rect, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{fresh, words_in};
+use glyphcraft_kit::controls::{fresh, idle_keys, words_in};
 use glyphcraft_kit::{Look, gap, icons, size};
 
 use super::stop;
@@ -27,6 +27,9 @@ impl PageMenu<'_> {
         let keys = stop(ui, ui.scope_id().with("pages"), whole);
         let look = Look::of(ui);
         let mut asked = None;
+        if keys.has {
+            idle_keys(ui, ui.scope_id().with("pages"));
+        }
         if keys.has && fresh(ui) {
             let (down, up) = ui.input(|input| (input.key_pressed(Key::ArrowDown), input.key_pressed(Key::ArrowUp)));
             if down && now.saturating_add(1) < self.pages.len() {

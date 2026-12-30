@@ -10,10 +10,12 @@ use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Cx, RowState, handbook};
 use std::path::{Path, PathBuf};
 
+use crate::apart;
 use crate::app::App;
 use crate::dock::PanelId;
 use crate::rows::QUIT;
 use crate::{help, keys, rows, surfaces};
+use glyphcraft_kit::controls::cut_left_out;
 
 /// Goes to a place: the one row of View that begins with *Show* and switches nothing on.
 const TO_GLYPHS: &str = "view.show-in-glyphs-view";
@@ -156,6 +158,14 @@ fn moved(app: &App, cx: &Cx<'_>, id: &str) -> Node {
 /// Whether a row can be used and is ticked: what the app registered, else the shell's own rows, else the part it opens.
 fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
     if app.window.font.is_none() && !rows::without_font(row.id) {
+        return Some(RowState { enabled: false, checked: None });
+    }
+    // Rows of a list that are copied and pasted, not cut. In a field Cut is for its words.
+    if row.id == rows::CUT
+        && let Some(at) = app.apart().or(app.window.viewport)
+        && cut_left_out(&app.ctx, at)
+        && !apart::text_field(&app.ctx)
+    {
         return Some(RowState { enabled: false, checked: None });
     }
     // In a window beside the font's, its part says what can be copied. A gray row of a Mac's menu bar would keep the key.

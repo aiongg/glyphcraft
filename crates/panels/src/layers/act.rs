@@ -83,6 +83,17 @@ fn go(desk: &mut Desk, stand: &mut Stand, master: &str, place: &Place) {
     }
 }
 
+/// [`go`] by a click on the row of a drawing: what was selected in the letter lets go, so that Cmd-C copies the drawing that
+/// was clicked.
+fn go_and_drop(desk: &mut Desk, stand: &mut Stand, master: &str, place: &Place) {
+    go(desk, stand, master, place);
+    if let Front::Tab(id) = stand.front
+        && let Some(tab) = desk.tab_mut(id)
+    {
+        tab.selection.clear();
+    }
+}
+
 /// Opens the drawing `layer` of the letter in `master`, with `shapes` of it selected.
 pub(crate) fn show_drawing(desk: &mut Desk, stand: &mut Stand, master: &str, layer: &str, shapes: &[usize]) {
     go(desk, stand, master, &Place::front(layer));
@@ -118,13 +129,13 @@ pub(super) fn click(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Lin
     match (&line.key, &line.what) {
         (Key::Layer(master), What::Master(..)) => {
             let master = master.clone();
-            cx.desk(move |desk, stand| go(desk, stand, &master, &Place::front(&master)));
+            cx.desk(move |desk, stand| go_and_drop(desk, stand, &master, &Place::front(&master)));
         }
         (Key::Layer(_) | Key::Background(_), What::Drawing(layer, _) | What::Background(layer)) => {
             // A background of all masters is worked on in the master in hand.
             let master = if layer.is_for_all_masters() { here.master } else { layer.master.as_str() }.to_owned();
             let Some(place) = line.place() else { return };
-            cx.desk(move |desk, stand| go(desk, stand, &master, &place));
+            cx.desk(move |desk, stand| go_and_drop(desk, stand, &master, &place));
         }
         (Key::Shape(place, index), What::Shape(shape)) => {
             if cx.desk.hidden.contains(&shape.id()) {
