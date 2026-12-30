@@ -228,7 +228,7 @@
 "11.5" = { engine = "complete", window = "complete", old_window = "partial" }
 "11.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "11.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"11.8" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Auto Space, Paste Special, Suggest Groups, Auto Kern, Letters That Touch and contextual kerning work on lines only; a font from UFO or .glyphs sources is given no vert or vrt2 at export" }
+"11.8" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Auto Space, Paste Special, Suggest Groups, Auto Kern, Letters That Touch and contextual kerning work on lines only; a font from UFO or .glyphs sources is given no vert or vrt2 at export; no key to jump by word along a column, and on Windows and Linux none for vertical kerning" }
 "11.9" = { engine = "n/a", window = "complete", old_window = "none" }
 "12.1.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "12.1.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
