@@ -1,5 +1,7 @@
 //! Part of `cmd::export_check`: what more than one area uses of it.
 
+use std::collections::HashMap;
+
 use glyphcraft_compile::preflight::SharedCode;
 use glyphcraft_compile::{CompileError, Options};
 use glyphcraft_features::left_out::one_per_name;
@@ -14,7 +16,7 @@ use super::features_compile::{entry_json, group, positions, snippet_of};
 use crate::EngineError;
 
 /// Most problems one check lists.
-pub const MAX_PROBLEMS: usize = 1_000;
+pub const MAX_PROBLEMS: usize = 20_000;
 /// Most problems the message of a failed export spells out.
 const MAX_IN_MESSAGE: usize = 50;
 /// Most glyphs a skipped instance lists.
@@ -26,6 +28,8 @@ pub struct Problems {
     pub list: Vec<Map<String, Value>>,
     /// Problems past [`MAX_PROBLEMS`].
     more: usize,
+    /// Where each problem of the document being checked stands in [`Problems::list`].
+    seen: HashMap<String, usize>,
     /// Where the problems of the document being checked start.
     from: usize,
 }
@@ -47,16 +51,18 @@ impl Problems {
         if let Value::Object(details) = details {
             problem.extend(details.into_iter().filter(|(_, v)| !v.is_null()));
         }
-        let same = |p: &Map<String, Value>| problem.iter().all(|(k, v)| p.get(k) == Some(v));
-        let at = match self.list.iter().skip(self.from).position(same) {
-            Some(at) => at.saturating_add(self.from),
+        let key = serde_json::to_string(&problem).unwrap_or_default();
+        let at = match self.seen.get(&key) {
+            Some(&at) => at,
             None if self.list.len() >= MAX_PROBLEMS => {
                 self.more = self.more.saturating_add(1);
                 return;
             }
             None => {
                 self.list.push(problem);
-                self.list.len().saturating_sub(1)
+                let at = self.list.len().saturating_sub(1);
+                self.seen.insert(key, at);
+                at
             }
         };
         let Some((instance, known)) = instance.zip(self.list.get_mut(at)) else { return };
@@ -79,6 +85,7 @@ impl Problems {
             }
         }
         self.from = self.list.len();
+        self.seen.clear();
     }
 
     pub fn json(&self) -> Map<String, Value> {

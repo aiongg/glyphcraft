@@ -273,6 +273,34 @@ impl PreviewShaper {
         &self.font
     }
 
+    /// Whether this font, with a `GPOS` of its own, puts the last character of `text`, a mark, on those before it: it moves
+    /// the mark, or takes it into their glyph.
+    pub fn places_mark(&self, text: &str) -> bool {
+        let Some((at, _)) = text.char_indices().next_back() else { return false };
+        if !self.font.has_positioning() {
+            return false;
+        }
+        // Hebrew, Arabic and the other scripts that run to the left.
+        let leftward = |c: char| matches!(u32::from(c), 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF);
+        let direction =
+            if text.chars().any(leftward) { glyphcraft_shaping::Direction::RightToLeft } else { glyphcraft_shaping::Direction::LeftToRight };
+        let request = ShapeRequest {
+            text,
+            direction,
+            script: glyphcraft_shaping::script::itemize(text).first().map(|run| run.script),
+            language: None,
+            features: &[],
+            advances: None,
+            vertical: None,
+            drop_ignorable: false,
+            by_character: true,
+        };
+        let Ok(glyphs) = glyphcraft_shaping::shape(&self.font, &request) else { return false };
+        let own = glyphs.iter().filter(|glyph| usize::try_from(glyph.cluster).is_ok_and(|cluster| cluster == at));
+        let mut own = own.peekable();
+        own.peek().is_none() || own.any(|glyph| glyph.x_offset != 0 || glyph.y_offset != 0)
+    }
+
     /// Whether the preview font has the glyph.
     pub fn has_glyph(&self, name: &str) -> bool {
         self.ids.contains_key(name)

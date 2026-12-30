@@ -114,7 +114,7 @@ impl Export {
         }
         let Some(kept) = self.kept.get(ui, cx, "file.exportSettings", &json!({})) else { return };
         self.filled = true;
-        self.choices = Choices::read(&kept);
+        self.choices = Choices::read(&kept, cx.font());
         if let Some(font) = cx.font() {
             let same = |(name, mark): &(&String, &String)| choices::stamp(font, name, &self.choices) == **mark;
             self.without = self.choices.without.iter().filter(same).map(|(name, _)| name.clone()).collect();
@@ -292,7 +292,13 @@ impl Export {
             None => "Export".to_owned(),
         };
         let buttons = [FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new(label, DialogRole::Accept).enabled(job.is_some())];
-        let picked = fit::foot(ui, |ui| FooterBar::buttons(buttons).show_footer(ui).picked);
+        let (picked, left) = fit::foot(ui, |ui| {
+            let footer = FooterBar::buttons(buttons).show_footer(ui);
+            (footer.picked, footer.responses.iter().map(|button| button.rect.left_center()).min_by(|a, b| a.x.total_cmp(&b.x)))
+        });
+        if let Some(left) = left.filter(|_| self.page == FONTS) {
+            self.sign(ui, cx, &checked, left);
+        }
         match or_return(ui, picked, job.is_some().then_some(1)) {
             Some(0) => cx.close(ID),
             Some(_) => {
