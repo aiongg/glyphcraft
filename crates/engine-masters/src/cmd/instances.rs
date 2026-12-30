@@ -462,6 +462,7 @@ fn edit_instances(s: &mut Session, p: &Params, key: &str, label: &str, changes: 
         }
     }
     let warnings = s.edit(label, |font| {
+        let unmoved = (!changes.axes.is_empty() && changes.weight_class.is_none()).then(|| font.clone());
         let links = (changes.style_name.is_some() || changes.link_style.is_some()).then(|| StyleLinks::of(font));
         let instances = std::sync::Arc::make_mut(&mut font.instances);
         for &i in &targets {
@@ -470,6 +471,9 @@ fn edit_instances(s: &mut Session, p: &Params, key: &str, label: &str, changes: 
             if let Some(links) = &links {
                 links.relinked(inst, i);
             }
+        }
+        if let Some(before) = &unmoved {
+            super::style_follow::weight_classes_follow(before, font, &targets);
         }
         let mut warnings = Vec::new();
         if let Some(links) = links.filter(|_| changes.style_name.is_some()) {
@@ -563,13 +567,13 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         let start = font.masters.first().map_or(&none, |m| &m.location);
         let mut location = font.axes.at((0..font.axes.len()).map(|i| start.design(&font.axes, i)));
         place(&mut location, &font.axes, &axes);
-        let inst = Instance {
-            name,
-            location,
-            weight_class: weight_class.map(|w| StyleClass::Number(f64::from(w))),
-            width_class: width_class.map(|w| StyleClass::Number(f64::from(w))),
-            ..Instance::default()
+        let derived = || {
+            let at: Vec<f64> = (0..font.axes.len()).map(|i| location.design(&font.axes, i)).collect();
+            super::style_follow::weight_at(font, &at).flatten()
         };
+        let weight_class = weight_class.map_or_else(derived, |w| Some(StyleClass::Number(f64::from(w))));
+        let inst =
+            Instance { name, location, weight_class, width_class: width_class.map(|w| StyleClass::Number(f64::from(w))), ..Instance::default() };
         let mut warnings = warn::style_name(font, &inst);
         warnings.extend(warn::instance_weight_class(&inst));
         let name = inst.name.clone();

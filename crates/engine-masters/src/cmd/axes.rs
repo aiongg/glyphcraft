@@ -816,12 +816,14 @@ fn set_master_location(s: &mut Session, v: &Value) -> Result<Value> {
     let values = read_location(&p, font)?;
     let ids: Vec<String> = indices.iter().filter_map(|&i| font.masters.get(i).map(|m| m.id.clone())).collect();
     s.edit("Set Master Axes Coordinates", |font| {
+        let before = font.clone();
         let masters = Arc::make_mut(&mut font.masters);
         for &i in &indices {
             if let Some(m) = masters.get_mut(i) {
                 m.location = placed(&m.location, &font.axes, &values);
             }
         }
+        super::style_follow::styles_follow_masters(&before, font);
         Ok(())
     })?;
     let warnings = shared_location_warnings(s.font()?);
@@ -836,12 +838,14 @@ fn set_instance_location(s: &mut Session, v: &Value) -> Result<Value> {
     let indices = target::instances(font, &refs).map_err(|e| p.bad(e.to_string()))?;
     let values = read_location(&p, font)?;
     s.edit("Set Instance Axes Coordinates", |font| {
+        let before = font.clone();
         let instances = Arc::make_mut(&mut font.instances);
         for &i in &indices {
             if let Some(inst) = instances.get_mut(i) {
                 inst.location = placed(&inst.location, &font.axes, &values);
             }
         }
+        super::style_follow::weight_classes_follow(&before, font, &indices);
         Ok(())
     })?;
     let mut warnings: Vec<String> = placements(s.font()?, &indices).into_iter().filter_map(|pl| pl.warning).collect();

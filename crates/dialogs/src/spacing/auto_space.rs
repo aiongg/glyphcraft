@@ -19,6 +19,8 @@ const MOST: f64 = 100.0;
 const COLUMNS: [(&str, &str); 3] = [("side-left", "Left"), ("side-right", "Right"), ("arrows-across", "Width")];
 /// How many rows are kept free while the whole font is looked through.
 const ROWS: usize = 5;
+/// How many names stand under the pointer.
+const NAMED: usize = 100;
 
 pub struct AutoSpace {
     every_master: bool,
@@ -91,6 +93,22 @@ impl Part for AutoSpace {
             }
         });
         let seen = self.wish(cx).ok().and_then(|wish| self.preview.work(ui, cx, &wish));
+        let chosen = acting::targets(cx);
+        let taken = seen.as_deref().and_then(|seen| seen.as_ref().ok()).map(|changes| changes.taken.as_slice());
+        form::row(ui, "Letters", |ui| {
+            let names = if chosen.is_empty() { taken.unwrap_or_default() } else { chosen.as_slice() };
+            let shown = match (chosen.as_slice(), names.len()) {
+                ([one], _) => one.clone(),
+                ([], 0) => "All".to_owned(),
+                ([], count) => format!("All {}", grouped(count as u64)),
+                (_, count) => grouped(count as u64),
+            };
+            let label = ui.label(shown);
+            if names.len() > 1 {
+                let more = if names.len() > NAMED { " …" } else { "" };
+                label.on_hover_text(format!("{}{more}", names.iter().take(NAMED).cloned().collect::<Vec<_>>().join(" ")));
+            }
+        });
         let (rows, said) = match seen.as_deref() {
             Some(Ok(changes)) => (changes.rows.as_slice(), changes.said.clone()),
             Some(Err(problem)) => (&[][..], vec![sentence(problem)]),
@@ -99,7 +117,7 @@ impl Part for AutoSpace {
         masters_row(ui, cx, &mut self.every_master, &said);
         ui.add_space(gap::S);
         let empty = if seen.is_some() { "Nothing changes" } else { "" };
-        let waiting = if seen.is_some() { 1 } else { Some(acting::targets(cx).len()).filter(|count| *count > 0).unwrap_or(ROWS) };
+        let waiting = if seen.is_some() { 1 } else { Some(chosen.len()).filter(|count| *count > 0).unwrap_or(ROWS) };
         MetricRows::new(rows, &COLUMNS).empty(empty).waiting(waiting).show(ui, drawn);
     }
 

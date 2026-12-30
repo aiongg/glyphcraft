@@ -600,6 +600,32 @@ pub fn external(font: &Font, axis: usize, instance: &Instance) -> f64 {
     }
 }
 
+/// What the axis gives at a style's place, where the number the style states for users is another. Without an `Axis
+/// Mappings` parameter the axis follows from what masters and styles state, so this style is left out of it where the others
+/// reach around its place.
+pub fn external_off(font: &Font, axis: usize, at: usize) -> Option<(f64, f64)> {
+    let instance = font.instances.get(at)?;
+    instance.params.get(LOCATION)?;
+    let place = instance.location.design(&font.axes, axis);
+    let mut places = font.masters.iter().map(|m| m.location.design(&font.axes, axis));
+    places.next()?;
+    let others = font.instances.iter().enumerate().filter(|(i, one)| *i != at && is_static(one));
+    let (mut below, mut above) = (false, false);
+    for one in others.map(|(_, one)| one.location.design(&font.axes, axis)) {
+        below |= one <= place;
+        above |= one >= place;
+    }
+    let mapped = if below && above {
+        let mut rest = font.clone();
+        std::sync::Arc::make_mut(&mut rest.instances).remove(at);
+        axes::mapping(&rest, axis).to_user(place)
+    } else {
+        axes::mapping(font, axis).to_user(place)
+    };
+    let stated = external(font, axis, instance);
+    ((stated - mapped).abs() >= 1.0).then_some((stated, mapped))
+}
+
 /// Gives instances a number for users on an axis; those of the other axes are written down with it. An emptied field takes them
 /// away again.
 pub fn set_external(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f64>) {

@@ -1146,3 +1146,18 @@ fn a_copy_of_a_linked_style_is_a_style_of_its_own() {
     let linked = |i: &Instance| (i.name.clone(), i.link_style.is_some(), i.properties.get("styleMapFamilyNames").is_some());
     assert_eq!((linked(&styles[1]), linked(&styles[2])), (("Heavy".to_string(), true, true), ("Heavy".to_string(), false, false)));
 }
+
+#[test]
+fn a_style_on_a_master_moves_with_it_and_its_weight_class_follows() {
+    let mut s = family(&["wght"], &[("Regular", &[400.0]), ("Bold", &[710.0])]);
+    run(&mut s, "font.instance.add", json!({"styleName": "Bold", "axes": {"wght": 710}}));
+    run(&mut s, "font.instance.add", json!({"styleName": "Between", "weightClass": 600, "axes": {"wght": 600}}));
+    let taken = |s: &mut Session| list(s).iter().map(|i| (i["axes"]["wght"].clone(), i["weightClass"].clone())).collect::<Vec<_>>();
+    let before = taken(&mut s);
+    assert_eq!(before, [(json!(600), json!(600)), (json!(710), json!(710))]);
+
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": {"wght": 720}}));
+    assert_eq!(taken(&mut s), [(json!(600), json!(600)), (json!(720), json!(720))]);
+    s.undo().unwrap();
+    assert_eq!(taken(&mut s), before, "one step");
+}
