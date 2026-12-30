@@ -303,7 +303,7 @@
 "17.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"18.1" = { window = "mostly", missing = "Larger: No columns, as there is no vertical text yet" }
+"18.1" = { window = "complete" }
 "18.2" = { window = "complete" }
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
 "19.1.2" = { window = "complete" }
@@ -316,7 +316,7 @@
 "19.1.10" = { window = "complete" }
 "19.2.1" = { window = "complete" }
 "19.2.2" = { window = "complete" }
-"19.2.3" = { window = "mostly", missing = "Nothing for vertical text" }
+"19.2.3" = { window = "complete" }
 "19.3.1" = { window = "complete" }
 "19.3.2" = { window = "complete" }
 "19.3.3" = { window = "complete" }
@@ -340,9 +340,9 @@
 "20.2.6" = { window = "complete" }
 "20.2.7" = { window = "complete" }
 "21.1.1" = { window = "complete" }
-"21.1.2" = { window = "complete", missing = "Larger: What Is Missing is gray" }
+"21.1.2" = { window = "complete" }
 "21.1.3" = { window = "complete" }
-"21.1.4" = { window = "complete", missing = "Larger: Compare Fonts and Compare Family are gray" }
+"21.1.4" = { window = "complete" }
 "21.1.5" = { window = "complete" }
 "21.1.6" = { window = "complete" }
 "21.1.7" = { window = "complete" }

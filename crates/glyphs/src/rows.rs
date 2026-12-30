@@ -1,9 +1,10 @@
 //! The rows of the menu bar that act on the Glyphs view and its selected glyphs.
 
+use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::glyphdata::han_places;
 use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Tool, json, plain};
+use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Tool, Value, json, plain};
 use glyphcraft_widgets::acting::{self, other_users, targets};
 use glyphcraft_widgets::{composite, copied_glyphs};
 
@@ -47,10 +48,29 @@ fn create_composite(cx: &Cx<'_>) {
     let params = json!({ "glyphs": glyphs, "layer": layer });
     if names.is_empty() {
         composite::build(cx, params);
-    } else {
-        cx.desk(move |_, stand| stand.question = Some(Question { command: composite::COMMAND, params, names }));
-        cx.open("23.2.10");
+        return;
     }
+    let asked = params.clone();
+    cx.work_then(
+        move |session, _, stand| {
+            // Only a drawing that would be replaced is asked about: tried in a copy first.
+            let mut copy = Session::from(session.detached().map_err(|e| plain(&e))?.session());
+            let answer = copy.execute(composite::COMMAND, &asked).map_err(|e| plain(&e))?;
+            let not_built = answer.get("notComposed").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+            let stays = |name: &String| not_built.iter().any(|one| one.get("glyph").and_then(Value::as_str) == Some(name));
+            let names: Vec<String> = names.into_iter().filter(|name| !stays(name)).collect();
+            let asks = !names.is_empty();
+            if asks {
+                stand.question = Some(Question { command: composite::COMMAND, params: asked, names });
+            }
+            Ok(asks)
+        },
+        move |cx, asks: Result<bool, String>| match asks {
+            Ok(true) => cx.open("23.2.10"),
+            Ok(false) => composite::build(cx, params),
+            Err(why) => cx.say(why),
+        },
+    );
 }
 
 /// Runs a command that makes glyphs of those selected, and selects them in their place. In a tab the letters stay as they are.
