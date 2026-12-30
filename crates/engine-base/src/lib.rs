@@ -2237,6 +2237,12 @@ impl Session {
         self.interaction.is_some()
     }
 
+    /// The active document's font without what a running preview made of it.
+    pub fn font_before_preview(&self) -> Result<Arc<Font>> {
+        let doc = self.doc()?;
+        Ok(Arc::clone(self.interaction.as_ref().filter(|it| it.doc == doc.id).map_or(&doc.font, |it| &it.before)))
+    }
+
     /// Whether what runs is a preview, which has to be quick: then a check that takes long is left out, and the commit makes it.
     pub fn leaves_out_checks(&mut self) -> bool {
         if let Some(left) = &mut self.quick {

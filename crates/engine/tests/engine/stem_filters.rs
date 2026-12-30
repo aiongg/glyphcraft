@@ -381,6 +381,51 @@ fn a_level_stroke_can_get_less_than_an_upright_one() {
     assert!(((bar[0] - bar[1]).abs() - 70.0).abs() <= 1.0, "60 and 10, on whole units: {h:?}");
 }
 
+/// `U`: a left leg of 160 units, a right one of 90 and a bar of 60 between them, cap height 700. `H`: two stems of 160.
+fn thick_and_thin() -> Session {
+    let mut s = Session::with_document();
+    let u = [(0, 0), (590, 0), (590, 700), (500, 700), (500, 60), (160, 60), (160, 700), (0, 700)];
+    let h = [(0, 0), (160, 0), (160, 300), (500, 300), (500, 0), (660, 0), (660, 700), (500, 700), (500, 360), (160, 360), (160, 700), (0, 700)];
+    for (glyph, shape) in [("U", &u[..]), ("H", &h[..])] {
+        let nodes: Vec<Value> = shape.iter().map(|(x, y)| json!({"x": x, "y": y})).collect();
+        run(&mut s, "path.addPath", json!({"glyph": glyph, "nodes": nodes}));
+    }
+    s
+}
+
+/// The widths of the two legs, and the height of the bar between them.
+fn legs(s: &mut Session) -> [f64; 3] {
+    let p = points(s, "U");
+    [p[6].0 - p[7].0, p[2].0 - p[3].0, p[4].1 - p[1].1]
+}
+
+#[test]
+fn a_thin_leg_stays_thin_when_thick_and_thin_strokes_have_a_thickness_of_their_own() {
+    let near = |got: [f64; 3], wanted: [f64; 3]| assert!(got.iter().zip(wanted).all(|(a, b)| (a - b).abs() <= 1.0), "{got:?}, not {wanted:?}");
+    let mut s = thick_and_thin();
+    run(&mut s, "filter.changeWeight", json!({"glyph": "U", "thickNow": 160, "thinNow": 90, "thick": 280, "thin": 110}));
+    near(legs(&mut s), [280.0, 110.0, 73.3]);
+    let (_, y0, _, y1) = bounds(&mut s, "U");
+    assert_eq!((y0, y1), (0.0, 700.0));
+
+    // The master's own numbers, and units added to them.
+    let mut s = thick_and_thin();
+    let told = s.query("filter.strokeThickness", &json!({"thick": 257.6})).unwrap()["masters"][0].clone();
+    assert_eq!((&told["thick"], &told["thin"], &told["contrast"]), (&json!(160.0), &json!(90.0), &json!(true)), "{told}");
+    assert_eq!(told["thinFor"], json!(120.0), "a third more, as in the Bold: {told}");
+    run(&mut s, "filter.changeWeight", json!({"glyph": "U", "addThick": -40, "addThin": -9}));
+    near(legs(&mut s), [120.0, 81.0, 54.0]);
+
+    let mut s = thick_and_thin();
+    let before = font(&s);
+    for bad in [json!({"thick": 280, "amount": 20}), json!({"addThick": -300}), json!({"thickNow": 160}), json!({"thick": 0})] {
+        let mut call = bad.clone();
+        call["glyph"] = json!("U");
+        assert!(s.execute("filter.changeWeight", &call).is_err(), "{bad}");
+    }
+    assert_eq!(font(&s), before, "a refused call changes nothing");
+}
+
 #[test]
 fn a_layer_of_components_alone_is_handled_and_an_aligned_composite_still_fits() {
     let mut s = anchored();

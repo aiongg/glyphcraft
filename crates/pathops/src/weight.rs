@@ -32,6 +32,8 @@ const ROOM: [(f64, f64); 3] = [(0.5, 0.3), (0.25, 0.45), (0.75, 0.45)];
 const HALF: f64 = 0.48;
 /// A corner goes at most this many times as far as the edges that meet there.
 const MITER: f64 = 2.0;
+/// A short edge that keeps less than this part of its length turns round, or as good as that.
+const TURNS: f64 = 0.1;
 /// The part of its length that a segment keeps.
 const KEEP: f64 = 0.3;
 /// How the factors at the ends of a segment go down that would become shorter than that, and how often.
@@ -137,6 +139,19 @@ impl<'r> Track<'r> {
             }
         }
         out
+    }
+
+    /// The place at the part `t` of segment `j` on the lines that [`Track::lines`] draws it with, and the direction of the
+    /// segment there. On a large curve it lies beside [`Track::along`]'s place.
+    pub fn on_lines(&self, j: usize, t: f64) -> Option<(Point, Vec2)> {
+        let (place, run) = self.along(j, t)?;
+        if self.straight(j) {
+            return Some((place, run));
+        }
+        let steps = (STEPS * self.pieces.get(j)?.len()) as f64;
+        let before = (t * steps).floor().min(steps - 1.0);
+        let (a, b) = (self.along(j, before / steps)?.0, self.along(j, (before + 1.0) / steps)?.0);
+        Some((a.lerp(b, t * steps - before), run))
     }
 
     /// How long segment `j` is.
@@ -252,12 +267,18 @@ struct Tucked {
     /// How far the outside of the shape comes nearer, and how far off it is.
     push: f64,
     free: f64,
+    /// How thick the stroke is that the edge lies in, where that is known.
+    within: Option<f64>,
 }
 
 impl Tucked {
-    /// The edge follows the side of the stem it came in by, and stops short of the other one.
+    /// The edge follows the side of the stem it came in by, and stops short of the other one. Where the stem is known, the
+    /// edge keeps its place in it.
     fn by(&self, share: f64) -> Vec2 {
         let near = self.push * share;
+        if let Some(within) = self.within {
+            return self.out * (near * (2.0 * (self.free / within).min(1.0) - 1.0));
+        }
         self.out * near.min(self.free - near)
     }
 }
@@ -280,6 +301,8 @@ pub(crate) enum Gain {
     Each {
         /// For each ring and segment, at its start and at its end.
         each: Vec<Vec<[f64; 2]>>,
+        /// How thick that stroke is.
+        widths: Vec<Vec<[f64; 2]>>,
         /// For each ring and node, of the level strokes around it: what heights are held with.
         level: Vec<Vec<f64>>,
     },
@@ -295,6 +318,22 @@ impl Gain {
                 out * (a + (b - a) * t)
             }
         }
+    }
+
+    /// The stroke that ends `free` before `from` in the direction `out`: how far that side of it comes nearer, and how thick
+    /// it is that way. `None` where edges do not go by their strokes.
+    fn stroke_around(&self, lines: &[Line], of: &[(usize, usize)], from: Point, out: Vec2, free: f64) -> Option<(f64, f64)> {
+        let Self::Each { each, widths, .. } = self else { return None };
+        let meets = |l: &Line| {
+            let (a, b) = (out.cross(l.p0 - from), out.cross(l.p1 - from));
+            (a <= 0.0) != (b <= 0.0) && ((l.p0.lerp(l.p1, a / (a - b)) - from).dot(out) - free).abs() < 2.0 * BESIDE
+        };
+        let (line, (c, j)) = lines.iter().zip(of).find(|(l, _)| meets(l))?;
+        let mean = |list: &[Vec<[f64; 2]>]| list.get(*c)?.get(*j).map(|[a, b]| (a + b) / 2.0);
+        // Seen along `out` a leaning stroke is thicker.
+        let square = (out.cross(line.p1 - line.p0).abs() / (line.p1 - line.p0).hypot()).max(0.5);
+        let thick = mean(widths)? / square;
+        (thick > 0.0).then_some((-mean(each)? / square, thick))
     }
 
     fn level(&self, c: usize, j: usize) -> f64 {
@@ -334,7 +373,10 @@ impl<'r> Weigh<'r> {
         gain: Gain,
         work: &mut usize,
     ) -> Option<Self> {
-        let lines: Vec<Line> = whole.iter().flatten().flat_map(|r| Track::new(r).lines()).map(|(_, l)| l).collect();
+        let of_ring = |(c, r): (usize, &Option<Ring>)| -> Vec<((usize, usize), Line)> {
+            r.as_ref().map(|r| Track::new(r).lines().into_iter().map(|(j, l)| ((c, j), l)).collect()).unwrap_or_default()
+        };
+        let (line_of, lines): (Vec<(usize, usize)>, Vec<Line>) = whole.iter().enumerate().flat_map(of_ring).unzip();
         let cost = lines.len() / BOXES + 1;
         let mut tracks = Vec::with_capacity(rings.len());
         let mut edges = Vec::with_capacity(rings.len());
@@ -391,8 +433,13 @@ impl<'r> Weigh<'r> {
                         if !spend(work, cost) {
                             return None;
                         }
-                        let free = if push > 0.0 { room(&lines, from, out, false) } else { None };
-                        free.filter(|d| d.is_finite()).map(|free| Tucked { tangent, out, push, free })
+                        let by_stroke = matches!(gain, Gain::Each { .. });
+                        let free = if push > 0.0 || by_stroke { room(&lines, from, out, false) } else { None };
+                        free.filter(|d| d.is_finite()).and_then(|free| {
+                            let around = gain.stroke_around(&lines, &line_of, from, out, free);
+                            let push = around.map_or(push, |(push, _)| push);
+                            (push > 0.0).then_some(Tucked { tangent, out, push, free, within: around.map(|(_, thick)| thick) })
+                        })
                     }
                     None => None,
                 });
@@ -503,7 +550,7 @@ impl<'r> Weigh<'r> {
     }
 
     fn moved(&self, share: f64) -> Vec<Vec<Vec2>> {
-        let of = |c: usize, edge: &Edge| -> Vec<Vec2> {
+        let of = |c: usize, (track, edge): (&Track<'_>, &Edge)| -> Vec<Vec2> {
             // `end`: which end of the segment, 0 or 1.
             let by = |side: &Side, segment: Option<usize>, end: f64| -> Option<(Vec2, Vec2)> {
                 match side.tangent {
@@ -522,9 +569,31 @@ impl<'r> Weigh<'r> {
             };
             let n = edge.sides.len();
             let node = |(j, ([a, b], smooth)): (usize, (&[Side; 2], &bool))| corner(by(a, Some(j), 1.0), by(b, (j + 1).checked_rem(n), 0.0), *smooth);
-            edge.sides.iter().zip(&edge.smooth).enumerate().map(node).collect()
+            let mut out: Vec<Vec2> = edge.sides.iter().zip(&edge.smooth).enumerate().map(node).collect();
+            if matches!(self.gain, Gain::Axes(_)) {
+                return out;
+            }
+            // A short edge between two strokes, as where the two sides of a notch meet, would turn round when they part. It
+            // goes as it is to where the edges beside it meet.
+            for j in (0..n).filter(|j| track.straight(*j)) {
+                let (Some(i), Some(next)) = (track.ring.prev(j), track.ring.next(j)) else { continue };
+                let (a, b) = track.ends(j);
+                let (Some(from), Some(to)) = (out.get(i).copied(), out.get(j).copied()) else { continue };
+                if i == j || (b - a + to - from).dot(b - a) > TURNS * (b - a).hypot2() {
+                    continue;
+                }
+                let (Some([before, _]), Some([_, after])) = (edge.sides.get(i), edge.sides.get(j)) else { continue };
+                let both = corner(by(before, Some(i), 1.0), by(after, Some(next), 0.0), false);
+                for k in [i, j] {
+                    if let Some(slot) = out.get_mut(k) {
+                        *slot = both;
+                    }
+                }
+            }
+            out
         };
-        self.edges.iter().enumerate().map(|(c, edge)| edge.as_ref().map(|edge| of(c, edge)).unwrap_or_default()).collect()
+        let pairs = self.tracks.iter().zip(&self.edges).enumerate();
+        pairs.map(|(c, (track, edge))| track.as_ref().zip(edge.as_ref()).map(|pair| of(c, pair)).unwrap_or_default()).collect()
     }
 
     /// Lowers the factors that push the ends of a segment together until too little is left of it; whether there was one.

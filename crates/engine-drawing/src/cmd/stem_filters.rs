@@ -38,12 +38,14 @@ use glyphcraft_model::{Font, Glyph, Layer, MAX_OUTLINE_ELEMENTS, Metrics, ModelE
 use glyphcraft_pathops::stem_filters::{
     self as sf, AdjustStems, ChangeWeight, ChangeXHeight, CondenseExtend, CounterMode, PositionMap, StemRule, WeightMethod,
 };
+use glyphcraft_pathops::strokes::Strokes;
 use glyphcraft_pathops::{self as po, Contour, NodeKind as PKind, contours_from_bez, round_to_grid};
 use serde_json::{Map, json};
 
 use super::common::{Outcome, Scope, each_layer, grid, in_range, master_metrics, scope};
 use super::keep_marks::{as_drawn, follow};
 use super::layer_display::resolved;
+use super::weight_numbers::{Asked, Wanted};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -79,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Change Weight…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], amount: units (how much thicker every stem gets; negative thins, within ±1000), horizontal?: units (how much thicker horizontal strokes get, default `amount`; a leaning stroke gets something between the two), keep?: \"sidebearings\" (default: both stay and the width grows or shrinks with the stems; counters shrink as the letter gets bolder) | \"width\" (the advance width stays and the sidebearings change; default for CJK, Hangul and kana characters with method auto or cjk) | \"counters\" (counters keep their widths and so do the sidebearings; the letter gets wider), method?: \"auto\" (default: cjk for CJK, Hangul and kana characters, else lcg) | \"lcg\" (keep the zones: letter heights stay) | \"cjk\" (only expand) | \"custom\" (lcg with the given zones), zones?: {bottom: y, top: y, serifHeight?: units} (default: the baseline, the x-height for lowercase and the cap height for the rest, serif height 0), cleanup?: bool (remove overlaps after, default false), components?: bool (default true)} thickens or thins the outline; unlocked anchors move across with their stems, the glyphs that components show change too (through nested ones, each once; not marks; `components: false` leaves them), and heights stay. No edge takes more than a part of the counter or the stroke in front of it, so small counters stay open and thin strokes stay whole. A drawing that would cross itself or close up gets three, two or one quarter of the change, else none, and is named in `limited` with that share; one with a part too thin for the whole of a negative change stays as it was (share 0) → {glyphs: [changed], skipped: [{glyph, layer?, reason}], limited?: [{glyph, layer, share: 0 to 0.75}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], thick?: units (how thick the thick strokes become), thin?: units (how thick the thin ones become; default: what usually goes with `thick`, see `filter.strokeThickness`), thickNow?: units, thinNow?: units (how thick they are; default: each master's own, as `filter.strokeThickness` gives them) | addThick?: units, addThin?: units (added to each master's own numbers, for a change of several masters at once) | amount?: units (how much thicker every stem gets; negative thins, within ±1000), horizontal?: units (with `amount`: how much thicker horizontal strokes get, default `amount`; a leaning stroke gets something between the two), keep?: \"sidebearings\" (default: both stay and the width grows or shrinks with the stems; counters shrink as the letter gets bolder) | \"width\" (the advance width stays and the sidebearings change; default for CJK, Hangul and kana characters with method auto or cjk) | \"counters\" (counters keep their widths and so do the sidebearings; the letter gets wider), method?: \"auto\" (default: cjk for CJK, Hangul and kana characters, else lcg) | \"lcg\" (keep the zones: letter heights stay) | \"cjk\" (only expand) | \"custom\" (lcg with the given zones), zones?: {bottom: y, top: y, serifHeight?: units} (default: the baseline, the x-height for lowercase and the cap height for the rest, serif height 0), cleanup?: bool (remove overlaps after, default false), components?: bool (default true)} thickens or thins the outline. With `thick`, `thin`, `addThick` or `addThin` each stroke changes by how thick it is, whichever way it runs: one at most as thick as the thin strokes in their proportion, one at least as thick as the thick strokes in theirs, and one between them on the straight line between the two; where the two are within 6% of each other, all change by the share of the thick ones. Unlocked anchors move across with their stems, the glyphs that components show change too (through nested ones, each once; not marks; `components: false` leaves them), and heights stay. No edge takes more than a part of the counter or the stroke in front of it, so small counters stay open and thin strokes stay whole. A drawing that would cross itself or close up gets three, two or one quarter of the change, else none, and is named in `limited` with that share; one with a part too thin for the whole of a negative `amount` stays as it was (share 0) → {glyphs: [changed], skipped: [{glyph, layer?, reason}], limited?: [{glyph, layer, share: 0 to 0.75}]}",
             has_doc,
             change_weight
         )
@@ -112,6 +114,8 @@ pub fn specs() -> Vec<CommandSpec> {
 /// What a stem filter reads of a layer.
 struct Cx<'a> {
     glyph: &'a str,
+    /// The master of the layer.
+    master: &'a str,
     metrics: Metrics,
     unicode: Option<u32>,
     width: f64,
@@ -339,8 +343,10 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
             if matches!(whole, Err(TooMuch::Layer)) {
                 return Ok(Some(TOO_LARGE.into()));
             }
+            let master_id = layer.master.clone();
             let cx = Cx {
                 glyph: name,
+                master: &master_id,
                 metrics: layer_metrics,
                 unicode: unicodes.get(name).copied().flatten(),
                 width: layer.width,
@@ -692,7 +698,9 @@ fn is_lowercase(cx: &Cx) -> bool {
 
 fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("filter.changeWeight", v)?;
-    let amount = p.f64("amount")?;
+    let wanted = Wanted::parse(&p)?;
+    let by_thickness = wanted.is_some();
+    let amount = if by_thickness { 0.0 } else { p.f64("amount")? };
     let level = p.opt_f64("horizontal")?.unwrap_or(amount);
     let method = p.opt_str("method")?.unwrap_or("auto");
     if !["auto", "lcg", "cjk", "custom"].contains(&method) {
@@ -714,7 +722,7 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`keep` must be sidebearings, width or counters, got `{other}`")));
     }
     let cleanup = p.bool_or("cleanup", false)?;
-    let options = |cx: &Cx| {
+    let options = |cx: &Cx, strokes: Option<Strokes>| {
         let method = match method {
             "cjk" => WeightMethod::Cjk,
             "auto" if cx.unicode.is_some_and(is_cjk) => WeightMethod::Cjk,
@@ -724,7 +732,7 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
         let (bottom, top, serif_height) = zones.unwrap_or((0.0, if is_lowercase(cx) { m.x_height } else { m.cap_height }, 0.0));
         let counters = if keep == Some("counters") { CounterMode::Retain } else { CounterMode::Squish };
         ChangeWeight {
-            strokes: None,
+            strokes,
             amount,
             level,
             em: cx.em,
@@ -739,6 +747,7 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let first = Cx {
         glyph: "",
+        master: "",
         metrics: Metrics { x_height: 500.0, cap_height: 700.0, ..Metrics::default() },
         unicode: None,
         width: 0.0,
@@ -747,12 +756,17 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
         composite: false,
         whole: None,
     };
-    validate(&p, sf::change_weight(&[], &options(&first)))?;
+    validate(&p, sf::change_weight(&[], &options(&first, None)))?;
+    let mut asked = match wanted {
+        Some(wanted) => Some(Asked::new(Arc::clone(&s.doc()?.font), s.glyph_data()?, wanted)),
+        None => None,
+    };
     let out = run_layers(s, &p, "Change Weight", |cx, contours, work| {
-        let options = options(cx);
+        let strokes = asked.as_mut().map(|asked| asked.of(&p, cx.glyph, cx.master)).transpose()?;
+        let options = options(cx, strokes);
         let out = sf::change_weight_within(contours, cx.whole.as_deref(), &options, work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
-        // A letter that is made lighter gets the whole change or none.
-        if (amount < 0.0 || level < 0.0) && out.share < 1.0 {
+        // A letter that is made lighter by an amount gets the whole change or none.
+        if !by_thickness && (amount < 0.0 || level < 0.0) && out.share < 1.0 {
             return Ok(Some(Change { share: 0.0, ..Change::moved(contours.to_vec()) }));
         }
         let keep_width = keep == Some("width") || (keep.is_none() && options.method == WeightMethod::Cjk);
@@ -829,7 +843,8 @@ fn condense_extend(s: &mut Session, v: &Value) -> Result<Value> {
         width: cx.width,
         grid: cx.grid,
     };
-    let first = Cx { glyph: "", metrics: Metrics::default(), unicode: None, width: 0.0, grid: 0.0, em: 1000.0, composite: false, whole: None };
+    let first =
+        Cx { glyph: "", master: "", metrics: Metrics::default(), unicode: None, width: 0.0, grid: 0.0, em: 1000.0, composite: false, whole: None };
     validate(&p, sf::condense_extend(&[], &options(&first)))?;
     let out = run_layers(s, &p, "Condense / Extend", |cx, contours, work| {
         let out =
@@ -854,7 +869,7 @@ fn change_x_height(s: &mut Session, v: &Value) -> Result<Value> {
         |cx: &Cx| ChangeXHeight { from: from.unwrap_or(cx.metrics.x_height), to, serif_height, ascender: cx.metrics.ascender, grid: cx.grid };
     let font = s.font()?;
     let metrics = font.masters.first().map(|m| master_metrics(font, m)).unwrap_or_default();
-    let first = Cx { glyph: "", metrics, unicode: None, width: 0.0, grid: 0.0, em: 1000.0, composite: false, whole: None };
+    let first = Cx { glyph: "", master: "", metrics, unicode: None, width: 0.0, grid: 0.0, em: 1000.0, composite: false, whole: None };
     validate(&p, sf::change_x_height(&[], &options(&first)))?;
     let out = run_layers(s, &p, "Change x-Height", |cx, contours, _| {
         let o = options(cx);

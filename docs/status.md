@@ -10,7 +10,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 
 - **R4.5 (Offset Curve, Change Weight, Trace Pages): works in the app.** Offset Curve moves the nodes that are there, in every
   master, to the same place of the outline (`crates/pathops/src/filters/offset_in_place.rs`, `offset_shares.rs`); where a stroke
-  is too thin for a negative offset its edges move by less. Change Weight has a number of its own for horizontal strokes; Trace Pages has
+  is too thin for a negative offset its edges move by less. Change Weight takes how thick the thick and the thin strokes become
+  (`crates/pathops/src/strokes.rs`, `cmd/weight_numbers.rs`); its window still asks for units. Trace Pages has
   *Tidy* for handwriting. Open: a solid
   shape that is cut off by the edge of a scan counts as a shadow.
 - **FONTS.1 (fonts for every script): works in the app on Linux.** `cargo fonts` (`xtask/fonts`) fetches 174 files for 163,000

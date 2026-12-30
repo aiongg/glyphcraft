@@ -43,6 +43,7 @@ pub mod transform;
 pub mod transform_layers;
 pub mod view_switches;
 pub mod weight_kinks;
+pub mod weight_numbers;
 pub mod weight_stems;
 pub mod width_points;
 

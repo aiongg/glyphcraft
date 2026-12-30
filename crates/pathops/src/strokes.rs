@@ -90,11 +90,6 @@ impl Strokes {
         }
     }
 
-    /// The most that a stroke named here changes.
-    pub(crate) fn most(&self) -> f64 {
-        (self.thick.1 - self.thick.0).abs().max((self.thin.1 - self.thin.0).abs())
-    }
-
     fn half(&self, now: f64) -> f64 {
         (self.becomes(now) - now) / 2.0
     }
@@ -191,7 +186,7 @@ impl Ink {
     fn ribs(&self, ring: usize, track: &Track<'_>, j: usize, reach: f64) -> Vec<Rib> {
         let weight = track.length(j) / SPOTS.len() as f64;
         let rib = |at: f64| {
-            let (p, run) = track.along(j, at)?;
+            let (p, run) = track.on_lines(j, at)?;
             let (width, shows) = self.across(ring, p, run, reach)?;
             Some(Rib { at, width, weight, shows, run })
         };
@@ -433,10 +428,11 @@ pub(crate) fn gains(rings: &[Option<Ring>], whole: &[Option<Ring>], ink_left: &[
         ribs.push(list);
     }
     let widths = of_lines(&tracks, &ribs);
-    let (mut each, mut level) = (Vec::with_capacity(tracks.len()), Vec::with_capacity(tracks.len()));
+    let (mut each, mut thick, mut level) = (Vec::with_capacity(tracks.len()), Vec::with_capacity(tracks.len()), Vec::with_capacity(tracks.len()));
     for ((track, ribs), widths) in tracks.iter().zip(&ribs).zip(&widths) {
         let Some(track) = track else {
             each.push(Vec::new());
+            thick.push(Vec::new());
             level.push(Vec::new());
             continue;
         };
@@ -446,12 +442,14 @@ pub(crate) fn gains(rings: &[Option<Ring>], whole: &[Option<Ring>], ink_left: &[
             small.min(strokes.thick.0)
         };
         let along = thickness(track, ribs, widths);
-        let half = |j: usize, end: bool| strokes.half(along.as_ref().and_then(|a| a.get(j, end)).unwrap_or_else(alone));
-        let halves: Vec<[f64; 2]> = (0..n).map(|j| [half(j, false), half(j, true)]).collect();
+        let width = |j: usize, end: bool| along.as_ref().and_then(|a| a.get(j, end)).unwrap_or_else(alone);
+        let own: Vec<[f64; 2]> = (0..n).map(|j| [width(j, false), width(j, true)]).collect();
+        let halves: Vec<[f64; 2]> = own.iter().map(|ends| ends.map(|now| strokes.half(now))).collect();
+        thick.push(own);
         level.push(levels(track, &halves));
         each.push(halves);
     }
-    Some(Gain::Each { each, level })
+    Some(Gain::Each { each, widths: thick, level })
 }
 
 /// For each node, half of what the level strokes gain between which it lies along the outline.
@@ -498,3 +496,20 @@ fn levels(track: &Track<'_>, halves: &[[f64; 2]]) -> Vec<f64> {
 }
 
 const _: () = assert!(GOES_ON_DEGREES < SMOOTH_DEGREES);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stroke_becomes_what_its_thickness_says() {
+        let strokes = Strokes { thick: (156.0, 280.0), thin: (96.0, 118.0) };
+        // The numbers named; the bowl of a U; the bar of an A, under the thin strokes; a dot, over the thick ones.
+        for (now, wanted) in [(156.0, 280.0), (96.0, 118.0), (122.0, 188.2), (91.0, 111.9), (200.0, 359.0), (0.0, 0.0)] {
+            assert!((strokes.becomes(now) - wanted).abs() < 0.05, "{now}: {}", strokes.becomes(now));
+        }
+        // As good as one: the share of the thick ones for all, whatever is named for the thin ones.
+        let alike = Strokes { thick: (100.0, 160.0), thin: (95.0, 100.0) };
+        assert!((alike.becomes(95.0) - 152.0).abs() < 1e-9 && (alike.becomes(20.0) - 32.0).abs() < 1e-9);
+    }
+}

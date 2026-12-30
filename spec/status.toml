@@ -74,7 +74,7 @@
 "2.2.2" = { engine = "complete", window = "complete", old_window = "complete" }
 "2.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "2.2.4" = { engine = "mostly", window = "mostly", old_window = "none", missing = "At half the width or less, dense or very heavy letters lose thickness" }
-"2.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
+"2.3.1" = { engine = "mostly", window = "partial", old_window = "partial", missing = "The window still asks for units to add; it has no Thick and Thin, no Light and Bold" }
 "2.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.4" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not there yet" }

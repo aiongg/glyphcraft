@@ -200,6 +200,7 @@ mod targets;
 mod text;
 pub use glyphcraft_engine_drawing::cmd::transform;
 use glyphcraft_engine_drawing::cmd::weight_kinks;
+use glyphcraft_engine_drawing::cmd::weight_numbers;
 use glyphcraft_engine_drawing::cmd::weight_stems;
 pub use glyphcraft_engine_export::cmd::web_page;
 use glyphcraft_engine_glyphs::cmd::text_preview;
@@ -543,6 +544,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     glyph_sources::specs,
     glyph_sources_query::specs,
     weight_stems::specs,
+    weight_numbers::specs,
     weight_kinks::specs,
     instance_masters::specs,
     name_particles::specs,
