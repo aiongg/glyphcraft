@@ -498,10 +498,7 @@ impl Reading {
 
     /// The row of a letter that stands alone, with the size that goes with its name.
     fn sized_again(&self, row: &Row, name: Option<u32>) -> Option<Row> {
-        let [atom] = row.atoms.as_slice() else { return None };
-        let sizes = Alone { shapes: &self.shapes, names: &self.names, capitals: self.capitals };
-        let (x_height, base) = sizes.size(&atom.bits, name.or(atom.name));
-        Some(Row::alone(Baseline::level(base), x_height, atom.clone()))
+        sized(&Alone { shapes: &self.shapes, names: &self.names, capitals: self.capitals }, row, name)
     }
 
     /// Names the lines of a page that are not typed, or one of them.
@@ -511,6 +508,14 @@ impl Reading {
             let learned: BTreeMap<u32, Vec<f64>> = l.learned.iter().map(|(&n, v)| (n, v.to_vec())).collect();
             l.named = names::suggest(&l.row, &mut self.names, &l.fonts, &learned, l.word_gap, s.unlike);
             l.missing.clear();
+            // Its size was a guess until now.
+            if l.alone
+                && let [named] = l.named.as_slice()
+                && named.name != u32::MAX
+                && let Some(row) = sized(&Alone { shapes: &self.shapes, names: &self.names, capitals: self.capitals }, &l.row, Some(named.name))
+            {
+                l.row = Arc::new(row);
+            }
             l.letters = Arc::new(letters(&s.ink, &s.page.ink, l, &self.names));
         }
     }
@@ -944,6 +949,13 @@ impl Reading {
             picture,
         })
     }
+}
+
+/// The row of a letter that stands alone, with the size of the letter `name`, or of its own name.
+fn sized(sizes: &Alone, row: &Row, name: Option<u32>) -> Option<Row> {
+    let [atom] = row.atoms.as_slice() else { return None };
+    let (x_height, base) = sizes.size(&atom.bits, name.or(atom.name));
+    Some(Row::alone(Baseline::level(base), x_height, atom.clone()))
 }
 
 fn alone(sizes: &Alone, bits: Bits, name: Option<u32>, marked: bool) -> Row {

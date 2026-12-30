@@ -279,7 +279,9 @@ impl TracePages {
         top += size::row(ROW);
         label(ui, row(top), "Typed");
         let typed = sheet.lines.iter().filter(|line| line.typed.is_some()).count();
-        value(ui, row(top), &format!("{typed} of {} lines", sheet.lines.len()), look.quiet);
+        // A line whose letters were all taken out stays as an empty one.
+        let lines = sheet.lines.iter().filter(|line| line.typed.is_some() || !line.letters.is_empty()).count();
+        value(ui, row(top), &format!("{typed} of {lines} lines"), look.quiet);
         let doubtful = count_doubtful(sheet);
         if doubtful > 0 {
             top += size::row(ROW);
