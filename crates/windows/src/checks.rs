@@ -9,7 +9,7 @@ use egui::{Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
 use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, warning};
-use glyphcraft_widgets::code_place::{show_code, show_exports, show_master, show_metrics, show_names};
+use glyphcraft_widgets::code_place::{show_code, show_exports, show_master, show_metrics, show_name, show_names};
 use glyphcraft_widgets::fields::{Cursor, typing_lines};
 
 use crate::opened::{Opened, Spotted};
@@ -139,6 +139,7 @@ enum Deed {
     Metrics(Option<String>),
     Exports,
     FontInfo,
+    Name(&'static str),
     /// A parameter of one instance.
     Value {
         instance: usize,
@@ -462,6 +463,7 @@ impl Checks {
             Deed::Master(id) => show_master(ui, cx, &id),
             Deed::Exports => show_exports(ui, cx),
             Deed::FontInfo => show_names(ui, cx),
+            Deed::Name(key) => show_name(ui, cx, key),
             Deed::Metrics(master) => show_metrics(ui, cx, master.as_deref()),
             Deed::StopIgnoring(check, glyphs) => self.stop_ignoring(cx, check, glyphs),
             Deed::Ignore(check, label, glyphs) => {

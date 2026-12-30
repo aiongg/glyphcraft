@@ -133,6 +133,26 @@ pub fn take_exports(ui: &Ui, font: u64) -> bool {
     })
 }
 
+fn asked_name() -> Id {
+    Id::unique("glyphcraft.nameInFontInfo")
+}
+
+/// Opens Font Info on its page Font with the cursor in the field of the name `key`, which is added if the font lacks it.
+pub fn show_name(ui: &Ui, cx: &Cx<'_>, key: &'static str) {
+    if let Some(doc) = cx.doc() {
+        ui.data_mut(|data| data.insert_temp(asked_name(), (doc.id, key)));
+    }
+    show_names(ui, cx);
+}
+
+/// The name field that was asked for in the font `font`, once.
+pub fn take_name(ui: &Ui, font: u64) -> Option<&'static str> {
+    ui.data_mut(|data| {
+        let here = data.get_temp::<(u64, &'static str)>(asked_name()).is_some_and(|asked| asked.0 == font);
+        if here { data.remove_temp::<(u64, &'static str)>(asked_name()).map(|asked| asked.1) } else { None }
+    })
+}
+
 fn asked_metrics() -> Id {
     Id::unique("glyphcraft.metricsInFontInfo")
 }
