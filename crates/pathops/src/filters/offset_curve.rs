@@ -18,7 +18,8 @@
 //!   of opposite signs run as two passes, horizontal first.
 //! - Keep Compatible ([`super::offset_in_place`]). Every node moves to where the offset lines of its
 //!   two segments meet, and every handle is refitted to the new ends, so the result has the same
-//!   nodes as the input and stays compatible between masters. Nothing is merged or removed.
+//!   nodes as the input and stays compatible between masters. Nothing is merged or removed. Where a
+//!   stroke is too thin for a negative offset, its edges move by less.
 //!
 //! Without a stroke, both read the filled side from nesting, as Correct Path Direction does, so a
 //! counter shrinks as the outline grows whichever way it is drawn.
@@ -33,6 +34,7 @@
 
 use glyphcraft_geom::{ParamCurve, Point, Vec2};
 
+pub use super::offset_in_place::covered_edges;
 use super::offset_in_place::{in_place, moved_ring};
 use super::round_corners::fill_sides;
 use super::{Args, Context, Filter, Input, Item, Param, ParamKind, Slot, Value};
@@ -111,15 +113,6 @@ const PARAMS: &[Param] = &[
         doc: "move every node and handle in place and add or remove none, so masters stay compatible; less accurate on curves",
     },
     Param {
-        key: "exactWhereThin",
-        label: "Exact Where Thin",
-        kind: ParamKind::Bool,
-        default: Value::Bool(false),
-        required: false,
-        slot: Slot::None,
-        doc: "with keepCompatible: paths whose strokes are thinner than the offset, which no node in place can draw, are offset the exact way, with other nodes; not for strokes",
-    },
-    Param {
         key: "capStyle",
         label: "Cap Style",
         kind: ParamKind::Choice(CAP_STYLES),
@@ -130,7 +123,7 @@ const PARAMS: &[Param] = &[
     },
 ];
 
-const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), shapes?: [index] (with `glyph`: the paths to change, instead of all), horizontal: units (-10000 to 10000), vertical?: units (-10000 to 10000, default: horizontal), makeStroke?: bool (default false), autoStroke?: bool (default false), position?: percent (0 to 100, default 50), keepCompatible?: bool (default false), exactWhereThin?: bool (default false), capStyle?: \"flat\" | \"square\" | \"round\" | \"roundInset\" | \"aligned\" (default \"flat\")} moves the outline sideways: vertical edges by horizontal units and horizontal edges by vertical units, outward for positive values and inward for negative ones, with sharp corners; an open path moves to the right of its direction. With makeStroke every path becomes a stroke outline, horizontal and vertical units wide on each side at position 50 (0: all on the left of the path direction, 100: all on the right), with capStyle at the ends of open paths; autoStroke makes a centered stroke that keeps the layer's height. Curves gain nodes where the offset needs them and overlaps are removed, unless keepCompatible: then every node and handle moves in place and only caps add nodes, so masters stay compatible, what an offset swallows shrinks onto the point where the edges beside it cross, and with exactWhereThin paths with strokes thinner than the offset are offset the exact way and their glyphs listed in `thin`. Components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: OffsetCurve; horizontal; vertical; makestroke; position (a fraction from 0 to 1, or auto for autoStroke) → {glyphs: [names], skipped: [{glyph, layer?, reason}], thin?: [names]}";
+const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), shapes?: [index] (with `glyph`: the paths to change, instead of all), horizontal: units (-10000 to 10000), vertical?: units (-10000 to 10000, default: horizontal), makeStroke?: bool (default false), autoStroke?: bool (default false), position?: percent (0 to 100, default 50), keepCompatible?: bool (default false), covered?: {glyph: [[shape, node]]}, capStyle?: \"flat\" | \"square\" | \"round\" | \"roundInset\" | \"aligned\" (default \"flat\")} moves the outline sideways: vertical edges by horizontal units and horizontal edges by vertical units, outward for positive values and inward for negative ones, with sharp corners; an open path moves to the right of its direction. With makeStroke every path becomes a stroke outline, horizontal and vertical units wide on each side at position 50 (0: all on the left of the path direction, 100: all on the right), with capStyle at the ends of open paths; autoStroke makes a centered stroke that keeps the layer's height. Curves gain nodes where the offset needs them and overlaps are removed, unless keepCompatible: then every node and handle moves in place and only caps add nodes, so masters stay compatible, what an offset swallows shrinks onto the point where the edges beside it cross, and where a stroke is too thin for a negative offset its edges move by less, so that a fifth of its width stays. For that the masters of a glyph that match are looked at together; `covered` {glyph: [[shape, node]]} names the edges inside other ink instead, by the nodes that end them. Components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: OffsetCurve; horizontal; vertical; makestroke; position (a fraction from 0 to 1, or auto for autoStroke) → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
 
 impl Filter for OffsetCurve {
     fn id(&self) -> &'static str {
@@ -162,10 +155,9 @@ impl Filter for OffsetCurve {
             auto,
             position: if auto { 50.0 } else { args.number("position") },
             compatible: args.flag("keepCompatible"),
-            exact_where_thin: args.flag("exactWhereThin"),
             cap: CapStyle::from_word(args.word("capStyle")),
         };
-        let out = offset_curve(contours, &options, cx.grid)?;
+        let out = offset_curve_alike(contours, &options, cx.grid, cx.alike)?;
         // The offsets, joins and caps are built as cubics; a quadratic layer gets them back as
         // quadratic splines.
         if cx.quadratic || contours_quadratic(contours) == Some(true) {
@@ -261,14 +253,22 @@ pub struct OffsetOptions {
     pub position: f64,
     /// Move nodes and handles in place; add or remove none (Keep Compatible).
     pub compatible: bool,
-    /// With `compatible`: an outline whose strokes are thinner than the offset is built the exact way instead.
-    pub exact_where_thin: bool,
     pub cap: CapStyle,
 }
 
 /// Offset Curve on one layer's contours; the module docs describe the geometry. Points are rounded
 /// to multiples of `grid` units (0: not rounded).
 pub fn offset_curve(contours: &[Contour], o: &OffsetOptions, grid: f64) -> Result<Vec<Contour>, PathOpError> {
+    offset_curve_alike(contours, o, grid, None)
+}
+
+/// [`offset_curve`] with the edges inside other ink that all masters have, as [`covered_edges`] gives them for one.
+pub fn offset_curve_alike(
+    contours: &[Contour],
+    o: &OffsetOptions,
+    grid: f64,
+    covered: Option<&[(usize, usize)]>,
+) -> Result<Vec<Contour>, PathOpError> {
     for (name, v) in [("horizontal", o.horizontal), ("vertical", o.vertical)] {
         if !v.is_finite() {
             return Err(PathOpError::NotFinite);
@@ -293,8 +293,7 @@ pub fn offset_curve(contours: &[Contour], o: &OffsetOptions, grid: f64) -> Resul
         let rings = if o.auto { squeeze(rings, pen.y) } else { rings };
         stroke(contours, &rings, pen, o.position / 100.0, o.cap, o.compatible, grid)?
     } else if o.compatible {
-        let moved = in_place(contours, &rings, Vec2::new(o.horizontal, o.vertical), grid)?;
-        if moved.thin && o.exact_where_thin { offset_exact(contours, &rings, o.horizontal, o.vertical, grid)? } else { moved.contours }
+        in_place(contours, &rings, Vec2::new(o.horizontal, o.vertical), grid, covered)?
     } else {
         offset_exact(contours, &rings, o.horizontal, o.vertical, grid)?
     };
@@ -726,16 +725,7 @@ mod tests {
     const KAPPA: f64 = 0.552_284_749_830_793_4;
 
     fn options(h: f64, v: f64) -> OffsetOptions {
-        OffsetOptions {
-            horizontal: h,
-            vertical: v,
-            stroke: false,
-            auto: false,
-            position: 50.0,
-            compatible: false,
-            exact_where_thin: false,
-            cap: CapStyle::Flat,
-        }
+        OffsetOptions { horizontal: h, vertical: v, stroke: false, auto: false, position: 50.0, compatible: false, cap: CapStyle::Flat }
     }
 
     fn stroked(h: f64, cap: CapStyle) -> OffsetOptions {
@@ -781,6 +771,11 @@ mod tests {
 
     fn near(r: Rect, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
         [r.x0 - x0, r.y0 - y0, r.x1 - x1, r.y1 - y1].iter().all(|d| d.abs() < 1e-3)
+    }
+
+    /// The nodes in their order.
+    fn places(c: &Contour) -> Vec<(f64, f64)> {
+        c.nodes.iter().map(|n| (n.point.x, n.point.y)).collect()
     }
 
     fn on_curve(c: &Contour) -> Vec<(f64, f64)> {
@@ -930,22 +925,50 @@ mod tests {
         assert!(near(bounds(&out), -20.0, -20.0, 220.0, 220.0));
     }
 
-    /// A stroke thinner than the offset has no outline with the same nodes; a hairline just thick enough keeps them.
+    /// A stroke too thin for the offset keeps a fifth of its width, a thick one takes all of it.
     #[test]
-    fn exact_where_thin_only_for_strokes_thinner_than_the_offset() {
-        // A stem 60 wide with a bar 14 high.
-        let t = [poly(true, &[(0.0, 0.0), (60.0, 0.0), (60.0, 100.0), (200.0, 100.0), (200.0, 114.0), (60.0, 114.0), (60.0, 200.0), (0.0, 200.0)])];
-        let by = |h: f64| offset_curve(&t, &OffsetOptions { compatible: true, exact_where_thin: true, ..options(h, h) }, 1.0).unwrap();
-        let kept = by(-5.0);
-        assert_eq!(on_curve(&kept[0])[6], (195.0, 105.0));
-        assert_eq!(kept[0].nodes.len(), 8);
-        let gone = by(-10.0);
-        assert_eq!(gone.len(), 1);
-        assert!(near(bounds(&gone), 10.0, 10.0, 50.0, 190.0), "{:?}", bounds(&gone));
-        // A dot smaller than the offset, whose edges would all change places.
-        let dot =
-            offset_curve(&[rect(0.0, 0.0, 14.0, 14.0)], &OffsetOptions { compatible: true, exact_where_thin: true, ..options(-10.0, -10.0) }, 1.0);
-        assert!(dot.unwrap().is_empty());
+    fn keep_compatible_leaves_a_fifth_of_a_thin_stroke() {
+        // A stem 60 wide with a bar 10 high.
+        let t = [poly(true, &[(0.0, 0.0), (60.0, 0.0), (60.0, 100.0), (200.0, 100.0), (200.0, 110.0), (60.0, 110.0), (60.0, 200.0), (0.0, 200.0)])];
+        let out = offset_curve(&t, &OffsetOptions { compatible: true, ..options(-10.0, -10.0) }, 1.0).unwrap();
+        assert_eq!(
+            places(&out[0]),
+            [(10.0, 10.0), (50.0, 10.0), (50.0, 104.0), (190.0, 104.0), (190.0, 106.0), (50.0, 106.0), (50.0, 190.0), (10.0, 190.0)]
+        );
+    }
+
+    /// A tail that ends inside a stem ends there in each master and between them, whatever is taken off.
+    #[test]
+    fn keep_compatible_keeps_the_end_of_a_tail_in_the_stem() {
+        let master = |stem: f64, tail: f64| {
+            [
+                rect(0.0, 0.0, stem, 300.0),
+                poly(true, &[(stem - 9.0, 100.0), (stem + 150.0, 90.0), (stem + 150.0, 90.0 + 2.0 * tail), (stem - 9.0, 100.0 + tail)]),
+            ]
+        };
+        let (a, b) = (master(20.0, 6.0), master(80.0, 60.0));
+        let covered = covered_edges(&a).unwrap();
+        assert_eq!(covered, [(1, 0)]);
+        assert_eq!(covered_edges(&b).unwrap(), covered);
+        let by = |master: &[Contour]| {
+            offset_curve_alike(master, &OffsetOptions { compatible: true, ..options(-12.0, -6.0) }, 0.0, Some(&covered)).unwrap()
+        };
+        let (a, b) = (by(&a), by(&b));
+        let half: Vec<Contour> = a
+            .iter()
+            .zip(&b)
+            .map(|(a, b)| {
+                let nodes = a.nodes.iter().zip(&b.nodes).map(|(a, b)| Node { point: a.point.midpoint(b.point), ..*a });
+                Contour::new(true, nodes.collect())
+            })
+            .collect();
+        for drawing in [&a, &b, &half] {
+            let stem = bounds(&drawing[..1]);
+            for at in [places(&drawing[1])[0], places(&drawing[1])[3]] {
+                assert!(at.0 > stem.x0 && at.0 < stem.x1, "{at:?} in {stem:?}");
+            }
+            assert!(places(&drawing[1])[3].1 > places(&drawing[1])[0].1);
+        }
     }
 
     #[test]

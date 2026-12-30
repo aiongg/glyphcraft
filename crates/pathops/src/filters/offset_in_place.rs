@@ -3,29 +3,30 @@
 //! - A node goes to where the offset lines of its two segments meet; the handles keep the direction of the path there and get
 //!   lengths fitted to the true offset. Parts of a curve that turn tighter than the pen, where the offset runs backwards, do
 //!   not count for the fit.
-//! - An edge inside the ink of another path, such as the end of a bar in a stem, is no edge of the letter: it moves only as
-//!   far as it must to stay inside ([`cover`]).
+//! - Where a stroke is too thin for a negative offset, its edges move by less ([`super::offset_shares`]).
+//! - An edge inside the ink of another path, such as the end of a bar in a stem, is no edge of the letter: it goes with its ends,
+//!   and those go square to the visible edge beside them. The end as a whole goes back where the ink around it, which gets
+//!   thinner, would no longer cover it ([`carry`]).
 //! - Where the moved edges on both sides of a piece cross, the piece is swallowed: a loop of the outline that lies nearer to the
 //!   drawing than the pen reaches. Its nodes and handles go onto the crossing ([`swallow`]). This is how offset curves are
 //!   trimmed elsewhere, but for the nodes that stay.
-//! - Where the edges of a stroke have passed each other after that, the stroke was thinner than the offset ([`InPlace::thin`]).
+//!
+//! A node has to stay at the same place of the outline in every master. So each place is a continuous function of the drawing, and
+//! the one thing that is decided, which edges lie inside other ink, is decided for all masters together ([`covered_edges`]).
+
+use std::collections::HashSet;
 
 use glyphcraft_geom::crossings::{SegmentCrossing, segment_crossing_pairs_within};
-use glyphcraft_geom::{Affine, BezPath, CubicBez, Line, Piece as Measured, Point, Rect, Shape, Vec2, crossings};
+use glyphcraft_geom::{Affine, CubicBez, ParamCurve, Piece as Measured, Point, Rect, Vec2, crossings};
 
+use super::offset_shares::{ALL, Hit, Ink, MOST_MEASURED, NEAR, Share, comes_nearer, is_smooth, share_at, shares};
 use super::round_corners::fill_sides;
 use crate::PathOpError;
 use crate::contour::{Contour, Node, NodeKind, Piece, RNode, Ring, Seg, round_to_grid};
-use crate::stroker::{JOIN_EPSILON, MITER_LIMIT, fit_along, fit_points, intersect, offset_at, offset_dir, reach, tangent, unit};
+use crate::stroker::{JOIN_EPSILON, MITER_LIMIT, fit_offsets, fit_points, intersect, offset_at, offset_dir, reach, tangent, unit};
 
-/// A node whose directions differ by less is smooth, in degrees.
-const SMOOTH_DEGREES: f64 = 6.0;
-/// Most segments of a layer in which edges inside other paths are looked for: the work grows with their square.
-const MOST_COVERED: usize = 3000;
 /// How deep an edge stays inside the other path, at least, where it was as deep before.
 const DEPTH: f64 = 4.0;
-/// A stroke has turned inside out where its edges have passed each other by more than this share of what the offset takes off it.
-const INSIDE_OUT: f64 = 0.25;
 /// Most box tests and curve comparisons for the crossings of one layer.
 const CROSSING_WORK: usize = 5_000_000;
 /// Most distances measured to tell the swallowed loops of one layer.
@@ -47,39 +48,89 @@ const LONG: f64 = 3.0;
 /// The most of the length of a ring that a loop can have: what is swallowed is a piece of an outline.
 const LARGEST: f64 = 0.5;
 
-pub(super) struct InPlace {
-    pub contours: Vec<Contour>,
-    /// A stroke is thinner than the offset and has turned inside out.
-    pub thin: bool,
+/// How a segment moves.
+#[derive(Clone, Copy, Debug)]
+enum Move {
+    /// By a share of the offset, which can differ along it.
+    Edge(Share),
+    /// With its ends, which move by these vectors.
+    Carried(Vec2, Vec2),
 }
 
-pub(super) fn in_place(contours: &[Contour], rings: &[Ring], pen: Vec2, grid: f64) -> Result<InPlace, PathOpError> {
+impl Move {
+    fn share(&self, t: f64) -> f64 {
+        match self {
+            Move::Edge(share) => share_at(share, t).0,
+            Move::Carried(..) => 0.0,
+        }
+    }
+
+    fn at(&self, c: &CubicBez, t: f64, pen: Vec2, k: f64) -> Option<Point> {
+        match self {
+            Move::Edge(share) => offset_at(c, t, pen, k * share_at(share, t).0),
+            Move::Carried(from, to) => Some(c.eval(t) + from.lerp(*to, t)),
+        }
+    }
+
+    /// The unit direction of the moved curve at `t`.
+    fn dir(&self, c: &CubicBez, t: f64, pen: Vec2, k: f64) -> Option<Vec2> {
+        let Move::Edge(share) = self else { return tangent(c, t) };
+        let (share, change) = share_at(share, t);
+        let dir = offset_dir(c, t, pen, k * share)?;
+        if change == 0.0 {
+            return Some(dir);
+        }
+        let length = c.p0.distance(c.p1) + c.p1.distance(c.p2) + c.p2.distance(c.p3);
+        unit(dir * length.max(JOIN_EPSILON) + reach(tangent(c, t)?, pen, k * change))
+    }
+
+    /// Whether the moved curve goes the way of the drawing at `t`.
+    fn forward(&self, c: &CubicBez, t: f64, pen: Vec2, k: f64) -> bool {
+        tangent(c, t).zip(offset_dir(c, t, pen, k * self.share(t))).is_some_and(|(a, b)| a.dot(b) > 0.0)
+    }
+}
+
+/// `covered`: the edges inside other ink, as [`covered_edges`] gives them for all masters; `None` for those of this drawing.
+pub(super) fn in_place(
+    contours: &[Contour],
+    rings: &[Ring],
+    pen: Vec2,
+    grid: f64,
+    covered: Option<&[(usize, usize)]>,
+) -> Result<Vec<Contour>, PathOpError> {
     let sides = fill_sides(contours, rings)?;
-    let covers = covers(rings, &sides, pen);
-    let mut distances = DISTANCE_WORK;
+    let covered: Vec<Vec<bool>> = match covered {
+        Some(edges) => {
+            let edges: HashSet<_> = edges.iter().copied().collect();
+            let is = |i: usize, node: &RNode| node.src.is_some_and(|src| edges.contains(&(i, src)));
+            rings.iter().enumerate().map(|(i, ring)| ring.nodes.iter().map(|node| ring.closed && is(i, node)).collect()).collect()
+        }
+        None => covered_in(rings, &sides),
+    };
     let mut crossed = CROSSING_WORK;
+    let shares = shares(rings, &sides, &covered, pen, &mut crossed);
+    let ends = Ends { ink: Ink::of(rings, &sides), shares: &shares, pen };
+    let mut distances = DISTANCE_WORK;
     let mut moved: Vec<Ring> = Vec::with_capacity(rings.len());
     for (i, ring) in rings.iter().enumerate() {
         // Outward is the side away from the fill; an open path moves to its right.
         let k = if ring.closed { -sides.get(i).copied().unwrap_or(0.0) } else { -1.0 };
-        if k == 0.0 {
+        let (Some(shares), Some(covered)) = (shares.get(i), covered.get(i)) else { continue };
+        if k == 0.0 || (ring.closed && covered.iter().all(|c| *c)) {
             moved.push(ring.clone());
             continue;
         }
-        let ks: Vec<f64> = (0..ring.len()).map(|j| k * covers.get(i).and_then(|c| c.get(j)).copied().unwrap_or(1.0)).collect();
-        let mut out = moved_by(ring, pen, k, &ks, true);
-        swallow(&mut out, ring, pen, &ks, &mut crossed, &mut distances);
+        let (mut out, moves) = moved_by(ring, pen, k, shares, covered, Some(&ends), true);
+        swallow(&mut out, ring, pen, (k, &moves), &mut crossed, &mut distances);
         moved.push(out);
     }
-    // An outline that grows can only close gaps and counters, which are then filled as they should be.
-    let thin = (pen.x < 0.0 || pen.y < 0.0) && turned_out(rings, &moved, &sides, pen);
     let contours = contours
         .iter()
         .zip(&moved)
         .zip(rings)
         .map(|((contour, moved), ring)| if moved == ring { contour.clone() } else { on_grid(moved.to_contour(), grid) })
         .collect();
-    Ok(InPlace { contours, thin })
+    Ok(contours)
 }
 
 fn on_grid(mut c: Contour, grid: f64) -> Contour {
@@ -93,45 +144,60 @@ fn on_grid(mut c: Contour, grid: f64) -> Contour {
 
 /// Side `k`'s offset of `ring` with the same nodes.
 pub(super) fn moved_ring(ring: &Ring, pen: Vec2, k: f64, keep_tags: bool) -> Ring {
-    moved_by(ring, pen, k, &vec![k; ring.len()], keep_tags)
+    moved_by(ring, pen, k, &vec![ALL; ring.len()], &vec![false; ring.len()], None, keep_tags).0
 }
 
-/// [`moved_ring`] with a number of its own for each segment, in `ks`; a smooth node goes by `k` where they differ.
-fn moved_by(ring: &Ring, pen: Vec2, k: f64, ks: &[f64], keep_tags: bool) -> Ring {
-    let of = |j: usize| ks.get(j).copied().unwrap_or(k);
-    let places: Vec<Point> = (0..ring.len()).map(|j| moved_node(ring, j, pen, k, (of(j), ring.next(j).map_or(k, of)))).collect();
-    let directions: Vec<[Option<Vec2>; 2]> = (0..ring.len()).map(|j| directions(ring, j, pen, (of(j), ring.next(j).map_or(k, of)))).collect();
+/// [`moved_ring`] with the share of each segment, and the segments that are `covered`: those go with their ends. Also gives how each
+/// segment moves.
+fn moved_by(ring: &Ring, pen: Vec2, k: f64, shares: &[Share], covered: &[bool], ends: Option<&Ends<'_>>, keep_tags: bool) -> (Ring, Vec<Move>) {
+    let share = |j: usize| shares.get(j).copied().unwrap_or(ALL);
+    let is_covered = |j: usize| covered.get(j).copied().unwrap_or(false);
+    let mut places: Vec<Point> = (0..ring.len())
+        .map(|j| {
+            let at = |j: usize, t: f64| (!is_covered(j)).then(|| k * share_at(&share(j), t).0);
+            moved_node(ring, j, pen, (at(j, 1.0), ring.next(j).and_then(|j| at(j, 0.0))))
+        })
+        .collect();
+    if ring.closed {
+        carry(ring, &mut places, covered, ends);
+    }
+    let by = |j: Option<usize>| j.and_then(|j| Some(*places.get(j)? - ring.nodes.get(j)?.node.point)).unwrap_or(Vec2::ZERO);
+    let moves: Vec<Move> =
+        (0..ring.len()).map(|j| if is_covered(j) { Move::Carried(by(ring.prev(j)), by(Some(j))) } else { Move::Edge(share(j)) }).collect();
+    let directions: Vec<[Option<Vec2>; 2]> = (0..ring.len()).map(|j| directions(ring, j, pen, k, &moves)).collect();
     let tag = |n: &Node| Node { tag: if keep_tags { n.tag } else { None }, ..*n };
     let nodes = ring
         .nodes
         .iter()
+        .zip(&moves)
         .enumerate()
-        .map(|(j, r)| {
+        .map(|(j, (r, how))| {
             let to = places.get(j).copied().unwrap_or(r.node.point);
             let before = ring.prev(j);
             let from = before.and_then(|i| places.get(i).copied());
-            let ctrl = match (ring.seg(j), from) {
-                (Some(seg), Some(from)) if seg.is_curve() => {
+            let ctrl = match (ring.seg(j), from, how) {
+                (Some(seg), Some(from), Move::Edge(_)) if seg.is_curve() => {
                     let leaves = before.and_then(|i| directions.get(i)).and_then(|d| d[1]);
-                    moved_handles(&seg, [from, to], [leaves, directions.get(j).and_then(|d| d[0])], pen, of(j))
+                    moved_handles(&seg, [from, to], [leaves, directions.get(j).and_then(|d| d[0])], pen, k, how)
+                }
+                (_, _, Move::Carried(a, b)) => {
+                    let last = r.ctrl.len().saturating_sub(1).max(1) as f64;
+                    r.ctrl.iter().enumerate().map(|(i, n)| Node { point: n.point + a.lerp(*b, i as f64 / last), ..*n }).collect()
                 }
                 _ => r.ctrl.clone(),
             };
             RNode { node: tag(&Node { point: to, ..r.node }), ctrl: ctrl.iter().map(&tag).collect(), src: r.src, mark: false }
         })
         .collect();
-    Ring { closed: ring.closed, nodes }
+    (Ring { closed: ring.closed, nodes }, moves)
 }
 
-fn is_smooth(a: Vec2, b: Vec2) -> bool {
-    a.cross(b).atan2(a.dot(b)).abs().to_degrees() < SMOOTH_DEGREES
-}
-
-fn moved_node(ring: &Ring, j: usize, pen: Vec2, k: f64, (kin, kout): (f64, f64)) -> Point {
+/// Where node `j` goes, by the sides and shares of the edges at it. An edge inside other ink has none (`None`): the node goes square
+/// to the other one.
+fn moved_node(ring: &Ring, j: usize, pen: Vec2, (kin, kout): (Option<f64>, Option<f64>)) -> Point {
     let Some(p) = ring.nodes.get(j).map(|r| r.node.point) else { return Point::ZERO };
-    match (ring.tangent_in(j), ring.tangent_out(j)) {
-        (Some(a), Some(b)) => {
-            let (kin, kout) = if kin != kout && is_smooth(a, b) { (k, k) } else { (kin, kout) };
+    match (ring.tangent_in(j).zip(kin), ring.tangent_out(j).zip(kout)) {
+        (Some((a, kin)), Some((b, kout))) => {
             let (wa, wb) = (reach(a, pen, kin), reach(b, pen, kout));
             let (ae, bs) = (p + wa, p + wb);
             if ae.distance(bs) <= JOIN_EPSILON {
@@ -144,22 +210,21 @@ fn moved_node(ring: &Ring, j: usize, pen: Vec2, k: f64, (kin, kout): (f64, f64))
                 None => ae.midpoint(bs),
             }
         }
-        (Some(t), None) => p + reach(t, pen, kin),
-        (None, Some(t)) => p + reach(t, pen, kout),
+        (Some((t, k)), None) | (None, Some((t, k))) => p + reach(t, pen, k),
         (None, None) => p,
     }
 }
 
 /// The directions in which the moved path arrives at node `j` and leaves it. They never turn round against the drawing, and a
 /// smooth node stays smooth: with two distances the offsets of its two segments differ by their curvature.
-fn directions(ring: &Ring, j: usize, pen: Vec2, (kin, kout): (f64, f64)) -> [Option<Vec2>; 2] {
-    let own = |seg: Option<usize>, t: f64, drawn: Option<Vec2>, k: f64| -> Option<Vec2> {
+fn directions(ring: &Ring, j: usize, pen: Vec2, k: f64, moves: &[Move]) -> [Option<Vec2>; 2] {
+    let own = |seg: Option<usize>, t: f64, drawn: Option<Vec2>| -> Option<Vec2> {
         let drawn = drawn?;
         let cubic = seg.and_then(|j| ring.seg(j)).and_then(|s| as_cubic(&s));
-        cubic.and_then(|c| offset_dir(&c, t, pen, k)).filter(|d| d.dot(drawn) > 0.5).or(Some(drawn))
+        cubic.zip(seg.and_then(|j| moves.get(j))).and_then(|(c, how)| how.dir(&c, t, pen, k)).filter(|d| d.dot(drawn) > 0.5).or(Some(drawn))
     };
     let (a, b) = (ring.tangent_in(j), ring.tangent_out(j));
-    let (arrives, leaves) = (own(Some(j), 1.0, a, kin), own(ring.next(j), 0.0, b, kout));
+    let (arrives, leaves) = (own(Some(j), 1.0, a), own(ring.next(j), 0.0, b));
     let (Some(a), Some(b), Some(da), Some(db)) = (a, b, arrives, leaves) else { return [arrives, leaves] };
     if !is_smooth(a, b) {
         return [arrives, leaves];
@@ -183,33 +248,33 @@ fn as_cubic(seg: &Seg<'_>) -> Option<CubicBez> {
 }
 
 /// The handles of `seg` for its new ends, which it leaves and reaches in the directions given.
-fn moved_handles(seg: &Seg<'_>, [from, to]: [Point; 2], [leaves, arrives]: [Option<Vec2>; 2], pen: Vec2, k: f64) -> Vec<Node> {
+fn moved_handles(seg: &Seg<'_>, [from, to]: [Point; 2], [leaves, arrives]: [Option<Vec2>; 2], pen: Vec2, k: f64, how: &Move) -> Vec<Node> {
     if let (Some(c), [c1, c2]) = (as_cubic(seg), seg.ctrl) {
         let legs = [c1.point.distance(seg.from), seg.to.distance(c2.point)];
         let retracted = legs.map(|leg| leg <= JOIN_EPSILON);
         // As long as before, beside the new distance of the ends.
         let by = if c.p0.distance(c.p3) > JOIN_EPSILON { from.distance(to) / c.p0.distance(c.p3) } else { 1.0 };
-        let forward = |t: f64| tangent(&c, t).zip(offset_dir(&c, t, pen, k)).is_some_and(|(a, b)| a.dot(b) > 0.0);
+        let along = |t: f64| how.forward(&c, t, pen, k).then(|| how.at(&c, t, pen, k)).flatten();
         let ends = [leaves.unwrap_or(Vec2::ZERO), arrives.unwrap_or(Vec2::ZERO)];
-        let f = fit_along(&c, [from, to], ends, (pen, k), retracted, forward, legs.map(|leg| leg * by));
+        let f = fit_offsets(&c, [from, to], ends, along, retracted, legs.map(|leg| leg * by));
         return vec![Node { point: f.p1, ..*c1 }, Node { point: f.p2, ..*c2 }];
     }
     // A quadratic spline: each off-curve point goes where the offset lines of its two legs of the
     // control polygon meet; the first and last legs pass through the moved ends.
     let points: Vec<Point> = std::iter::once(seg.from).chain(seg.ctrl.iter().map(|n| n.point)).chain(std::iter::once(seg.to)).collect();
     let last = seg.ctrl.len().saturating_sub(1);
-    let leg = |a: Option<&Point>, b: Option<&Point>, anchor: Option<Point>| -> Option<(Point, Vec2, Vec2)> {
-        let (a, b) = (*a?, *b?);
+    let leg = |i: usize, anchor: Option<Point>| -> Option<(Point, Vec2, Vec2)> {
+        let (a, b) = (*points.get(i)?, *points.get(i + 1)?);
         let d = unit(b - a)?;
-        let w = reach(d, pen, k);
+        let w = reach(d, pen, k * how.share((i as f64 + 0.5) / (last + 2) as f64));
         Some((anchor.unwrap_or(a + w), d, w))
     };
     seg.ctrl
         .iter()
         .enumerate()
         .map(|(i, n)| {
-            let before = leg(points.get(i), points.get(i + 1), (i == 0).then_some(from));
-            let after = leg(points.get(i + 1), points.get(i + 2), (i == last).then_some(to));
+            let before = leg(i, (i == 0).then_some(from));
+            let after = leg(i + 1, (i == last).then_some(to));
             let here = n.point;
             let point = match (before, after) {
                 (Some((p, a, wa)), Some((q, b, wb))) => {
@@ -229,113 +294,120 @@ fn moved_handles(seg: &Seg<'_>, [from, to]: [Point; 2], [leaves, arrives]: [Opti
 
 // ── Edges inside other paths ────────────────────────────────────────────────────────────────────
 
-/// For each segment of each ring, by its end node: how far it moves, as a share of the offset. 1 for an edge of the letter.
-fn covers(rings: &[Ring], sides: &[f64], pen: Vec2) -> Vec<Vec<f64>> {
-    let mut out: Vec<Vec<f64>> = rings.iter().map(|r| vec![1.0; r.len()]).collect();
-    let count: usize = rings.iter().map(Ring::len).sum();
-    if count > MOST_COVERED {
+/// The edges of closed contours that lie inside the ink of another one from end to end, such as the end of a bar in a stem, as
+/// (contour, the node that ends the segment). In a font of several masters an edge counts only if it is one of these in each.
+pub fn covered_edges(contours: &[Contour]) -> Result<Vec<(usize, usize)>, PathOpError> {
+    let rings = contours.iter().map(Ring::from_contour).collect::<Result<Vec<_>, _>>()?;
+    let covered = covered_in(&rings, &fill_sides(contours, &rings)?);
+    let of = |(i, (ring, covered)): (usize, (&Ring, Vec<bool>))| {
+        ring.nodes.iter().zip(covered).filter(|(_, covered)| *covered).filter_map(|(node, _)| Some((i, node.src?))).collect::<Vec<_>>()
+    };
+    Ok(rings.iter().zip(covered).enumerate().flat_map(of).collect())
+}
+
+fn covered_in(rings: &[Ring], sides: &[f64]) -> Vec<Vec<bool>> {
+    let mut out: Vec<Vec<bool>> = rings.iter().map(|r| vec![false; r.len()]).collect();
+    if rings.iter().map(Ring::len).sum::<usize>() > MOST_MEASURED {
         return out;
     }
     let ink = Ink::of(rings, sides);
     for ((ring, side), out) in rings.iter().zip(sides).zip(&mut out).filter(|((r, s), _)| r.closed && **s != 0.0) {
-        for (j, share) in out.iter_mut().enumerate() {
-            if let Some(own) = ring.seg(j).and_then(|seg| cover(&seg, -side, &ink, pen)) {
-                *share = own;
-            }
+        for (j, covered) in out.iter_mut().enumerate() {
+            let pieces = ring.seg(j).map(|seg| seg.pieces()).unwrap_or_default();
+            *covered = !pieces.is_empty()
+                && pieces.iter().flat_map(|piece| [0.04, 0.27, 0.5, 0.73, 0.96].map(|t| (piece, t))).all(|(piece, t)| {
+                    let along = unit(piece.eval(t + 0.01) - piece.eval(t - 0.01));
+                    along.is_some_and(|along| ink.depth(piece.eval(t) + reach(along, Vec2::new(1.0, 1.0), -side) * NEAR) >= 1.0)
+                });
         }
     }
     out
 }
 
-struct Ink {
-    paths: Vec<(BezPath, Rect, f64)>,
-    edges: Vec<(Measured, Rect, f64)>,
+/// What the covered end of a stroke is kept inside of.
+struct Ends<'a> {
+    ink: Ink,
+    shares: &'a [Vec<Share>],
+    pen: Vec2,
 }
 
-impl Ink {
-    /// The closed ones of `rings`, with the fill on their left.
-    fn of(rings: &[Ring], sides: &[f64]) -> Ink {
-        let mut ink = Ink { paths: Vec::new(), edges: Vec::new() };
-        for (ring, side) in rings.iter().zip(sides).filter(|(r, s)| r.closed && **s != 0.0) {
-            let path = ring.to_bez();
-            let bounds = path.bounding_box();
-            ink.paths.push((path, bounds, *side));
-            for piece in ring.segment_ends().filter_map(|j| ring.seg(j)).flat_map(|s| s.measured()) {
-                if let Some(hull) = crossings::piece_hull(&piece) {
-                    ink.edges.push((piece, hull, *side));
+/// Moves the nodes inside each run of covered edges with the two ends of the run, and the run as a whole where the ink around it
+/// would no longer cover it.
+fn carry(ring: &Ring, places: &mut [Point], covered: &[bool], ends: Option<&Ends<'_>>) {
+    let count = ring.len();
+    let is = |j: usize| covered.get(j % count.max(1)).copied().unwrap_or(false);
+    let point = |j: usize| ring.nodes.get(j % count).map(|r| r.node.point).unwrap_or_default();
+    // A run starts at the node after which the outline is covered.
+    for first in (0..count).filter(|j| !is(*j) && is(j + 1)) {
+        let steps = (1..=count).take_while(|step| is(first + step)).count();
+        let last = first + steps;
+        let mut ways = vec![0.0];
+        for step in 1..=steps {
+            let way = ring.seg((first + step) % count).map_or(0.0, |s| s.measured().iter().map(|p| p.eval(0.0).distance(p.eval(1.0))).sum());
+            ways.push(ways.last().copied().unwrap_or(0.0) + way);
+        }
+        let whole = ways.last().copied().unwrap_or(0.0).max(JOIN_EPSILON);
+        let by = |j: usize| places.get(j % count).map_or(Vec2::ZERO, |to| *to - point(j));
+        let (from, to) = (by(first), by(last));
+        let mut moves: Vec<Vec2> = ways.iter().map(|way| from.lerp(to, way / whole)).collect();
+        if let (Some(ends), Some(a), Some(b)) = (ends, ring.tangent_in(first), ring.tangent_out(last % count)) {
+            let along = |j: usize| (first + 1..=last).contains(&j).then(|| ring.seg(j % count)).flatten();
+            if let Some((u, back)) = unit(a - b).filter(|_| a.dot(b) < 0.0).and_then(|u| Some((u, ends.back(along, first + 1..=last, u, &moves)?))) {
+                for (step, by) in moves.iter_mut().enumerate() {
+                    // The ends go along the edges they lie on.
+                    let way = if step == 0 {
+                        a / a.dot(u).max(0.5)
+                    } else if step == steps {
+                        -b / (-b.dot(u)).max(0.5)
+                    } else {
+                        u
+                    };
+                    *by -= way * back;
                 }
             }
         }
-        ink
-    }
-
-    /// How often the point is covered.
-    fn depth(&self, p: Point) -> f64 {
-        self.paths.iter().filter(|(_, b, _)| b.contains(p)).map(|(path, _, side)| f64::from(path.winding(p)) * side).sum()
-    }
-
-    /// How far it is from `p` along the unit vector `n` to where the point is covered as often as `stop` says, at most `far`.
-    fn until(&self, p: Point, n: Vec2, far: f64, stop: impl Fn(f64) -> bool) -> f64 {
-        let ray = Line::new(p, p + n * far);
-        let reach = Rect::from_points(ray.p0, ray.p1).inflate(1e-6, 1e-6);
-        let mut steps: Vec<(f64, f64)> = Vec::new();
-        for (piece, hull, side) in &self.edges {
-            if hull.x0 > reach.x1 || hull.x1 < reach.x0 || hull.y0 > reach.y1 || hull.y1 < reach.y0 {
-                continue;
-            }
-            for (t, u) in crossings::line_piece_crossings(piece, ray) {
-                let along = piece.eval((t + 1e-4).min(1.0)) - piece.eval((t - 1e-4).max(0.0));
-                steps.push((u * far, if along.cross(n) > 0.0 { *side } else { -side }));
+        for (step, by) in moves.iter().enumerate() {
+            if let Some(to) = places.get_mut((first + step) % count) {
+                *to = point(first + step) + *by;
             }
         }
-        steps.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut depth = self.depth(p);
-        for (at, step) in steps {
-            depth += step;
-            if stop(depth) {
-                return at;
-            }
-        }
-        f64::INFINITY
     }
 }
 
-/// The share of the offset by which a segment inside other ink moves, and `None` for an edge of the letter. `k` is the outward
-/// side. Everything around it moves by the offset: it stays where it is, but no nearer than before, up to [`DEPTH`], to the edges
-/// it would come out of.
-fn cover(seg: &Seg<'_>, k: f64, ink: &Ink, pen: Vec2) -> Option<f64> {
-    const NEAR: f64 = 0.05;
-    let pieces = seg.pieces();
-    let (mut ahead, mut behind, mut way) = (f64::INFINITY, f64::INFINITY, 0.0);
-    let far = pen.x.abs().max(pen.y.abs()) + DEPTH + 1.0;
-    let mut seen = 0usize;
-    for piece in &pieces {
-        for t in [0.04, 0.27, 0.5, 0.73, 0.96] {
-            let along = unit(piece.eval(t + 0.01) - piece.eval(t - 0.01))?;
-            let out = reach(along, Vec2::new(1.0, 1.0), k);
-            let p = piece.eval(t);
-            if ink.depth(p + out * NEAR) < 1.0 {
-                return None;
+impl Ends<'_> {
+    /// How far the end of a stroke, which points along `u` and moves by `moves`, has to go back to stay covered, or on (negative):
+    /// the ink ahead of it and behind it stays as deep as before, up to [`DEPTH`].
+    fn back<'s>(&self, segment: impl Fn(usize) -> Option<Seg<'s>>, run: std::ops::RangeInclusive<usize>, u: Vec2, moves: &[Vec2]) -> Option<f64> {
+        let far = self.pen.x.abs().max(self.pen.y.abs()) * 3.0 + DEPTH + 1.0;
+        let share = |hit: &Hit| self.shares.get(hit.ring).and_then(|r| r.get(hit.segment)).map_or(1.0, |s| share_at(s, hit.t).0);
+        let (mut least, mut most) = (f64::NEG_INFINITY, f64::INFINITY);
+        for (j, by) in run.zip(moves.windows(2)) {
+            let (Some(seg), [from, to]) = (segment(j), by) else { continue };
+            let pieces = seg.pieces();
+            for (i, piece) in pieces.iter().enumerate() {
+                for t in [0.04, 0.27, 0.5, 0.73, 0.96] {
+                    let p = piece.eval(t);
+                    let on = from.lerp(*to, (i as f64 + t) / pieces.len() as f64).dot(u);
+                    if let Some(hit) = self.ink.leaves(p + u * NEAR, u, far, 0.0) {
+                        let ahead = hit.distance + NEAR;
+                        least = least.max(ahead.min(DEPTH) - (ahead - comes_nearer(&hit, u, self.pen, share(&hit)) - on));
+                    }
+                    if let Some(hit) = self.ink.leaves(p - u * NEAR, -u, far, 1.0) {
+                        let behind = hit.distance + NEAR;
+                        most = most.min(behind - comes_nearer(&hit, -u, self.pen, share(&hit)) + on - behind.min(DEPTH));
+                    }
+                }
             }
-            ahead = f64::min(ahead, ink.until(p + out * NEAR, out, far, |depth| depth <= 0.0) + NEAR);
-            behind = f64::min(behind, ink.until(p - out * NEAR, -out, far, |depth| depth <= 1.0) + NEAR);
-            way += reach(along, pen, k).dot(out);
-            seen += 1;
         }
+        let back = if least > most { (least + most) / 2.0 } else { 0f64.clamp(least, most) };
+        (back != 0.0 && back.is_finite()).then_some(back)
     }
-    let way = way / seen.max(1) as f64;
-    if way.abs() < 1e-6 {
-        return None;
-    }
-    let (least, most) = (behind.min(DEPTH) - behind - way, ahead + way - ahead.min(DEPTH));
-    let own = if least > most { (least + most) / 2.0 } else { 0f64.clamp(least, most) };
-    own.is_finite().then_some(own / way)
 }
 
 // ── Swallowed pieces ────────────────────────────────────────────────────────────────────────────
 
 /// The segments of a ring by their end nodes, for [`segment_crossing_pairs_within`].
-fn measured(ring: &Ring) -> Vec<Vec<Measured>> {
+pub(super) fn measured(ring: &Ring) -> Vec<Vec<Measured>> {
     (0..ring.len()).map(|j| ring.seg(j).map(|s| s.measured()).unwrap_or_default()).collect()
 }
 
@@ -393,11 +465,11 @@ struct Loop {
 }
 
 /// Puts every swallowed loop of `ring`, the moved `drawn`, onto the point where it crosses itself, the largest first.
-fn swallow(ring: &mut Ring, drawn: &Ring, pen: Vec2, ks: &[f64], crossed: &mut usize, distances: &mut usize) {
+fn swallow(ring: &mut Ring, drawn: &Ring, pen: Vec2, (k, moves): (f64, &[Move]), crossed: &mut usize, distances: &mut usize) {
     let Ok(before) = segment_crossing_pairs_within(&measured(drawn), crossed) else { return };
     let zone = Reach::of(drawn, pen);
     let count = ring.len();
-    let mut edges = Edges { drawn, pen, ks, left: vec![(0.0, 1.0); count] };
+    let mut edges = Edges { drawn, pen, k, moves, left: vec![(0.0, 1.0); count] };
     for _ in 0..MOST_LOOPS {
         let segments = measured(ring);
         let Ok(pairs) = segment_crossing_pairs_within(&segments, crossed) else { return };
@@ -481,7 +553,8 @@ fn length_of(segment: &[Measured]) -> f64 {
 struct Edges<'a> {
     drawn: &'a Ring,
     pen: Vec2,
-    ks: &'a [f64],
+    k: f64,
+    moves: &'a [Move],
     left: Vec<(f64, f64)>,
 }
 
@@ -490,12 +563,11 @@ impl Edges<'_> {
     /// quadratic spline.
     fn points(&self, ring: &Ring, j: usize, steps: usize) -> Option<Vec<(f64, Point)>> {
         let (seg, now) = (self.drawn.seg(j)?, ring.seg(j)?);
-        let (k, &(from, to)) = (self.ks.get(j)?, self.left.get(j)?);
+        let (how, &(from, to)) = (self.moves.get(j)?, self.left.get(j)?);
         let mut out = vec![(from, now.from)];
         if let Some(c) = as_cubic(&seg) {
             let steps = (0..=steps).map(|i| from + (to - from) * i as f64 / steps as f64);
-            let forward = |t: f64| tangent(&c, t).zip(offset_dir(&c, t, self.pen, *k)).is_some_and(|(a, b)| a.dot(b) > 0.0);
-            out.extend(steps.filter(|t| forward(*t)).filter_map(|t| Some((t, offset_at(&c, t, self.pen, *k)?))));
+            out.extend(steps.filter(|t| how.forward(&c, *t, self.pen, self.k)).filter_map(|t| Some((t, how.at(&c, t, self.pen, self.k)?))));
         } else if seg.is_curve() {
             return None;
         }
@@ -538,7 +610,7 @@ impl Edges<'_> {
         const STEPS: usize = 16;
         let (seg, now) = (self.drawn.seg(j)?, ring.seg(j)?);
         let Some(c) = as_cubic(&seg) else { return Some(Vec::new()) };
-        let (k, &(start, end)) = (self.ks.get(j)?, self.left.get(j)?);
+        let (how, &(start, end)) = (self.moves.get(j)?, self.left.get(j)?);
         let [c1, c2] = now.ctrl else { return None };
         // An end that was not cut keeps its handle's direction, or stays without a handle.
         let way = |t: f64, kept: Vec2| -> (Vec2, bool) {
@@ -546,7 +618,7 @@ impl Edges<'_> {
                 return unit(kept).map_or((Vec2::ZERO, true), |way| (way, false));
             }
             let own = tangent(&c, t);
-            let way = offset_dir(&c, t, self.pen, *k).filter(|d| own.is_none_or(|own| own.dot(*d) > 0.0)).or(own);
+            let way = how.dir(&c, t, self.pen, self.k).filter(|d| own.is_none_or(|own| own.dot(*d) > 0.0)).or(own);
             (way.unwrap_or(Vec2::ZERO), way.is_none())
         };
         let ((leaves, bare), (arrives, bare_too)) = (way(start, c1.point - now.from), way(end, now.to - c2.point));
@@ -616,44 +688,4 @@ fn cut(pieces: &[Piece], from: f64, to: f64, at: Point) -> Vec<Point> {
             }
         })
         .collect()
-}
-
-// ── Strokes thinner than the offset ─────────────────────────────────────────────────────────────
-
-/// Whether a contour is gone, or a stroke has turned inside out: for a stretch, its edges have passed each other by more than
-/// [`INSIDE_OUT`]. Where they passed by less or in one place only, a thin line is left, as at the end of a tail.
-fn turned_out(rings: &[Ring], moved: &[Ring], sides: &[f64], pen: Vec2) -> bool {
-    const NEAR: f64 = 0.05;
-    let closed = || rings.iter().zip(moved).zip(sides).filter(|((r, _), s)| r.closed && **s != 0.0);
-    // Turned over in one direction, or in both.
-    let gone = |ring: &Ring, moved: &Ring| {
-        let chord = |r: &Ring, j: usize| r.seg(j).map_or(Vec2::ZERO, |s| s.to - s.from);
-        moved.area() * ring.area().signum() <= 0.0 || (0..ring.len()).map(|j| chord(ring, j).dot(chord(moved, j))).sum::<f64>() <= 0.0
-    };
-    if closed().any(|((ring, moved), _)| ring.area() != 0.0 && gone(ring, moved)) {
-        return true;
-    }
-    if moved.iter().map(Ring::len).sum::<usize>() > MOST_COVERED {
-        return false;
-    }
-    let ink = Ink::of(moved, sides);
-    let far = 4.0 * pen.x.abs().max(pen.y.abs());
-    let past = |piece: &Piece, t: f64, k: f64, length: f64| -> Option<bool> {
-        let along = unit(piece.eval(t + 0.01) - piece.eval(t - 0.01))?;
-        let out = reach(along, Vec2::new(1.0, 1.0), k);
-        let p = piece.eval(t) + out * NEAR;
-        // Between edges that have passed each other the winding is that of no paper and no ink.
-        if ink.depth(p) > -0.5 {
-            return Some(false);
-        }
-        let width = ink.until(p, out, far, |depth| depth > -0.5) + NEAR;
-        // The end of a stroke measures its length.
-        Some(width > (INSIDE_OUT * 2.0 * reach(along, pen, k).hypot()).max(1.0) && 2.0 * width <= length)
-    };
-    closed().any(|((_, moved), side)| {
-        moved.segment_ends().filter_map(|j| moved.seg(j)).flat_map(|s| s.pieces()).any(|piece| {
-            let length = [0.0, 0.25, 0.5, 0.75].iter().map(|t| piece.eval(*t).distance(piece.eval(t + 0.25))).sum();
-            [0.04, 0.27, 0.5, 0.73, 0.96].iter().filter(|t| past(&piece, **t, -side, length).unwrap_or(false)).count() > 1
-        })
-    })
 }

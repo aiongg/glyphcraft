@@ -132,12 +132,12 @@ pub fn round_corners(contours: &[Contour], radius: f64, visual: bool, cx: &Conte
     rounded(&rings, cx.grid, |i, ring| round_ring(ring, radius, visual, cx.grid, &|src, cross| pick(i, src, cross)))
 }
 
-/// Round Corners so that masters with the same nodes keep the same nodes: the corners of `cx.corners` are rounded, without
+/// Round Corners so that masters with the same nodes keep the same nodes: the corners of `cx.alike` are rounded, without
 /// them those this layer rounds by itself.
 pub fn round_compatible(contours: &[Contour], radius: f64, visual: bool, cx: &Context) -> Result<Vec<Contour>, PathOpError> {
     let rings = checked(contours, radius)?;
     let own;
-    let corners = match cx.corners {
+    let corners = match cx.alike {
         Some(corners) => corners,
         None => {
             own = corners_to_round(contours, cx.selection)?;

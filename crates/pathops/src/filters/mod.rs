@@ -18,6 +18,7 @@ pub mod extrude;
 pub mod hatch_outline;
 pub mod offset_curve;
 mod offset_in_place;
+mod offset_shares;
 pub mod roughen;
 pub mod round_corners;
 pub mod rounded_font;
@@ -336,9 +337,9 @@ pub struct Context<'a> {
     /// The selected on-curve nodes as (contour, node) indices into the contours passed; empty
     /// when nothing is selected. Only for filters that [take a selection](Filter::takes_selection).
     pub selection: &'a [(usize, usize)],
-    /// The corners Round Corners rounds with `compatible`, as (contour, node): the same nodes in every master. `None`
-    /// leaves the choice to the filter.
-    pub corners: Option<&'a [(usize, usize)]>,
+    /// What is chosen once for all masters, as (contour, node): the corners Round Corners rounds with `compatible`, and the edges
+    /// that Offset Curve with `keepCompatible` finds inside other ink ([`covered_edges`]). `None` leaves the choice to the filter.
+    pub alike: Option<&'a [(usize, usize)]>,
     /// The master's vertical stem widths, in Font Info order.
     pub vertical_stems: &'a [f64],
     /// The master's horizontal stem widths, in Font Info order.

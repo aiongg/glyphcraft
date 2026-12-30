@@ -464,7 +464,7 @@ impl Kind {
                 let stroked = |key| json!(self.number(values, key).max(self.limits(key, values, None, (-LONG, LONG)).0));
                 let mut params = json!({
                     "horizontal": stroked("horizontal"), "vertical": stroked("vertical"), "makeStroke": stroke,
-                    "keepCompatible": flag(if stroke { STROKE_ALIKE } else { IN_PLACE }), "exactWhereThin": !stroke,
+                    "keepCompatible": flag(if stroke { STROKE_ALIKE } else { IN_PLACE }),
                 });
                 if let Some(params) = params.as_object_mut().filter(|_| stroke) {
                     params.insert("autoStroke".to_owned(), flag("autoStroke"));

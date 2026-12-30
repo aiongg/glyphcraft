@@ -94,7 +94,7 @@ use glyphcraft_plugins::export_filter::{self as module_filter, FilterCall};
 use serde_json::{Map, Value};
 
 use crate::cmd::compile::{Container, Job};
-use crate::cmd::filter::{Alike, Places, alike, corners_alike, run_filter_string, run_offset_compatible, run_round_compatible};
+use crate::cmd::filter::{Alike, Places, alike, corners_alike, covered_alike, run_filter_string, run_offset_compatible, run_round_compatible};
 use crate::extensions::{ModuleEntry, ModuleScope, ModuleSet};
 use crate::{EngineError, Result};
 
@@ -490,26 +490,28 @@ impl VariableSteps<'_> {
         drawn: Option<&DrawnLayers>,
         notes: &mut Vec<String>,
     ) -> Result<Cow<'f, Font>> {
-        // The corners to round are chosen for all sources at once, from what the steps before have made of them.
-        let together = steps.iter().any(|step| step.keeps_compatible() && step.alike() == Some(Alike::RoundCorners));
+        // What the filters go by is chosen for all sources at once, from what the steps before have made of them.
+        let together = steps.iter().any(|step| step.keeps_compatible() && step.alike().is_some());
         for (at, steps) in steps.chunks(if together { 1 } else { steps.len().max(1) }).enumerate() {
             let drawn = drawn.filter(|_| at == 0);
-            let corners = if together { self.corners(&out, drawn) } else { AlikeCorners::new() };
+            let chosen = steps.first().filter(|_| together).and_then(FilterStep::alike).map(|filter| self.chosen(&out, drawn, filter));
+            let chosen = chosen.unwrap_or_default();
             for (master, _) in self.specials {
                 crate::work::check()?;
-                out = Cow::Owned(run_filters(out.into_owned(), master, steps, corners.get(master), notes)?);
+                out = Cow::Owned(run_filters(out.into_owned(), master, steps, chosen.get(master), notes)?);
             }
             for (master, layers) in self.specials {
                 crate::work::check()?;
-                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, steps, (drawn, &corners), notes)?);
+                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, steps, (drawn, &chosen), notes)?);
             }
         }
         Ok(out)
     }
 
-    /// The corners Round Corners rounds in the sources of the glyphs [`VariableSteps::alike`].
-    fn corners(&self, font: &Font, drawn: Option<&DrawnLayers>) -> AlikeCorners {
-        let mut out = AlikeCorners::new();
+    /// The corners Round Corners rounds, or the edges Offset Curve finds inside other ink, in the sources of the glyphs
+    /// [`VariableSteps::alike`].
+    fn chosen(&self, font: &Font, drawn: Option<&DrawnLayers>, filter: Alike) -> Chosen {
+        let mut out = Chosen::new();
         for glyph in with_bases(font, self.alike) {
             let mut layers: Vec<Layer> = glyph.layers.iter().filter(|layer| layer.is_source_layer()).cloned().collect();
             for layer in &mut layers {
@@ -523,9 +525,13 @@ impl VariableSteps<'_> {
                     }
                 }
             }
-            let corners = corners_alike(&layers.iter().collect::<Vec<_>>(), false);
-            for (layer, corners) in layers.into_iter().zip(corners) {
-                out.entry(layer.id).or_default().insert(glyph.name.clone(), corners);
+            let all: Vec<&Layer> = layers.iter().collect();
+            let places = match filter {
+                Alike::RoundCorners => corners_alike(&all, false),
+                Alike::OffsetCurve => covered_alike(&all),
+            };
+            for (layer, places) in layers.into_iter().zip(places) {
+                out.entry(layer.id).or_default().insert(glyph.name.clone(), places);
             }
         }
         out
@@ -552,8 +558,8 @@ fn with_bases<'f>(font: &'f Font, names: &[String]) -> Vec<&'f Glyph> {
     out
 }
 
-/// The corners to round, as (shape, node), by layer id and glyph name.
-type AlikeCorners = HashMap<String, HashMap<String, Places>>;
+/// What [`VariableSteps::chosen`] gives, as (shape, node), by layer id and glyph name.
+type Chosen = HashMap<String, HashMap<String, Places>>;
 
 /// `steps` in the form that keeps the masters alike, where a filter has one.
 fn keeping_compatible(mut steps: Vec<FilterStep>) -> Vec<FilterStep> {
@@ -923,12 +929,12 @@ fn module_for(param: &'static str, text: &str, name: &str, modules: Option<&Modu
 }
 
 /// `font` with each of `steps` run on the master layers of `master`, in order. A string that
-/// cannot be run is skipped with a warning. `corners`: those Round Corners rounds in each glyph, where the masters are to match.
+/// cannot be run is skipped with a warning. `chosen`: what [`VariableSteps::chosen`] gives for each glyph, where the masters are to match.
 fn run_filters(
     mut font: Font,
     master: &str,
     steps: &[FilterStep],
-    corners: Option<&HashMap<String, Places>>,
+    chosen: Option<&HashMap<String, Places>>,
     warnings: &mut Vec<String>,
 ) -> Result<Font> {
     unlock(&mut font, master);
@@ -940,8 +946,8 @@ fn run_filters(
         match step {
             FilterStep::BuiltIn { param, text, keep_compatible } => {
                 let result = match step.alike().filter(|_| *keep_compatible) {
-                    Some(Alike::OffsetCurve) => run_offset_compatible(&mut s, text, &layers),
-                    Some(Alike::RoundCorners) => match corners {
+                    Some(Alike::OffsetCurve) => run_offset_compatible(&mut s, text, &layers, chosen),
+                    Some(Alike::RoundCorners) => match chosen {
                         Some(corners) => run_round_compatible(&mut s, text, master, corners).map(|()| Value::Null),
                         None => Ok(Value::Null),
                     },
@@ -1350,7 +1356,7 @@ fn filter_special_layers(
     master: &str,
     layers: &[(String, Vec<String>)],
     steps: &[FilterStep],
-    (drawn, corners): (Option<&DrawnLayers>, &AlikeCorners),
+    (drawn, chosen): (Option<&DrawnLayers>, &Chosen),
     warnings: &mut Vec<String>,
 ) -> Result<Font> {
     let passes = layers.iter().map(|(_, ids)| ids.len()).max().unwrap_or(0);
@@ -1386,7 +1392,7 @@ fn filter_special_layers(
         if placed.is_empty() {
             continue;
         }
-        let here = |&(name, id): &(&str, &str)| Some((name.to_string(), corners.get(id)?.get(name)?.clone()));
+        let here = |&(name, id): &(&str, &str)| Some((name.to_string(), chosen.get(id)?.get(name)?.clone()));
         let here: HashMap<String, Places> = placed.iter().filter_map(here).collect();
         let filtered = run_filters(work, &tmp, steps, Some(&here), warnings)?;
         for (name, id) in placed {

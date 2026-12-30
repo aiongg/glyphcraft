@@ -23,7 +23,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use glyphcraft_geom::Point;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::super_smooth::resolved_shapes;
-use glyphcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs, shown_metrics};
+use glyphcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape, shown_metrics};
 use glyphcraft_pathops::filters::round_corners::corner_fit;
 use glyphcraft_pathops::filters::{
     self, Args, Context, Filter, FilterString, Input, MAX_ITEMS, MAX_SCOPE_NAMES, MasterMetrics, Param, ParamKind, Slot, Value as Arg,
@@ -152,17 +152,26 @@ fn run_filter(s: &mut Session, params: &Value, f: &'static dyn Filter) -> Result
     let font_quadratic = font.draws_quadratic();
     let matching = font.masters.len() > 1;
     // Chosen before the first master changes, for all of them.
-    let alike = args.flag("compatible") && selected.is_none();
-    let corners = if alike { corners_of(font, &scope) } else { HashMap::new() };
-    // The glyphs an offset in place could not be drawn for.
-    let in_place = args.flag("exactWhereThin") && args.flag("keepCompatible") && !args.flag("makeStroke") && !args.flag("autoStroke");
-    let mut thin: Vec<String> = Vec::new();
+    let in_place = args.flag("keepCompatible") && !args.flag("makeStroke") && !args.flag("autoStroke");
+    let rounded = args.flag("compatible") && selected.is_none();
+    let chosen: Option<Chosen> = if in_place {
+        match p.get("covered").filter(|v| !v.is_null()) {
+            // The same for each layer it runs on.
+            Some(given) => {
+                let given: HashMap<String, Places> = serde_json::from_value(given.clone())
+                    .map_err(|e| p.bad(format!("`covered` must be lists of [shape, node] by glyph name: {e}")))?;
+                let layers = |(glyph, places): (String, Places)| {
+                    scope.layers.iter().map(move |layer| ((glyph.clone(), layer.clone()), places.clone())).collect::<Vec<_>>()
+                };
+                Some(given.into_iter().flat_map(layers).collect())
+            }
+            None => Some(chosen_in(font, &scope, covered_alike)),
+        }
+    } else {
+        rounded.then(|| chosen_in(font, &scope, |layers| corners_alike(layers, false)))
+    };
     let out = s.edit(f.label(), |font| {
         each_layer(font, &scope, f.id(), |name, layer| {
-            let nodes = |layer: &Layer| -> Vec<usize> {
-                layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p.nodes.len()) } else { None }).collect()
-            };
-            let before = if in_place { nodes(layer) } else { Vec::new() };
             let data = masters.get(&layer.master);
             let mut metrics = data.map(|d| d.metrics).unwrap_or_default();
             if let Some(angle) = angles.get(&(name.to_string(), layer.master.clone())) {
@@ -177,20 +186,11 @@ fn run_filter(s: &mut Session, params: &Value, f: &'static dyn Filter) -> Result
                 matching,
                 ..Context::default()
             };
-            let corners = alike.then(|| corners.get(&(name.to_string(), layer.id.clone())).map(Vec::as_slice).unwrap_or_default());
-            let left = filter_layer(&p, layer, f, &args, cx, (selected.as_ref(), only.as_ref(), corners))?;
-            if in_place && nodes(layer) != before && thin.last().is_none_or(|last| last != name) {
-                thin.push(name.to_owned());
-            }
-            Ok(left)
+            let chosen = chosen.as_ref().map(|chosen| chosen.get(&(name.to_string(), layer.id.clone())).map(Vec::as_slice).unwrap_or_default());
+            filter_layer(&p, layer, f, &args, cx, (selected.as_ref(), only.as_ref(), chosen))
         })
     })?;
     let mut v = out.to_json();
-    if !thin.is_empty()
-        && let Some(o) = v.as_object_mut()
-    {
-        o.insert("thin".into(), json!(thin));
-    }
     if f.has_string_form()
         && let Some(o) = v.as_object_mut()
     {
@@ -271,7 +271,7 @@ fn filter_layer(
     f: &dyn Filter,
     args: &Args,
     cx: Context,
-    (selected, only, corners): (Option<&Targets>, Option<&HashSet<usize>>, Option<&[(usize, usize)]>),
+    (selected, only, chosen): (Option<&Targets>, Option<&HashSet<usize>>, Option<&[(usize, usize)]>),
 ) -> Result<Option<String>> {
     // Rounded corners keep the look of the rest of a path, and with it the super-smooth nodes. Any other filter makes new outlines.
     let look = f.id() == "filter.roundCorners" && !args.flag("visualCorrections");
@@ -288,7 +288,7 @@ fn filter_layer(
     }
     let runs = runs_alike(&read, &slots);
     if runs.len() < 2 {
-        return filter_paths(p, layer, f, args, cx, &read, (contours, slots, sources), (selected, corners), look, &mut false).map(|()| None);
+        return filter_paths(p, layer, f, args, cx, &read, (contours, slots, sources), (selected, chosen), look, &mut false).map(|()| None);
     }
     // From the last one on: another number of paths moves only what comes after them.
     let mut kept = false;
@@ -297,29 +297,9 @@ fn filter_layer(
         if !whole && selected.is_none_or(|t| selection(layer, t, &part.1).is_empty()) {
             continue;
         }
-        filter_paths(p, layer, f, args, cx, &read, part, (selected, corners), look, &mut kept)?;
+        filter_paths(p, layer, f, args, cx, &read, part, (selected, chosen), look, &mut kept)?;
     }
     Ok(None)
-}
-
-/// The paths `slots` of `shapes`, taken together where they follow each other and look the same: a layer in color paints such a run
-/// as one shape, and a filter must not make one outline of two colors.
-fn runs_alike(shapes: &[Shape], slots: &[usize]) -> Vec<HashSet<usize>> {
-    // The label is only for the eye of the designer.
-    let look = |slot: usize| path_at(shapes, slot).map(|path| ShapeAttrs { color: None, ..path.info.attrs.clone() });
-    let mut runs: Vec<HashSet<usize>> = Vec::new();
-    let mut before = None;
-    for &slot in slots {
-        let now = look(slot);
-        match runs.last_mut() {
-            Some(run) if before == now => {
-                run.insert(slot);
-            }
-            _ => runs.push(HashSet::from([slot])),
-        }
-        before = now;
-    }
-    runs
 }
 
 /// Runs `f` on the contours of some paths of `layer`, which are painted as one. `kept`: the background has the drawing from before.
@@ -332,7 +312,7 @@ fn filter_paths(
     cx: Context,
     read: &[Shape],
     (contours, slots, sources): (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>),
-    (selected, corners): (Option<&Targets>, Option<&[(usize, usize)]>),
+    (selected, chosen): (Option<&Targets>, Option<&[(usize, usize)]>),
     look: bool,
     kept: &mut bool,
 ) -> Result<()> {
@@ -343,9 +323,8 @@ fn filter_paths(
     let picked = selected.map(|t| selection(layer, t, &slots)).unwrap_or_default();
     // With `compatible` the nodes that are named are rounded, whatever they look like here.
     let alike = args.flag("compatible");
-    let corners =
-        corners.map(|corners| in_contours(corners.iter().copied(), &slots)).or_else(|| (alike && selected.is_some()).then(|| picked.clone()));
-    let cx = Context { selection: &picked, corners: corners.as_deref(), ..cx };
+    let chosen = chosen.map(|chosen| in_contours(chosen.iter().copied(), &slots)).or_else(|| (alike && selected.is_some()).then(|| picked.clone()));
+    let cx = Context { selection: &picked, alike: chosen.as_deref(), ..cx };
     let out = f.apply(&contours, args, &cx).map_err(|e| p.bad(e.to_string()))?;
     if out == contours {
         return Ok(());
@@ -431,14 +410,17 @@ fn in_contours(nodes: impl Iterator<Item = (usize, usize)>, slots: &[usize]) -> 
     nodes.filter_map(|(shape, node)| Some((*contours.get(&shape)?, node))).filter(|at| seen.insert(*at)).collect()
 }
 
-/// The corners to round with `compatible` in the layers of `scope`, by glyph and layer: the same nodes in every layer of a glyph that
-/// is built the same way, its sources outside the scope included.
-fn corners_of(font: &Font, scope: &Scope) -> HashMap<(String, String), Places> {
+/// Nodes by glyph and layer.
+type Chosen = HashMap<(String, String), Places>;
+
+/// What `choose` gives for the layers of each glyph of `scope`, its sources outside the scope included: the same nodes in every layer
+/// that is built the same way.
+fn chosen_in(font: &Font, scope: &Scope, choose: impl Fn(&[&Layer]) -> Vec<Places>) -> Chosen {
     let mut out = HashMap::new();
     for glyph in scope.glyphs.iter().filter_map(|name| font.glyph(name)) {
         let layers: Vec<&Layer> = glyph.layers.iter().filter(|layer| layer.is_source_layer() || scope.layers.contains(&layer.id)).collect();
-        for (layer, corners) in layers.iter().zip(corners_alike(&layers, false)) {
-            out.insert((glyph.name.clone(), layer.id.clone()), corners);
+        for (layer, places) in layers.iter().zip(choose(&layers)) {
+            out.insert((glyph.name.clone(), layer.id.clone()), places);
         }
     }
     out
@@ -644,6 +626,9 @@ fn apply(s: &mut Session, v: &Value) -> Result<Value> {
         if let Some(value) = p.get(key) {
             params.insert(key.into(), value.clone());
         }
+    }
+    if let Some(covered) = p.get("covered") {
+        params.insert("covered".into(), covered.clone());
     }
     let font = s.font()?;
     let mut left_out = Vec::new();

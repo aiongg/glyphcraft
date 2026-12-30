@@ -294,24 +294,22 @@ pub(crate) fn fit(c: &CubicBez, p0: Point, p3: Point, pen: Vec2, k: f64, retract
     let d0 = offset_dir(c, 0.0, pen, k).or_else(|| tangent(c, 0.0)).unwrap_or(Vec2::ZERO);
     let d1 = offset_dir(c, 1.0, pen, k).or_else(|| tangent(c, 1.0)).unwrap_or(Vec2::ZERO);
     let third = p0.distance(p3) / 3.0;
-    fit_along(c, [p0, p3], [d0, d1], (pen, k), retracted, |_| true, [third; 2])
+    fit_offsets(c, [p0, p3], [d0, d1], |t| offset_at(c, t, pen, k), retracted, [third; 2])
 }
 
-/// [`fit`] between two ends, leaving and arriving in the directions `[d0, d1]`, by the points of the offset at the parameters
-/// that `counts` takes; `fallback` are the lengths of handles they do not settle.
-pub(crate) fn fit_along(
+/// [`fit`] for any moved form of `c`, between two ends that it leaves and reaches in the `directions`: `moved` gives its point at a
+/// parameter, or `None` for one that does not count; `fallback` are the lengths of handles the points do not settle.
+pub(crate) fn fit_offsets(
     c: &CubicBez,
     [p0, p3]: [Point; 2],
-    [d0, d1]: [Vec2; 2],
-    (pen, k): (Vec2, f64),
+    directions: [Vec2; 2],
+    moved: impl Fn(f64) -> Option<Point>,
     retracted: [bool; 2],
-    counts: impl Fn(f64) -> bool,
     fallback: [f64; 2],
 ) -> CubicBez {
-    let points: Vec<(f64, Point)> =
-        (1..=SAMPLES).map(|i| i as f64 / (SAMPLES + 1) as f64).filter(|t| counts(*t)).filter_map(|t| Some((t, offset_at(c, t, pen, k)?))).collect();
+    let points: Vec<(f64, Point)> = (1..=SAMPLES).map(|i| i as f64 / (SAMPLES + 1) as f64).filter_map(|t| Some((t, moved(t)?))).collect();
     let limit = p0.distance(p3) + c.p0.distance(c.p1) + c.p1.distance(c.p2) + c.p2.distance(c.p3);
-    with_handles(&points, [p0, p3], [d0, d1], retracted, fallback, 2.0 * limit)
+    with_handles(&points, [p0, p3], directions, retracted, fallback, 2.0 * limit)
 }
 
 /// A cubic through `points`, in their order, between two ends which it leaves and reaches in the directions given: least squares,
@@ -543,16 +541,8 @@ mod tests {
         // Equal distances, centred, mitre joins and round caps mean the same stroke in both
         // features: an open path with a corner and a curve, and a closed rectangle.
         let style = StrokeStyle { cap_start: Cap::Round, cap_end: Cap::Round, ..StrokeStyle::new(20.0) };
-        let options = OffsetOptions {
-            horizontal: 10.0,
-            vertical: 10.0,
-            stroke: true,
-            auto: false,
-            position: 50.0,
-            compatible: false,
-            exact_where_thin: false,
-            cap: CapStyle::Round,
-        };
+        let options =
+            OffsetOptions { horizontal: 10.0, vertical: 10.0, stroke: true, auto: false, position: 50.0, compatible: false, cap: CapStyle::Round };
         for svg in ["M0,0 L100,0 L100,100 C100,160 160,200 220,200", "M0,0 L200,0 L200,150 L0,150 Z"] {
             let path = BezPath::from_svg(svg).unwrap();
             let stroked = stroke_outline(&path, &style).unwrap();

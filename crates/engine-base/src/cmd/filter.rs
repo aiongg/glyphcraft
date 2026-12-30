@@ -1,8 +1,10 @@
 //! Part of `cmd::filter`: what more than one area uses of it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use glyphcraft_model::{Layer, Shape};
+use glyphcraft_model::super_smooth::resolved_shapes;
+use glyphcraft_model::{Layer, Shape, ShapeAttrs};
+use glyphcraft_pathops::filters::offset_curve::covered_edges;
 use glyphcraft_pathops::filters::round_corners::corners_to_round;
 use glyphcraft_pathops::filters::{self, Args, Filter, FilterString, Input, Value as Arg};
 use serde_json::{Map, Value, json};
@@ -108,32 +110,47 @@ pub type Places = Vec<(usize, usize)>;
 /// would round by itself, with `inner` also those that point inward, and the nodes that answer to them in every layer built the
 /// same way. One list for each layer.
 pub fn corners_alike(layers: &[&Layer], inner: bool) -> Vec<Places> {
-    // The layers built the same way: the first of them, and each corner as (path, place from the start node).
+    places_alike(layers, |layer| own_corners(layer, inner), |all, own| all.extend(own))
+}
+
+/// The edges inside other ink for Offset Curve with Keep Compatible in each of `layers`, which are layers of one glyph, by the
+/// nodes that end them: those that lie inside in every layer built the same way. One list for each layer.
+pub fn covered_alike(layers: &[&Layer]) -> Vec<Places> {
+    places_alike(layers, own_covered, |all, own| all.retain(|place| own.contains(place)))
+}
+
+/// The places that `own` finds in the layers built the same way, put together by `join`, as the nodes of each layer.
+fn places_alike(
+    layers: &[&Layer],
+    own: impl Fn(&Layer) -> Places,
+    join: impl Fn(&mut BTreeSet<(usize, usize)>, BTreeSet<(usize, usize)>),
+) -> Vec<Places> {
+    // The layers built the same way: the first of them, and each place as (path, place from the start node).
     let mut sets: Vec<(&Layer, BTreeSet<(usize, usize)>)> = Vec::new();
     let mut set_of = Vec::with_capacity(layers.len());
     for layer in layers {
-        let own = own_corners(layer, inner);
+        let own = own(layer).into_iter().collect();
         match sets.iter_mut().position(|(first, _)| compatible(first, layer)) {
             Some(at) => {
-                if let Some((_, corners)) = sets.get_mut(at) {
-                    corners.extend(own);
+                if let Some((_, places)) = sets.get_mut(at) {
+                    join(places, own);
                 }
                 set_of.push(at);
             }
             None => {
                 set_of.push(sets.len());
-                sets.push((layer, own.into_iter().collect()));
+                sets.push((layer, own));
             }
         }
     }
     let places = |(layer, at): (&&Layer, usize)| -> Places {
         let paths: Vec<_> = paths(&layer.shapes).collect();
-        let corners = sets.get(at).into_iter().flat_map(|(_, corners)| corners);
+        let found = sets.get(at).into_iter().flat_map(|(_, places)| places);
         let place = |&(path, nth): &(usize, usize)| {
             let (shape, path) = paths.get(path)?;
             Some((*shape, (path.start() + nth).checked_rem(path.nodes.len())?))
         };
-        corners.filter_map(place).collect()
+        found.filter_map(place).collect()
     };
     layers.iter().zip(set_of).map(places).collect()
 }
@@ -162,6 +179,48 @@ fn own_corners(layer: &Layer, inner: bool) -> Places {
     corners.into_iter().filter_map(place).collect()
 }
 
+/// The edges of `layer` that lie inside the ink of the paths painted with them, as (path, place from the start node).
+fn own_covered(layer: &Layer) -> Places {
+    let shapes = resolved_shapes(&layer.shapes);
+    let all: Vec<_> = paths(&shapes).collect();
+    let slots: Vec<usize> = all.iter().map(|(slot, _)| *slot).collect();
+    let mut out = Places::new();
+    for run in runs_alike(&shapes, &slots) {
+        let part: Vec<_> = all.iter().enumerate().filter(|(_, (slot, _))| run.contains(slot)).map(|(at, (_, path))| (at, path)).collect();
+        let contours: Vec<_> = part.iter().map(|(_, path)| super::detect::contour(path)).collect();
+        let place = |(contour, node): (usize, usize)| {
+            let (at, path) = part.get(contour)?;
+            let len = path.nodes.len();
+            Some((*at, (node + len).checked_sub(path.start())?.checked_rem(len)?))
+        };
+        out.extend(covered_edges(&contours).unwrap_or_default().into_iter().filter_map(place));
+    }
+    out
+}
+
+/// The paths `slots` of `shapes`, taken together where they follow each other and look the same: a layer in color paints such a run
+/// as one shape, and a filter must not make one outline of two colors.
+pub fn runs_alike(shapes: &[Shape], slots: &[usize]) -> Vec<HashSet<usize>> {
+    // The label is only for the eye of the designer.
+    let look = |slot: usize| match shapes.get(slot) {
+        Some(Shape::Path(path)) => Some(ShapeAttrs { color: None, ..path.info.attrs.clone() }),
+        _ => None,
+    };
+    let mut runs: Vec<HashSet<usize>> = Vec::new();
+    let mut before = None;
+    for &slot in slots {
+        let now = look(slot);
+        match runs.last_mut() {
+            Some(run) if before == now => {
+                run.insert(slot);
+            }
+            _ => runs.push(HashSet::from([slot])),
+        }
+        before = now;
+    }
+    runs
+}
+
 /// [`run_filter_string`] of a string that rounds corners, with `compatible`, on the master `layer` of the glyphs in `corners`: each
 /// has the nodes to round there.
 pub(crate) fn run_round_compatible(s: &mut Session, text: &str, layer: &str, corners: &HashMap<String, Places>) -> Result<()> {
@@ -182,14 +241,14 @@ pub(crate) fn run_round_compatible(s: &mut Session, text: &str, layer: &str, cor
     Ok(())
 }
 
-/// [`run_filter_string`] of an Offset Curve string with Keep Compatible on.
-pub(crate) fn run_offset_compatible(s: &mut Session, text: &str, layers: &[String]) -> Result<Value> {
+/// [`run_filter_string`] of an Offset Curve string with Keep Compatible on. `covered`: the edges of each glyph inside other ink.
+pub(crate) fn run_offset_compatible(s: &mut Session, text: &str, layers: &[String], covered: Option<&HashMap<String, Places>>) -> Result<Value> {
     let bad = |message: String| EngineError::BadParams { command: "filter.apply".into(), message };
     let fs = parse_filter_string(text).map_err(bad)?;
     let Some(Entry::Contour(f)) = find(&fs.name) else { return run_filter_string(s, text, layers) };
     let mut args = args_json(&f.read_items(&fs.items).map_err(bad)?);
     args.insert("keepCompatible".into(), json!(true));
-    let mut params = json!({"filter": fs.name, "args": args});
+    let mut params = json!({"filter": fs.name, "args": args, "covered": covered});
     if let Some(o) = params.as_object_mut() {
         for (key, names) in [("layers", layers), ("include", fs.include.as_slice()), ("exclude", fs.exclude.as_slice())] {
             if !names.is_empty() {

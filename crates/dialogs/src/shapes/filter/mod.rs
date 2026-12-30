@@ -155,8 +155,6 @@ struct Outcome {
     some: Vec<(String, Vec<String>)>,
     /// The letters that got only a part of the change.
     less: Vec<String>,
-    /// The letters with a stroke thinner than the offset, which have other nodes now.
-    thin: Vec<String>,
     /// The letters whose masters matched before.
     apart: Vec<String>,
     /// The letters that change without having been selected.
@@ -811,13 +809,7 @@ impl Outcome {
         let now = &*now;
         let mut left: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut less: Vec<String> = Vec::new();
-        let mut thin: Vec<String> = Vec::new();
         for result in answer.get("results").and_then(Value::as_array).into_iter().flatten() {
-            for glyph in result.get("thin").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-                if !thin.iter().any(|name| name == glyph) {
-                    thin.push(glyph.to_owned());
-                }
-            }
             for entry in result.get("skipped").and_then(Value::as_array).into_iter().flatten() {
                 let text = |key: &str| entry.get(key).and_then(Value::as_str);
                 let (Some(glyph), Some(why)) = (text("glyph"), text("reason")) else { continue };
@@ -862,7 +854,7 @@ impl Outcome {
         let apart = changed.iter().map(|(name, ..)| *name).filter(|name| !open.contains(*name) && parted(name)).cloned().collect();
         let too = too::too(before, now, selected);
         let changes = Some(!changed.is_empty() || !too.is_empty());
-        Ok(Outcome { refused: None, changes, tight, left: left.into_iter().collect(), some, less, thin, apart, too })
+        Ok(Outcome { refused: None, changes, tight, left: left.into_iter().collect(), some, less, apart, too })
     }
 
     /// Whether nothing changes because the letters have no room for it.
@@ -877,9 +869,6 @@ impl Outcome {
         said.extend(self.some.iter().map(|(why, names)| format!("Not changed in every master: {} ({why}).", listed(names))));
         if !self.less.is_empty() {
             said.push(format!("Changed less than asked, so that no shape crosses itself or closes up: {}.", listed(&self.less)));
-        }
-        if !self.thin.is_empty() {
-            said.push(format!("Drawn with other nodes, as a stroke is thinner than the offset: {}.", listed(&self.thin)));
         }
         if !self.apart.is_empty() {
             let names = listed(&self.apart);
