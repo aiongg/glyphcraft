@@ -348,12 +348,6 @@ fn warn(out: &mut Value, warnings: Vec<String>) {
     }
 }
 
-/// Fills the recipe's target in `next` with the recipe's parts as components, aligned
-/// (`addGlyphs.recipe`). The target is already in `next`: a new, empty glyph, or the glyph of
-/// `font` it replaces, which becomes a fresh glyph with the same code points and kerning groups. Every part must be
-/// a glyph of `font`, by the name written or by what it stands for ([`compose::written_part_in`]), or
-/// one of `ready`. On failure the reason is returned, and a replaced glyph
-/// may be left fresh in `next` (the caller puts the original back).
 /// The combining marks that `recipes` need and `font` lacks, each once with its code point. A recipe that another part keeps
 /// from being built needs none.
 fn missing_marks(font: &Font, data: &GlyphData, new: &[items::Wanted], recipes: &[(String, Recipe)]) -> Vec<(String, u32)> {
@@ -378,6 +372,12 @@ fn missing_marks(font: &Font, data: &GlyphData, new: &[items::Wanted], recipes: 
     out
 }
 
+/// Fills the recipe's target in `next` with the recipe's parts as components, aligned
+/// (`addGlyphs.recipe`). The target is already in `next`: a new, empty glyph, or the glyph of
+/// `font` it replaces, which becomes a fresh glyph with the same code points and kerning groups. Every part must be
+/// a glyph of `font`, by the name written or by what it stands for ([`compose::written_part_in`]), or
+/// one of `ready`. On failure the reason is returned, and a replaced glyph
+/// may be left fresh in `next` (the caller puts the original back).
 fn build_recipe(next: &mut Font, font: &Font, data: &GlyphData, r: &Recipe, ready: &HashSet<String>) -> std::result::Result<(), String> {
     let mut missing: Vec<&str> = Vec::new();
     let mut parts: Vec<String> = Vec::with_capacity(r.parts.len());

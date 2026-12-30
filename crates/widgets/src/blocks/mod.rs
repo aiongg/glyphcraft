@@ -355,6 +355,11 @@ impl Paper<'_> {
         let under = whole.shrink(1.0).with_min_y(whole.top() + self.head.max(1.0));
         let mut inner = ui.new_child(UiBuilder::new().max_rect(under).id_salt(self.name));
         let mut area = ScrollArea::vertical().id_salt(self.name).auto_shrink(false).min_scrolled_height(0.0);
+        // The edge takes a point at the top and at the bottom: what fits the sheet doesn't scroll by these two.
+        if !goes_on {
+            area =
+                area.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).scroll_source(egui::scroll_area::ScrollSource::NONE);
+        }
         if let Some(to) = to {
             area = area.vertical_scroll_offset(to);
         }

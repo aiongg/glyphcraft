@@ -7,8 +7,8 @@ use glyphcraft_kit::engine::lost_kerning::tells_pairs_left_out;
 use glyphcraft_kit::{Cx, Look, gap, icons, sentence, size};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows, StyleRow, StyleRows, folder_path};
 
-use super::carry::Done;
-use super::listed::Listed;
+use super::carry::{Done, Said};
+use super::listed::{Listed, Lost};
 use super::place::{ends, folders};
 use super::problems::{empty_row, kerning_row, named, row, short};
 use super::{Export, ID};
@@ -71,17 +71,13 @@ impl Export {
             if !done.empty.is_empty() {
                 said.push(empty_row(font, done.empty.len()));
             }
-            // The rows that lead to a list of pairs, by their place.
-            let mut pairs: Vec<(usize, &str)> = Vec::new();
-            for one in &done.said {
-                if !one.left_out && tells_pairs_left_out(&one.words) {
-                    let row = kerning_row(font, &one.words);
-                    if !said.iter().any(|other| other.words == row.words) {
-                        pairs.push((said.len(), &one.words));
-                        said.push(row);
-                    }
-                    continue;
-                }
+            let tells_pairs = |one: &&Said| !one.left_out && tells_pairs_left_out(&one.words);
+            // The list of pairs, and the place of the row that leads to it.
+            let pairs = Lost::of(done.said.iter().filter(tells_pairs).map(|one| one.words.as_str())).map(|lost| (said.len(), lost));
+            if let Some((_, lost)) = &pairs {
+                said.push(kerning_row(font, lost));
+            }
+            for one in done.said.iter().filter(|one| !tells_pairs(one)) {
                 let whole = sentence(&one.words);
                 let (name, words) = match one.words.replace('`', "") {
                     words if !one.left_out => Some(short(&one.words)).filter(|told| !told.1.is_empty()).unwrap_or((String::new(), words)),
@@ -100,8 +96,8 @@ impl Export {
             if let Some(ProblemHit::Open(at)) = ProblemRows::new(&said).show(ui, Drawn::of(cx)) {
                 if let Some(name) = said.get(at).and_then(|row| row.glyph.as_deref()) {
                     self.opened.glyph(cx, name);
-                } else if let Some((_, words)) = pairs.iter().find(|(place, _)| *place == at) {
-                    *self.listed.borrow_mut() = Listed::kerning(font, words);
+                } else if let Some((_, lost)) = pairs.as_ref().filter(|(place, _)| *place == at) {
+                    *self.listed.borrow_mut() = Some(Listed::kerning(font, lost));
                 } else {
                     *self.listed.borrow_mut() = Some(Listed::empty(font, &done.empty));
                 }
