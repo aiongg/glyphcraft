@@ -23,6 +23,8 @@ pub struct MarkedDrawing {
     pub path: Arc<BezPath>,
     /// The places to mark, in font units.
     pub marks: Vec<[f64; 2]>,
+    /// The advance width, where the repair changes the spacing: its two lines and the side bearings are shown.
+    pub width: Option<f64>,
 }
 
 /// The two drawings side by side, both at the same size.
@@ -43,9 +45,21 @@ pub fn marked_pair(ui: &mut Ui, before: &MarkedDrawing, after: &MarkedDrawing) {
     );
     let mut bounds = bounds_of(&before.path);
     bounds = bounds.union(bounds_of(&after.path));
+    for width in [before.width, after.width].into_iter().flatten().filter(|width| width.is_finite()) {
+        // The same room in both, so that a move shows.
+        bounds.extend_with(pos2(0.0, bounds.center().y));
+        bounds.extend_with(pos2(width as f32, bounds.center().y));
+    }
     for (place, drawing, mark) in [(left, before, look.bad), (right, after, look.good)] {
         ui.painter().rect(place, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-        draw(ui, place.shrink(2.0 * gap::l()), bounds, drawing, mark);
+        let mut room = place.shrink(2.0 * gap::l());
+        if drawing.width.is_some() {
+            room.max.y -= size::SMALL + gap::l();
+        }
+        draw(ui, room, bounds, drawing, mark);
+        if let Some(width) = drawing.width {
+            spacing(ui, place, &drawing.path, width);
+        }
     }
 }
 
@@ -63,13 +77,37 @@ fn bounds_of(path: &BezPath) -> Rect {
     bounds
 }
 
+/// The left side bearing, the width and the right one, along the foot of a drawing.
+fn spacing(ui: &Ui, place: Rect, path: &BezPath, width: f64) {
+    let look = Look::of(ui);
+    let ink = bounds_of(path);
+    let sides = ink.is_positive().then(|| (f64::from(ink.left()), width - f64::from(ink.right())));
+    let line = place.shrink2(vec2(2.0 * gap::l(), gap::s()));
+    let say = |align: Align2, text: String, color: Color32| {
+        let at = align.pos_in_rect(&line);
+        ui.painter().text(at, align, text, FontId::proportional(size::SMALL), color);
+    };
+    if let Some((left, right)) = sides {
+        say(Align2::LEFT_BOTTOM, format!("{left:.0}"), look.text);
+        say(Align2::RIGHT_BOTTOM, format!("{right:.0}"), look.text);
+    }
+    say(Align2::CENTER_BOTTOM, format!("↔ {width:.0}"), look.quiet);
+}
+
 fn draw(ui: &Ui, room: Rect, bounds: Rect, drawing: &MarkedDrawing, mark: Color32) {
     if !bounds.is_positive() {
         return;
     }
     let scale = (room.width() / bounds.width()).min(room.height() / bounds.height());
     let at = pos2(room.center().x - bounds.center().x * scale, room.center().y + bounds.center().y * scale);
-    fill(ui.painter(), &drawing.path, at, scale, Look::of(ui).edge);
+    let look = Look::of(ui);
+    if let Some(width) = drawing.width {
+        for x in [0.0, width as f32] {
+            let x = at.x + x * scale;
+            ui.painter().line_segment([pos2(x, room.top()), pos2(x, room.bottom())], Stroke::new(1.0, look.hold));
+        }
+    }
+    fill(ui.painter(), &drawing.path, at, scale, look.edge);
     for [x, y] in &drawing.marks {
         let middle = pos2(at.x + *x as f32 * scale, at.y - *y as f32 * scale);
         ui.painter().rect_filled(Rect::from_center_size(middle, vec2(MARK, MARK)), 0.0, mark);

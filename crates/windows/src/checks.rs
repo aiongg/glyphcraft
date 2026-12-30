@@ -581,7 +581,7 @@ impl Checks {
             if let Some(shown) = shown {
                 let what: Vec<&str> = plan.steps.iter().filter(|step| step.1.contains(&shown.name)).map(|step| step.0.as_str()).collect();
                 ui.add(egui::Label::new(RichText::new(title).strong().color(look.text)).wrap()).on_hover_text(what.join("\n"));
-                if shown.drawing.is_some() && !shown.same_outline {
+                if shown.drawing.is_some() && (!shown.same_outline || shown.spacing) {
                     marked_pair(ui, &shown.before, &shown.after);
                 }
                 for (now, then) in &shown.values {

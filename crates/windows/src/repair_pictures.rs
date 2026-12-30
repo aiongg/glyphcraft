@@ -21,6 +21,8 @@ pub struct Repaired {
     pub after: MarkedDrawing,
     /// The repair changes no outline: `before` and `after` show nothing new.
     pub same_outline: bool,
+    /// It changes the spacing: the two drawings stand between their lines.
+    pub spacing: bool,
     /// What it changes then, where that is a code, a name or a width: the value now and the one to come.
     pub values: Vec<(String, String)>,
 }
@@ -61,18 +63,38 @@ fn one(font: &Font, then: &Font, name: &str, report: Option<(&Value, &Value)>, d
     let come = then_nodes.iter().copied().filter(|node| missing(&nodes, node)).collect();
     let path = Arc::new(path);
     made.drawing = Some((Arc::clone(&path), layer.width));
-    made.before = MarkedDrawing { path, marks: gone };
-    made.after = MarkedDrawing { path: Arc::new(then_path), marks: come };
-    if made.same_outline {
+    // A change of spacing alone moves the drawing sideways at most: the marks would say nothing, the numbers do.
+    let spacing = moved_sideways(&path, &then_path).is_some_and(|by| by != 0.0 || layer.width != new.width);
+    let (gone, come, widths) = match spacing {
+        true => (Vec::new(), Vec::new(), [Some(layer.width), Some(new.width)]),
+        false => (gone, come, [None, None]),
+    };
+    made.before = MarkedDrawing { path, marks: gone, width: widths[0] };
+    made.after = MarkedDrawing { path: Arc::new(then_path), marks: come, width: widths[1] };
+    made.spacing = spacing;
+    if made.same_outline || spacing {
         let codes = |codes: &[u32]| match codes {
             [] => "–".to_owned(),
             codes => codes.iter().map(|code| format!("U+{code:04X}")).collect::<Vec<_>>().join(" "),
         };
         let mut both = vec![(name.to_owned(), after.name.clone()), (codes(&before.unicodes), codes(&after.unicodes))];
-        both.push((layer.width.to_string(), new.width.to_string()));
+        if !spacing {
+            both.push((layer.width.to_string(), new.width.to_string()));
+        }
         made.values = both.into_iter().filter(|(now, then)| now != then).collect();
     }
     made
+}
+
+/// How far to the side `then` stands from `now`, where it is the same outline.
+fn moved_sideways(now: &BezPath, then: &BezPath) -> Option<f64> {
+    let points = |path: &BezPath| path.elements().iter().filter_map(|element| element.end_point()).collect::<Vec<_>>();
+    if now.elements().len() != then.elements().len() {
+        return None;
+    }
+    let (now, then) = (points(now), points(then));
+    let by = now.first().zip(then.first()).map_or(0.0, |(now, then)| then.x - now.x);
+    now.iter().zip(&then).all(|(now, then)| (then.x - now.x - by).abs() < 0.5 && (then.y - now.y).abs() < 0.5).then_some(by)
 }
 
 /// The outline of a layer with its components, and its on-curve nodes.
