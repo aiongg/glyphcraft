@@ -13,6 +13,7 @@
 //! | [`tidy`] | the chosen handwritten examples of a letter | the same with one height, foot and pen |
 //! | [`average`] | several pictures of one letter | one picture, and the order of the examples, best first |
 //! | [`drawn`] | which examples of a letter are taken | the picture of each drawing, and the room beside it |
+//! | [`ends`] | the picture of a letter of joined writing | the same with its ends where the next letters begin |
 //! | [`outline`] | one picture of a letter | closed cubic paths in font units |
 //!
 //! Pictures are input from outside: sizes and numbers are limited, and long work asks `cancel`
@@ -21,6 +22,7 @@
 pub mod average;
 mod columns;
 pub mod drawn;
+pub mod ends;
 pub mod forms;
 pub mod ink;
 mod letters;

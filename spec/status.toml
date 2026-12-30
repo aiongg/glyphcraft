@@ -63,7 +63,7 @@
 "1.5.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.5.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.5.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.5.4" = { engine = "partial", window = "partial" }
+"1.5.4" = { engine = "mostly", window = "partial", missing = "Joined letters are cut wrongly where a stroke lies over its neighbor" }
 "2.1.1" = { engine = "complete", window = "complete", old_window = "partial" }
 "2.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -156,7 +156,7 @@
 "7.1.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "7.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "No Alternates in Turn; rules must be written by hand" }
+"7.1.6" = { engine = "complete", window = "none", old_window = "partial", missing = "Alternates in Turn is not in the window; the rules can be edited there" }
 "7.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.1.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "7.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
