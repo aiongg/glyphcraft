@@ -50,7 +50,7 @@ impl<'a> Catalog<'a> {
         let named = self.named();
         let chosen: HashSet<(&str, &str)> = self.chosen.iter().map(|(script, id)| (script.as_str(), id.as_str())).collect();
         let entry = |kind, listed, ids: &[usize]| {
-            let has = ids.iter().filter(|&&id| self.hit(id).is_some_and(|hit| hit.present)).count();
+            let has = ids.iter().filter(|&&id| self.hit(id).is_some_and(|hit| hit.drawn)).count();
             Offered { kind, listed, needs: ids.len(), has }
         };
         let mut out = Vec::new();
@@ -79,7 +79,7 @@ impl<'a> Catalog<'a> {
                 kind: OfferedKind::Set(set),
                 listed: chosen.contains(&(set.script.as_str(), set.id.as_str())),
                 needs: expected.len(),
-                has: expected.iter().filter(|expected| self.present(expected)).count(),
+                has: expected.iter().filter(|expected| self.has_drawn(expected)).count(),
             });
         }
         out

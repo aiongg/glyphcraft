@@ -26,26 +26,26 @@ pub(crate) fn delete(cx: &Cx<'_>, names: Vec<String>) {
     }
 }
 
-/// Whether a person drew in `layer` of the glyph: it holds more than components, and it can be changed.
-fn is_drawn(font: &Font, name: &str, layer: &str) -> bool {
+/// Whether a person drew in a master of the glyph: a master layer holds more than components, and it can be changed.
+fn is_drawn(font: &Font, name: &str) -> bool {
     let Some(glyph) = font.glyph(name).filter(|glyph| !glyph.info.locked) else { return false };
     // Nothing drawn in a Chinese character or a component of one is ever replaced.
     if han_places::is_kept(name, glyph.unicodes.first().copied()) {
         return false;
     }
-    let layer = glyph.layers.iter().find(|own| own.id == layer);
-    layer.is_some_and(|layer| layer.shapes.iter().any(|shape| !matches!(shape, Shape::Component(_))))
+    let mut masters = glyph.layers.iter().filter(|layer| layer.is_master_layer());
+    masters.any(|layer| layer.shapes.iter().any(|shape| !matches!(shape, Shape::Component(_))))
 }
 
-/// Builds the glyphs of their parts in the master in view. Where that replaces a drawing, the dialog asks first, once for all.
+/// Builds the glyphs of their parts in all masters. Where that replaces a drawing, the dialog asks first, once for all.
 fn create_composite(cx: &Cx<'_>) {
-    let (Some(font), Some(layer)) = (cx.font(), cx.layer()) else { return };
+    let Some(font) = cx.font() else { return };
     let glyphs = targets(cx);
     if glyphs.is_empty() {
         return;
     }
-    let names: Vec<String> = glyphs.iter().filter(|name| is_drawn(font, name, layer)).cloned().collect();
-    let params = json!({ "glyphs": glyphs, "layer": layer });
+    let names: Vec<String> = glyphs.iter().filter(|name| is_drawn(font, name)).cloned().collect();
+    let params = json!({ "glyphs": glyphs, "allMasters": true });
     if names.is_empty() {
         composite::build(cx, params);
         return;
@@ -145,7 +145,7 @@ fn wish(cx: &Cx<'_>, row: &'static str) {
 fn run_on(cx: &Cx<'_>, command: &'static str) {
     let glyphs = targets(cx);
     // A background has no anchors.
-    if glyphs.is_empty() || (cx.in_background() && command == "glyph.setAnchors") {
+    if glyphs.is_empty() || (cx.in_background() && command == "glyph.setAnchorsForAllMasters") {
         return;
     }
     let mut params = json!({ "glyphs": glyphs });
@@ -162,7 +162,7 @@ fn run_on(cx: &Cx<'_>, command: &'static str) {
     // The drawing one sees: in a letter that can be a version or a special layer.
     let layer = if cx.selected_letters().is_empty() { cx.layer().or(cx.master()) } else { cx.master() };
     if let (Some(layer), Some(map)) = (layer, params.as_object_mut())
-        && matches!(command, "glyph.decomposeGlyph" | "glyph.setAnchors")
+        && command == "glyph.decomposeGlyph"
     {
         map.insert("layer".into(), json!(layer));
     }
@@ -220,5 +220,5 @@ pub const ROWS: &[RowDef] = &[
     RowDef::new("glyph.to-review", |cx| review::to_review(cx, targets(cx))).when(has_targets),
     RowDef::new("glyph.create-composite", create_composite).when(in_front),
     RowDef::new("glyph.decompose", |cx| run_on(cx, "glyph.decomposeGlyph")).when(has_targets),
-    RowDef::new("glyph.set-anchors", |cx| run_on(cx, "glyph.setAnchors")).when(in_front),
+    RowDef::new("glyph.set-anchors", |cx| run_on(cx, "glyph.setAnchorsForAllMasters")).when(in_front),
 ];

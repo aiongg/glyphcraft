@@ -90,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Small Caps…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else that of the small capitals the font has, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default: as in the small capitals the font has, else `v` the lowercase n's stem ÷ the capital H's, `h` the bar of e ÷ that of H; `h` is the same as `v` when only `v` is given), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, with strokes as thick as in the small letters (along the medial axis: no node is added or removed) and as much wider as the stems of an H gain, or as wide as the small capitals the font has. An italic keeps its angle. A letter built from components takes the width of its base's small capital, with its accents centered on it again. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, regenerated when that feature is automatic, or added as a new feature, which is automatic where the glyph names alone give the substitutions. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\" | \"notRegenerated\" (an automatic feature that could not be regenerated keeps its code, with a warning), lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else that of the small capitals the font has, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default: as in the small capitals the font has, else `v` the lowercase n's stem ÷ the capital H's, `h` the bar of e ÷ that of H; `h` is the same as `v` when only `v` is given), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, with strokes as thick as in the small letters (along the medial axis: no node is added or removed) and as much wider as the stems of an H gain, or as wide as the small capitals the font has. An italic keeps its angle. A letter built from components takes the width of its base's small capital, with its accents centered on it again. A new one that is drawn gets kerning groups of its own on the left and right, named after the capital's plus the suffix (H in the group H gives h.sc the group H.sc); one built of components joins the groups of its parts. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, regenerated when that feature is automatic, or added as a new feature, which is automatic where the glyph names alone give the substitutions. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\" | \"notRegenerated\" (an automatic feature that could not be regenerated keeps its code, with a warning), lines}], warnings: [text]}",
             has_doc,
             add_small_caps
         )
@@ -165,6 +165,29 @@ struct Made {
     layers: HashSet<(String, String)>,
     skipped: Vec<Value>,
     warnings: Vec<String>,
+    /// For small capitals: the ending their kerning groups get, after the names of their capitals' groups.
+    groups_suffix: Option<String>,
+}
+
+/// Puts each new small capital that is drawn into groups of its own, named after those of the capital it was made from:
+/// `H.sc` after `H`. One built of components gets those of its parts afterwards.
+fn name_groups(font: &mut Font, created: &[String], sources: &HashMap<String, String>, suffix: &str) -> Result<()> {
+    for name in created {
+        let drawn = font
+            .glyph(name)
+            .is_some_and(|g| g.layers.iter().filter(|l| l.is_master_layer()).flat_map(|l| &l.shapes).any(|s| !matches!(s, Shape::Component(_))));
+        let Some(of) = sources.get(name).and_then(|source| font.glyph(source)).map(|g| g.kern_groups.clone()) else { continue };
+        if !drawn || of.is_empty() {
+            continue;
+        }
+        let named = |group: Option<String>| group.map(|group| format!("{group}{suffix}"));
+        let mut glyph = font.glyph_mut(name)?;
+        if glyph.kern_groups.is_empty() {
+            glyph.kern_groups.left = named(of.left);
+            glyph.kern_groups.right = named(of.right);
+        }
+    }
+    Ok(())
 }
 
 fn skip(list: &mut Vec<Value>, glyph: &str, master: Option<&str>, reason: impl Into<String>) {
@@ -1169,7 +1192,7 @@ fn run_plans(
     let glyphs: Vec<&String> = plans.iter().map(|pl| &pl.name).filter(|n| built.contains(*n)).collect();
     let sources: HashMap<String, String> =
         plans.iter().filter(|pl| built.contains(&pl.name)).map(|pl| (pl.name.clone(), pl.source.clone())).collect();
-    let Made { new_glyphs, replaced: new_layers, layers: made_layers, skipped, mut warnings } = made;
+    let Made { new_glyphs, replaced: new_layers, layers: made_layers, skipped, mut warnings, groups_suffix } = made;
     let before = Arc::clone(&s.doc()?.font);
     let features = s.edit(label, |font| {
         insert_by_sort_key(font, &data, new_glyphs)?;
@@ -1187,6 +1210,9 @@ fn run_plans(
             }
         }
         settle_composites(&before, font, &data, &sources, &made_layers, &masters, &mut warnings)?;
+        if let Some(suffix) = &groups_suffix {
+            name_groups(font, &created, &sources, suffix)?;
+        }
         crate::base_groups::join(font, &data, &created)?;
         write_features(font, &data, p.command(), &lines, &mut warnings)
     })?;
@@ -1239,7 +1265,7 @@ fn add_small_caps(s: &mut Session, v: &Value) -> Result<Value> {
     let tags = if petite { ("pcap", "c2pc") } else { ("smcp", "c2sc") };
     let rules = SmallCaps { font, data: &data, cps: by_code_point(font), suffix, symbols, tags };
 
-    let mut made = Made::default();
+    let mut made = Made { groups_suffix: Some(rules.suffix.clone()), ..Made::default() };
     let mut plans: Vec<Plan> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
     for name in &names {

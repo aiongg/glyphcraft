@@ -93,6 +93,17 @@ fn letters(range: std::ops::RangeInclusive<char>) -> Vec<String> {
     range.map(|c| c.to_string()).collect()
 }
 
+/// The font with a box in every master layer: a *have* number counts only what is drawn.
+fn drawn(mut font: Font) -> Font {
+    for i in 0..font.glyphs.len() {
+        let Some(mut glyph) = font.glyphs.get_mut_at(i) else { continue };
+        for layer in &mut glyph.layers {
+            layer.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));
+        }
+    }
+    font
+}
+
 #[test]
 fn every_rule_and_operator() {
     let (font, data) = (font(), data());
@@ -389,7 +400,7 @@ fn sidebar_entries_combine_by_section() {
 
 #[test]
 fn a_renamed_glyph_is_missing_by_name_and_present_by_code_point() {
-    let (mut font, data) = (font(), data());
+    let (mut font, data) = (drawn(font()), data());
     font.glyph_mut("A").unwrap().name = "Alpha".into();
     let items = filters();
     let languages = vec![LanguageSet { id: "xx".into(), name: "Test".into(), script: "latin".into(), characters: vec![0x41, 0x42] }];
@@ -440,7 +451,7 @@ fn every_script_the_sidebar_lists_can_be_selected() {
 
 #[test]
 fn entries_with_a_known_set_list_their_missing_glyphs() {
-    let (font, data) = (font(), data());
+    let (font, data) = (drawn(font()), data());
     let items = filters();
     let languages = vec![LanguageSet { id: "xx".into(), name: "Test".into(), script: "latin".into(), characters: vec![0x41, 0x42, 0xC4] }];
     let catalog = Catalog::new(Env::new(&font, &data, None).unwrap()).with_filters(&items).with_languages(&languages).unwrap();
@@ -497,7 +508,7 @@ fn entries_with_a_known_set_list_their_missing_glyphs() {
 
 #[test]
 fn groups_files_add_entries() {
-    let (font, data) = (font(), data());
+    let (font, data) = (drawn(font()), data());
     let text = r#"{
 categories = (
 { name = Mine; list = (B, A, "Ä"); },
@@ -846,6 +857,7 @@ fn a_block_counts_what_it_shows() {
     for (name, codes) in [("uni4E00", vec![0x4E00]), ("one-han", vec![0x4E8C, 0x4E8D]), ("uni4E03", vec![]), ("seven.alt", vec![0x4E00])] {
         font.add_glyph(name, codes, 1000.0).unwrap();
     }
+    let font = drawn(font);
     let catalog = Catalog::new(Env::new(&font, &data, None).unwrap()).with_visible_scripts(&["han".to_string()]);
     let sidebar = catalog.sidebar();
     let han = sidebar[2].children.iter().find(|i| i.path == path("languages/han")).unwrap();

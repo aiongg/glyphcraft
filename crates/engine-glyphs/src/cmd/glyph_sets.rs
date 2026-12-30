@@ -149,6 +149,7 @@ fn describe(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.describeGlyphSets", v)?;
     let ids = entries(s, &p)?;
     let needed = needed(s, &p, &ids)?;
+    let drawn = with_catalog(s, &p, |catalog| Ok(needed.iter().filter(|(expected, _)| catalog.has_drawn(expected)).count()))?;
     let data = s.glyph_data()?;
     let missing: Vec<&str> = needed.iter().filter(|(_, there)| !there).map(|(expected, _)| expected.name.as_str()).collect();
     // New from Glyph Sets composes nothing.
@@ -158,7 +159,7 @@ fn describe(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let mut out = json!({
         "needs": needed.len(),
-        "has": needed.len().saturating_sub(missing.len()),
+        "has": drawn,
         "missing": missing.len(),
         "composed": built.len(),
         "empty": missing.len().saturating_sub(built.len()),

@@ -10,6 +10,7 @@
 
 pub use glyphcraft_engine_base::cmd::font_view::*;
 
+use glyphcraft_model::drawn::{drawn_glyphs, to_draw};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -130,7 +131,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Missing Glyphs",
             [],
             None,
-            "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts, languages and countries with language data, character sets, and the CJK blocks under languages/han) → {entry: path, missing: [names], composed: [those of `missing` that fontView.generateMissingGlyphs builds from components], present, expected}",
+            "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts, languages and countries with language data, character sets, and the CJK blocks under languages/han) → {entry: path, missing: [names], composed: [those of `missing` that fontView.generateMissingGlyphs builds from components], present: how many of them are drawn, expected, toDraw: [glyphs of the font that still have to be drawn for the others: the empty ones, and the empty parts of composites]}",
             has_doc,
             list_missing_glyphs
         ),
@@ -438,7 +439,8 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         out.insert("showMissing".into(), json!(on));
         let strokes = entry.last().is_some_and(|id| id == STROKES_SET);
         if strokes {
-            let drawn = listed.iter().flat_map(|(_, own)| own).filter(|name| has_shapes(font, name)).count();
+            let counted = drawn_glyphs(font);
+            let drawn = listed.iter().flat_map(|(_, own)| own).filter(|name| counted.contains(name.as_str())).count();
             out.insert("strokes".into(), json!({ "drawn": drawn, "total": han_parts::STROKES }));
         }
         // Strokes and components stand in their order whether or not the missing ones are listed.
@@ -488,20 +490,17 @@ fn in_order(listed: &[(Expected, Vec<String>)], shown: &[String], missing: bool,
     names
 }
 
-fn has_shapes(font: &Font, name: &str) -> bool {
-    font.glyph(name).is_some_and(|glyph| glyph.layers.iter().any(|layer| !layer.shapes.is_empty()))
-}
-
 /// For the set Components: how many are drawn, for how many characters those are enough, and how many characters each
 /// is in.
 fn component_counts(font: &Font, listed: &[(Expected, Vec<String>)], out: &mut Map<String, Value>) {
     let list = han_parts::parts();
     let mut drawn = vec![false; list.components.len()];
     let mut uses = Map::new();
+    let counted = drawn_glyphs(font);
     for (expected, own) in listed {
         let Some(at) = list.of(&expected.name, expected.code_point) else { continue };
         if let Some(drawn) = drawn.get_mut(at) {
-            *drawn = own.iter().any(|name| has_shapes(font, name));
+            *drawn = own.iter().any(|name| counted.contains(name.as_str()));
         }
         let count = list.uses.get(at).copied().unwrap_or(0);
         for name in own.iter().chain(own.is_empty().then_some(&expected.name)) {
@@ -595,8 +594,19 @@ const KINDS: [&str; 6] = ["Letter", "Number", "Punctuation", "Separator", "Symbo
 /// The place of separators in [`KINDS`], where `.notdef` stands too.
 const SEPARATOR: usize = 3;
 
-/// The glyphs an entry expects that the font lacks, and how many it expects in all.
-fn missing_of(s: &mut Session, p: &Params, entry: &[String]) -> Result<(Vec<Expected>, usize)> {
+/// What the font has of an entry.
+struct Standing {
+    /// The glyphs it expects that the font lacks.
+    missing: Vec<Expected>,
+    /// How many it expects in all.
+    expected: usize,
+    /// How many of those are drawn.
+    drawn: usize,
+    /// What still has to be drawn of the glyphs the font has for it.
+    to_draw: Vec<String>,
+}
+
+fn missing_of(s: &mut Session, p: &Params, entry: &[String]) -> Result<Standing> {
     let sources = Sources::read(s, entry.first().is_some_and(|s| is_filter_section(s)))?;
     let props = s.effective_props()?;
     let data = s.glyph_data()?;
@@ -606,7 +616,11 @@ fn missing_of(s: &mut Session, p: &Params, entry: &[String]) -> Result<(Vec<Expe
     let resolved = catalog.resolve(entry).map_err(|e| bad(p, "entry", e))?;
     let expected = catalog.expected_count(&resolved);
     match catalog.missing(&resolved) {
-        Some(missing) => Ok((missing, expected)),
+        Some(missing) => {
+            let glyphs = catalog.glyphs_of(&resolved);
+            let to_draw = to_draw(font, glyphs.iter().map(String::as_str)).into_iter().map(str::to_owned).collect();
+            Ok(Standing { missing, expected, drawn: catalog.drawn_count(&resolved), to_draw })
+        }
         None => Err(p.bad(format!("`{}` does not know its full glyph set", entry.join("/")))),
     }
 }
@@ -614,17 +628,17 @@ fn missing_of(s: &mut Session, p: &Params, entry: &[String]) -> Result<(Vec<Expe
 fn list_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.listMissingGlyphs", v)?;
     let entry = path(&p, "entry")?;
-    let (missing, expected) = missing_of(s, &p, &entry)?;
+    let Standing { missing, expected, drawn, to_draw } = missing_of(s, &p, &entry)?;
     let names: Vec<&str> = missing.iter().map(|e| e.name.as_str()).collect();
     let data = s.glyph_data()?;
     let composed = forecast(s.font()?, &data, &names).built;
-    Ok(json!({ "entry": entry, "missing": names, "composed": composed, "present": expected.saturating_sub(missing.len()), "expected": expected }))
+    Ok(json!({ "entry": entry, "missing": names, "composed": composed, "present": drawn, "expected": expected, "toDraw": to_draw }))
 }
 
 fn generate_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.generateMissingGlyphs", v)?;
     let entry = path(&p, "entry")?;
-    let (missing, _) = missing_of(s, &p, &entry)?;
+    let missing = missing_of(s, &p, &entry)?.missing;
     let chosen: Vec<Expected> = match p.opt_strings("glyphs")? {
         None => missing,
         Some(names) => {

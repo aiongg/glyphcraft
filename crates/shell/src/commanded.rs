@@ -33,9 +33,10 @@ const fn or(row: &'static str, command: &'static str, held: &'static str) -> Com
 
 static ROWS: &[Commanded] = &[
     on("glyph.revert-glyph", "file.revertGlyph"),
-    // Anchors are matched across masters, so the plain row takes all of them.
+    // Anchors and composites are matched across masters, so the plain rows take all of them.
     or("glyph.reset-anchors", "glyph.resetAnchorsForAllMasters", "glyph.resetAnchors"),
-    or("glyph.create-composite", "glyph.createComposite", "glyph.createCompositeAllMasters"),
+    or("glyph.set-anchors", "glyph.setAnchorsForAllMasters", "glyph.setAnchors"),
+    or("glyph.create-composite", "glyph.createCompositeAllMasters", "glyph.createComposite"),
     or("glyph.update-metrics", "glyph.updateMetrics", "glyph.updateMetricsForAllMasters"),
     or("path.correct-path-direction", "path.correctPathDirection", "path.correctPathDirectionForAllMasters"),
     or("path.reverse-contours", "path.reverseContours", "path.reverseContoursForAllMasters"),
@@ -58,7 +59,14 @@ static ROWS: &[Commanded] = &[
 const TO_BACKGROUND: [&str; 2] = ["path.selectionToBackground", "path.addSelectionToBackground"];
 const NOTHING_TO_COPY: &str = "Nothing to copy";
 /// Change drawings in front only: a background has no anchors, and no composite.
-const IN_FRONT: [&str; 3] = ["glyph.createComposite", "glyph.resetAnchors", "glyph.resetAnchorsForAllMasters"];
+const IN_FRONT: [&str; 6] = [
+    "glyph.createComposite",
+    "glyph.createCompositeAllMasters",
+    "glyph.resetAnchors",
+    "glyph.resetAnchorsForAllMasters",
+    "glyph.setAnchors",
+    "glyph.setAnchorsForAllMasters",
+];
 const NOT_IN_BACKGROUND: &str = "Not in a background";
 /// Work in the open letter although its master has no layer of it yet: they make it, or change no drawing of that master alone.
 const WITHOUT_LAYER: [&str; 4] = ["file.revertGlyph", "glyph.createComposite", "glyph.createCompositeAllMasters", "path.toggleMoveAlongSlant"];

@@ -48,6 +48,7 @@ pub mod math;
 pub mod meta;
 mod peaks;
 mod sbix;
+mod smooth;
 pub mod strikes;
 mod svg;
 pub mod tt_hints;
@@ -146,10 +147,10 @@ pub fn sniff(bytes: &[u8]) -> Option<&'static str> {
 /// turns them round when it opens the font as a document.
 pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, DecompileError> {
     if type1::is_type1(bytes) {
-        return type1::decompile_type1(bytes);
+        return type1::decompile_type1(bytes).map(smoothed);
     }
     if bare_cff::is_bare_cff(bytes) {
-        return bare_cff::decompile_cff(bytes);
+        return bare_cff::decompile_cff(bytes).map(smoothed);
     }
     let unwrapped = to_sfnt(bytes)?;
     let bytes = unwrapped.as_ref();
@@ -178,7 +179,12 @@ pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, Decompil
     feature_variations::apply(alternates, &mut d);
     color::remove_layer_glyphs(&mut d.font, &layer_glyphs);
     anchors::keep_mark_widths(&mut d.font);
-    Ok(d)
+    Ok(smoothed(d))
+}
+
+fn smoothed(mut d: Decompiled) -> Decompiled {
+    smooth::mark(&mut d.font);
+    d
 }
 
 /// Reads the glyphs, names and metrics of the static font `sfnt` (one font, not in WOFF), without

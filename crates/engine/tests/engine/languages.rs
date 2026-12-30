@@ -28,7 +28,8 @@ fn a_language_lists_the_characters_the_font_lacks() {
     let mut missing: Vec<&str> = r["missing"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
     missing.sort_unstable();
     assert_eq!(missing, vec!["Adieresis", "Odieresis", "Udieresis", "adieresis", "germandbls", "odieresis", "udieresis"]);
-    assert_eq!((r["present"].clone(), r["expected"].clone()), (json!(52), json!(59)));
+    // The letters of a new font are empty.
+    assert_eq!((r["present"].clone(), r["expected"].clone()), (json!(0), json!(59)));
 
     // The script entry knows the union of its languages.
     let latin = run(&mut s, "fontView.listMissingGlyphs", json!({"entry": "languages/latin"}));

@@ -27,6 +27,7 @@ mod corner_join;
 pub mod curve_type;
 mod designspace_names;
 pub mod drawing;
+pub mod drawn;
 mod extra;
 pub mod fc_keys;
 pub mod feature_text;

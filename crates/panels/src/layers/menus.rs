@@ -384,7 +384,12 @@ fn anchors(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, place: &Place, on: &Respon
             });
         }
         if !place.background && menu_row(ui, "Set Anchors", true) {
-            cx.run("glyph.setAnchors", json!({"glyphs": [here.glyph.name], "layer": place.layer}));
+            // All masters; with Option, or on a layer that is no master, this one.
+            if ui.input(|input| input.modifiers.alt) || !layer.is_master_layer() {
+                cx.run("glyph.setAnchors", json!({"glyphs": [here.glyph.name], "layer": place.layer}));
+            } else {
+                cx.run("glyph.setAnchorsForAllMasters", json!({"glyphs": [here.glyph.name]}));
+            }
         }
     });
 }
