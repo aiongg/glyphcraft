@@ -422,6 +422,8 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
 
     let read_tables: Vec<&str> = ["head", "hhea", "hmtx", "maxp", "cmap", "name", "post", "OS/2", "glyf", "loca", "CFF "]
         .into_iter()
+        // The masters of a font with axes are read from it elsewhere.
+        .chain(font.fvar().is_err().then_some("CFF2"))
         .chain(tt_hints::TABLES.iter().copied())
         .chain(color::TABLES.iter().copied())
         .chain(strikes::TABLES.iter().copied())

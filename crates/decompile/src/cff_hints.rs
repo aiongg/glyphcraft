@@ -25,7 +25,8 @@
 //! stems and blue parameters, and each glyph's charstring evaluated there gives that master
 //! layer's stems, all in whole units as the outlines are. A stem repeats only when it repeats at
 //! every master, so the masters keep the same stems. The Private DICT read is the first font DICT's. A glyph's `vsindex` and its
-//! blends are followed by the charstring reader of read-fonts, which also bounds their size.
+//! blends are followed by the charstring reader of read-fonts, which also bounds their size. A `CFF2` font without axes is
+//! read the same way, as one master.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -45,15 +46,16 @@ use skrifa::raw::{FontRef, TableProvider};
 
 use crate::DecompileError;
 use crate::type1::{PrivateDict, PsOp, StemKind, layer_hints, stem_hints};
+use crate::variable::MAX_OPENED_HINTS;
 
 /// Most stem hints read from one charstring (the Type 2 limit).
 pub const MAX_IMPORTED_STEMS: usize = 96;
 
 /// Adds the CFF hints of `sfnt` to `font` (one master, glyphs in the font's order). A font
-/// without a `CFF ` table, or without hints, is left alone. What cannot be read goes to
+/// without a `CFF ` or `CFF2` table, or without hints, is left alone. What cannot be read goes to
 /// `warnings`; only a model error fails.
 pub fn import(sfnt: &FontRef, font: &mut Font, warnings: &mut Vec<String>) -> Result<(), DecompileError> {
-    let Some(data) = sfnt.table_data(Tag::new(b"CFF ")) else { return Ok(()) };
+    let Some(data) = sfnt.table_data(Tag::new(b"CFF ")) else { return import_static_cff2(sfnt, font, warnings) };
     // The outlines were read already; what this second reading finds wrong with them is not
     // news to the user.
     let mut ignored = Vec::new();
@@ -90,6 +92,39 @@ pub fn import(sfnt: &FontRef, font: &mut Font, warnings: &mut Vec<String>) -> Re
     }
 
     private_dict(&ps.private, font, 0, warnings);
+    font.check()?;
+    Ok(())
+}
+
+/// The hints of a font with a `CFF2` table and no axes. A font with axes gets them at each master
+/// ([`import_cff2_master`]).
+fn import_static_cff2(sfnt: &FontRef, font: &mut Font, warnings: &mut Vec<String>) -> Result<(), DecompileError> {
+    if sfnt.fvar().is_ok() {
+        return Ok(());
+    }
+    let Some(hints) = Cff2Hints::new(sfnt) else { return Ok(()) };
+    let (mut held, mut unhinted) = (0usize, 0usize);
+    for gid in 0..font.glyphs.len() {
+        if held > MAX_OPENED_HINTS {
+            unhinted += 1;
+            continue;
+        }
+        let Ok(id) = u32::try_from(gid) else { break };
+        let stems = hints.glyph_hints(id, &[&[]]).into_iter().next().unwrap_or_default();
+        if stems.is_empty() {
+            continue;
+        }
+        held = held.saturating_add(stems.len());
+        let Some(mut glyph) = font.glyphs.get_mut_at(gid) else { continue };
+        if let Some(layer) = glyph.layers.first_mut() {
+            layer.info.hints = stems;
+        }
+    }
+    if unhinted > 0 {
+        let glyphs = glyphcraft_model::noun(unhinted, "glyph was", "glyphs were");
+        warnings.push(format!("{unhinted} {glyphs} opened without PostScript stem hints: the font would hold more than {MAX_OPENED_HINTS}"));
+    }
+    import_cff2_master(&hints, &[], font, 0, warnings);
     font.check()?;
     Ok(())
 }
@@ -216,7 +251,7 @@ fn private_dict(p: &PrivateDict, font: &mut Font, index: usize, warnings: &mut V
     }
 }
 
-/// The hints of a variable `CFF2` table, read at any location of the designspace.
+/// The hints of a `CFF2` table, read at any location of the designspace.
 pub struct Cff2Hints<'a> {
     cff: CffFontRef<'a>,
     data: &'a [u8],

@@ -980,6 +980,19 @@ mod hinting {
             assert!(zones.iter().any(|z| z.pos == pos && z.size == size), "{master}: {zones:?}");
         }
 
+        // Without its axes it is a static font, which has the ones of the default master.
+        let whole = FontRef::new(&first.bytes).unwrap();
+        let mut fixed = write_fonts::FontBuilder::new();
+        for record in whole.table_directory.table_records().iter().filter(|r| r.tag() != Tag::new(b"fvar")) {
+            fixed.add_raw(record.tag(), whole.table_data(record.tag()).unwrap().as_bytes().to_vec());
+        }
+        let opened = decompile(&fixed.build(), None).unwrap().font;
+        let layer = &opened.glyph("H").unwrap().layers[0];
+        let edges: Vec<(bool, (f64, f64))> =
+            ps_hints(layer).unwrap().into_iter().map(|(_, hint)| (hint.horizontal, hint.edges(layer).unwrap())).collect();
+        assert!(edges.contains(&(true, (0.0, 80.0))) && edges.contains(&(false, (0.0, 100.0))), "{edges:?}");
+        assert!(opened.masters[0].zones.iter().any(|z| z.pos == 600.0 && z.size == 10.0), "{:?}", opened.masters[0].zones);
+
         let second = compile_variable(&d.font, None, &options, &var).unwrap().compiled;
         for wght in [100.0, 150.0, 200.0] {
             assert_eq!(blues(&second, wght), blues(&first, wght), "at {wght}");
