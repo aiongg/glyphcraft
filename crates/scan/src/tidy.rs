@@ -3,11 +3,11 @@
 //!
 //! How far is one number from 0 (as written) to 1 (all alike).
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Affine, Point};
 
 use crate::average::{Example, MAX_PRINTS};
 use crate::raster::{Field, distances};
-use crate::{Error, Picture};
+use crate::{Error, Picture, progress};
 
 /// How far, unless set.
 pub const DEFAULT_AMOUNT: f64 = 0.75;
@@ -37,6 +37,8 @@ pub struct Tidied {
     pub anchor: Point,
     /// The type height in pixels of `picture`.
     pub type_px: f64,
+    /// From a place in the example to the same place here, both in pixels from the bottom left.
+    pub place: Affine,
 }
 
 /// The ink of an example, enlarged, without dust.
@@ -157,7 +159,7 @@ pub fn tidy(examples: &[Example], type_px: f64, pen: Option<f64>, amount: f64, c
     if pen.is_some_and(|p| !(0.001..=1.0).contains(&p)) {
         return Err(Error::BadSetting("the thickness of the pen must be a share of the type height"));
     }
-    let as_written = |e: &Example| Tidied { picture: e.picture.clone(), anchor: e.anchor, type_px };
+    let as_written = |e: &Example| Tidied { picture: e.picture.clone(), anchor: e.anchor, type_px, place: Affine::IDENTITY };
     let zoom = check(examples, type_px)?;
     if amount == 0.0 {
         return Ok(examples.iter().map(as_written).collect());
@@ -173,7 +175,8 @@ pub fn tidy(examples: &[Example], type_px: f64, pen: Option<f64>, amount: f64, c
     pens.sort_by(f64::total_cmp);
     let pen = pen.map(|p| p * type_px * zoom).or(pens.get(pens.len() / 2).copied());
     let mut out = Vec::with_capacity(examples.len());
-    for (e, c) in examples.iter().zip(&cleaned) {
+    for (i, (e, c)) in examples.iter().zip(&cleaned).enumerate() {
+        progress::of(i, examples.len());
         if cancel() {
             return Err(Error::Cancelled);
         }
@@ -206,7 +209,9 @@ pub fn tidy(examples: &[Example], type_px: f64, pen: Option<f64>, amount: f64, c
         }
         let ink = edge.v.iter().map(|v| (v * 255.0).round() as u8).collect();
         let picture = Picture::new(edge.w as u32, edge.h as u32, ink)?;
-        out.push(Tidied { picture, anchor: Point::new(c.anchor.x * stretch + pad, h - base), type_px: type_px * zoom });
+        let (across, up) = (zoom * stretch, pad - (e.anchor.y * zoom + c.foot) * stretch);
+        let place = Affine::new([across, 0.0, 0.0, across, pad, up]);
+        out.push(Tidied { picture, anchor: Point::new(c.anchor.x * stretch + pad, h - base), type_px: type_px * zoom, place });
     }
     Ok(out)
 }

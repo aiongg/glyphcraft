@@ -23,7 +23,7 @@ use crate::lines::lines;
 use crate::names::{self, Known, Laid, Model, Named, Names, Sample, Shape, Slot};
 use crate::page::{self, Page};
 use crate::raster::{Field, distances};
-use crate::{Error, Kind, Picture};
+use crate::{Error, Kind, Picture, progress};
 
 /// From this doubt on a letter is shown as doubtful.
 pub const DOUBTFUL: f64 = 0.5;
@@ -261,8 +261,8 @@ impl Reading {
         if self.scans.len() >= MOST_SCANS {
             return Err(Error::BadSetting("at most 200 pages are read together"));
         }
-        let straight = Arc::new(page::page(&picture, &page, cancel)?);
-        let scan = self.read(Arc::new(picture), page, ink, straight, cancel)?;
+        let straight = Arc::new(progress::part(0.0, 0.3, || page::page(&picture, &page, cancel))?);
+        let scan = progress::part(0.3, 0.95, || self.read(Arc::new(picture), page, ink, straight, cancel))?;
         self.scans.push(scan);
         let n = self.scans.len() - 1;
         self.name_again(n, None);
@@ -283,9 +283,13 @@ impl Reading {
         if (old.page_settings, old.ink_settings) == (page, ink) {
             return Ok(());
         }
-        let straight = if old.page_settings == page { old.page.clone() } else { Arc::new(page::page(&old.picture, &page, cancel)?) };
+        let straight = if old.page_settings == page {
+            old.page.clone()
+        } else {
+            Arc::new(progress::part(0.0, 0.3, || page::page(&old.picture, &page, cancel))?)
+        };
         let mut next = self.clone();
-        next.read_again(scan, page, ink, straight, cancel)?;
+        progress::part(0.3, 1.0, || next.read_again(scan, page, ink, straight, cancel))?;
         *self = next;
         Ok(())
     }
@@ -300,7 +304,8 @@ impl Reading {
         for i in 0..next.scans.len() {
             let Some(s) = next.scans.get(i) else { break };
             let (page, ink, straight) = (s.page_settings, s.ink_settings, s.page.clone());
-            next.read_again(i, page, ink, straight, cancel)?;
+            let all = next.scans.len() as f64;
+            progress::part(i as f64 / all, (i + 1) as f64 / all, || next.read_again(i, page, ink, straight, cancel))?;
         }
         *self = next;
         Ok(())
@@ -361,7 +366,7 @@ impl Reading {
         page: Arc<Page>,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Scan, Error> {
-        let ink = ink::ink(&page, self.kind, &ink_settings, cancel)?;
+        let ink = progress::part(0.0, 0.3, || ink::ink(&page, self.kind, &ink_settings, cancel))?;
         let stroke = stroke(&ink);
         let (mut rows, mut order) = (Vec::new(), Vec::new());
         for line in lines(&ink, self.kind == Kind::Handwriting) {
@@ -382,7 +387,9 @@ impl Reading {
         let word_gaps = names::word_gaps(&all);
         let shapes: Vec<&Shape> = self.shapes.iter().filter(|s| fonts.contains(&s.font)).collect();
         let mut lines = Vec::with_capacity(rows.len());
+        let all = rows.len();
         for ((row, word_gap), block) in rows.into_iter().zip(word_gaps).zip(order) {
+            progress::at(0.4 + 0.6 * lines.len() as f64 / all as f64);
             if cancel() {
                 return Err(Error::Cancelled);
             }
@@ -482,6 +489,7 @@ impl Reading {
     fn lay_typed(&mut self, which: &[(usize, usize)], rounds: usize, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
         let mut all = BTreeSet::new();
         for round in 0..rounds {
+            progress::of(round, rounds);
             if cancel() {
                 return Err(Error::Cancelled);
             }
@@ -707,17 +715,23 @@ impl Reading {
             .collect()
     }
 
-    /// Every place of every name, in the order of the pages.
+    /// Every place of every name, in the order of the pages. What has the same name but another drawing is named apart, as
+    /// [`crate::forms`] says: `a.sc` for a small capital A, `1.osf`, `T.initial`.
     pub fn examples(&self) -> BTreeMap<String, Vec<Place>> {
         let mut out: BTreeMap<String, Vec<Place>> = BTreeMap::new();
-        for (s, scan) in self.scans.iter().enumerate() {
-            for (l, line) in scan.lines.iter().enumerate() {
-                for (k, letter) in line.letters.iter().enumerate().filter(|(_, x)| !x.name.is_empty()) {
-                    out.entry(letter.name.clone()).or_default().push((s, l, k));
-                }
-            }
+        for (place, name) in crate::forms::names(self) {
+            out.entry(name).or_default().push(place);
         }
         out
+    }
+
+    /// The letters of each line with its x-height, page by page.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = (usize, usize, &[Letter], f64)> {
+        let of = |(s, scan)| -> Vec<(usize, usize, &[Letter], f64)> {
+            let scan: &Scan = scan;
+            scan.lines.iter().enumerate().map(|(l, line)| (s, l, line.letters.as_slice(), line.row.x_height / scan.ink.scale)).collect()
+        };
+        self.scans.iter().enumerate().flat_map(of)
     }
 
     /// The x-height, in pixels, that most letters have: examples of all pages are brought to it.
@@ -735,7 +749,8 @@ impl Reading {
         let named = l.named.get(letter).ok_or(Error::Empty)?;
         let seen = l.letters.get(letter).ok_or(Error::Empty)?;
         let c = l.row.candidates.get(named.candidate).ok_or(Error::Empty)?;
-        let own_x = l.row.x_height / s.ink.scale;
+        // A line of capitals alone was measured by them.
+        let own_x = l.row.x_height / s.ink.scale / crate::forms::Sizes::of(self).stretch(&l.letters);
         if !(x_height.is_finite() && (2.0..=4000.0).contains(&x_height)) {
             return Err(Error::BadSetting("the x-height in pixels must be from 2 to 4000"));
         }

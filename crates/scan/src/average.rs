@@ -9,7 +9,7 @@ use glyphcraft_geom::{Point, Vec2};
 
 pub use crate::Kind;
 use crate::raster::{Field, parts, product};
-use crate::{Error, Picture};
+use crate::{Error, Picture, progress};
 
 /// Most pictures averaged or ordered at once.
 pub const MAX_PRINTS: usize = 64;
@@ -69,6 +69,11 @@ impl Average {
         let key = |i: usize| (self.used.get(i).copied().unwrap_or(false), self.likeness.get(i).copied().unwrap_or(0.0));
         all.sort_by(|&x, &y| key(y).0.cmp(&key(x).0).then(key(y).1.total_cmp(&key(x).1)));
         all
+    }
+
+    /// The same with the number of those that went into the average.
+    pub fn ranked(&self) -> Ranked {
+        Ranked { order: self.best_first(), clean: self.used.iter().filter(|used| **used).count() }
     }
 }
 
@@ -243,13 +248,14 @@ pub fn average(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) ->
     let mut used = vec![true; pictures.len()];
     let mut scores = vec![1.0; pictures.len()];
     let mut places: Vec<Option<Vec2>> = vec![None; pictures.len()];
-    for _ in 0..ROUNDS {
+    for round in 0..ROUNDS {
         let target = reference.blurred(sigma);
         let mut moved = 0.0f64;
-        for (((picture, soft), out), place) in pictures.iter().zip(&soft).zip(&mut slid).zip(&mut places) {
+        for (i, (((picture, soft), out), place)) in pictures.iter().zip(&soft).zip(&mut slid).zip(&mut places).enumerate() {
             if cancel() {
                 return Err(Error::Cancelled);
             }
+            progress::of(round * pictures.len() + i, ROUNDS * pictures.len());
             let by = best_slide(soft, &target, most, *place);
             moved = moved.max(place.map_or(f64::MAX, |p| (p - by).hypot()));
             *place = Some(by);
@@ -269,13 +275,26 @@ pub fn average(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) ->
     Ok(Average { picture: Picture::new(w as u32, h as u32, ink)?, anchor: canvas.anchor, type_px: canvas.type_px, used, likeness: scores })
 }
 
-/// The examples' indices, best first. Print: nearest to the average first, those that do not
-/// agree last. Handwriting: the cleanest first, then each time the clean one least like those
-/// already taken; then the rest, the less damaged first.
+/// The examples of a letter, best first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ranked {
+    /// The places of the examples.
+    pub order: Vec<usize>,
+    /// The first so many of them are clean: not stained, broken, cut or unlike the others.
+    pub clean: usize,
+}
+
+/// The examples' indices, best first; see [`ranked`].
 pub fn order(examples: &[Example], type_px: f64, kind: Kind, cancel: &dyn Fn() -> bool) -> Result<Vec<usize>, Error> {
+    Ok(ranked(examples, type_px, kind, cancel)?.order)
+}
+
+/// Print: nearest to the average first, those that do not agree last. Handwriting: the cleanest first, then each time the
+/// clean one least like those already taken; then the rest, the less damaged first.
+pub fn ranked(examples: &[Example], type_px: f64, kind: Kind, cancel: &dyn Fn() -> bool) -> Result<Ranked, Error> {
     let mut all: Vec<usize> = (0..examples.len()).collect();
     if kind == Kind::Print {
-        return Ok(average(examples, type_px, cancel)?.best_first());
+        return Ok(average(examples, type_px, cancel)?.ranked());
     }
     let canvas = canvas(examples, type_px, cancel)?;
     let looks: Vec<Look> = canvas.pictures.iter().zip(examples).map(|(p, e)| Look::of(p, &canvas, e.cut)).collect();
@@ -283,7 +302,8 @@ pub fn order(examples: &[Example], type_px: f64, kind: Kind, cancel: &dyn Fn() -
     let worse = |i: usize| bad.get(i).copied().unwrap_or(f64::MAX);
     all.sort_by(|&a, &b| worse(a).total_cmp(&worse(b)));
     let thumb = |i: usize| looks.get(i).map_or(&[][..], |l| l.thumb.as_slice());
-    let clean = all.iter().filter(|&&i| worse(i) < CLEAN).count().max(1);
+    let found = all.iter().filter(|&&i| worse(i) < CLEAN).count();
+    let clean = found.max(1);
     let mut chosen: Vec<usize> = all.iter().take(1).copied().collect();
     while chosen.len() < clean.min(all.len()) {
         let unlike = |i: usize| chosen.iter().map(|&j| 1.0 - likeness(thumb(i), thumb(j))).fold(f64::MAX, f64::min) - 0.08 * worse(i);
@@ -292,7 +312,7 @@ pub fn order(examples: &[Example], type_px: f64, kind: Kind, cancel: &dyn Fn() -
         chosen.push(next);
     }
     chosen.extend(all.iter().skip(clean).copied());
-    Ok(chosen)
+    Ok(Ranked { order: chosen, clean: found })
 }
 
 /// What an example is judged by.
@@ -404,7 +424,8 @@ mod tests {
         let soft = a.picture.ink().iter().filter(|&&v| v > 40 && v < 215).count();
         let full = a.picture.ink().iter().filter(|&&v| v >= 215).count();
         assert!(soft < full / 3, "the bars lie on each other: {soft} soft of {full}");
-        assert_eq!(order(&examples, 40.0, Kind::Print, &|| false).unwrap().last(), Some(&3));
+        let print = ranked(&examples, 40.0, Kind::Print, &|| false).unwrap();
+        assert_eq!((print.order.last(), print.clean), (Some(&3), 4));
         assert_eq!(order(&examples, 40.0, Kind::Handwriting, &|| false).unwrap().last(), Some(&3));
         assert!(matches!(average(&[], 40.0, &|| false), Err(Error::Empty)));
     }
