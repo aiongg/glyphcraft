@@ -131,9 +131,11 @@ fn all_masters_of_several_glyphs_change_in_one_undo_step() {
     for g in ["A", "B"] {
         run(&mut s, "path.addPath", json!({"glyph": g, "nodes": rect(100.0, 0.0, 300.0, 700.0)}));
     }
-    let second = run(&mut s, "font.addMaster", json!({"name": "Bold"}))["id"].as_str().unwrap().to_owned();
+    let second = run(&mut s, "font.master.add", json!({"name": "Bold"}))["master"]["id"].as_str().unwrap().to_owned();
     // The drawings of the second master do not match those of the first.
-    run(&mut s, "path.addPath", json!({"glyph": "A", "layer": second, "nodes": rect(0.0, 0.0, 50.0, 50.0)}));
+    for g in ["A", "B"] {
+        run(&mut s, "path.addPath", json!({"glyph": g, "layer": second, "nodes": rect(0.0, 0.0, 50.0, 50.0)}));
+    }
     let before = font(&s);
 
     let v = run(&mut s, "transform.mirrorHorizontal", json!({"glyphs": ["A", "B"], "origin": "baseline", "matchLayers": true}));
