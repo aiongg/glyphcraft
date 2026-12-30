@@ -549,7 +549,7 @@ fn read_font(mut root: Dict) -> Result<Font> {
     } else {
         take_family_name(&mut root)?
     };
-    let units_per_em = as_u16(&take(&mut root, "unitsPerEm").ok_or_else(|| bad("the file", "no unitsPerEm"))?, "unitsPerEm")?;
+    let units_per_em = take(&mut root, "unitsPerEm").map(|v| as_u16(&v, "unitsPerEm")).transpose()?.unwrap_or(DEFAULT_UNITS_PER_EM);
     let version_major = take(&mut root, "versionMajor").map(|v| as_u16(&v, "versionMajor")).transpose()?.unwrap_or(0);
     let version_minor = take(&mut root, "versionMinor").map(|v| as_u16(&v, "versionMinor")).transpose()?.unwrap_or(0);
     let mut features = take_features(&mut root, "tag");
@@ -1184,6 +1184,9 @@ fn push_shapes(e: &mut Vec<(Str, Value)>, shapes: &[Shape], anchors: &[Anchor], 
 /// The width of a layer that states none. The reference app always writes one; hand-written
 /// files may not, and glyphsLib and fontc read 600 then.
 pub(crate) const DEFAULT_LAYER_WIDTH: f64 = 600.0;
+
+/// The units per em of a file that states none, as glyphsLib reads it.
+pub(crate) const DEFAULT_UNITS_PER_EM: u16 = 1000;
 
 fn read_layer(v: Value, at: &str, version: u32) -> Result<Layer> {
     let mut d = as_dict(v, at)?;

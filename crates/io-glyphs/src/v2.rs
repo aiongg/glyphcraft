@@ -392,7 +392,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
     let app_version = crate::take_app_version(&mut root);
     let mut font_info = take_font_info(&mut root);
     let family_name = crate::take_family_name(&mut root)?;
-    let units_per_em = as_u16(&take(&mut root, "unitsPerEm").ok_or_else(|| bad("the file", "no unitsPerEm"))?, "unitsPerEm")?;
+    let units_per_em = take(&mut root, "unitsPerEm").map(|v| as_u16(&v, "unitsPerEm")).transpose()?.unwrap_or(crate::DEFAULT_UNITS_PER_EM);
     let version_major = take(&mut root, "versionMajor").map(|v| as_u16(&v, "versionMajor")).transpose()?.unwrap_or(0);
     let version_minor = take(&mut root, "versionMinor").map(|v| as_u16(&v, "versionMinor")).transpose()?.unwrap_or(0);
     let master_values = match take(&mut root, "fontMaster") {

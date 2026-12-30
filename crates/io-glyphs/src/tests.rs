@@ -406,6 +406,14 @@ versionMinor = 0;
 ";
 
 #[test]
+fn a_file_without_units_per_em_has_1000() {
+    let v2 = "{\nfamilyName = T;\nfontMaster = (\n{\nid = m01;\n}\n);\nglyphs = (\n);\n}\n";
+    for text in [v2.to_string(), v2.replacen('{', "{\n.formatVersion = 3;", 1)] {
+        assert_eq!(read(&text).unwrap().units_per_em, 1000, "{text}");
+    }
+}
+
+#[test]
 fn a_version_2_file_round_trips_through_the_model() {
     let font = read(V2).unwrap();
     assert_eq!(font.source.glyphs_version, Some(2));
