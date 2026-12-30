@@ -163,8 +163,10 @@ pub struct FilterWindow {
     measured: Rc<Cell<Option<f64>>>,
     /// The window was left through its menu; it is about to close.
     left: bool,
-    /// Another window has the font; the letters follow again after a click here.
+    /// Another window has the font; the letters follow again when this one is in front again.
     away: bool,
+    /// The other window was in front since.
+    behind: bool,
     /// The change that was asked for last.
     asked: Option<Value>,
     shown: Rc<RefCell<Shown>>,
@@ -233,7 +235,7 @@ impl FilterWindow {
     /// Takes the change that is shown away while the font is worked on in another window: what is written there must not
     /// become a part of the change, which Cancel takes back.
     fn step_aside(&mut self, cx: &Cx<'_>) {
-        self.away = true;
+        (self.away, self.behind) = (true, false);
         self.asked = None;
         *self.shown.borrow_mut() = Shown::default();
         cx.work(|session, _, _| session.interaction().is_some().then(|| session.cancel().err().map(|e| plain(&e))).flatten());
@@ -878,8 +880,12 @@ impl Part for FilterWindow {
             self.settling -= 1;
             ui.ctx().request_repaint();
         }
-        if self.away && ui.ui_contains_pointer() && ui.input(|input| input.pointer.any_pressed()) {
-            self.away = false;
+        if self.away {
+            // Once the other window is closed, or after a click into this one.
+            let here = ui.input(|input| input.viewport().focused);
+            self.behind |= here == Some(false);
+            let pressed = ui.input(|input| input.pointer.any_pressed()) && ui.rect_contains_pointer(ui.max_rect());
+            self.away = !(pressed || self.behind && here == Some(true));
         }
         self.list(ui);
         if self.listed_rows(ui, cx) {
