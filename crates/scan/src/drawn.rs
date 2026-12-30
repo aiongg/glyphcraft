@@ -313,17 +313,19 @@ pub fn rooms(reading: &Reading) -> Rooms {
     let usual = between / 2.0;
     let mut own: BTreeMap<&str, [f64; 2]> = gaps.iter().flat_map(|g| [g.0, g.1]).map(|name| (name, [usual; 2])).collect();
     for _ in 0..ROUNDS {
-        for side in [1, 0] {
+        let before = own.clone();
+        for side in [0, 1] {
             let mut left_over: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
             for (a, b, gap) in &gaps {
                 let (mine, other) = if side == 1 { (a, b) } else { (b, a) };
-                let theirs = own.get(other).and_then(|room| room.get(1 - side)).copied().unwrap_or(usual);
+                let theirs = before.get(other).and_then(|room| room.get(1 - side)).copied().unwrap_or(usual);
                 left_over.entry(mine).or_default().push(gap - theirs);
             }
             for (name, mut all) in left_over {
                 all.extend([usual; USUAL_NEIGHBOURS]);
                 if let (Some(room), Some(found)) = (own.get_mut(name).and_then(|room| room.get_mut(side)), middle(all)) {
-                    *room = found;
+                    // Both neighbors go half the way, so that a gap nothing else explains is shared.
+                    *room = (*room + found) / 2.0;
                 }
             }
         }
