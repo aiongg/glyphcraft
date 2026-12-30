@@ -633,3 +633,48 @@ fn a_detached_document_reads_the_images_its_window_reads() {
     assert_eq!(path_of(&s, "a"), "photo.png");
     assert_eq!(traced(&mut s), (Some(0), Some("empty".to_string())));
 }
+
+/// Two UFOs with another picture under one name: what leaves one of them keeps its own.
+#[test]
+fn a_picture_of_a_ufo_stays_its_own_in_an_instance_and_in_another_ufo() {
+    let dir = folder("one-name");
+    ufo(&dir.join("Light.ufo"), &picture(200));
+    ufo(&dir.join("Bold.ufo"), &picture(10));
+    write(
+        &dir.join("Pictures.designspace"),
+        br#"<?xml version='1.0' encoding='UTF-8'?>
+<designspace format="4.1">
+  <axes><axis tag="wght" name="Weight" minimum="100" maximum="900" default="100"/></axes>
+  <sources>
+    <source filename="Light.ufo" name="Light"><location><dimension name="Weight" xvalue="100"/></location></source>
+    <source filename="Bold.ufo" name="Bold"><location><dimension name="Weight" xvalue="900"/></location></source>
+  </sources>
+  <instances><instance familyname="Pictures" stylename="Medium" name="Pictures Medium"><location><dimension name="Weight" xvalue="500"/></location></instance></instances>
+</designspace>"#,
+    );
+    let mut s = open(&dir.join("Pictures.designspace"));
+    let out = dir.join("a.svg");
+    let made = run(&mut s, "file.exportWindowContents", json!({"text": "/a", "format": "svg", "images": true, "instance": 0, "path": out}));
+    let svg = std::fs::read_to_string(&out).unwrap();
+    assert!(svg.contains("<image") && !made["warnings"].to_string().contains("image"), "{made}");
+
+    let mut s = open(&dir.join("Light.ufo"));
+    run(&mut s, "file.open", json!({"path": dir.join("Bold.ufo")}));
+    s.set_active(0).unwrap();
+    s.edit("image", |font| {
+        let image = glyphcraft_engine::model::Image { path: Some("photo.png".into()), ..Default::default() };
+        font.glyph_mut("a")?.layers[0].shapes.push(glyphcraft_engine::model::Shape::Image(image));
+        Ok(())
+    })
+    .unwrap();
+    let row = json!({"category": "glyph", "key": "a"});
+    run(&mut s, "compareFonts.useLeft", json!({"left": {"document": 0}, "right": {"document": 1}, "row": row}));
+    let font = &s.documents()[1].font;
+    let layer = &font.glyph("a").unwrap().layers[0];
+    let Some(glyphcraft_engine::model::Shape::Image(image)) = layer.shapes.last() else { panic!("no image came") };
+    let name = image.path.as_deref().unwrap();
+    assert_eq!(font.files.0[&format!("images/{name}")].as_ref(), picture(200));
+    // The receiving glyph's own picture is still its own.
+    assert_eq!(layer.info.image.as_ref().unwrap().path.as_deref(), Some("photo.png"));
+    assert_eq!(font.files.0["images/photo.png"].as_ref(), picture(10));
+}

@@ -25,8 +25,8 @@ use std::sync::Arc;
 
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::{
-    Features, Font, Glyph, Image, Instance, KernGroups, Layer, MAX_GLYPHS, Master, MetricDef, MetricId, NumberDef, NumberId, Param, Shape, Snippet,
-    StemDef, StemId, Target,
+    Features, Font, Glyph, Instance, KernGroups, Layer, MAX_GLYPHS, Master, MetricDef, MetricId, NumberDef, NumberId, Param, Shape, Snippet, StemDef,
+    StemId, Target,
 };
 use serde_json::{Map, json};
 
@@ -34,6 +34,7 @@ use super::merged_layers::{leave_out_crowded, left_out};
 use super::shared::document_index;
 use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
+use crate::assets::ImageBase;
 use crate::params::Params;
 use crate::{EngineError, Told};
 
@@ -140,14 +141,17 @@ fn master_of(p: &Params, key: &str, font: &Font, want: Option<&Value>) -> Result
 struct Giving {
     font: Arc<Font>,
     master: String,
-    /// What the paths of its images are relative to.
-    folder: Option<PathBuf>,
+    /// Where its document is, for the files its images name.
+    path: Option<PathBuf>,
+    in_ufo: bool,
 }
 
 fn giving(s: &Session, p: &Params, key: &str) -> Result<Giving> {
     let Some(file) = p.opt_str("file")? else {
         let side = side(s, p, key)?;
-        return Ok(Giving { font: font_at(s, side.index)?, folder: image_folder(s, side.index), master: side.master });
+        let doc = s.documents().get(side.index).ok_or(EngineError::NoDocument)?;
+        let base = ImageBase::of(doc);
+        return Ok(Giving { font: doc.font.clone(), master: side.master, path: base.path.map(Path::to_path_buf), in_ufo: base.in_ufo });
     };
     let (obj, field) = side_fields(p, key)?;
     if field(obj, "document").is_some() {
@@ -156,8 +160,8 @@ fn giving(s: &Session, p: &Params, key: &str) -> Result<Giving> {
     let path = Path::new(file);
     let font = crate::project::read_font_as_opened(s, path)?;
     let master = master_of(p, key, &font, field(obj, "master"))?;
-    let folder = (!glyphcraft_model::is_ufo_family(font.source.format)).then(|| std::path::absolute(path).ok()?.parent().map(Path::to_path_buf));
-    Ok(Giving { font: Arc::new(font), master, folder: folder.flatten() })
+    let in_ufo = glyphcraft_model::is_ufo_family(font.source.format);
+    Ok(Giving { font: Arc::new(font), master, path: Some(path.to_path_buf()), in_ufo })
 }
 
 fn side_json(s: &Session, side: &Side) -> Value {
@@ -472,42 +476,6 @@ fn are_copies(have: &[&Layer], giving: &[&Layer]) -> bool {
         })
 }
 
-/// The folder image paths of the document at `index` are relative to: `None` for one never saved, and for a UFO,
-/// whose images are named inside its own images folder.
-fn image_folder(s: &Session, index: usize) -> Option<PathBuf> {
-    let doc = s.documents().get(index)?;
-    if glyphcraft_model::is_ufo_family(doc.font.source.format) {
-        return None;
-    }
-    std::path::absolute(doc.path.as_deref()?).ok()?.parent().map(Path::to_path_buf)
-}
-
-/// Rewrites the paths of the placed image and the image shapes of `layer`, relative to `from`, for a document in the
-/// folder `to`; for a document never saved (`None`) they become absolute, as Add Image stores them.
-fn move_images(layer: &mut Layer, from: &Path, to: Option<&Path>) {
-    let moved = |image: &mut Image| {
-        let Some(stored) = image.path.as_deref() else { return };
-        let path = match to {
-            Some(to) => crate::assets::relative_to(stored, Some(from), to),
-            None if stored.is_empty() => None,
-            None => from.join(stored).to_str().map(str::to_string),
-        };
-        if path.is_some() {
-            image.path = path;
-        }
-    };
-    if layer.info.image.is_some()
-        && let Some(image) = layer.info.image.as_mut()
-    {
-        moved(image);
-    }
-    for shape in &mut layer.shapes {
-        if let Shape::Image(image) = shape {
-            moved(image);
-        }
-    }
-}
-
 fn glyph_summary(g: &Glyph, l: &Layer) -> Value {
     let mut paths = 0usize;
     let mut nodes = 0usize;
@@ -695,24 +663,22 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
             source = Arc::new(numbered);
         }
     }
-    let (giving_folder, folder) = (from.folder, image_folder(s, to.index));
-    if any_glyph
-        && !s.documents().get(to.index).is_some_and(|d| glyphcraft_model::is_ufo_family(d.font.source.format))
-        && let Some(giving_folder) = giving_folder.filter(|g| Some(g) != folder.as_ref())
-    {
-        for row in rows.iter().filter(|row| row.category == Category::Glyph) {
-            let known = source.glyph(&row.key).is_some();
-            if known && let Some(mut glyph) = Arc::make_mut(&mut source).glyphs.get_mut(&row.key) {
-                for layer in &mut glyph.layers {
-                    move_images(layer, &giving_folder, folder.as_deref());
-                }
+    let mut unfiled = Vec::new();
+    if any_glyph {
+        let into = s.documents().get(to.index).ok_or(EngineError::NoDocument)?;
+        if let Some(mut keyed) = crate::image_carry::keyed(&source) {
+            if !glyphcraft_model::is_ufo_family(into.font.source.format) && crate::image_carry::settle_on_disk(&mut keyed, from.path.as_deref()) > 0 {
+                unfiled = rows.iter().filter(|row| row.category == Category::Glyph && lacks_file(&keyed, &from.master, &row.key)).collect();
             }
+            source = Arc::new(keyed);
         }
+        let base = ImageBase { path: from.path.as_deref(), in_ufo: from.in_ufo };
+        crate::assets::carry_image_paths(Arc::make_mut(&mut source), base, ImageBase::of(into));
     }
     let before = s.documents().get(to.index).map(|d| d.revision);
     let label = if from_left { "Use Left" } else { "Use Right" };
     let names = (from_key, to_key);
-    let (warnings, skipped) = edit_document(s, to.index, label, |font, told| {
+    let (mut warnings, skipped) = edit_document(s, to.index, label, |font, told| {
         let copy = Transfer { p: &p, source: &source, from: &from.master, to: &to.master, names };
         let (mut warnings, mut skipped) = (Vec::new(), Vec::new());
         crate::work::plan(rows.len());
@@ -736,8 +702,17 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
             }
             crate::work::advance(1, &row.key);
         }
+        if any_glyph {
+            crate::image_carry::settle(font, &source.files);
+        }
         Ok((warnings, skipped))
     })?;
+    warnings.extend(unfiled.iter().map(|row| {
+        format!(
+            "the image of `{}` names no file here: its font is a compressed or unsaved UFO; save that as a .ufo folder or a .designspace first",
+            row.key
+        )
+    }));
     let changed = s.documents().get(to.index).map(|d| d.revision) != before;
     let mut out = json!({ "changed": changed, "document": to.index, "master": to.master });
     if let Some(out) = out.as_object_mut() {
@@ -753,6 +728,12 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
         }
     }
     Ok(with_warnings(out, warnings))
+}
+
+/// Whether an image among the drawings of `master` of the glyph `name` names no file.
+fn lacks_file(font: &Font, master: &str, name: &str) -> bool {
+    let layers = font.glyph(name).into_iter().flat_map(|g| &g.layers).filter(|l| l.master == master);
+    layers.flat_map(crate::assets::images_of).any(|image| image.path.is_none())
 }
 
 /// A row of `compareFonts.diff` to write.

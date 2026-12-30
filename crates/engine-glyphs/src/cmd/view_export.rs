@@ -38,7 +38,7 @@ use super::preview_line::{Features, features, palette, shaper_for};
 use super::*;
 use crate::EngineError;
 use crate::color_drawing::{ColorFiles, Content, Held, Mode, Sources, cell_mode, content, has_color};
-use crate::interp_cache::{SessionInterpExt as _, view_master_id};
+use crate::interp_cache::{InterpCache, SessionInterpExt as _, ViewError, view_master_id};
 use crate::params::Params;
 use crate::prelude::*;
 use crate::preview_shapers::PreviewPlace;
@@ -164,7 +164,21 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
             let typed = (0..tab_text.len()).filter_map(|i| tab_text.item_glyph(i));
             let shaped = layout.placed.iter().flat_map(|g| g.glyph.as_deref().into_iter().chain(g.extra.iter().map(|(n, ..)| n.as_ref())));
             let names: Vec<String> = typed.chain(shaped).filter(|n| seen.insert(n.to_string())).map(str::to_string).collect();
-            let view = if color { s.instance_color_view(i, &names) } else { s.instance_view(i, &names) }.map_err(|e| e.refusing(|why| p.bad(why)))?;
+            // The view has one master of its own, so a bare name no longer says which UFO's image it means.
+            let view = match images.then(|| crate::image_carry::keyed(&doc_font)).flatten() {
+                None if color => s.instance_color_view(i, &names),
+                None => s.instance_view(i, &names),
+                Some(named) => {
+                    let (named, revision, mut views) = (Arc::new(named), s.doc()?.revision, InterpCache::new());
+                    if color {
+                        views.instance_color_view(&named, revision, i, &names, s.files_seen().as_ref())
+                    } else {
+                        views.instance_view(&named, revision, i, &names)
+                    }
+                    .map_err(ViewError::from)
+                }
+            };
+            let view = view.map_err(|e| e.refusing(|why| p.bad(why)))?;
             (view, view_master_id(i))
         }
     };
