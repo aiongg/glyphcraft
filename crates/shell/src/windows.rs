@@ -25,6 +25,9 @@ use crate::saving::BEING_SAVED;
 use crate::window::{self, Window};
 use crate::{apart, surfaces};
 
+/// Settings in the list.
+pub(crate) const SETTINGS: &str = "22.2.2";
+
 /// The windows and which of them stands where.
 #[derive(Default)]
 pub struct Windows {
@@ -432,13 +435,12 @@ impl App {
         pressed
     }
 
-    /// craft's own questions and messages, such as those about a theme file: over the window that has Settings open, else
-    /// over the first one.
+    /// craft's own questions and messages, such as those about a theme file, over the first window. While Settings is
+    /// open its dialog draws them.
     fn show_craft_questions(&mut self, ui: &mut Ui) {
-        let settings = |window: &Window| window.open.contains(&"22.2.2");
-        let elsewhere = self.beside.iter().any(settings);
+        let settings = |window: &Window| window.open.contains(&SETTINGS);
         let first = self.windows.order.first() == Some(&self.window.id);
-        if settings(&self.window) || first && !elsewhere {
+        if first && !settings(&self.window) && !self.beside.iter().any(settings) {
             WindowDialogs::of(ui.ctx(), &WindowKey::main()).with(|host| host.run(ui));
         }
     }

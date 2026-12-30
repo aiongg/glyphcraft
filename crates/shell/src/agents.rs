@@ -36,6 +36,7 @@ use glyphcraft_kit::engine::{self, work};
 use glyphcraft_kit::{Value, json, list};
 
 use crate::app::App;
+use crate::windows::SETTINGS;
 
 /// How long what was read of the file counts. A request has it read before it is answered.
 const READ_AGAIN: Duration = Duration::from_secs(1);
@@ -55,8 +56,6 @@ const QUIT_LAPSES: Duration = Duration::from_secs(2);
 const MAX_PROGRESS_MESSAGE: usize = 200;
 const MAX_PROGRESS: u32 = 1_000;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
-/// Settings in the list.
-const SETTINGS: &str = "22.2.2";
 
 /// Every method agents have, beside `call.*`.
 const METHODS: &[&str] = &["agent.folders", "control.methods", "document.inspect", "engine.commands", "engine.execute", "ui.screenshot"];
