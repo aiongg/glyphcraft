@@ -70,9 +70,10 @@ fn ticked(checked: bool) -> RowState {
 }
 
 /// Whether Undo or Redo is about the lines, and the step of the font that comes next here is older (for Redo: newer): what
-/// was typed counts while the cursor stands in a line, a letter that took the place of another with every tool.
+/// was typed counts while no letter is open (with the Text tool, or with none opened), a letter that took the place of
+/// another with every tool.
 pub fn of_text(app: &App, row: &str) -> bool {
-    (app.window.stand.tool == Tool::Text || of_exchange(app, row))
+    (app.window.stand.tool == Tool::Text || of_exchange(app, row) || tab(app).is_some_and(|tab| tab.open_letter().is_none()))
         && app.apart().is_none()
         && app.window.at_work.is_none()
         && tab(app).is_some_and(|tab| match row {

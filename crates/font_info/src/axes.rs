@@ -3,6 +3,7 @@
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, Sizing};
 use craft::ui::pickers::ComboBox;
 use egui::{Rect, Ui, vec2};
+use glyphcraft_interp::params;
 use glyphcraft_kit::controls::{button, field_row, icon_button};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Master, axes};
@@ -41,6 +42,50 @@ pub(crate) fn shown_name<'a>(tag: &str, name: &'a str) -> &'a str {
 }
 
 const REMOVE: &str = "font.axes.remove";
+/// The question that says which axis **Axis Mappings** opens at.
+pub(crate) const SHOW_TABLE: &str = "font.axes.mapping";
+
+/// A table of the parameter `Axis Mappings` for an axis the font does not have.
+struct Loose {
+    tag: String,
+    name: String,
+    /// The number the masters and exports get when the axis is added.
+    usual: f64,
+    range: String,
+}
+
+fn loose(font: &Font) -> Vec<Loose> {
+    let tables = font.info.params.get(axes::AXIS_MAPPINGS).and_then(|value| value.as_dict());
+    let entries = tables.into_iter().flat_map(|dict| dict.entries.iter());
+    let without = entries.map(|(tag, _)| tag.as_str()).filter(|tag| !font.axes.iter().any(|axis| axis.tag == *tag));
+    without
+        .filter_map(|tag| {
+            let points = axes::mapping_parameter(font, tag)?;
+            let (low, high) = (points.first()?.0, points.last()?.0);
+            let known = AXES.iter().find(|axis| axis.1 == tag);
+            let name = known.map_or(tag, |axis| axis.0).to_owned();
+            let usual = known.map_or(low, |axis| axis.2).max(low).min(high);
+            Some(Loose { tag: tag.to_owned(), name, usual, range: range_text(low, high) })
+        })
+        .collect()
+}
+
+fn range_text(low: f64, high: f64) -> String {
+    format!("{}\u{2013}{}", trimmed(low, 1), trimmed(high, 1))
+}
+
+/// Takes the table of `tag` out of the parameter, as one step of Undo.
+fn remove_table(cx: &Cx<'_>, font: &Font, tag: &str) {
+    let mut all = match params::axis_mappings(font) {
+        Ok(all) => all,
+        Err(e) => return cx.say(glyphcraft_kit::sentence(&e.to_string())),
+    };
+    all.retain(|(known, _)| known != tag);
+    let points = |points: &[(f64, f64)]| Value::Object(points.iter().map(|(seen, inside)| (seen.to_string(), json!(inside))).collect());
+    let value = Value::Object(all.iter().map(|(tag, list)| (tag.clone(), points(list))).collect());
+    let edit = if all.is_empty() { json!({"kind": "remove"}) } else { json!({"kind": "value", "value": value}) };
+    cx.run("font.info.editRow", json!({"scope": "font", "row": {"kind": "param", "key": axes::AXIS_MAPPINGS}, "edit": edit}));
+}
 const QUESTION: f32 = 320.0;
 
 /// 23.4.10 Remove the last axis: what goes with it.
@@ -94,10 +139,20 @@ const TAG: f32 = 64.0;
 pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
     let (Some(doc), Some(font)) = (cx.doc(), cx.font()) else { return };
     let taken = |tag: &str| font.axes.iter().any(|axis| axis.tag == tag);
-    let mut add: Option<Option<Usual>> = None;
+    let loose = loose(font);
+    let mut add: Option<Option<(&str, &str, f64)>> = None;
     page::heading(ui, "Axes", |ui| {
         menu_button(ui, "plus", "Add an axis", true, |ui| {
-            for axis in AXES {
+            // Those the file has a table for come first.
+            for table in &loose {
+                if menu_row(ui, &table.name, true) {
+                    add = Some(Some((&table.name, &table.tag, table.usual)));
+                }
+            }
+            if !loose.is_empty() {
+                menu_line(ui);
+            }
+            for axis in AXES.iter().filter(|axis| !loose.iter().any(|table| table.tag == axis.1)) {
                 if menu_row(ui, axis.0, !taken(axis.1)) {
                     add = Some(Some(*axis));
                 }
@@ -145,8 +200,11 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                                 hand.run(cx, REMOVE, params);
                             }
                         }
-                        if button(ui, "Mapping…") {
-                            cx.open("23.4.1");
+                        let table = axes::mapping_parameter(font, &axis.tag).filter(|points| !points.is_empty());
+                        let ends = table.as_ref().and_then(|points| Some(range_text(points.first()?.0, points.last()?.0)));
+                        let label = ends.map_or_else(|| "Mapping…".to_owned(), |range| format!("Mapping {range}…"));
+                        if button(ui, &label) {
+                            ask(cx, Question { command: SHOW_TABLE, params: json!({"axis": at}), names: Vec::new() }, "23.4.1");
                         }
                         let (icon, tip) = if axis.hidden { ("eye-off", "Hidden in other apps") } else { ("eye", "Shown in other apps") };
                         if icon_button(ui, icon, tip, true) {
@@ -155,6 +213,28 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                     });
                 });
                 places(ui, cx, doc, font, at);
+            });
+        });
+    }
+    for table in &loose {
+        let look = Look::of(ui);
+        let card = egui::Frame::new().stroke(look.rule()).corner_radius(size::RADIUS_MENU).inner_margin(gap::M);
+        ui.push_id(&table.tag, |ui| {
+            card.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap::S;
+                    ui.weak(&table.name);
+                    ui.weak(&table.range);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if icon_button(ui, "minus", "Remove the table", true) {
+                            remove_table(cx, font, &table.tag);
+                        }
+                        if button(ui, "Use") {
+                            add = Some(Some((&table.name, &table.tag, table.usual)));
+                        }
+                    });
+                });
             });
         });
     }
@@ -214,7 +294,8 @@ fn places(ui: &mut Ui, cx: &Cx<'_>, doc: &DocState, font: &Font, axis: usize) {
 }
 
 /// Adds an axis and gives every master and export the usual number on it, as one step of Undo.
-fn add_axis(cx: &Cx<'_>, hand: &Hand, axis: Option<Usual>) {
+fn add_axis(cx: &Cx<'_>, hand: &Hand, axis: Option<(&str, &str, f64)>) {
+    let axis = axis.map(|(name, tag, usual)| (name.to_owned(), tag.to_owned(), usual));
     hand.work(cx, move |session| {
         let font = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
         let Some((name, tag, usual)) = axis else {
@@ -222,13 +303,20 @@ fn add_axis(cx: &Cx<'_>, hand: &Hand, axis: Option<Usual>) {
             let free = (1..=names.len().saturating_add(1)).map(|n| format!("Axis {n}")).find(|name| !names.contains(&name.as_str()));
             return batch(session, "Add Axis", vec![("font.axes.add", json!({"name": free.unwrap_or_default()}))]);
         };
-        let mut steps = vec![("font.axes.add", json!({"name": name, "tag": tag}))];
+        // Where the file has a table for the axis, the usual number is one users see: the masters get its own.
+        let design = match axes::mapping_parameter(font, &tag).filter(|points| !points.is_empty()) {
+            Some(points) => axes::Mapping::new(points, usual).to_design(usual),
+            None => usual,
+        };
+        let mut steps = vec![("font.axes.add", json!({"name": name, "tag": tag, "value": design}))];
         for (command, what, count) in
             [("font.master.setAxisLocation", "masters", font.masters.len()), ("font.instance.setAxisLocation", "instances", font.instances.len())]
         {
-            if usual != 0.0 && count > 0 {
+            if design != 0.0 && count > 0 {
                 let all: Vec<usize> = (0..count).collect();
-                steps.push((command, json!({what: all, "location": {tag: usual}})));
+                let mut location = serde_json::Map::new();
+                location.insert(tag.clone(), json!(design));
+                steps.push((command, json!({what: all, "location": location})));
             }
         }
         batch(session, "Add Axis", steps)

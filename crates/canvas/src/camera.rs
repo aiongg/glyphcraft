@@ -320,6 +320,37 @@ pub fn covered(room: Rect, cover: Option<Rect>, floor: f32) -> [f64; 3] {
     }
 }
 
+/// How far the lines of a tab reach along, and how much of that the window shows.
+#[derive(Clone, Copy)]
+pub(crate) struct Span {
+    tab: glyphcraft_kit::TabId,
+    /// The first and the last place any line reaches.
+    low: f64,
+    high: f64,
+    scale: f64,
+    room: f64,
+}
+
+impl Span {
+    pub fn of(tab: glyphcraft_kit::TabId, plan: &Plan, seen: &Camera) -> Span {
+        let ends = plan.rows.iter().map(Row::ends);
+        let (low, high) = ends.fold((0.0_f64, 0.0_f64), |(low, high), (left, right)| (low.min(left), high.max(right)));
+        Span { tab, low, high, scale: seen.scale, room: seen.room[0] }
+    }
+
+    /// Whether the lines may fit now where they did not: they are shorter, or the window shows more or less of the page.
+    pub fn made_room(&self, before: &Span) -> bool {
+        let shorter = self.high - self.low < before.high - before.low - 1e-6;
+        self.tab == before.tab && (shorter || self.scale.to_bits() != before.scale.to_bits() || self.room > before.room + 0.5)
+    }
+
+    /// `seen` at the start of the lines, where all of them fit from there and it has scrolled past it.
+    pub fn from_start(&self, seen: Camera) -> Camera {
+        let fits = seen.scale > 0.0 && self.high - self.low + MARGIN / 2.0 < self.room / seen.scale;
+        if fits && seen.x > self.low { Camera { x: self.low, ..seen } } else { seen }
+    }
+}
+
 /// Goes back to the start of the lines when `x` is seen from there too.
 pub fn at_start(camera: Camera, x: f64) -> Camera {
     let [width, _] = camera.room;

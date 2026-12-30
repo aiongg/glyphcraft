@@ -1000,8 +1000,7 @@ fn feature_code_names_start_above_the_axis_and_instance_names() {
     assert_eq!(params.ui_name_id().to_u16(), swash);
 }
 
-/// An axis may reach past the origin where no master stands, and a stated range holds where no master moves: the advances
-/// are those fontc's and fontmake 3.12.1's fonts have there, on designspaces of ours. Past the last master the letter would
+/// An axis ends at the origin where a table goes on beyond it and no master stands there, as fontc's fonts do. Past the last master the letter would
 /// go back to the origin's, as it does in their fonts of `AxisMappingsBeyondMasters.glyphs`: no font is written.
 #[test]
 fn an_axis_that_goes_on_past_its_last_master_is_not_built() {
@@ -1024,8 +1023,8 @@ fn an_axis_that_goes_on_past_its_last_master_is_not_built() {
         axes.iter().map(|a| (a.min_value().to_f64(), a.default_value().to_f64(), a.max_value().to_f64())).collect()
     };
     let v = build(&family(&MAP[..3]), None);
-    assert_eq!(ends(&v), [(300.0, 400.0, 700.0)]);
-    for (wght, advance) in [(300.0, 200.0), (400.0, 200.0), (550.0, 250.0), (700.0, 300.0)] {
+    assert_eq!(ends(&v), [(400.0, 400.0, 700.0)]);
+    for (wght, advance) in [(400.0, 200.0), (550.0, 250.0), (700.0, 300.0)] {
         let got = at(&v, "a", &[("wght", wght)]).1;
         assert!((got - advance).abs() <= 1.0, "at {wght}: {got}, not {advance}");
     }

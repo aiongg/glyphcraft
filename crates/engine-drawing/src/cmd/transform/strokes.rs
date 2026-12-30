@@ -17,6 +17,37 @@ pub(super) struct Strokes {
     shares: po::medial::Shares,
 }
 
+/// Most layers [`Originals`] holds; beyond them it begins anew.
+const MOST_ORIGINALS: usize = 20_000;
+
+/// The layers a blend with another master changed, as they were before and as that left them, by document, glyph and layer.
+/// A later blend with that master takes the drawing from before: two masters made smaller one after the other come out as
+/// if both had been blended at once.
+#[derive(Default)]
+pub(super) struct Originals(HashMap<(u64, String, String), (Layer, Layer)>);
+
+impl Originals {
+    /// `layer` as it was before it was blended, where it still is as that left it.
+    fn of<'a>(&'a self, doc: u64, glyph: &str, layer: &'a Layer) -> &'a Layer {
+        match self.0.get(&(doc, glyph.to_owned(), layer.id.clone())) {
+            Some((before, after)) if after == layer => before,
+            _ => layer,
+        }
+    }
+
+    /// Takes note that a blend made `after` of `before`.
+    pub(super) fn note(&mut self, doc: u64, glyph: &str, before: Layer, after: Layer) {
+        if before == after {
+            return;
+        }
+        let before = self.of(doc, glyph, &before).clone();
+        if self.0.len() >= MOST_ORIGINALS {
+            self.0.clear();
+        }
+        self.0.insert((doc, glyph.to_owned(), after.id.clone()), (before, after));
+    }
+}
+
 /// Where one job puts nodes, as if scaled about (0, 0): (shape, node, place).
 pub(super) type Places = Vec<(usize, usize, Point)>;
 
@@ -35,6 +66,8 @@ pub(super) struct Plan {
     pub thinned: Vec<Value>,
     /// `{glyph, reason}` of each layer of a run over `glyphs` that was left alone.
     pub skipped: Vec<Value>,
+    /// `{glyph, reason}` of each layer that took its height and kept its width, which the blend can't give.
+    pub narrow: Vec<Value>,
 }
 
 /// Where the box of an italic begins and ends, before and after its scale about (0, 0).
@@ -54,6 +87,11 @@ impl Sides {
 }
 
 impl Strokes {
+    /// Whether the strokes are taken from another master.
+    pub(super) fn blends(&self) -> bool {
+        self.blend.is_some()
+    }
+
     pub(super) fn parse(p: &Params) -> Result<Option<Self>> {
         let Some(given) = p.get("strokes") else { return Ok(None) };
         let map = given.as_object().ok_or_else(|| p.bad("`strokes` must be an object"))?;
@@ -146,6 +184,7 @@ fn blended(
     here: &[po::Contour],
     wanted: Option<&str>,
     scaling: &po::medial::Scaling,
+    (originals, doc, glyph): (&Originals, u64, &str),
 ) -> std::result::Result<po::medial::Kept, String> {
     if let Some(id) = wanted
         && !font.masters.iter().any(|m| m.id == id)
@@ -156,12 +195,16 @@ fn blended(
     // The wanted master, or any other where this layer is of the wanted one or none is wanted.
     let wanted = wanted.filter(|id| *id != r.master.id);
     for master in font.masters.iter().filter(|m| m.id != r.master.id && wanted.is_none_or(|id| id == m.id)) {
-        let Some(other) = r.glyph.layer(&master.id).filter(|other| compatible(r.layer, other)) else {
+        let original = r.glyph.layer(&master.id).map(|other| originals.of(doc, glyph, other));
+        let Some(other) = original.filter(|other| compatible(r.layer, other)) else {
             why = format!("the drawing does not match that of master {}", master.name);
             continue;
         };
         let (drawing, _) = contours(other.parts(side), shapes.iter().copied());
-        let cap = font.glyph("H").and_then(|h| Some((outline(h.layer(&r.master.id)?, side), outline(h.layer(&master.id)?, side))));
+        let cap = font.glyph("H").and_then(|h| {
+            let of = |id: &str| Some(outline(originals.of(doc, "H", h.layer(id)?), side));
+            Some((of(&r.master.id)?, of(&master.id)?))
+        });
         let height = cap.as_ref().filter(|(a, _)| !a.is_empty()).map(|(a, b)| (a.as_slice(), b.as_slice()));
         match po::medial::blend(here, &po::medial::Second { drawing: &drawing, height }, scaling) {
             Ok(kept) => return Ok(kept),
@@ -232,7 +275,14 @@ fn sides(
 
 /// Where every job of a scaling by `lin` puts the nodes of its paths. A layer of a run over `glyphs` for which no master
 /// can be blended is taken out of `jobs`.
-pub(super) fn plan(p: &Params, font: &Font, jobs: &mut Vec<Targets>, lin: Affine, strokes: &Strokes) -> Result<Plan> {
+pub(super) fn plan(
+    p: &Params,
+    font: &Font,
+    jobs: &mut Vec<Targets>,
+    lin: Affine,
+    strokes: &Strokes,
+    (originals, doc): (&Originals, u64),
+) -> Result<Plan> {
     let [x, b, c, y, ..] = lin.as_coeffs();
     if b != 0.0 || c != 0.0 || !(x > 0.0 && y > 0.0) {
         return Err(p.bad("strokes are kept by a scale above 0 percent, without mirroring"));
@@ -249,11 +299,26 @@ pub(super) fn plan(p: &Params, font: &Font, jobs: &mut Vec<Targets>, lin: Affine
         let em = f64::from(font.units_per_em);
         let heights = serif_heights(font, r.master);
         let mut kept = None;
+        let mut x = x;
         if !here.is_empty() {
             let scaling = po::medial::Scaling { x, y, em, heights, shares: strokes.shares, slant };
             let made = match &strokes.blend {
                 None => po::medial::keep(&here, &scaling).map_err(|e| e.to_string()),
-                Some(wanted) => blended(font, &r, t.side, &shapes, &here, wanted.as_deref(), &scaling),
+                Some(wanted) => {
+                    let blend = |scaling: &po::medial::Scaling| {
+                        blended(font, &r, t.side, &shapes, &here, wanted.as_deref(), scaling, (originals, doc, &t.glyph))
+                    };
+                    blend(&scaling).or_else(|why| {
+                        // A width the two drawings can't give does not take the height with it.
+                        if x == 1.0 || y == 1.0 {
+                            return Err(why);
+                        }
+                        let kept = blend(&po::medial::Scaling { x: 1.0, ..scaling.clone() }).map_err(|_| why.clone())?;
+                        out.narrow.push(json!({"glyph": t.glyph, "layer": r.layer.id, "reason": why}));
+                        x = 1.0;
+                        Ok(kept)
+                    })
+                }
             };
             match made {
                 Ok(made) => kept = Some(made),

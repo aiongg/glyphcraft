@@ -150,3 +150,10 @@ fn a_document_with_a_source_outside_its_range_keeps_it_until_that_source_moves()
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [2], "location": {"wght": 950}}));
     assert_eq!(stated(&s), Some((400.0, 400.0, 950.0)));
 }
+
+#[test]
+fn the_variable_font_does_not_go_on_beyond_its_default_where_no_master_stands() {
+    let axis = "<axis tag=\"wght\" name=\"Axis\" minimum=\"200\" maximum=\"700\" default=\"400\"/>";
+    let s = open(&document(axis, &[400, 700]), 2);
+    assert_eq!(exported(&s), (400.0, 400.0, 700.0));
+}
