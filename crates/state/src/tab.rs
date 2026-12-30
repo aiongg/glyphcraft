@@ -465,7 +465,7 @@ impl Tab {
     /// letter stands side by side in several masters, the one in `id` opens instead.
     pub(crate) fn show_master(&mut self, id: &str, typing: bool) {
         self.past.rest();
-        if typing && self.selected_in(id) {
+        if typing && self.selection_in(id) {
             return;
         }
         self.open_drawing(Drawing::default());
@@ -538,6 +538,46 @@ impl Tab {
         if let Some(line) = self.lines.get_mut(line) {
             line.master = Some(id.to_owned());
             line.own.clear();
+        }
+    }
+
+    /// The lines of the text selection, each with whether all of it is selected. A line the selection only ends in front of
+    /// or starts behind is none of them.
+    fn selected_lines(&self) -> Vec<(usize, bool)> {
+        let Some((from, to)) = self.text_selection() else { return Vec::new() };
+        let part = |line: usize| {
+            let length = self.length(line);
+            let start = if line == from.line { from.at } else { 0 };
+            let end = if line == to.line { to.at } else { length };
+            (end > start || length == 0).then_some((line, start == 0 && end >= length))
+        };
+        (from.line..=to.line).filter_map(part).collect()
+    }
+
+    /// The master `id` for what is selected in the text: a line that is selected whole takes it as a line, of the others
+    /// the selected letters do. `false` when nothing is selected.
+    fn selection_in(&mut self, id: &str) -> bool {
+        let lines = self.selected_lines();
+        let letters = self.selected_letters().concat();
+        for (line, whole) in &lines {
+            if *whole {
+                self.set_master_of(*line, id);
+            } else {
+                for place in letters.iter().filter(|place| place.line == *line) {
+                    self.set_own(*place, id);
+                }
+            }
+        }
+        !lines.is_empty()
+    }
+
+    /// The size `size` for the line `line` and for every selected line.
+    pub fn set_size(&mut self, line: usize, size: f64) {
+        let selected = self.selected_lines().into_iter().map(|(line, _)| line);
+        for at in selected.chain([line]).collect::<BTreeSet<_>>() {
+            if let Some(line) = self.lines.get_mut(at) {
+                line.size = size;
+            }
         }
     }
 

@@ -231,6 +231,15 @@ impl Part for Transform {
             self.rows(ui, cx, settings.scale_locked, &origin, target.as_ref(), wide);
             ui.add_space(EDGE);
         });
+        // ⌥ is held for this panel while the pointer is in it, or while a drag that began in it goes on.
+        let room = ui.max_rect();
+        let held = ui.input(|input| {
+            let from = if input.pointer.primary_down() { input.pointer.press_origin() } else { input.pointer.hover_pos() };
+            input.modifiers.alt && from.is_some_and(|at| room.contains(at))
+        });
+        if self.all || held {
+            glyphcraft_kit::show_every_master(ui.ctx());
+        }
         // Read after what was asked above, so a value entered now is seen in the next frame.
         let (seen, ctx) = (Rc::clone(&self.settings), ui.ctx().clone());
         cx.work(move |session, _, _| {
@@ -797,13 +806,16 @@ fn moves(cx: &Cx<'_>, target: &Target<'_>, every: bool, dx: f64, dy: f64) -> Vec
             }
             vec![params]
         }
+        // Whole glyphs need not match: with all masters each of their drawings is moved by itself.
         Target::Glyphs { glyphs, master } => glyphs
             .iter()
-            .filter_map(|glyph| {
-                let layer = cx.font()?.glyph(glyph)?.layers.iter().find(|layer| layer.id == *master)?;
-                let all = everything(&layer.shapes, &layer.anchors);
-                let some = !(layer.shapes.is_empty() && layer.anchors.is_empty());
-                some.then(|| with(json!({"glyph": glyph, "layer": master, "dx": dx, "dy": dy, "matchLayers": every}), all))
+            .filter_map(|name| Some((name, cx.font()?.glyph(name)?)))
+            .flat_map(|(name, glyph)| {
+                let taken = glyph.layers.iter().filter(move |layer| if every { layer.is_source_layer() } else { layer.id == *master });
+                taken.filter(|layer| !(layer.shapes.is_empty() && layer.anchors.is_empty())).map(move |layer| {
+                    let all = everything(&layer.shapes, &layer.anchors);
+                    with(json!({"glyph": name, "layer": layer.id, "dx": dx, "dy": dy}), all)
+                })
             })
             .collect(),
     }

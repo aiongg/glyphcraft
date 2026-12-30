@@ -194,11 +194,7 @@ pub(crate) fn heading(ui: &mut Ui, page: &Page<'_>) {
     let field = Num::new("Line Size", line.size).held(sign).between(*SIZES.start(), *SIZES.end()).unit("pt").tip("Size of the Line").hands_back();
     if let Some(new) = field.show(&mut inner, SIZE_FIELD).filter(|new| new.is_finite()) {
         let (at, new) = (row.line, new.clamp(*SIZES.start(), *SIZES.end()));
-        page.cx.change_tab(move |tab| {
-            if let Some(line) = tab.line_mut(at) {
-                line.size = new;
-            }
-        });
+        page.cx.change_tab(move |tab| tab.set_size(at, new));
     }
 }
 
