@@ -470,9 +470,10 @@ impl Named {
 }
 
 /// What a catalog's font has of one expected character: whether a glyph has its name or code
-/// point, and the glyphs that do.
+/// point, the glyphs that do, and whether one of them is drawn.
 struct Hit {
     present: bool,
+    drawn: bool,
     glyphs: Vec<usize>,
 }
 
@@ -508,6 +509,8 @@ pub struct Catalog<'a> {
     /// asked for. With the font's index by name, a language entry or block is counted from its own characters rather than
     /// by a pass over every glyph.
     by_code: OnceCell<Vec<(u32, usize)>>,
+    /// The glyphs that count as drawn, when first asked for.
+    drawn: OnceCell<HashSet<&'a str>>,
     /// Whether an expected glyph counts as present only under its own name. Off by default: a
     /// glyph with the expected code point also counts (`docs/spec/05-font-view.md` question 21).
     missing_by_name: bool,
@@ -538,6 +541,7 @@ impl<'a> Catalog<'a> {
             visible_scripts: DEFAULT_VISIBLE_SCRIPTS.iter().map(|s| (*s).to_string()).collect(),
             chosen: Vec::new(),
             by_code: OnceCell::new(),
+            drawn: OnceCell::new(),
             missing_by_name: false,
         }
     }
@@ -630,7 +634,12 @@ impl<'a> Catalog<'a> {
                 glyphs.push(i);
             }
             let present = if self.missing_by_name { self.env.font.glyphs.position(name).is_some() } else { !glyphs.is_empty() };
-            Hit { present, glyphs }
+            let drawn = if self.missing_by_name {
+                self.is_drawn(name)
+            } else {
+                glyphs.iter().any(|&i| self.env.font.glyphs.as_arcs().get(i).is_some_and(|g| self.is_drawn(&g.name)))
+            };
+            Hit { present, drawn, glyphs }
         }))
     }
 
@@ -646,7 +655,7 @@ impl<'a> Catalog<'a> {
     fn badge_ids(&self, item: &mut SidebarItem, ids: &[usize]) {
         if !ids.is_empty() {
             item.expected = Some(ids.len());
-            item.present = Some(ids.iter().filter(|&&id| self.hit(id).is_some_and(|h| h.present)).count());
+            item.present = Some(ids.iter().filter(|&&id| self.hit(id).is_some_and(|h| h.drawn)).count());
         }
     }
 
@@ -722,6 +731,30 @@ impl<'a> Catalog<'a> {
 
     fn present(&self, e: &Expected) -> bool {
         self.env.font.glyph(&e.name).is_some() || (!self.missing_by_name && e.code_point.is_some_and(|c| !self.coded(c, c).is_empty()))
+    }
+
+    fn is_drawn(&self, name: &str) -> bool {
+        self.drawn.get_or_init(|| glyphcraft_model::drawn::drawn_glyphs(self.env.font)).contains(name)
+    }
+
+    /// Whether the font has `e` drawn: what a *have* number counts.
+    pub fn has_drawn(&self, e: &Expected) -> bool {
+        let coded = || {
+            let at = e.code_point.map(|c| self.coded(c, c)).unwrap_or_default();
+            at.iter().any(|&(_, i)| self.env.font.glyphs.as_arcs().get(i).is_some_and(|g| self.is_drawn(&g.name)))
+        };
+        self.is_drawn(&e.name) || (!self.missing_by_name && coded())
+    }
+
+    /// How many of the characters an entry expects the font has drawn.
+    pub fn drawn_count(&self, entry: &Entry) -> usize {
+        let listed = self.listed(entry).unwrap_or_default();
+        listed.iter().filter(|(expected, _)| self.has_drawn(expected)).count()
+    }
+
+    /// The font's glyphs for the characters an entry expects.
+    pub fn glyphs_of(&self, entry: &Entry) -> Vec<String> {
+        self.listed(entry).unwrap_or_default().into_iter().flat_map(|(_, names)| names).collect()
     }
 
     fn count(&self, m: &Member) -> usize {
@@ -815,6 +848,12 @@ impl<'a> Catalog<'a> {
         named.iter().map(|(cp, _)| *cp).chain(by_code).filter(|cp| in_block(block, *cp) && self.env.data.is_assigned(*cp)).collect()
     }
 
+    /// How many characters of the block the font has drawn.
+    fn block_drawn(&self, block: &'static Block, named: &[(u32, usize)]) -> usize {
+        let have = self.block_present(block, named);
+        have.iter().filter(|&&cp| self.has_drawn(&Expected { name: self.env.data.nice_name(cp), code_point: Some(cp) })).count()
+    }
+
     fn block_member(&self, block: &'static Block, named: &[(u32, usize)]) -> Member {
         let glyphs = named.iter().filter(|(cp, _)| in_block(block, *cp)).filter_map(|(_, i)| self.env.font.glyphs.as_arcs().get(*i));
         Member::Block { block, names: glyphs.map(|g| g.name.clone()).collect() }
@@ -842,7 +881,7 @@ impl<'a> Catalog<'a> {
                     kind: "block",
                     count: self.block_count(block, &named),
                     expected: Some(expected),
-                    present: Some(self.block_present(block, &named).len()),
+                    present: Some(self.block_drawn(block, &named)),
                     children: Vec::new(),
                     problem: None,
                     removable: false,
@@ -1218,7 +1257,7 @@ impl<'a> Catalog<'a> {
         let (mut all, mut present) = (0, 0);
         for e in expected {
             all += 1;
-            if self.present(e) {
+            if self.has_drawn(e) {
                 present += 1;
             }
         }

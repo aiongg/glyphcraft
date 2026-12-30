@@ -1,5 +1,5 @@
 //! 23.2.4 Missing Glyphs: what the font lacks for the entry that is selected in the sidebar. All of it comes in but what is
-//! clicked away.
+//! clicked away. Below stand the glyphs of the font that still have to be drawn for that entry.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -41,6 +41,10 @@ struct Found {
     /// How many glyphs the entry has, at least 1.
     expected: u64,
     cells: CellGrid,
+    /// What the font has for the entry and still has to be drawn.
+    empty: CellGrid,
+    /// How many of the entry are drawn.
+    drawn: u64,
     /// A copy of the font with all of them added, for their pictures.
     copy: Option<Session>,
     letters: Letters,
@@ -85,9 +89,12 @@ impl Found {
             let state = composed.as_ref().map(|built| if built.contains(&name) { GlyphState::FromComponents } else { GlyphState::Empty });
             Cell { letter: shown(&data, code.and_then(char::from_u32)), name, code, state }
         };
-        let cells = CellGrid::new(missing.into_iter().map(cell).collect());
+        let cells = CellGrid::new(missing.into_iter().map(&cell).collect());
+        let empty = names(&answer, "toDraw").into_iter().map(|name| Cell { state: None, ..cell(name) });
+        let empty = CellGrid::new(empty.collect()).still().fitted();
         let expected = answer.get("expected").and_then(Value::as_u64).unwrap_or_default().max(1);
-        Ok(Found { label, expected, cells, copy, ..Found::default() })
+        let drawn = answer.get("present").and_then(Value::as_u64).unwrap_or_default();
+        Ok(Found { label, expected, cells, empty, drawn, copy, ..Found::default() })
     }
 }
 
@@ -125,19 +132,25 @@ impl Part for Missing {
         }
         self.look(ui, cx);
         let mut found = self.found.borrow_mut();
-        let Found { of, label, expected, cells, copy, letters, problem } = &mut *found;
+        let Found { of, label, expected, cells, empty, drawn, copy, letters, problem } = &mut *found;
         if let Some(problem) = problem {
             form::warn(ui, problem);
             return;
         }
         let count = match (of, cells.len() as u64) {
             (None, _) => Count::None,
-            (_, 0) => Count::Of(*expected, *expected),
+            (_, 0) => Count::Of(*drawn, *expected),
             (_, missing) => Count::Number(missing),
         };
         headline(ui, label, &count);
         let doc = copy.as_ref().and_then(|copy| copy.active());
-        cells.show(ui, doc.zip(cx.master()).map(|(doc, master)| Drawn { letters, doc, master }));
+        if !cells.is_empty() {
+            cells.show(ui, doc.zip(cx.master()).map(|(doc, master)| Drawn { letters, doc, master }));
+        }
+        if !empty.is_empty() {
+            headline(ui, "To draw", &Count::Number(empty.len() as u64));
+            ui.push_id("empty", |ui| empty.show(ui, None));
+        }
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

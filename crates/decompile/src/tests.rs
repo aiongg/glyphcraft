@@ -80,6 +80,28 @@ fn cff_outlines_keep_the_fractions_of_their_charstrings() {
 }
 
 #[test]
+fn curves_that_go_on_read_back_smooth_and_corners_do_not() {
+    let n = Node::new;
+    let mut f = sample();
+    // A half disc: the top of the arch goes on smoothly, its two feet are corners.
+    let arch = vec![
+        n(100.0, 0.0, NodeKind::Line),
+        n(100.0, 110.0, NodeKind::OffCurve),
+        n(190.0, 201.0, NodeKind::OffCurve),
+        n(300.0, 200.0, NodeKind::Curve),
+        n(410.0, 200.0, NodeKind::OffCurve),
+        n(500.0, 110.0, NodeKind::OffCurve),
+        n(500.0, 0.0, NodeKind::Curve),
+    ];
+    f.glyph_mut("O").unwrap().layers[0].shapes.push(Shape::Path(Path::new(true, arch)));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let back = decompile(&bytes, None).unwrap().font;
+    let Shape::Path(path) = &back.glyph("O").unwrap().layers[0].shapes[0] else { panic!("a path") };
+    let at = |x: f64, y: f64| path.nodes.iter().find(|node| node.on_curve() && node.x == x && node.y == y).map(|node| node.smooth);
+    assert_eq!((at(300.0, 200.0), at(100.0, 0.0), at(500.0, 0.0)), (Some(true), Some(false), Some(false)), "{:?}", path.nodes);
+}
+
+#[test]
 fn quadratic_contours_stay_quadratic() {
     // A cubic oval compiles to quadratic curves; reading them back must not turn them cubic.
     let mut f = sample();

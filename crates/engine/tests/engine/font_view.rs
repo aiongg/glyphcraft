@@ -62,7 +62,8 @@ fn missing_glyphs_of_a_list_filter_are_listed_and_generated() {
     run(&mut s, "fontView.addListFilter", json!({"name": "Want", "glyphs": "A B zz A-cy"}));
     let r = run(&mut s, "fontView.listMissingGlyphs", json!({"entry": "filters/Want"}));
     assert_eq!(r["missing"], json!(["zz", "A-cy"]));
-    assert_eq!((r["present"].clone(), r["expected"].clone()), (json!(2), json!(4)));
+    // A and B are there and still empty.
+    assert_eq!((r["present"].clone(), r["expected"].clone(), r["toDraw"].clone()), (json!(0), json!(4), json!(["A", "B"])));
 
     let before = s.doc().unwrap().font.clone();
     refused(&mut s, "fontView.generateMissingGlyphs", json!({"entry": "filters/Want", "glyphs": ["A"]}), "not missing");

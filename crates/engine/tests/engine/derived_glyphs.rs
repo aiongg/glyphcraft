@@ -86,6 +86,16 @@ fn add_small_caps_scales_the_capital_to_the_x_height_with_lowercase_stems() {
 }
 
 #[test]
+fn a_new_small_capital_has_kerning_groups_named_after_its_capitals() {
+    let mut s = fixture();
+    run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["H"], "group": "H"}));
+    run(&mut s, "kerning.setRightGroup", json!({"glyphs": ["H"], "group": "stem"}));
+    run(&mut s, "glyph.addSmallCaps", json!({"glyphs": ["H"]}));
+    let groups = &s.font().unwrap().glyph("h.sc").unwrap().kern_groups;
+    assert_eq!((groups.left.as_deref(), groups.right.as_deref()), (Some("H.sc"), Some("stem.sc")));
+}
+
+#[test]
 fn add_small_caps_appends_to_a_hand_written_feature_and_makes_petite_caps() {
     let mut s = fixture();
     run(&mut s, "font.features.addFeature", json!({"tag": "smcp", "code": "sub a by a.sc;\n"}));
