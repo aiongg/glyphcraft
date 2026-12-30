@@ -327,6 +327,15 @@ client signs in with the token from `GLYPHCRAFT_CONTROL_TOKEN`. In a debug build
 and what the app itself computed, which other programs on the computer change far less. The first call starts the measuring.
 With `--times` the app writes the same for the frames of each drag into its log. Put `times::timed("name", || …)` around what you want to see in it.
 
+With `--watch` beside `--control` a person can follow what an agent does over the channel (`crates/shell/src/watching`): a
+drawn pointer goes to the place of each `ui.` request before its input is sent, rings show clicks, a drag is sent along the way
+the pointer shows, text comes letter by letter, and keys and menu rows are written near the foot of the window. Requests run one
+after the other, and each is answered once its input is done. A strip at the foot of every font window has the task from `app.caption
+{title, text?, number?, of?}`, for example `{"title": "Draw an A", "text": "Click the Pen", "number": 12, "of": 100}`, and the
+buttons *Pause* and *Stop*. While the run is paused or the real mouse is over the strip, the next request waits; after 45 s it is
+answered with an error that starts with `paused:`, and can be sent again. After *Stop* every request gets one that starts with
+`stopped:`. `app.watch {"speed": 2}` sets the pace, from 0.25 to 4. No request can click the strip.
+
 Inside `ui.data(…)`, `ui.input(…)` and the like the context is locked: a call in there that asks `ui` or `ctx` for anything stops
 the app. Work it out before.
 

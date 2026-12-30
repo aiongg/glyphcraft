@@ -24,6 +24,7 @@
 //! | `files`, `asking`, `closing` | opening and saving, and what is asked before |
 //! | `agents` | agents the person lets into the window |
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
+//! | `watching` | the pointer, the keys and the caption for a person who watches what comes over it |
 #![forbid(unsafe_code)]
 
 mod agents;
@@ -61,6 +62,7 @@ mod title;
 mod tools;
 mod undo;
 mod watch;
+mod watching;
 mod window;
 mod windows;
 mod workspaces;

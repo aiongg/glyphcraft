@@ -59,9 +59,20 @@ pub trait WindowApp: ShellApp {
 /// Opens the root window with `icon` and runs `make`'s app until it closes, as craft's `app::run` does, with the
 /// connected monitors known. The interface is written in `faces`, regular and semibold, or in the suite's face. `make` gets the adapter the window draws with, `None` when the renderer reports none.
 pub fn run<A: WindowApp + 'static>(
+    spec: AppSpec,
+    icon: Option<egui::IconData>,
+    faces: Option<[egui::FontData; 2]>,
+    make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,
+) -> eframe::Result {
+    run_after(spec, icon, faces, |_| {}, make)
+}
+
+/// [`run`], with `first` run on the context before the runtime is installed: a plugin added there reads the input first.
+pub fn run_after<A: WindowApp + 'static>(
     mut spec: AppSpec,
     icon: Option<egui::IconData>,
     faces: Option<[egui::FontData; 2]>,
+    first: impl FnOnce(&Context) + 'static,
     make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,
 ) -> eframe::Result {
     if let Some(icon) = icon {
@@ -75,7 +86,7 @@ pub fn run<A: WindowApp + 'static>(
     let title = spec.app_id.clone();
     // Before the event loop starts, so that the request that launched the app is caught.
     let requests = Requests::listen();
-    eframe::run_native(&title, options, Box::new(create(spec, requests, faces, make)))
+    eframe::run_native(&title, options, Box::new(create(spec, requests, faces, first, make)))
 }
 
 /// What the system asks of the running app. A request that arrives before the window exists is taken in its first frame.
@@ -141,6 +152,7 @@ fn create<A: WindowApp + 'static>(
     spec: AppSpec,
     requests: Requests,
     faces: Option<[egui::FontData; 2]>,
+    first: impl FnOnce(&Context) + 'static,
     make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,
 ) -> impl FnOnce(&eframe::CreationContext<'_>) -> Result<Box<dyn eframe::App>, Box<dyn Error + Send + Sync>> {
     move |cc| {
@@ -171,6 +183,7 @@ fn create<A: WindowApp + 'static>(
                 .family(Family::named(SEMIBOLD).weight(600));
         }
         // Plugins see the input in the order they were added, and the runtime takes the keys out of it.
+        first(&cc.egui_ctx);
         cc.egui_ctx.add_plugin(KeyGate::default());
         cc.egui_ctx.add_plugin(WindowHints::default());
         embed::install(&cc.egui_ctx, install, &fonts).map_err(|error| format!("the runtime could not be installed: {error}"))?;

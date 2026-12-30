@@ -15,7 +15,9 @@ const HELP: &str = "glyphcraft [options] [font]
   --size <w>x<h>     the size a window has the first time, in points
   --settings <dir>   keep settings, recent fonts and copies of unsaved work in this folder; empty keeps none
   --times            write into the log after each drag how long its frames took
-  --bare-root        with --control: no font stands in the first window of the app, as on a Mac";
+  --bare-root        with --control: no font stands in the first window of the app, as on a Mac
+  --watch            with --control: shows a person where an agent points, what it presses and what it is about to
+                     do, with a caption that can pause and stop it";
 
 fn main() -> ExitCode {
     let options = match options(std::env::args_os().skip(1)) {
@@ -60,10 +62,14 @@ fn options(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Option<
             }
             Some("--times") => options.times = true,
             Some("--bare-root") => options.bare_root = true,
+            Some("--watch") => options.watch = true,
             Some("--settings") => options.settings = Some(args.next().ok_or("--settings needs a folder")?),
             Some(unknown) if unknown.starts_with("--") => return Err(format!("unknown option `{unknown}`")),
             _ => options.file = Some(arg.into()),
         }
+    }
+    if options.watch && options.control.is_none() {
+        return Err("--watch goes with --control".to_owned());
     }
     Ok(Some(options))
 }
