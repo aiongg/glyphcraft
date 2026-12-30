@@ -3281,6 +3281,7 @@ dependencies = [
  "glyphcraft-kit",
  "glyphcraft-panels",
  "glyphcraft-shell",
+ "glyphcraft-trace-pages",
  "glyphcraft-widgets",
  "glyphcraft-windows",
  "winresource",
@@ -4506,6 +4507,22 @@ dependencies = [
  "glyphcraft-scan",
  "image",
  "kurbo",
+ "skrifa 0.48.0",
+]
+
+[[package]]
+name = "glyphcraft-trace-pages"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "craft",
+ "egui",
+ "glyphcraft-geom",
+ "glyphcraft-imagery",
+ "glyphcraft-io-pdf",
+ "glyphcraft-kit",
+ "glyphcraft-scan",
+ "glyphcraft-widgets",
+ "log",
  "skrifa 0.48.0",
 ]
 

@@ -21,6 +21,7 @@ glyphcraft-panels.workspace = true
 glyphcraft-font-info.workspace = true
 glyphcraft-windows.workspace = true
 glyphcraft-alternates.workspace = true
+glyphcraft-trace-pages.workspace = true
 glyphcraft-widgets.workspace = true
 
 # `clipboard` is a feature of its own: without it a copy stays inside the app.

@@ -1,0 +1,335 @@
+//! The part Letters: a row for each letter with all its examples, and the one under the pointer where it stands on the page.
+
+use std::cmp::Ordering;
+
+use egui::{Align2, Color32, ColorImage, CursorIcon, FontId, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use glyphcraft_geom::Point;
+use glyphcraft_kit::controls::{Face, words_as_in, words_in};
+use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_scan::Picture;
+use glyphcraft_scan::reading::Place;
+use glyphcraft_scan::scripts::Script;
+
+use crate::pictures::{Kept, Part, alpha, part};
+use crate::rows::{Picks, Row, Rows};
+use crate::work::State;
+
+const ROW: f32 = 80.0;
+const CELL: f32 = 60.0;
+const STEP: f32 = 68.0;
+/// Where the cells start, and how far the average stands from the examples.
+const CELLS: f32 = 66.0;
+const APART: f32 = 10.0;
+/// The x-height and the baseline from the top of a cell.
+const X_HEIGHT: f32 = 18.0;
+const BASE: f32 = 40.0;
+/// The pixels of a cell, and the x-height of an example in them.
+const PIXELS: usize = 120;
+pub const CUT_X: f64 = (PIXELS as f32 * X_HEIGHT / CELL) as f64;
+/// Cells on one texture, and how many textures are made in one frame.
+const TOGETHER: usize = 8;
+const IN_A_FRAME: usize = 3;
+const ABSENT: f32 = 44.0;
+const ABSENT_LINE: f32 = 26.0;
+/// How high the picture of the place on the page is.
+pub const PLACE: f32 = 95.0;
+
+pub struct Letters {
+    pub rows: Rows,
+    cells: Kept<(String, u64, Option<usize>)>,
+    places: Kept<(u64, Part, u32)>,
+    /// The example the pointer was over last.
+    pointed: Option<(u64, Place)>,
+    names: Vec<String>,
+    absent: Vec<&'static str>,
+    version: Option<u64>,
+}
+
+impl Default for Letters {
+    fn default() -> Self {
+        let (cells, places) = (Kept::new(400), Kept::new(24));
+        Letters { rows: Rows::default(), cells, places, pointed: None, names: Vec::new(), absent: Vec::new(), version: None }
+    }
+}
+
+/// Small letters, capitals, figures, ligatures, and the rest.
+fn class(name: &str) -> u8 {
+    let mut chars = name.chars();
+    match (chars.next(), chars.next()) {
+        (Some(one), None) if one.is_numeric() => 2,
+        (Some(one), None) if one.is_uppercase() => 1,
+        (Some(one), None) if one.is_alphabetic() => 0,
+        (Some(one), Some(_)) if one.is_alphabetic() => 3,
+        _ => 4,
+    }
+}
+
+/// A letter every text of the script has, without accents.
+fn is_plain(script: Script, name: &str) -> bool {
+    let mut chars = name.chars();
+    let (Some(one), None) = (chars.next(), chars.next()) else { return false };
+    let own = match script {
+        Script::Latin => one.is_ascii_alphabetic(),
+        Script::Greek => matches!(one, 'α'..='ω' | 'Α'..='Ω'),
+        Script::Cyrillic => matches!(one, 'а'..='я' | 'А'..='Я'),
+        Script::Hebrew => matches!(one, 'א'..='ת'),
+    };
+    own || one.is_ascii_digit()
+}
+
+impl Letters {
+    fn renew(&mut self, state: &State) {
+        if self.version == Some(state.version) {
+            return;
+        }
+        self.version = Some(state.version);
+        let script: Vec<&'static str> = state.script.letters().collect();
+        let place = |name: &str| script.iter().position(|own| *own == name).unwrap_or(usize::MAX);
+        let mut names: Vec<(u8, usize, &String)> = state.examples.keys().map(|name| (class(name), place(name), name)).collect();
+        names.sort_by(|one, other| match (one.0, one.1).cmp(&(other.0, other.1)) {
+            Ordering::Equal => one.2.cmp(other.2),
+            order => order,
+        });
+        self.names = names.into_iter().map(|(_, _, name)| name.clone()).collect();
+        self.absent = script.into_iter().filter(|name| is_plain(state.script, name) && !state.examples.contains_key(*name)).collect();
+        self.absent.sort_by_key(|name| class(name));
+    }
+
+    /// Draws the rows. Gives what is taken after a click.
+    pub fn show(&mut self, ui: &mut Ui, rect: Rect, state: &State, picks: &Picks) -> Option<Picks> {
+        self.renew(state);
+        let look = Look::of(ui);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("letters"));
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        let absent = self.absent_height(rect.width());
+        let high = ROW * self.names.len() as f32 + absent;
+        let mut turned = None;
+        ScrollArea::vertical().id_salt("letters").auto_shrink(false).show_viewport(&mut child, |ui, view| {
+            ui.set_height(high);
+            let top = ui.max_rect().top();
+            let first = (view.top() / ROW).floor().max(0.0) as usize;
+            let last = ((view.bottom() / ROW).ceil().max(0.0) as usize).min(self.names.len());
+            let seen: Vec<String> = self.names.get(first..last).unwrap_or_default().to_vec();
+            let names: Vec<&str> = seen.iter().map(String::as_str).collect();
+            self.rows.go_on(ui, state, picks, &names);
+            let mut room = IN_A_FRAME;
+            for (at, name) in seen.iter().enumerate() {
+                let place = Rect::from_min_size(pos2(rect.left(), top + ROW * (first + at) as f32), vec2(rect.width(), ROW));
+                if let Some(cell) = self.one(ui, place, state, name, &mut room) {
+                    turned = self.rows.turned(state, picks, name, cell);
+                }
+                ui.painter().hline(rect.x_range(), place.bottom() - 0.5, look.rule());
+            }
+            if room == 0 {
+                ui.ctx().request_repaint();
+            }
+            self.show_absent(ui, pos2(rect.left(), top + ROW * self.names.len() as f32), rect.width());
+        });
+        turned
+    }
+
+    /// One row. Gives the cell that was clicked: `Some(None)` is the average.
+    fn one(&mut self, ui: &mut Ui, place: Rect, state: &State, name: &str, room: &mut usize) -> Option<Option<usize>> {
+        let look = Look::of(ui);
+        let count = state.examples.get(name).map_or(0, Vec::len);
+        let left = place.left() + gap::L - 2.0;
+        let letter = Rect::from_min_size(pos2(left, place.top() + 20.0), vec2(CELLS - gap::L, 22.0));
+        words_in(ui, letter, name, FontId::proportional(18.0), look.text, Align2::LEFT_CENTER);
+        let below = Rect::from_min_size(pos2(left, letter.bottom()), vec2(CELLS - gap::L, 16.0));
+        words_in(ui, below, &count.to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        let row = std::sync::Arc::clone(self.rows.row(name)?);
+        let taken = self.rows.taken(name).cloned().unwrap_or_default();
+        let several = taken.count() > 1;
+        let start = if row.average.is_some() { STEP + APART } else { 0.0 };
+        let wide = start + STEP * row.order.len() as f32 + gap::S;
+        let room_for_cells = place.with_min_x(place.left() + CELLS);
+        let mut clicked = None;
+        ui.scope_builder(UiBuilder::new().max_rect(room_for_cells).id_salt(("cells", name)), |ui| {
+            ScrollArea::horizontal().id_salt(name).auto_shrink(false).show_viewport(ui, |ui, view| {
+                ui.set_width(wide);
+                ui.set_height(ROW - 1.0);
+                let origin = pos2(ui.max_rect().left(), place.top() + 9.0);
+                let area = Rect::from_min_size(origin, vec2(wide, CELL));
+                let whole = ui.interact(area.intersect(ui.clip_rect()), ui.scope_id().with("row"), Sense::click());
+                whole.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, format!("{name}: {count}")));
+                let under = whole.hover_pos().and_then(|at| {
+                    let x = at.x - origin.x;
+                    if row.average.is_some() && x < CELL {
+                        return Some(None);
+                    }
+                    let cell = ((x - start) / STEP).floor();
+                    let inside = cell >= 0.0 && x - start - cell * STEP < CELL && (cell as usize) < row.order.len();
+                    inside.then_some(Some(cell as usize))
+                });
+                if let Some(under) = under {
+                    ui.set_cursor_icon(CursorIcon::PointingHand);
+                    if whole.clicked() {
+                        clicked = Some(under);
+                    }
+                    let at = under.and_then(|cell| row.order.get(cell)).and_then(|at| state.examples.get(name)?.get(*at));
+                    if let Some(at) = at {
+                        self.pointed = Some((state.version, *at));
+                    }
+                }
+                let mut number = 0;
+                let mut cell = |ui: &Ui, left: f32, is_under: bool, is_taken: bool| {
+                    let rect = Rect::from_min_size(pos2(origin.x + left, origin.y), vec2(CELL, CELL));
+                    number += usize::from(is_taken);
+                    if !ui.is_rect_visible(rect) {
+                        return rect;
+                    }
+                    if is_taken {
+                        ui.painter().rect(rect, size::RADIUS, look.soft, Stroke::new(1.0, look.hold), StrokeKind::Inside);
+                    } else if is_under {
+                        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+                    }
+                    if is_taken && several {
+                        let corner = Rect::from_min_max(rect.min, pos2(rect.right() - 5.0, rect.top() + 18.0));
+                        words_as_in(ui, corner, &number.to_string(), Face::Bold, 10.0, look.hold, Align2::RIGHT_CENTER);
+                    }
+                    rect
+                };
+                if row.average.is_some() {
+                    let rect = cell(ui, 0.0, under == Some(None), taken.average);
+                    self.texture(ui, state, name, &row, None, room).inspect(|texture| {
+                        ui.painter().image(*texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), look.ink);
+                    });
+                }
+                for at in 0..row.order.len() {
+                    let left = start + STEP * at as f32;
+                    let is_taken = taken.cells.get(at).copied().unwrap_or(false);
+                    let rect = cell(ui, left, under == Some(Some(at)), is_taken);
+                    if left > view.right() || left + CELL < view.left() {
+                        continue;
+                    }
+                    let Some(texture) = self.texture(ui, state, name, &row, Some(at / TOGETHER), room) else { continue };
+                    let share = 1.0 / TOGETHER as f32;
+                    let from = (at % TOGETHER) as f32 * share;
+                    let tint = if row.pale.get(at).copied().unwrap_or(false) { look.ink.gamma_multiply(0.3) } else { look.ink };
+                    ui.painter().image(texture, rect, Rect::from_min_max(pos2(from, 0.0), pos2(from + share, 1.0)), tint);
+                }
+            });
+        });
+        clicked
+    }
+
+    /// The texture of some cells of a row, or of the average. A few are made in each frame.
+    fn texture(&mut self, ui: &Ui, state: &State, name: &str, row: &Row, group: Option<usize>, room: &mut usize) -> Option<egui::TextureId> {
+        let key = (name.to_owned(), row.key(), group);
+        if !self.cells.has(&key) {
+            *room = room.checked_sub(1)?;
+        }
+        let make = || {
+            let Some(group) = group else {
+                let mut image = ColorImage::filled([PIXELS, PIXELS], Color32::TRANSPARENT);
+                if let Some((picture, anchor, type_px)) = &row.average {
+                    lay(&mut image, 0, picture, *anchor, CUT_X * glyphcraft_scan::reading::TYPE_PER_X / type_px.max(1.0));
+                }
+                return image;
+            };
+            let mut image = ColorImage::filled([PIXELS * TOGETHER, PIXELS], Color32::TRANSPARENT);
+            let places = state.examples.get(name).map(Vec::as_slice).unwrap_or_default();
+            for (cell, at) in row.order.iter().skip(group * TOGETHER).take(TOGETHER).enumerate() {
+                if let Some(cut) = places.get(*at).and_then(|place| state.reading.cut(*place, CUT_X).ok()) {
+                    lay(&mut image, cell, &cut.picture, cut.anchor, 1.0);
+                }
+            }
+            image
+        };
+        Some(self.cells.get(ui, &key, make).id())
+    }
+
+    fn absent_places(&self, width: f32) -> (Vec<(f32, f32)>, f32) {
+        let (mut x, mut y) = (124.0, 0.0);
+        let mut places = Vec::with_capacity(self.absent.len());
+        for _ in &self.absent {
+            if x + 22.0 > width - gap::L {
+                (x, y) = (124.0, y + ABSENT_LINE);
+            }
+            places.push((x, y));
+            x += 23.0;
+        }
+        (places, y)
+    }
+
+    fn absent_height(&self, width: f32) -> f32 {
+        if self.absent.is_empty() { 0.0 } else { ABSENT + self.absent_places(width).1 }
+    }
+
+    fn show_absent(&self, ui: &Ui, at: egui::Pos2, width: f32) {
+        if self.absent.is_empty() {
+            return;
+        }
+        let look = Look::of(ui);
+        let words = Rect::from_min_size(at + vec2(gap::L - 2.0, 0.0), vec2(110.0, ABSENT));
+        words_in(ui, words, "Not on the page", FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+        for (name, (x, y)) in self.absent.iter().zip(self.absent_places(width).0) {
+            let middle = at + vec2(x + 8.0, y + ABSENT / 2.0);
+            ui.painter().text(middle, Align2::CENTER_CENTER, *name, FontId::proportional(16.0), look.quiet.gamma_multiply(0.7));
+        }
+        ui.painter().hline(at.x..=at.x + width, at.y + self.absent_height(width) - 0.5, look.rule());
+    }
+
+    /// The example under the pointer in its place on the page, the ink around it pale.
+    pub fn show_place(&mut self, ui: &Ui, rect: Rect, state: &State) {
+        let look = Look::of(ui);
+        ui.painter().rect(rect, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+        let Some((_, (scan, line, letter))) = self.pointed.filter(|(version, _)| *version == state.version) else { return };
+        let (Some(sheet), Some(page)) = (state.sheets.get(scan), state.reading.page(scan)) else { return };
+        let Some(line) = sheet.lines.get(line) else { return };
+        let Some(letter) = line.letters.get(letter) else { return };
+        let bounds = letter.bounds;
+        let inner = rect.shrink(1.0);
+        // As large as in a cell, or smaller when the letter would not fit.
+        let fits = (f64::from(inner.width() - 20.0) / bounds.width().max(1.0)).min(f64::from(inner.height() - 20.0) / bounds.height().max(1.0));
+        let scale = (f64::from(X_HEIGHT) / line.x_height.max(1.0)).min(fits);
+        let (half_w, half_h) = (f64::from(inner.width()) / 2.0 / scale, f64::from(inner.height()) / 2.0 / scale);
+        let middle = bounds.center();
+        let px = |value: f64, most: u32| value.max(0.0).min(f64::from(most)) as u32;
+        let (width, height) = (page.ink.width(), page.ink.height());
+        let shown = Part {
+            left: px((middle.x - half_w).floor(), width),
+            top: px((middle.y - half_h).floor(), height),
+            right: px((middle.x + half_w).ceil(), width),
+            bottom: px((middle.y + half_h).ceil(), height),
+        };
+        let step = ((1.0 / (scale * f64::from(ui.ctx().pixels_per_point()))).floor().max(1.0)) as u32;
+        let texture = self.places.get(ui, &(sheet.drawn, shown, step), || part(&page.ink, shown, step));
+        let to_screen = |x: f64, y: f64| inner.center() + vec2(((x - middle.x) * scale) as f32, ((y - middle.y) * scale) as f32);
+        let [w, h] = texture.size();
+        let end = to_screen(f64::from(shown.left) + w as f64 * f64::from(step), f64::from(shown.top) + h as f64 * f64::from(step));
+        let whole = Rect::from_min_max(to_screen(f64::from(shown.left), f64::from(shown.top)), end);
+        let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        ui.painter().with_clip_rect(inner).image(texture.id(), whole, all, look.ink.gamma_multiply(0.35));
+        let own = Rect::from_min_max(to_screen(bounds.x0, bounds.y0), to_screen(bounds.x1, bounds.y1)).expand(1.0);
+        ui.painter().with_clip_rect(own.intersect(inner)).image(texture.id(), whole, all, look.ink);
+        ui.painter().rect_stroke(own, 0.0, Stroke::new(1.0, look.hold), StrokeKind::Outside);
+    }
+}
+
+/// Lays a cut-out into a cell of the image, its anchor in the middle of the cell on the baseline.
+fn lay(image: &mut ColorImage, cell: usize, picture: &Picture, anchor: Point, scale: f64) {
+    let across = image.size.first().copied().unwrap_or(0);
+    let (width, height) = (i64::from(picture.width()), i64::from(picture.height()));
+    let base = PIXELS as f64 * f64::from(BASE / CELL);
+    let ink = |x: i64, y: i64| {
+        let inside = (0..width).contains(&x) && (0..height).contains(&y);
+        inside.then(|| picture.ink().get((y * width + x) as usize)).flatten().map_or(0.0, |ink| f64::from(*ink))
+    };
+    for y in 0..PIXELS {
+        for x in 0..PIXELS {
+            // From the middle of a pixel of the cell to the cut-out, which counts from the bottom left.
+            let u = (x as f64 + 0.5 - PIXELS as f64 / 2.0) / scale + anchor.x - 0.5;
+            let v = height as f64 - (anchor.y + (base - y as f64 - 0.5) / scale) - 0.5;
+            let (i, j) = (u.floor(), v.floor());
+            let (s, t) = (u - i, v - j);
+            let (i, j) = (i as i64, j as i64);
+            let value = (1.0 - t) * ((1.0 - s) * ink(i, j) + s * ink(i + 1, j)) + t * ((1.0 - s) * ink(i, j + 1) + s * ink(i + 1, j + 1));
+            if value >= 1.0
+                && let Some(pixel) = image.pixels.get_mut(y * across + cell * PIXELS + x)
+            {
+                *pixel = alpha(value.min(255.0) as u8);
+            }
+        }
+    }
+}

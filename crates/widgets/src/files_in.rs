@@ -20,6 +20,10 @@ const NAMED: usize = 3;
 pub const FONTS: [&str; 13] =
     ["glyphcraft", "glyphs", "glyphspackage", "ufo", "ufoz", "designspace", "sfd", "otf", "ttf", "ttc", "otc", "woff", "woff2"];
 pub const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "tif", "tiff", "psd", "pdf", "svg"];
+/// Pictures of pages, which can be traced.
+pub const SCANS: [&str; 7] = ["png", "jpg", "jpeg", "tif", "tiff", "psd", "pdf"];
+/// The window Trace Pages.
+pub const TRACE_PAGES: &str = "22.2.19";
 /// Where the canvas notes that a dropped font goes to a letter.
 const CLAIM: &str = "glyphcraft.font-on-letter";
 
@@ -129,6 +133,38 @@ pub fn outlines(cx: &Cx<'_>, files: Vec<PathBuf>, letter: Option<(String, String
     }
     cx.desk(move |_, stand| stand.question = Some(Question { command: OUTLINES, params, names }));
     cx.open(NO_GLYPH);
+}
+
+thread_local! {
+    /// Scans on their way to the window Trace Pages, each with its font's id.
+    static TO_TRACE: std::cell::RefCell<Vec<(u64, PathBuf)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Opens Trace Pages with these scans, or adds them there.
+pub fn trace(cx: &Cx<'_>, files: Vec<PathBuf>) {
+    let Some(doc) = cx.doc() else { return };
+    TO_TRACE.with_borrow_mut(|waiting| waiting.extend(files.into_iter().map(|file| (doc.id, file))));
+    cx.open(TRACE_PAGES);
+}
+
+/// The scans that wait for the window of this font.
+pub fn take_scans(font: u64) -> Vec<PathBuf> {
+    TO_TRACE.with_borrow_mut(|waiting| waiting.extract_if(.., |(of, _)| *of == font).map(|(_, file)| file).collect())
+}
+
+/// Whether pictures without a letter are pages of letters: all are scans, none is named after a glyph by its name or its
+/// character, and the font is no icon set.
+pub fn are_pages(font: &Font, files: &[PathBuf]) -> bool {
+    let is_scan =
+        |file: &PathBuf| file.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| SCANS.iter().any(|own| own.eq_ignore_ascii_case(kind)));
+    let named = |file: &PathBuf| {
+        file.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| {
+            let mut chars = stem.chars();
+            let one = chars.next().filter(|_| chars.next().is_none());
+            font.glyph(stem).is_some() || one.is_some_and(|one| font.glyphs.iter().any(|glyph| glyph.unicodes.contains(&u32::from(one))))
+        })
+    };
+    !files.is_empty() && files.iter().all(is_scan) && !files.iter().any(named) && !is_icon_set(font)
 }
 
 /// Whether the font holds icons and no letters: each glyph but .notdef and space has a code of the private area, or there

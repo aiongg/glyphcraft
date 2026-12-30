@@ -34,6 +34,10 @@ const OF_THE_APP: [&str; 3] = ["22.2.2", "22.2.11", "22.2.12"];
 const ALTERNATES: &str = "22.2.18";
 const WINDOW_ALTERNATES: egui::Vec2 = vec2(1180.0, 660.0);
 const WINDOW_ALTERNATES_LEAST: egui::Vec2 = vec2(640.0, 460.0);
+/// Trace Pages (22.2.19): the lines of a page between the list of pages and its settings.
+const TRACE_PAGES: &str = "22.2.19";
+const WINDOW_TRACE_PAGES: egui::Vec2 = vec2(1180.0, 740.0);
+const WINDOW_TRACE_PAGES_LEAST: egui::Vec2 = vec2(760.0, 480.0);
 /// The size a window opens with.
 const WINDOW: egui::Vec2 = vec2(860.0, 600.0);
 const WINDOW_LEAST: egui::Vec2 = vec2(480.0, 320.0);
@@ -59,7 +63,7 @@ const WINDOW_PREVIEW: egui::Vec2 = vec2(860.0, 420.0);
 const WINDOW_PREVIEW_LEAST: egui::Vec2 = vec2(320.0, 160.0);
 /// The windows that take the height of their page and scroll it themselves: craft keeps the height it measured first, and would
 /// scroll a page that got lower.
-const FITTED: [&str; 6] = ["22.2.1", "22.2.3", "22.2.4", "22.2.6", "22.2.7", ALTERNATES];
+const FITTED: [&str; 7] = ["22.2.1", "22.2.3", "22.2.4", "22.2.6", "22.2.7", ALTERNATES, TRACE_PAGES];
 const PAGES: f32 = 130.0;
 
 /// The rows that open a part with another name than theirs.
@@ -67,6 +71,7 @@ const OPENED: &[(&str, &str)] = &[
     ("file.what-is-missing", "23.5.5"),
     ("file.new-export-project", "22.2.13"),
     ("file.import.metrics", "23.5.11"),
+    ("file.import.trace-pages", TRACE_PAGES),
     ("font.check", "22.2.3"),
     ("glyph.create-component-from-selection", "23.2.8"),
     ("glyph.add-glyphs", "23.2.1"),
@@ -318,6 +323,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
         "22.2.7" => WINDOW_TABLES,
         PREVIEW => WINDOW_PREVIEW,
         ALTERNATES => WINDOW_ALTERNATES,
+        TRACE_PAGES => WINDOW_TRACE_PAGES,
         _ => WINDOW,
     };
     let least = match surface.id {
@@ -327,9 +333,10 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
         "22.2.7" => WINDOW_TABLES_LEAST,
         PREVIEW => WINDOW_PREVIEW_LEAST,
         ALTERNATES => WINDOW_ALTERNATES_LEAST,
+        TRACE_PAGES => WINDOW_TRACE_PAGES_LEAST,
         _ => WINDOW_LEAST,
     };
-    let bare = surface.id == PREVIEW || surface.id == ALTERNATES;
+    let bare = [PREVIEW, ALTERNATES, TRACE_PAGES].contains(&surface.id);
     // A window that shows one font names it.
     let font = app.window.font;
     let title = match app.session.documents().iter().find(|doc| Some(doc.id) == font) {
@@ -340,7 +347,11 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
         .kind(ViewportWindowKind::App)
         .overlay(move |overlay| overlay.size(size).min_size(least).body_scroll(!fits && !bare));
     if bare {
-        let key = if surface.id == PREVIEW { "glyphcraft.window_preview" } else { "glyphcraft.window_alternates" };
+        let key = match surface.id {
+            PREVIEW => "glyphcraft.window_preview",
+            TRACE_PAGES => "glyphcraft.window_trace_pages",
+            _ => "glyphcraft.window_alternates",
+        };
         shown = shown.remember(SaveKey::named(key));
     }
     let mut all = Vec::new();

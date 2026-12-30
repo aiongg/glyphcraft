@@ -1,0 +1,23 @@
+[package]
+name = "glyphcraft-trace-pages"
+description = "The window Trace Pages (22.2.19): letters from scanned pages (L6)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+craft = { workspace = true, features = ["ui"] }
+egui.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-imagery.workspace = true
+glyphcraft-io-pdf.workspace = true
+glyphcraft-kit.workspace = true
+glyphcraft-scan.workspace = true
+glyphcraft-widgets.workspace = true
+log.workspace = true
+skrifa.workspace = true

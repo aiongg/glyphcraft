@@ -38,10 +38,12 @@ pub fn registry() -> Registry {
     registry.parts.extend(glyphcraft_dialogs::PARTS);
     registry.parts.extend(glyphcraft_windows::PARTS);
     registry.parts.extend(glyphcraft_alternates::PARTS);
+    registry.parts.extend(glyphcraft_trace_pages::PARTS);
     registry.bars.extend(glyphcraft_bars::BARS);
     registry.parts.extend(glyphcraft_canvas::PARTS);
     registry.rows.extend(glyphcraft_canvas::ROWS);
     registry.rows.extend(glyphcraft_windows::ROWS);
+    registry.rows.extend(glyphcraft_trace_pages::ROWS);
     registry.rows.extend(glyphcraft_canvas::edit::ROWS);
     registry.rows.extend(glyphcraft_glyphs::ROWS);
     registry.rows.extend(glyphcraft_widgets::forms::ROWS);

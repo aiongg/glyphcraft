@@ -643,3 +643,19 @@ details = [
   "A Mac folder usually can’t hold `a.png` and `A.png` together: use two folders.",
   "Several files can also be dragged onto the page.",
 ]
+
+[[group.f]]
+id = "1.5.4"
+name = "Trace pages"
+what = "Turn scanned pages of type or handwriting into glyphs."
+how = "*File › Import › Trace Pages…*, or drop scans on the Glyphs view"
+when = "v1"
+ref = "ours"
+details = [
+  "Each page is straightened. Each letter gets a box and a name; doubtful ones are orange.",
+  "Click a line to type what it says, or *Paste Text* for all lines of the page.",
+  "Drag a side of a wrong box, or right-click it: *Split*, *Join with Next*, *Not a Letter*. Drag a box around ink without one.",
+  "Print: the average of all examples of a letter. Handwriting: as many examples as you take.",
+  "Latin, Greek, Cyrillic and Hebrew.",
+  "PNG, JPEG, TIFF, PSD, and all pages of a PDF.",
+]

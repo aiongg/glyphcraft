@@ -414,6 +414,7 @@ rows = [
   { heading = "Files dragged in", serves = ["1.5.1", "14.1.7"] },
   { label = "A picture onto a letter", serves = ["1.5.1"], note = "stands behind it; a PDF too" },
   { label = "Several pictures onto the page", serves = ["1.5.3"], note = "each goes to the letter with its name" },
+  { label = "Scans onto the Glyphs view", serves = ["1.5.4"], note = "pictures named after no letter: *Trace Pages* opens with them" },
   { label = "An SVG file onto a letter", serves = ["14.1.7"], note = "its shapes are added to the drawing" },
   { label = "Several SVG files onto the page", serves = ["14.1.7"], note = "each goes to the letter with its name" },
   { label = "Picture or SVG onto a row in Layers", serves = ["16.1.5", "16.1.6"], when = "later" },

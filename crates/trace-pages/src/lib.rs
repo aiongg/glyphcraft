@@ -1,0 +1,27 @@
+//! 22.2.19 Trace Pages: scanned pages of type or handwriting, their letters with names, and which examples become glyphs.
+#![forbid(unsafe_code)]
+
+mod fonts;
+mod letters;
+mod page;
+mod past;
+mod pictures;
+mod read;
+mod rows;
+mod window;
+mod work;
+
+use glyphcraft_kit::{Cx, FilePick, PartDef, RowDef, RowState};
+use glyphcraft_widgets::files_in::{self, SCANS};
+
+pub const WINDOW: &str = files_in::TRACE_PAGES;
+
+pub const PARTS: &[PartDef] = &[PartDef::new(WINDOW, || Box::<window::TracePages>::default())];
+
+pub const ROWS: &[RowDef] =
+    &[RowDef::new("file.import.trace-pages", choose).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF })];
+
+fn choose(cx: &Cx<'_>) {
+    let kinds = vec![("Scans".to_owned(), SCANS.to_vec())];
+    cx.pick_files(FilePick { title: "Trace Pages".to_owned(), kinds, ..FilePick::default() }, files_in::trace);
+}
