@@ -130,6 +130,8 @@ pub fn can_rerun(cx: &Cx<'_>) -> RowState {
 pub fn rerun(cx: &Cx<'_>) {
     let steps = LAST.with_borrow(Clone::clone);
     let (Some(about), Some(font)) = (About::of(cx, letters(cx)), cx.font()) else { return };
+    let traces = steps.first().is_some_and(|step| step.kind == Kind::Trace) && cx.background_open();
+    let about = if traces { about.in_front(cx) } else { about };
     let change = change(&steps, &about, font, usize::MAX, false);
     let (before, about) = (cx.doc().map(|doc| std::sync::Arc::clone(&doc.font)), about);
     if about.selection != glyphcraft_tools::Selection::new() {
@@ -138,7 +140,7 @@ pub fn rerun(cx: &Cx<'_>) {
     }
     cx.work(move |session, _, _| match session.execute("command.batch", &change) {
         Ok(answer) => {
-            let outcome = Outcome::read(&answer, &*before?, session.font().ok()?, &about.letters, &about.letters, &about.layer);
+            let outcome = Outcome::read(&answer, &before?, session, (&about.letters, &about.letters), &about.layer).ok()?;
             let words = outcome.sentences().join(" ");
             (!words.is_empty()).then_some(words)
         }

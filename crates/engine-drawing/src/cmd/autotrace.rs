@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autotrace Image",
             ["Glyph", "Images"],
             None,
-            "{glyphs?: [names] (default: every glyph whose layer has an image), layer?: id (default: the first master's layer), threshold?: number (above 0 and below 1, default 0.5), smoothness?: number (0 to 1, default 0.25), speck?: number (0 or more, in square pixels, default 2.5), removeImage?: bool (default false)} trace the layer's placed image into outlines. A pixel darker than `threshold` is ink (0 is white, 1 black; transparent pixels count as white). Higher `smoothness` keeps fewer corners and fits curves more loosely. The contours are added to the layer's paths where the image is drawn, rounded to the grid; a crop limits the trace to the part shown, and specks smaller than `speck` are dropped. `removeImage` then removes each unlocked image. A placed PDF's first page is drawn at 4 pixels per point, or fewer to stay within 64 megapixels; other images over 64 megapixels and traces of more than 100,000 contours are refused. Glyphs that cannot be traced are listed with the reason, and the call fails when none can → {traced: [{glyph, layer, contours, imageRemoved}], skipped: [{glyph, layer, reason}]}",
+            "{glyphs?: [names] (default: every glyph whose layer has an image), layer?: id (default: the first master's layer), threshold?: number (above 0 and below 1, default 0.5), smoothness?: number (0 to 1, default 0.25), speck?: number (0 or more, in square pixels, default 2.5), removeImage?: bool (default false), picture?: id of the layer whose image is traced (default: `layer`, or without an image there the first shown background behind it that has one)} trace a placed image into outlines on `layer`. A pixel darker than `threshold` is ink (0 is white, 1 black; transparent pixels count as white). Higher `smoothness` keeps fewer corners and fits curves more loosely. The contours are added to the layer's paths where the image is drawn, rounded to the grid; a crop limits the trace to the part shown, and specks smaller than `speck` are dropped. `removeImage` then removes each unlocked image. A placed PDF's first page is drawn at 4 pixels per point, or fewer to stay within 64 megapixels; other images over 64 megapixels and traces of more than 100,000 contours are refused. Glyphs that cannot be traced are listed with the reason, and the call fails when none can → {traced: [{glyph, layer, contours, imageRemoved}], skipped: [{glyph, layer, reason}]}",
             has_doc,
             autotrace
         )
@@ -123,6 +123,8 @@ impl Untraced {
 struct Traced {
     glyph: String,
     paths: Vec<Path>,
+    /// The layer whose picture it was.
+    picture: String,
 }
 
 fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
@@ -130,6 +132,7 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new(ID, value)?;
     let options = options_of(&p)?;
     let remove = p.bool_or("removeImage", false)?;
+    let named = p.opt_str("picture")?.map(str::to_string);
     let font = s.font()?;
     let layer_id = match p.opt_str("layer")? {
         Some(id) => id.to_string(),
@@ -155,13 +158,16 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
         let reason = if glyph.info.locked {
             Err("the glyph is locked".to_string())
         } else if let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) {
-            let picture = glyph.picture_layer(layer).unwrap_or(layer);
-            trace_layer(store.as_ref(), picture, &options, (step, cap_height(font, &picture.master))).map_err(Untraced::message)
+            let named = named.as_ref().and_then(|id| glyph.layers.iter().find(|l| l.id == *id && l.info.image.is_some()));
+            let picture = named.or_else(|| glyph.picture_layer(layer)).unwrap_or(layer);
+            trace_layer(store.as_ref(), picture, &options, (step, cap_height(font, &picture.master)))
+                .map(|paths| (paths, picture.id.clone()))
+                .map_err(Untraced::message)
         } else {
             Err("the glyph has no such layer".to_string())
         };
         match reason {
-            Ok(paths) => done.push(Traced { glyph: name.clone(), paths }),
+            Ok((paths, picture)) => done.push(Traced { glyph: name.clone(), paths, picture }),
             Err(reason) => skipped.push(json!({"glyph": name, "layer": layer_id, "reason": reason})),
         }
     }
@@ -184,10 +190,9 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
             let Some(layer) = g.layers.iter_mut().find(|l| l.id == layer_id) else { continue };
             let contours = t.paths.len();
             layer.shapes.extend(t.paths.into_iter().map(Shape::Path));
-            let removed = remove && layer.info.image.as_ref().is_some_and(|i| !i.locked);
-            if removed {
-                layer.info.image = None;
-            }
+            let picture = g.layers.iter_mut().find(|l| l.id == t.picture);
+            let gone = picture.filter(|l| remove && l.info.image.as_ref().is_some_and(|i| !i.locked)).and_then(|l| l.info.image.take());
+            let removed = gone.is_some();
             out.push(json!({"glyph": t.glyph, "layer": layer_id, "contours": contours, "imageRemoved": removed}));
         }
         Ok(out)

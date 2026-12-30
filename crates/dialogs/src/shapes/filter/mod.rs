@@ -9,16 +9,18 @@ mod too;
 pub use steps::from_settings;
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use glyphcraft_kit::controls::{button, button_if, check, icon_control, icon_toggle};
 use glyphcraft_kit::engine::cmd::filter::corners_alike;
-use glyphcraft_kit::engine::cmd::match_masters::compatible;
 use glyphcraft_kit::engine::dialog::filters::first_values;
-use glyphcraft_kit::engine::model::{Font, Glyph, Layer, LayerSide, Shape};
+use glyphcraft_kit::engine::interp_cache::{InterpCache, SessionInterpExt as _};
+use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
+use glyphcraft_kit::state::Drawing;
 use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
@@ -45,6 +47,8 @@ const SETTLING: u8 = 3;
 thread_local! {
     /// The values of each filter that were used last.
     static USED: RefCell<BTreeMap<Kind, Values>> = const { RefCell::new(BTreeMap::new()) };
+    /// The filters that changed every master when they were used last.
+    static ALL: RefCell<BTreeSet<Kind>> = const { RefCell::new(BTreeSet::new()) };
 }
 
 const NEEDS: &str = "Open a letter or select glyphs first";
@@ -84,7 +88,7 @@ fn state(cx: &Cx<'_>) -> RowState {
     if has_letters(cx) { RowState::ON } else { RowState::OFF }
 }
 
-/// Hatch copies the drawing to the background before it changes it, and a picture is traced into the drawing in front.
+/// Hatch copies the drawing to the background before it changes it.
 fn front(cx: &Cx<'_>) -> RowState {
     if cx.in_background() { RowState::OFF } else { state(cx) }
 }
@@ -92,14 +96,14 @@ fn front(cx: &Cx<'_>) -> RowState {
 /// The most letters looked through for a picture.
 const LOOKED_AT: usize = 1000;
 
-/// Only a letter with a picture can be traced.
+/// Only a letter with a picture can be traced: with one in the layer worked on, or behind the drawing.
 fn can_trace(cx: &Cx<'_>) -> RowState {
-    let layer = cx.layer().or_else(|| cx.master());
+    let layers = [cx.layer(), cx.master()];
     let has = |name: &String| {
-        let glyph = cx.font().and_then(|font| font.glyph(name));
-        glyph.zip(layer).is_some_and(|(glyph, id)| glyph.layer(id).is_some_and(|layer| glyph.picture_layer(layer).is_some()))
+        let Some(glyph) = cx.font().and_then(|font| font.glyph(name)) else { return false };
+        layers.iter().flatten().filter_map(|id| glyph.layer(id)).any(|layer| glyph.picture_layer(layer).is_some())
     };
-    if front(cx).enabled && acting::chosen(cx).iter().take(LOOKED_AT).any(has) { RowState::ON } else { RowState::OFF }
+    if state(cx).enabled && acting::chosen(cx).iter().take(LOOKED_AT).any(has) { RowState::ON } else { RowState::OFF }
 }
 
 /// What the window changes, as it was when it opened.
@@ -114,6 +118,8 @@ struct About {
     masters: Vec<String>,
     /// The background of the open letter is worked on.
     background: bool,
+    /// The background that was open and holds the picture to trace.
+    picture: Option<String>,
     /// What was selected in the open letter. It is taken away while the window is open, as its nodes change.
     selection: Selection,
 }
@@ -124,7 +130,16 @@ struct Shown {
     /// The font as it was when the window opened.
     before: Option<Arc<Font>>,
     outcome: Outcome,
+    /// The lowest number of Change Weight at which a letter still changes, and what else was set when it was looked for.
+    floor: Option<(Besides, f64)>,
 }
+
+/// What a change is made of beside the number of Change Weight.
+type Besides = (bool, Vec<Step>);
+/// The number of Change Weight.
+const AMOUNT: &str = "amount";
+/// How long the window looks for the lowest number.
+const SEARCH: Duration = Duration::from_millis(1500);
 
 /// What came of it.
 #[derive(Default)]
@@ -193,7 +208,14 @@ enum Asked {
 impl FilterWindow {
     fn begin(&mut self, cx: &Cx<'_>) -> Option<()> {
         let kind = Kind::of_row(cx.stand.filter?)?;
-        self.about = Some(About::of(cx, letters(cx))?);
+        let mut about = About::of(cx, letters(cx))?;
+        // The outline of a picture belongs into the letter, not into the background that holds the picture.
+        if kind == Kind::Trace && cx.background_open() {
+            about = about.in_front(cx);
+            cx.change_tab(|tab| tab.open_drawing(Drawing::default()));
+        }
+        self.all = about.masters.len() > 1 && ALL.with_borrow(|all| all.contains(&kind));
+        self.about = Some(about);
         self.add(cx, kind);
         if cx.tab().is_some_and(|tab| tab.open_letter().is_some()) {
             cx.change_tab(|tab| tab.selection = Selection::new());
@@ -275,9 +297,25 @@ impl FilterWindow {
         let (shown, name, layer) = (Rc::clone(&self.shown), self.name(), about.layer.clone());
         let letters: Vec<String> = about.letters.iter().take(FOLLOWING).cloned().collect();
         let selected = about.letters.clone();
+        let besides = self.besides();
+        let lighter = self.steps.iter().find(|step| step.kind == Kind::ChangeWeight).map(|step| step.kind.number(&step.values, AMOUNT));
         cx.work(move |session, _, _| {
-            let outcome = match show(session, name, &change) {
-                Ok(answer) => session.font().map(|now| Outcome::read(&answer, &before, now, &letters, &selected, &layer)),
+            let read = |session: &mut Session, amount: Option<f64>| {
+                let change = amount.map_or_else(|| change.clone(), |amount| with_amount(&change, amount));
+                let answer = show(session, name, &change)?;
+                Outcome::read(&answer, &before, session, (&letters, &selected), &layer)
+            };
+            let outcome = match read(session, None) {
+                Ok(outcome) => match lighter.filter(|amount| *amount < 0.0 && outcome.lacks_room()) {
+                    Some(amount) => lowest(amount, |amount| read(session, amount)).map(|found| match found {
+                        Some((floor, outcome)) => {
+                            shown.borrow_mut().floor = Some((besides, floor));
+                            outcome
+                        }
+                        None => outcome,
+                    }),
+                    None => Ok(outcome),
+                },
                 // The letters show no change, instead of the one before.
                 Err(e) => session.cancel().and_then(|()| session.begin(name)).and(Err(e)),
             };
@@ -296,10 +334,7 @@ impl FilterWindow {
         let (shown, ran) = (Rc::clone(&self.shown), self.steps.clone());
         cx.work(move |session, _, _| {
             if again {
-                let outcome = show(session, name, &change).and_then(|answer| {
-                    let now = session.font()?;
-                    Ok(Outcome::read(&answer, &before, now, &letters, &letters, &layer))
-                });
+                let outcome = show(session, name, &change).and_then(|answer| Outcome::read(&answer, &before, session, (&letters, &letters), &layer));
                 match outcome {
                     Ok(outcome) => shown.borrow_mut().outcome = outcome,
                     Err(e) => {
@@ -310,6 +345,12 @@ impl FilterWindow {
             }
             if let Err(e) = session.commit() {
                 return Some(plain(&e));
+            }
+            // What the commit checked can have ended in something else than what was shown.
+            if let Some(answer) = session.committed().cloned()
+                && let Ok(outcome) = Outcome::read(&answer, &before, session, (&letters, &letters), &layer)
+            {
+                shown.borrow_mut().outcome = outcome;
             }
             steps::ran(session, &ran);
             let words = shown.borrow().outcome.sentences().join(" ");
@@ -454,6 +495,26 @@ impl FilterWindow {
     /// Keeps the values for the next time.
     fn remember(&self) {
         USED.with_borrow_mut(|used| used.extend(self.steps.iter().map(|step| (step.kind, step.values.clone()))));
+        // Where there is one master, nothing was chosen.
+        if self.about.as_ref().is_some_and(|about| about.masters.len() > 1) {
+            ALL.with_borrow_mut(|all| {
+                for step in &self.steps {
+                    if self.all {
+                        all.insert(step.kind);
+                    } else {
+                        all.remove(&step.kind);
+                    }
+                }
+            });
+        }
+    }
+
+    fn besides(&self) -> Besides {
+        let mut steps = self.steps.clone();
+        for step in steps.iter_mut().filter(|step| step.kind == Kind::ChangeWeight) {
+            step.values.remove(AMOUNT);
+        }
+        (self.all, steps)
     }
 
     /// Measures the stem in the drawing, for a master that has none written down.
@@ -515,8 +576,16 @@ impl About {
             master: cx.master().unwrap_or_default().to_owned(),
             masters: font.masters.iter().map(|master| master.id.to_string()).collect(),
             background: cx.in_background(),
+            picture: None,
             selection: open.map(|tab| tab.selection.clone()).unwrap_or_default(),
         })
+    }
+
+    /// The same for the drawing in front of the background that is open.
+    fn in_front(self, cx: &Cx<'_>) -> About {
+        let name = cx.font().and_then(|font| font.master(&self.master).ok()).map_or(self.name, |master| master.name.to_string());
+        let picture = Some(self.layer).filter(|layer| !self.background && *layer != self.master);
+        About { layer: self.master.clone(), name, background: false, picture, selection: Selection::new(), ..self }
     }
 
     /// The part of the open letter that is selected, as the engine's commands name it. `None` for the whole letter. `alike`: of the
@@ -584,6 +653,9 @@ fn change(steps: &[Step], about: &About, font: &Font, most: usize, all: bool) ->
             for layer in layers {
                 let mut params = params.clone();
                 params.extend([("glyphs".to_owned(), json!(letters)), ("layer".to_owned(), json!(layer))]);
+                if let Some(picture) = about.picture.as_ref().filter(|_| *layer == about.layer) {
+                    params.insert("picture".to_owned(), json!(picture));
+                }
                 out.push(json!({"command": command, "params": params}));
             }
             continue;
@@ -657,6 +729,37 @@ fn show(session: &mut Session, name: &str, change: &Value) -> Result<Value, Engi
     session.preview("command.batch", change)
 }
 
+/// `change` with another number for Change Weight.
+fn with_amount(change: &Value, amount: f64) -> Value {
+    let mut change = change.clone();
+    for step in change.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
+        if step.get("command").and_then(Value::as_str) == Some("filter.changeWeight")
+            && let Some(params) = step.get_mut("params").and_then(Value::as_object_mut)
+        {
+            params.insert(AMOUNT.to_owned(), json!(amount));
+        }
+    }
+    change
+}
+
+/// The lowest whole number above `amount`, which is too low, at which a letter changes, with what comes of it, which is shown then.
+/// `None` when there is none, or the search takes too long; then `amount` is shown again.
+fn lowest(amount: f64, mut read: impl FnMut(Option<f64>) -> Result<Outcome, EngineError>) -> Result<Option<(f64, Outcome)>, EngineError> {
+    let (since, mut low, mut high, mut found) = (Instant::now(), amount.floor(), 0.0, None);
+    while high - low > 1.0 && since.elapsed() < SEARCH {
+        let middle = f64::midpoint(low, high).floor();
+        let outcome = read(Some(middle))?;
+        if outcome.changes == Some(true) {
+            (high, found) = (middle, Some((middle, outcome)));
+        } else {
+            low = middle;
+        }
+    }
+    let found = found.filter(|_| high - low <= 1.0);
+    read(found.as_ref().map(|(floor, _)| *floor))?;
+    Ok(found)
+}
+
 /// Why the engine refused a step, without the name of the command.
 fn reason(words: &str) -> String {
     let own = words.split_once("`) failed: ").filter(|(start, _)| start.to_lowercase().starts_with("step ")).map_or(words, |(_, own)| own);
@@ -672,7 +775,21 @@ fn reason(words: &str) -> String {
 }
 
 impl Outcome {
-    fn read(answer: &Value, before: &Font, now: &Font, letters: &[String], selected: &[String], layer: &str) -> Outcome {
+    /// What came of the change of `letters` that `session` shows. More of them can be `selected`.
+    fn read(
+        answer: &Value,
+        before: &Arc<Font>,
+        session: &mut Session,
+        (letters, selected): (&[String], &[String]),
+        layer: &str,
+    ) -> Result<Outcome, EngineError> {
+        // A layer that a check left out of the preview would settle is not known to stay as it is.
+        let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let open = session.is_unchecked().then(|| answer.get("skipped").and_then(Value::as_array)).flatten();
+        let open: BTreeSet<String> =
+            open.into_iter().flatten().filter(|entry| text(entry, "why") == "unsure").map(|entry| text(entry, "glyph")).collect();
+        let now = Arc::clone(&session.doc()?.font);
+        let now = &*now;
         let mut left: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut less: Vec<String> = Vec::new();
         for result in answer.get("results").and_then(Value::as_array).into_iter().flatten() {
@@ -713,10 +830,18 @@ impl Outcome {
             names.retain(|name| now.glyph(name).and_then(|glyph| glyph.layer(layer)).is_none_or(|layer| parts_of(layer).is_empty()));
         }
         left.retain(|_, names| !names.is_empty());
-        let apart = changed.iter().filter(|(_, before, now)| parted(before, now, layer)).map(|(name, ..)| (*name).clone()).collect();
+        // As the app counts them: the masters matched before and don't any more.
+        let mut old = InterpCache::default();
+        let mut parted = |name: &str| session.glyph_compat(name).is_some_and(|now| !now.ok) && old.compat(before, 0, name).is_ok_and(|was| was.ok);
+        let apart = changed.iter().map(|(name, ..)| *name).filter(|name| !open.contains(*name) && parted(name)).cloned().collect();
         let too = too::too(before, now, selected);
         let changes = Some(!changed.is_empty() || !too.is_empty());
-        Outcome { refused: None, changes, left: left.into_iter().collect(), some, less, apart, too }
+        Ok(Outcome { refused: None, changes, left: left.into_iter().collect(), some, less, apart, too })
+    }
+
+    /// Whether nothing changes because the letters have no room for it.
+    fn lacks_room(&self) -> bool {
+        self.changes == Some(false) && self.left.iter().any(|(why, _)| why == TOO_MUCH)
     }
 
     /// What there is to say.
@@ -757,21 +882,14 @@ fn listed_parts(parts: &[String]) -> String {
     }
 }
 
-/// Whether the drawing `layer` of a glyph matched another master before and doesn't any more.
-fn parted(before: &Glyph, now: &Glyph, layer: &str) -> bool {
-    let masters = |glyph: &'_ Glyph| -> Vec<Layer> { glyph.layers.iter().filter(|layer| layer.id == layer.master).cloned().collect() };
-    let (Some(old), Some(new)) = (before.layer(layer), now.layer(layer)) else { return false };
-    let now = masters(now);
-    let matched = |other: &&Layer| other.id != layer && compatible(old, other);
-    masters(before).iter().filter(matched).any(|other| now.iter().find(|layer| layer.id == other.id).is_some_and(|other| !compatible(new, other)))
-}
-
 /// The icon a number without a unit is dragged by.
 const ACROSS: &str = "arrows-across";
 const UPRIGHT: &str = "arrows-down";
 
-/// The row of a field. `stem` is the stem of the master. `true` when the stem is to be measured.
-fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Option<f64>, cursor: Option<Cursor>) -> bool {
+/// The row of a field. `stem` is the stem of the master, `floor` the lowest number of Change Weight that still changes a letter.
+/// `true` when the stem is to be measured.
+fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, (stem, floor): (Option<f64>, Option<f64>), cursor: Option<Cursor>) -> bool {
+    let floor = floor.filter(|_| kind == Kind::ChangeWeight && field.key == AMOUNT);
     let used = (field.used)(kind, values);
     let name = if matches!(field.what, What::Check(_)) { "" } else { field.label };
     let mut measure = false;
@@ -779,6 +897,7 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
     let entered = form::row(ui, name, |ui| match field.what {
         What::Number { least, most, unit, signed, dial: turned, .. } => {
             let (least, most) = kind.limits(field.key, values, stem, (least, most));
+            let least = floor.map_or(least, |floor| least.max(floor));
             // A number from before the range was narrowed stops at the limit too, and shows it.
             let typed = kind.number(values, field.key);
             let value = typed.clamp(least, most);
@@ -791,6 +910,9 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
                 Some(Dial::Turn) => dial(ui, value),
                 Some(Dial::Lean) => dial(ui, 90.0 - value),
                 None => {}
+            }
+            if let Some(floor) = floor.filter(|floor| value <= *floor) {
+                glyphcraft_widgets::blocks::warning(ui, &format!("Lowest: \u{2212}{}", floor.abs()));
             }
             entered.map(|value| (field.key, value))
         }
@@ -898,6 +1020,8 @@ impl Part for FilterWindow {
         let stem = cx.font().and_then(|font| font.master(&about.master).ok().and_then(|master| font.first_stem(master, false)));
         let cursor = self.cursor.clone();
         let (at, mut measure, mut lacking) = (self.chosen, false, false);
+        let besides = self.besides();
+        let floor = self.shown.borrow().floor.as_ref().filter(|(set, _)| *set == besides).map(|(_, floor)| *floor);
         if let Some(step) = self.steps.get_mut(at) {
             ui.push_id(("fields", at), |ui| {
                 let fields = step.kind.fields();
@@ -906,7 +1030,7 @@ impl Part for FilterWindow {
                 for (nth, one) in fields.iter().enumerate() {
                     if (one.shown)(step.kind, &step.values) {
                         let cursor = Some(cursor.clone()).filter(|_| first == Some(nth));
-                        measure |= field(ui, step.kind, one, &mut step.values, stem, cursor);
+                        measure |= field(ui, step.kind, one, &mut step.values, (stem, floor), cursor);
                     }
                 }
             });

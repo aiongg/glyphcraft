@@ -91,7 +91,8 @@ impl Marks {
         let asked = id;
         let last = (id == super::REPEAT).then(|| crate::cmd::filter::last_filter(s)).flatten();
         let id = last.as_ref().map_or(id, |(id, _)| id.as_str());
-        if !BY_DRAWING.contains(&id) {
+        let settings = last.as_ref().and_then(|(_, settings)| settings.as_object()).unwrap_or(params);
+        if !BY_DRAWING.contains(&id) || keeps_nodes_paired(id, settings) {
             return Ok(Marks::default());
         }
         let step = Step { id: asked.to_string(), params: params.clone() };
@@ -211,6 +212,16 @@ impl Marks {
             }
             Ok(())
         })
+    }
+}
+
+/// Whether the command makes the same nodes in the same order of each drawing that is built the same, so that there is nothing to check.
+fn keeps_nodes_paired(id: &str, settings: &Map<String, serde_json::Value>) -> bool {
+    let on = |key: &str| settings.get(key).and_then(serde_json::Value::as_bool) == Some(true);
+    match id {
+        "filter.roundCorners" => on("compatible"),
+        "filter.offsetCurve" => on("keepCompatible"),
+        _ => false,
     }
 }
 

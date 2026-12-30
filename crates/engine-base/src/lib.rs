@@ -2227,6 +2227,11 @@ impl Session {
         self.quick == Some(true)
     }
 
+    /// Whether the last preview left out a check that takes long, so that the commit can end in something else.
+    pub fn is_unchecked(&self) -> bool {
+        self.interaction.as_ref().is_some_and(|it| it.unchecked)
+    }
+
     /// Whether what runs is a preview, which changes nothing that a cancel would not take back.
     pub fn is_previewing(&self) -> bool {
         self.interaction.is_some()
