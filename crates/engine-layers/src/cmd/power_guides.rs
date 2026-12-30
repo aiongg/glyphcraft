@@ -28,7 +28,7 @@ use glyphcraft_geom::{BezPath, Line, Point, Vec2, round_to_grid};
 use glyphcraft_hinting::{Edge, HintingError, PsHint, ps_hints, set_ps_hints};
 use glyphcraft_model::guide_data::{self, Link, MAX_GUIDE_MARKERS, MAX_GUIDE_THICKNESS, MAX_MAGNETISM, MetricLine};
 use glyphcraft_model::guide_follow::{Holder, can_place, place_x, placed};
-use glyphcraft_model::{Font, Guide, LayerSide, MAX_COORDINATE, MAX_LAYER_GUIDES, Master, MetricValue, Path, Shape};
+use glyphcraft_model::{Font, Guide, LayerSide, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_OUTLINE_ELEMENTS, Master, MetricValue, Path, Shape};
 use glyphcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
 use serde_json::{Value, json};
 
@@ -110,7 +110,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Guide Markers",
             ["Path", "Guides"],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guide: {scope, index}, positions?: [number], auto?: bool, clear?: bool} add markers along a guide: at the distances given (font units from the guide's knob, in the guide's direction), and with `auto: true` wherever the guide crosses the layer side's paths. `clear: true` removes every marker and takes neither. A guide holds at most 256 markers, kept in its user data. A locked guide refuses it → {guide: {scope, index}, markers: [distances]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guide: {scope, index}, positions?: [number], auto?: bool, clear?: bool} add markers along a guide: at the distances given (font units from the guide's knob, in the guide's direction), and with `auto: true` wherever the guide crosses the outlines of the layer side's paths and components. `clear: true` removes every marker and takes neither. A guide holds at most 256 markers, kept in its user data. A locked guide refuses it → {guide: {scope, index}, markers: [distances]}",
             has_doc,
             add_markers
         )
@@ -276,16 +276,27 @@ fn reshape(shapes: &mut [Shape], origin: Point, n: Vec2, anchors: &[Anchor], ste
     Ok(moved)
 }
 
-/// Where the guide crosses the paths in `shapes`: distances from its knob along its direction,
-/// sorted, near repeats merged.
-fn crossings(shapes: &[Shape], g: &Guide) -> Vec<f64> {
+/// Where the guide crosses the paths and components in `shapes`, of a layer of `master`: distances
+/// from its knob along its direction, sorted, near repeats merged. A path that makes no outline and
+/// a component of a missing glyph are left out.
+fn crossings(font: &Font, master: &str, shapes: &[Shape], g: &Guide, p: &Params) -> Result<Vec<f64>> {
     let (k, d) = (knob(g), direction(g));
     let reach = 4.0 * MAX_COORDINATE;
     let line = Line::new(k - d * reach, k + d * reach);
     let mut out = Vec::new();
+    let mut budget = MAX_OUTLINE_ELEMENTS;
     for shape in shapes {
-        let Shape::Path(path) = shape else { continue };
-        let Ok(bez) = path.to_bez() else { continue };
+        let bez = match shape {
+            Shape::Path(path) => match path.to_bez() {
+                Ok(bez) => bez,
+                Err(_) => continue,
+            },
+            Shape::Component(c) if font.glyph(&c.glyph).is_some() && c.transform.numbers().iter().all(|v| v.is_finite()) => {
+                font.component_outline(c, master)?
+            }
+            Shape::Component(_) | Shape::Image(_) | Shape::Raw(_) => continue,
+        };
+        budget = budget.checked_sub(bez.elements().len()).ok_or_else(|| p.bad("the outline is too large to find where the guide crosses it"))?;
         for seg in bez.segments() {
             for hit in seg.intersect_line(line) {
                 let along = ((hit.line_t * 2.0 - 1.0) * reach * 100.0).round() / 100.0;
@@ -297,7 +308,7 @@ fn crossings(shapes: &[Shape], g: &Guide) -> Vec<f64> {
     }
     out.sort_by(f64::total_cmp);
     out.dedup_by(|a, b| (*a - *b).abs() < MARKER_MERGE);
-    out
+    Ok(out)
 }
 
 // ── parameters and access ───────────────────────────────────────────────────────────────────────
@@ -1179,7 +1190,7 @@ fn add_markers(s: &mut Session, v: &Value) -> Result<Value> {
     }
     if auto {
         let rt = t.resolve(font)?;
-        markers.extend(crossings(rt.parts.shapes, &placed(&g, r.scope.into(), rt.layer.width)));
+        markers.extend(crossings(font, &rt.layer.master, rt.parts.shapes, &placed(&g, r.scope.into(), rt.layer.width), &p)?);
     }
     markers.sort_by(f64::total_cmp);
     markers.dedup_by(|a, b| (*a - *b).abs() < MARKER_MERGE);
@@ -1448,6 +1459,33 @@ mod tests {
         assert_eq!(guide_data::markers(guide), vec![0.0, 40.0, 100.0]);
         assert_eq!(guide_data::magnetism(guide), Some(8.0));
         assert!(guide.show_measurement);
+    }
+
+    #[test]
+    fn automatic_markers_stand_where_the_guide_crosses_components() {
+        let mut s = Session::with_document();
+        add_path(&mut s, "A", &BAR);
+        // `B` is the bar at half its height, 300 up, beside a component of a glyph that is not there.
+        s.edit("components", |font| {
+            let id = font.default_master()?.id.clone();
+            let mut half = glyphcraft_model::Component::new("A", 0.0, 300.0);
+            half.transform = glyphcraft_model::Transform::Matrix([1.0, 0.0, 0.0, 0.5, 0.0, 300.0]);
+            let mut g = font.glyph_mut("B")?;
+            let layer = g.layer_mut(&id).ok_or_else(|| EngineError::Internal("no layer".into()))?;
+            layer.shapes = vec![Shape::Component(half), Shape::Component(glyphcraft_model::Component::new("nowhere", 0.0, 0.0))];
+            Ok(())
+        })
+        .unwrap();
+        let g = vertical(&mut s, "B", 150.0);
+        let r = run(&mut s, "guide.addMarkers", json!({"glyph": "B", "guide": g, "auto": true}));
+        let ruler = run(&mut s, "measure.ruler", json!({"glyph": "B", "guide": g}));
+        let at: Vec<f64> = ruler["crossings"].as_array().unwrap().iter().map(|c| c["distance"].as_f64().unwrap().round()).collect();
+        assert_eq!((&r["markers"], at), (&json!([300.0, 350.0]), vec![300.0, 350.0]), "{ruler}");
+        run(&mut s, "guide.setThickness", json!({"glyph": "B", "guide": g, "thickness": -20}));
+        for query in ["guide.list", "guide.displayItems"] {
+            let listed = run(&mut s, query, json!({"glyph": "B"}))["guides"][0].clone();
+            assert_eq!((&listed["markers"], &listed["thickness"]), (&json!([300.0, 350.0]), &json!(-20.0)), "{query}: {listed}");
+        }
     }
 
     #[test]
