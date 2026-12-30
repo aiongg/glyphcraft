@@ -22,6 +22,9 @@ const MOST_X: f64 = 400.0;
 const MARGIN: f64 = 0.06;
 /// Ink from which on a pixel counts for the size of the picture.
 const INKED: u8 = 8;
+/// Of handwriting, one example is taken at the start and one more for each of so many, [`MOST_AT_START`] at the most.
+const ONE_MORE_IN: usize = 10;
+pub const MOST_AT_START: usize = 5;
 /// Gaps between letters wider than this, in x-heights, say nothing about the letters.
 const WIDEST_GAP: f64 = 1.2;
 /// So many neighbours of the usual kind are added to those a letter has: larger pulls rare letters more to the usual room.
@@ -119,6 +122,51 @@ pub fn prints(reading: &Reading, name: &str) -> Vec<Place> {
         .collect();
     all.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     all.into_iter().take(MAX_PRINTS).map(|(.., place)| place).collect()
+}
+
+/// Whether the letters of the handwriting are joined: most were cut from a neighbour.
+pub fn joined(reading: &Reading) -> bool {
+    let all = reading.rows().flat_map(|(_, _, letters, _)| letters).filter(|letter| !letter.name.is_empty());
+    let (cut, count) =
+        all.fold((0usize, 0usize), |(cut, count), letter| (cut + usize::from(letter.left_cut.is_some() || letter.right_cut.is_some()), count + 1));
+    reading.kind() == Kind::Handwriting && 2 * cut > count
+}
+
+/// What is taken of a letter before a person chooses: of print the average, of handwriting the best examples, one and one
+/// more for each [`ONE_MORE_IN`], `most` at the most. Examples of joined writing are cut on both sides where there are such.
+pub fn at_start(reading: &Reading, name: &str, places: &[Place], most: usize, cancel: &dyn Fn() -> bool) -> Result<Choice, Error> {
+    let print = reading.kind() == Kind::Print;
+    if print {
+        return Ok(Choice { name: name.to_owned(), average: true, examples: Vec::new() });
+    }
+    let letters: BTreeMap<(usize, usize), &[Letter]> = reading.rows().map(|(s, l, letters, _)| ((s, l), letters)).collect();
+    let joined = joined(reading);
+    let mut all: Vec<(bool, f64, Place)> = places
+        .iter()
+        .filter_map(|place| {
+            let letter = letters.get(&(place.0, place.1))?.get(place.2)?;
+            let cut = if joined {
+                letter.left_cut.is_none() || letter.right_cut.is_none()
+            } else {
+                letter.left_cut.is_some() || letter.right_cut.is_some()
+            };
+            Some((letter.doubt >= DOUBTFUL || cut, letter.doubt, *place))
+        })
+        .collect();
+    all.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let clean = all.iter().filter(|one| !one.0).count();
+    let cuts: Vec<(Place, bool, Cut)> =
+        all.iter().take(MAX_PRINTS).filter_map(|(unclean, _, place)| Some((*place, *unclean, reading.cut(*place, size(reading)).ok()?))).collect();
+    let examples: Vec<Example<'_>> = cuts.iter().map(|(.., cut)| Example { cut: cut.cut && !joined, ..example(cut) }).collect();
+    let type_px = cuts.first().map_or(1.0, |(.., cut)| cut.type_px);
+    let ranked = average::ranked(&examples, type_px, Kind::Handwriting, cancel)?;
+    let good = |at: usize| cuts.get(at).filter(|(_, unclean, _)| !unclean).map(|(place, ..)| *place);
+    let mut chosen: Vec<Place> = ranked.order.iter().take(ranked.clean).filter_map(|at| good(*at)).collect();
+    if chosen.is_empty() {
+        chosen.extend(ranked.order.first().and_then(|at| cuts.get(*at)).map(|(place, ..)| *place));
+    }
+    chosen.truncate((1 + places.len() / ONE_MORE_IN).min(most).min(clean).max(1));
+    Ok(Choice { name: name.to_owned(), average: false, examples: chosen })
 }
 
 /// The usual thickness of the pen in all letters that are taken, for [`draw`]; `None` for print.
