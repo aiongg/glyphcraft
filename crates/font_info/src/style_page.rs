@@ -6,13 +6,13 @@ use glyphcraft_kit::engine::fontinfo::warnings::family_of;
 use glyphcraft_kit::engine::model::{Font, Instance, axes};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::Answer;
-use glyphcraft_widgets::blocks::{FOUR_PLACES, FamilyPlace, PositionLine, Spread, drawn_word, drawn_word_width, four_places};
+use glyphcraft_widgets::blocks::{FOUR_PLACES, FamilyPlace, PositionLine, Spread, drawn_word, drawn_word_width, four_places, warning};
 use glyphcraft_widgets::fields::{Combo, Num, SEVERAL};
 use glyphcraft_widgets::form::warn;
 
 use crate::exports::{
-    Exports, STYLE_NAMES, WEIGHTS, WIDTHS, class_of, external, is_static, pale_letter, places_of, rule, set_external, set_into, weight_of,
-    weight_words,
+    Exports, STYLE_NAMES, WEIGHTS, WIDTHS, class_of, external, external_off, is_static, pale_letter, places_of, rule, set_external, set_into,
+    weight_of, weight_words,
 };
 use crate::masters::{FIELD, LOCATION, rounded};
 use crate::page;
@@ -110,7 +110,14 @@ impl Exports {
         let shapes = self.letters.get(ui, cx, font);
         rule(ui);
         page::heading(ui, "Position", |_| {});
-        let fields = 2.0 * (FIELD + gap::S);
+        let off: Vec<Option<String>> = (0..font.axes.len())
+            .map(|axis| {
+                let (stated, mapped) = at.iter().find_map(|at| external_off(font, axis, *at))?;
+                Some(format!("External is {}, the axis gives {} here.", rounded(stated), rounded(mapped)))
+            })
+            .collect();
+        let sign = if off.iter().any(Option::is_some) { size::ICON + gap::S } else { 0.0 };
+        let fields = 2.0 * (FIELD + gap::S) + sign;
         line(ui, |ui| {
             let room = (ui.available_width() - fields).max(0.0);
             ui.allocate_exact_size(vec2(room, size::CONTROL), Sense::hover());
@@ -180,6 +187,9 @@ impl Exports {
                     let stated = chosen.iter().any(|one| one.params.get(LOCATION).is_some());
                     if let Some(number) = Num::shared("External", first.filter(|_| shared)).follows(!stated).entered(ui, FIELD) {
                         set_external(cx, hand, of, axis, number);
+                    }
+                    if let Some(said) = off.get(axis).and_then(Option::as_ref) {
+                        warning(ui, said);
                     }
                 });
             });

@@ -65,6 +65,8 @@ pub struct Changes {
     stands: HashMap<(String, String), Stand>,
     /// How many letters change.
     pub letters: usize,
+    /// The letters a command looked at, where it says so.
+    pub taken: Vec<String>,
     /// How many letters stay as they are.
     stay: usize,
     /// What is said about them and about whole masters.
@@ -87,6 +89,8 @@ fn changes(session: &mut Session, wish: &Wish) -> Result<Changes, String> {
     let mut made = Changes::default();
     for (command, params) in &wish.steps {
         let answer = session.execute(command, params).map_err(|e| plain(&e))?;
+        let taken = answer.get("taken").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+        made.taken.extend(taken.map(str::to_owned));
         for skipped in answer.get("skipped").and_then(Value::as_array).into_iter().flatten() {
             let word = |key: &str| skipped.get(key).and_then(Value::as_str);
             match (word("glyph"), word("reason")) {

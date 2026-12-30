@@ -31,6 +31,7 @@ pub mod new_document;
 pub mod numbers;
 pub mod scale_upm;
 pub mod special_layers;
+mod style_follow;
 pub mod variation_sequences;
 pub mod variation_tools;
 pub mod vertical_metrics;

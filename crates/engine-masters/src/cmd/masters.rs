@@ -423,6 +423,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let warnings = s.edit("Edit Master", |font| {
         let hints = HintLists::of(font);
         let mut warnings = Vec::new();
+        let unmoved = axes.is_some().then(|| font.clone());
         if let Some(n) = name {
             let before = font.clone();
             for &i in &indices {
@@ -467,6 +468,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                     m.number_values.put(&font.numbers, def.id, v);
                 }
             }
+        }
+        if let Some(before) = &unmoved {
+            super::style_follow::styles_follow_masters(before, font);
         }
         hints.follow(&p, font)?;
         Ok(warnings)
