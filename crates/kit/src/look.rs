@@ -113,6 +113,8 @@ pub struct Look {
     pub apart: Color32,
     /// The sign of a component.
     pub component: Color32,
+    /// The dashed guides at the italic angle.
+    pub slant: Color32,
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -174,6 +176,7 @@ pub const LIGHT: Look = Look {
     tints: [rgb(0x4a86e8), rgb(0x9a62c9)],
     apart: rgb(0x5d5670),
     component: rgb(0x0a7849),
+    slant: rgb(0x8f7fd0),
 };
 
 /// The app's own theme, dark.
@@ -231,6 +234,7 @@ pub const DARK: Look = Look {
     tints: [rgb(0x4a86e8), rgb(0x9a62c9)],
     apart: rgb(0xb9aedb),
     component: rgb(0x5cc794),
+    slant: rgb(0x9d8ee0),
 };
 
 /// [`LIGHT`] for people who asked for more contrast: words nearly black, lines and edges that stand out.

@@ -22,6 +22,7 @@ use kurbo::Affine;
 
 use crate::hand::Hand;
 use crate::inside::{self, Way};
+use crate::lean::Lean;
 use crate::plan::Row;
 use crate::{
     ANCHORS, CURVATURE, NODE_NUMBERS, PIXELS, Page, SELECTION_BOX, behind, curvature, editing, grips, hints, linked, marks, nodes, notes, parts,
@@ -58,6 +59,8 @@ pub(crate) struct Open<'a> {
     pub way: Option<Way<'a>>,
     /// Only the handles of selected nodes show.
     pub small: bool,
+    /// In a master with an italic angle.
+    pub lean: Option<Lean>,
 }
 
 impl<'a> Open<'a> {
@@ -78,12 +81,14 @@ impl<'a> Open<'a> {
             hidden.to_mut().extend(&alone.others);
         }
         let hides = layer.shapes.iter().any(|shape| hidden.contains(&shape.id()));
+        let master = doc.font.master(&letter.master).ok()?;
         Some(Open {
             page,
             doc,
             row,
             glyph,
-            master: doc.font.master(&letter.master).ok()?,
+            master,
+            lean: Lean::of(&doc.font, master, Some(glyph)),
             layer: if hides { Cow::Owned(without(layer.into_owned(), &hidden)) } else { layer },
             hides,
             side,

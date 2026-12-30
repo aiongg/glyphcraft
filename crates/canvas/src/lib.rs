@@ -64,6 +64,7 @@ mod hints;
 mod images;
 mod input;
 mod inside;
+mod lean;
 mod letters;
 mod linked;
 pub mod lone;
@@ -201,6 +202,8 @@ pub(crate) const COUNTERS: &str = "view.show-counters";
 pub(crate) const MEASUREMENT_LINE: &str = "view.show-measurement-line";
 pub(crate) const GROUP_MEMBERS: &str = "view.show-group-members";
 pub(crate) const PREVIEW: &str = "view.show-preview";
+/// The setting that keeps the choice between Upright Box and Slanted Box.
+pub(crate) const SLANTED_BOX: &str = "appearance.slantedBox";
 
 /// The direction of the text in the tab in front.
 fn turn(cx: &Cx<'_>, way: Direction) {
@@ -277,6 +280,8 @@ struct Canvas {
     flow: Option<(glyphcraft_kit::TabId, plan::Flow)>,
     /// The numbers under the gaps, with the Text tool.
     gaps: gaps::Gaps,
+    /// Whether Slanted Box is chosen.
+    slanted: glyphcraft_widgets::Asked,
 }
 
 /// The open letter on the screen: its master, and its origin from the upper left of the page.
@@ -299,6 +304,8 @@ pub(crate) struct Page<'a> {
     pub kerning: Option<&'a glyphcraft_spacing::kerning::KernIndex>,
     /// What stands under the gaps of the text.
     pub gaps: Option<&'a gaps::Out>,
+    /// The box of an italic letter leans, instead of standing upright between dashed guides.
+    pub slanted: bool,
 }
 
 /// Whether the keyboard belongs to this widget. `Response::has_focus` is also false while another window is in front.
@@ -483,6 +490,7 @@ impl Part for Canvas {
                     stays: None,
                     kerning: None,
                     gaps: None,
+                    slanted: false,
                 };
                 let area = whole.area((place.0, place.1), (place.2, place.3));
                 if cover.into_iter().chain(foot_covered).any(|over| area.intersects(over)) {
@@ -542,7 +550,9 @@ impl Part for Canvas {
         self.open = open;
         self.before = std::sync::Arc::downgrade(&plan);
         self.caret = caret;
-        let mut page = Page { cx, plan: &plan, camera, room, look: Look::of(ui), stays: None, kerning: self.plan.kerning(), gaps: None };
+        let chosen = self.slanted.get_of_app(ui, cx, "settings.get", &json!({ "id": SLANTED_BOX }));
+        let slanted = chosen.is_some_and(|setting| setting["value"] == true);
+        let mut page = Page { cx, plan: &plan, camera, room, look: Look::of(ui), stays: None, kerning: self.plan.kerning(), gaps: None, slanted };
         // The same for a component that its anchors place in the letter.
         if held {
             page.stays = self.stays;

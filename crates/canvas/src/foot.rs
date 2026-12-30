@@ -4,13 +4,14 @@ use egui::{Align, Layout, Rect, UiBuilder, vec2};
 use glyphcraft_kit::controls::{icon_toggle, pick};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::Camera;
-use glyphcraft_kit::{Cx, Direction, Ui, gap};
+use glyphcraft_kit::{Cx, Direction, Ui, gap, json};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::pixels;
 use glyphcraft_widgets::styled::Styled;
 
 use crate::features::Shaped;
-use crate::{PREVIEW, Page, camera, strip};
+use crate::lean::Lean;
+use crate::{PREVIEW, Page, SLANTED_BOX, camera, strip};
 
 /// The window that the preview opens in by itself.
 pub(crate) const WINDOW: &str = "22.2.17";
@@ -67,6 +68,7 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     if let Some(way) = pick(&mut row, "Direction", now, &names, DIRECTION * share).and_then(|at| ways.get(at)).copied() {
         cx.change_tab(move |tab| tab.direction = way);
     }
+    boxes(&mut row, page);
     let mut end = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)).id_salt("foot.end"));
     glyphcraft_kit::controls::caption(&mut end, "%");
     let sign = end.min_rect();
@@ -79,6 +81,28 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     if (now - beside).abs() > 0.5 {
         ui.data_mut(|data| data.insert_temp(id, now));
         ui.ctx().request_repaint();
+    }
+}
+
+/// Upright Box and Slanted Box, where the letter in hand has an italic angle: the open one, else the one at the cursor.
+fn boxes(row: &mut Ui, page: &Page<'_>) {
+    let open = page.worked().and_then(|worked| {
+        let font = page.cx.font()?;
+        Lean::of(font, font.master(&worked.letter.master).ok()?, font.glyph(&worked.glyph).map(|glyph| &**glyph))
+    });
+    let at_cursor = || {
+        let caret = page.cx.tab()?.caret();
+        let (_, found) = page.plan.caret(caret.line, caret.at)?;
+        Some(page.tilt_at(found, caret.at).leans())
+    };
+    let italic = if page.worked().is_some() { open.is_some() } else { at_cursor() == Some(true) };
+    if !italic {
+        return;
+    }
+    for (icon, name, slanted) in [("box-upright", "Upright Box", false), ("box-slanted", "Slanted Box", true)] {
+        if icon_toggle(row, icon, name, page.slanted == slanted) {
+            page.cx.run("settings.set", json!({ "id": SLANTED_BOX, "value": slanted }));
+        }
     }
 }
 

@@ -365,13 +365,19 @@ fn kerning(ui: &Ui, page: &Page<'_>, row: &Row) {
         let (from, to) = (edge - back, edge);
         let here = caret.is_some_and(|caret| caret.at == letter.at.letter);
         let color = if letter.kern < 0.0 { page.look.side } else { page.look.wider };
-        let mut bar = page.area((from, row.top), (to, row.bottom));
-        // At least a point thick.
-        bar.max = bar.max.max(bar.min + vec2(1.0, 1.0));
-        ui.painter().rect_filled(bar, 0.0, if here { color } else { color.gamma_multiply(0.45) });
+        let tilt = page.tilt(row, letter);
+        let color_here = if here { color } else { color.gamma_multiply(0.45) };
+        if tilt.leans() {
+            ui.painter().add(page.leaning(tilt, (from, to), (row.top, row.bottom), color_here));
+        } else {
+            let mut bar = page.area((from, row.top), (to, row.bottom));
+            // At least a point thick.
+            bar.max = bar.max.max(bar.min + vec2(1.0, 1.0));
+            ui.painter().rect_filled(bar, 0.0, color_here);
+        }
         if here && row.scale > 0.0 && page.cx.tab().is_some_and(|tab| tab.text_selection().is_none()) {
             let words = format!("{}", (letter.kern / row.scale).round());
-            let (at, align) = page.under((from + to) / 2.0, row, 2.0);
+            let (at, align) = page.under((from + to) / 2.0 + tilt.at(row.bottom), row, 2.0);
             // Where the three numbers of the gap stand, this one is among them.
             let place = align.anchor_size(at, vec2(28.0, 14.0));
             if !page.gaps.is_some_and(|gaps| gaps.covers(caret, place)) {
@@ -478,8 +484,9 @@ fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) -> 
     const ROWS: u8 = 3;
     const APART: f32 = 5.0;
     let small = FontId::proportional(size::SMALL);
+    // The numbers follow the slant down to where they stand.
     let place = |letter: &Letter| {
-        let left = page.screen(letter.left(), row.bottom).x;
+        let left = page.screen(letter.left() + page.tilt(row, letter).at(row.bottom), row.bottom).x;
         (left, left + (letter.advance * page.camera.scale) as f32)
     };
     // The value of the kerning at the cursor has its place already.
@@ -488,7 +495,8 @@ fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) -> 
     let mut taken: Vec<Rect> = kerned
         .map(|letter| {
             let ([edge, _], back) = (letter.edges, if letter.right_to_left() { -letter.kern } else { letter.kern });
-            let middle = (page.screen(edge - back, row.top).x + page.screen(edge, row.top).x) / 2.0;
+            let moved = page.tilt(row, letter).at(row.bottom);
+            let middle = (page.screen(edge - back + moved, row.top).x + page.screen(edge + moved, row.top).x) / 2.0;
             Rect::from_min_size(pos2(middle - 14.0, bottom + 2.0), vec2(28.0, LINE - 1.0))
         })
         .into_iter()
@@ -590,7 +598,8 @@ fn cursor(ui: &Ui, page: &Page<'_>) {
     }
     let caret = tab.caret();
     let Some((x, row)) = page.plan.caret(caret.line, caret.at) else { return };
-    let (top, bottom) = (page.screen(x, row.top), page.screen(x, row.bottom));
+    let tilt = page.tilt_at(row, caret.at);
+    let (top, bottom) = (page.screen(x + tilt.at(row.top), row.top), page.screen(x + tilt.at(row.bottom), row.bottom));
     ui.painter().line_segment([top, bottom], Stroke::new(1.5, page.look.hold));
 }
 
@@ -621,7 +630,10 @@ fn selected(ui: &Ui, page: &Page<'_>) {
             }
         }
         for (left, right) in joined {
-            ui.painter().rect_filled(Rect::from_two_pos(page.screen(left, row.top), page.screen(right, row.bottom)), 0.0, color);
+            // It leans as the letters at its left end.
+            let first = row.letters.iter().find(|letter| letter.edges.contains(&left));
+            let tilt = first.map_or_else(|| page.tilt_at(row, 0), |letter| page.tilt(row, letter));
+            ui.painter().add(page.leaning(tilt, (left, right), (row.top, row.bottom), color));
         }
     }
 }

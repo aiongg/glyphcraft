@@ -84,6 +84,7 @@ details = [
   "A new Latin font starts with 800, 700, 500, 0 and −200.",
   "Moving a line doesn’t change any drawing.",
   "With an italic angle, sidebearings are measured along the slant.",
+  "With an italic angle, the letter has sides, and the lines and bands can follow the slant (*Italic box*).",
   "A node exactly on a line gets a diamond.",
   "*View › Show › Metrics* (⇧⌘M) hides the lines and bands.",
   "The font file gets x-height and cap height. Line spacing is set under *Vertical metrics*.",
@@ -152,6 +153,7 @@ details = [
   "The face box is 92 % of the square and the grid 8 × 8; a grid of 0 leaves only the center lines.",
   "Parameters that a file already holds (*CJK Guide*, *CJK Grid*, *Square Guide*) are shown in the same fields.",
   "It counts per master and is never exported.",
+  "With an italic angle it has two slanted guides, or slants with its grid (*Italic box*).",
 ]
 
 [[group.f]]
@@ -163,9 +165,9 @@ when = "v1"
 ref = "Glyphs"
 fix = "Glyphs shows only the slanted box, not the real one."
 details = [
-  "*Upright Box*: the real box, with slanted guides at both sides. On at the start. *(ours)*",
-  "*Slanted Box*: the sides, the metric lines and the character square follow the slant.",
-  "The text cursor leans in both.",
+  "*Upright Box*: the real box, with dashed guides at the angle through half the x-height. On at the start. *(ours)*",
+  "*Slanted Box*: the sides, the metric lines, the overshoot bands and the character square follow the slant.",
+  "The text cursor, the selected text, kerning bars and the numbers under a gap lean in both.",
   "The buttons show only in a master with an italic angle. One choice for all tabs.",
 ]
 

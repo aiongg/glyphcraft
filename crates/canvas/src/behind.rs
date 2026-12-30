@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use egui::{Align2, Color32, FontId, Painter, Rect, Stroke, Vec2, pos2, vec2};
+use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, Vec2, pos2, vec2};
 use glyphcraft_kit::engine::cmd::guide::{keep_in_scope, out_of_scope};
 use glyphcraft_kit::engine::cmd::layer_display::canvas_outline;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
@@ -16,7 +16,7 @@ use glyphcraft_tools::{GuideRef, GuideScope, Selection, side_view};
 use kurbo::BezPath;
 
 use crate::open::{Open, without};
-use crate::{BACKGROUND, GUIDES, METRICS};
+use crate::{BACKGROUND, GUIDES, METRICS, lean, squares};
 
 /// What is known of glyphs by their names and characters.
 pub(crate) fn data() -> Option<&'static GlyphData> {
@@ -105,8 +105,13 @@ pub(crate) fn ground(painter: &Painter, open: &Open<'_>) {
     let heights = shown(open);
     let y = |pick: fn(f64, f64) -> f64| heights.iter().map(|metric| metric.y).reduce(pick);
     if let Some((low, high)) = y(f64::min).zip(y(f64::max)) {
-        let ground = Rect::from_two_pos(open.at(0.0, high), open.at(open.layer.width, low));
-        painter.rect_filled(ground, 0.0, open.page.look.paper);
+        let width = open.layer.width;
+        if open.shift(high) == open.shift(low) {
+            painter.rect_filled(Rect::from_two_pos(open.boxed(0.0, high), open.boxed(width, low)), 0.0, open.page.look.paper);
+        } else {
+            let corners = vec![open.boxed(0.0, high), open.boxed(width, high), open.boxed(width, low), open.boxed(0.0, low)];
+            painter.add(Shape::convex_polygon(corners, open.page.look.paper, Stroke::NONE));
+        }
     }
 }
 
@@ -120,13 +125,20 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     let roomy = open.page.em(open.row) > ROOMY && sides.end() - sides.start() >= LEAST_BOX;
     if cx.is_on(METRICS) && !(thin && stands_on_other(open)) {
         for zone in font.alignment_zones(open.master) {
-            let band = Rect::from_two_pos(pos2(*sides.start(), open.at(0.0, zone.pos).y), pos2(*sides.end(), open.at(0.0, zone.pos + zone.size).y));
-            painter.rect_filled(band, 0.0, look.drawn.zone);
+            let (low, high) = (zone.pos, zone.pos + zone.size);
+            if open.shift(high) == open.shift(low) {
+                let band = Rect::from_two_pos(open.boxed(left, low), open.boxed(right, high));
+                painter.rect_filled(band, 0.0, look.drawn.zone);
+            } else {
+                let corners = vec![open.boxed(left, high), open.boxed(right, high), open.boxed(right, low), open.boxed(left, low)];
+                painter.add(Shape::convex_polygon(corners, look.drawn.zone, Stroke::NONE));
+            }
         }
         let mut written: Vec<Rect> = Vec::new();
         for (i, metric) in heights.iter().enumerate() {
             let y = open.at(0.0, metric.y).y;
-            painter.hline(sides.clone(), y, Stroke::new(1.0, look.drawn.height));
+            let moved = (open.shift(metric.y) * open.scale) as f32;
+            painter.hline(sides.start() + moved..=sides.end() + moved, y, Stroke::new(1.0, look.drawn.height));
             // The numbers of the heights only where there is room for them, and one for heights that are the same.
             let same = heights.iter().take(i).any(|other| other.y.round() == metric.y.round());
             if roomy && !same {
@@ -135,7 +147,7 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
                 let highest = heights.iter().all(|other| other.y <= metric.y);
                 let (at, side) = if highest { (y + 1.0, Align2::LEFT_TOP) } else { (y - 1.0, Align2::LEFT_BOTTOM) };
                 let galley = painter.layout_no_wrap(words, FontId::proportional(size::SMALL), look.quiet);
-                let mut place = side.anchor_size(pos2(*sides.start() + gap::xs(), at), galley.size());
+                let mut place = side.anchor_size(pos2(*sides.start() + moved + gap::xs(), at), galley.size());
                 // Where two lines are close, the number moves along its line, past the one that stands there.
                 while let Some(other) = written.iter().find(|other| other.intersects(place)) {
                     place = place.translate(vec2(other.right() + gap::xs() - place.left(), 0.0));
@@ -146,8 +158,20 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
         }
         // Where there is no box, this line says where the letter begins and ends.
         let ends = |pick: fn(f64, f64) -> f64| heights.iter().map(|metric| metric.y).reduce(pick);
-        if let Some((low, high)) = ends(f64::min).zip(ends(f64::max)).filter(|_| thin) {
-            painter.vline(open.origin.x, open.at(0.0, high).y..=open.at(0.0, low).y, Stroke::new(1.0, look.drawn.height));
+        if let Some((low, high)) = ends(f64::min).zip(ends(f64::max)) {
+            let stroke = Stroke::new(1.0, look.drawn.height);
+            if thin {
+                painter.line_segment([open.boxed(0.0, high), open.boxed(0.0, low)], stroke);
+            } else if open.lean.is_some() {
+                // The sides of the box of an italic letter are drawn: they tell it from the slant.
+                for x in [0.0, open.layer.width] {
+                    painter.line_segment([open.boxed(x, high), open.boxed(x, low)], stroke);
+                }
+            }
+            if !squares::shows(open) {
+                let sides = [0.0, open.layer.width];
+                lean::guides(painter, open, sides.get(..if thin { 1 } else { 2 }).unwrap_or_default(), (low, high));
+            }
         }
     }
     if cx.is_on(GUIDES) {

@@ -105,6 +105,19 @@ pub fn paint(
     let (x, y) = (body.advance / 2.0, (body.ascender + body.descender) / 2.0);
     let (left, bottom) = (x - width / 2.0, y - height / 2.0);
     let around = |wide: f64, high: f64| Rect::from_two_pos(at(x - wide / 2.0, y - high / 2.0), at(x + wide / 2.0, y + high / 2.0));
+    // The corners of such a box, which leans where `at` does.
+    let corners = |wide: f64, high: f64| {
+        let [left, right, low, top] = [x - wide / 2.0, x + wide / 2.0, y - high / 2.0, y + high / 2.0];
+        [at(left, top), at(right, top), at(right, low), at(left, low), at(left, top)]
+    };
+    let slants = at(left, bottom).x != at(left, bottom + height).x;
+    let outline = |wide: f64, high: f64, stroke: Stroke| {
+        if slants {
+            painter.add(Shape::line(corners(wide, high).to_vec(), stroke));
+        } else {
+            painter.rect_stroke(around(wide, high), 0.0, stroke, StrokeKind::Middle);
+        }
+    };
     let whole = around(width, height);
     if !(width > 0.0 && height > 0.0 && whole.is_finite() && whole.width() < 1e6 && whole.height() < 1e6) {
         return;
@@ -112,40 +125,43 @@ pub fn paint(
     let thin = Stroke::new(1.0, colors.grid);
     // The middle of an even count is a center line.
     for column in (1..square.columns).filter(|column| column * 2 != square.columns) {
-        let x = at(left + width * f64::from(column) / f64::from(square.columns), bottom).x;
-        painter.vline(x, whole.y_range(), thin);
+        let x = left + width * f64::from(column) / f64::from(square.columns);
+        painter.line_segment([at(x, bottom + height), at(x, bottom)], thin);
     }
     for row in (1..square.rows).filter(|row| row * 2 != square.rows) {
         let line = bottom + height * f64::from(row) / f64::from(square.rows);
         if heights.iter().any(|height| (height - line).abs() < body.em / 100.0) {
             continue;
         }
-        let y = at(left, line).y;
-        let past = written.iter().filter(|number| number.y_range().contains(y)).map(Rect::right);
-        let from = past.fold(whole.left(), f32::max);
-        painter.hline(from..=whole.right(), y, thin);
+        let (start, end) = (at(left, line), at(left + width, line));
+        let past = written.iter().filter(|number| number.y_range().contains(start.y)).map(Rect::right);
+        let from = past.fold(start.x, f32::max);
+        painter.hline(from..=end.x, start.y, thin);
     }
     let edge = Stroke::new(1.0, colors.line.gamma_multiply(0.6));
-    painter.rect_stroke(whole, 0.0, edge, StrokeKind::Middle);
-    let face = if square.face_is_a_side() {
+    outline(width, height, edge);
+    let (wide, high) = if square.face_is_a_side() {
         let side = square.face() / 100.0 * body.em;
-        around(side, side)
+        (side, side)
     } else {
-        around(width * square.face() / 100.0, height * square.face() / 100.0)
+        (width * square.face() / 100.0, height * square.face() / 100.0)
     };
-    let corners = [face.left_top(), face.right_top(), face.right_bottom(), face.left_bottom(), face.left_top()];
+    let face = around(wide, high);
     // A box far larger than the window would have too many dashes.
     if face.width() + face.height() < 20_000.0 {
-        painter.extend(Shape::dashed_line(&corners, edge, 4.0, 3.0));
+        painter.extend(Shape::dashed_line(&corners(wide, high), edge, 4.0, 3.0));
     }
     for side in square.sides.iter().skip(usize::from(square.face_is_a_side())) {
         let side = side / 100.0 * body.em;
-        painter.rect_stroke(around(side, side), 0.0, edge, StrokeKind::Middle);
+        outline(side, side, edge);
     }
     let center = Stroke::new(1.5, colors.line);
-    let middle = whole.center();
-    painter.line_segment([pos2(middle.x, whole.top() - beyond), pos2(middle.x, whole.bottom() + beyond)], center);
-    painter.line_segment([pos2(whole.left() - beyond, middle.y), pos2(whole.right() + beyond, middle.y)], center);
+    // The upright one leans with the box, and reaches `beyond` points past it along its own way.
+    let (top, foot) = (at(x, y + height / 2.0), at(x, y - height / 2.0));
+    let along = (top - foot) / (foot.y - top.y).abs().max(1.0) * beyond;
+    painter.line_segment([top + along, foot - along], center);
+    let (from, to) = (at(left, y), at(left + width, y));
+    painter.line_segment([pos2(from.x - beyond, from.y), pos2(to.x + beyond, to.y)], center);
 }
 
 #[cfg(test)]

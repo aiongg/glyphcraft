@@ -29,6 +29,7 @@ use glyphcraft_widgets::shape_menu::{self, Act, Line, Right, all_users, draw, li
 
 use crate::hand::{Held, NEAR, note_at};
 use crate::images::MARK;
+use crate::lean::Lean;
 use crate::naming::Naming;
 use crate::{ANCHORS, GUIDES, HINTS, IMAGE, METRICS, NOTES, Page, SELECTION_BOX, typing};
 
@@ -335,7 +336,10 @@ fn height_at(font: &Font, scene: &Scene<'_>, stand: &Stand, right: &Right, view:
     let (glyph, master) = (font.glyph(&right.glyph)?, font.master(&right.master).ok()?);
     let (left, end) = (scene.layer.width.min(0.0), scene.layer.width.max(0.0));
     let on = |y: f64| view.units(NEAR) >= (y - at.y).abs();
-    let lines = shown_metrics(font, master, glyph, None).into_iter().filter(|_| stand.on.contains(METRICS) && (left..=end).contains(&at.x));
+    // In an italic master the line may lean with the box.
+    let lean = Lean::of(font, master, Some(glyph));
+    let within = |y: f64| [0.0, lean.map_or(0.0, |lean| lean.at(y))].iter().any(|moved| (left..=end).contains(&(at.x - moved)));
+    let lines = shown_metrics(font, master, glyph, None).into_iter().filter(|line| stand.on.contains(METRICS) && within(line.y));
     lines.filter(|line| on(line.y) && !line.from_param).min_by(|a, b| (a.y - at.y).abs().total_cmp(&(b.y - at.y).abs()))?.index
 }
 

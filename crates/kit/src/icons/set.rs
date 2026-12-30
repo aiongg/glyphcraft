@@ -12,6 +12,8 @@ macro_rules! icon_set {
 icon_set![
     "advance",
     "advance-height",
+    "box-slanted",
+    "box-upright",
     "keyboard",
     "code",
     "page-across",

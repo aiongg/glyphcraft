@@ -268,6 +268,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.lessMotion", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.mode", kind: Kind::Choice(&["system", "light", "dark"]), default: DefaultValue::Text("system") },
     SettingDef { id: "appearance.newWindow", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef { id: "appearance.slantedBox", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.textSize", kind: Kind::Choice(&["normal", "large", "larger"]), default: DefaultValue::Text("normal") },
     SettingDef { id: "appearance.textViewWidth", kind: Kind::Number { min: 1.0, max: 100_000.0 }, default: DefaultValue::Number(10_000.0) },
     SettingDef { id: "editing.leverRatio", kind: Kind::Number { min: 1.0, max: 100.0 }, default: DefaultValue::Number(6.0) },

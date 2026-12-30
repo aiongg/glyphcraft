@@ -97,7 +97,7 @@
 "3.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "3.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "3.2.5" = { engine = "mostly", window = "complete", old_window = "mostly" }
-"3.2.6" = { engine = "complete", window = "none", missing = "Letter box, metric lines, character square and text cursor stay upright" }
+"3.2.6" = { engine = "complete", window = "mostly", missing = "A click in the text takes the gaps as upright; tools, snapping and guides don't follow the angle yet" }
 "3.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.3" = { engine = "complete", window = "complete", old_window = "partial" }

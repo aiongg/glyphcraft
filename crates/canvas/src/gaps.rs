@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Align2, Color32, CursorIcon, Event, FontId, Id, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Event, FontId, Id, Key, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Face, font_as};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::link::with_linked_metrics;
@@ -101,7 +101,7 @@ struct Pill {
 pub(crate) struct Out {
     pills: Vec<Pill>,
     /// The rooms of the side in hand, and whether it is the held one: from the edge of the letter to its outline.
-    rooms: Vec<(Rect, bool)>,
+    rooms: Vec<Shape>,
 }
 
 impl Out {
@@ -116,8 +116,8 @@ impl Out {
 
     /// The room of the side that is held, behind the letters.
     pub fn rooms(&self, ui: &Ui, page: &Page<'_>) {
-        for (room, held) in &self.rooms {
-            ui.painter().rect_filled(*room, 0.0, if *held { page.look.side } else { page.look.side.gamma_multiply(0.45) });
+        for room in &self.rooms {
+            ui.painter().add(room.clone());
         }
     }
 }
@@ -839,7 +839,8 @@ impl Stays {
 /// The gap of a row nearest to a place on the screen. Inside a ligature is none.
 fn nearest(page: &Page<'_>, row: &Row, place: f32) -> Option<Caret> {
     let open = |at: &usize| row.letters.get(*at).is_none_or(|letter| letter.part_of.is_none());
-    let away = |at: usize| (along(page, row.gap(at)) - place).abs();
+    let moved = |at: usize| if page.plan.flow.columns() { 0.0 } else { page.tilt_at(row, row.first.saturating_add(at)).at(row.bottom) };
+    let away = |at: usize| (along(page, row.gap(at) + moved(at)) - place).abs();
     // Of several at one place the last, as for the cursor.
     let at = (0..=row.letters.len()).rev().filter(open).min_by(|a, b| away(*a).total_cmp(&away(*b)))?;
     Some(Caret { line: row.line, at: row.first.saturating_add(at) })
@@ -864,7 +865,9 @@ fn placed(page: &Page<'_>, caret: Caret, cells: Vec<Cell>, several: bool) -> Opt
     // The bar of the kerning, else the gap.
     let from = kerned.map_or(x, |letter| letter.edges[0] - if letter.right_to_left() { -letter.kern } else { letter.kern });
     let to = kerned.map_or(x, |letter| letter.edges[0]);
-    let [from, to] = [from, to].map(|x| along(page, x));
+    // Under a line the numbers follow the slant of the cursor down to where they stand.
+    let moved = if page.plan.flow.columns() { 0.0 } else { page.tilt_at(row, caret.at).at(row.bottom) };
+    let [from, to] = [from, to].map(|x| along(page, x + moved));
     let room = page.room;
     let middle = (from + to) / 2.0;
     let right_to_left = page.plan.reads_left(caret.line, caret.at);
@@ -1004,7 +1007,7 @@ fn selected(page: &Page<'_>, doc: &DocState, tab: &Tab) -> Vec<Pill> {
 }
 
 /// The rooms of the side in hand at every letter that changes with it.
-fn rooms(page: &Page<'_>, doc: &DocState, drag: &Drag) -> Vec<(Rect, bool)> {
+fn rooms(page: &Page<'_>, doc: &DocState, drag: &Drag) -> Vec<Shape> {
     // Under several selected letters the selection says which change.
     let Target::Letter(of) = &drag.target else { return Vec::new() };
     let field = of.field;
@@ -1021,7 +1024,8 @@ fn rooms(page: &Page<'_>, doc: &DocState, drag: &Drag) -> Vec<(Rect, bool)> {
             let at_start = (field == start || drag.wide).then_some((letter.x, letter.x + left * row.scale));
             let at_end = (field != start || drag.wide).then_some((end - right * row.scale, end));
             for (from, to) in [at_start, at_end].into_iter().flatten() {
-                rooms.push((page.area((from, row.top), (to, row.bottom)), drag.of == Some(letter.at)));
+                let color = if drag.of == Some(letter.at) { page.look.side } else { page.look.side.gamma_multiply(0.45) };
+                rooms.push(page.leaning(page.tilt(row, letter), (from, to), (row.top, row.bottom), color));
             }
         }
     }
