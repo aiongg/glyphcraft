@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Feature Errors",
             [],
             None,
-            "{kind?: \"prefix\"|\"class\"|\"feature\", name?: string, index?: position in the group (with kind and name: that entry's only)} the errors and warnings of the last compile → {compiled: bool, current: bool (the font has not changed since), master?, errors: n, warnings: n, diagnostics: [{id, severity: \"error\"|\"warning\", message, entry: {kind, name, index}|null (null: about no entry), range: [start, end]|null (bytes of the entry's code), line, column (from 1, columns in characters), fixes: [label] (the wrench; empty when the font changed since), targets?: [name] (the builds it occurs in, when the last compile of every target found it in some only)}], previewMessage?: string (why the preview font could not be built), targets?: [name] (the builds the last compile of every target checked, while that check is current), targetDiagnostics: [{severity, message, entry, range, line, column, targets: [name]}] (what that check found beyond `diagnostics`)}",
+            "{kind?: \"prefix\"|\"class\"|\"feature\", name?: string, index?: position in the group (with kind and name: that entry's only)} the errors and warnings of the last compile → {compiled: bool, current: bool (the font has not changed since), master?, errors: n, warnings: n, diagnostics: [{id, severity: \"error\"|\"warning\", message, entry: {kind, name, index}|null (null: about no entry), range: [start, end]|null (bytes of the entry's code), line, column (from 1, columns in characters; of the entry, or of `file`), file?: string (the included file it is about, by its name in the code), glyph?: string (the name no glyph has), fixes: [label] (the wrench; empty when the font changed since), targets?: [name] (the builds it occurs in, when the last compile of every target found it in some only)}], previewMessage?: string (why the preview font could not be built), targets?: [name] (the builds the last compile of every target checked, while that check is current), targetDiagnostics: [{severity, message, entry, range, line, column, targets: [name]}] (what that check found beyond `diagnostics`)}",
             has_doc,
             list_errors
         ),
@@ -295,7 +295,8 @@ fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
     };
     let AheadCompile { state, cached, .. } = compiled;
     let fixes = fix_labels(font, &state, true);
-    let diagnostics: Vec<Value> = diagnostics_json(&font.features, &state, None, &fixes);
+    let mut diagnostics: Vec<Value> = diagnostics_json(&font.features, &state, None, &fixes);
+    crate::include_files::add_places(s, &state, true, &mut diagnostics);
     let features: Vec<Value> = state
         .features
         .iter()
@@ -638,7 +639,7 @@ fn diagnostic_json(features: &Features, id: usize, d: &EntryDiagnostic, position
         Some((l, c)) => (json!(l), json!(c)),
         None => (Value::Null, Value::Null),
     };
-    json!({
+    let mut out = json!({
         "id": id,
         "severity": severity,
         "message": d.message(),
@@ -647,7 +648,11 @@ fn diagnostic_json(features: &Features, id: usize, d: &EntryDiagnostic, position
         "line": line,
         "column": column,
         "fixes": fixes,
-    })
+    });
+    if let (Some(glyph), Some(object)) = (&d.diagnostic.glyph, out.as_object_mut()) {
+        object.insert("glyph".into(), json!(glyph));
+    }
+    out
 }
 
 /// The diagnostics of `state` as data, those of `entry` only when given.
@@ -699,6 +704,7 @@ fn list_errors(s: &mut Session, raw: &Value) -> Result<Value> {
     let current = state.is_current(s, s.doc()?);
     let fixes = fix_labels(font, &state, current);
     let mut diagnostics = diagnostics_json(&font.features, &state, entry, &fixes);
+    crate::include_files::add_places(s, &state, current, &mut diagnostics);
     let (errors, warnings) = counts(&state);
     let check = s.target_check();
     let mut beyond = Vec::new();
@@ -786,6 +792,14 @@ fn jump_to_error(s: &mut Session, raw: &Value) -> Result<Value> {
     Ok(one_json(font, &state, id, current))
 }
 
+/// The message about an included file with its place there, for `out` with the place added.
+fn in_file(out: &Value, d: &EntryDiagnostic) -> Option<String> {
+    let severity = if d.diagnostic.is_error() { "Error" } else { "Warning" };
+    let (file, line, column) = (out.get("file")?.as_str()?, out.get("line")?.as_u64()?, out.get("column")?.as_u64()?);
+    let glyph = d.diagnostic.glyph.as_ref().map(|name| format!(" (`{name}`)")).unwrap_or_default();
+    Some(format!("{severity} in {file}, line {line}, column {column}: {}{glyph}", d.message()))
+}
+
 /// The message with its place and the line of code marked under it.
 fn details(font: &Font, d: &EntryDiagnostic, position: Option<(usize, usize)>) -> String {
     let severity = if d.diagnostic.is_error() { "Error" } else { "Warning" };
@@ -832,6 +846,8 @@ fn show_error_details(s: &mut Session, raw: &Value) -> Result<Value> {
     let mut out = one_json(font, &state, id, current);
     let position = if current { diagnostic_positions(&font.features, &state, Some(std::slice::from_ref(&id))).get(&id).copied() } else { None };
     let text = details(font, d, position);
+    crate::include_files::add_places(s, &state, current, std::slice::from_mut(&mut out));
+    let text = in_file(&out, d).unwrap_or(text);
     if let Some(obj) = out.as_object_mut() {
         obj.insert("details".into(), Value::String(text));
         obj.insert("current".into(), Value::Bool(current));

@@ -9,7 +9,7 @@ use glyphcraft_fea::{IncludedFile, Limits};
 use serde_json::{Value, json};
 
 use crate::cmd::features_compile::positions;
-use crate::feature_state::SessionFeaturesExt as _;
+use crate::feature_state::{FeatureState, SessionFeaturesExt as _};
 use crate::io::{self};
 use crate::params::Params;
 use crate::{DocState, EngineError, Result, Session, file_access, push_undo};
@@ -411,6 +411,29 @@ pub fn problems(s: &Session, file: &File) -> (Vec<Problem>, bool) {
     let problems = about.iter().zip(ranges).zip(places);
     let problems = problems.map(|((d, range), (line, _))| Problem { error: d.is_error(), message: d.message.clone(), line, range });
     (problems.collect(), true)
+}
+
+/// Adds to each of `list`, diagnostics of `state` as data, that is about an included file the name of that `file`, and while
+/// the compile is `current` its `line` and `column` there, as an editor shows the text.
+pub(crate) fn add_places(s: &Session, state: &FeatureState, current: bool, list: &mut [Value]) {
+    let about = |value: &Value| {
+        let id = usize::try_from(value.get("id")?.as_u64()?).ok()?;
+        state.diagnostics.get(id).filter(|d| d.place.is_none() && !d.diagnostic.file.is_empty()).map(|d| &d.diagnostic)
+    };
+    if !list.iter().any(|value| about(value).is_some()) {
+        return;
+    }
+    let files = files(s).unwrap_or_default();
+    for value in list {
+        let Some(d) = about(value) else { continue };
+        let Some(file) = files.iter().find(|file| file.name == d.file) else { continue };
+        let Some(object) = value.as_object_mut() else { continue };
+        object.insert("file".into(), json!(file.name));
+        if current && let Some((line, column)) = positions(&file.code, &[shown_at(&file.stored, d.span.start).min(file.code.len())]).first() {
+            object.insert("line".into(), json!(line));
+            object.insert("column".into(), json!(column));
+        }
+    }
 }
 
 #[cfg(test)]
