@@ -18,7 +18,7 @@ pub const READY: [(&str, Color32); 4] =
 const WORDS: f64 = 4.5;
 const WORDS_HIGH: f64 = 7.0;
 /// The least contrast of a button in the accent with the dark panel it lies on.
-const APART: f64 = 2.0;
+pub(crate) const APART: f64 = 2.0;
 
 pub(crate) fn contrast(a: Color32, b: Color32) -> f64 {
     let color = |c: Color32| Rgba([c.r(), c.g(), c.b(), u8::MAX]);
@@ -49,6 +49,14 @@ fn dark(own: Look, chosen: Color32, least: f64) -> Look {
     let soft = mix(own.paper, fill, 0.4);
     let hold = toward(chosen, Color32::WHITE, |hold| contrast(hold, own.pane) >= least && contrast(hold, soft) >= least);
     Look { hold, soft, fill, on_hold: Color32::WHITE, ..own }
+}
+
+/// The fill and the words of a button in the accent of `look`, apart from its pane and readable.
+pub(crate) fn button(look: Look) -> (Color32, Color32) {
+    let end = if look.is_dark() { Color32::WHITE } else { Color32::BLACK };
+    let fill = toward(look.fill, end, |fill| contrast(fill, look.pane) >= APART);
+    let other = if contrast(Color32::WHITE, fill) >= contrast(Color32::BLACK, fill) { Color32::WHITE } else { Color32::BLACK };
+    (fill, if contrast(look.on_hold, fill) >= WORDS { look.on_hold } else { other })
 }
 
 /// `own` with the accent `chosen`, for people who asked for more contrast when `high`.
