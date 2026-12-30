@@ -355,20 +355,28 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
     let inner = vec2(galley.size().x + end, galley.size().y.max(if help.is_some() { size::CONTROL - gap::XS } else { 0.0 }));
     let foot = rect.bottom() - size::FOOT - gap::M;
     let own = Rect::from_center_size(pos2(rect.center().x, foot - inner.y / 2.0), inner).expand2(vec2(gap::M, gap::S));
-    ui.interact(own, egui::Id::unique("said"), egui::Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, say.as_str()));
-    ui.painter().rect_filled(own, size::RADIUS, look.text);
-    ui.painter().galley(pos2(own.left() + gap::M, own.center().y - galley.size().y / 2.0), galley, look.pane);
-    let mut pressed = false;
-    if let (Some(label), Some(name)) = (label, help) {
-        let place =
-            Rect::from_min_max(pos2(own.right() - gap::S - label.size().x - 2.0 * gap::S, own.top() + gap::XS), own.max - vec2(gap::S, gap::XS));
-        let response = ui.interact(place, egui::Id::unique("said help"), egui::Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-        let strength = if response.hovered() { 0.9 } else { 0.45 };
-        ui.painter().rect_stroke(place, size::RADIUS, egui::Stroke::new(1.0, look.pane.gamma_multiply(strength)), egui::StrokeKind::Inside);
-        ui.painter().galley(place.center() - label.size() / 2.0, label, look.pane);
-        pressed = response.clicked();
-    }
+    // Over the panels that are folded out and over dialogs: they would cover the words.
+    let area = egui::Area::new(egui::Id::unique("said over")).order(egui::Order::Tooltip).fixed_pos(own.min).constrain(false).fade_in(false);
+    let pressed = area.show(ui.ctx(), |ui| {
+        ui.set_min_size(own.size());
+        ui.interact(own, egui::Id::unique("said"), egui::Sense::hover())
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, say.as_str()));
+        ui.painter().rect_filled(own, size::RADIUS, look.text);
+        ui.painter().galley(pos2(own.left() + gap::M, own.center().y - galley.size().y / 2.0), galley, look.pane);
+        let mut pressed = false;
+        if let (Some(label), Some(name)) = (label, help) {
+            let place =
+                Rect::from_min_max(pos2(own.right() - gap::S - label.size().x - 2.0 * gap::S, own.top() + gap::XS), own.max - vec2(gap::S, gap::XS));
+            let response = ui.interact(place, egui::Id::unique("said help"), egui::Sense::click());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+            let strength = if response.hovered() { 0.9 } else { 0.45 };
+            ui.painter().rect_stroke(place, size::RADIUS, egui::Stroke::new(1.0, look.pane.gamma_multiply(strength)), egui::StrokeKind::Inside);
+            ui.painter().galley(place.center() - label.size() / 2.0, label, look.pane);
+            pressed = response.clicked();
+        }
+        pressed
+    });
+    let pressed = pressed.inner;
     let (now, held) = ui.input(|input| (input.time, !input.focused || say == SAVING || input.pointer.hover_pos().is_some_and(|at| own.contains(at))));
     let words = egui::Id::unique(say.as_str()).value();
     let since = ui.data(|data| data.get_temp::<(u64, f64)>(key)).filter(|(of, _)| *of == words && !held).map_or(now, |(_, since)| since);
