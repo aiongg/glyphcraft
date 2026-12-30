@@ -18,7 +18,6 @@ fn between() -> f32 {
 fn height() -> f32 {
     2.0 * size::control() + between()
 }
-const LINE: f32 = 50.0;
 
 /// What stands in a column.
 #[derive(Clone, Copy)]
@@ -135,7 +134,7 @@ fn cell<F>(ui: &mut Ui, rect: Rect, salt: ((usize, usize), u8), field: F, draw: 
 /// The line between two groups.
 pub fn line(ui: &mut Ui) {
     ui.add_space(apart());
-    let (rect, _) = ui.allocate_exact_size(vec2(1.0, LINE), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(1.0, height() - 2.0), Sense::hover());
     ui.painter().vline(rect.center().x, rect.y_range(), Look::of(ui).rule());
     ui.add_space(apart());
 }

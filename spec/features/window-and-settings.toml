@@ -344,3 +344,17 @@ details = [
   "Counts at once.",
 ]
 
+[[group.f]]
+id = "12.2.13"
+name = "Density"
+what = "Choose how close the rows and fields of the window stand."
+how = "*Settings › Appearance › Density*"
+when = "v1"
+ref = "ours"
+details = [
+  "*Compact* shows the most at once; *Comfortable* has higher rows and fields, with more room between them.",
+  "It counts in every panel, bar, dialog, list and window, also in panels that are pulled out.",
+  "Words, icons and the drawing stay as they are; *Text Size* makes both densities larger.",
+  "Counts at once.",
+]
+

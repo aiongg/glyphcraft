@@ -59,7 +59,10 @@ impl Kerning {
     /// The search with its buttons.
     fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         ui.horizontal(|ui| {
-            let buttons = 4.0 * (size::control() + gap::xs()) + RULE + gap::xs();
+            // Wider buttons stand closer together, so that the search keeps the room for its words.
+            let apart = (gap::xs() - (size::control() - 24.0)).max(0.0);
+            ui.spacing_mut().item_spacing.x = apart;
+            let buttons = 4.0 * (size::control() + apart) + RULE + apart;
             let width = (ui.available_width() - buttons).max(size::control());
             search(ui, "Find Pair", &mut self.typed, false, width);
             self.pairs.filter(ui, cx);

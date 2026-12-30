@@ -13,7 +13,9 @@ use glyphcraft_widgets::isolate;
 
 use crate::Page;
 
-const HEIGHT: f32 = 36.0;
+fn high() -> f32 {
+    size::foot() + 8.0
+}
 /// The height of its buttons.
 const BUTTON: f32 = 24.0;
 /// How strong everything else is while a component or the background is open.
@@ -101,14 +103,14 @@ fn shown(page: &Page<'_>) -> (bool, Option<(String, Option<String>)>) {
 /// How much of the top of the page the bar covers.
 pub(crate) fn height(page: &Page<'_>) -> f32 {
     let (isolated, version) = shown(page);
-    if isolated || version.is_some() { HEIGHT } else { 0.0 }
+    if isolated || version.is_some() { high() } else { 0.0 }
 }
 
 pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
     let Some(tab) = page.cx.tab() else { return };
     let (isolated, version) = shown(page);
     if isolated || version.is_some() {
-        let rect = Rect::from_min_size(page.room.min, vec2(page.room.width(), HEIGHT));
+        let rect = Rect::from_min_size(page.room.min, vec2(page.room.width(), high()));
         theme::as_window(ui, rect, |ui| bar(ui, rect, page.cx, tab, (isolated, version)));
     }
 }

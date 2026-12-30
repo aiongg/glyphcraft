@@ -158,7 +158,7 @@ impl Exports {
                 if low > high {
                     continue;
                 }
-                ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), Layout::left_to_right(Align::Min), |ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), size::row(34.0)), Layout::left_to_right(Align::Min), |ui| {
                     let (place, _) = ui.allocate_exact_size(vec2(NAME, 22.0), Sense::hover());
                     words(ui, place, &described.name, Look::of(ui).text);
                     let width = (ui.available_width() - gap::s()).max(40.0);

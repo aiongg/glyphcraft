@@ -123,6 +123,7 @@ impl Workspaces {
             moved.reconcile(known, dock::permissions, saved);
             true
         });
+        self.follow_density();
         self.bar_moved.remove(NUMBERS_AT_LETTER);
         if self.set.current == NUMBERS_AT_LETTER {
             self.bar_moved.insert(dock::ESSENTIALS.to_owned(), BarPlace::Bottom);
@@ -130,6 +131,12 @@ impl Workspaces {
         if !layouts.contains_key(&self.set.current) {
             dock::ESSENTIALS.clone_into(&mut self.set.current);
         }
+    }
+
+    /// Gives every workspace the usual sizes of the window's density.
+    fn follow_density(&mut self) {
+        let named = self.set.builtin.iter_mut().chain(&mut self.set.saved).map(|workspace| &mut workspace.layout);
+        named.chain(self.set.edited.values_mut()).for_each(dock::follow_density);
     }
 
     /// The workspace a new window shows.
@@ -191,6 +198,16 @@ impl Workspaces {
     fn forget_moves(&mut self, id: &str) {
         self.set.edited.remove(id);
         self.bar_moved.remove(id);
+    }
+}
+
+impl App {
+    /// The panels of all windows and of all workspaces when the density is another one.
+    pub(crate) fn panels_follow_density(&mut self) {
+        self.workspaces.follow_density();
+        for window in self.beside.iter_mut().chain(std::iter::once(&mut self.window)) {
+            dock::follow_density(Arc::make_mut(&mut window.workspace));
+        }
     }
 }
 

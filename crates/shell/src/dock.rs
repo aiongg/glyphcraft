@@ -2,14 +2,15 @@
 //! icons and are pulled out by themselves; this module says which there are and where they stand at the start.
 
 use craft::behavior::Axis;
-use craft::behavior::dock::{Column, DockEdge, Group, Layout, Node, Permissions, SplitSize, Workspace};
+use craft::behavior::dock::{Action, Column, DockEdge, Group, Layout, Node, Permissions, SplitSize, Workspace};
+use craft::theme::Size as Density;
 use craft::ui::contract::{Bind, BodyCx, PlainData, SizeLimits, Tracked};
 use craft::ui::docking::{DockConfig, DockEvent, DockHeights, DockPanels, FlyoutHeight, GroupAt, HidePanels, PanelSpec, PanelSpecs};
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::measure;
 use egui::{Rect, Ui, pos2, vec2};
-use glyphcraft_kit::look::{on_page, set_apart};
+use glyphcraft_kit::look::{as_dense, on_page, set_apart};
 use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, scrub, size, theme};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -88,11 +89,15 @@ const TALLEST: f32 = 4000.0;
 const PULLED_OUT: f32 = 560.0;
 /// How tall the tabs Properties and Glyph Info stand at the start: what the longest view of Properties needs, and most of
 /// Glyph Info. Layers takes the rest of the column.
-const PROPERTIES_OPEN: f32 = 300.0;
+fn properties_open() -> f32 {
+    size::opening(300.0)
+}
 /// The edge and the shadow of a panel that lies over the page.
 const COVER_EDGE: f32 = 2.0;
 /// The room of the icon column.
-pub const COLUMN: f32 = 36.0;
+pub fn column() -> f32 {
+    size::row(36.0)
+}
 
 /// The workspaces of the app, by what they are called in the files.
 pub const ESSENTIALS: &str = "essentials";
@@ -131,7 +136,7 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
     let group = |panel: &PanelId| {
         let tabs = if tabbed && *panel == PROPERTIES { vec![PROPERTIES, GLYPH_INFO] } else { vec![*panel] };
         let mut group = Group::new(tabs, 0);
-        group.height = (*panel == PROPERTIES && right.contains(&LAYERS)).then_some(PROPERTIES_OPEN);
+        group.height = (*panel == PROPERTIES && right.contains(&LAYERS)).then(properties_open);
         group
     };
     let left = Column::new(left.iter().map(group).collect()).with_width(size::left());
@@ -142,7 +147,7 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
     let icons = Column::new(icons.collect()).with_width(size::right()).with_iconic(true);
     // Columns are named from the edge of the window inwards.
     let end = Node::dock(DockEdge::End, vec![open, icons]);
-    let rest = Node::split(Axis::X, SplitSize::FixedSecond(size::right() + COLUMN), Node::tabs(vec![PAGE], 0), end);
+    let rest = Node::split(Axis::X, SplitSize::FixedSecond(size::right() + column()), Node::tabs(vec![PAGE], 0), end);
     let start = Node::dock(DockEdge::Start, vec![left]);
     Workspace::new(Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(size::left()), start, rest)), Vec::new()))
 }
@@ -163,7 +168,48 @@ pub struct Specs {
 
 /// The narrowest a docked column gets. One with Layers stops at its usual width: with less, the names of the layers of an
 /// open glyph are cut off.
-const NARROWEST: f32 = 200.0;
+fn narrowest() -> f32 {
+    size::left()
+}
+
+/// Gives the columns, the tabs over Layers and the panels pulled out that still have the usual size of either density the
+/// one of the window's density. What a person sized stays.
+pub(crate) fn follow_density(workspace: &mut Workspace<PanelId>) {
+    let of = |density: Density, size: fn() -> f32| as_dense(density, size);
+    let usual = |now: f32, size: fn() -> f32| {
+        [Density::Compact, Density::Comfortable].iter().any(|density| (of(*density, size) - now).abs() < 0.5).then(size)
+    };
+    let mut sized = Vec::new();
+    for column in narrow::columns(workspace.layout().root.as_ref()) {
+        let width = column.width.and_then(|width| usual(width, size::left).or_else(|| usual(width, size::right)));
+        if let (Some(width), Some(panel)) = (width, narrow::panels(column).next()) {
+            sized.push(Action::resize_column(*panel, width));
+        }
+        for group in &column.groups {
+            let height = group.height.and_then(|height| usual(height, properties_open));
+            if let (Some(height), Some(panel)) = (height, group.panels.first()) {
+                sized.push(Action::resize_group(*panel, Some(height)));
+            }
+        }
+    }
+    let usual_width = |now: f32| usual(now, size::left).or_else(|| usual(now, size::right));
+    for window in &workspace.layout().floating {
+        let Some(panel) = narrow::panels(&window.column).next() else { continue };
+        if let Some(width) = usual_width(window.rect.width()) {
+            sized.push(Action::move_floating(*panel, Rect::from_min_size(window.rect.min, vec2(width, window.rect.height()))));
+        }
+        // A window of the system has a place and a size of its own.
+        if let Some(mut place) = window.native.clone()
+            && let Some(width) = usual_width(place.normal.size[0])
+        {
+            place.normal.size[0] = width;
+            sized.push(Action::set_native(*panel, Some(place)));
+        }
+    }
+    if let Err(e) = workspace.apply_all(sized, false, permissions) {
+        log::warn!("the panels keep the size they had: {e:?}");
+    }
+}
 
 impl Specs {
     fn of(workspace: &Workspace<PanelId>) -> Specs {
@@ -187,15 +233,15 @@ impl PanelSpecs<PanelId> for Specs {
         match ICONS.iter().find(|(id, ..)| id == panel) {
             // craft can't measure what a part draws: without a size a panel that is pulled out has no room for it.
             Some((_, icon, height)) => {
-                let spec = spec.icon(IconSpec::svg(icons::id(icon))).float_size(vec2(size::right(), height.min(PULLED_OUT)));
+                let spec = spec.icon(IconSpec::svg(icons::id(icon))).float_size(vec2(size::right(), size::opening(height.min(PULLED_OUT))));
                 // Panels that stand open under each other share the column. With a height each they would not.
                 let beside_icon = self.icons.contains(panel) && !FITTED.contains(panel);
                 // A window of its own is as wide as a column, in the points of the text size, so that it grows with it.
-                let least = if self.apart.contains(panel) || *panel == LAYERS { size::right() } else { NARROWEST };
+                let least = if self.apart.contains(panel) || *panel == LAYERS { size::right() } else { narrowest() };
                 let spec = spec.limits(SizeLimits::at_least(vec2(least, 0.0)));
-                if beside_icon { spec.heights(DockHeights::new(*height)) } else { spec }
+                if beside_icon { spec.heights(DockHeights::new(size::opening(*height))) } else { spec }
             }
-            None => spec.limits(SizeLimits::at_least(vec2(if *panel == LAYERS { size::right() } else { NARROWEST }, 0.0))),
+            None => spec.limits(SizeLimits::at_least(vec2(if *panel == LAYERS { size::right() } else { narrowest() }, 0.0))),
         }
     }
 
@@ -295,7 +341,7 @@ impl Panels<'_, '_> {
     }
 
     fn measure(&mut self, panel: &PanelId, outer: &mut Ui, place: Rect) -> f32 {
-        let place = Rect::from_min_size(place.min, vec2(place.width(), PULLED_OUT));
+        let place = Rect::from_min_size(place.min, vec2(place.width(), size::opening(PULLED_OUT)));
         timed("measuring a panel", || {
             measure::run(&outer.ctx().clone(), || {
                 let mut inner = outer.new_child(egui::UiBuilder::new().max_rect(place).sizing_pass().invisible().id_salt((panel.0, "needs")));
@@ -321,7 +367,7 @@ impl Panels<'_, '_> {
         if !lines && self.floating {
             ui.painter().rect_filled(full.with_min_y(rest.bottom()), 0.0, Look::of(ui).pane);
         }
-        theme::page(ui, rest, light, |ui| {
+        theme::page(ui, rest, light, lines, |ui| {
             ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rest).id_salt(if lines { "canvas" } else { "glyphs" }));
             match part {

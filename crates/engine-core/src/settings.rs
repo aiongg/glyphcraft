@@ -217,6 +217,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.color.otherLayersStroke.light", kind: Kind::Color, default: DefaultValue::Text("#9aa1a9") },
     SettingDef { id: "appearance.color.smoothNodes.dark", kind: Kind::Color, default: DefaultValue::Text("#6ea3ff") },
     SettingDef { id: "appearance.color.smoothNodes.light", kind: Kind::Color, default: DefaultValue::Text("#1a5fd6") },
+    SettingDef { id: "appearance.density", kind: Kind::Choice(&["compact", "comfortable"]), default: DefaultValue::Text("compact") },
     SettingDef { id: "appearance.dimensionTargets", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.displayMarkCloud", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "appearance.displayUnicodeValue", kind: Kind::Bool, default: DefaultValue::Bool(false) },
@@ -404,6 +405,7 @@ pub const SCREEN: &[ScreenDef] = &[
         "appearance",
     ),
     screen("appearance.textSize", "Text Size", "The size of the window's words and controls.", "Window", "appearance"),
+    screen("appearance.density", "Density", "How high the rows and fields of the window are, and the room between them.", "Window", "appearance"),
     screen("appearance.lessMotion", "Less Motion", "No animations; without it the window does as the computer is set.", "Window", "appearance"),
     screen(
         "appearance.newWindow",

@@ -280,13 +280,14 @@ how = "⌘, or *GlyphCraft › Settings…*."
 key = "⌘,"
 when = "v1"
 ref = "DesignCraft"
-serves = ["12.2.1", "12.2.2", "12.2.3", "12.2.4", "12.2.11", "12.2.12"]
+serves = ["12.2.1", "12.2.2", "12.2.3", "12.2.4", "12.2.11", "12.2.12", "12.2.13"]
 rows = [
-  { heading = "Appearance", serves = ["12.2.2", "12.2.4", "12.2.10", "12.2.11"], note = "the pages stand at the left, each with its icon; every choice is a small picture of what it gives" },
+  { heading = "Appearance", serves = ["12.2.2", "12.2.4", "12.2.10", "12.2.11", "12.2.13"], note = "the pages stand at the left, each with its icon; every choice is a small picture of what it gives" },
   { label = "Mode", serves = ["12.2.2"], note = "*As the Computer*, *Light* or *Dark*, each a small window" },
   { label = "White Canvas", serves = ["12.2.2"], note = "in dark mode; on at the start" },
   { label = "White Glyphs View", serves = ["12.2.2"], note = "in dark mode" },
   { label = "Accent Color", serves = ["12.2.11"], note = "round dots *Wine*, *Blue*, *Green*, *Gray* and one that opens *Choose a Color*" },
+  { label = "Density", serves = ["12.2.13"], note = "two pictures of rows: *Compact* and *Comfortable*" },
   { label = "Text Size", serves = ["12.2.10"], note = "three *Aa*; for the app, not for the drawing" },
   { label = "Node Size", serves = ["12.2.4"], note = "three drawings: *Small*, *Regular*, *Large*" },
   { label = "High Contrast", serves = ["12.2.10"] },

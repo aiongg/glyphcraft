@@ -132,6 +132,11 @@ Each of these is a choice with a reason. Whoever changes one changes it here too
   paper: one judges a drawing on a neutral ground.
 - The window is written in Source Sans 3, as its sibling app is, so that the two look related. Its small letters are low, so the
   face is drawn 8 % larger (`shell/src/faces.rs`). Take the height of a line from the font, never from a number.
+- *Settings › Appearance › Density* makes rows, fields and gaps higher and wider, and leaves words, icons and the drawing as they
+  are. `kit/src/look.rs` has the sizes: `size::control()`, `gap::s()` and the others that are functions follow the density,
+  `size::row(28.0)` is a row 28 high in Compact, and `size::opening(480.0)` is how high a window opens. Never keep one of them in a
+  constant. A column with a fixed width takes a fixed distance beside its words, else they are cut off in Comfortable. The canvas
+  is drawn in Compact in both densities (`theme::page`).
 - No window or panel explains itself in a sentence that is always there: one reads it once and looks past it every day after. What has
   to be explained stands behind a sign, `message::sign`, or in the tip of its field. What is wrong, what is missing and what happens to
   one's work is still said in words.
@@ -188,8 +193,8 @@ A dialog is made in four layers. Each uses only those before it:
 | The blocks | `crates/widgets` | everything a dialog draws: forms, lists, pictures of glyphs |
 | The dialog | `crates/dialogs` | what is asked, which blocks, and the engine command |
 
-Nothing but the frame calls craft's `Dialog`. The distances are in `glyphcraft_kit::dialog`: 20 points around, 8 between rows,
-16 between groups and above the buttons. A dialog sets none of them, draws nothing itself and has no color and no size of its
+Nothing but the frame calls craft's `Dialog`. The distances are in `glyphcraft_kit::dialog`: 20 points around; in Compact 8 between
+rows, 16 between groups and above the buttons. A dialog sets none of them, draws nothing itself and has no color and no size of its
 own. `cargo layers` fails on a file of `crates/dialogs` that does; those that are not built from blocks yet are listed in
 `xtask/features/src/dialogs.rs`.
 

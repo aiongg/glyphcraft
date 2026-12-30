@@ -3,16 +3,17 @@
 
 use std::sync::{Arc, LazyLock};
 
+use craft::theme::sizes::{self, Preset};
 use craft::theme::{
     AppSizes, Appearance, ColorToken, Contrast, Mode, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Size, Status,
     TextSize, ThemeDef, ThemeId, Variants, builtins, resolve_sized,
 };
 use craft::ui::buttons::ActiveLook;
 use craft::ui::choice::ChoiceLook;
-use craft::ui::contract::{ShowContainer as _, ThemeScope};
+use craft::ui::contract::{MemoKey, MemoProps, ShowContainer as _, ThemeScope};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::egui::style::EguiStyle;
-use craft::ui::runtime::env::RootEnv;
+use craft::ui::runtime::env::{EnvValue, RootEnv};
 use craft::ui::runtime::measure;
 use craft::ui::sections::DialogFooterLook;
 use craft::ui::style::StyleCx;
@@ -20,7 +21,7 @@ use craft::ui::text::NumberLook;
 
 use egui::{Color32, Id, Rect, Ui, UiBuilder};
 
-use crate::look::{DARK, LIGHT, Look, size};
+use crate::look::{DARK, LIGHT, Look, as_dense, density, size, window_density};
 use crate::{accent, dialog};
 
 /// The id of the theme.
@@ -194,36 +195,90 @@ fn filled(worn: &mut ThemeDef) {
     }
 }
 
+/// What Comfortable leaves as it is in Compact: words, icons, corners, widths, and the bars of a window's title. Craft would
+/// make all of it larger; the density is for heights and distances alone, and *Text Size* for the words.
+const UNCHANGED: &[(&str, fn(&Preset) -> f32)] = &[
+    ("typography.body.size", |p| p.typography.body.size),
+    ("typography.body.line_height", |p| p.typography.body.line_height),
+    ("typography.body_large.size", |p| p.typography.body_large.size),
+    ("typography.body_large.line_height", |p| p.typography.body_large.line_height),
+    ("typography.body_strong.size", |p| p.typography.body_strong.size),
+    ("typography.body_strong.line_height", |p| p.typography.body_strong.line_height),
+    ("typography.caption.size", |p| p.typography.caption.size),
+    ("typography.caption.line_height", |p| p.typography.caption.line_height),
+    ("typography.heading.size", |p| p.typography.heading.size),
+    ("typography.heading.line_height", |p| p.typography.heading.line_height),
+    ("typography.label.size", |p| p.typography.label.size),
+    ("typography.label.line_height", |p| p.typography.label.line_height),
+    ("typography.mono.size", |p| p.typography.mono.size),
+    ("typography.mono.line_height", |p| p.typography.mono.line_height),
+    ("typography.title.size", |p| p.typography.title.size),
+    ("typography.title.line_height", |p| p.typography.title.line_height),
+    ("size.tag.text", |p| p.size.tag.text),
+    ("size.icon.glyph_sm", |p| p.size.icon.glyph_sm),
+    ("size.icon.glyph_md", |p| p.size.icon.glyph_md),
+    ("size.icon.sm", |p| p.size.icon.sm),
+    ("size.icon.md", |p| p.size.icon.md),
+    ("size.icon.lg", |p| p.size.icon.lg),
+    ("radius.window", |p| p.radius.window),
+    ("size.bar.title", |p| p.size.bar.title),
+    ("size.bar.dialog_title", |p| p.size.bar.dialog_title),
+    ("size.length.field.sm", |p| p.size.length.field.sm),
+    ("size.length.field.md", |p| p.size.length.field.md),
+    ("size.length.number.sm", |p| p.size.length.number.sm),
+    ("size.length.number.md", |p| p.size.length.number.md),
+    ("size.length.short", |p| p.size.length.short),
+    ("size.length.track", |p| p.size.length.track),
+    ("size.float.width", |p| p.size.float.width),
+    ("size.popover_max", |p| p.size.popover_max),
+    ("size.popup_min", |p| p.size.popup_min),
+    ("size.pointer_tip.x", |p| p.size.pointer_tip.x),
+    ("size.pointer_tip.y", |p| p.size.pointer_tip.y),
+    ("size.window.cascade", |p| p.size.window.cascade),
+    ("space.pad.chip", |p| p.space.pad.chip),
+    ("space.pad.control", |p| p.space.pad.control),
+    ("space.pad.segment", |p| p.space.pad.segment),
+];
+
 /// The sizes craft gives the fixed parts of the window, where they are the app's own.
 fn sizes() -> Arc<AppSizes> {
     static SIZES: LazyLock<Arc<AppSizes>> = LazyLock::new(|| {
-        let mut sizes = serde_json::json!({ "all": {
-            "size.bar.options": size::bar(),
-            "space.pad.dialog": dialog::PAD,
-            "size.dialog.least": dialog::LEAST,
-        } });
+        let compact = &sizes::builtin(Size::Compact).base;
+        let mut comfortable: serde_json::Map<String, serde_json::Value> =
+            UNCHANGED.iter().map(|(path, value)| ((*path).to_owned(), serde_json::json!(value(compact)))).collect();
+        let bar = |density: Size| as_dense(density, size::bar);
+        comfortable.insert("size.bar.options".to_owned(), serde_json::json!(bar(Size::Comfortable)));
+        let mut sizes = serde_json::json!({
+            "all": { "space.pad.dialog": dialog::PAD, "size.dialog.least": dialog::LEAST },
+            "compact": { "size.bar.options": bar(Size::Compact) },
+            "comfortable": comfortable,
+        });
         // The three buttons of a Mac's window have a fixed middle line: the title bar gets the same one.
-        if cfg!(target_os = "macos")
-            && let Some(all) = sizes.get_mut("all").and_then(serde_json::Value::as_object_mut)
-        {
-            all.insert("size.bar.title".to_owned(), serde_json::json!(2.0 * craft::window::mac::os_default().centre_from_top));
+        if cfg!(target_os = "macos") {
+            let title = serde_json::json!(2.0 * craft::window::mac::os_default().centre_from_top);
+            for set in ["compact", "comfortable"] {
+                if let Some(set) = sizes.get_mut(set).and_then(serde_json::Value::as_object_mut) {
+                    set.insert("size.bar.title".to_owned(), title.clone());
+                }
+            }
         }
         Arc::new(AppSizes::parse_or_default(sizes.to_string().as_bytes()))
     });
     Arc::clone(&SIZES)
 }
 
-fn in_mode(ui: &mut Ui, rect: Rect, mode: Mode, show: impl FnOnce(&mut Ui)) {
+/// Draws `show` in `rect`, light or dark as `mode` and as dense as `dense`.
+fn drawn_as(ui: &mut Ui, rect: Rect, mode: Mode, dense: Size, show: impl FnOnce(&mut Ui)) {
     let mut show = Some(show);
     let measured = measure::active(ui.ctx());
     let mut place = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("mode"));
     place.set_clip_rect(rect.intersect(ui.clip_rect()));
-    Stack::new().fill().theme(ThemeScope::new().mode(mode)).show(&mut place, |ui, _| {
+    Stack::new().fill().theme(ThemeScope::new().mode(mode).density(dense)).show(&mut place, |ui, _| {
         // craft can run this once more before, only to measure it. The place is given, so nothing has to be measured.
         if measure::active(ui.ctx()) == measured
             && let Some(show) = show.take()
         {
-            show(ui);
+            as_dense(dense, || show(ui));
         }
     });
 }
@@ -232,26 +287,26 @@ fn mode_of_window() -> Id {
     Id::unique("mode of the window")
 }
 
-/// Draws a page that stays light in a dark window when `light` (24.9). What stands in `rect` but belongs to the window draws
+/// Draws a page that stays light in a dark window when `light` (24.9), and Compact in any density when it is a drawing area. What stands in `rect` but belongs to the window draws
 /// itself with [`as_window`].
-pub fn page(ui: &mut Ui, rect: Rect, light: bool, show: impl FnOnce(&mut Ui)) {
+pub fn page(ui: &mut Ui, rect: Rect, light: bool, drawing: bool, show: impl FnOnce(&mut Ui)) {
     let own = StyleCx::with_scoped(ui, &ThemeScope::new(), |style| style.mode());
     ui.data_mut(|data| data.insert_temp(mode_of_window(), own));
-    in_mode(ui, rect, if light { Mode::Light } else { own }, show);
+    drawn_as(ui, rect, if light { Mode::Light } else { own }, if drawing { Size::Compact } else { density() }, show);
 }
 
-/// Draws a part of a page light or dark as the window is.
+/// Draws a part of a page light or dark and as dense as the window is.
 pub fn as_window(ui: &mut Ui, rect: Rect, show: impl FnOnce(&mut Ui)) {
     let here = StyleCx::with_scoped(ui, &ThemeScope::new(), |style| style.mode());
     let own = ui.data(|data| data.get_temp(mode_of_window())).unwrap_or(here);
-    crate::look::off_page(ui, |ui| in_mode(ui, rect, own, show));
+    crate::look::off_page(ui, |ui| drawn_as(ui, rect, own, window_density(), show));
 }
 
-/// Draws what takes no room in `ui`, such as a menu, light or dark as the window is, where `ui` is on a page that is not.
+/// Draws what takes no room in `ui`, such as a menu, light or dark and as dense as the window is, where `ui` is on a page that is not.
 pub(crate) fn of_window(ui: &mut Ui, show: impl FnOnce(&mut Ui)) {
     let here = StyleCx::with_scoped(ui, &ThemeScope::new(), |style| style.mode());
     let own = ui.data(|data| data.get_temp(mode_of_window())).unwrap_or(here);
-    if here == own {
+    if here == own && density() == window_density() {
         show(ui);
     } else {
         as_window(ui, ui.clip_rect(), show);
@@ -285,6 +340,35 @@ pub fn egui_style(ctx: &egui::Context) {
             ..egui::style::ScrollStyle::floating()
         };
     });
+}
+
+/// How many more frames everything is drawn anew after its sizes changed. craft repeats the last drawing of a part while
+/// nothing it depends on changes, and it places a row of tabs by the height the tabs had before: only a second drawing
+/// has the new height. Every part depends on this number, and as one that counts for the style also what craft measured.
+#[derive(Clone, PartialEq)]
+struct Settling(u8);
+
+impl MemoProps for Settling {
+    fn key(&self, key: &mut MemoKey) {
+        key.feed_hash(&self.0);
+    }
+}
+
+impl EnvValue for Settling {
+    const AFFECTS_STYLE: bool = true;
+
+    fn style_hash(&self) -> Option<u64> {
+        Some(u64::from(self.0))
+    }
+
+    fn root() -> Settling {
+        Settling(0)
+    }
+}
+
+/// Has everything drawn anew while `left` counts down to 0.
+pub fn settle(root: &mut RootEnv, left: u8) {
+    root.values.set(Settling(left));
 }
 
 /// `root` with the app's own look. Without a theme craft accepts it keeps craft's.

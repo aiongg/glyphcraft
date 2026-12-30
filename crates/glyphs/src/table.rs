@@ -10,7 +10,7 @@ use std::sync::Arc;
 use egui::{Align2, FontId, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{Typed, field_in_place, pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check};
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, size};
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::glyph_cell::{TO_REVIEW, review_ring};
 use glyphcraft_widgets::{Asked, color_letters};
@@ -18,6 +18,8 @@ use glyphcraft_widgets::{Asked, color_letters};
 use crate::shown::{List, capital, query};
 use crate::{Glyphs, review};
 
+/// Beside the words of a cell. The columns are as wide in every density.
+const PAD: f32 = 4.0;
 const ROW: f32 = 32.0;
 
 struct Column {
@@ -261,7 +263,7 @@ impl Table {
             }
             let sorted = self.sort.filter(|(by, _)| *by == column.id);
             let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-            let mut words = own.shrink2(vec2(gap::xs(), 0.0));
+            let mut words = own.shrink2(vec2(PAD, 0.0));
             if let Some((_, ascending)) = sorted {
                 let at = pos2(own.right() - 7.0, own.center().y);
                 icons::paint(inner.painter(), at, if ascending { "chevron-up" } else { "chevron-down" }, 9.0, look.text);
@@ -376,8 +378,9 @@ impl Glyphs {
             }
             if column.id == "char" {
                 picture = own;
-                if !color_letters::colored_in(ui.painter(), doc, (name, master), own.shrink(1.0), look.ink) {
-                    cx.letters.paint_in(ui.painter(), doc, name, master, own.shrink(1.0), look.ink);
+                let place = Rect::from_center_size(own.center(), vec2(own.width(), ROW)).shrink(1.0);
+                if !color_letters::colored_in(ui.painter(), doc, (name, master), place, look.ink) {
+                    cx.letters.paint_in(ui.painter(), doc, name, master, place, look.ink);
                 }
                 if to_review {
                     let at = own.right_bottom() + vec2(-6.0, -6.0);
@@ -398,7 +401,7 @@ impl Glyphs {
             let derived = line.derived.iter().any(|id| id == column.id);
             let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
             let color = if derived { look.quiet } else { look.text };
-            words_in(ui, own.shrink2(vec2(gap::xs(), 0.0)), &text, FontId::proportional(size::WORDS), color, align);
+            words_in(ui, own.shrink2(vec2(PAD, 0.0)), &text, FontId::proportional(size::WORDS), color, align);
         }
         let response = if on_ring { response.on_hover_text(TO_REVIEW) } else { response };
         if response.double_clicked() && pointer.is_some_and(|at| picture.contains(at)) {
