@@ -56,6 +56,8 @@ pub fn check(spec: &ParamSpec, value: &Value) -> Result<Value, ValueError> {
         },
         ParamKind::List => match value {
             Value::Array(_) => value.clone(),
+            // Palettes marked light or dark are a dictionary around their list.
+            Value::Dict(d) if spec.name == "Color Palettes" && d.get("palettes").and_then(Value::as_array).is_some() => value.clone(),
             Value::String(s) => Value::Array(Array {
                 items: crate::names::list_items(spec.name, s.as_str()).into_iter().map(|item| Value::String(Str::new(item))).collect(),
                 ..Array::default()
