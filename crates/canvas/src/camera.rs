@@ -225,6 +225,59 @@ pub fn framed(page: &Page<'_>, frame: Rect) -> Option<Camera> {
         .then(|| Camera { x: x - width / scale / 2.0, y: y - height / scale / 2.0, scale, ..free }.with_covered(page.camera.covers()))
 }
 
+/// The camera `after` the page was scrolled or dragged, held where a part of a line can still be seen beside the panels: half
+/// the height of a line, and as much of its length. From where none was seen, as after a zoom, the page moves toward the lines
+/// only, and nothing jumps.
+pub fn in_sight(page: &Page<'_>, after: Camera) -> Camera {
+    let (flow, rows) = (&page.plan.flow, &page.plan.rows);
+    let covers = page.camera.covers();
+    let (before, to) = (flow.plan_camera(page.camera.beside_panels()), flow.plan_camera(after.beside_panels()));
+    if rows.is_empty() || to.scale <= 0.0 {
+        return after;
+    }
+    let [along, across] = to.room.map(|room| room / to.scale);
+    let ends = |row: &Row| {
+        let (left, right) = row.ends();
+        // A line without letters is as long as its cursor needs.
+        let least = (row.bottom - row.top) / 2.0;
+        if right - left >= least { (left, right) } else { (left - least / 2.0, right + least / 2.0) }
+    };
+    // Where the window may begin so that `m` of the stretch from `low` to `high` is in it.
+    let limits = |stretches: &mut dyn Iterator<Item = (f64, f64, f64)>, room: f64| {
+        stretches.fold((f64::INFINITY, f64::NEG_INFINITY), |(least, most), (low, high, m)| {
+            let m = m.min((high - low) / 2.0).min(room / 2.0);
+            (least.min(low + m - room), most.max(high - m))
+        })
+    };
+    let held = |before: f64, after: f64, (least, most): (f64, f64)| {
+        if after > before { after.min(before.max(most)) } else { after.max(before.min(least)) }
+    };
+    let half = |row: &Row| (row.bottom - row.top) / 2.0;
+    // Across the lines, by those that are seen in the length of the window; then along them, by those at that height.
+    let beside = |row: &&Row| {
+        let (left, right) = ends(row);
+        left < to.x + along && right > to.x
+    };
+    let seen: Vec<&Row> = rows.iter().filter(beside).collect();
+    let seen = if seen.is_empty() { rows.iter().collect() } else { seen };
+    let y = held(before.y, to.y, limits(&mut seen.iter().map(|row| (row.top, row.bottom, half(row))), across));
+    let within = |row: &&Row| row.top < y + across && row.bottom > y;
+    let seen: Vec<&Row> = rows.iter().filter(within).collect();
+    let middle = y + across / 2.0;
+    let far = |row: &Row| (row.top - middle).max(middle - row.bottom);
+    let nearest = || rows.iter().min_by(|a, b| far(a).total_cmp(&far(b))).into_iter().collect();
+    let seen = if seen.is_empty() { nearest() } else { seen };
+    let lengths = &mut seen.iter().map(|row| {
+        let (left, right) = ends(row);
+        (left, right, half(row))
+    });
+    let x = held(before.x, to.x, limits(lengths, along));
+    if x == to.x && y == to.y {
+        return after;
+    }
+    flow.canvas_camera(Camera { x, y, ..to }).with_covered(covers)
+}
+
 /// The camera after the room changed its size. Around a large letter what stood in the middle stays there; else, and where
 /// the page is still at its beginning, the upper left stays.
 pub fn moved_in(camera: Camera, large: bool, room: Rect) -> Camera {

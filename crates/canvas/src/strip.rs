@@ -80,7 +80,8 @@ impl Strip {
         let sliders = self.styled.shows == Shows::Sliders;
         let column = if sliders { SLIDERS.min(rect.width() / 2.0) } else { 0.0 };
         let (side, letters) = rect.split_left_right_at_x(rect.left() + column);
-        let Some(row) = page.plan.rows.iter().find(|row| row.line == tab.line_now()) else {
+        let now = cx.line_now().unwrap_or_default();
+        let Some(row) = page.plan.rows.iter().find(|row| row.line == now) else {
             ui.painter().rect_filled(rect, 0.0, ground);
             return;
         };
@@ -95,13 +96,13 @@ impl Strip {
         }
 
         let at_work = at_work(tab, cx.tool());
-        let mut line = in_one_line(page, tab.line_now());
+        let mut line = in_one_line(page, now);
         if !self.styled.of_master() {
             let names: Vec<&str> = line.iter().map(|(_, item, ..)| item.glyph.as_str()).collect();
             let current = line.iter().find(|(place, ..)| Some(*place) == at_work).or(line.first()).map(|(_, item, ..)| item.glyph.as_str());
             let text = Text {
                 shown: &names,
-                typed: tab.lines().get(tab.line_now()).map_or(&[], |line| line.letters.as_slice()),
+                typed: tab.lines().get(now).map_or(&[], |line| line.letters.as_slice()),
                 features: &tab.features,
                 right_to_left: row.right_to_left,
                 mixed: tab.direction == Direction::Automatic,

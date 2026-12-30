@@ -98,7 +98,7 @@ impl Thumbs {
                 }
             }
             LINE => {
-                let line = cx.tab().and_then(|tab| tab.lines().get(tab.line_now())).map(|line| line.letters.as_slice());
+                let line = cx.tab().zip(cx.line_now()).and_then(|(tab, at)| tab.lines().get(at)).map(|line| line.letters.as_slice());
                 let line: &[String] =
                     line.filter(|line| !line.is_empty()).map_or(&letters.word, |line| line.get(..line.len().min(12)).unwrap_or(line));
                 // As large as fits.

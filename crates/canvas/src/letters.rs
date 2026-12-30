@@ -34,7 +34,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
         faint.set_opacity(editing::REST);
     }
     if !large && !inside {
-        for row in page.plan.rows.iter().filter(|row| row.line == tab.line_now()) {
+        for row in page.plan.rows.iter().filter(|row| Some(row.line) == page.cx.line_now()) {
             painter.rect_filled(page.band(row.top, row.bottom), 0.0, page.look.ground());
         }
     }
@@ -152,8 +152,8 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
 
 /// Where the words over the line one works in end, when they stand between the heights `top` and `bottom` of the screen.
 pub(crate) fn heading_end(ui: &Ui, page: &Page<'_>, top: f32, bottom: f32) -> Option<f32> {
-    let (doc, tab) = (page.cx.doc()?, page.cx.tab()?);
-    let row = page.plan.rows.iter().find(|row| row.line == tab.line_now())?;
+    let (doc, line) = (page.cx.doc()?, page.cx.line_now()?);
+    let row = page.plan.rows.iter().find(|row| row.line == line)?;
     let foot = page.screen(0.0, row.head).y - gap::XS;
     if page.plan.flow.columns() || page.large() || foot - size::CONTROL >= bottom || foot <= top {
         return None;
@@ -166,7 +166,7 @@ pub(crate) fn heading_end(ui: &Ui, page: &Page<'_>, top: f32, bottom: f32) -> Op
 /// Over the line one works in: its master, and its size, which is typed in place or dragged by its sign.
 pub(crate) fn heading(ui: &mut Ui, page: &Page<'_>) {
     let (Some(doc), Some(tab)) = (page.cx.doc(), page.cx.tab()) else { return };
-    let row = page.plan.rows.iter().find(|row| row.line == tab.line_now());
+    let row = page.plan.rows.iter().find(|row| Some(row.line) == page.cx.line_now());
     let Some((row, line)) = row.and_then(|row| Some((row, tab.lines().get(row.line)?))).filter(|_| !page.large()) else { return };
     let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
     let columns = page.plan.flow.columns();
@@ -526,8 +526,7 @@ fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f3
 pub(crate) fn edge(ui: &Ui, page: &Page<'_>) {
     /// How far from the edge of the page it can be taken.
     const REACH: f32 = 8.0;
-    let Some(tab) = page.cx.tab().filter(|_| !page.large()) else { return };
-    let line = tab.line_now();
+    let Some((tab, line)) = page.cx.tab().zip(page.cx.line_now()).filter(|_| !page.large()) else { return };
     let mut rows = page.plan.rows.iter().filter(|row| row.line == line);
     let Some(first) = rows.next() else { return };
     let bottom = rows.next_back().unwrap_or(first).bottom;

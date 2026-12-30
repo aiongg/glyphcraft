@@ -476,6 +476,7 @@ impl Tab {
         match beside {
             Some((open, Some(letter))) => self.open_at(Place { letter, ..open }),
             Some((open, None)) => self.set_own(open, id),
+            None if typing => self.set_master_of(self.caret.line, id),
             None => self.set_line_master(id),
         }
     }
@@ -488,9 +489,10 @@ impl Tab {
             return;
         }
         self.open_drawing(Drawing::default());
-        match self.open.filter(|open| self.length(open.line) > 1) {
+        let line = if typing { self.caret.line } else { self.line_now() };
+        match self.open.filter(|open| open.line == line && self.length(line) > 1) {
             Some(open) => self.set_own(open, id),
-            None => self.set_line_master(id),
+            None => self.set_master_of(line, id),
         }
     }
 
@@ -528,7 +530,11 @@ impl Tab {
     }
 
     pub fn set_line_master(&mut self, id: &str) {
-        let line = self.line_now();
+        self.set_master_of(self.line_now(), id);
+    }
+
+    /// The whole line `line` in one master.
+    pub fn set_master_of(&mut self, line: usize, id: &str) {
         if let Some(line) = self.lines.get_mut(line) {
             line.master = Some(id.to_owned());
             line.own.clear();

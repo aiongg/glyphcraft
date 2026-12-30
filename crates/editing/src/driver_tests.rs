@@ -930,6 +930,35 @@ fn select_all_layers_moves_a_point_on_the_masters_that_match_and_names_the_one_l
     assert_eq!((places(&s), &state["status"]), (vec![(130.0, 480.0), (340.0, 500.0), (100.0, 400.0)], &Value::Null), "{state}");
 }
 
+/// Alt+drag from a corner pulls a handle out of it. The other master gets the same nodes on its own straight line, and one Undo
+/// takes everything back.
+#[test]
+fn a_handle_pulled_out_of_a_corner_keeps_the_masters_alike() {
+    for tool in ["select", "draw"] {
+        let (mut s, mut tools) = two_masters();
+        let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "A"}));
+        call(&mut tools, &mut s, "edit.tool.select", json!({"tool": tool}));
+        let nodes = |s: &Session, layer: &str| {
+            let g = s.font().unwrap().glyph("A").unwrap();
+            let Shape::Path(p) = &g.layers.iter().find(|l| l.id == layer).unwrap().shapes[0] else { panic!("no path") };
+            p.nodes.iter().map(|n| n.kind).collect::<Vec<_>>()
+        };
+        let before = Arc::clone(&s.active().unwrap().font);
+        let list = [("down", 100.0, 500.0), ("drag", 60.0, 540.0), ("drag", 40.0, 560.0), ("up", 40.0, 560.0)];
+        let list: Vec<Value> = list.iter().map(|(kind, x, y)| json!({"kind": kind, "x": x, "y": y, "mods": ["alt"]})).collect();
+        let state = call(&mut tools, &mut s, "edit.pointer", json!({"events": list}));
+        assert_eq!((&state["errors"], &state["selection"]), (&json!([]), &json!({"points": [[0, 3]]})), "{tool}: {state}");
+        assert_eq!((corner(&s, &ids[0], 2), corner(&s, &ids[0], 3)), ((100.0, 500.0), (40.0, 560.0)), "{tool}");
+        assert_eq!((nodes(&s, &ids[0]).len(), nodes(&s, &ids[0])), (6, nodes(&s, &ids[1])), "{tool}");
+        let (_, y) = corner(&s, &ids[1], 3);
+        assert_eq!(y, 500.0, "{tool}: the other master keeps its shape");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(nodes(&s, &ids[0]).len(), 4, "{tool}");
+        assert!(before.glyph("A") == s.font().unwrap().glyph("A"), "{tool}: one step of Undo");
+    }
+}
+
 /// The tools follow the session's switches; one given in `options` is the tools' own until it is given as null.
 #[test]
 fn the_tools_follow_the_sessions_switches() {

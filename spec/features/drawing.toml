@@ -202,12 +202,14 @@ details = [
 id = "1.2.4"
 name = "Line to curve"
 what = "Give a straight line handles."
-how = "Click the line with ⌥"
+how = "Click the line with ⌥, or drag a corner with ⌥"
 when = "v1"
 ref = "Glyphs"
 details = [
   "Two handles appear on the line. The shape stays until you move them.",
   "⌥⇧-click: one handle level and one upright, like a quarter circle.",
+  "⌥-drag on a corner: a handle comes out of it, on the side you drag to. The other masters get the handles on their line.",
+  "The Pen does the same on every node.",
   "Back to a line: select a handle › ⌫.",
   "A letter with TrueType curves gets a TrueType curve.",
 ]
@@ -386,6 +388,7 @@ fix = "Glyphs shows so many lines that it is hard to hit the right one."
 details = [
   "A line shows what you snapped to. The old outline stays faint.",
   "Also to metric lines, overshoot zones, guides, components and the background.",
+  "A handle snaps only level or upright with its own node.",
   "Hold ⌃ to move freely.",
 ]
 open = [

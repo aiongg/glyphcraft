@@ -447,6 +447,7 @@ impl App {
         apart::hand_over(ui, &mut self.window.clips);
         finishing::let_go(ui.ctx(), self.finishing.is_some());
         finishing::keep_close_key(ui);
+        self.keep_row_keys(ui.ctx());
         window::show(ui, self);
         self.drop_tab();
         let ctx = ui.ctx();

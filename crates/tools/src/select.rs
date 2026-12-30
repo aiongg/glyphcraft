@@ -18,6 +18,8 @@
 //! | drag handles only, `Alt` held | each moves freely and alone: its node becomes a corner |
 //! | click the lock beside a handle ([`crate::node_facts::locked_handle`]) | the node becomes a corner, and the handle is free |
 //! | drag handles only, `Ctrl+Alt` held | the opposite handle of a smooth node mirrors the moved one (`mode: mirror`) |
+//! | `Alt` held at mouse-down on a corner with a straight segment beside it, selected alone | a handle is pulled out of it ([`crate::pull`]) |
+//! | drag handles only | they snap level or upright with the own node of the one under the pointer, to nothing else |
 //! | `Alt`+drag a curve segment, selected alone | `path.reshapeSegment`: the handle lengths change, the nodes stay |
 //! | an open end dropped on another open end | the move and `path.connectNodes` as one step |
 //! | `Alt`+click a line segment | `path.convertSegmentToCurve`; with `Shift` one handle is horizontal and the other vertical (`orthogonal`) |
@@ -49,9 +51,10 @@ use crate::hit::{Hit, HitResult, hit_test_with_corners, pick_test, stroke_test};
 use crate::magnetic::Magnetic;
 use crate::node_facts::{between_lines, change_type, locked_handle, on_lock, owner};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_badge};
+use crate::pull::Pull;
 use crate::scene::Scene;
 use crate::selection::{Item, Selection, in_region, path_points};
-use crate::snap::{HoldAxis, Moving, Snap, SnapKind, nearest_to_slant, snap, snap_along, snap_on_slant};
+use crate::snap::{HoldAxis, Moving, Snap, SnapKind, nearest_to_slant, snap, snap_along, snap_on_slant, snap_to_nodes};
 use crate::tool::{Context, Tool, ToolSettings};
 
 /// How a drag moves points (`selection.move`'s `mode`).
@@ -138,6 +141,8 @@ struct Drag {
     between: Option<crate::drag_aids::Between>,
     /// Only handles are dragged: `Alt` frees them, `Ctrl+Alt` mirrors them.
     handles_only: bool,
+    /// The nodes the grabbed one of them can stand level or upright with: its own, two for the only handle of a segment.
+    own_nodes: Vec<Point>,
     /// The smooth nodes of the dragged handles.
     smooth_nodes: Vec<(usize, usize)>,
     last_pos: Point,
@@ -233,6 +238,7 @@ enum State {
     Smart(Box<SmartDrag>),
     Hint(Box<HintDrag>),
     Reshape(Box<Reshape>),
+    Pull(Box<Pull>),
 }
 
 /// Where a handle at `grab` goes that keeps its direction from `node`: beside `to` on its own line, and never through the
@@ -523,6 +529,16 @@ impl SelectTool {
                     self.state = State::Marquee(Box::new(frame));
                     return out;
                 }
+                let pulls = mods.alt && !mods.shift && !mods.ctrl && !self.all_layers && press.selection.len() == 1;
+                if let Hit::Node { shape, node } = press.hit.hit
+                    && pulls
+                    && !press.hit.locked
+                    && let Some(mut pull) = Pull::of(cx, (shape, node), press.down, true)
+                {
+                    out.extend(pull.update(cx, ev.pos, ev.mods));
+                    self.state = State::Pull(Box::new(pull));
+                    return out;
+                }
                 let freed = if mods.alt { None } else { Freed::of(cx.scene, &press.selection, self.all_layers) };
                 let frees = |shape: usize| freed.as_ref().is_some_and(|f| f.shapes.contains(&shape));
                 if press.hit.locked && !matches!(press.hit.hit, Hit::Component { shape } if frees(shape)) {
@@ -583,6 +599,7 @@ impl SelectTool {
                     points_only,
                     between,
                     smooth_nodes,
+                    own_nodes: if handles_only { own_nodes(cx.scene, &press.hit.hit) } else { Vec::new() },
                     handles_only,
                     last_pos: ev.pos,
                     last_sent: None,
@@ -616,6 +633,7 @@ impl SelectTool {
             State::Guide(guide) => move_guide(guide, cx, ev.pos, ev.mods, &mut out),
             State::Smart(smart) => out.actions.extend(smart.update(cx, ev.pos).actions),
             State::Hint(hint) => out.extend(hint.drag(cx, ev)),
+            State::Pull(pull) => out.extend(pull.update(cx, ev.pos, ev.mods)),
             State::Reshape(reshape) => {
                 if let Some(inv) = reshape.update(cx, ev.pos, ev.mods) {
                     out.push(Action::Preview { invocation: inv });
@@ -694,6 +712,10 @@ impl SelectTool {
                 }
             }
             State::Hint(hint) => out.extend(hint.release(cx, ev)),
+            State::Pull(mut pull) => {
+                out.extend(pull.update(cx, ev.pos, ev.mods));
+                out.actions.extend(pull.finish());
+            }
             State::Reshape(mut reshape) => {
                 if let Some(inv) = reshape.update(cx, ev.pos, ev.mods) {
                     out.push(Action::Preview { invocation: inv });
@@ -770,26 +792,36 @@ impl Drag {
             (HoldAxis::of(from, target), from)
         });
         let target = axis.map_or(target, |(axis, from)| axis.hold(from, target));
-        self.component_markers =
-            if mods.ctrl { Vec::new() } else { crate::snap::component_markers(cx.scene, &cx.view, target, &self.moving, cx.settings.snap_distance) };
+        self.component_markers = if mods.ctrl || self.handles_only {
+            Vec::new()
+        } else {
+            crate::snap::component_markers(cx.scene, &cx.view, target, &self.moving, cx.settings.snap_distance)
+        };
         self.snap = if stretched.is_some() {
             None
         } else if along {
-            let distance = if mods.ctrl { 0.0 } else { cx.settings.snap_distance };
+            let distance = if mods.ctrl || self.handles_only { 0.0 } else { cx.settings.snap_distance };
             Some(snap_on_slant(cx.scene, &cx.view, self.grab, target, slant, &self.moving, distance))
         } else if mods.ctrl {
+            None
+        } else if self.handles_only && axis.is_some() {
             None
         } else if let Some((axis, _)) = axis {
             Some(snap_along(cx.scene, &cx.view, target, axis, &self.moving, cx.settings.snap_distance))
         } else {
-            let plain = snap(cx.scene, &cx.view, target, &self.moving, cx.settings.snap_distance);
+            let plain = if self.handles_only {
+                snap_to_nodes(&cx.view, &self.own_nodes, target, cx.settings.snap_distance)
+            } else {
+                snap(cx.scene, &cx.view, target, &self.moving, cx.settings.snap_distance)
+            };
+            let free = !self.handles_only || (self.handle_node.is_some() && plain.kind.is_none());
             // A copy leaves the dragged points where they were.
             let shown = match self.last_sent {
                 Some((by, _)) if !self.duplicate => (by.dx, by.dy),
                 _ => (0.0, 0.0),
             };
             let dragged = crate::suggestions::Dragged { selection: &self.selection, moving: &self.moving, grab: self.grab, shown };
-            Some(if suggesting && !mods.cmd {
+            Some(if suggesting && free && !mods.cmd {
                 crate::suggestions::refine(cx.scene, &cx.view, dragged, target, plain, cx.settings.snap_distance)
             } else {
                 plain
@@ -899,6 +931,10 @@ impl Tool for SelectTool {
                 let pos = guide.last_pos;
                 move_guide(guide, cx, pos, mods, &mut out);
             }
+            State::Pull(pull) => {
+                let pos = pull.last_pos;
+                out.extend(pull.update(cx, pos, mods));
+            }
             _ => {}
         }
         self.asked(cx, out)
@@ -912,6 +948,7 @@ impl Tool for SelectTool {
             State::Dragging(_) | State::Guide(_) | State::Reshape(_) => out.push(Action::Cancel),
             State::Smart(smart) if smart.begun => out.push(Action::Cancel),
             State::Hint(hint) => out.extend(hint.cancel()),
+            State::Pull(pull) => out.actions.extend(pull.cancel()),
             State::Marquee(m) => {
                 let m = *m;
                 if m.last != m.base {
@@ -953,6 +990,7 @@ impl Tool for SelectTool {
                 None => Vec::new(),
             },
             State::Hint(hint) => hint.overlays(),
+            State::Pull(pull) => pull.overlays(),
             State::Pressed(_) | State::Smart(_) | State::Reshape(_) => Vec::new(),
         }
     }
@@ -960,6 +998,17 @@ impl Tool for SelectTool {
 
 fn step(inv: Invocation) -> Value {
     json!({"command": inv.id, "params": inv.params})
+}
+
+/// The nodes beside the handle a press is on.
+fn own_nodes(scene: &Scene, hit: &Hit) -> Vec<Point> {
+    let Hit::Handle { shape, node } = *hit else { return Vec::new() };
+    let Some(path) = scene.path(shape) else { return Vec::new() };
+    let of = |segment: &glyphcraft_geom::Segment| {
+        let start = (segment.handles.first() == Some(&node)).then_some(segment.start);
+        [start, (segment.handles.last() == Some(&node)).then_some(segment.end)]
+    };
+    path.segments().iter().flat_map(of).flatten().filter_map(|own| path.nodes.get(own)).map(|own| own.point()).collect()
 }
 
 /// The smooth nodes the handles in `selection` belong to.
@@ -983,7 +1032,7 @@ fn move_guide(guide: &mut GuideDrag, cx: &Context<'_>, pos: Point, mods: Modifie
 }
 
 /// The lines and the target marker of a snap.
-fn snap_overlays(snap: Option<&Snap>) -> Vec<Overlay> {
+pub(crate) fn snap_overlays(snap: Option<&Snap>) -> Vec<Overlay> {
     let Some(s) = snap else { return Vec::new() };
     let mut v: Vec<Overlay> = s.lines.iter().map(|&(from, to)| Overlay::Line { kind: OverlayKind::SnapLine, from, to }).collect();
     if let Some(at) = s.marker {
