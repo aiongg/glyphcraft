@@ -360,4 +360,5 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/warning.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/weights.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/weights-behind.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/x-height.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/zoom-out.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |

@@ -13,9 +13,11 @@ const WHEEL: f64 = 200.0;
 
 /// The frame that is dragged with the Zoom tool, on the screen.
 pub(crate) fn zoom_frame(ui: &Ui, page: &Page<'_>) -> Option<Rect> {
-    if page.cx.tool() != Tool::Zoom {
-        return None;
-    }
+    if page.cx.tool() == Tool::Zoom { frame_in(ui, page.room) } else { None }
+}
+
+/// The frame a drag that began in `room` draws.
+pub(crate) fn frame_in(ui: &Ui, room: Rect) -> Option<Rect> {
     // Where the button went down is gone in the frame it is released in.
     let kept = egui::Id::unique("zoom-frame");
     let (from, to, released) = ui.input(|input| (input.pointer.press_origin(), input.pointer.latest_pos(), input.pointer.primary_released()));
@@ -23,7 +25,7 @@ pub(crate) fn zoom_frame(ui: &Ui, page: &Page<'_>) -> Option<Rect> {
     if let Some(from) = from {
         ui.data_mut(|data| data.insert_temp(kept, from));
     }
-    let frame = Rect::from_two_pos(from.filter(|from| page.room.contains(*from))?, to?);
+    let frame = Rect::from_two_pos(from.filter(|from| room.contains(*from))?, to?);
     (frame.width().max(frame.height()) > 6.0).then_some(frame)
 }
 

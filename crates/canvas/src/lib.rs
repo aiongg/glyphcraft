@@ -29,6 +29,7 @@
 //! | `menu` | the menus at a right click |
 //! | `naming` | the field for the name of an anchor |
 //! | `marks` | what a tool asks to draw |
+//! | [`lone`] | the tools on a letter that stands in no tab, in a font of a window's own |
 //! | `pairs` | group members and the measurement line at the text cursor |
 //! | `typing` | the Text tool |
 //! | `gaps` | the three numbers under a gap, with the Text tool |
@@ -64,6 +65,7 @@ mod input;
 mod inside;
 mod letters;
 mod linked;
+pub mod lone;
 mod marks;
 mod matching;
 mod measure;

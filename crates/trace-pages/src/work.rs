@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use egui::{ColorImage, Context, Ui, ViewportId};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::guard::catch_panic_in;
-use glyphcraft_scan::reading::{DOUBTFUL, Line, Place, Reading, Repair};
+use glyphcraft_scan::reading::{DOUBTFUL, Letter, Line, Place, Reading, Repair};
 use glyphcraft_scan::scripts::Script;
 use glyphcraft_scan::{Error, Kind, Picture, ink, page};
 
@@ -55,6 +55,10 @@ impl Default for State {
 impl State {
     pub fn place(&self, sheet: u64) -> Option<usize> {
         self.sheets.iter().position(|own| own.id == sheet)
+    }
+
+    pub fn letter(&self, (scan, line, letter): Place) -> Option<&Letter> {
+        self.sheets.get(scan)?.lines.get(line)?.letters.get(letter)
     }
 
     /// The line a point of the scan belongs to.

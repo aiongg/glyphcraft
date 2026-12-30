@@ -12,11 +12,15 @@ workspace = true
 
 [dependencies]
 craft = { workspace = true, features = ["ui"] }
+base64.workspace = true
 egui.workspace = true
+glyphcraft-canvas.workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-imagery.workspace = true
 glyphcraft-io-pdf.workspace = true
 glyphcraft-kit.workspace = true
+glyphcraft-pathops.workspace = true
 glyphcraft-scan.workspace = true
 glyphcraft-widgets.workspace = true
 log.workspace = true
+skrifa.workspace = true

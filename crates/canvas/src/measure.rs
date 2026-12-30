@@ -4,10 +4,10 @@
 
 use egui::{Align2, FontId, Pos2, Rect, Ui, Vec2, vec2};
 use glyphcraft_geom::Point;
-use glyphcraft_kit::{Tool, Value, gap, json, size};
+use glyphcraft_kit::{Look, Tool, Value, gap, json, size};
 use glyphcraft_tools::{Overlay, OverlayKind};
+use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
-use glyphcraft_widgets::{Answer, Asked};
 
 use crate::Page;
 use crate::dimensions::Stretch;
@@ -44,6 +44,12 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked, overlays: &[Overlay
     let Some(answer) = asked.get(ui, page.cx, "measure.ruler", &question) else { return };
     let ends = [open.at(from.x, from.y), open.at(to.x, to.y)];
     let along = (ends[1] - ends[0]).normalized();
+    let stretches = numbers(ui, (&|x, y| open.at(x, y), &page.look), &answer, along, Some((ends[1] + along * gap::L, length(from, to))));
+    crate::dimensions::add_buttons(ui, page, &stretches);
+}
+
+/// The length and the angle of the line.
+pub(crate) fn length(from: Point, to: Point) -> String {
     let (dx, dy) = (to.x - from.x, to.y - from.y);
     let mut angle = dy.atan2(dx).to_degrees();
     // The way the line was dragged doesn't matter.
@@ -52,9 +58,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked, overlays: &[Overlay
     } else if angle <= -90.0 {
         angle += 180.0;
     }
-    let stretches =
-        numbers(ui, &open, &answer, along, Some((ends[1] + along * gap::L, format!("{}  {}°", trimmed(dx.hypot(dy), 1), trimmed(angle, 1)))));
-    crate::dimensions::add_buttons(ui, page, &stretches);
+    format!("{}  {}°", trimmed(dx.hypot(dy), 1), trimmed(angle, 1))
 }
 
 /// The most guides whose distances show at once.
@@ -74,20 +78,26 @@ pub(crate) fn guides(ui: &Ui, page: &Page<'_>, asked: &mut Vec<Asked>) {
             json!({ "glyph": open.glyph.name, "layer": open.layer.id, "side": open.side.as_str(), "guide": { "scope": scope, "index": index } });
         let Some(answer) = asked.get(at).and_then(|asked| asked.get(ui, page.cx, "measure.ruler", &question)) else { continue };
         let (sin, cos) = (guide.angle.to_radians() as f32).sin_cos();
-        numbers(ui, &open, &answer, vec2(cos, -sin), None);
+        numbers(ui, (&|x, y| open.at(x, y), &page.look), &answer, vec2(cos, -sin), None);
     }
 }
 
 /// The crossings of an answer of `measure.ruler` and the distances between them, beside a line that runs `along`. `end` is
 /// what stands at its end.
-fn numbers(ui: &Ui, open: &Open<'_>, answer: &Answer, along: Vec2, end: Option<(Pos2, String)>) -> Vec<Stretch> {
+pub(crate) fn numbers(
+    ui: &Ui,
+    (at, look): (&dyn Fn(f64, f64) -> Pos2, &Look),
+    answer: &Value,
+    along: Vec2,
+    end: Option<(Pos2, String)>,
+) -> Vec<Stretch> {
     // The numbers stand above the line, or at its right.
     let aside = if along.x.abs() > 0.3 { along.rot90() * -along.x.signum() } else { along.rot90() * -along.y.signum() };
     let aside = if aside.y > 0.0 && along.x.abs() > 0.3 { -aside } else { aside };
     let number = |of: &Value, key: &str| of.get(key).and_then(Value::as_f64);
     let list = |key: &str| answer.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let crossings: Vec<Pos2> = list("crossings").iter().filter_map(|at| Some(open.at(number(at, "x")?, number(at, "y")?))).collect();
-    let (painter, look) = (ui.painter(), &open.page.look);
+    let crossings: Vec<Pos2> = list("crossings").iter().filter_map(|point| Some(at(number(point, "x")?, number(point, "y")?))).collect();
+    let painter = ui.painter();
     for at in &crossings {
         painter.circle_filled(*at, 2.5, look.hand);
     }

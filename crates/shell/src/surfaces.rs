@@ -37,7 +37,7 @@ const WINDOW_ALTERNATES_LEAST: egui::Vec2 = vec2(640.0, 460.0);
 /// Trace Pages (22.2.19): the lines of a page between the list of pages and its settings.
 const TRACE_PAGES: &str = "22.2.19";
 const WINDOW_TRACE_PAGES: egui::Vec2 = vec2(1180.0, 740.0);
-const WINDOW_TRACE_PAGES_LEAST: egui::Vec2 = vec2(760.0, 480.0);
+const WINDOW_TRACE_PAGES_LEAST: egui::Vec2 = vec2(760.0, 540.0);
 /// The size a window opens with.
 const WINDOW: egui::Vec2 = vec2(860.0, 600.0);
 const WINDOW_LEAST: egui::Vec2 = vec2(480.0, 320.0);
