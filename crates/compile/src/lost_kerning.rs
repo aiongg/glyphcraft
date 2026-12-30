@@ -6,7 +6,7 @@ use glyphcraft_model::{Font, side_group};
 use glyphcraft_spacing::kerning::{Direction, Position, facing};
 
 /// Most pairs the warning lists.
-const MAX_LISTED_PAIRS: usize = 100;
+const MAX_LISTED_PAIRS: usize = 2_000;
 
 /// Whether `warning` is the one of [`warning`].
 pub fn tells_pairs_left_out(warning: &str) -> bool {
@@ -38,19 +38,36 @@ fn is_left_out(font: &Font, side: &str, groups: &Groups, is_exported: &impl Fn(&
     }
 }
 
+/// A glyph, or a group with `@` before its name, that an export lacks, and its pairs, each as `first second`.
+pub type Missing<'w> = (&'w str, Vec<&'w str>);
+
+/// What the warning of [`warning`] lists, and how many pairs it doesn't name.
+pub fn pairs_left_out(warning: &str) -> (Vec<Missing<'_>>, usize) {
+    let mut more = 0;
+    let mut out = Vec::new();
+    for line in warning.lines().skip(1) {
+        match line.split_once(": ") {
+            Some((missing, pairs)) => out.push((missing, pairs.split(", ").collect())),
+            None => more = line.split(' ').find_map(|word| word.parse().ok()).unwrap_or(more),
+        }
+    }
+    (out, more)
+}
+
 /// How a pair's side is written in the warning: a group with `@` before its name.
 fn shown(side: &str) -> String {
     side_group(side).map_or_else(|| side.to_string(), |group| format!("@{group}"))
 }
 
 /// One warning about the pairs of `font`, in any master, that an export of the glyphs named `exported` has not: how many, then
-/// a line for each. `renamed` gives the glyphs that have another name in the export, by the font's name.
+/// a line for each glyph or group that is missing, with its pairs: `f_i: f_i c, a f_i`. `renamed` gives the glyphs that have another name in the export, by the font's name.
 pub(crate) fn warning(font: &Font, exported: &HashSet<&str>, renamed: &BTreeMap<String, String>) -> Option<String> {
     let is_exported = |name: &str| exported.contains(renamed.get(name).map_or(name, String::as_str));
     if font.kerning.is_empty() || font.glyphs.iter().all(|glyph| is_exported(&glyph.name)) {
         return None;
     }
-    let mut lost: BTreeSet<(&str, &str)> = BTreeSet::new();
+    // The pairs by the side that is missing; one that lacks both stands under its first.
+    let mut lost: BTreeMap<&str, BTreeSet<(&str, &str)>> = BTreeMap::new();
     for direction in Direction::ALL {
         let table = direction.table(&font.kerning);
         if table.is_empty() {
@@ -71,19 +88,34 @@ pub(crate) fn warning(font: &Font, exported: &HashSet<&str>, renamed: &BTreeMap<
         let (firsts, seconds) = (groups(Position::First), groups(Position::Second));
         for pairs in table.0.iter().flat_map(|master| &master.firsts) {
             let first = is_left_out(font, &pairs.first, &firsts, &is_exported);
-            let gone = pairs.seconds.iter().filter(|(second, _)| first || is_left_out(font, second, &seconds, &is_exported));
-            lost.extend(gone.map(|(second, _)| (pairs.first.as_str(), second.as_str())));
+            for (second, _) in pairs.seconds.iter() {
+                let missing = if first {
+                    pairs.first.as_str()
+                } else if is_left_out(font, second, &seconds, &is_exported) {
+                    second.as_str()
+                } else {
+                    continue;
+                };
+                lost.entry(missing).or_default().insert((pairs.first.as_str(), second.as_str()));
+            }
         }
     }
     if lost.is_empty() {
         return None;
     }
-    let mut text = first_line(lost.len());
-    for (first, second) in lost.iter().take(MAX_LISTED_PAIRS) {
-        text.push_str(&format!("\n{} {}", shown(first), shown(second)));
+    let count: usize = lost.values().map(BTreeSet::len).sum();
+    let mut text = first_line(count);
+    let mut room = MAX_LISTED_PAIRS;
+    for (missing, pairs) in &lost {
+        if room == 0 {
+            break;
+        }
+        let listed: Vec<String> = pairs.iter().take(room).map(|(first, second)| format!("{} {}", shown(first), shown(second))).collect();
+        room = room.saturating_sub(listed.len());
+        text.push_str(&format!("\n{}: {}", shown(missing), listed.join(", ")));
     }
-    if lost.len() > MAX_LISTED_PAIRS {
-        text.push_str(&format!("\nand {} more", lost.len().saturating_sub(MAX_LISTED_PAIRS)));
+    if count > MAX_LISTED_PAIRS {
+        text.push_str(&format!("\nand {} more", count.saturating_sub(MAX_LISTED_PAIRS)));
     }
     Some(text)
 }

@@ -2,6 +2,7 @@
 //! `glyphcraft_engine` puts its commands into the registry.
 #![forbid(unsafe_code)]
 
+pub use glyphcraft_compile::lost_kerning;
 pub mod cmd;
 
 pub use glyphcraft_engine_base::*;

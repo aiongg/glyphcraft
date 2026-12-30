@@ -574,7 +574,7 @@ impl Sheet {
         self.finder.open(ui);
     }
 
-    /// The field of one name, `width` wide and without its label; gives nothing back, what is entered counts.
+    /// The field of one name, `width` wide and without its label, with `gray` in it while it is empty; gives nothing back, what is entered counts.
     #[expect(clippy::too_many_arguments, reason = "the answer, the field and how it looks")]
     pub fn name_line(
         &mut self,
@@ -586,12 +586,16 @@ impl Sheet {
         width: f32,
         lines: usize,
         icon: Option<&str>,
+        gray: Option<&str>,
     ) {
         let speaks = field.editor_kind() == "languages";
         let text = main_text(field);
         let mut line = Line::new(field.label(), text.as_deref()).lines(lines).cursor(self.cursor(field.key()));
         if let Some(icon) = icon {
             line = line.icon(icon);
+        }
+        if let Some(gray) = gray {
+            line = line.gray(gray);
         }
         if let Some(text) = line.show(ui, width) {
             let edit = if speaks { json!({"kind": "value", "language": MAIN, "value": text}) } else { json!({"kind": "value", "value": text}) };

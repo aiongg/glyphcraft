@@ -180,7 +180,7 @@ fn an_export_lists_the_kerning_it_leaves_out() {
     for name in ["a.alt", "b.alt", "f_i"] {
         font.glyph_mut(name).unwrap().export = false;
     }
-    let want = "2 kerning pairs left out: they need glyphs that aren't exported\n@alt c\nf_i c";
+    let want = "2 kerning pairs left out: they need glyphs that aren't exported\n@alt: @alt c\nf_i: f_i c";
     assert_eq!(told(&font).as_deref(), Some(want));
 }
 

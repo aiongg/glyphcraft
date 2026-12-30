@@ -41,11 +41,11 @@ details = [
   "**Designspace:** its UFOs open together as masters of one font, with axes and styles.",
   "**SFD files:** letters, components, anchors, spacing, kerning and names come in. Some feature rules may be missing.",
   "**OTF, TTF, WOFF:** letters, widths, names, Unicode and kerning with groups come in. Features come in as code, not all.",
-  "**Lost in finished fonts:** guides, notes, links and automatic features. Hints come in only partly.",
+  "**Never in finished fonts:** guides, notes, links and automatic features. Hints come in only partly.",
   "**OTF:** accented letters are plain shapes, without components or anchors. **TTF:** components stay, and the curves stay TrueType curves.",
   "**Older or rarer:** Type 1 fonts, and collections (TTC), where you choose the font to open.",
   "**Variable fonts:** masters, axes and styles are rebuilt. They can differ from the original source.",
-  "What is missing is named after opening, with the letters concerned. The list opens again with *File › What Is Missing…*. *(ours)*",
+  "What is known to be missing is named after opening, with the letters concerned. The list opens again with *File › What Is Missing…*. *(ours)*",
   "A damaged file: a message says what is wrong. What can be read opens.",
   "*File › Open Recent* and the start screen list recent fonts. A file already open comes to the front.",
 ]

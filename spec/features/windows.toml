@@ -248,6 +248,8 @@ rows = [
   { label = "Curves", level = 1, serves = ["14.2.2"], note = "*TrueType* or *PostScript*" },
   { label = "More", level = 1, serves = ["15.1", "13.3.3", "16.1.4"], note = "*Autohint*, *Web Page*, and *Color* if the font has color; below it *One Font for Each Palette*, as for *Static*" },
   { label = "Problems", serves = ["14.2.3", "7.2.1", "9.2.3"], note = "sign, glyph, name and a few words; a click opens the letter, always in the same tab, or the line of code" },
+  { label = "Empty Glyphs", level = 1, serves = ["14.2.3"], note = "how many have a character but no drawing; a click lists them. They are exported" },
+  { label = "Kerning Pairs Left Out", level = 1, serves = ["14.2.3"], note = "a click lists them under the glyph or group that isn’t exported" },
   { label = "Update", level = 1, serves = ["7.2.1"], note = "when the features are older than the glyphs" },
   { label = "Leave Out", level = 1, serves = ["14.2.3"], note = "a letter that stops the export; *Put Back* takes it in again" },
   { label = "Folder or Test Install", serves = ["14.2.1", "14.2.4"] },

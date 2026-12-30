@@ -5,6 +5,7 @@ mod carry;
 mod choices;
 mod fit;
 mod fonts;
+mod listed;
 mod others;
 mod place;
 mod problems;
@@ -29,6 +30,7 @@ use after::Left;
 use carry::{Done, Fonts, Job, What, carry_out};
 use choices::Choices;
 use fit::Fit;
+use listed::Listed;
 use place::There;
 use problems::Checked;
 use styles::{Style, Variable, Words, key_of_variable};
@@ -80,6 +82,8 @@ pub struct Export {
     there: There,
     fit: Fit,
     outcome: Rc<RefCell<Outcome>>,
+    /// The list a problem led to; shown instead of everything else.
+    listed: RefCell<Option<Listed>>,
     opened: Opened,
 }
 
@@ -187,7 +191,7 @@ impl Export {
         if let Some(font) = cx.font().filter(|_| self.page == FONTS) {
             choices.without = self.without.iter().map(|name| (name.clone(), choices::stamp(font, name, &self.choices))).collect();
         }
-        Some(Job { what, folder, choices })
+        Some(Job { what, folder, choices, empty: Vec::new() })
     }
 
     /// Carries the export out once the window is drawn.
@@ -210,7 +214,8 @@ impl Export {
     }
 
     /// Installs, or first reads the version of the font that is installed from elsewhere.
-    fn begin(&self, cx: &Cx<'_>, job: Job, checked: &Checked) {
+    fn begin(&self, cx: &Cx<'_>, mut job: Job, checked: &Checked) {
+        job.empty.clone_from(&checked.empty);
         if !matches!(job.what, What::Install(_)) || checked.elsewhere.is_empty() {
             return self.start(cx, job);
         }
@@ -304,6 +309,7 @@ impl Export {
 impl Part for Export {
     fn closed(&mut self, _cx: &Cx<'_>) {
         self.outcome.borrow_mut().after = None;
+        *self.listed.borrow_mut() = None;
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -322,6 +328,13 @@ impl Part for Export {
             // Fields of two fonts are never the same field.
             ui.push_id(doc.id, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
+                let listed = self.listed.borrow_mut().take();
+                if let Some(listed) = listed {
+                    if self.list(ui, cx, &listed) {
+                        *self.listed.borrow_mut() = Some(listed);
+                    }
+                    return;
+                }
                 let after = self.outcome.borrow_mut().after.take();
                 let Some(after) = after else { return self.page(ui, cx, &styles, &variable) };
                 let left = match &after {

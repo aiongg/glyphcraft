@@ -3,12 +3,14 @@
 use std::collections::BTreeSet;
 
 use egui::Ui;
+use glyphcraft_kit::engine::lost_kerning::tells_pairs_left_out;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Value, gap, json, plain, sentence};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows};
 use glyphcraft_widgets::code_place::show_code;
 
 use super::Export;
+use super::listed::{Listed, empty_words};
 
 /// The problems that are listed at most.
 const MOST: usize = 200;
@@ -27,6 +29,8 @@ pub struct Checked {
     pub palettes: usize,
     /// The fonts of this family that are installed from elsewhere.
     pub elsewhere: Vec<String>,
+    /// The glyphs that are exported and have a character but no drawing.
+    pub empty: Vec<String>,
     problems: Vec<Problem>,
 }
 
@@ -41,6 +45,10 @@ enum Leads {
     Glyph(String),
     /// The error of the feature code, with its place.
     Code(Value),
+    /// The list of the empty glyphs.
+    Empty,
+    /// The kerning pairs this warning lists.
+    Kerning(String),
 }
 
 enum Settles {
@@ -116,12 +124,54 @@ pub fn short(warning: &str) -> (String, String) {
         let short = if rest.contains("zones.tooTall") { "zone too large".to_owned() } else { head(about) };
         return (String::new(), format!("Hints: {short}"));
     }
-    (String::new(), head(warning))
+    let (about, rest) = subject(warning);
+    if about == AUTOHINT || rest.starts_with("the stem analysis failed") || rest.contains("cannot be used for the stem analysis") {
+        let name = if about == AUTOHINT { String::new() } else { about };
+        return (name, autohint(rest));
+    }
+    (about, head(rest))
+}
+
+const AUTOHINT: &str = "PostScript autohinting";
+
+/// What a warning is about, when it begins with that, and what it says of it: `glyph `x`: why`, `control instructions, line 3: why`.
+fn subject(warning: &str) -> (String, &str) {
+    const KINDS: [&str; 5] = ["glyph ", "instance ", "master ", "feature ", ""];
+    let named = KINDS.iter().find_map(|kind| {
+        let (name, rest) = warning.strip_prefix(kind)?.strip_prefix('`')?.split_once('`')?;
+        let rest = rest.strip_prefix(": ").or_else(|| rest.strip_prefix(' '))?;
+        Some((name.to_owned(), rest))
+    });
+    if let Some(named) = named {
+        return named;
+    }
+    for (kind, name) in [("control instructions", "Control instructions"), ("feature code", "Features"), (AUTOHINT, AUTOHINT)] {
+        if let Some((line, rest)) = warning.strip_prefix(kind).and_then(|rest| rest.split_once(": "))
+            && (line.is_empty() || line.starts_with(", line ") || line == " is not possible")
+        {
+            return (if line.starts_with(',') { format!("{name}{line}") } else { name.to_owned() }, rest);
+        }
+    }
+    (String::new(), warning)
+}
+
+/// What the autohinter lacks.
+fn autohint(why: &str) -> String {
+    let words = [
+        ("no horizontal standard stem", "no horizontal stem set"),
+        ("no vertical standard stem", "no vertical stem set"),
+        ("fewer than 4 BlueValues", "too few alignment zones"),
+        ("alignment zones cannot be used", "alignment zones can’t be used"),
+        ("standard stems cannot be used", "stem widths can’t be used"),
+        ("stem analysis", "zones only"),
+    ];
+    let found = words.iter().find(|(part, _)| why.contains(part)).map(|(_, words)| (*words).to_owned());
+    format!("Autohint: {}", found.unwrap_or_else(|| head(why)))
 }
 
 /// The first part of a sentence, up to its reason.
 fn head(words: &str) -> String {
-    let end = [": ", " (", "; ", ", so ", ", because "].iter().filter_map(|sign| words.find(sign)).min().unwrap_or(words.len());
+    let end = [": ", " (", "; ", ", so ", ", because ", ", which "].iter().filter_map(|sign| words.find(sign)).min().unwrap_or(words.len());
     sentence(words.get(..end).unwrap_or(words))
 }
 
@@ -129,6 +179,7 @@ fn head(words: &str) -> String {
 pub fn row(font: &Font, bad: bool, glyph: Option<&str>, name: &str, words: &str, full: &str) -> ProblemRow {
     ProblemRow {
         bad,
+        bare: false,
         letter: glyph.map(|glyph| letter(font, glyph)).unwrap_or_default(),
         glyph: glyph.map(str::to_owned),
         name: name.to_owned(),
@@ -137,6 +188,17 @@ pub fn row(font: &Font, bad: bool, glyph: Option<&str>, name: &str, words: &str,
         button: None,
         leads: glyph.is_some(),
     }
+}
+
+/// The row that leads to the list of the empty glyphs.
+pub fn empty_row(font: &Font, count: usize) -> ProblemRow {
+    ProblemRow { leads: true, ..row(font, false, None, "", &empty_words(count), "") }
+}
+
+/// The row that leads to the list of the pairs left out; the pointer finds only the first line of the warning.
+pub fn kerning_row(font: &Font, warning: &str) -> ProblemRow {
+    let line = warning.lines().next().unwrap_or_default();
+    ProblemRow { leads: true, ..row(font, false, None, "", &head(line), &sentence(line)) }
 }
 
 fn about_glyph(glyph: Option<&str>) -> Leads {
@@ -212,6 +274,7 @@ impl Export {
                 out.files = found.get("files").filter(|_| fresh).and_then(Value::as_u64).and_then(|files| usize::try_from(files).ok());
                 out.color = found.get("color").and_then(Value::as_bool).unwrap_or(false);
                 out.palettes = found.get("palettes").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+                out.empty = list(found, "empty").filter_map(|name| name.as_str().map(str::to_owned)).collect();
                 out.elsewhere = list(found, "installedElsewhere").filter_map(|path| path.as_str().map(str::to_owned)).collect();
                 out.problems.extend(list(found, "errors").take(MOST).map(|one| error(font, &self.without, one)));
                 out.stops = !out.problems.is_empty();
@@ -241,12 +304,24 @@ impl Export {
             }
         }
         if let Some(Ok(found)) = answer.as_deref() {
+            if !out.empty.is_empty() {
+                let row = empty_row(font, out.empty.len());
+                out.problems.push(Problem { row, leads: Leads::Empty, settles: Settles::Nothing });
+            }
             let mut warnings: Vec<&str> = list(found, "warnings").filter_map(Value::as_str).collect();
             warnings.sort_by_key(|warning| place(warning));
             for warning in warnings.into_iter().take(MOST) {
                 let glyph = named(font, warning);
                 // The engine looks at the drawings before it takes the left out ones away.
                 if warning.contains(FOLDS) && glyph.is_some_and(|glyph| self.without.contains(glyph)) {
+                    continue;
+                }
+                if tells_pairs_left_out(warning) {
+                    out.problems.push(Problem {
+                        row: kerning_row(font, warning),
+                        leads: Leads::Kerning(warning.to_owned()),
+                        settles: Settles::Nothing,
+                    });
                     continue;
                 }
                 let (name, words) = short(warning);
@@ -276,6 +351,8 @@ impl Export {
             Some(ProblemHit::Open(at)) => match checked.problems.get(at).map(|one| &one.leads) {
                 Some(Leads::Glyph(name)) => self.opened.glyph(cx, name),
                 Some(Leads::Code(error)) => show_code(ui, cx, error),
+                Some(Leads::Empty) => *self.listed.borrow_mut() = cx.font().map(|font| Listed::empty(font, &checked.empty)),
+                Some(Leads::Kerning(words)) => *self.listed.borrow_mut() = cx.font().and_then(|font| Listed::kerning(font, words)),
                 _ => {}
             },
             Some(ProblemHit::Button(at)) => match checked.problems.get(at).map(|one| &one.settles) {

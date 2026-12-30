@@ -8,7 +8,7 @@ use glyphcraft_kit::{Look, gap, icons, size};
 use super::{Drawn, Paper, edge, glyph, wide};
 
 pub const PROBLEM_ROW: f32 = 44.0;
-/// How many rows are seen at once; the rest scrolls.
+/// How many rows are seen at once where nothing else is asked for; the rest scrolls.
 const SEEN: usize = 4;
 /// The room of the glyph.
 const GLYPH: f32 = 26.0;
@@ -19,6 +19,8 @@ const BUTTON: f32 = 110.0;
 pub struct ProblemRow {
     /// It stops what one wants to do: the sign is that of an error.
     pub bad: bool,
+    /// It stands under another row, or in a list of one kind of problem, and has no sign.
+    pub bare: bool,
     /// The glyph it is about; its picture stands before its name.
     pub glyph: Option<String>,
     /// What stands in the place of its picture while it has none.
@@ -39,16 +41,21 @@ pub enum ProblemHit {
     Button(usize),
 }
 
-pub struct ProblemRows<'a>(&'a [ProblemRow]);
+pub struct ProblemRows<'a>(&'a [ProblemRow], usize);
 
 impl<'a> ProblemRows<'a> {
     pub fn new(rows: &'a [ProblemRow]) -> ProblemRows<'a> {
-        ProblemRows(rows)
+        ProblemRows(rows, SEEN)
+    }
+
+    /// At most `rows` are seen at once.
+    pub fn seen(self, rows: usize) -> Self {
+        ProblemRows(self.0, rows)
     }
 
     pub fn show(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) -> Option<ProblemHit> {
         let count = self.0.len();
-        let height = count.min(SEEN) as f32 * PROBLEM_ROW + 2.0;
+        let height = count.min(self.1) as f32 * PROBLEM_ROW + 2.0;
         let mut hit = None;
         Paper { name: "problems", height, total: count as f32 * PROBLEM_ROW, step: Some(PROBLEM_ROW), ..Paper::default() }.show(
             ui,
@@ -75,7 +82,7 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &ProblemRow, drawn: Option<Drawn
     let about = one.glyph.as_deref().unwrap_or(&one.name);
     let response = ui.interact(rect, ui.scope_id().with(("problem", at)), if one.leads { Sense::click() } else { Sense::hover() });
     let role = if one.leads { Role::Button } else { Role::Label };
-    response.widget_info(|| WidgetInfo::labeled(role, true, format!("{about} {}", one.words)));
+    response.widget_info(|| WidgetInfo::labeled(role, true, format!("{about} {}", one.words).trim().to_owned()));
     if one.leads && response.hovered() {
         ui.painter().rect_filled(rect.shrink(1.0), size::RADIUS - 1.0, look.hover);
     }
@@ -84,7 +91,9 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &ProblemRow, drawn: Option<Drawn
     }
     let inner = rect.shrink2(vec2(gap::M, 0.0));
     let (sign, ink) = if one.bad { ("error", look.bad) } else { ("warning", look.warn) };
-    icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, inner.center().y), sign, size::ICON, ink);
+    if !one.bare {
+        icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, inner.center().y), sign, size::ICON, ink);
+    }
     let mut left = inner.left() + size::ICON + gap::M;
     if let Some(name) = &one.glyph {
         // A letter stands in its place with half an em around it.

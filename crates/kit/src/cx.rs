@@ -145,6 +145,12 @@ fn as_in_window(command: &str, words: &str) -> String {
     names.iter().fold(words.to_owned(), |words, (name, window)| words.replace(&format!("`{name}`"), window))
 }
 
+/// Whether `name` is made of a character code, such as `uni0416`: a finished font has it where the source had a name in words.
+pub fn is_code_name(name: &str) -> bool {
+    let digits = name.strip_prefix("uni").or_else(|| name.strip_prefix('u')).unwrap_or_default();
+    (4..=6).contains(&digits.len()) && digits.bytes().all(|byte| byte.is_ascii_digit() || (b'A'..=b'F').contains(&byte))
+}
+
 /// A sentence of the engine as the window shows it: with a capital at the start and names in quotation marks.
 pub fn sentence(words: &str) -> String {
     let words = quoted(&without_places(words));

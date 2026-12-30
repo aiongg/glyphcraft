@@ -5,9 +5,10 @@
 //! under a temporary name beside its place before the first one moves. A run that fails leaves the folder as it was. When a move
 //! fails halfway, the files moved before it are taken out again and those they replaced are put back.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_compile::{Flavour, information};
+use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::{Map, Value, json};
 
 use super::compile::{self, Container, Dest, Sink};
@@ -40,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Export of Fonts",
             [],
             None,
-            "{static?: […], variable?: {…}, destination?: folder, testInstall?: bool} what would stop file.exportFonts with these parameters, without writing anything → {errors: [as in file.exportCheck, each once for all runs; kind \"file\" with file: two fonts get this file name], skipped, warnings: [text], files: how many font files it would write, color: whether the font has color, palettes: how many color palettes it has, installedElsewhere?: as in file.exportCheck}",
+            "{static?: […], variable?: {…}, destination?: folder, testInstall?: bool} what would stop file.exportFonts with these parameters, without writing anything → {errors: [as in file.exportCheck, each once for all runs; kind \"file\" with file: two fonts get this file name], skipped, warnings: [text], files: how many font files it would write, color: whether the font has color, palettes: how many color palettes it has, empty: [names of the glyphs that are exported and have a character, but no drawing in any layer; not space and others that are empty by nature], installedElsewhere?: as in file.exportCheck}",
             has_doc,
             check
         )
@@ -202,12 +203,14 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     let mut named: HashSet<String> = HashSet::new();
     let mut shared: BTreeSet<String> = BTreeSet::new();
     let mut files = 0usize;
+    let mut exported: HashSet<String> = HashSet::new();
     for (tab, params) in &list {
         let (checked, names, idle) = match tab {
             Tab::Otf => {
                 let p = Params::new("file.exportStatic", params)?;
                 let chosen = super::compile_export::subset(&p, &doc.font)?;
                 let font = chosen.as_ref().unwrap_or(&doc.font);
+                exported.extend(exported_glyphs(font));
                 let plan = super::compile_export::static_plan(s, &p, font)?;
                 let build = Build::Static { jobs: &plan.jobs, req: &plan.req };
                 let mut checked = Subject { font, ..export_check::subject(s, doc, build)? }.check(&mut found, MAX_JOBS)?;
@@ -233,6 +236,7 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
                 let plain = if p.opt_str("outlines")? == Some("cff2") { "otf" } else { "ttf" };
                 let chosen = super::compile_export::subset(&p, &doc.font)?;
                 let font = chosen.as_ref().unwrap_or(&doc.font);
+                exported.extend(exported_glyphs(font));
                 let settings = compile::picked_settings(&p, font)?;
                 let build = Build::Variable { settings: &settings, dest: &dest, flavours: &[Flavour::TrueType], containers: &containers };
                 let checked = Subject { font, ..export_check::subject(s, doc, build)? }.check(&mut found, MAX_JOBS)?;
@@ -282,6 +286,7 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     out.insert("skipped".into(), json!(skipped));
     out.insert("warnings".into(), json!(warnings));
     out.insert("files".into(), json!(files));
+    out.insert("empty".into(), json!(empty_glyphs(&doc.font, &exported)));
     let color = glyphcraft_color::export::has_color_layers(&doc.font);
     out.insert("color".into(), json!(color));
     out.insert("palettes".into(), json!(export_palettes::count(&doc.font)));
@@ -291,6 +296,44 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
         out.insert("installedElsewhere".into(), json!(found));
     }
     Ok(Value::Object(out))
+}
+
+fn exported_glyphs(font: &Font) -> impl Iterator<Item = String> {
+    font.glyphs.iter().filter(|glyph| glyph.export).map(|glyph| glyph.name.to_string())
+}
+
+/// The glyphs of `exported` that have a character but nothing drawn, in the order of the font. A glyph made only of empty ones
+/// is empty too. Color, SVG and pixel layers count as drawings, kept versions don't.
+fn empty_glyphs(font: &Font, exported: &HashSet<String>) -> Vec<String> {
+    let mut drawn: HashSet<String> = HashSet::new();
+    let mut used_in: HashMap<String, Vec<String>> = HashMap::new();
+    let mut next: Vec<String> = Vec::new();
+    for glyph in font.glyphs.iter() {
+        let mut own = false;
+        for layer in glyph.layers.iter().filter(|layer| !layer.is_backup_layer()) {
+            let pictured = layer.info.attrs.svg || layer.info.attrs.sbix_size.is_some();
+            own |= pictured && layer.info.image.is_some();
+            for shape in &layer.shapes {
+                match shape {
+                    Shape::Component(part) => used_in.entry(part.glyph.clone()).or_default().push(glyph.name.to_string()),
+                    _ => own = true,
+                }
+            }
+        }
+        if own {
+            next.push(glyph.name.to_string());
+        }
+    }
+    while let Some(name) = next.pop() {
+        next.extend(used_in.remove(&name).unwrap_or_default());
+        drawn.insert(name);
+    }
+    let blank = |glyph: &Glyph| glyph.unicodes.iter().all(|code| glyphcraft_model::glyphdata::is_blank(*code));
+    font.glyphs
+        .iter()
+        .filter(|glyph| !blank(glyph) && !drawn.contains(glyph.name.as_str()) && exported.contains(glyph.name.as_str()))
+        .map(|glyph| glyph.name.to_string())
+        .collect()
 }
 
 fn keep_choices(s: &mut Session, v: &Value) -> Result<Value> {

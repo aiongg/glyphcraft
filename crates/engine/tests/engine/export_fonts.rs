@@ -51,6 +51,27 @@ fn a_failing_variable_part_leaves_the_old_static_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Exported glyphs with a character and no drawing are named, also those made only of empty ones; a space is empty by nature.
+#[test]
+fn the_check_names_the_empty_glyphs() {
+    let dir = temp("empty");
+    let mut s = open(&dir, TWO_MASTERS);
+    for (name, codes) in [("H", json!(["0048"])), ("Hbar", json!(["0126"])), ("space", json!(["0020"])), ("part", json!([]))] {
+        if s.font().unwrap().glyph(name).is_none() {
+            s.execute("glyph.newGlyph", &json!({"name": name, "unicodes": codes})).unwrap();
+        }
+    }
+    let empty = |s: &mut Session| {
+        let found = s.query("file.exportFontsCheck", &json!({"static": [{"strict": false}]})).unwrap();
+        found["empty"].as_array().unwrap().iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()
+    };
+    let before = empty(&mut s);
+    assert!(before.contains(&"H".to_owned()) && before.contains(&"Hbar".to_owned()), "{before:?}");
+    assert!(!before.contains(&"space".to_owned()) && !before.contains(&"part".to_owned()), "{before:?}");
+    s.execute("glyph.addComponent", &json!({"glyph": "Hbar", "component": "H"})).unwrap();
+    assert_eq!(empty(&mut s), before);
+}
+
 /// Two files of one name, here of a static and of the variable font, are refused, by the check too.
 #[test]
 fn two_files_of_one_name_are_refused() {

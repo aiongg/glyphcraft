@@ -120,7 +120,7 @@ ref = "Glyphs"
 serves = ["10.1.3", "5.1.1", "5.1.2"]
 buttons = "*Cancel*, **Add**"
 rows = [
-  { label = "Name field", serves = ["10.1.3", "5.1.2", "5.1.5", "7.1.1"], note = "characters, names, codes, ranges, recipes such as `e+acutecomb=eacute`" },
+  { label = "Name field", serves = ["10.1.3", "5.1.2", "5.1.5", "7.1.1"], note = "characters, names, codes, ranges, recipes such as `e+acutecomb=eacute` or `a+030D`" },
   { label = "What will be added", serves = ["10.1.3", "7.1.1", "5.1.2"], note = "a row for each glyph: picture, name, code, and whether it is built from components, comes in empty or is in the font; unknown parts and names without a use are pointed out" },
   { label = "Also Found", serves = ["10.1.3"], note = "other glyphs that fit the words; a click takes one" },
 ]
@@ -698,7 +698,7 @@ rows = [
 id = "23.5.5"
 name = "What Is Missing"
 what = "What didn’t come in, with the letters concerned."
-how = "After opening a finished font or a file of another app. Again with *File › What Is Missing…*"
+how = "After opening a font when something is known to be missing. Again with *File › What Is Missing…*, which also lists what a finished font can’t tell."
 when = "v1"
 ref = "Glyphs"
 serves = ["14.1.2"]
