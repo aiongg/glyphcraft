@@ -1134,7 +1134,8 @@ fn axis_info(
     // there would look like the default. One that goes on past another master stays, and no font is written (`goes_past`).
     let (low, high) = (designs.iter().copied().fold(origin, f64::min), designs.iter().copied().fold(origin, f64::max));
     let span = match (same(low, origin), same(high, origin)) {
-        (true, true) => (origin, origin),
+        // No master moves on the axis: a range the source states is there for alternate layers and rules (below).
+        (true, true) => (f64::NEG_INFINITY, f64::INFINITY),
         (below, above) => (if below { origin } else { f64::NEG_INFINITY }, if above { origin } else { f64::INFINITY }),
     };
     let explicit_ends = explicit_ends.map(|(umin, umax)| (axes::covered_end(&map, span, umin), axes::covered_end(&map, span, umax)));
@@ -1569,10 +1570,11 @@ pub(crate) mod tests {
         assert_eq!(part(middle, &three, "m1", [100.0, 200.0, 400.0], [None, None, Some(250.0)]), (100.0, 250.0, 250.0));
         let low = [(400.0, 40.0), (500.0, 40.0), (800.0, 160.0)];
         assert_eq!(part(&low, &[&[40.0], &[160.0]], "m0", [400.0, 500.0, 800.0], [None, Some(500.0), None]), (400.0, 400.0, 800.0));
-        // A part that begins at a master only nearly at the map's design value.
+        // A part that begins at a master only nearly at the map's design value. No master stands above it, so the font's
+        // axis ends there, and so does the part.
         let long = [(200.0, 20.0), (900.0, 30.0), (1000.0, 40.0)];
         let near: [&[f64]; 2] = [&[20.0], &[30.000000001]];
-        assert_eq!(part(&long, &near, "m1", [200.0, 900.0, 1000.0], [Some(900.0), None, Some(950.0)]), (900.0, 900.0, 950.0));
+        assert_eq!(part(&long, &near, "m1", [200.0, 900.0, 1000.0], [Some(900.0), None, Some(950.0)]), (900.0, 900.0, 900.0));
 
         // An ordinary map written with six decimals, the masters at the thirds themselves.
         let whole = |map: &[(f64, f64)], origin: &str, stated: Option<f64>| {
@@ -1897,7 +1899,8 @@ pub(crate) mod tests {
         assert!(gap.contains("the Weight axis alone above the origin `Thin Narrow`"), "{gap}");
     }
 
-    /// The ends of an axis past its masters, by the map or a stated range, are no gap of the origin. A stated range
+    /// The ends of an axis past its masters, by the map or a stated range, are no gap of the origin. An end beyond the origin
+    /// where no master stands is cut to the origin. A stated range
     /// holds also where no master moves; a map alone gives such an axis none, as in the oracles.
     #[test]
     fn an_axis_may_reach_past_its_masters() {
@@ -1906,11 +1909,11 @@ pub(crate) mod tests {
         type Case = (&'static str, &'static [f64], Points, Option<Ends>, Ends);
         const MAP: Points = &[(300.0, 30.0), (400.0, 80.0), (700.0, 200.0), (900.0, 250.0)];
         let cases: [Case; 8] = [
-            ("a map to both sides", &[80.0, 200.0], MAP, None, (300.0, 400.0, 900.0)),
-            ("a map below", &[80.0, 200.0], &MAP[..3], None, (300.0, 400.0, 700.0)),
+            ("a map to both sides", &[80.0, 200.0], MAP, None, (400.0, 400.0, 900.0)),
+            ("a map below", &[80.0, 200.0], &MAP[..3], None, (400.0, 400.0, 700.0)),
             ("a map above", &[80.0, 200.0], &MAP[1..], None, (400.0, 400.0, 900.0)),
-            ("a range to both sides", &[400.0, 700.0], &[], Some((300.0, 400.0, 900.0)), (300.0, 400.0, 900.0)),
-            ("a range below", &[400.0, 700.0], &[], Some((300.0, 400.0, 700.0)), (300.0, 400.0, 700.0)),
+            ("a range to both sides", &[400.0, 700.0], &[], Some((300.0, 400.0, 900.0)), (400.0, 400.0, 900.0)),
+            ("a range below", &[400.0, 700.0], &[], Some((300.0, 400.0, 700.0)), (400.0, 400.0, 700.0)),
             ("a range above", &[400.0, 700.0], &[], Some((400.0, 400.0, 900.0)), (400.0, 400.0, 900.0)),
             ("a range where nothing moves", &[400.0, 400.0], &[], Some((300.0, 400.0, 900.0)), (300.0, 400.0, 900.0)),
             ("a map where nothing moves", &[80.0, 80.0], MAP, None, (80.0, 80.0, 80.0)),
