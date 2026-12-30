@@ -884,14 +884,7 @@ impl Listing {
 
     /// Keeps the font's part in `font`.
     pub(super) fn put_in(&self, p: &Params, font: &mut Font) -> Result<()> {
-        let ids = self.kept.as_deref().unwrap_or_default();
-        let data = &mut Arc::make_mut(&mut font.info).user_data;
-        if ids.is_empty() {
-            record::remove(data, LANGUAGES_RECORD);
-            return Ok(());
-        }
-        record::put(data, record::Kind::Made, LANGUAGES_RECORD, &json!(ids)).map_err(|e| p.bad(e))?;
-        Ok(())
+        keep_languages(font, self.kept.as_deref().unwrap_or_default()).map_err(|e| p.bad(e))
     }
 
     pub(super) fn store_scripts(&self, s: &mut Session) -> Result<()> {
