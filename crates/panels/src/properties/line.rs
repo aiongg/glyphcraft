@@ -15,11 +15,11 @@ const SIZES: std::ops::RangeInclusive<f64> = 8.0..=2000.0;
 
 pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
     let Some((font, tab)) = cx.font().zip(cx.tab()) else { return };
-    let Some(line) = tab.lines().get(tab.line_now()) else { return };
+    let Some((at, line)) = cx.line_now().and_then(|at| Some((at, tab.lines().get(at)?))) else { return };
     let own = line.master.as_ref().and_then(|id| font.masters.iter().position(|master| master.id == *id));
     let now = own.or((!font.masters.is_empty()).then_some(0));
     let master = now.and_then(|at| font.masters.get(at)).map_or("", |master| master.id.as_str());
-    let name = format!("Line {}", tab.line_now().saturating_add(1));
+    let name = format!("Line {}", at.saturating_add(1));
     let sample = Letters::of(cx, &SAMPLE, master);
     Head { wide: sample.paper(), ..Head::new(&name) }.show(ui, |ui, paper| sample.paint(ui, cx, paper, Look::of(ui).ink));
     rule(ui);
@@ -30,7 +30,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
         {
             let new = new.clamp(*SIZES.start(), *SIZES.end());
             cx.change_tab(move |tab| {
-                if let Some(line) = tab.line_mut(tab.line_now()) {
+                if let Some(line) = tab.line_mut(at) {
                     line.size = new;
                 }
             });
@@ -38,7 +38,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
         let names: Vec<&str> = font.masters.iter().map(|master| master.name.as_str()).collect();
         if let Some(master) = choice(ui, "Line Master", now, &names).and_then(|at| font.masters.get(at)) {
             let id = master.id.clone();
-            cx.change_tab(move |tab| tab.set_line_master(&id));
+            cx.change_tab(move |tab| tab.set_master_of(at, &id));
         }
     });
 }

@@ -143,6 +143,9 @@ pub struct App {
     /// Which tools have something to do, as craft was told last.
     pub(crate) tools_work: Option<[bool; Tool::ALL.len()]>,
     pub(crate) own_keys: keys::Own,
+    /// What the keys of this frame ran, until craft's own output comes, and the keys that are still down after it.
+    pub(crate) key_rows: Vec<Fired>,
+    pub(crate) keys_down: Vec<egui::Key>,
     control: Option<Control>,
     /// Agents the person lets into the window; `None` in tests.
     pub(crate) agents: Option<Agents>,
@@ -221,6 +224,8 @@ impl App {
             input: keys::input(),
             tools_work: None,
             own_keys: keys::Own::default(),
+            key_rows: Vec::new(),
+            keys_down: Vec::new(),
             control: None,
             agents: None,
             native: None,
@@ -750,7 +755,11 @@ impl ShellApp for App {
     }
 
     fn output(&mut self, output: FrameOutput) {
-        self.whole("the keys", |app| app.take_fired(output.fired));
+        self.whole("the keys", |app| {
+            let mut fired = std::mem::take(&mut app.key_rows);
+            fired.extend(output.fired);
+            app.take_fired(fired);
+        });
     }
 
     fn logic(&mut self, ctx: &egui::Context) {

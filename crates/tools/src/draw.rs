@@ -7,6 +7,7 @@
 //! | drag | a node with two handles; the segment before it is a curve |
 //! | `Alt` during the drag | only the outgoing handle follows the pointer; the incoming one stays (a corner with handles) |
 //! | `Cmd` during the drag | only the outgoing handle's length changes; both handles keep their angle |
+//! | `Alt`+drag from a node that is no end to go on from | a handle is pulled out of it ([`crate::pull`]); without a drag the press is a click |
 //! | `Space` during the drag | the node moves, with its handles |
 //! | `Shift` | the new node keeps to 45° steps from the previous one, a dragged handle to 45° steps from its node |
 //! | click the last node of the path being drawn | its handle towards the next node goes: a straight segment follows; a drag pulls out a new one |
@@ -45,6 +46,7 @@ use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
 use crate::hit::{Hit, HitResult, hit_test, segment_test};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, Sign};
+use crate::pull::Pull;
 use crate::scene::Scene;
 use crate::segment::segments;
 use crate::selection::{Item, Selection};
@@ -330,7 +332,7 @@ enum Aim {
     /// A node goes.
     Delete { shape: usize, node: usize },
     /// A path opens at a node, with these steps; `ends` is the node its last end is then.
-    Open { shape: usize, end: usize, steps: Vec<Value> },
+    Open { shape: usize, node: usize, end: usize, steps: Vec<Value> },
     /// A new node, on what is under the pointer.
     Place(Option<HitResult>),
 }
@@ -473,6 +475,8 @@ enum Gesture {
         h: Box<Handles>,
         d: Drawing,
     },
+    /// A press with `Alt` on a node: a drag pulls a handle out of it. Without one, the press is made again as a plain click.
+    Node(Box<Pull>, PointerEvent),
     /// A press whose command runs on release, and the node to select then.
     Click(Invocation, Option<(usize, usize)>),
 }
@@ -674,7 +678,7 @@ impl DrawTool {
         let steps = open_steps(path, &Selection::new().targets(scene), (shape, node), scene.layer.shapes.len())?;
         // A closed path gets its first node a second time, as its last; an open one ends at the node.
         let end = if path.closed { path.nodes.len() } else { node };
-        Some(Aim::Open { shape, end, steps })
+        Some(Aim::Open { shape, node, end, steps })
     }
 
     fn is_near(&self, cx: &Context<'_>, a: Point, b: Point) -> bool {
@@ -707,7 +711,20 @@ impl DrawTool {
             stroke: stroked::pen(&cx.settings),
             sent: None,
         };
-        let placing = match self.aim(cx, ev.pos) {
+        let aim = self.aim(cx, ev.pos);
+        let node = match &aim {
+            Aim::Delete { shape, node } | Aim::Open { shape, node, .. } => Some((*shape, *node)),
+            Aim::Place(Some(HitResult { hit: Hit::Node { shape, node }, .. })) => Some((*shape, *node)),
+            _ => None,
+        };
+        if ev.mods.alt
+            && let Some(pull) = node.and_then(|node| Pull::of(cx, node, ev.pos, false))
+        {
+            let plain = Modifiers { alt: false, ..ev.mods };
+            self.gesture = Gesture::Node(Box::new(pull), PointerEvent { mods: plain, ..*ev });
+            return out;
+        }
+        let placing = match aim {
             Aim::Pull { d, at } => {
                 self.gesture = Gesture::Pull { h: Box::new(Handles::new(at, ev.pos, ev.mods, None)), d };
                 return out;
@@ -722,7 +739,7 @@ impl DrawTool {
                 self.gesture = Gesture::Click(Invocation::new("edit.delete", params(&base, json!({"points": [[shape, node]]}))), None);
                 return out;
             }
-            Aim::Open { shape, end, steps } => {
+            Aim::Open { shape, end, steps, .. } => {
                 self.gesture = Gesture::Click(batch(OPEN_PATH, steps), Some((shape, end)));
                 return out;
             }
@@ -761,6 +778,7 @@ impl DrawTool {
                 }
             }
             Gesture::Pull { h, .. } => h.update(&cx.view, threshold, ev.pos, ev.mods, false),
+            Gesture::Node(pull, _) => out.extend(pull.update(cx, ev.pos, ev.mods)),
             Gesture::Click(..) => {}
             Gesture::Idle => out.handled = false,
         }
@@ -773,6 +791,16 @@ impl DrawTool {
         self.space = false;
         match std::mem::take(&mut self.gesture) {
             Gesture::Idle => out.handled = false,
+            Gesture::Node(mut pull, press) => {
+                out.extend(pull.update(cx, ev.pos, ev.mods));
+                match pull.finish() {
+                    Some(done) => out.push(done),
+                    None => {
+                        out.extend(self.down(cx, &press));
+                        out.extend(self.up(cx, &PointerEvent { kind: ev.kind, ..press }));
+                    }
+                }
+            }
             Gesture::Click(invocation, select) => {
                 self.done_at = Some(ev.pos);
                 out.push(Action::Run { invocation });
@@ -824,8 +852,10 @@ impl DrawTool {
     /// Ends the press in progress; an interaction it began is cancelled.
     fn end_gesture(&mut self) -> Output {
         let mut out = Output::default();
-        if let Gesture::Placing(_) = std::mem::take(&mut self.gesture) {
-            out.push(Action::Cancel);
+        match std::mem::take(&mut self.gesture) {
+            Gesture::Placing(_) => out.push(Action::Cancel),
+            Gesture::Node(pull, _) => out.actions.extend(pull.cancel()),
+            _ => {}
         }
         out
     }
@@ -1030,6 +1060,10 @@ impl Tool for DrawTool {
                 let last = h.last;
                 h.update(&cx.view, threshold, last, mods, false);
             }
+            Gesture::Node(pull, _) => {
+                let last = pull.last_pos;
+                out.extend(pull.update(cx, last, mods));
+            }
             Gesture::Click(..) | Gesture::Idle => {}
         }
         out
@@ -1055,6 +1089,7 @@ impl Tool for DrawTool {
         match &self.gesture {
             Gesture::Placing(p) => p.h.overlays(true),
             Gesture::Pull { h, .. } => h.overlays(false),
+            Gesture::Node(pull, _) => pull.overlays(),
             Gesture::Click(..) => Vec::new(),
             Gesture::Idle => {
                 let mut v = self.rubber_band();

@@ -102,7 +102,7 @@ pub(crate) struct Hand {
 /// The letters under a press.
 #[derive(Clone, Copy, Default)]
 struct Under {
-    /// The one whose black it is on, other than the open one.
+    /// The one in whose box and on whose black it is, other than the open one.
     ink: Option<At>,
     /// It is in the box of the open letter.
     own: bool,
@@ -117,17 +117,19 @@ impl Under {
         // The other masters stand in the place of the letters beside the open one.
         let hidden = |line: usize| line == open.line && matching::is_on(page);
         let boxes = || page.plan.letters_at(x, y).map(|letter| letter.at);
-        let on = |letter: &&crate::plan::Letter, scale: f64, high: f64| {
-            let near = letter.left() - high <= x && x <= letter.left() + letter.advance + high;
-            near && letter.part_of.is_none()
+        // A letter without a width has no box: its black counts there.
+        let on = |letter: &&crate::plan::Letter, scale: f64| {
+            let boxed = letter.advance <= 0.0 || (letter.left()..letter.left() + letter.advance).contains(&x);
+            boxed
+                && letter.part_of.is_none()
                 && page
                     .cx
                     .letters
                     .outline(doc, &letter.glyph, &letter.master)
                     .is_some_and(|path| kurbo::Shape::contains(&*path, kurbo::Point::from(page.in_glyph((x, y), letter, scale))))
         };
-        let rows = page.plan.rows.iter().filter(|row| (row.head..row.deep).contains(&y) && row.scale > 0.0 && !hidden(row.line));
-        let mut inks = rows.flat_map(|row| row.letters.iter().filter(move |letter| on(letter, row.scale, row.bottom - row.top)));
+        let rows = page.plan.rows.iter().filter(|row| row.boxes(y) && row.scale > 0.0 && !hidden(row.line));
+        let mut inks = rows.flat_map(|row| row.letters.iter().filter(move |letter| on(letter, row.scale)));
         Under {
             ink: inks.find(|letter| letter.at != open).map(|letter| letter.at),
             own: boxes().any(|place| place == open),

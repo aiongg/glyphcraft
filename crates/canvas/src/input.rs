@@ -192,6 +192,7 @@ fn moved(ui: &Ui, response: &Response, page: &Page<'_>, pans: bool) {
         } else {
             camera.x -= f64::from(scroll.x) / camera.scale;
             camera.y -= f64::from(scroll.y) / camera.scale;
+            camera = camera::in_sight(page, camera);
         }
     }
     let hand = (pans || page.cx.tool() == Tool::Hand) && response.dragged_by(PointerButton::Primary);
@@ -199,6 +200,7 @@ fn moved(ui: &Ui, response: &Response, page: &Page<'_>, pans: bool) {
         let by = response.drag_delta();
         camera.x -= f64::from(by.x) / camera.scale;
         camera.y -= f64::from(by.y) / camera.scale;
+        camera = camera::in_sight(page, camera);
     }
     if camera != page.camera {
         page.cx.change_tab(move |tab| tab.camera = Some(camera));

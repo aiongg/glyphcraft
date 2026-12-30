@@ -57,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// What clipboard text holds; one of [`FLAVOURS`].
-pub(super) fn flavour_of(text: &str) -> &'static str {
+pub fn flavour_of(text: &str) -> &'static str {
     let t = text.trim_start_matches('\u{feff}').trim_start();
     let object = t.starts_with('{');
     if super::glyph_set::looks_like_glyphs(t) {

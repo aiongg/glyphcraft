@@ -245,15 +245,22 @@ impl<'a> Cx<'a> {
         self.tab()?.open_letter().filter(|_| self.selected_letters().len() < 2)
     }
 
+    /// The line one works in: while one types the cursor's, which may have no letter yet, else the open letter's.
+    pub fn line_now(&self) -> Option<usize> {
+        let tab = self.tab()?;
+        Some(if self.types_line() { tab.caret().line } else { tab.line_now() })
+    }
+
     /// The id of the master in hand: that of the line one works in, or that of the Glyphs view; else the font's first.
     pub fn master(&self) -> Option<&'a str> {
         let font = self.font()?;
         let chosen = match self.tab() {
             Some(tab) => {
                 let typed = tab.text_selection().filter(|_| self.tool() == Tool::Text).map(|(from, _)| Place { line: from.line, letter: from.at });
-                match typed.or(tab.open_place()) {
+                let line = self.line_now()?;
+                match typed.or(tab.open_place().filter(|place| place.line == line)) {
                     Some(place) => return self.master_at(place),
-                    None => tab.lines().get(tab.line_now()).and_then(|line| line.master.as_deref()),
+                    None => tab.lines().get(line).and_then(|line| line.master.as_deref()),
                 }
             }
             None => self.stand.master.as_deref(),

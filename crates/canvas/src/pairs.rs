@@ -26,7 +26,7 @@ pub(crate) struct Level {
 
 /// The line of the tab one works in.
 fn rows<'a>(page: &'a Page<'_>) -> impl Iterator<Item = &'a Row> {
-    let line = page.cx.tab().map(|tab| tab.line_now());
+    let line = page.cx.line_now();
     page.plan.rows.iter().filter(move |row| Some(row.line) == line)
 }
 

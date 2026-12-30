@@ -340,7 +340,7 @@ impl Proof {
             HINTS => (!self.hinted(cx)).then_some("No hints or alignment zones."),
             SELECTED => (cx.stand.picked.is_empty() && cx.tab().and_then(|tab| tab.open_letter()).is_none()).then_some("No glyph is selected."),
             BESIDE => cx.doc().and_then(|doc| doc.path.as_ref()).is_none().then_some("Save the font first."),
-            LINE => match cx.tab().map(|tab| tab.lines().get(tab.line_now()).is_some_and(|line| !line.letters.is_empty())) {
+            LINE => match cx.tab().zip(cx.line_now()).map(|(tab, at)| tab.lines().get(at).is_some_and(|line| !line.letters.is_empty())) {
                 None => Some("No line is open."),
                 Some(false) => Some("The current line is empty."),
                 Some(true) => None,
@@ -428,8 +428,8 @@ impl Proof {
 
     /// The current line of the tab as it is to be set on paper.
     fn line(&self, cx: &Cx<'_>, page: [f64; 2], color: bool) -> Result<Set, &'static str> {
-        let tab = cx.tab().ok_or("No line is open.")?;
-        let line = tab.lines().get(tab.line_now()).filter(|line| !line.letters.is_empty()).ok_or("The current line is empty.")?;
+        let (tab, at) = cx.tab().zip(cx.line_now()).ok_or("No line is open.")?;
+        let line = tab.lines().get(at).filter(|line| !line.letters.is_empty()).ok_or("The current line is empty.")?;
         let font = cx.font().ok_or("No font is open.")?;
         let master = line.master.clone().or_else(|| font.masters.first().map(|master| master.id.clone())).ok_or("The font has no master.")?;
         Ok(Set {

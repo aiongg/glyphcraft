@@ -9,6 +9,7 @@ use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, FieldLayout, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
 use craft::ui::form::Field;
 use craft::ui::pickers::Select;
+use craft::ui::runtime::env::{WheelScope, with_env};
 use craft::ui::runtime::focus::{self, FocusRequest, FocusTarget};
 use craft::ui::sections::Section;
 use craft::ui::style::GlyphRole;
@@ -242,11 +243,13 @@ pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: boo
     let (mut response, mut entered) = (None, None);
     let frame = wide(ui, width, |ui| {
         let frame = Rect::from_min_size(ui.max_rect().min, vec2(width, size::CONTROL));
-        roomy(ui, name, enabled, |ui| {
-            let field = NumberField::new(name.to_owned(), Bind::given(held.or(value))).enabled(enabled).sizing(Sizing::FillWidth);
-            let out = field.id_salt(name.to_owned()).label_scrub_only().show(ui);
-            entered = out.events.committed().copied().or(entered);
-            response = Some(out.response.clone());
+        wheel_over(ui, frame, |ui| {
+            roomy(ui, name, enabled, |ui| {
+                let field = NumberField::new(name.to_owned(), Bind::given(held.or(value))).enabled(enabled).sizing(Sizing::FillWidth);
+                let out = field.id_salt(name.to_owned()).label_scrub_only().show(ui);
+                entered = out.events.committed().copied().or(entered);
+                response = Some(out.response.clone());
+            });
         });
         frame
     });
@@ -256,6 +259,13 @@ pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: boo
     }
     scrub::arrows(ui, frame, id, steps, Count::Multiples, false, Some(response.id));
     stepped.map(Some).or(entered)
+}
+
+/// Shows a field that takes the wheel only while the pointer is over `frame`, also while it has the cursor. Else the wheel
+/// scrolls what is under the pointer.
+pub fn wheel_over<R>(ui: &mut Ui, frame: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let over = ui.input(|input| input.pointer.hover_pos()).is_some_and(|at| frame.contains(at));
+    with_env(ui, |set| set.wheel = Some(if over { WheelScope::Plain } else { WheelScope::Scroll }), add)
 }
 
 /// A field with room for the arrows before its number. craft may run `add` more than once, and each run has to show the
@@ -311,12 +321,14 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
         let (mut response, mut entered) = (None, None);
         let frame = wide(ui, SLIDER_NUMBER, |ui| {
             let frame = Rect::from_min_size(ui.max_rect().min, vec2(SLIDER_NUMBER, size::CONTROL));
-            roomy(ui, label, enabled, |ui| {
-                let field = NumberField::new(label.to_owned(), Bind::given(number.clone())).range(range.clone()).enabled(enabled);
-                let field = field.sizing(Sizing::FillWidth).label_scrub_only().display_max_decimals(2);
-                let out = field.id_salt((label, "number")).show(ui);
-                entered = out.edit.events.committed().copied().flatten().or(entered);
-                response = Some(out.edit.response);
+            wheel_over(ui, frame, |ui| {
+                roomy(ui, label, enabled, |ui| {
+                    let field = NumberField::new(label.to_owned(), Bind::given(number.clone())).range(range.clone()).enabled(enabled);
+                    let field = field.sizing(Sizing::FillWidth).label_scrub_only().display_max_decimals(2);
+                    let out = field.id_salt((label, "number")).show(ui);
+                    entered = out.edit.events.committed().copied().flatten().or(entered);
+                    response = Some(out.edit.response);
+                });
             });
             frame
         });

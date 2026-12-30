@@ -75,6 +75,7 @@ pub mod output;
 pub mod pencil;
 pub mod pixel;
 pub mod primitives;
+mod pull;
 pub mod rapid;
 pub mod rotate;
 pub mod scale;
