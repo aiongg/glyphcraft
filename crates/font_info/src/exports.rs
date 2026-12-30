@@ -153,7 +153,7 @@ impl Exports {
             self.chosen = added;
             // An entry that came from editing the export's own variable font keeps the keys where they are.
             if self.implied.take().is_none() {
-                self.sheet.focus("name");
+                self.renaming = self.chosen.len() == 1;
             }
         }
         if let Some(Came::Exports(pasted)) = self.sheet.arrived.take() {

@@ -227,8 +227,8 @@ impl FilterWindow {
         }
     }
 
-    /// Adds the stems the font has no line for, with the widths in the drawings of `masters`, as a step of its own that
-    /// Cancel leaves in the font.
+    /// Adds the stems the font has no line for, with the widths in the drawings of all `masters` (a width of 0 would
+    /// spoil the hints of the others), as a step of its own that Cancel leaves in the font.
     fn measure_stems(&mut self, cx: &Cx<'_>, masters: &[String]) {
         let Some(font) = cx.font() else { return };
         let mut steps = Vec::new();
@@ -973,7 +973,7 @@ impl Part for FilterWindow {
         let listed = |font: &Font, way: bool| font.stems.iter().any(|stem| stem.horizontal == way);
         let lacking = cx.font().is_some_and(|font| !(listed(font, false) && listed(font, true)));
         if refused && slanting && lacking && form::row(ui, "", |ui| button(ui, "Measure Stems")) {
-            let masters = if self.all { about.masters.to_vec() } else { vec![about.master.clone()] };
+            let masters = about.masters.clone();
             self.measure_stems(cx, &masters);
             return;
         }
