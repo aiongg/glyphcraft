@@ -547,7 +547,10 @@ impl Part for TracePages {
 
     fn step(&mut self, back: bool, _cx: &Cx<'_>) {
         (self.wanted, self.fault, self.adds) = (None, None, false);
-        // A path that isn't finished goes first.
+        // The nodes of a path that isn't finished go first.
+        if self.shown == Shown::Outlines && self.drawn.board.step(back, &mut self.drawn.drawings) {
+            return;
+        }
         if back && self.shown == Shown::Outlines && self.drawn.board.is_busy() {
             self.drawn.board.forget();
             return;
