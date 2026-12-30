@@ -15,6 +15,7 @@ use glyphcraft_kit::letters::Letters;
 use glyphcraft_pathops::contours_from_bez;
 use glyphcraft_scan::Kind;
 use glyphcraft_scan::drawn::{self, Choice, Drawn, Rooms};
+use glyphcraft_scan::ends;
 use glyphcraft_scan::outline::{self, Stem};
 use glyphcraft_scan::reading::{Place, Reading};
 
@@ -26,6 +27,16 @@ use crate::work::{State, beside};
 const SMOOTH: f64 = 3.0;
 /// The pen is taken in steps of this share of the type height, so that one more example doesn't change every letter.
 const PEN_STEPS: f64 = 500.0;
+/// The height at which joined letters meet, in steps of this share of the x-height, for the same reason.
+const MEET_STEPS: f64 = 50.0;
+
+/// What all letters of a handwriting have in common; nothing for print.
+#[derive(Clone, Copy, Default)]
+struct Hand {
+    pen: Option<f64>,
+    /// Where joined letters meet, over the baseline in x-heights.
+    meet: Option<f64>,
+}
 
 /// One glyph to come.
 #[derive(Clone)]
@@ -58,14 +69,14 @@ struct Letter {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Task {
-    Pen,
+    Hand,
     Rooms,
     Pictures(String),
     Trace(Key),
 }
 
 enum Made {
-    Pen(Option<f64>),
+    Hand(Hand),
     Rooms(Rooms),
     Pictures(Vec<Pictures>),
     Traced(Traced),
@@ -86,7 +97,7 @@ pub struct Drawings {
     /// What lies in the font of the window.
     written: HashMap<Key, Arc<Vec<Shape>>>,
     glyphs: HashMap<Key, String>,
-    pen: Option<(u64, Option<f64>)>,
+    hand: Option<(u64, Hand)>,
     rooms: Option<(u64, Option<Rooms>)>,
     running: HashMap<Task, (u64, Arc<AtomicBool>)>,
     ready: Ready,
@@ -110,7 +121,7 @@ impl Default for Drawings {
             traced: HashMap::new(),
             written: HashMap::new(),
             glyphs: HashMap::new(),
-            pen: None,
+            hand: None,
             rooms: None,
             running: HashMap::new(),
             ready: Ready::default(),
@@ -150,9 +161,10 @@ impl Drawings {
             }
             self.running.remove(&task);
             match (task, made) {
-                (Task::Pen, made) => {
-                    let pen = if let Some(Made::Pen(pen)) = made { pen } else { None };
-                    self.pen = Some((key, pen.map(|pen| (pen * PEN_STEPS).round().max(1.0) / PEN_STEPS)));
+                (Task::Hand, made) => {
+                    let hand = if let Some(Made::Hand(hand)) = made { hand } else { Hand::default() };
+                    let pen = hand.pen.map(|pen| (pen * PEN_STEPS).round().max(1.0) / PEN_STEPS);
+                    self.hand = Some((key, Hand { pen, meet: hand.meet.map(|height| (height * MEET_STEPS).round() / MEET_STEPS) }));
                 }
                 (Task::Rooms, made) => self.rooms = Some((key, if let Some(Made::Rooms(rooms)) = made { Some(rooms) } else { None })),
                 (Task::Pictures(name), made) => {
@@ -224,7 +236,7 @@ impl Drawings {
         (self.list, self.shown, self.by_name) = (list, shown, by_name);
     }
 
-    fn pen_key(&self, print: bool) -> u64 {
+    fn hand_key(&self, print: bool) -> u64 {
         hash(|hasher| {
             print.hash(hasher);
             if !print {
@@ -236,13 +248,13 @@ impl Drawings {
     fn start_all(&mut self, ui: &Ui, state: &State, outlines: &Outlines, x_height: f64, sight: &[Key]) {
         let print = state.reading.kind() == Kind::Print;
         let mut next: Vec<(Task, u64, Work)> = Vec::new();
-        let pen_key = self.pen_key(print);
+        let hand_key = self.hand_key(print);
         if print {
-            self.pen = Some((pen_key, None));
-        } else if self.pen.as_ref().is_none_or(|(key, _)| *key != pen_key) && !self.by_name.is_empty() {
-            next.push((Task::Pen, pen_key, Work::Pen(self.by_name.values().map(|letter| letter.choice.clone()).collect())));
+            self.hand = Some((hand_key, Hand::default()));
+        } else if self.hand.as_ref().is_none_or(|(key, _)| *key != hand_key) && !self.by_name.is_empty() {
+            next.push((Task::Hand, hand_key, Work::Hand(self.by_name.values().map(|letter| letter.choice.clone()).collect())));
         }
-        let pen = self.pen.filter(|(key, _)| *key == pen_key).map(|(_, pen)| pen);
+        let hand = self.hand.filter(|(key, _)| *key == hand_key).map(|(_, hand)| hand);
         let mut asked: HashSet<&str> = HashSet::new();
         let mut lost = Vec::new();
         let mut in_order: Vec<&Drawing> = Vec::with_capacity(self.list.len());
@@ -250,12 +262,13 @@ impl Drawings {
         in_order.extend(self.list.iter().filter(|drawing| !sight.contains(&drawing.key)));
         for drawing in in_order {
             let Some(letter) = self.by_name.get(&drawing.key.name) else { continue };
-            let picture_key = pen.map(|pen| hash(|hasher| (letter.key, pen.map(f64::to_bits), TIDIED.to_bits()).hash(hasher)));
+            let picture_key =
+                hand.map(|hand| hash(|hasher| (letter.key, hand.pen.map(f64::to_bits), hand.meet.map(f64::to_bits), TIDIED.to_bits()).hash(hasher)));
             if let Some(key) = picture_key
                 && letter.pictures.as_ref().is_none_or(|(made, _)| *made != key)
             {
                 if asked.insert(&drawing.key.name) {
-                    next.push((Task::Pictures(drawing.key.name.clone()), key, Work::Pictures(letter.choice.clone(), pen.flatten())));
+                    next.push((Task::Pictures(drawing.key.name.clone()), key, Work::Pictures(letter.choice.clone(), hand.unwrap_or_default())));
                 }
                 continue;
             }
@@ -346,6 +359,18 @@ impl Drawings {
         self.written.insert(key.clone(), shapes);
     }
 
+    /// How far a node stands from the next one, in units: the middle value of all.
+    pub fn node_distance(&self, drawing: &Drawing) -> f64 {
+        let mut all = Vec::new();
+        for shape in self.written.get(&drawing.key).into_iter().flat_map(|shapes| shapes.iter()) {
+            let Shape::Path(path) = shape else { continue };
+            let nodes: Vec<Point> = path.nodes.iter().filter(|node| node.on_curve()).map(Node::point).collect();
+            all.extend(nodes.iter().zip(nodes.iter().cycle().skip(1)).map(|(from, to)| from.distance(*to)));
+        }
+        all.sort_by(f64::total_cmp);
+        all.get(all.len() / 2).copied().unwrap_or_default()
+    }
+
     pub fn pictures(&self, drawing: &Drawing) -> Option<(u64, &Pictures)> {
         let (key, pictures) = self.by_name.get(&drawing.key.name)?.pictures.as_ref()?;
         Some((hash(|hasher| (key, drawing.nth).hash(hasher)), pictures.get(drawing.nth)?))
@@ -383,9 +408,9 @@ fn trace_key(pictures: u64, nth: usize, numbers: &Numbers, x_height: f64) -> u64
 }
 
 enum Work {
-    Pen(Vec<Choice>),
+    Hand(Vec<Choice>),
     Rooms,
-    Pictures(Choice, Option<f64>),
+    Pictures(Choice, Hand),
     Trace(Drawn, Numbers, f64),
 }
 
@@ -399,11 +424,20 @@ fn start(ctx: Context, viewport: ViewportId, reading: Arc<Reading>, (task, key, 
 
 fn run(reading: &Reading, work: Work, stop: &dyn Fn() -> bool) -> Option<Made> {
     match work {
-        Work::Pen(choices) => drawn::pen(reading, &choices, stop).ok().map(Made::Pen),
+        Work::Hand(choices) => {
+            let pen = drawn::pen(reading, &choices, stop).ok()?;
+            let meet = if drawn::joined(reading) { ends::height(reading, &choices, stop).ok()? } else { None };
+            Some(Made::Hand(Hand { pen, meet }))
+        }
         Work::Rooms => Some(Made::Rooms(drawn::rooms(reading))),
-        Work::Pictures(choice, pen) => {
-            let all = drawn::draw(reading, &choice, pen, TIDIED, stop).ok()?;
-            let written = if reading.kind() == Kind::Print { all.clone() } else { drawn::draw(reading, &choice, pen, 0.0, stop).ok()? };
+        Work::Pictures(choice, hand) => {
+            let draw = |tidied: f64| -> Option<Vec<Drawn>> {
+                let all = drawn::draw(reading, &choice, hand.pen, tidied, stop).ok()?;
+                let Some(height) = hand.meet else { return Some(all) };
+                all.into_iter().map(|drawn| ends::meet(drawn, height).ok()).collect()
+            };
+            let all = draw(TIDIED)?;
+            let written = if reading.kind() == Kind::Print { all.clone() } else { draw(0.0)? };
             Some(Made::Pictures(all.into_iter().zip(written).map(|(drawn, written)| Pictures { drawn, written }).collect()))
         }
         Work::Trace(drawn, numbers, x_height) => {

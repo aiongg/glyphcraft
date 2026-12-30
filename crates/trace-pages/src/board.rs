@@ -34,8 +34,8 @@ const AROUND: f32 = 26.0;
 const NEAR: f32 = 3.0;
 /// Handles hide where the em is lower than this on the screen, and where more letters than this are selected.
 const HANDLES_FROM: f64 = 100.0;
-/// Nodes show from this x-height on, in points: below it they cover the letters.
-const NODES_FROM: f64 = 26.0;
+/// Nodes show when half of them stand at least this far from the next one, in points: closer ones cover the letter.
+const NODES_FROM: f64 = 6.0;
 const HANDLES_IN: usize = 12;
 /// One click of the Zoom tool.
 const ZOOM: f64 = 1.5;
@@ -174,6 +174,21 @@ impl Board {
     /// Lets go of what the tools hold: the letters are others now.
     pub fn forget(&mut self) {
         self.lone.leave();
+    }
+
+    /// Takes back or repeats a node of the path that is being drawn. `false`: none is.
+    pub fn step(&mut self, back: bool, drawings: &mut Drawings) -> bool {
+        if self.tool != Tool::Pen || !self.lone.is_busy() {
+            return false;
+        }
+        let drawn = |(place, _): &(Place, _)| {
+            let drawing = drawings.shown.get(place).and_then(|at| drawings.list.get(*at));
+            drawing.is_some_and(|drawing| drawings.changed(drawing).is_some())
+        };
+        if back && !self.active.as_ref().is_some_and(drawn) {
+            return false;
+        }
+        drawings.session.execute(if back { "edit.undo" } else { "edit.redo" }, &json!({})).is_ok()
     }
 
     /// The places of letters are others after a repair; what is still the same drawing stays selected.
@@ -390,7 +405,7 @@ impl Board {
         for (placed, drawing) in &chosen {
             let Some(path) = drawings.session.doc().ok().and_then(|doc| drawings.letters.outline(doc, &drawing.glyph, &master)) else { continue };
             let to = Affine::new([placed.scale, 0.0, 0.0, -placed.scale, f64::from(placed.origin.x), f64::from(placed.origin.y)]);
-            ui.painter().extend(flatten(&path, to).into_iter().map(|way| Mark::closed_line(way, Stroke::new(1.0, look.ink))));
+            ui.painter().extend(flatten(&path, to).into_iter().map(|way| Mark::line(way, Stroke::new(1.0, look.ink))));
         }
         let mut last = None;
         for (placed, drawing) in &chosen {
@@ -398,7 +413,7 @@ impl Board {
                 last = Some((*placed, drawing));
                 continue;
             }
-            if placed.scale * x_height < NODES_FROM {
+            if drawings.node_distance(drawing) * placed.scale < NODES_FROM {
                 continue;
             }
             let spot = Spot { glyph: &drawing.glyph, master: &master, origin: placed.origin, scale: placed.scale, small: small(placed) };
