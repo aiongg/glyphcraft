@@ -125,6 +125,7 @@ pub fn worn(theme: &ThemeDef, accent: Option<Color32>) -> Arc<ThemeDef> {
         worn.high_contrast.light = own.high_contrast.light.clone();
         worn.variants = Variants::Both;
     }
+    filled(&mut worn);
     Arc::new(worn)
 }
 
@@ -153,6 +154,41 @@ fn accented(worn: &mut ThemeDef, theme: &ThemeDef, chosen: Color32) {
             (T::LineFocus, look.hold),
         ] {
             pins.colors.insert(token, rgba(color));
+            pins.refs.remove(&token);
+        }
+    }
+}
+
+/// Fills the main button with the accent wherever a theme leaves it too close to the window to be told from Cancel.
+fn filled(worn: &mut ThemeDef) {
+    use ColorToken as T;
+    for (mode, contrast) in
+        [(Mode::Light, Contrast::Standard), (Mode::Dark, Contrast::Standard), (Mode::Light, Contrast::High), (Mode::Dark, Contrast::High)]
+    {
+        let appearance = Appearance { mode, contrast, size: Size::Compact, text_size: TextSize::default(), reduced_motion: false };
+        let resolved = resolve_sized(worn, appearance, None, &sizes());
+        let look = Look::from_tokens(&resolved.tokens);
+        // Cancel has no fill of its own: it lies on the pane.
+        let primary = crate::look::on_ground(resolved.tokens.color(T::SurfacePrimary), look.pane);
+        if accent::contrast(primary, look.pane) >= accent::APART {
+            continue;
+        }
+        let (fill, words) = accent::button(look);
+        let layer = match contrast {
+            Contrast::High => &mut worn.high_contrast,
+            _ => &mut worn.pins,
+        };
+        let pins = match mode {
+            Mode::Light => &mut layer.light,
+            Mode::Dark => &mut layer.dark,
+        };
+        for (token, color) in [(T::SurfacePrimary, fill), (T::TextOnPrimary, words)] {
+            pins.colors.insert(token, rgba(color));
+            pins.refs.remove(&token);
+        }
+        // Under the pointer and while pressed it follows the new fill.
+        for token in [T::SurfacePrimaryHover, T::SurfacePrimaryPressed] {
+            pins.colors.remove(&token);
             pins.refs.remove(&token);
         }
     }

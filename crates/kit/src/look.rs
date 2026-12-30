@@ -281,6 +281,11 @@ fn color(c: Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
+/// `top` as it is seen on `ground`.
+pub(crate) fn on_ground(top: Rgba, ground: Color32) -> Color32 {
+    color(over(top, Rgba([ground.r(), ground.g(), ground.b(), u8::MAX])))
+}
+
 impl Look {
     pub fn of(ui: &Ui) -> Look {
         let mut look = Look::from_tokens(Env::of(ui).tokens.tokens());
