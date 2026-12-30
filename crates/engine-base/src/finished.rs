@@ -6,7 +6,8 @@
 //! drawings give there. So has a glyph without a layer for a master. The document keeps the drawing, and whoever draws in it sees it. A view that stands for the finished
 //! font reads [`finished`] at a master instead, for the outline, the width and the anchors alike. Between the masters it blends
 //! [`Finished::between`], which leaves these drawings out itself. In both, what is built on such a drawing follows the finished
-//! one ([`glyphcraft_compile::followers`]).
+//! one ([`glyphcraft_compile::followers`]). The active document's own views of a place do so by themselves
+//! ([`crate::interp_cache::SessionInterpExt`]).
 
 use std::sync::Arc;
 
@@ -51,7 +52,8 @@ impl Finished {
         }
         let Ok(space) = Designspace::new(font) else { return itself };
         let before = before.filter(|before| before.goes_for(font, data));
-        let itself = Finished { between: with_followers(font, data, before), ..itself };
+        let itself =
+            Finished { between: with_followers(font, data, before.map(|before| &*before.between)).unwrap_or_else(|| Arc::clone(font)), ..itself };
         let from = Arc::clone(&itself.between);
         let font = &from;
         let mut glyphs: Vec<Arc<Glyph>> = font.glyphs.iter().cloned().collect();
@@ -153,15 +155,16 @@ impl Finished {
     }
 }
 
-/// `font` with what follows its left-out and missing drawings. A glyph that follows as it did in `before` is taken from there, so
-/// that what is made of it is still known.
-fn with_followers(font: &Arc<Font>, data: Option<&Arc<GlyphData>>, before: Option<&Finished>) -> Arc<Font> {
-    let Some(mut made) = glyphcraft_compile::followers::of(font, data) else { return Arc::clone(font) };
+/// `font` with what follows its left-out and missing drawings; `None` when nothing does. A glyph that is as it was in `before`
+/// is taken from there, so that what is made of it is still known.
+pub(crate) fn with_followers(font: &Font, data: Option<&Arc<GlyphData>>, before: Option<&Font>) -> Option<Arc<Font>> {
+    let mut made = glyphcraft_compile::followers::of(font, data)?;
     if let Some(before) = before {
-        let known = |glyph: &Arc<Glyph>| before.between.glyph(&glyph.name).filter(|old| *old == glyph).unwrap_or(glyph).clone();
+        let same = |old: &Arc<Glyph>, glyph: &Arc<Glyph>| Arc::ptr_eq(old, glyph) || old == glyph;
+        let known = |glyph: &Arc<Glyph>| before.glyph(&glyph.name).filter(|old| same(old, glyph)).unwrap_or(glyph).clone();
         made.glyphs = GlyphTable::from_glyphs(made.glyphs.iter().map(known).collect());
     }
-    Arc::new(made)
+    Some(Arc::new(made))
 }
 
 /// `font` with the anchors of smart and pinned components stored in the glyphs of `open`: a drawing between the masters has

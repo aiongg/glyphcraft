@@ -22,7 +22,7 @@ use super::text_preview::{Spoken, features_of};
 use super::*;
 use crate::EngineError;
 use crate::finished::is_left_out_at;
-use crate::interp_cache::{InterpCache, SessionInterpExt as _, ViewError, unblended};
+use crate::interp_cache::{SessionInterpExt as _, unblended};
 use crate::live_lines::Wanted;
 use crate::params::Params;
 use crate::preview_shapers::PreviewPlace;
@@ -244,8 +244,8 @@ impl<'a> Shape<'a> {
         }
         let location: Vec<f64> = (0..self.font.axes.len()).map(|i| master.location.design(&self.font.axes, i)).collect();
         let names: BTreeSet<Arc<str>> = names_of(lines).into_iter().flatten().collect();
-        let data = s.glyph_data()?;
-        let between = self.ask.finished.then(|| glyphcraft_compile::followers::of(&self.font, Some(&data))).flatten().map(Arc::new);
+        let refuse = |message: String| EngineError::BadParams { command: "textPreview.layout".into(), message };
+        let between = if self.ask.finished { Some(s.font_between().map_err(|e| e.refusing(refuse))?) } else { None };
         // A metrics key can lead to a left-out drawing too.
         let follows = |glyph: &Glyph| {
             let there = |font: &Font| font.glyph(&glyph.name).and_then(|g| g.layer(id)).map(|l| l.width);
@@ -259,12 +259,7 @@ impl<'a> Shape<'a> {
             return Ok(None);
         }
         let all: Vec<String> = names.iter().map(|name| name.to_string()).collect();
-        let refuse = |message: String| EngineError::BadParams { command: "textPreview.layout".into(), message };
-        let view = match &between {
-            Some(between) => InterpCache::new().location_drawings(between, 0, &location, &all).map_err(ViewError::from),
-            None => s.location_drawings(&location, &all),
-        };
-        let view = match view.map_err(|e| e.refusing(refuse)) {
+        let view = match s.location_drawings(&location, &all).map_err(|e| e.refusing(refuse)) {
             Ok(view) => view,
             Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
             Err(_) => return Ok(None),
@@ -434,7 +429,10 @@ impl Dress {
             }
         }
         let data = s.glyph_data_of(s.doc()?)?;
-        let font = Arc::clone(&s.doc()?.font);
+        let font = match place {
+            Place::Master(_) => Arc::clone(&s.doc()?.font),
+            Place::Instance(_) | Place::Location(_) => s.font_between().map_err(|e| e.refusing(|why| p.bad(why)))?,
+        };
         let own = match crate::interp_cache::anchors_at(&font, &data, place, &names) {
             Ok(own) => own.and_then(|own| Some((own.masters.first()?.id.clone(), own))),
             Err(InterpError::Cancelled) => return Err(EngineError::Cancelled),

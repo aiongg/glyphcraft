@@ -1137,6 +1137,7 @@ fn in_designspace<T>(
         Some(s) => glyphcraft_interp::Designspace::for_setting(font, s)?,
         None => glyphcraft_interp::Designspace::for_discrete(font, &[])?,
     };
+    // `look` asks for paths and places, which no glyph data changes.
     let drawn = crate::followers::drawn_in(font, &designspace, None)?;
     let font = drawn.as_ref().unwrap_or(font);
     look(font, &designspace, &Output::of(font, &designspace, &Options::default())?)

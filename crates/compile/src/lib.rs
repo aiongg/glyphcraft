@@ -239,6 +239,9 @@ pub struct Options {
     pub overlap_time_limit: Duration,
     /// The glyph database that gives production names and categories. `None`: the built-in one.
     pub glyph_data: DataRef,
+    /// The font has what is built on its left-out and missing drawings in its finished place already ([`followers::of`]): it is
+    /// a few glyphs of a font that has. Off: the compile sees to that.
+    pub followed: bool,
     /// Decomposition and flattening beyond what the source asks ([`components_opt`]).
     pub components: components_opt::ComponentOptions,
     /// Hinting at export ([`HintingOptions`]).
@@ -457,6 +460,7 @@ impl Default for Options {
             remove_overlap: true,
             overlap_time_limit: glyphcraft_pathops::TIME_LIMIT,
             glyph_data: DataRef::default(),
+            followed: false,
             components: components_opt::ComponentOptions::default(),
             hinting: HintingOptions::default(),
             assets: AssetsRef::default(),
@@ -630,7 +634,7 @@ pub(crate) fn sources_with<'a>(
             None => (Cow::Borrowed(font), prepare_source(font, warnings)),
         });
     };
-    let followed = followers::of(font, options.glyph_data.0.as_ref());
+    let followed = followers::for_compile(font, options);
     let font = followed.as_ref().unwrap_or(font);
     let prepared = prepare_source(font, warnings);
     let own = match &prepared {
@@ -712,7 +716,7 @@ pub fn with_instance_feature_axes<'a>(options: &'a Options, font: &Font, target:
 /// The instance font of the static instance at `index` as an export with `options` reads it
 /// ([`sources_at`]), its notes added to `warnings`.
 pub fn instance_source(font: &Font, index: usize, options: &Options, warnings: &mut Vec<String>) -> Result<Font, CompileError> {
-    let followed = followers::of(font, options.glyph_data.0.as_ref());
+    let followed = followers::for_compile(font, options);
     left_out::instance_pair(followed.as_ref().unwrap_or(font), None, index, options, None, warnings).map(|(source, _)| source)
 }
 
@@ -742,24 +746,27 @@ pub(crate) fn interpolated_source(
 /// instructions, TTFZones and TTFStems the instance exports with
 /// (`hinting.tt.export.instanceValues`), whichever master weighs most in it, and its other hints
 /// as they interpolate. The document holds every glyph, those Keep and Remove Glyphs leave out of an
-/// export included, so any exporting glyph that cannot be interpolated is refused.
+/// export included, so any exporting glyph that cannot be interpolated is refused. `data` is the glyph data of the document,
+/// the built-in data when absent.
 pub fn hinted_instance_font(
     font: &Font,
+    data: Option<&Arc<GlyphData>>,
     index: usize,
     options: &glyphcraft_interp::InterpOptions,
 ) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError> {
-    hinted_instance(font, index, options, glyphcraft_interp::instance::instance_font_with_notes)
+    hinted_instance(font, data, index, options, glyphcraft_interp::instance::instance_font_with_notes)
 }
 
 /// [`hinted_instance_font`] where a glyph that cannot be interpolated has no shapes instead of failing the font; it keeps the
 /// width and the anchors of the nearest source. Gives the names of these glyphs too, in glyph order.
 pub fn hinted_instance_font_with_gaps(
     font: &Font,
+    data: Option<&Arc<GlyphData>>,
     index: usize,
     options: &glyphcraft_interp::InterpOptions,
 ) -> Result<(Font, Vec<String>, Vec<String>), glyphcraft_interp::InterpError> {
     let mut empty = Vec::new();
-    let (out, notes) = hinted_instance(font, index, options, |font, index, options| {
+    let (out, notes) = hinted_instance(font, data, index, options, |font, index, options| {
         let (mut out, notes, stand_ins) = glyphcraft_interp::instance::instance_font_with_stand_ins(font, index, options)?;
         for stand_in in stand_ins {
             if let Some(mut glyph) = out.glyphs.get_mut(&stand_in.glyph) {
@@ -774,11 +781,12 @@ pub fn hinted_instance_font_with_gaps(
 
 fn hinted_instance(
     font: &Font,
+    data: Option<&Arc<GlyphData>>,
     index: usize,
     options: &glyphcraft_interp::InterpOptions,
     interpolate: impl FnOnce(&Font, usize, &glyphcraft_interp::InterpOptions) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError>,
 ) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError> {
-    let followed = followers::of(font, None);
+    let followed = followers::of(font, data);
     let font = followed.as_ref().unwrap_or(font);
     let differing = tt_hints::tt_count_note(font, index, options);
     let staged = if differing.is_none() { tt_hints::with_tt_values(font) } else { None };

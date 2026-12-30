@@ -12,6 +12,7 @@ use glyphcraft_compile::preview::{PreviewKind, instance_layout_font_of, layout_f
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::text_preview_lines::{LineText, Lines, LinesAsk, lines, lines_before, lines_now};
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::live_lines::{builds, keep_built};
 use glyphcraft_engine::model::plist::Value;
 use glyphcraft_engine::model::{
@@ -824,6 +825,36 @@ fn a_line_of_the_finished_font_stands_as_in_the_style() {
     assert_eq!(places_of(&finished), places_of(&style));
     let thin = |s: &mut Session, finished: bool| places_of(&lines(s, &ask(Place::Master("thin".into()), finished)).unwrap().lines);
     assert_eq!(thin(&mut s, true), thin(&mut s, false), "nothing is left out there");
+}
+
+/// What follows a left-out drawing stands as an export has it, though the glyph it follows is not in the line: a side with a
+/// key, and letters in a row with the kerning between them. A view of the place has the same width.
+#[test]
+fn what_follows_a_left_out_drawing_stands_as_in_an_export() {
+    let mut f = font();
+    f.glyph_mut("O").unwrap().info.metrics_keys.right = Some("=a".into());
+    let mut row = glyph("a_a", None, 980.0, &[]);
+    for (l, (second, width)) in row.layers.iter_mut().zip([(480.0, 980.0), (520.0, 1100.0)]) {
+        l.shapes = [0.0, second].map(|x| Shape::Component(Component::new("a", x, 0.0))).to_vec();
+        l.width = width;
+    }
+    f.glyphs.push(row);
+    let ltr = &mut Arc::make_mut(&mut f.kerning).ltr;
+    ltr.set("thin", "a", "a", -20.0);
+    ltr.set("black", "a", "a", -60.0);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    s.execute("glyph.setSourceActive", &json!({"glyph": "a", "source": "black", "active": false})).unwrap();
+    let texts = || ["O", "a_a"].map(|name| LineText::Glyphs(vec![name.to_string()])).to_vec();
+    let heavy = || Place::Location(vec![900.0]);
+    for place in [Place::Master("thin".into()), Place::Location(vec![777.0]), Place::Instance(0), heavy()] {
+        let live = lines(&mut s, &LinesAsk::new(texts(), place.clone())).unwrap();
+        assert_eq!(places_of(&live.lines), places_of(&from_a_full_build(&s, &place, &texts())), "{place:?}");
+    }
+    let made = lines(&mut s, &LinesAsk::new(texts(), heavy())).unwrap();
+    assert_eq!(made.lines.iter().map(|l| l.glyphs[0].advance).collect::<Vec<_>>(), [700.0, 940.0]);
+    let view = s.location_view(&[900.0], &["aacute".to_string(), "O".to_string()]).unwrap();
+    assert_eq!(["aacute", "O"].map(|name| view.glyph(name).unwrap().layers[0].width), [500.0, 700.0]);
 }
 
 /// Marks sit on a letter at the anchors of what is drawn there, in the shaped line and in the glyphs alike: a pinned part

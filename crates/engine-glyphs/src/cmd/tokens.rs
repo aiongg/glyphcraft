@@ -29,6 +29,7 @@ fn expand(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad(format!("`text` is longer than {MAX_FIELD_BYTES} bytes")));
     }
     let from_file;
+    let data = if p.get("font").is_some() { None } else { Some(s.glyph_data()?) };
     let font = match p.opt_str("font")? {
         Some(path) => {
             from_file = open_file(path)?;
@@ -56,7 +57,7 @@ fn expand(s: &mut Session, p: &Value) -> Result<Value> {
     let made = match (&at, index) {
         (Some(None), Some(index)) => glyphcraft_interp::instance::options_for(font, index)
             .and_then(|options| {
-                let followed = glyphcraft_compile::followers::of(font, None);
+                let followed = glyphcraft_compile::followers::of(font, data.as_ref());
                 glyphcraft_interp::instance::instance_font(followed.as_ref().unwrap_or(font), index, &options)
             })
             .ok(),

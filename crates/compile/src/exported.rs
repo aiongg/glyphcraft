@@ -18,6 +18,7 @@ use std::sync::Arc;
 use glyphcraft_color::export::{Switches, has_color_layers};
 use glyphcraft_features::per_master::{MasterCode, master_code};
 use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens, keys};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, GlyphTable, Params, Properties, PropertyValue, Resolved, ResolvedGlyph, Shape, Target};
 
@@ -89,11 +90,16 @@ pub struct ExportedNames<'a> {
 
 impl<'a> ExportedNames<'a> {
     pub fn new(font: &'a Font) -> Self {
+        Self::with_data(font, None)
+    }
+
+    /// `data` is the document's glyph data, the built-in data when absent.
+    pub fn with_data(font: &'a Font, data: Option<&Arc<GlyphData>>) -> Self {
         let glyphs = token_glyphs(font);
         let mut kept = Vec::new();
         if !glyphs.is_empty() {
             // What they follow may not be among the kept ones.
-            let followed = crate::followers::of(font, None);
+            let followed = crate::followers::of(font, data);
             let from = followed.as_ref().unwrap_or(font);
             kept.extend(from.glyphs.iter().filter(|g| glyphs.contains(g.name.as_str())).cloned());
         }
@@ -182,7 +188,7 @@ impl<'a> ExportedNames<'a> {
     pub(crate) fn instance_source(&self, index: usize, options: &Options, warnings: &mut Vec<String>) -> Result<(Font, Resolved), CompileError> {
         let target = Target::Instance(index);
         let source = match crate::needs_instance_font(self.font, &target) {
-            Some(index) => crate::instance_source(&self.reduced, index, options, warnings)?,
+            Some(index) => crate::instance_source(&self.reduced, index, &Options { followed: true, ..options.clone() }, warnings)?,
             None => self.reduced.clone(),
         };
         let bare = Font { glyphs: GlyphTable::default(), ..source.clone() };

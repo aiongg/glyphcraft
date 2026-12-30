@@ -3,11 +3,15 @@
 //!
 //! Row: `glyph.setSourceActive`.
 //!
-//! Each static, variable and interpolatable font is interpolated from the font [`of`] or [`in_space`] gives, and so is every
-//! view of a finished font. The left-out drawings themselves stay in it as they are stored, with their mark. This comes before
-//! corners, smart components and the like are drawn into paths, since it places components.
+//! Each static, variable and interpolatable font is interpolated from the font [`of`] or [`in_space`] gives, and so is what the
+//! app shows of an instance or of a place between the masters. The left-out drawings themselves stay in it as they are stored,
+//! with their mark. This comes before corners, smart components and the like are drawn into paths, since it places components.
+//!
+//! It reads the whole font: the glyph that something follows need not be among those shown. A font reduced to a few glyphs is
+//! taken from the result and compiled with [`crate::Options::followed`].
 
 use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer_in};
@@ -15,7 +19,7 @@ use glyphcraft_interp::regions::sub_space_locations;
 use glyphcraft_interp::sources::{is_inactive, with_inactive_interpolated, with_these_interpolated};
 use glyphcraft_interp::{Designspace, GlyphSources, InterpError, Location};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Layer};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, Shape};
 use glyphcraft_spacing::LayerAt;
 use glyphcraft_spacing::followers::{Readers, followed};
 
@@ -72,14 +76,23 @@ pub fn of(font: &Font, data: Option<&Arc<GlyphData>>) -> Option<Font> {
     }
     let places = sub_space_locations(font).ok()?;
     let spaces: Vec<Designspace> = places.iter().filter_map(|place| Designspace::for_discrete(font, place).ok()).collect();
-    let made = in_spaces(font, &spaces, data);
-    Known::keep(font, data, made.as_ref());
+    let mut drawn = Known::drawn(font, data);
+    let made = in_spaces(font, &spaces, data, &mut drawn);
+    // Work that was asked to stop says nothing about the font.
+    if crate::check_stop().is_ok() {
+        Known::keep(font, data, made.as_ref(), drawn);
+    }
     made
+}
+
+/// [`of`] for a compile with `options`; `None` too when `font` is made of a font that has it already.
+pub(crate) fn for_compile(font: &Font, options: &crate::Options) -> Option<Font> {
+    if options.followed { None } else { of(font, options.glyph_data.0.as_ref()) }
 }
 
 /// [`of`] for the variable font of `space`, whose settings can leave out masters.
 pub fn in_space(font: &Font, space: &Designspace, data: Option<&Arc<GlyphData>>) -> Option<Font> {
-    if is_incomplete(font) { in_spaces(font, std::slice::from_ref(space), data) } else { None }
+    if is_incomplete(font) { in_spaces(font, std::slice::from_ref(space), data, &mut None) } else { None }
 }
 
 /// `font` as a variable font of `space` is made of it: with what follows a left-out or missing drawing ([`in_space`]), and
@@ -103,17 +116,28 @@ fn lacks_a_drawing(font: &Font, glyph: &Glyph) -> bool {
     glyph.layers.iter().any(is_inactive) || font.masters.iter().any(|m| glyph.layer(&m.id).is_none())
 }
 
-fn in_spaces(font: &Font, spaces: &[Designspace], data: Option<&Arc<GlyphData>>) -> Option<Font> {
+/// `kept` holds drawings made before in the same `spaces`, and then those that `font` itself has.
+fn in_spaces(font: &Font, spaces: &[Designspace], data: Option<&Arc<GlyphData>>, kept: &mut Option<Drawn>) -> Option<Font> {
     let readers = Readers::of(font);
     if !font.glyphs.iter().any(|g| readers.has(&g.name) && lacks_a_drawing(font, g)) {
+        *kept = None;
         return None;
     }
     let data = data.cloned().or_else(|| GlyphData::new().ok().map(Arc::new))?;
     let interp = KeyInterp::default();
     let mut out: Option<Font> = None;
-    for _ in 0..MAX_ROUNDS {
+    let mut last = kept.take();
+    for round in 0..MAX_ROUNDS {
         let from = out.as_ref().unwrap_or(font);
-        let Some(filled) = filled(from, spaces, &readers) else { break };
+        let (filled, all) = filled(from, spaces, &readers, last.as_ref());
+        last = all.then(|| {
+            let tried = from.glyphs.iter().filter(|g| readers.has(&g.name) && lacks_a_drawing(font, g)).map(|g| g.name.clone()).collect();
+            Drawn { from: from.clone(), font: filled.clone().unwrap_or_else(|| from.clone()), tried }
+        });
+        if round == 0 {
+            kept.clone_from(&last);
+        }
+        let Some(filled) = filled else { break };
         let Some(next) = followed(font, from, filled, &readers, &data, Some(&interp)) else { break };
         let again = next
             .glyphs
@@ -128,15 +152,79 @@ fn in_spaces(font: &Font, spaces: &[Designspace], data: Option<&Arc<GlyphData>>)
     out
 }
 
-/// `font` with the drawings that are left out or missing in the glyphs that others read; `None` when none can be made.
-fn filled(font: &Font, spaces: &[Designspace], readers: &Readers) -> Option<Font> {
-    let mut out: Option<Font> = None;
-    for space in spaces {
-        if let Ok(Some(drawn)) = with_these_interpolated(out.as_ref().unwrap_or(font), space, &linear(), |name| readers.has(name)) {
-            out = Some(drawn);
+/// `font` with the drawings that are left out or missing in the glyphs that others read, `None` when none can be made; and
+/// whether each was tried, which one that fails can prevent. A glyph that `before` had as `font` has it is taken from there.
+fn filled(font: &Font, spaces: &[Designspace], readers: &Readers, before: Option<&Drawn>) -> (Option<Font>, bool) {
+    let mut kept: HashMap<&str, &Arc<Glyph>> = HashMap::new();
+    if let Some(before) = before {
+        for g in font.glyphs.iter().filter(|g| readers.has(&g.name) && lacks_a_drawing(font, g)) {
+            if let Some(drawn) = before.font.glyph(&g.name).filter(|_| before.knows(font, &g.name)) {
+                kept.insert(&g.name, drawn);
+            }
         }
     }
-    out
+    let mut out: Option<Font> = None;
+    let mut all = true;
+    for space in spaces {
+        let to_draw = |name: &str| readers.has(name) && !kept.contains_key(name);
+        match with_these_interpolated(out.as_ref().unwrap_or(font), space, &linear(), to_draw) {
+            Ok(Some(drawn)) => out = Some(drawn),
+            Ok(None) => {}
+            Err(_) => all = false,
+        }
+    }
+    if kept.is_empty() {
+        return (out, all);
+    }
+    if !all {
+        // What comes out does not depend on what was asked for before.
+        return filled(font, spaces, readers, None);
+    }
+    let from = out.as_ref().unwrap_or(font);
+    let glyphs: Vec<Arc<Glyph>> = from.glyphs.iter().map(|g| Arc::clone(kept.get(g.name.as_str()).copied().unwrap_or(g))).collect();
+    if glyphs.iter().zip(font.glyphs.iter()).all(|(now, was)| Arc::ptr_eq(now, was)) {
+        return (None, all);
+    }
+    (Some(Font { glyphs: GlyphTable::from_glyphs(glyphs), ..font.clone() }), all)
+}
+
+/// What [`filled`] made of a font.
+#[derive(Clone)]
+struct Drawn {
+    from: Font,
+    font: Font,
+    /// The glyphs that were to be drawn. Another one can get its first reader later.
+    tried: HashSet<String>,
+}
+
+impl Drawn {
+    /// Whether the glyph `name` was to be drawn and is in `font` the one it was made from, with every glyph its components use: a smart component
+    /// takes the values it leaves open from its glyph. The kept font holds its glyphs, so one at the same address is the same.
+    fn knows(&self, font: &Font, name: &str) -> bool {
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut open: Vec<&Arc<Glyph>> = Vec::new();
+        let same = |name: &str| match (font.glyph(name), self.from.glyph(name)) {
+            (Some(now), Some(was)) => Arc::ptr_eq(now, was),
+            (now, was) => now.is_none() && was.is_none(),
+        };
+        if !self.tried.contains(name) || !same(name) {
+            return false;
+        }
+        open.extend(font.glyph(name));
+        while let Some(glyph) = open.pop() {
+            for shape in glyph.layers.iter().flat_map(|l| &l.shapes) {
+                let Shape::Component(c) = shape else { continue };
+                if !seen.insert(c.glyph.as_str()) {
+                    continue;
+                }
+                if !same(&c.glyph) {
+                    return false;
+                }
+                open.extend(font.glyph(&c.glyph));
+            }
+        }
+        true
+    }
 }
 
 /// What [`of`] gave last. An export asks for the same font several times, and a view for each line it shows.
@@ -144,6 +232,8 @@ struct Known {
     font: Font,
     data: Option<Arc<GlyphData>>,
     made: Option<Font>,
+    /// The left-out and missing drawings of `font`, which the next font takes where nothing they are made of has changed.
+    drawn: Option<Drawn>,
 }
 
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
@@ -155,25 +245,34 @@ impl Known {
         Some(known.made.as_ref().map(|made| Font { glyphs: made.glyphs.clone(), ..font.clone() }))
     }
 
-    fn keep(font: &Font, data: Option<&Arc<GlyphData>>, made: Option<&Font>) {
+    /// The drawings of the last font, when all that decides them beside the glyphs is in `font` as it was.
+    fn drawn(font: &Font, data: Option<&Arc<GlyphData>>) -> Option<Drawn> {
+        let known = KNOWN.try_lock().ok()?;
+        known.as_ref().filter(|known| known.goes_for(font, data))?.drawn.clone()
+    }
+
+    fn keep(font: &Font, data: Option<&Arc<GlyphData>>, made: Option<&Font>, drawn: Option<Drawn>) {
         if let Ok(mut known) = KNOWN.try_lock() {
-            *known = Some(Known { font: font.clone(), data: data.cloned(), made: made.cloned() });
+            *known = Some(Known { font: font.clone(), data: data.cloned(), made: made.cloned(), drawn });
         }
     }
 
     /// Whether all that decides what follows is in `font` as it was. The kept font holds its tables, so one at the same address is
     /// the same.
     fn is_of(&self, font: &Font, data: Option<&Arc<GlyphData>>) -> bool {
+        std::ptr::eq(self.font.glyphs.as_arcs(), font.glyphs.as_arcs()) && Arc::ptr_eq(&self.font.kerning, &font.kerning) && self.goes_for(font, data)
+    }
+
+    /// [`Known::is_of`] but for the glyphs and the kerning.
+    fn goes_for(&self, font: &Font, data: Option<&Arc<GlyphData>>) -> bool {
         let was = &self.font;
-        std::ptr::eq(was.glyphs.as_arcs(), font.glyphs.as_arcs())
-            && was.axes.shares(&font.axes)
+        was.axes.shares(&font.axes)
             && was.metrics.shares(&font.metrics)
             && was.numbers.shares(&font.numbers)
             && was.units_per_em == font.units_per_em
             && Arc::ptr_eq(&was.masters, &font.masters)
             && Arc::ptr_eq(&was.instances, &font.instances)
             && Arc::ptr_eq(&was.info, &font.info)
-            && Arc::ptr_eq(&was.kerning, &font.kerning)
             && Arc::ptr_eq(&was.extra, &font.extra)
             && was.source == font.source
             && self.data.as_ref().map(Arc::as_ptr) == data.map(Arc::as_ptr)

@@ -7,6 +7,7 @@ use glyphcraft_fontinfo::target;
 use glyphcraft_fontinfo::warnings::own_family;
 use glyphcraft_interp::InterpOptions;
 use glyphcraft_interp::instance::options_for;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{ColorLabel, Font};
 
 use super::*;
@@ -31,10 +32,10 @@ pub fn interp_error(p: &Params, e: glyphcraft_interp::InterpError) -> EngineErro
 // ── Generate Instances ──────────────────────────────────────────────────────────────────────────
 
 /// The document made from instance `index` of `font`: its interpolation, with one master named
-/// after the instance and the instance as its only export. `round_kerning`: its kerning in whole
-/// units.
-pub fn generated_font(p: &Params, font: &Font, index: usize, round_kerning: bool) -> Result<(Font, Vec<String>)> {
-    generated(p, font, index, round_kerning, hinted_instance_font)
+/// after the instance and the instance as its only export. `data`: the glyph data of `font`, the built-in data when
+/// absent. `round_kerning`: its kerning in whole units.
+pub fn generated_font(p: &Params, font: &Font, data: Option<&Arc<GlyphData>>, index: usize, round_kerning: bool) -> Result<(Font, Vec<String>)> {
+    generated(p, font, index, round_kerning, |font, index, options| hinted_instance_font(font, data, index, options))
 }
 
 const RED: ColorLabel = ColorLabel::Index(0);
@@ -42,10 +43,10 @@ const GAP_NOTE: &str = "Empty, because the drawing didn\u{2019}t match between t
 
 /// [`generated_font`] where a glyph that cannot be interpolated is empty, with a red label and a line in its note, and the
 /// names of these glyphs.
-pub fn generated_font_with_gaps(p: &Params, font: &Font, index: usize) -> Result<(Font, Vec<String>, Vec<String>)> {
+pub fn generated_font_with_gaps(p: &Params, font: &Font, data: Option<&Arc<GlyphData>>, index: usize) -> Result<(Font, Vec<String>, Vec<String>)> {
     let mut empty = Vec::new();
     let (mut out, notes) = generated(p, font, index, true, |font, index, options| {
-        let (out, notes, gaps) = hinted_instance_font_with_gaps(font, index, options)?;
+        let (out, notes, gaps) = hinted_instance_font_with_gaps(font, data, index, options)?;
         empty = gaps;
         Ok((out, notes))
     })?;

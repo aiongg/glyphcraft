@@ -5,9 +5,10 @@
 //! A master layer can be left out of the interpolation, or be missing. A finished font then has what the other layers of the
 //! glyph give at that master. Everything that follows the glyph has to follow that drawing, not the stored one: the places and
 //! widths of automatic alignment ([`glyphcraft_components::followers`]), and the metrics with a key. [`followed`] is that one
-//! rule, for every font that is made of a document and every view that shows one:
-//! - A metric with a key follows where the stored value was that of the key ([`in_sync_with`]). One that was typed or drawn
-//!   otherwise stays, and so does one whose key had no value, because the glyph it names has no layer at that master.
+//! rule, for every font that is made of a document and for what the app shows of an instance or a place between the masters:
+//! - A metric with a key follows where the stored value was that of the key ([`in_sync_with`]), in each master whose key
+//!   reads such a drawing: a key can name the master it reads. One that was typed or drawn otherwise stays, and so does one
+//!   whose key had no value, because the glyph it names has no layer there.
 //! - A key and an aligned composite can read each other's glyphs, so the keys are set in the order Update Metrics uses, and
 //!   the composites are placed again after each batch.
 //! - A layer that is left out itself is drawn from the others of its glyph, so nothing is set in it. When those others
@@ -103,7 +104,7 @@ pub fn followed(stored: &Font, from: &Font, filled: Font, readers: &Readers, dat
     let mut font = filled;
     let mut followers = Followers::new(stored, data, &drawn);
     followers.place(&mut font, &names);
-    let slots = keyed(stored, &font, &drawn, &readers.reached(&font, &names), data, interp);
+    let slots = keyed(stored, &drawn, &readers.reached(&font, &names), data, interp);
     if !slots.is_empty() {
         for batch in update_batches_with(&font, data, &slots, interp) {
             let mut changed = Vec::new();
@@ -156,18 +157,15 @@ fn before(font: &Font, data: &GlyphData, interp: Option<&dyn LayerAt>, slot: &Sl
     Some((value, glyph_metric(font, glyph, layer, slot.field).ok()??))
 }
 
-/// The metrics with a key among the glyphs `reached`, at the masters of `drawn` and between the masters, whose stored value is
-/// that of the key.
-fn keyed(stored: &Font, font: &Font, drawn: &LayerSet, reached: &[usize], data: &GlyphData, interp: Option<&dyn LayerAt>) -> Vec<Slot> {
-    let glyphs = font.glyphs.as_arcs();
-    let layers = drawn.iter().filter_map(|(i, ids)| Some((glyphs.get(*i)?, ids)));
-    let masters: HashSet<&str> = layers.flat_map(|(g, ids)| g.layers.iter().filter(|l| ids.contains(&l.id))).map(|l| l.master.as_str()).collect();
+/// The metrics with a key among the glyphs `reached`, at the masters and between them, whose stored value is that of the key.
+/// Also at the masters where nothing is `drawn`: a key can name another master than its own.
+fn keyed(stored: &Font, drawn: &LayerSet, reached: &[usize], data: &GlyphData, interp: Option<&dyn LayerAt>) -> Vec<Slot> {
     let mut own: HashMap<&str, bool> = HashMap::new();
     let mut slots = Vec::new();
     for &i in reached {
         let Some(glyph) = stored.glyphs.as_arcs().get(i).filter(|g| !g.info.locked) else { continue };
         for layer in &glyph.layers {
-            let looked_at = if layer.is_master_layer() { masters.contains(layer.master.as_str()) } else { !layer.info.attrs.is_empty() };
+            let looked_at = layer.is_master_layer() || !layer.info.attrs.is_empty();
             if !looked_at || layer.is_held() || is_inactive(layer) || holds(drawn, i, &layer.id) {
                 continue;
             }

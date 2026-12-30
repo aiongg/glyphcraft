@@ -1105,13 +1105,32 @@ pub enum KnownCompat {
     Differs(Arc<str>),
 }
 
-/// The interpolation area's session slot: each open document's [`InterpCache`], by document id.
-/// The caches are brought up to date with the font on every call.
+/// The interpolation area's session slot: the caches of each open document, by document id.
+/// They are brought up to date with the font on every call.
 #[derive(Default)]
-struct InterpSlot(HashMap<u64, InterpCache>);
+struct InterpSlot(HashMap<u64, DocCaches>);
+
+#[derive(Default)]
+struct DocCaches {
+    /// Of the document's font.
+    own: InterpCache,
+    followed: Option<Followed>,
+}
+
+/// A document's font as a place on its axes is interpolated from it: with what is built on a left-out or missing drawing in
+/// its finished place ([`glyphcraft_compile::followers`]).
+struct Followed {
+    of: Arc<Font>,
+    data: Arc<GlyphData>,
+    /// `None`: nothing follows such a drawing, so the document's font serves.
+    font: Option<Arc<Font>>,
+    /// Of `font`. A cache that was given two fonts in turn would keep nothing.
+    cache: InterpCache,
+}
 
 /// The active document's compatibility, designspace and instances, through its
-/// [`InterpCache`].
+/// [`InterpCache`]. An instance or a location is shown as a finished font has it, so there, what is built on a left-out or
+/// missing drawing follows the finished one ([`SessionInterpExt::font_between`]).
 pub trait SessionInterpExt {
     /// The compatibility of `glyph` in the active document; `None` when there is no document,
     /// no such glyph or no designspace to check against.
@@ -1152,6 +1171,10 @@ pub trait SessionInterpExt {
     /// The active document's designspace.
     fn designspace(&mut self) -> Result<Arc<Designspace>, String>;
 
+    /// The font that the views of an instance or a location of the active document are interpolated from: the document with what
+    /// is built on a left-out or missing drawing in its finished place. Those drawings are in it with their mark.
+    fn font_between(&mut self) -> Result<Arc<Font>, ViewError>;
+
     /// Glyph `glyph` of the active document at the instance at `instance`
     /// ([`InterpCache::instance_layer`]).
     fn instance_layer(&mut self, glyph: &str, instance: usize) -> Result<Arc<Layer>, String>;
@@ -1178,6 +1201,8 @@ pub trait SessionInterpExt {
 pub enum ViewError {
     #[error("no document open")]
     NoDocument,
+    #[error("{0}")]
+    GlyphData(String),
     #[error(transparent)]
     Interp(#[from] InterpError),
 }
@@ -1194,6 +1219,33 @@ impl ViewError {
 }
 
 fn interp_cache(s: &mut crate::Session) -> Option<(&mut InterpCache, Arc<Font>, u64)> {
+    let (caches, font, revision) = doc_caches(s)?;
+    Some((&mut caches.own, font, revision))
+}
+
+/// The font to interpolate a place of the active document from, and its cache.
+fn view_cache(s: &mut crate::Session) -> Result<(&mut InterpCache, Arc<Font>, u64), ViewError> {
+    if s.active().is_none() {
+        return Err(ViewError::NoDocument);
+    }
+    let data = s.glyph_data().map_err(|e| ViewError::GlyphData(e.to_string()))?;
+    let (caches, font, revision) = doc_caches(s).ok_or(ViewError::NoDocument)?;
+    let is_of = |followed: &Followed| Arc::ptr_eq(&followed.of, &font) && Arc::ptr_eq(&followed.data, &data);
+    if !caches.followed.as_ref().is_some_and(is_of) {
+        let before = caches.followed.as_ref().and_then(|followed| followed.font.as_deref());
+        let made = crate::finished::with_followers(&font, Some(&data), before);
+        // Work that was asked to stop says nothing about the font.
+        crate::work::check().map_err(|_| InterpError::Cancelled)?;
+        let cache = caches.followed.take().map(|followed| followed.cache).unwrap_or_default();
+        caches.followed = Some(Followed { of: Arc::clone(&font), data, font: made, cache });
+    }
+    match &mut caches.followed {
+        Some(Followed { font: Some(followed), cache, .. }) => Ok((cache, Arc::clone(followed), revision)),
+        _ => Ok((&mut caches.own, font, revision)),
+    }
+}
+
+fn doc_caches(s: &mut crate::Session) -> Option<(&mut DocCaches, Arc<Font>, u64)> {
     let doc = s.doc().ok()?;
     let (id, font, revision) = (doc.id, Arc::clone(&doc.font), doc.revision);
     let open: Vec<u64> = s.documents().iter().map(|d| d.id).collect();
@@ -1264,35 +1316,39 @@ impl SessionInterpExt for crate::Session {
         cache.designspace(&font, revision).map_err(|e| e.to_string())
     }
 
+    fn font_between(&mut self) -> Result<Arc<Font>, ViewError> {
+        view_cache(self).map(|(_, font, _)| font)
+    }
+
     fn instance_layer(&mut self, glyph: &str, instance: usize) -> Result<Arc<Layer>, String> {
-        let (cache, font, revision) = interp_cache(self).ok_or("no document open")?;
+        let (cache, font, revision) = view_cache(self).map_err(|e| e.to_string())?;
         cache.instance_layer(&font, revision, glyph, instance).map_err(|e| e.to_string())
     }
 
     fn instance_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
-        let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
+        let (cache, font, revision) = view_cache(self)?;
         Ok(cache.instance_view(&font, revision, instance, glyphs)?)
     }
 
     fn location_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
-        let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
+        let (cache, font, revision) = view_cache(self)?;
         Ok(cache.location_view(&font, revision, location, glyphs)?)
     }
 
     fn location_drawings(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
-        let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
+        let (cache, font, revision) = view_cache(self)?;
         Ok(cache.location_drawings(&font, revision, location, glyphs)?)
     }
 
     fn instance_color_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
         let files = self.files_seen();
-        let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
+        let (cache, font, revision) = view_cache(self)?;
         Ok(cache.instance_color_view(&font, revision, instance, glyphs, files.as_ref())?)
     }
 
     fn location_color_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
         let files = self.files_seen();
-        let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
+        let (cache, font, revision) = view_cache(self)?;
         Ok(cache.location_color_view(&font, revision, location, glyphs, files.as_ref())?)
     }
 }

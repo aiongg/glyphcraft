@@ -90,8 +90,9 @@ impl Folds {
 }
 
 /// The locked glyphs aligned on a component whose drawing at a master is left out, one text for each such drawing: the export
-/// draws the component from the other masters there. Other glyphs follow that ([`glyphcraft_compile::followers`]), while a lock
-/// keeps the width and the places of the components as the left-out drawing gave them.
+/// draws the component from the other masters there. Glyphs without a lock follow that ([`glyphcraft_compile::followers`]),
+/// while a lock keeps the width and the places of the components as the left-out drawing gave them. A glyph built on a locked
+/// one keeps to it and is not named: the lock is what there is to take off.
 fn stale_composites(font: &Font) -> Vec<String> {
     use glyphcraft_model::Shape;
     if !glyphcraft_interp::sources::has_inactive(font) {

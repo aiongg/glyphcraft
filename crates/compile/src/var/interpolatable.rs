@@ -93,6 +93,7 @@ pub fn master_sources(font: &Font) -> Result<Vec<MasterSource>, CompileError> {
 
 fn master_sources_at(font: &Font, at: &[f64]) -> Result<Vec<MasterSource>, CompileError> {
     let designspace = designspace(font, at)?;
+    // The list has the places of the fonts, which no glyph data changes.
     let drawn = crate::followers::drawn_in(font, &designspace, None)?;
     let font: &Font = drawn.as_ref().unwrap_or(font);
     let mut sources = Vec::new();

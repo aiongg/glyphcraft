@@ -396,7 +396,7 @@ pub fn with_missing_drawn(font: &Font, target: &Target, options: &Options, warni
     if font.axes.is_empty() || master.own_layer().is_some() || font.gives_only_glyphs(master) || !font.glyphs.iter().any(|g| to_draw(g)) {
         return Ok(None);
     }
-    let followed = crate::followers::of(font, options.glyph_data.0.as_ref());
+    let followed = crate::followers::for_compile(font, options);
     let font = followed.as_ref().unwrap_or(font);
     let styled = match instance {
         Some(_) => None,

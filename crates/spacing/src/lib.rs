@@ -97,7 +97,7 @@
 //! update_batches_with(font: &Font, data: &GlyphData, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Vec<Slot>>
 //! in_sync_with(font, data, interp, glyph: &Glyph, layer: &Layer, field: Field) -> Option<bool>
 //! set::step(font, data, interp, slot: &Slot) -> Result<Option<Step>, String>;  Step::take(&self, font: &mut Font, slot: &Slot) -> Result<(), String>
-//! followers::followed(stored: &Font, from: &Font, filled: Font, data, interp) -> Option<Font>
+//! followers::followed(stored: &Font, from: &Font, filled: Font, readers: &Readers, data, interp) -> Option<Font>
 //! metrics_source<'a>(font: &'a Font, master: &str) -> Option<&'a Master>
 //! derives_metrics(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> bool;  derived_field(font, data, glyph, layer, field) -> bool
 //! is_offset(key: &Key, field: Field) -> bool

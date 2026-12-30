@@ -536,3 +536,25 @@ fn a_stale_composite_at_another_master_stays() {
         [(400.0, (50.0, 400.0, Some(300.0), 600.0)), (550.0, (55.0, 420.0, Some(250.0), 550.0)), (700.0, (60.0, 440.0, Some(200.0), 500.0))];
     assert_seen(&f, &[("nacute", &nacute)], "stale Medium");
 }
+
+/// A key can name the master it reads. Then the side follows the drawing of that master in every other one too.
+#[test]
+fn a_key_that_names_a_master_follows_in_every_master() {
+    let mut f = followers();
+    set_inactive(&mut f.glyph_mut("n").unwrap().layers[2], true);
+    {
+        let mut h = f.glyph_mut("h").unwrap();
+        h.info.metrics_keys.left = Some("=n@Bold".into());
+        for (l, (width, advance)) in h.layers.iter_mut().zip([(300.0, 440.0), (320.0, 490.0), (300.0, 500.0)]) {
+            l.shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 100.0 + width, 500.0))];
+            l.width = advance;
+        }
+    }
+    let h: [(f64, Seen); 4] = [
+        (100.0, (60.0, 360.0, None, 400.0)),
+        (400.0, (60.0, 380.0, None, 450.0)),
+        (550.0, (60.0, 370.0, None, 455.0)),
+        (700.0, (60.0, 360.0, None, 460.0)),
+    ];
+    assert_seen(&f, &[("h", &h)], "=n@Bold");
+}
