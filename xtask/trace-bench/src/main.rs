@@ -1,4 +1,4 @@
-//! `cargo xtask trace-bench [--out DIR] [--folder DIR] [--fonts DIR]`
+//! `cargo xtask trace-bench [--out DIR] [--folder DIR] [--pages DIR] [--fonts DIR] [--only letters|pages|changes]`
 //!
 //! Letters drawn from the craft fonts, clean and as an old rough print (blur, spread, tilt,
 //! grain, stains and specks from a fixed seed), traced by the tracer of Filter > Trace Image and
@@ -7,10 +7,19 @@
 //! folder are traced too (a name ending in `-h123` states a type height of 123 pixels); they have
 //! no true outline, and nothing of them is kept in the repository.
 //!
+//! Then whole pages (see [`pages`]): how many letters are found and named right with nothing typed,
+//! with six lines typed and with all of it. `--pages` adds the scans of a folder, each with its text
+//! in a `.txt` of the same name (`hand…` is handwriting, `…greek…` Greek).
+//!
+//! Then what a person changes on a page (see [`changes`]), each with its time, and the outlines of
+//! letters cut out of the scans of `--pages`, `letters-NAME.png`.
+//!
 //! Distances and widths are units of a letter whose capitals are 700 high.
 
+mod changes;
 mod draw;
 mod measure;
+mod pages;
 mod sheet;
 
 use std::path::{Path, PathBuf};
@@ -88,8 +97,14 @@ struct Args {
     out: PathBuf,
     fonts: PathBuf,
     folder: Option<PathBuf>,
+    pages: Option<PathBuf>,
+    only: Option<String>,
     one: Option<usize>,
     scan: Option<PathBuf>,
+    page: Option<usize>,
+    page_scan: Option<PathBuf>,
+    /// `page` for the changes on a page, `damaged` for pages without letters, or a scan whose letters are traced.
+    changes: Option<PathBuf>,
 }
 
 fn args() -> Result<Args, String> {
@@ -97,8 +112,13 @@ fn args() -> Result<Args, String> {
         out: PathBuf::from("target/trace-bench"),
         fonts: std::env::var_os("CRAFT_FONTS_DIR").map_or_else(|| PathBuf::from("../craft-fonts"), PathBuf::from),
         folder: None,
+        pages: None,
+        only: None,
         one: None,
         scan: None,
+        page: None,
+        page_scan: None,
+        changes: None,
     };
     let mut rest = std::env::args().skip(1);
     while let Some(flag) = rest.next() {
@@ -108,6 +128,11 @@ fn args() -> Result<Args, String> {
             "--fonts" => a.fonts = value.into(),
             "--folder" => a.folder = Some(value.into()),
             "--one" => a.one = Some(value.parse().map_err(|_| "--one needs a number")?),
+            "--pages" => a.pages = Some(value.into()),
+            "--only" => a.only = Some(value),
+            "--page" => a.page = Some(value.parse().map_err(|_| "--page needs a number")?),
+            "--page-scan" => a.page_scan = Some(value.into()),
+            "--changes" => a.changes = Some(value.into()),
             "--scan" => a.scan = Some(value.into()),
             _ => return Err(format!("unknown option {flag}")),
         }
@@ -217,6 +242,42 @@ fn scans(folder: Option<&Path>) -> Vec<PathBuf> {
     out
 }
 
+/// Every page in a process of its own, all at once.
+fn read_pages(a: &Args) -> Result<(), String> {
+    let own = (0..pages::SETS.len()).map(|i| ("--page", i.to_string()));
+    let scans = pages::scans(a.pages.as_deref()).into_iter().map(|p| ("--page-scan", p.display().to_string()));
+    at_once(a, own.chain(scans).collect())
+}
+
+/// The changes alone on the machine, for their times; then the letters of every scan.
+fn change_pages(a: &Args) -> Result<(), String> {
+    at_once(a, vec![("--changes", "page".to_string())])?;
+    at_once(
+        a,
+        std::iter::once("damaged".to_string())
+            .chain(pages::scans(a.pages.as_deref()).into_iter().map(|p| p.display().to_string()))
+            .map(|p| ("--changes", p))
+            .collect(),
+    )
+}
+
+fn at_once(a: &Args, parts: Vec<(&str, String)>) -> Result<(), String> {
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let children: Vec<_> = parts
+        .into_iter()
+        .map(|(flag, value)| {
+            let mut command = Command::new(&me);
+            command.arg(flag).arg(&value).arg("--out").arg(&a.out).arg("--fonts").arg(&a.fonts);
+            command.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())
+        })
+        .collect::<Result<_, _>>()?;
+    for child in children {
+        let done = child.wait_with_output().map_err(|e| e.to_string())?;
+        print!("{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let a = args()?;
     if let Some(i) = a.one {
@@ -225,7 +286,31 @@ fn run() -> Result<(), String> {
             None => example(&a, i),
         };
     }
+    let fonts = a.fonts.join("fonts");
+    if let Some(i) = a.page {
+        return pages::page(i, &a.out, &fonts);
+    }
+    if let Some(path) = &a.page_scan {
+        return pages::scan(path, &a.out, &fonts);
+    }
+    if let Some(what) = &a.changes {
+        return match what.to_str() {
+            Some("page") => changes::changes(&fonts),
+            Some("damaged") => changes::damaged(&fonts),
+            _ => changes::letters(what, &a.out, &fonts),
+        };
+    }
     std::fs::create_dir_all(&a.out).map_err(|e| e.to_string())?;
+    let only = |part: &str| a.only.as_deref().is_none_or(|o| o == part);
+    if only("pages") {
+        read_pages(&a)?;
+    }
+    if only("changes") {
+        change_pages(&a)?;
+    }
+    if !only("letters") {
+        return Ok(());
+    }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let extra = scans(a.folder.as_deref());
     let all = examples();

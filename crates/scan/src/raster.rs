@@ -2,6 +2,7 @@
 
 use crate::Picture;
 
+#[derive(Clone)]
 pub(crate) struct Field {
     pub w: usize,
     pub h: usize,
@@ -87,7 +88,7 @@ impl Field {
     }
 
     /// Rows and columns swapped.
-    fn turned(&self) -> Field {
+    pub fn turned(&self) -> Field {
         let mut out = Field::new(self.h, self.w, 0.0);
         for y in 0..self.h {
             for x in 0..self.w {
@@ -98,6 +99,30 @@ impl Field {
     }
 
     /// Gaussian blur; paper outside.
+    /// Moved by a part of a pixel or more; the size stays, and paper comes in.
+    pub fn slid(&self, dx: f64, dy: f64) -> Field {
+        let mut out = Field::new(self.w, self.h, 0.0);
+        let (x, y) = (dx.floor(), dy.floor());
+        let (px, py) = ((dx - x) as f32, (dy - y) as f32);
+        let w = self.w.max(1);
+        for (row, part_y) in [(y, 1.0 - py), (y + 1.0, py)] {
+            for (column, part_x) in [(x, 1.0 - px), (x + 1.0, px)] {
+                let part = part_x * part_y;
+                if part == 0.0 {
+                    continue;
+                }
+                let (to_x, from_x) = (column.max(0.0) as usize, (-column).max(0.0) as usize);
+                let (to_y, from_y) = (row.max(0.0) as usize, (-row).max(0.0) as usize);
+                for (target, source) in out.v.chunks_exact_mut(w).skip(to_y).zip(self.v.chunks_exact(w).skip(from_y)) {
+                    for (t, s) in target.iter_mut().skip(to_x).zip(source.iter().skip(from_x)) {
+                        *t += part * s;
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn blurred(&self, sigma: f64) -> Field {
         if !(sigma > 0.05) {
             return Field { w: self.w, h: self.h, v: self.v.clone() };
@@ -130,6 +155,116 @@ impl Field {
         }
         out
     }
+}
+
+/// The value of a picture between its pixel centres, by cubic interpolation; paper outside.
+pub(crate) fn cubic(picture: &Picture, x: f64, y: f64) -> f32 {
+    let (x0, y0) = (x.floor(), y.floor());
+    let weights = |t: f32| {
+        [0.5 * t * (-1.0 + t * (2.0 - t)), 1.0 + 0.5 * t * t * (3.0 * t - 5.0), 0.5 * t * (1.0 + t * (4.0 - 3.0 * t)), 0.5 * t * t * (t - 1.0)]
+    };
+    let (across, down) = (weights((x - x0) as f32), weights((y - y0) as f32));
+    let (x0, y0) = (x0 as i64 - 1, y0 as i64 - 1);
+    let (w, h) = (i64::from(picture.width), i64::from(picture.height));
+    let mut sum = 0.0;
+    for (j, wy) in (y0..).zip(down) {
+        if j < 0 || j >= h {
+            continue;
+        }
+        for (i, wx) in (x0..).zip(across) {
+            if i >= 0 && i < w {
+                sum += wx * wy * f32::from(picture.ink.get((j * w + i) as usize).copied().unwrap_or(0));
+            }
+        }
+    }
+    (sum / 255.0).clamp(0.0, 1.0)
+}
+
+/// The largest (or least) value within `radius` pixels, in a square.
+pub(crate) fn extreme(field: &Field, radius: usize, largest: bool) -> Field {
+    let pick = |a: f32, b: f32| if largest { a.max(b) } else { a.min(b) };
+    let pass = |from: &Field| {
+        let mut out = Field::new(from.w, from.h, 0.0);
+        for (row, target) in from.v.chunks(from.w.max(1)).zip(out.v.chunks_mut(from.w.max(1))) {
+            for (x, t) in target.iter_mut().enumerate() {
+                let near = row.iter().skip(x.saturating_sub(radius)).take(x.min(radius) + radius + 1);
+                *t = near.copied().reduce(pick).unwrap_or(0.0);
+            }
+        }
+        out
+    };
+    pass(&pass(field).turned()).turned()
+}
+
+/// For each pixel the distance, in pixels, to the nearest pixel of `mask` that is `to`.
+pub(crate) fn distances(mask: &[bool], w: usize, to: bool) -> Vec<f32> {
+    const FAR: f64 = 1e12;
+    let w = w.max(1);
+    let h = mask.len() / w;
+    let mut field = Field { w, h, v: mask.iter().map(|&m| if m == to { 0.0 } else { FAR as f32 }).collect() };
+    for _ in 0..2 {
+        let mut next = Field::new(field.w, field.h, 0.0);
+        for (row, target) in field.v.chunks(field.w.max(1)).zip(next.v.chunks_mut(field.w.max(1))) {
+            lower_envelope(row, target);
+        }
+        field = next.turned();
+    }
+    field.v.iter().map(|d| d.sqrt()).collect()
+}
+
+/// `out[x]` = the least `row[i] + (x - i)²`, by the lower envelope of the parabolas.
+fn lower_envelope(row: &[f32], out: &mut [f32]) {
+    // (middle, value, first place where it is the lowest)
+    let mut hull: Vec<(f64, f64, f64)> = Vec::new();
+    for (i, &v) in row.iter().enumerate() {
+        let (i, v) = (i as f64, f64::from(v));
+        let mut from = f64::MIN;
+        while let Some(&(j, u, start)) = hull.last() {
+            from = ((v + i * i) - (u + j * j)) / (2.0 * (i - j));
+            if from > start {
+                break;
+            }
+            hull.pop();
+            from = f64::MIN;
+        }
+        hull.push((i, v, from));
+    }
+    let mut at = 0;
+    for (x, o) in out.iter_mut().enumerate() {
+        let x = x as f64;
+        while hull.get(at + 1).is_some_and(|n| n.2 <= x) {
+            at += 1;
+        }
+        if let Some(&(i, v, _)) = hull.get(at) {
+            *o = (v + (x - i) * (x - i)) as f32;
+        }
+    }
+}
+
+/// The level that parts values from 0 to 1 best into two groups.
+pub(crate) fn two_groups(values: impl Iterator<Item = f32>) -> f64 {
+    let mut counts = [0.0f64; 256];
+    for v in values {
+        if let Some(c) = counts.get_mut((v.clamp(0.0, 1.0) * 255.0) as usize) {
+            *c += 1.0;
+        }
+    }
+    let total: f64 = counts.iter().sum();
+    let all: f64 = counts.iter().enumerate().map(|(i, c)| i as f64 * c).sum();
+    let (mut below, mut sum, mut best) = (0.0, 0.0, (0.0, 0.0));
+    for (i, c) in counts.iter().enumerate() {
+        below += c;
+        sum += i as f64 * c;
+        let above = total - below;
+        if below > 0.0 && above > 0.0 {
+            let apart = sum / below - (all - sum) / above;
+            let score = below * above * apart * apart;
+            if score > best.0 {
+                best = (score, i as f64 / 255.0);
+            }
+        }
+    }
+    best.1
 }
 
 /// The areas, in pixels, of the connected parts of `mask` that equal `want`; `corners` counts
@@ -168,4 +303,17 @@ pub(crate) fn parts(mask: &[bool], w: usize, want: bool, corners: bool) -> Vec<u
         out.push(area);
     }
     out
+}
+
+/// The sum of products of two rows. Sixteen sums side by side: the compiler makes one step of them.
+pub(crate) fn product(a: &[f32], b: &[f32]) -> f64 {
+    let mut sums = [0.0f32; 16];
+    let (first, second) = (a.chunks_exact(16), b.chunks_exact(16));
+    let rest: f32 = first.remainder().iter().zip(second.remainder()).map(|(a, b)| a * b).sum();
+    for (a, b) in first.zip(second) {
+        for ((s, a), b) in sums.iter_mut().zip(a).zip(b) {
+            *s += a * b;
+        }
+    }
+    f64::from(rest + sums.iter().sum::<f32>())
 }

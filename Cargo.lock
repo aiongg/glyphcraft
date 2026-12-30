@@ -4379,6 +4379,7 @@ name = "glyphcraft-scan"
 version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
+ "unicode-normalization",
 ]
 
 [[package]]
