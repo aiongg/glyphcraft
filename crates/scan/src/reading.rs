@@ -425,9 +425,11 @@ impl Reading {
     fn read(&self, picture: Arc<Picture>, wanted: Wanted, mut page: Arc<Page>, cancel: &dyn Fn() -> bool) -> Result<Scan, Error> {
         let Wanted { page: page_settings, ink: ink_settings, called } = wanted;
         let mut ink = progress::part(0.0, 0.3, || ink::ink(&page, self.kind, &ink_settings, cancel))?;
-        if ink.alone && page_settings.angle.is_none() && page.angle != 0.0 {
-            // Only lines of text show how far a page is turned: the slant of a letter is its own.
-            page = Arc::new(page::page(&picture, &page::Settings { angle: Some(0.0), ..page_settings }, cancel)?);
+        let angle = page_settings.angle.unwrap_or(0.0);
+        if ink.alone && ((page.angle - angle).abs() > 1e-6 || page.tilt != (0.0, 0.0)) {
+            // Only lines of text show how far a page is turned and tilted: the slant of a letter is its own, and so are the
+            // sides of an A.
+            page = Arc::new(page::page(&picture, &page::Settings { angle: Some(angle), keep_tilt: true }, cancel)?);
             ink = ink::ink(&page, self.kind, &ink_settings, cancel)?;
         }
         let stroke = stroke(&ink);
