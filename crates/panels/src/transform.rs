@@ -203,6 +203,7 @@ fn only_components(cx: &Cx<'_>, target: &Target<'_>) -> bool {
 
 impl Part for Transform {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        self.all = glyphcraft_kit::all_masters(ui.ctx());
         let target = Target::of(cx);
         let on = target.is_some();
         let settings = self.settings.borrow().clone();
@@ -291,6 +292,7 @@ impl Transform {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if icon_toggle(ui, "weights", "All Masters", self.all) {
                     self.all = !self.all;
+                    glyphcraft_kit::set_all_masters(ui.ctx(), self.all);
                 }
                 if again && !beside {
                     self.again(ui, cx, point);

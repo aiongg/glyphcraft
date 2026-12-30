@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Position",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchor: name, x?: number, y?: number} place an anchor: the coordinates given, rounded to the font's grid; at least one of them. A locked anchor or glyph refuses it → {anchor: name, x, y, selection: {glyph, layer, anchors: [name]}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchor: name, x?: number, y?: number, allMasters?: bool} place an anchor: the coordinates given, rounded to the font's grid; at least one of them. With `allMasters` the anchor of that name takes them on every master layer that has it, each keeping the coordinate not given, in one step. A locked anchor or glyph refuses it → {anchor: name, x, y, selection: {glyph, layer, anchors: [name]}}",
             has_doc,
             set_position
         )
@@ -317,16 +317,40 @@ fn set_position(s: &mut Session, v: &Value) -> Result<Value> {
     if a.info.locked {
         return Err(locked_anchor(&p, &name));
     }
-    let to = (x.map_or(a.x, |x| round_to_grid(x, step)), y.map_or(a.y, |y| round_to_grid(y, step)));
-    t.layer = Some(r.layer.id.clone());
+    let (x, y) = (x.map(|x| round_to_grid(x, step)), y.map(|y| round_to_grid(y, step)));
+    let to = (x.unwrap_or(a.x), y.unwrap_or(a.y));
+    let named = r.layer.id.clone();
+    let mut layers = vec![named.clone()];
+    if p.bool_or("allMasters", false)? {
+        let side = t.side;
+        let others = r.glyph.layers.iter().filter(|layer| layer.is_master_layer() && layer.id != named && font.master(&layer.id).is_ok());
+        for layer in others {
+            if let Some(a) = layer.parts(side).anchors.iter().rfind(|a| a.name == name) {
+                if a.info.locked {
+                    return Err(locked_anchor(&p, &name));
+                }
+                layers.push(layer.id.clone());
+            }
+        }
+    }
     s.edit("Move Anchor", |font| {
-        t.edit_layer(font, |l| {
-            let a =
-                l.parts_mut(t.side).anchors.iter_mut().rfind(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
-            (a.x, a.y) = to;
-            Ok(())
-        })
+        for layer in &layers {
+            let mut t = t.clone();
+            t.layer = Some(layer.clone());
+            t.edit_layer(font, |l| {
+                let a = l
+                    .parts_mut(t.side)
+                    .anchors
+                    .iter_mut()
+                    .rfind(|a| a.name == name)
+                    .ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
+                (a.x, a.y) = (x.unwrap_or(a.x), y.unwrap_or(a.y));
+                Ok(())
+            })?;
+        }
+        Ok(())
     })?;
+    t.layer = Some(named);
     t.anchors = vec![name.clone()];
     Ok(json!({"anchor": name, "x": to.0, "y": to.1, "selection": t.to_json()}))
 }

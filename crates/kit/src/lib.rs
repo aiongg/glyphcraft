@@ -62,7 +62,7 @@ pub struct DraggedLine(pub TabId, pub usize);
 pub struct Dragged(pub Vec<String>);
 
 pub use egui::Ui;
-pub use every_master::{every_master_shown, show_every_master};
+pub use every_master::{all_masters, every_master_shown, set_all_masters, show_every_master};
 pub use glyphcraft_engine as engine;
 pub use glyphcraft_state as state;
 pub use look::{Look, gap, size};
