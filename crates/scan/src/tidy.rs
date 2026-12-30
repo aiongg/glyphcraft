@@ -150,10 +150,11 @@ pub fn pen(examples: &[Example], type_px: f64) -> Result<Option<f64>, Error> {
     Ok(all.get(all.len() / 2).map(|t| t / (type_px * zoom)))
 }
 
-/// The chosen examples of one letter, tidied by `amount`. `pen`: the thickness for all letters, as
+/// The chosen examples of one letter, each tidied by its amount in `amounts`; the last of them counts for the examples after it.
+/// The common height and foot are those of all examples, however far each is tidied. `pen`: the thickness for all letters, as
 /// a share of the type height; `None` takes that of these examples.
-pub fn tidy(examples: &[Example], type_px: f64, pen: Option<f64>, amount: f64, cancel: &dyn Fn() -> bool) -> Result<Vec<Tidied>, Error> {
-    if !(0.0..=1.0).contains(&amount) {
+pub fn tidy(examples: &[Example], type_px: f64, pen: Option<f64>, amounts: &[f64], cancel: &dyn Fn() -> bool) -> Result<Vec<Tidied>, Error> {
+    if !amounts.iter().all(|amount| (0.0..=1.0).contains(amount)) {
         return Err(Error::BadSetting("tidying is set from 0 to 100 %"));
     }
     if pen.is_some_and(|p| !(0.001..=1.0).contains(&p)) {
@@ -161,7 +162,8 @@ pub fn tidy(examples: &[Example], type_px: f64, pen: Option<f64>, amount: f64, c
     }
     let as_written = |e: &Example| Tidied { picture: e.picture.clone(), anchor: e.anchor, type_px, place: Affine::IDENTITY };
     let zoom = check(examples, type_px)?;
-    if amount == 0.0 {
+    let amount_of = |i: usize| amounts.get(i).or(amounts.last()).copied().unwrap_or(DEFAULT_AMOUNT);
+    if (0..examples.len()).all(|i| amount_of(i) == 0.0) {
         return Ok(examples.iter().map(as_written).collect());
     }
     let cleaned: Vec<Option<Clean>> = examples.iter().map(|e| clean(e, zoom)).collect();
@@ -180,7 +182,8 @@ pub fn tidy(examples: &[Example], type_px: f64, pen: Option<f64>, amount: f64, c
         if cancel() {
             return Err(Error::Cancelled);
         }
-        let Some(c) = c else {
+        let amount = amount_of(i);
+        let Some(c) = c.as_ref().filter(|_| amount > 0.0) else {
             out.push(as_written(e));
             continue;
         };

@@ -9,8 +9,8 @@ use glyphcraft_scan::outline::{DEFAULT_CORNERS, Settings, TOLERANCE_SHARE};
 use glyphcraft_scan::reading::TYPE_PER_X;
 use glyphcraft_scan::tidy;
 
-/// How far handwritten letters are brought to one height, one foot and one pen, from 0 to 1.
-pub const TIDIED: f64 = tidy::DEFAULT_AMOUNT;
+/// How far handwritten letters are brought to one height, one foot and one pen, in percent.
+const TIDIED: f64 = 100.0 * tidy::DEFAULT_AMOUNT;
 
 /// One drawing: the average of a letter, or an example of it, named so that it outlives repairs of the page.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -47,6 +47,7 @@ pub enum Field {
     Offset,
     Upright,
     Level,
+    Tidy,
 }
 
 /// In units of the font, but for the corners, which are degrees.
@@ -59,11 +60,13 @@ pub struct Numbers {
     /// `None` leaves the stems as they are.
     pub upright: Option<f64>,
     pub level: Option<f64>,
+    /// Only for handwriting, in percent: 0 is as written, 100 all alike.
+    pub tidy: f64,
 }
 
 impl Default for Numbers {
     fn default() -> Self {
-        Numbers { tolerance: None, corners: DEFAULT_CORNERS, offset: 0.0, upright: None, level: None }
+        Numbers { tolerance: None, corners: DEFAULT_CORNERS, offset: 0.0, upright: None, level: None, tidy: TIDIED }
     }
 }
 
@@ -76,6 +79,7 @@ impl Numbers {
             Field::Offset => self.offset = value.unwrap_or(0.0),
             Field::Upright => self.upright = value,
             Field::Level => self.level = value,
+            Field::Tidy => self.tidy = value.unwrap_or(TIDIED),
         }
     }
 
@@ -94,6 +98,7 @@ impl Numbers {
         }
     }
 
+    /// What the outline is traced with; tidying comes before, in the picture.
     pub fn bits(&self) -> [u64; 5] {
         let bits = |number: Option<f64>| number.map_or(u64::MAX, f64::to_bits);
         [bits(self.tolerance), self.corners.to_bits(), self.offset.to_bits(), bits(self.upright), bits(self.level)]

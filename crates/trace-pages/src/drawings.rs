@@ -19,7 +19,7 @@ use glyphcraft_scan::ends;
 use glyphcraft_scan::outline::{self, Stem};
 use glyphcraft_scan::reading::{Place, Reading};
 
-use crate::numbers::{Key, Numbers, Outlines, TIDIED, What};
+use crate::numbers::{Key, Numbers, Outlines, What};
 use crate::rows::{Rows, THREADS};
 use crate::work::{State, beside};
 
@@ -255,6 +255,11 @@ impl Drawings {
             next.push((Task::Hand, hand_key, Work::Hand(self.by_name.values().map(|letter| letter.choice.clone()).collect())));
         }
         let hand = self.hand.filter(|(key, _)| *key == hand_key).map(|(_, hand)| hand);
+        // How far each drawing of a letter is tidied, in the order of its pictures.
+        let mut tidied: HashMap<&str, Vec<f64>> = HashMap::new();
+        for drawing in &self.list {
+            tidied.entry(&drawing.key.name).or_default().push(outlines.numbers(&drawing.key).tidy / 100.0);
+        }
         let mut asked: HashSet<&str> = HashSet::new();
         let mut lost = Vec::new();
         let mut in_order: Vec<&Drawing> = Vec::with_capacity(self.list.len());
@@ -262,19 +267,31 @@ impl Drawings {
         in_order.extend(self.list.iter().filter(|drawing| !sight.contains(&drawing.key)));
         for drawing in in_order {
             let Some(letter) = self.by_name.get(&drawing.key.name) else { continue };
-            let picture_key =
-                hand.map(|hand| hash(|hasher| (letter.key, hand.pen.map(f64::to_bits), hand.meet.map(f64::to_bits), TIDIED.to_bits()).hash(hasher)));
+            let tidied = tidied.get(&*drawing.key.name).map(Vec::as_slice).unwrap_or_default();
+            let made_of = |tidied: &[f64]| {
+                hand.map(|hand| {
+                    let tidied: Vec<u64> = if print { Vec::new() } else { tidied.iter().map(|amount| amount.to_bits()).collect() };
+                    hash(|hasher| (letter.key, hand.pen.map(f64::to_bits), hand.meet.map(f64::to_bits), tidied).hash(hasher))
+                })
+            };
+            let picture_key = made_of(tidied);
             if let Some(key) = picture_key
                 && letter.pictures.as_ref().is_none_or(|(made, _)| *made != key)
             {
                 if asked.insert(&drawing.key.name) {
-                    next.push((Task::Pictures(drawing.key.name.clone()), key, Work::Pictures(letter.choice.clone(), hand.unwrap_or_default())));
+                    next.push((
+                        Task::Pictures(drawing.key.name.clone()),
+                        key,
+                        Work::Pictures(letter.choice.clone(), hand.unwrap_or_default(), tidied.to_vec()),
+                    ));
                 }
                 continue;
             }
-            let Some((made, pictures)) = &letter.pictures else { continue };
+            let (Some((_, pictures)), Some(own)) = (&letter.pictures, made_of(tidied.get(drawing.nth..=drawing.nth).unwrap_or_default())) else {
+                continue;
+            };
             let numbers = outlines.numbers(&drawing.key);
-            let key = trace_key(*made, drawing.nth, &numbers, x_height);
+            let key = trace_key(own, drawing.nth, &numbers, x_height);
             // What was changed by hand is traced again only when it is asked for.
             if outlines.by_hand(&drawing.key).is_some() || self.traced.get(&drawing.key).is_some_and(|(traced, _)| *traced == key) {
                 continue;
@@ -403,14 +420,15 @@ impl Drawings {
     }
 }
 
-fn trace_key(pictures: u64, nth: usize, numbers: &Numbers, x_height: f64) -> u64 {
-    hash(|hasher| (pictures, nth, numbers.bits(), x_height.to_bits()).hash(hasher))
+fn trace_key(picture: u64, nth: usize, numbers: &Numbers, x_height: f64) -> u64 {
+    hash(|hasher| (picture, nth, numbers.bits(), x_height.to_bits()).hash(hasher))
 }
 
 enum Work {
     Hand(Vec<Choice>),
     Rooms,
-    Pictures(Choice, Hand),
+    /// With how far each of its pictures is tidied, from 0 to 1.
+    Pictures(Choice, Hand, Vec<f64>),
     Trace(Drawn, Numbers, f64),
 }
 
@@ -430,14 +448,14 @@ fn run(reading: &Reading, work: Work, stop: &dyn Fn() -> bool) -> Option<Made> {
             Some(Made::Hand(Hand { pen, meet }))
         }
         Work::Rooms => Some(Made::Rooms(drawn::rooms(reading))),
-        Work::Pictures(choice, hand) => {
-            let draw = |tidied: f64| -> Option<Vec<Drawn>> {
+        Work::Pictures(choice, hand, tidied) => {
+            let draw = |tidied: &[f64]| -> Option<Vec<Drawn>> {
                 let all = drawn::draw(reading, &choice, hand.pen, tidied, stop).ok()?;
                 let Some(height) = hand.meet else { return Some(all) };
                 all.into_iter().map(|drawn| ends::meet(drawn, height).ok()).collect()
             };
-            let all = draw(TIDIED)?;
-            let written = if reading.kind() == Kind::Print { all.clone() } else { draw(0.0)? };
+            let all = draw(&tidied)?;
+            let written = if reading.kind() == Kind::Print { all.clone() } else { draw(&[0.0])? };
             Some(Made::Pictures(all.into_iter().zip(written).map(|(drawn, written)| Pictures { drawn, written }).collect()))
         }
         Work::Trace(drawn, numbers, x_height) => {

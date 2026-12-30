@@ -468,7 +468,8 @@ the selected glyphs. It
 4. merges adjacent nodes with identical coordinates.
 
 Caution carried by the reference: removing "redundant" points in one master can break point
-compatibility with others (`tidyUp.mayBreakCompatibility`).
+compatibility with others (`tidyUp.mayBreakCompatibility`). The all-masters form takes a node out only
+where no master needs it, so masters that matched still match.
 
 ### Simplify (`path.simplify`)
 

@@ -208,9 +208,9 @@ pub fn pen(reading: &Reading, choices: &[Choice], cancel: &dyn Fn() -> bool) -> 
     Ok(all.get(all.len() / 2).copied())
 }
 
-/// The pictures of the drawings of one letter: its average, then the examples taken. Handwriting is tidied by the amount
-/// `tidied`, from 0 to 1, toward the thickness `pen`.
-pub fn draw(reading: &Reading, choice: &Choice, pen: Option<f64>, tidied: f64, cancel: &dyn Fn() -> bool) -> Result<Vec<Drawn>, Error> {
+/// The pictures of the drawings of one letter: its average, then the examples taken. Handwriting is tidied toward the
+/// thickness `pen`, each example by its amount in `tidied`, from 0 to 1.
+pub fn draw(reading: &Reading, choice: &Choice, pen: Option<f64>, tidied: &[f64], cancel: &dyn Fn() -> bool) -> Result<Vec<Drawn>, Error> {
     if choice.examples.len() > MAX_PRINTS {
         return Err(Error::BadSetting("at most 64 examples of a letter are taken"));
     }

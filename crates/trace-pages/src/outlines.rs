@@ -197,6 +197,7 @@ impl Part {
                 of.iter().flat_map(|key| set(key).map_or_else(|| self.drawings.stems(key, upright).map(f64::round).collect(), |width| vec![width])),
             )
         };
+        let tidy = (Field::Tidy, "Tidy", "Tidy", "similar", shared(numbers().map(|own| own.tidy)), (0.0, 100.0));
         let rows = [
             (Field::Tolerance, "Tolerance", "Tolerance", "node-smooth", shared(numbers().map(|own| own.tolerance_at(height))), (0.5, 200.0)),
             (Field::Corners, "Corners", "Corners", "node-corner", shared(numbers().map(|own| own.corners)), (6.0, 174.0)),
@@ -204,6 +205,7 @@ impl Part {
             (Field::Upright, "Stems", "Upright Stems", "stem-vertical", stems(true), (1.0, 1000.0)),
             (Field::Level, "", "Level Stems", "stem-horizontal", stems(false), (1.0, 1000.0)),
         ];
+        let rows = rows.into_iter().chain((!print).then_some(tidy));
         let mut given = None;
         let mut top = 0.0;
         // Another selection is another field: what is typed in one never goes to the letters of the next.
@@ -218,11 +220,15 @@ impl Part {
             };
             // A letter without a straight stem has nothing to set.
             let enabled = enabled && !matches!(now, Shared::None);
-            let num = num.icon(icon).decimals(1).between(least, most).enabled(enabled).of(&whose);
-            let num = if what == Field::Corners { num.unit("°") } else { num };
+            let num = num.icon(icon).decimals(if what == Field::Tidy { 0 } else { 1 }).between(least, most).enabled(enabled).of(&whose);
+            let num = match what {
+                Field::Corners => num.unit("°"),
+                Field::Tidy => num.unit("%"),
+                _ => num,
+            };
             ui.scope_builder(UiBuilder::new().max_rect(field(top)).id_salt(name).layout(Layout::left_to_right(Align::Center)), |ui| {
                 if let Some(value) = num.entered(ui, FIELD) {
-                    given = Some((what, name, value.map(|value| value.clamp(least, most))));
+                    given = Some((what, name, value.map(|value| if what == Field::Tidy { value.round() } else { value }.clamp(least, most))));
                 }
             });
             top += size::row(ROW);

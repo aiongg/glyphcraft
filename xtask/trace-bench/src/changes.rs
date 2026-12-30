@@ -239,7 +239,7 @@ pub fn letters(path: &Path, out: &Path, fonts: &Path) -> Result<(), String> {
         let best = order(&own, type_px, r.kind(), GO_ON).map_err(|e| e.to_string())?;
         let chosen: Vec<Example> = best.into_iter().take(4).filter_map(|i| own.get(i).copied()).collect();
         for (amount, title) in [(0.0, "as written"), (0.75, "75 %"), (1.0, "100 %")] {
-            let tidied = tidy(&chosen, type_px, usual, amount, GO_ON).map_err(|e| e.to_string())?;
+            let tidied = tidy(&chosen, type_px, usual, &[amount], GO_ON).map_err(|e| e.to_string())?;
             let tiles = tidied.iter().map(|t| tile(&format!("{n} {title}"), &t.picture, t.type_px, t.anchor)).collect::<Result<Vec<_>, _>>()?;
             rows.push(sheet::beside(&tiles));
         }

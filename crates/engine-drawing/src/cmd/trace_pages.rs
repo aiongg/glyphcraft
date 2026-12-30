@@ -377,7 +377,7 @@ struct Hand {
 
 /// The drawings of one letter with their pictures.
 fn outlines(reading: &Reading, choice: &Choice, hand: Hand, (x_height, settings): (f64, &outline::Settings), cancel: &dyn Fn() -> bool) -> Traced {
-    let pictures = drawn::draw(reading, choice, hand.pen, hand.tidy, cancel).map_err(|e| e.to_string())?;
+    let pictures = drawn::draw(reading, choice, hand.pen, &[hand.tidy], cancel).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(pictures.len());
     for mut drawn in pictures {
         if let Some(height) = hand.meet {

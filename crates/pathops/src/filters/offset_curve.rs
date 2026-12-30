@@ -16,9 +16,9 @@
 //!   the union of the outline and the stroke of its paths (positive distances) or the outline less
 //!   that stroke (negative ones), so the boolean engine resolves every overlap and loop. Distances
 //!   of opposite signs run as two passes, horizontal first.
-//! - Keep Compatible. Every node moves to where the offset lines of its two segments meet, and
-//!   every handle is refitted to the new ends, so the result has the same nodes as the input and
-//!   stays compatible between masters. Nothing is merged or removed.
+//! - Keep Compatible ([`super::offset_in_place`]). Every node moves to where the offset lines of its
+//!   two segments meet, and every handle is refitted to the new ends, so the result has the same
+//!   nodes as the input and stays compatible between masters. Nothing is merged or removed.
 //!
 //! Without a stroke, both read the filled side from nesting, as Correct Path Direction does, so a
 //! counter shrinks as the outline grows whichever way it is drawn.
@@ -33,14 +33,15 @@
 
 use glyphcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
 
+use super::offset_in_place::{in_place, moved_ring};
 use super::round_corners::fill_sides;
 use super::{Args, Context, Filter, Input, Item, Param, ParamKind, Slot, Value};
 use crate::boolean::takes_part;
 use crate::contour::{Contour, Node, NodeKind, RNode, Ring, Seg, round_to_grid};
 use crate::stroke::CapAxis;
 use crate::stroker::{
-    Bez, CapShape, Fit, JOIN_EPSILON, MITER_LIMIT, cap_edge, cut_normal, fit, folds, intersect, miter_tip, offset_piece, reach, to_cut,
-    turn_stretches, unit,
+    Bez, CapShape, Fit, JOIN_EPSILON, MITER_LIMIT, cap_edge, cut_normal, folds, intersect, miter_tip, offset_piece, reach, to_cut, turn_stretches,
+    unit,
 };
 use crate::{
     BoolOp, MAX_NODES, OpenPaths, OverlapOptions, PathOpError, QUADRATIC_TOLERANCE, SMOOTH_MAX_DEGREES, boolean, contours_quadratic, make_quadratic,
@@ -113,6 +114,15 @@ const PARAMS: &[Param] = &[
         doc: "move every node and handle in place and add or remove none, so masters stay compatible; less accurate on curves",
     },
     Param {
+        key: "exactWhereThin",
+        label: "Exact Where Thin",
+        kind: ParamKind::Bool,
+        default: Value::Bool(false),
+        required: false,
+        slot: Slot::None,
+        doc: "with keepCompatible: paths whose strokes are thinner than the offset, which no node in place can draw, are offset the exact way, with other nodes; not for strokes",
+    },
+    Param {
         key: "capStyle",
         label: "Cap Style",
         kind: ParamKind::Choice(CAP_STYLES),
@@ -123,7 +133,7 @@ const PARAMS: &[Param] = &[
     },
 ];
 
-const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), shapes?: [index] (with `glyph`: the paths to change, instead of all), horizontal: units (-10000 to 10000), vertical?: units (-10000 to 10000, default: horizontal), makeStroke?: bool (default false), autoStroke?: bool (default false), position?: percent (0 to 100, default 50), keepCompatible?: bool (default false), capStyle?: \"flat\" | \"square\" | \"round\" | \"roundInset\" | \"aligned\" (default \"flat\")} moves the outline sideways: vertical edges by horizontal units and horizontal edges by vertical units, outward for positive values and inward for negative ones, with sharp corners; an open path moves to the right of its direction. With makeStroke every path becomes a stroke outline, horizontal and vertical units wide on each side at position 50 (0: all on the left of the path direction, 100: all on the right), with capStyle at the ends of open paths; autoStroke makes a centered stroke that keeps the layer's height. Curves gain nodes where the offset needs them and overlaps are removed, unless keepCompatible: then every node and handle moves in place and only caps add nodes, so masters stay compatible. Components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: OffsetCurve; horizontal; vertical; makestroke; position (a fraction from 0 to 1, or auto for autoStroke) → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
+const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), shapes?: [index] (with `glyph`: the paths to change, instead of all), horizontal: units (-10000 to 10000), vertical?: units (-10000 to 10000, default: horizontal), makeStroke?: bool (default false), autoStroke?: bool (default false), position?: percent (0 to 100, default 50), keepCompatible?: bool (default false), exactWhereThin?: bool (default false), capStyle?: \"flat\" | \"square\" | \"round\" | \"roundInset\" | \"aligned\" (default \"flat\")} moves the outline sideways: vertical edges by horizontal units and horizontal edges by vertical units, outward for positive values and inward for negative ones, with sharp corners; an open path moves to the right of its direction. With makeStroke every path becomes a stroke outline, horizontal and vertical units wide on each side at position 50 (0: all on the left of the path direction, 100: all on the right), with capStyle at the ends of open paths; autoStroke makes a centered stroke that keeps the layer's height. Curves gain nodes where the offset needs them and overlaps are removed, unless keepCompatible: then every node and handle moves in place and only caps add nodes, so masters stay compatible, what an offset swallows shrinks onto the point where the edges beside it cross, and with exactWhereThin paths with strokes thinner than the offset are offset the exact way and their glyphs listed in `thin`. Components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: OffsetCurve; horizontal; vertical; makestroke; position (a fraction from 0 to 1, or auto for autoStroke) → {glyphs: [names], skipped: [{glyph, layer?, reason}], thin?: [names]}";
 
 impl Filter for OffsetCurve {
     fn id(&self) -> &'static str {
@@ -155,6 +165,7 @@ impl Filter for OffsetCurve {
             auto,
             position: if auto { 50.0 } else { args.number("position") },
             compatible: args.flag("keepCompatible"),
+            exact_where_thin: args.flag("exactWhereThin"),
             cap: CapStyle::from_word(args.word("capStyle")),
         };
         let out = offset_curve(contours, &options, cx.grid)?;
@@ -253,6 +264,8 @@ pub struct OffsetOptions {
     pub position: f64,
     /// Move nodes and handles in place; add or remove none (Keep Compatible).
     pub compatible: bool,
+    /// With `compatible`: an outline whose strokes are thinner than the offset is built the exact way instead.
+    pub exact_where_thin: bool,
     pub cap: CapStyle,
 }
 
@@ -283,7 +296,8 @@ pub fn offset_curve(contours: &[Contour], o: &OffsetOptions, grid: f64) -> Resul
         let rings = if o.auto { squeeze(rings, pen.y) } else { rings };
         stroke(contours, &rings, pen, o.position / 100.0, o.cap, o.compatible, grid)?
     } else if o.compatible {
-        offset_compatible(contours, &rings, Vec2::new(o.horizontal, o.vertical), grid)?
+        let moved = in_place(contours, &rings, Vec2::new(o.horizontal, o.vertical), grid)?;
+        if moved.thin && o.exact_where_thin { offset_exact(contours, &rings, o.horizontal, o.vertical, grid)? } else { moved.contours }
     } else {
         offset_exact(contours, &rings, o.horizontal, o.vertical, grid)?
     };
@@ -354,21 +368,6 @@ fn offset_exact(contours: &[Contour], rings: &[Ring], h: f64, v: f64, grid: f64)
     Ok(out)
 }
 
-fn offset_compatible(contours: &[Contour], rings: &[Ring], pen: Vec2, grid: f64) -> Result<Vec<Contour>, PathOpError> {
-    let sides = fill_sides(contours, rings)?;
-    let mut out = Vec::with_capacity(rings.len());
-    for (i, (contour, ring)) in contours.iter().zip(rings).enumerate() {
-        // Outward is the side away from the fill; an open path moves to its right.
-        let k = if ring.closed { -sides.get(i).copied().unwrap_or(0.0) } else { -1.0 };
-        if k == 0.0 {
-            out.push(contour.clone());
-        } else {
-            out.push(on_grid(compatible_ring(ring, pen, k, true).to_contour(), grid));
-        }
-    }
-    Ok(out)
-}
-
 /// `position` is the fraction of the stroke on the right.
 fn stroke(
     contours: &[Contour],
@@ -390,7 +389,7 @@ fn stroke(
             continue;
         };
         let (left, right) = if compatible {
-            (compatible_ring(ring, pen, kl, false), compatible_ring(ring, pen, kr, false))
+            (moved_ring(ring, pen, kl, false), moved_ring(ring, pen, kr, false))
         } else {
             (
                 ring_of(&side(&pieces, ring.closed, pen, kl, Joins::Stroke, &mut budget)?, ring.closed),
@@ -621,94 +620,6 @@ fn ring_of(spans: &[Bez], closed: bool) -> Ring {
     ring
 }
 
-// ── Compatible sides ────────────────────────────────────────────────────────────────────────────
-
-/// Side `k`'s offset of `ring` with the same nodes: each node where the offset lines of its two
-/// segments meet, each handle refitted.
-fn compatible_ring(ring: &Ring, pen: Vec2, k: f64, keep_tags: bool) -> Ring {
-    let moved: Vec<Point> = (0..ring.len()).map(|j| moved_node(ring, j, pen, k)).collect();
-    let tag = |n: &Node| Node { tag: if keep_tags { n.tag } else { None }, ..*n };
-    let nodes = ring
-        .nodes
-        .iter()
-        .enumerate()
-        .map(|(j, r)| {
-            let to = moved.get(j).copied().unwrap_or(r.node.point);
-            let from = ring.prev(j).and_then(|i| moved.get(i).copied());
-            let ctrl = match (ring.seg(j), from) {
-                (Some(seg), Some(from)) if seg.is_curve() => moved_handles(&seg, from, to, pen, k),
-                _ => r.ctrl.clone(),
-            };
-            RNode { node: tag(&Node { point: to, ..r.node }), ctrl: ctrl.iter().map(&tag).collect(), src: r.src, mark: false }
-        })
-        .collect();
-    Ring { closed: ring.closed, nodes }
-}
-
-fn moved_node(ring: &Ring, j: usize, pen: Vec2, k: f64) -> Point {
-    let Some(p) = ring.nodes.get(j).map(|r| r.node.point) else { return Point::ZERO };
-    let tin = ring.tangent_in(j);
-    let tout = ring.tangent_out(j);
-    match (tin, tout) {
-        (Some(a), Some(b)) => {
-            let (wa, wb) = (reach(a, pen, k), reach(b, pen, k));
-            let (ae, bs) = (p + wa, p + wb);
-            if ae.distance(bs) <= JOIN_EPSILON {
-                return ae.midpoint(bs);
-            }
-            let limit = MITER_LIMIT * wa.hypot().max(wb.hypot());
-            match intersect(ae, a, bs, b) {
-                Some((m, _, _)) if m.distance(p) <= limit => m,
-                Some((m, _, _)) => p + (m - p).normalize() * limit,
-                None => ae.midpoint(bs),
-            }
-        }
-        (Some(t), None) | (None, Some(t)) => p + reach(t, pen, k),
-        (None, None) => p,
-    }
-}
-
-/// The handles of `seg` for its new ends `from` and `to`.
-fn moved_handles(seg: &Seg, from: Point, to: Point, pen: Vec2, k: f64) -> Vec<Node> {
-    if let (NodeKind::Curve, [c1, c2]) = (seg.kind, seg.ctrl) {
-        let c = CubicBez::new(seg.from, c1.point, c2.point, seg.to);
-        let retracted = [c1.point.distance(seg.from) <= JOIN_EPSILON, c2.point.distance(seg.to) <= JOIN_EPSILON];
-        let f = fit(&c, from, to, pen, k, retracted);
-        return vec![Node { point: f.p1, ..*c1 }, Node { point: f.p2, ..*c2 }];
-    }
-    // A quadratic spline: each off-curve point goes where the offset lines of its two legs of the
-    // control polygon meet; the first and last legs pass through the moved ends.
-    let points: Vec<Point> = std::iter::once(seg.from).chain(seg.ctrl.iter().map(|n| n.point)).chain(std::iter::once(seg.to)).collect();
-    let last = seg.ctrl.len().saturating_sub(1);
-    let leg = |a: Option<&Point>, b: Option<&Point>, anchor: Option<Point>| -> Option<(Point, Vec2, Vec2)> {
-        let (a, b) = (*a?, *b?);
-        let d = unit(b - a)?;
-        let w = reach(d, pen, k);
-        Some((anchor.unwrap_or(a + w), d, w))
-    };
-    seg.ctrl
-        .iter()
-        .enumerate()
-        .map(|(i, n)| {
-            let before = leg(points.get(i), points.get(i + 1), (i == 0).then_some(from));
-            let after = leg(points.get(i + 1), points.get(i + 2), (i == last).then_some(to));
-            let here = n.point;
-            let point = match (before, after) {
-                (Some((p, a, wa)), Some((q, b, wb))) => {
-                    let limit = MITER_LIMIT * wa.hypot().max(wb.hypot());
-                    match intersect(p, a, q, b) {
-                        Some((m, _, _)) if m.distance(here) <= limit => m,
-                        _ => here + (wa + wb) * 0.5,
-                    }
-                }
-                (Some((_, _, w)), None) | (None, Some((_, _, w))) => here + w,
-                (None, None) => here,
-            };
-            Node { point, ..*n }
-        })
-        .collect()
-}
-
 // ── Open strokes and caps ───────────────────────────────────────────────────────────────────────
 
 /// The ends of an open path and its directions there (both along the path).
@@ -814,7 +725,16 @@ mod tests {
     const KAPPA: f64 = 0.552_284_749_830_793_4;
 
     fn options(h: f64, v: f64) -> OffsetOptions {
-        OffsetOptions { horizontal: h, vertical: v, stroke: false, auto: false, position: 50.0, compatible: false, cap: CapStyle::Flat }
+        OffsetOptions {
+            horizontal: h,
+            vertical: v,
+            stroke: false,
+            auto: false,
+            position: 50.0,
+            compatible: false,
+            exact_where_thin: false,
+            cap: CapStyle::Flat,
+        }
     }
 
     fn stroked(h: f64, cap: CapStyle) -> OffsetOptions {

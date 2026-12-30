@@ -17,6 +17,7 @@
 pub mod extrude;
 pub mod hatch_outline;
 pub mod offset_curve;
+mod offset_in_place;
 pub mod roughen;
 pub mod round_corners;
 pub mod rounded_font;

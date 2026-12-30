@@ -266,7 +266,7 @@ fn push(out: &mut Vec<Bez>, b: Bez, budget: &mut usize) -> Result<(), PathOpErro
 }
 
 /// The point of side `k`'s offset of `c` at `t`.
-fn offset_at(c: &CubicBez, t: f64, pen: Vec2, k: f64) -> Option<Point> {
+pub(crate) fn offset_at(c: &CubicBez, t: f64, pen: Vec2, k: f64) -> Option<Point> {
     Some(c.eval(t) + reach(tangent(c, t)?, pen, k))
 }
 
@@ -293,9 +293,27 @@ pub(crate) fn offset_dir(c: &CubicBez, t: f64, pen: Vec2, k: f64) -> Option<Vec2
 pub(crate) fn fit(c: &CubicBez, p0: Point, p3: Point, pen: Vec2, k: f64, retracted: [bool; 2]) -> CubicBez {
     let d0 = offset_dir(c, 0.0, pen, k).or_else(|| tangent(c, 0.0)).unwrap_or(Vec2::ZERO);
     let d1 = offset_dir(c, 1.0, pen, k).or_else(|| tangent(c, 1.0)).unwrap_or(Vec2::ZERO);
+    let third = p0.distance(p3) / 3.0;
+    fit_along(c, [p0, p3], [d0, d1], (pen, k), retracted, |_| true, [third; 2])
+}
+
+/// [`fit`] between two ends, leaving and arriving in the directions `[d0, d1]`, by the points of the offset at the parameters
+/// that `counts` takes; `fallback` are the lengths of handles they do not settle.
+pub(crate) fn fit_along(
+    c: &CubicBez,
+    [p0, p3]: [Point; 2],
+    [d0, d1]: [Vec2; 2],
+    (pen, k): (Vec2, f64),
+    retracted: [bool; 2],
+    counts: impl Fn(f64) -> bool,
+    fallback: [f64; 2],
+) -> CubicBez {
     let (mut m11, mut m12, mut m22, mut r1, mut r2) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for i in 1..=SAMPLES {
         let t = i as f64 / (SAMPLES + 1) as f64;
+        if !counts(t) {
+            continue;
+        }
         let Some(target) = offset_at(c, t, pen, k) else { continue };
         let mt = 1.0 - t;
         let base = p0.to_vec2() * (mt * mt * mt + 3.0 * mt * mt * t) + p3.to_vec2() * (3.0 * mt * t * t + t * t * t);
@@ -308,21 +326,21 @@ pub(crate) fn fit(c: &CubicBez, p0: Point, p3: Point, pen: Vec2, k: f64, retract
         r2 += w.dot(r);
     }
     let chord = p0.distance(p3);
-    let fallback = chord / 3.0;
+    let [fallback0, fallback1] = fallback;
     let (a, b) = match retracted {
         [true, true] => (0.0, 0.0),
-        [true, false] => (0.0, if m22 > 0.0 { r2 / m22 } else { fallback }),
-        [false, true] => (if m11 > 0.0 { r1 / m11 } else { fallback }, 0.0),
+        [true, false] => (0.0, if m22 > 0.0 { r2 / m22 } else { fallback1 }),
+        [false, true] => (if m11 > 0.0 { r1 / m11 } else { fallback0 }, 0.0),
         [false, false] => {
             let det = m11 * m22 - m12 * m12;
             // Never negative (Cauchy–Schwarz); near zero when the samples cannot tell the two
             // lengths apart.
-            if det > 0.0 && det > 1e-12 * m11 * m22 { ((r1 * m22 - r2 * m12) / det, (r2 * m11 - r1 * m12) / det) } else { (fallback, fallback) }
+            if det > 0.0 && det > 1e-12 * m11 * m22 { ((r1 * m22 - r2 * m12) / det, (r2 * m11 - r1 * m12) / det) } else { (fallback0, fallback1) }
         }
     };
     // A handle longer than this is a fit gone wrong.
     let limit = 2.0 * (chord + c.p0.distance(c.p1) + c.p1.distance(c.p2) + c.p2.distance(c.p3));
-    let sane = |l: f64, keep: bool| {
+    let sane = |l: f64, keep: bool, fallback: f64| {
         if keep {
             0.0
         } else if l.is_finite() && (0.0..=limit).contains(&l) {
@@ -332,7 +350,7 @@ pub(crate) fn fit(c: &CubicBez, p0: Point, p3: Point, pen: Vec2, k: f64, retract
         }
     };
     let [keep0, keep1] = retracted;
-    CubicBez::new(p0, p0 + d0 * sane(a, keep0), p3 - d1 * sane(b, keep1), p3)
+    CubicBez::new(p0, p0 + d0 * sane(a, keep0, fallback0), p3 - d1 * sane(b, keep1, fallback1), p3)
 }
 
 /// The largest distance from points of the true offset to `fitted`.
