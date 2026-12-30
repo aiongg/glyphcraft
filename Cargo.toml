@@ -258,13 +258,6 @@ opt-level = 2
 [profile.dev.package.glyphcraft-textlayout]
 opt-level = 2
 
-# Reading the feature code of an opened font, which can be close to 1 MB, is slow without it.
-[profile.dev.package.glyphcraft-fea]
-opt-level = 2
-
-[profile.dev.package.glyphcraft-features]
-opt-level = 2
-
 [profile.dev.package.glyphcraft-glyphdata]
 opt-level = 2
 
