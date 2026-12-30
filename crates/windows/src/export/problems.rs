@@ -10,7 +10,7 @@ use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows};
 use glyphcraft_widgets::code_place::show_code;
 
 use super::Export;
-use super::listed::{Listed, empty_words};
+use super::listed::{Listed, Lost, empty_words};
 
 /// The problems that are listed at most.
 const MOST: usize = 200;
@@ -47,8 +47,8 @@ enum Leads {
     Code(Value),
     /// The list of the empty glyphs.
     Empty,
-    /// The kerning pairs this warning lists.
-    Kerning(String),
+    /// The list of the kerning pairs left out, of all these warnings.
+    Kerning(Vec<String>),
 }
 
 enum Settles {
@@ -195,10 +195,9 @@ pub fn empty_row(font: &Font, count: usize) -> ProblemRow {
     ProblemRow { leads: true, ..row(font, false, None, "", &empty_words(count), "") }
 }
 
-/// The row that leads to the list of the pairs left out; the pointer finds only the first line of the warning.
-pub fn kerning_row(font: &Font, warning: &str) -> ProblemRow {
-    let line = warning.lines().next().unwrap_or_default();
-    ProblemRow { leads: true, ..row(font, false, None, "", &head(line), &sentence(line)) }
+/// The row that leads to the list of the pairs left out.
+pub fn kerning_row(font: &Font, lost: &Lost<'_>) -> ProblemRow {
+    ProblemRow { leads: true, ..row(font, false, None, "", &lost.words(), "They need glyphs that aren’t exported") }
 }
 
 fn about_glyph(glyph: Option<&str>) -> Leads {
@@ -308,20 +307,17 @@ impl Export {
                 let row = empty_row(font, out.empty.len());
                 out.problems.push(Problem { row, leads: Leads::Empty, settles: Settles::Nothing });
             }
-            let mut warnings: Vec<&str> = list(found, "warnings").filter_map(Value::as_str).collect();
+            let (pairs, mut warnings): (Vec<&str>, Vec<&str>) =
+                list(found, "warnings").filter_map(Value::as_str).partition(|warning| tells_pairs_left_out(warning));
+            if let Some(lost) = Lost::of(pairs.iter().copied()) {
+                let leads = Leads::Kerning(pairs.iter().map(|&warning| warning.to_owned()).collect());
+                out.problems.push(Problem { row: kerning_row(font, &lost), leads, settles: Settles::Nothing });
+            }
             warnings.sort_by_key(|warning| place(warning));
             for warning in warnings.into_iter().take(MOST) {
                 let glyph = named(font, warning);
                 // The engine looks at the drawings before it takes the left out ones away.
                 if warning.contains(FOLDS) && glyph.is_some_and(|glyph| self.without.contains(glyph)) {
-                    continue;
-                }
-                if tells_pairs_left_out(warning) {
-                    out.problems.push(Problem {
-                        row: kerning_row(font, warning),
-                        leads: Leads::Kerning(warning.to_owned()),
-                        settles: Settles::Nothing,
-                    });
                     continue;
                 }
                 let (name, words) = short(warning);
@@ -352,7 +348,10 @@ impl Export {
                 Some(Leads::Glyph(name)) => self.opened.glyph(cx, name),
                 Some(Leads::Code(error)) => show_code(ui, cx, error),
                 Some(Leads::Empty) => *self.listed.borrow_mut() = cx.font().map(|font| Listed::empty(font, &checked.empty)),
-                Some(Leads::Kerning(words)) => *self.listed.borrow_mut() = cx.font().and_then(|font| Listed::kerning(font, words)),
+                Some(Leads::Kerning(warnings)) => {
+                    let lost = Lost::of(warnings.iter().map(String::as_str));
+                    *self.listed.borrow_mut() = cx.font().zip(lost).map(|(font, lost)| Listed::kerning(font, &lost));
+                }
                 _ => {}
             },
             Some(ProblemHit::Button(at)) => match checked.problems.get(at).map(|one| &one.settles) {

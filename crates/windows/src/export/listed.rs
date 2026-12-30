@@ -1,5 +1,7 @@
 //! A list a problem leads to: the empty glyphs, or the kerning pairs left out. It stands in the place of the page.
 
+use std::collections::BTreeMap;
+
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Rect, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Face, or_return, words_as};
@@ -24,30 +26,61 @@ pub fn empty_words(count: usize) -> String {
     format!("{count} empty glyph{}", if count == 1 { "" } else { "s" })
 }
 
+/// The kerning pairs left out of the fonts of an export, each once however many styles lack it.
+#[derive(Default)]
+pub struct Lost<'w> {
+    /// By the glyph or group that isn't exported.
+    pairs: BTreeMap<&'w str, Vec<&'w str>>,
+    /// How many are not named.
+    more: usize,
+}
+
+impl<'w> Lost<'w> {
+    /// Those of all `warnings` that list such pairs; `None` when none does.
+    pub fn of(warnings: impl Iterator<Item = &'w str>) -> Option<Lost<'w>> {
+        let mut out: Option<Lost<'w>> = None;
+        for warning in warnings.filter(|warning| tells_pairs_left_out(warning)) {
+            let out = out.get_or_insert_default();
+            let (missing, more) = pairs_left_out(warning);
+            out.more = out.more.max(more);
+            for (missing, pairs) in missing {
+                out.pairs.entry(missing).or_default().extend(pairs);
+            }
+        }
+        for pairs in out.iter_mut().flat_map(|out| out.pairs.values_mut()) {
+            pairs.sort_unstable();
+            pairs.dedup();
+        }
+        out
+    }
+
+    /// `12 kerning pairs left out`.
+    pub fn words(&self) -> String {
+        let count = self.more.saturating_add(self.pairs.values().map(Vec::len).sum());
+        format!("{count} kerning pair{} left out", if count == 1 { "" } else { "s" })
+    }
+}
+
 impl Listed {
     pub fn empty(font: &Font, glyphs: &[String]) -> Listed {
         let one = |name: &String| ProblemRow { bare: true, ..row(font, false, Some(name), "", "", "") };
         Listed { title: empty_words(glyphs.len()), rows: glyphs.iter().map(one).collect() }
     }
 
-    /// The pairs of the warning `words`, under the glyph or group each of them lacks; `None` when it is another warning.
-    pub fn kerning(font: &Font, words: &str) -> Option<Listed> {
-        if !tells_pairs_left_out(words) {
-            return None;
-        }
-        let (missing, more) = pairs_left_out(words);
+    /// The pairs of `lost`, under the glyph or group each of them lacks.
+    pub fn kerning(font: &Font, lost: &Lost<'_>) -> Listed {
         let mut rows = Vec::new();
-        for (missing, pairs) in missing {
+        for (missing, pairs) in &lost.pairs {
+            let missing = *missing;
             let glyph = Some(missing).filter(|name| font.glyph(name).is_some());
             let why = if glyph.is_some() { "Not exported" } else { "No glyph exported" };
             rows.push(row(font, false, glyph, missing, why, ""));
-            rows.extend(pairs.into_iter().map(|pair| ProblemRow { bare: true, name: pair.to_owned(), ..ProblemRow::default() }));
+            rows.extend(pairs.iter().map(|pair| ProblemRow { bare: true, name: (*pair).to_owned(), ..ProblemRow::default() }));
         }
-        if more > 0 {
-            rows.push(ProblemRow { bare: true, words: format!("+{more}"), ..ProblemRow::default() });
+        if lost.more > 0 {
+            rows.push(ProblemRow { bare: true, words: format!("+{}", lost.more), ..ProblemRow::default() });
         }
-        let title = words.lines().next().and_then(|line| line.split_once(':')).map(|(title, _)| title.to_owned()).unwrap_or_default();
-        Some(Listed { title, rows })
+        Listed { title: lost.words(), rows }
     }
 }
 
