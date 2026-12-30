@@ -13,13 +13,13 @@
 //! | the code has an error | the compile before, or the tables of the file; without one that knows all glyphs, the code without its faulty parts |
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use egui::Ui;
-use glyphcraft_kit::engine::model::{Font, GlyphTable};
+use glyphcraft_kit::engine::model::{Font, Glyph, GlyphTable, Shape};
 use glyphcraft_kit::engine::prelude::SessionFeaturesExt as _;
 use glyphcraft_kit::engine::preview_shapers::{FeatureSummary, PreviewPlace, code_differs_by_master, full_shaper, opened, text_shaper, text_state};
 use glyphcraft_kit::engine::{DocState, Session, feature_name, language_name, script_name};
@@ -208,13 +208,41 @@ impl OfFont {
     }
 }
 
-/// The glyphs that have another name in `after` than in `before`, where each stands in its old place.
+/// The glyphs that have another name in `after` than in `before`: `(before, after)`. A renamed glyph goes to another place in the
+/// list, so it is known again by what is drawn in it; of several that look the same the first goes with the first.
 fn renamed(before: &GlyphTable, after: &GlyphTable) -> HashMap<String, String> {
-    if before.len() != after.len() {
+    if Arc::ptr_eq(before.names(), after.names()) {
         return HashMap::new();
     }
-    let other = before.iter().zip(after.iter()).filter(|(old, new)| old.name != new.name);
-    other.filter(|(_, new)| before.get(&new.name).is_none()).map(|(old, new)| (old.name.clone(), new.name.clone())).collect()
+    let mut gone: HashMap<u64, VecDeque<&str>> = HashMap::new();
+    for glyph in before.iter().filter(|glyph| after.position(&glyph.name).is_none()) {
+        gone.entry(drawn(glyph)).or_default().push_back(&glyph.name);
+    }
+    if gone.is_empty() {
+        return HashMap::new();
+    }
+    let new = after.iter().filter(|glyph| before.position(&glyph.name).is_none());
+    new.filter_map(|glyph| Some((gone.get_mut(&drawn(glyph))?.pop_front()?.to_owned(), glyph.name.clone()))).collect()
+}
+
+/// A number for the drawing of `glyph` that its name and its characters are not in, nor the names of its components.
+fn drawn(glyph: &Glyph) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for layer in &glyph.layers {
+        (&layer.id, layer.width.to_bits(), layer.shapes.len()).hash(&mut hasher);
+        for anchor in &layer.anchors {
+            (&anchor.name, anchor.x.to_bits(), anchor.y.to_bits()).hash(&mut hasher);
+        }
+        for shape in &layer.shapes {
+            if let Shape::Path(path) = shape {
+                path.nodes.len().hash(&mut hasher);
+                for node in path.nodes.iter() {
+                    (node.x.to_bits(), node.y.to_bits()).hash(&mut hasher);
+                }
+            }
+        }
+    }
+    hasher.finish()
 }
 
 /// A number for what a compile reads: the code, and the names, characters and anchors of the glyphs. Drawing doesn't
@@ -405,5 +433,31 @@ impl Compiled {
                 self.features.push((tag, name));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glyphcraft_kit::engine::model::Anchor;
+
+    #[test]
+    fn a_renamed_glyph_is_known_again_at_another_place() {
+        let mut font = Font::new("Test");
+        font.glyphs = GlyphTable::default();
+        for (name, x) in [("a", 1.0), ("b", 2.0), ("c", 3.0)] {
+            font.add_glyph(name, Vec::new(), 500.0).unwrap();
+            let master = font.masters[0].id.clone();
+            font.glyph_mut(name).unwrap().layer_mut(&master).unwrap().anchors.push(Anchor::new("top", x, 0.0));
+        }
+        let before = font.glyphs.clone();
+        let mut glyph = (*font.glyphs.remove("a").unwrap()).clone();
+        glyph.name = "z".into();
+        font.glyphs.push(glyph);
+        assert_eq!(renamed(&before, &font.glyphs), HashMap::from([("a".to_owned(), "z".to_owned())]));
+
+        font.glyphs.remove("b");
+        font.add_glyph("new", Vec::new(), 500.0).unwrap();
+        assert_eq!(renamed(&before, &font.glyphs).get("b"), None, "one glyph gone and another added is no new name");
     }
 }
