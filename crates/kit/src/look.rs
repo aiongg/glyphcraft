@@ -5,6 +5,8 @@ use craft::theme::{ColorToken as T, Rgba, Tokens, over};
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Stroke, Ui};
 
+use crate::accent;
+
 /// The colors of the drawing area that a person can choose (12.2.4), and the size of nodes. Only the page has them: a panel's
 /// [`Look::drawn`] is that of the app's own theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -291,13 +293,13 @@ impl Look {
         Look { paper: page.paper, side: page.closer, wider: page.wider, drawn: page.drawn, ..look }
     }
 
-    fn is_dark(&self) -> bool {
+    pub(crate) fn is_dark(&self) -> bool {
         let [r, g, b, _] = self.pane.to_array();
         u16::from(r) + u16::from(g) + u16::from(b) < 384
     }
 
     /// The colors of the own theme, or for any other theme those craft has a token for.
-    fn from_tokens(tokens: &Tokens) -> Look {
+    pub(crate) fn from_tokens(tokens: &Tokens) -> Look {
         let pane = tokens.color(T::SurfacePanel).with_alpha(u8::MAX);
         let on_pane = |token: T| color(over(tokens.color(token), pane));
         let (hold, soft) = (on_pane(T::AccentText), on_pane(T::AccentSoft));
@@ -309,12 +311,16 @@ impl Look {
         }
         let [r, g, b, _] = pane.0;
         let dark = u16::from(r) + u16::from(g) + u16::from(b) < 384;
+        // Some themes fill what is chosen with their accent; the window writes on it in the color of its words.
+        let soft = readable_ground(soft, &[hold, on_pane(T::TextNormal)], color(pane), hold);
         Look {
             frame: on_pane(T::SurfaceChrome),
             shade: on_pane(T::SurfaceBackground),
             tab: color(pane),
             tab_line: on_pane(T::LineDivider),
             pane: color(pane),
+            // The ground of fields, menus and buttons. The canvas has the colors of its page.
+            paper: on_pane(T::SurfaceRaised),
             text: on_pane(T::TextNormal),
             quiet: on_pane(T::TextMuted),
             icon: on_pane(T::TextNormal),
@@ -327,7 +333,7 @@ impl Look {
             soft,
             fill,
             on_hold,
-            chosen: on_pane(T::StateSelected),
+            chosen: readable_ground(on_pane(T::StateSelected), &[on_pane(T::TextNormal)], color(pane), on_pane(T::TextNormal)),
             bad: on_pane(T::StatusBadSolid),
             warn: on_pane(T::StatusWarnSolid),
             good: on_pane(T::StatusGoodSolid),
@@ -353,6 +359,11 @@ impl Look {
     pub fn rule(&self) -> Stroke {
         Stroke::new(1.0, self.line)
     }
+}
+
+/// `ground` where every one of `words` can be read on it, else `pane` with a little of `tint`.
+fn readable_ground(ground: Color32, words: &[Color32], pane: Color32, tint: Color32) -> Color32 {
+    if words.iter().all(|words| accent::contrast(*words, ground) >= 3.0) { ground } else { accent::mix(pane, tint, 0.14) }
 }
 
 fn apart_id() -> egui::Id {

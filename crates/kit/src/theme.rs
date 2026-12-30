@@ -4,7 +4,8 @@
 use std::sync::{Arc, LazyLock};
 
 use craft::theme::{
-    AppSizes, ColorToken, Mode, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Status, ThemeDef, ThemeId, builtins,
+    AppSizes, Appearance, ColorToken, Contrast, Mode, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Size, Status,
+    TextSize, ThemeDef, ThemeId, Variants, builtins, resolve_sized,
 };
 use craft::ui::buttons::ActiveLook;
 use craft::ui::choice::ChoiceLook;
@@ -69,7 +70,7 @@ fn seeds(look: &Look) -> Seeds {
 }
 
 /// The theme with the accent a person chose, over craft's first built-in one.
-fn own(accent: Color32) -> Option<Arc<ThemeDef>> {
+pub fn own(accent: Color32) -> Option<Arc<ThemeDef>> {
     let [light, dark, light_high, dark_high] = accent::looks(accent);
     let mut theme = builtins().first()?.clone();
     theme.id = ThemeId::parse(ID).ok()?;
@@ -85,10 +86,76 @@ fn own(accent: Color32) -> Option<Arc<ThemeDef>> {
         ModeSeeds { light: SeedOverrides::default(), dark: SeedOverrides { neutral: Some(night.neutral), accent: Some(night.accent), status } };
     theme.pins = ModePins { light: pins(&light), dark: pins(&dark) };
     theme.high_contrast = ModePins { light: pins(&light_high), dark: pins(&dark_high) };
-    let radius = RadiusSeed { control: Some(size::RADIUS), button: Some(size::RADIUS), surface: Some(size::RADIUS_MENU), ..RadiusSeed::default() };
-    theme.shape = Some(ShapeSeed { radius: Some(radius), radius_offset: None, edge: None, knob: None, wells: None });
+    theme.shape = Some(shape());
     theme.apps.clear();
     Some(Arc::new(theme))
+}
+
+/// The radius of the window's controls and menus.
+fn shape() -> ShapeSeed {
+    let radius = RadiusSeed { control: Some(size::RADIUS), button: Some(size::RADIUS), surface: Some(size::RADIUS_MENU), ..RadiusSeed::default() };
+    ShapeSeed { radius: Some(radius), radius_offset: None, edge: None, knob: None, wells: None }
+}
+
+/// The colors the window has in `theme`, for `mode`.
+pub fn look_of(theme: &ThemeDef, mode: Mode, contrast: Contrast) -> Look {
+    let appearance = Appearance { mode, contrast, size: Size::Compact, text_size: TextSize::default(), reduced_motion: false };
+    let resolved = resolve_sized(theme, appearance, None, &sizes());
+    Look::from_tokens(&resolved.tokens)
+}
+
+/// Another theme than the app's own, as the window takes it: with the window's sizes, and with `accent` where the person
+/// chose one, made readable on this theme's colors.
+pub fn worn(theme: &ThemeDef, accent: Option<Color32>) -> Arc<ThemeDef> {
+    let mut worn = theme.clone();
+    worn.shape = Some(shape());
+    worn.apps.clear();
+    if let Some(chosen) = accent {
+        accented(&mut worn, theme, chosen);
+    }
+    // A page can stay light in a dark window (24.9): a theme for dark only takes the app's own light side for it.
+    if theme.variants.mode_for(Mode::Light) != Mode::Light
+        && let Some(own) = own(accent.unwrap_or(LIGHT.fill))
+    {
+        let seeds = &own.seeds;
+        let status =
+            Status { good: Some(seeds.status.good), warn: Some(seeds.status.warn), bad: Some(seeds.status.bad), info: Some(seeds.status.info) };
+        worn.mode_seeds.light = SeedOverrides { neutral: Some(seeds.neutral), accent: Some(seeds.accent), status };
+        worn.pins.light = own.pins.light.clone();
+        worn.high_contrast.light = own.high_contrast.light.clone();
+        worn.variants = Variants::Both;
+    }
+    Arc::new(worn)
+}
+
+/// Puts the accent `chosen` into `worn`, on the colors `theme` has.
+fn accented(worn: &mut ThemeDef, theme: &ThemeDef, chosen: Color32) {
+    use ColorToken as T;
+    for (mode, contrast) in
+        [(Mode::Light, Contrast::Standard), (Mode::Dark, Contrast::Standard), (Mode::Light, Contrast::High), (Mode::Dark, Contrast::High)]
+    {
+        let base = look_of(theme, mode, contrast);
+        let look = accent::on(base, chosen, contrast == Contrast::High);
+        let layer = match contrast {
+            Contrast::High => &mut worn.high_contrast,
+            _ => &mut worn.pins,
+        };
+        let pins = match mode {
+            Mode::Light => &mut layer.light,
+            Mode::Dark => &mut layer.dark,
+        };
+        for (token, color) in [
+            (T::AccentIndicator, look.hold),
+            (T::AccentText, look.hold),
+            (T::AccentFill, look.fill),
+            (T::TextOnAccentFill, look.on_hold),
+            (T::AccentSoft, look.soft),
+            (T::LineFocus, look.hold),
+        ] {
+            pins.colors.insert(token, rgba(color));
+            pins.refs.remove(&token);
+        }
+    }
 }
 
 /// The sizes craft gives the fixed parts of the window, where they are the app's own.

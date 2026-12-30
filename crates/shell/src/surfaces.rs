@@ -7,9 +7,11 @@ use craft::behavior::edit_history::Step;
 use craft::ui::contract::{BodyCx, ShowContainer as _};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::commands::{CommandScope, Commands as _};
+use craft::ui::runtime::env::WindowKey;
 use craft::ui::runtime::memory::SaveKey;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowHost;
+use craft::ui::shell::WindowDialogs;
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
 use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::list_row;
@@ -24,6 +26,7 @@ use crate::dialog;
 use crate::finishing;
 use crate::fit;
 use crate::rows::{REDO, UNDO};
+use crate::windows::SETTINGS;
 
 /// Settings, Scripts and Extensions: the same for every font.
 const OF_THE_APP: [&str; 3] = ["22.2.2", "22.2.11", "22.2.12"];
@@ -380,6 +383,10 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
         }
         for question in &asked {
             all.push(at_work(app, question, |part| dialog(&mut over, question, part, true)));
+        }
+        // craft's own questions and messages, such as those about a theme file, are about what is done in Settings.
+        if surface.id == SETTINGS {
+            WindowDialogs::of(over.ctx(), &WindowKey::main()).with(|host| host.run(&mut over));
         }
     };
     let shown = ui.push_id(surface.id, |ui| shown.show(ui, |ui, _| within(ui))).inner;

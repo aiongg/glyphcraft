@@ -323,6 +323,24 @@ details = [
   "*Wine*, which is the start value, *Blue*, *Green*, *Gray*, or *Custom* for a color of your own.",
   "One color for light and dark: each makes it darker or lighter, so that words stay readable.",
   "The colors of the drawing are apart from it.",
+  "With another theme (12.2.12) the theme's own color counts until you choose one; the first dot takes you back to it.",
+  "Counts at once.",
+]
+
+[[group.f]]
+id = "12.2.12"
+name = "Themes"
+what = "Draw the window in another theme, one for light and one for dark."
+how = "*Settings › Themes*"
+when = "v1"
+ref = "ours"
+details = [
+  "GlyphCraft's own theme comes first, then the themes the Craft apps share; each is a small picture of the window.",
+  "Light and dark are chosen each on its own; *Mode* says which of the two counts.",
+  "The drawing keeps the colors of *Settings › Colors*.",
+  "*Add Theme…* takes a theme file. A file that can't be read is named with the reason, and nothing changes.",
+  "A theme you added is removed with a right click on it.",
+  "With *All Craft Apps* a choice counts in every Craft app.",
   "Counts at once.",
 ]
 

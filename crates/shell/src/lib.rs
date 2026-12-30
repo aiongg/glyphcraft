@@ -59,6 +59,7 @@ mod services;
 mod start;
 mod surfaces;
 mod tabs;
+mod themes;
 mod title;
 mod tools;
 mod undo;
