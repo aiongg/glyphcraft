@@ -3,5 +3,6 @@
 #![forbid(unsafe_code)]
 
 pub mod cmd;
+pub mod compare_fonts;
 
 pub use glyphcraft_engine_base::*;

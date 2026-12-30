@@ -22,14 +22,17 @@ glyphcraft-hinting.workspace = true
 glyphcraft-imagery.workspace = true
 glyphcraft-interp.workspace = true
 glyphcraft-io-glyphs.workspace = true
+glyphcraft-io-pdf.workspace = true
 glyphcraft-model.workspace = true
 glyphcraft-pathops.workspace = true
 glyphcraft-scan.workspace = true
+glyphcraft-shaping.workspace = true
 glyphcraft-spacing.workspace = true
 glyphcraft-tools.workspace = true
 base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+skrifa.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]

@@ -38,6 +38,7 @@ pub mod stem_filters;
 pub mod stroke;
 pub mod tension;
 pub mod thickness;
+pub mod trace_pages;
 pub mod transform;
 pub mod transform_layers;
 pub mod view_switches;
