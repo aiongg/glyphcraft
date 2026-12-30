@@ -511,7 +511,7 @@ impl Reading {
             let learned: BTreeMap<u32, Vec<f64>> = l.learned.iter().map(|(&n, v)| (n, v.to_vec())).collect();
             l.named = names::suggest(&l.row, &mut self.names, &l.fonts, &learned, l.word_gap, s.unlike);
             l.missing.clear();
-            l.letters = Arc::new(letters(&s.ink, l, &self.names));
+            l.letters = Arc::new(letters(&s.ink, &s.page.ink, l, &self.names));
         }
     }
 
@@ -592,7 +592,7 @@ impl Reading {
         let known = Known { fonts: &fonts, learned: &self.models };
         let Laid { letters: named, missing, .. } = names::lay(&l.row, &names::typed(text), &mut self.names, &known, !s.ink.joined, early);
         (l.named, l.missing) = (named, missing);
-        l.letters = Arc::new(letters(&s.ink, l, &self.names));
+        l.letters = Arc::new(letters(&s.ink, &s.page.ink, l, &self.names));
     }
 
     /// Lays typed lines again and again, learning their shapes in between.
@@ -999,8 +999,26 @@ fn most_leftward<'a>(texts: impl Iterator<Item = &'a str>) -> Option<bool> {
     (!votes.is_empty()).then(|| 2 * votes.iter().filter(|v| **v).count() > votes.len())
 }
 
+/// `bounds`, measured in the ink of a small picture, on the page itself: a letter that stands alone is many times larger there.
+fn measured(ink: &Ink, page: &Picture, bounds: Rect) -> Rect {
+    let near = bounds.inset(1.0 / ink.scale);
+    let end = |at: f64, most: u32| at.ceil().clamp(0.0, f64::from(most)) as u32;
+    let (left, right) = (end(near.x0 - 1.0, page.width()), end(near.x1, page.width()));
+    let mut all: Option<Rect> = None;
+    for y in end(near.y0 - 1.0, page.height())..end(near.y1, page.height()) {
+        let from = y as usize * page.width() as usize;
+        let Some(row) = page.ink().get(from + left as usize..from + right as usize) else { continue };
+        let dark = |v: &u8| f64::from(*v) / 255.0 > ink.threshold;
+        let (Some(first), Some(last)) = (row.iter().position(dark), row.iter().rposition(dark)) else { continue };
+        let x = |i: usize| f64::from(left) + i as f64;
+        let line = Rect::new(x(first), f64::from(y), x(last + 1), f64::from(y) + 1.0);
+        all = Some(all.map_or(line, |all| all.union(line)));
+    }
+    all.unwrap_or(bounds)
+}
+
 /// The letters of a line as others see them.
-fn letters(ink: &Ink, l: &Lined, names: &Names) -> Vec<Letter> {
+fn letters(ink: &Ink, page: &Picture, l: &Lined, names: &Names) -> Vec<Letter> {
     let row = &l.row;
     // The pieces of the last two letters: the one before may reach over the last.
     let mut before: [&[Atom]; 2] = [&[], &[]];
@@ -1021,7 +1039,7 @@ fn letters(ink: &Ink, l: &Lined, names: &Names) -> Vec<Letter> {
                     bounds = Some(bounds.map_or(r, |b| b.union(r)));
                 }
             }
-            let bounds = bounds?;
+            let bounds = if l.alone { measured(ink, page, bounds?) } else { bounds? };
             let foot = atoms.first().and_then(|a| a.foot).unwrap_or_else(|| row.base.at((c.x0 + c.x1) / 2.0));
             let base = ink.to_page(0.0, foot).y;
             let cut = |i: usize| row.atoms.get(i).and_then(|a| a.cut).map(|(x, y)| ink.to_page(x, y));
