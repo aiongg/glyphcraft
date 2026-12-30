@@ -32,7 +32,7 @@ pub(super) const LAYOUT: &str = "placed";
 pub const MAX_PLACED_SHEETS: usize = 500;
 pub const MAX_PLACED: usize = 250_000;
 /// Most styles the lines are set in.
-const MAX_STYLES: usize = 64;
+const MAX_STYLES: usize = 1_000;
 /// Longest label, in bytes.
 const MAX_LABEL: usize = 1_000;
 /// The sizes of a line and of a label, in points.

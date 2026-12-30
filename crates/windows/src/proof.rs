@@ -1,6 +1,7 @@
 //! 22.2.6 Proof: sheets of the font as it is now. At the left each kind of sheet as a small page and what the chosen one
 //! can show, at the right all its pages below each other.
 
+mod family;
 mod left;
 mod pages;
 mod thumbs;
@@ -15,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use base64::Engine as _;
 use egui::{Rect, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, text_shaper};
 use glyphcraft_kit::state::Features;
 use glyphcraft_kit::{Cx, Direction as Way, FilePick, Part, Room, Value, gap, json, plain};
@@ -144,6 +146,8 @@ struct Want {
     text: String,
     glyphs: Vec<String>,
     line: Option<Set>,
+    /// The instances of All Instances; empty for every other sheet.
+    family: Vec<family::Instance>,
     other: Option<PathBuf>,
     sizes: Vec<f64>,
 }
@@ -155,6 +159,21 @@ struct Made {
     pdf: Arc<Vec<u8>>,
     pages: usize,
     asked: Arc<Value>,
+}
+
+/// The text, the instances and the paper of All Instances.
+type Family = (String, Vec<family::Instance>, [f64; 2]);
+
+/// The instances that are exported, as All Instances lists them.
+fn instances(font: &Font) -> Vec<family::Instance> {
+    let exported = font.instances.iter().enumerate().filter(|(_, one)| one.kind.is_none());
+    exported
+        .map(|(index, one)| {
+            let location = one.location.in_order(&font.axes).iter().copied().collect();
+            let name = if one.name.is_empty() { format!("#{index}") } else { one.name.clone() };
+            family::Instance { index, name, location }
+        })
+        .collect()
 }
 
 /// Why there is no request: the styles are not read yet, or a short reason.
@@ -178,6 +197,8 @@ pub struct Proof {
     parts: Parts,
     line_parts: LineParts,
     style: Option<usize>,
+    /// The sheet Text shows all instances.
+    family: bool,
     /// The words of Sizes, Text and Side by Side; `None` until the sheet is first shown.
     texts: [Option<String>; 3],
     /// The chosen size of the current line, `None` for the usual one.
@@ -399,6 +420,14 @@ impl Proof {
             return Ok(want);
         }
         want.color = self.color(cx);
+        if sheet == TEXT && self.family {
+            let font = cx.font().ok_or("No font is open.")?;
+            want.family = instances(font);
+            if want.text.is_empty() {
+                want.text = TEXT_WORDS.to_owned();
+            }
+            return Ok(want);
+        }
         if sheet == LINE {
             want.line = Some(self.line(cx, page, want.color)?);
             return Ok(want);
@@ -450,11 +479,12 @@ impl Proof {
     fn made(&mut self, ui: &Ui, cx: &Cx<'_>) -> (Option<Rc<Result<Made, String>>>, bool, String) {
         let Some((want, request, number)) = &self.want else { return (None, false, String::new()) };
         let line = want.line.clone();
+        let family = (!want.family.is_empty()).then(|| (want.text.clone(), want.family.clone(), want.page));
         let request = match request {
             Ok(request) => Arc::clone(request),
             Err(why) => return (None, false, (*why).to_owned()),
         };
-        let made = self.made.get(ui, cx, &number.to_string(), move |session| make(session, request, line));
+        let made = self.made.get(ui, cx, &number.to_string(), move |session| make(session, request, line, family));
         let (made, stale) = match made {
             Some(made) => (Some(made), false),
             None => (self.made.last(cx), true),
@@ -510,6 +540,10 @@ fn build(cx: &Cx<'_>, want: &Want) -> Result<Value, &'static str> {
         return Ok(json!({ "layout": layout, "format": "pdf", "pageSize": page, "fonts": [own, other], "text": words, "sizes": PAIR_SIZES }));
     }
     let font = cx.font().ok_or("No font is open.")?;
+    if !want.family.is_empty() {
+        // The lines are set beside the window.
+        return Ok(json!({ "document": true, "layout": "placed", "format": "pdf", "pageSize": page, "color": want.color }));
+    }
     if let Some(set) = &want.line {
         // The letters are set beside the window: their features are compiled there.
         return Ok(json!({ "document": true, "layout": layout, "format": "pdf", "pageSize": page, "color": set.color }));
@@ -682,7 +716,14 @@ fn choose(cx: &Cx<'_>, other: Rc<RefCell<Option<PathBuf>>>) {
 }
 
 /// Makes the pages, on a thread beside the window. `line` is the one that the request lacks.
-fn make(session: &mut Session, mut request: Arc<Value>, line: Option<Set>) -> Result<Made, String> {
+fn make(session: &mut Session, mut request: Arc<Value>, line: Option<Set>, family: Option<Family>) -> Result<Made, String> {
+    if let Some((text, instances, page)) = family {
+        let master = session.font().map_err(|e| plain(&e))?.masters.first().map(|master| master.id.clone()).ok_or("The font has no master.")?;
+        let placed = family::placed(session, &text, &instances, &master, page)?;
+        if let Some(map) = Arc::make_mut(&mut request).as_object_mut() {
+            map.insert("placed".to_owned(), placed);
+        }
+    }
     if let Some(set) = line {
         let placed = set_line(session, &set, false)?;
         if let Some(map) = Arc::make_mut(&mut request).as_object_mut() {
