@@ -160,6 +160,43 @@ fn the_italic_angle_feeds_the_sidebearings() {
     assert!((lsb(&s) - 100.0).abs() < 1e-6, "upright again");
 }
 
+/// The slope of the text cursor in the exported font: one that states the old angle follows the new one, any other stays.
+#[test]
+fn a_caret_slope_follows_the_italic_angle_it_states() {
+    const RISE: &str = "openTypeHheaCaretSlopeRise";
+    const RUN: &str = "openTypeHheaCaretSlopeRun";
+    let slope = |own: Option<(i64, i64)>, shared: Option<(i64, i64)>, angle: f64| {
+        let mut s = two_masters();
+        run(&mut s, "font.metrics.add", json!({"category": "italic angle"}));
+        s.edit("slopes", |font| {
+            let number = |value: i64| glyphcraft_engine::model::plist::Value::Number(glyphcraft_engine::model::plist::Number::int(value));
+            let put = |params: &mut glyphcraft_engine::model::Params, slope: Option<(i64, i64)>| {
+                for (rise, run) in slope {
+                    params.set(RISE, number(rise));
+                    params.set(RUN, number(run));
+                }
+            };
+            put(&mut Arc::make_mut(&mut font.info).params, shared);
+            put(&mut Arc::make_mut(&mut font.masters)[1].params, own);
+            Ok(())
+        })
+        .unwrap();
+        let before = s.font().unwrap().clone();
+        run(&mut s, "font.master.setMetric", json!({"masters": ["m02"], "metric": "Italic Angle", "position": angle}));
+        let font = s.font().unwrap();
+        let read = |name: &str| font.masters[1].params.get(name).and_then(glyphcraft_fontinfo::value::number);
+        assert!(font.masters[0].params.get(RISE).is_none(), "the other master stays");
+        let stated = read(RISE).zip(read(RUN));
+        run(&mut s, "edit.undo", json!({}));
+        assert!(*s.font().unwrap() == before);
+        stated
+    };
+    assert_eq!(slope(None, None, 10.0), None, "the export makes it from the angle");
+    assert_eq!(slope(Some((1, 0)), None, 10.0), None, "upright was the old angle");
+    assert_eq!(slope(Some((1000, 300)), None, 10.0), Some((1000.0, 300.0)), "a slope of its own");
+    assert_eq!(slope(None, Some((1, 0)), 10.0), Some((1000.0, 176.0)), "the font's stays for the other masters");
+}
+
 #[test]
 fn stem_definitions_and_values_on_two_masters() {
     let mut s = two_masters();

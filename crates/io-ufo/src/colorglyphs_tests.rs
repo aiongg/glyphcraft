@@ -776,7 +776,10 @@ fn full_colour_layers_of_several_fills_come_back_while_their_record_fits() {
         ("an outline changed", 3, true, &|f| edit(f, &run, "", "x=\"300\"", "x=\"290\"")),
         ("the paints in another order", 4, false, &swap),
         ("two paints with one fill", 4, false, &|f| {
-            edit(f, "lib.plist", "<string>A.color1</string>", "<integer>1</integer>", "<integer>0</integer>")
+            // Its alpha, which comes first, is 1 too.
+            edit(f, "lib.plist", "<string>A.color1</string>", "PaletteIndex", "SwappedIndex");
+            edit(f, "lib.plist", "SwappedIndex", "<integer>1</integer>", "<integer>0</integer>");
+            edit(f, "lib.plist", "<string>A.color1</string>", "SwappedIndex", "PaletteIndex");
         }),
         ("a made glyph in use", 4, false, &|f| {
             f.insert("features.fea".into(), b"feature ss01 {\n    sub A by A.color1;\n} ss01;\n".to_vec());

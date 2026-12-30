@@ -4427,6 +4427,34 @@ mod tests {
         assert_eq!(axis.design_default(), -200.0);
     }
 
+    /// An axis added beside one with a map has none of its own: the map of the first is still saved whole.
+    #[test]
+    fn a_map_comes_back_beside_an_axis_without_one() {
+        let mut f = duo();
+        f.axes.edit().push(glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), ..Default::default() });
+        let mut italic = f.masters[0].clone();
+        italic.id = "m03".into();
+        italic.name = "Italic".into();
+        let masters = Arc::make_mut(&mut f.masters);
+        masters.push(italic);
+        for (master, at) in masters.iter_mut().zip([[80.0, 0.0], [150.0, 0.0], [80.0, 1.0]]) {
+            master.location = PerAxis::as_read(at.to_vec());
+        }
+        let mut pairs = Dict::new();
+        for (user, design) in [("400", 80.0), ("500", 100.0), ("700", 150.0)] {
+            pairs.insert(user, glyphcraft_model::axes::number_value(design).unwrap());
+        }
+        let mut tags = Dict::new();
+        tags.insert("wght", Value::Dict(pairs));
+        Arc::make_mut(&mut f.info).params.0.push(Param::new(AXIS_MAPPINGS, Value::Dict(tags)));
+        assert!(mappings_come_back(&f));
+        let out = write(&f).unwrap();
+        let back = read(&out.document, &out.ufos).unwrap();
+        let map = |font: &Font| glyphcraft_model::axes::mapping_parameter(font, "wght");
+        assert_eq!(map(&back), Some(vec![(400.0, 80.0), (500.0, 100.0), (700.0, 150.0)]));
+        assert_eq!(map(&back), map(&f));
+    }
+
     /// The user default of a source between two map points, written with six decimals, need not lead back to the
     /// source: the map then gets a point there, and only then.
     #[test]

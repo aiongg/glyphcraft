@@ -139,7 +139,7 @@
 "6.1.5" = { engine = "complete", window = "complete", old_window = "complete" }
 "6.1.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "6.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Suggest Groups makes no top or bottom groups" }
+"6.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "6.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "6.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "6.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -389,7 +389,7 @@
 "22.2.11" = { window = "none" }
 "22.2.12" = { window = "mostly", missing = "Larger: no pictures, no downloads from online lists" }
 "22.2.13" = { window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }
-"22.2.14" = { window = "mostly", missing = "Suggest Groups is for the left and right sides only" }
+"22.2.14" = { window = "complete" }
 "22.2.16" = { window = "complete" }
 "22.2.17" = { window = "complete" }
 "22.2.18" = { window = "complete" }
