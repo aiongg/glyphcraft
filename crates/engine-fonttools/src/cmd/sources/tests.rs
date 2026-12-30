@@ -325,6 +325,15 @@ fn source_merge_gives_a_value_to_its_metric_stem_or_number_alone() {
         }
         assert_eq!(*font.masters[0].location.in_order(&font.axes), [400.0], "{field}");
     }
+
+    // The other way: what the file has no definition of keeps its value.
+    let diff = run(&mut s, "source.diff", json!({ "a": b, "b": a }));
+    for (_, field) in kinds {
+        let id = diff["changes"].as_array().unwrap().iter().find(|c| c["field"] == field).unwrap()["id"].clone();
+        run(&mut s, "source.merge", json!({ "base": b, "other": a, "take": [id], "output": out }));
+        let font = crate::io::open(&out, None).unwrap().0;
+        assert_eq!(said(&font, field)[0], [vec![30.0], said(&mine, field)[0].clone()].concat(), "{field} of a file with fewer");
+    }
 }
 
 #[test]

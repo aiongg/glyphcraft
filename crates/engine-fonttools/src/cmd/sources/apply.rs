@@ -97,7 +97,9 @@ pub(super) fn apply(
             m.id = diff.masters.a_id(&m.id);
             m
         };
-        let (masters, _) = records(&font.masters, &b.masters, &pairs(List::Masters), &sel, added, keep_values_of_master)?;
+        let (masters, _) = records(&font.masters, &b.masters, &pairs(List::Masters), &sel, added, |set, item, from, field| {
+            keep_values_of_master(b, set, item, from, field)
+        })?;
         font.masters = Arc::new(masters);
     }
 
@@ -225,12 +227,15 @@ fn keep_place_of_style(set: &mut Instance, item: &Instance, from: &Instance, fie
     set.location = if field == "location" { from } else { item }.location.clone();
 }
 
-fn keep_values_of_master(set: &mut Master, item: &Master, from: &Master, field: &str) {
+/// `other` is the font `from` is a master of.
+fn keep_values_of_master(other: &Font, set: &mut Master, item: &Master, from: &Master, field: &str) {
     let of = |name: &str| if field == name { from } else { item };
     set.location = of("location").location.clone();
-    set.metric_values = of("metricValues").metric_values.clone();
-    set.stem_values = of("stem_values").stem_values.clone();
-    set.number_values = of("number_values").number_values.clone();
+    set.metric_values =
+        if field == "metricValues" { item.metric_values.with_those_of(&from.metric_values, &other.metrics) } else { item.metric_values.clone() };
+    set.stem_values = if field == "stem_values" { item.stem_values.with_those_of(&from.stem_values, &other.stems) } else { item.stem_values.clone() };
+    set.number_values =
+        if field == "number_values" { item.number_values.with_those_of(&from.number_values, &other.numbers) } else { item.number_values.clone() };
     // With their ids: those of `from` have none.
     set.guides = of("guides").guides.clone();
 }

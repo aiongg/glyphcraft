@@ -147,6 +147,19 @@ impl<K: DefId, T> Keyed<K, T> {
         }
     }
 
+    /// These values with those of `from`, a list of a font that has `defs`, in the place of all it has a definition of. A value for
+    /// something that font does not have stays.
+    pub fn with_those_of(&self, from: &Self, defs: &[K::Def]) -> Self
+    where
+        T: Clone,
+    {
+        let mut values = from.clone();
+        for (key, value) in self.keys.iter().zip(&self.values).filter(|(key, _)| defs.iter().all(|def| def.id() != **key)) {
+            values.set(*key, value.clone());
+        }
+        values
+    }
+
     /// Takes the value for `key` out.
     pub fn take(&mut self, key: K) -> Option<T> {
         let at = self.keys.binary_search(&key).ok()?;
