@@ -291,13 +291,13 @@ impl Look {
         Look { paper: page.paper, side: page.closer, wider: page.wider, drawn: page.drawn, ..look }
     }
 
-    fn is_dark(&self) -> bool {
+    pub(crate) fn is_dark(&self) -> bool {
         let [r, g, b, _] = self.pane.to_array();
         u16::from(r) + u16::from(g) + u16::from(b) < 384
     }
 
     /// The colors of the own theme, or for any other theme those craft has a token for.
-    fn from_tokens(tokens: &Tokens) -> Look {
+    pub(crate) fn from_tokens(tokens: &Tokens) -> Look {
         let pane = tokens.color(T::SurfacePanel).with_alpha(u8::MAX);
         let on_pane = |token: T| color(over(tokens.color(token), pane));
         let (hold, soft) = (on_pane(T::AccentText), on_pane(T::AccentSoft));
@@ -315,6 +315,8 @@ impl Look {
             tab: color(pane),
             tab_line: on_pane(T::LineDivider),
             pane: color(pane),
+            // The ground of fields, menus and buttons. The canvas has the colors of its page.
+            paper: on_pane(T::SurfaceRaised),
             text: on_pane(T::TextNormal),
             quiet: on_pane(T::TextMuted),
             icon: on_pane(T::TextNormal),

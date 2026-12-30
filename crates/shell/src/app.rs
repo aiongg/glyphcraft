@@ -36,6 +36,7 @@ use crate::files::Files;
 use crate::kept::Kept;
 use crate::recent::Recent;
 use crate::services::Services;
+use crate::themes::ThemeChoice;
 use crate::window::{Help, Window};
 use crate::windows::Windows;
 use crate::workspaces::Workspaces;
@@ -138,8 +139,10 @@ pub struct App {
     pub(crate) beside: Vec<Window>,
     pub(crate) windows: Windows,
     pub(crate) root: RootEnv,
-    /// The accent `root` has.
-    accent: Color32,
+    /// 12.2.12: the theme the window is drawn in.
+    pub(crate) themes: ThemeChoice,
+    /// What the themes add a file with.
+    theme_host: std::sync::Arc<craft::host::Host>,
     pub(crate) input: CommandInput,
     /// Which tools have something to do, as craft was told last.
     pub(crate) tools_work: Option<[bool; Tool::ALL.len()]>,
@@ -196,6 +199,7 @@ pub struct App {
 impl App {
     fn open(ctx: &egui::Context, options: Options, registry: Registry, mut windows: Windows, kept: Before) -> App {
         let Before { folder, kept, workspaces, view } = kept;
+        let shared = folder.is_some();
         theme::egui_style(ctx);
         let mut root = theme::dress(RootEnv::default());
         if let Some(dark) = options.dark {
@@ -214,6 +218,7 @@ impl App {
         registry.begin.iter().for_each(|begin| begin(&session));
         let wake = ctx.clone();
         let found = registry.look_out.and_then(|look| look(&mut session, Box::new(move || wake.request_repaint())));
+        let files = Files::new(ctx);
         let mut app = App {
             session,
             window: first,
@@ -223,7 +228,6 @@ impl App {
             letters: Letters::default(),
             desks: HashMap::new(),
             root,
-            accent: LIGHT.fill,
             input: keys::input(),
             tools_work: None,
             own_keys: keys::Own::default(),
@@ -235,7 +239,9 @@ impl App {
             stand_in: None,
             ctx: ctx.clone(),
             tried: options.control.is_some(),
-            files: Files::new(ctx),
+            themes: ThemeChoice::open(ctx, shared),
+            theme_host: files.host(),
+            files,
             asking: Vec::new(),
             closing: None,
             saves: crate::saving::Saves::default(),
@@ -409,15 +415,10 @@ impl App {
         }
     }
 
-    /// 12.2.11: the accent the settings have.
-    fn take_accent(&mut self) {
-        let chosen = self.session.settings().get("appearance.accent").ok();
-        let chosen = chosen.as_ref().and_then(Value::as_str).and_then(|hex| Color32::from_hex(hex).ok()).unwrap_or(LIGHT.fill).to_opaque();
-        if self.accent != chosen {
-            self.accent = chosen;
-            theme::set_accent(&mut self.root, chosen);
-            self.ctx.request_repaint();
-        }
+    /// 12.2.11: the accent the person chose; without one the theme's counts.
+    fn accent(&self) -> Option<Color32> {
+        let chosen = self.session.settings().stored().get("appearance.accent")?.as_str()?;
+        Color32::from_hex(chosen).ok().map(|color| color.to_opaque())
     }
 
     /// 24.9: light or dark as the setting says, unless the app was started in one of them.
@@ -756,14 +757,18 @@ impl ShellApp for App {
         self.take_tools();
         // The name of the field would lie over the numbers while its icon is dragged, and a hint over a message.
         let hints = !scrub::goes_on(&self.ctx) && !glyphcraft_kit::message::shows(&self.ctx);
-        let input = FrameInput::new(self.root.clone().tooltips(hints));
+        let mut input = FrameInput::new(self.root.clone().tooltips(hints));
+        input.host = Some(std::sync::Arc::clone(&self.theme_host));
+        let accent = self.accent();
+        self.themes.frame(&self.ctx, self.session.settings_mut(), accent, &mut input);
         if glyphcraft_kit::part::all_keys_taken() {
             return input;
         }
         input.commands(self.input.clone())
     }
 
-    fn output(&mut self, output: FrameOutput) {
+    fn output(&mut self, mut output: FrameOutput) {
+        self.themes.take_dropped(&mut output);
         self.whole("the keys", |app| {
             let mut fired = std::mem::take(&mut app.key_rows);
             fired.extend(output.fired);
@@ -843,7 +848,7 @@ impl App {
         }
         self.take_mode();
         self.take_ease();
-        self.take_accent();
+        self.themes.take_asked(ctx, self.session.settings_mut());
         self.take_keys();
         self.take_picked();
         self.take_found();

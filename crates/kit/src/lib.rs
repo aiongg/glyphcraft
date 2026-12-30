@@ -43,6 +43,7 @@ pub mod scrub;
 pub mod skeleton;
 pub mod spell;
 pub mod theme;
+pub mod themes;
 pub mod times;
 pub mod updates;
 pub mod whose;
