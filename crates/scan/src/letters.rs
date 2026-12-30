@@ -6,6 +6,7 @@
 
 use crate::ink::{Ink, Part};
 use crate::lines::{Baseline, Line};
+use crate::raster::product;
 
 /// Canvas in cells of a twelfth of an x-height: width, height, row of the baseline.
 const CANVAS: (usize, usize) = (28, 40);
@@ -211,14 +212,7 @@ pub(crate) fn look(pixels: impl Iterator<Item = (usize, usize)>, middle: f64, ba
 
 /// The product of two looks: 1 for the same shape.
 pub(crate) fn alike(a: &[f32], b: &[f32]) -> f64 {
-    let mut sums = [0.0f32; 16];
-    for (x, y) in a.chunks_exact(16).zip(b.chunks_exact(16)) {
-        for ((s, x), y) in sums.iter_mut().zip(x).zip(y) {
-            *s += x * y;
-        }
-    }
-    let rest: f32 = a.chunks_exact(16).remainder().iter().zip(b.chunks_exact(16).remainder()).map(|(x, y)| x * y).sum();
-    f64::from(sums.iter().sum::<f32>() + rest)
+    product(a, b)
 }
 
 /// The usual thickness of the strokes of a page, in pixels of the work page.

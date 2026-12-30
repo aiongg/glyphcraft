@@ -8,7 +8,7 @@
 use glyphcraft_geom::{Point, Vec2};
 
 pub use crate::Kind;
-use crate::raster::{Field, parts};
+use crate::raster::{Field, parts, product};
 use crate::{Error, Picture};
 
 /// Most pictures averaged or ordered at once.
@@ -151,22 +151,6 @@ fn likeness(a: &[f32], b: &[f32]) -> f64 {
     if aa > 0.0 && bb > 0.0 { ab / (aa * bb).sqrt() } else { 0.0 }
 }
 
-/// The sum of products of two rows. Eight sums side by side: the compiler makes one step of them.
-fn product(a: &[f32], b: &[f32], every: usize) -> f64 {
-    if every > 1 {
-        return a.iter().step_by(every).zip(b.iter().step_by(every)).map(|(a, b)| f64::from(a * b)).sum();
-    }
-    let mut sums = [0.0f32; 8];
-    let (first, second) = (a.chunks_exact(8), b.chunks_exact(8));
-    let rest: f32 = first.remainder().iter().zip(second.remainder()).map(|(a, b)| a * b).sum();
-    for (a, b) in first.zip(second) {
-        for ((s, a), b) in sums.iter_mut().zip(a).zip(b) {
-            *s += a * b;
-        }
-    }
-    f64::from(rest + sums.iter().sum::<f32>())
-}
-
 /// The sum of products of `picture`, slid by `(dx, dy)` pixels, with `reference`, on every
 /// `every`-th pixel. Both have one size.
 fn overlap(picture: &Field, reference: &Field, dx: isize, dy: isize, every: usize) -> f64 {
@@ -177,7 +161,7 @@ fn overlap(picture: &Field, reference: &Field, dx: isize, dy: isize, every: usiz
     let width = w.saturating_sub(left.max(right));
     for (r, p) in reference.v.chunks_exact(w).skip(top).zip(picture.v.chunks_exact(w).skip(bottom)).step_by(every) {
         if let (Some(r), Some(p)) = (r.get(left..left + width), p.get(right..right + width)) {
-            sum += product(r, p, every);
+            sum += if every == 1 { product(r, p) } else { r.iter().step_by(every).zip(p.iter().step_by(every)).map(|(a, b)| f64::from(a * b)).sum() };
         }
     }
     sum

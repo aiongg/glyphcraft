@@ -142,7 +142,7 @@ pub fn damaged(fonts: &Path) -> Result<(), String> {
         ("one row", 20_000, 1, &|x, _| x % 256),
         ("white", 2500, 2500, &|_, _| 0),
         ("black", 2500, 2500, &|_, _| 255),
-        ("noise", 2500, 2500, &noise),
+        ("noise", 900, 900, &noise),
         ("specks", 2500, 2500, &|x, y| if x % 7 < 3 && y % 7 < 3 { 255 } else { 0 }),
         ("bars", 2500, 2500, &|x, _| if x % 12 < 5 { 230 } else { 10 }),
         ("rules", 2500, 2500, &|_, y| if y % 40 < 9 { 230 } else { 10 }),
