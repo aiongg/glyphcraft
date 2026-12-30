@@ -75,3 +75,29 @@ fn colour_layers_interpolate_their_stroke_widths() {
     let colour = glyph.layers.iter().find(|l| l.info.attrs.color_palette.is_some()).unwrap();
     assert_eq!(stroke_width(&colour.shapes), Some(Dimension::Number(50.0)), "{warnings:?}");
 }
+
+/// An SVG layer cannot be interpolated: a style at a master has that master's, one between the masters the first master's.
+#[test]
+fn an_instance_at_a_master_takes_the_svg_layer_of_that_master() {
+    let mut s = session();
+    run(&mut s, "font.instance.add", json!({"styleName": "Heavy", "axes": {"wght": 300}}));
+    s.edit("svg layers", |font| {
+        let mut glyph = font.glyph_mut("A")?;
+        for (k, mut layer) in glyph.layers.clone().into_iter().enumerate() {
+            layer.id = format!("svg{k}");
+            layer.info.attrs.svg = true;
+            glyph.layers.push(layer);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let font = s.font().unwrap();
+    let options = InterpOptions::default();
+    for (style, expected) in [("Mid", "svg0"), ("Heavy", "svg1")] {
+        let index = font.instances.iter().position(|i| i.name == style).unwrap();
+        let mut out = instance_font(font, index, &options).unwrap();
+        interpolate_color_layers(font, index, &options, &mut out, &mut Vec::new()).unwrap();
+        let found: Vec<&str> = out.glyph("A").unwrap().layers.iter().filter(|l| l.info.attrs.svg).map(|l| l.id.as_str()).collect();
+        assert_eq!(found, [expected], "{style}");
+    }
+}

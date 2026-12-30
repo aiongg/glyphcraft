@@ -11,7 +11,8 @@
 //! - A static instance between masters ([`interpolate_color_layers`]): each matched colour layer
 //!   is interpolated like a glyph's master layers, its paint attributes mixed with the master
 //!   weights, and added to the instance font, so the static colour export reads it as a master's.
-//!   iColor and svg layers do not interpolate: the instance takes the origin master's.
+//!   iColor and svg layers do not interpolate: an instance at a master takes that master's, any other the origin
+//!   master's.
 //! - A variable font ([`split_layer_glyphs`], [`variation`]): each layer glyph becomes a glyph
 //!   of the font before the outlines, with one layer per master, so `gvar` varies it as any glyph;
 //!   the paints' numbers at each master become the [`PaintVariation`] the COLR writer turns into
@@ -113,7 +114,8 @@ fn plain_copy(layer: &Layer, id: &str, master: &str) -> Layer {
 /// its paint attributes are mixed with the master weights when every master that weighs in has
 /// the layer ([`interpolate_paint_attrs`]). A master layer marked full colour gets its paint
 /// attributes mixed the same way. A colour layer that cannot be interpolated is the origin
-/// master's, with a warning. iColor and svg layers are the origin master's. The masters are those
+/// master's, with a warning. iColor and svg layers are those of the master the instance stands at,
+/// and between the masters, or where the glyph has no layer for that master, the origin master's. The masters are those
 /// at the instance's values of the discrete axes, and the origin is theirs.
 pub fn interpolate_color_layers(
     font: &Font,
@@ -142,6 +144,8 @@ pub fn interpolate_color_layers(
     let mut masters: Vec<&str> = vec![origin.as_str()];
     masters.extend(designspace.masters().iter().map(|m| m.id.as_str()).filter(|m| *m != origin));
 
+    let here = font.master_at(&place).map(|m| m.id.as_str());
+
     struct Job<'a> {
         glyph: String,
         probe: String,
@@ -154,7 +158,8 @@ pub fn interpolate_color_layers(
     for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
         let Some(mut target_glyph) = out.glyphs.get_mut(&g.name) else { continue };
         // Bitmap and SVG layers cannot interpolate.
-        for l in g.layers.iter().filter(|l| l.master == origin && matches!(kind(l), Some(ColorLayerKind::IColor(_) | ColorLayerKind::Svg))) {
+        let from = here.filter(|m| g.layer(m).is_some()).unwrap_or(&origin);
+        for l in g.layers.iter().filter(|l| l.master == from && matches!(kind(l), Some(ColorLayerKind::IColor(_) | ColorLayerKind::Svg))) {
             let mut copy = l.clone();
             copy.master.clone_from(&target);
             target_glyph.layers.push(copy);
