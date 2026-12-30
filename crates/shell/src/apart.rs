@@ -10,6 +10,7 @@ use egui::{Context, Event, Ui, ViewportCommand, ViewportId};
 use glyphcraft_kit::controls::paste_asked;
 
 use crate::app::App;
+use crate::drawing_clip;
 use crate::rows;
 use crate::windows::is_there;
 
@@ -80,12 +81,13 @@ impl App {
     /// The root window gets the clipboard from eframe. For any other window the text is read here and given to its page or
     /// part: as a request ([`crate::pastes`]) it would press the row Paste again.
     fn paste_to(&mut self, at: ViewportId) {
-        if at == ViewportId::ROOT {
+        let words = clipboard();
+        if at == ViewportId::ROOT && words.is_some() {
             self.ctx.send_viewport_cmd_to(at, ViewportCommand::RequestPaste);
             return;
         }
         let owner = self.owner(&self.ctx, at).unwrap_or(self.window.id);
-        if let Some(words) = clipboard()
+        if let Some(words) = words.or_else(drawing_clip::pdf)
             && let Some(window) = self.window_mut(owner)
         {
             window.clips.push((at, Event::Paste(words)));

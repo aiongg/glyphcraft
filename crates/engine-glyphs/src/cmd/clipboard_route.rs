@@ -15,6 +15,11 @@ const MAX_PASTE_BYTES: usize = 16 * 1024 * 1024;
 /// Most entries a glyph or point list may hold.
 const MAX_LIST: usize = 100_000;
 
+/// The `format` of a copied kerning group: `{format, side: "left"|"right"|"top"|"bottom", name}`.
+pub const KERNING_GROUP_FORMAT: &str = "glyphcraft-kerning-group";
+/// The `format` of another app's PDF: `{format, pdf: base64}`, as a host puts it in the place of a clipboard without text.
+pub const PDF_FORMAT: &str = "glyphcraft-pdf";
+
 /// The kinds of clipboard text, in the order they are recognised.
 const FLAVOURS: &[&str] = &[
     "glyphs",
@@ -26,6 +31,8 @@ const FLAVOURS: &[&str] = &[
     "drawing",
     "infoRows",
     "featureEntries",
+    "kerningGroup",
+    "pdf",
     "kerningPairs",
     "glif",
     "svg",
@@ -41,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Classify Clipboard Text",
             [],
             None,
-            "{text: string} → {flavour: \"glyphs\" | \"corners\" | \"attachments\" | \"notes\" | \"picture\" | \"attributes\" | \"drawing\" | \"infoRows\" | \"featureEntries\" | \"kerningPairs\" | \"glif\" | \"svg\" | \"json\" | \"glyphsDict\" | \"text\"}: what clipboard text holds, tested in that order: copied glyphs (Copy in Font View, or in Edit View with nothing selected in the glyph), copied corner components, copied caps, segment components or brushes, copied notes, a copied picture, copied attributes, a copied drawing, Font Info rows (ours or the reference app's property list), feature entries, kerning pairs (kerning text), a GLIF document, an SVG document, other JSON, .glyphs text, or plain text",
+            "{text: string} → {flavour: \"glyphs\" | \"corners\" | \"attachments\" | \"notes\" | \"picture\" | \"attributes\" | \"drawing\" | \"infoRows\" | \"featureEntries\" | \"kerningGroup\" | \"pdf\" | \"kerningPairs\" | \"glif\" | \"svg\" | \"json\" | \"glyphsDict\" | \"text\"}: what clipboard text holds, tested in that order: copied glyphs (Copy in Font View, or in Edit View with nothing selected in the glyph), copied corner components, copied caps, segment components or brushes, copied notes, a copied picture, copied attributes, a copied drawing, Font Info rows (ours or the reference app's property list), feature entries, a kerning group, a PDF a host wrapped, kerning pairs (kerning text), a GLIF document, an SVG document, other JSON, .glyphs text, or plain text",
             always,
             classify_clipboard
         ),
@@ -50,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Paste Target",
             [],
             None,
-            "{text?: string (the clipboard text; the reply's params carry it), flavour?: name (what `edit.classifyClipboard` says; default: from text), front: \"fontView\" | \"canvas\" | \"fontInfo\" | \"features\" | \"kerning\" | \"project\" (where the paste goes: Font View, the edited glyph, a Font Info tab with rows, the Features sidebar, the Kerning window, a project's instance list), special?: bool (Paste Special), attributes?: bool (Paste Attributes), glyphs?: [name] (the glyphs selected in Font View), editedGlyph?: name, master?: id (the current master, or the master of the layer the canvas shows), targets?: object (the canvas targets: glyph, layer, side, shapes…, as commands.resolveTargets gives them), points?: [[shape, node]] (the selected nodes), infoTarget?: {scope, targets?} (the shown Font Info tab), direction?: \"ltr\" | \"rtl\" | \"vertical\" (the Kerning window's), project?: id} → {command, params, readsPdf?: bool} | {dialog, params} | {refused: text} | {pick: [name], missing: text, add: text}: the command a paste runs, or in Font View for plain text the glyphs of its letters to select, the characters without a glyph and what glyph.addGlyphs takes to add them. A drawing with glyphs selected in Font View goes into each of them on `master` (command.batch of edit.paste). Features: font.features.pasteEntries; Font Info rows: font.info.pasteRows; the Kerning window: the paste-kerning dialog; a project: window.project.paste; Paste Attributes: edit.pasteAttributes on the canvas targets; Paste Special: its dialog with the glyphs to paste over, copied glyphs only, and in the mode selected when one copied glyph goes over one other; Font View: edit.paste of copied glyphs into the font; the canvas: edit.paste into the edited glyph, with the selected nodes for copied corner components and attachments and the drawing of a single copied glyph (`intoGlyph`), and `readsPdf` when the text is not something edit.paste reads, so a host that has the clipboard's PDF pastes that instead",
+            "{text?: string (the clipboard text; the reply's params carry it), flavour?: name (what `edit.classifyClipboard` says; default: from text), front: \"fontView\" | \"canvas\" | \"fontInfo\" | \"features\" | \"kerning\" | \"project\" (where the paste goes: Font View, the edited glyph, a Font Info tab with rows, the Features sidebar, the Kerning window, a project's instance list), special?: bool (Paste Special), attributes?: bool (Paste Attributes), glyphs?: [name] (the glyphs selected in Font View), editedGlyph?: name, master?: id (the current master, or the master of the layer the canvas shows), targets?: object (the canvas targets: glyph, layer, side, shapes…, as commands.resolveTargets gives them), points?: [[shape, node]] (the selected nodes), infoTarget?: {scope, targets?} (the shown Font Info tab), direction?: \"ltr\" | \"rtl\" | \"vertical\" (the Kerning window's), project?: id} → {command, params, readsPdf?: bool} | {dialog, params} | {refused: text} | {pick: [name], missing: text, add: text}: the command a paste runs, or in Font View for plain text the glyphs of its letters to select, the characters without a glyph and what glyph.addGlyphs takes to add them. A drawing with glyphs selected in Font View goes into each of them on `master` (command.batch of edit.paste). A copied kerning group puts the selected or edited glyphs into it (kerning.setLeftGroup and the like). A wrapped PDF is pasted as `pdf`. Features: font.features.pasteEntries; Font Info rows: font.info.pasteRows; the Kerning window: the paste-kerning dialog; a project: window.project.paste; Paste Attributes: edit.pasteAttributes on the canvas targets; Paste Special: its dialog with the glyphs to paste over, copied glyphs only, and in the mode selected when one copied glyph goes over one other; Font View: edit.paste of copied glyphs into the font; the canvas: edit.paste into the edited glyph, with the selected nodes for copied corner components and attachments and the drawing of a single copied glyph (`intoGlyph`), and `readsPdf` when the text is not something edit.paste reads, so a host that has the clipboard's PDF pastes that instead",
             always,
             paste_target
         ),
@@ -69,6 +76,10 @@ pub fn flavour_of(text: &str) -> &'static str {
         "attachments"
     } else if let Some(thing) = super::thing_clipboard::holds(t) {
         thing
+    } else if object && t.contains(KERNING_GROUP_FORMAT) {
+        "kerningGroup"
+    } else if object && t.contains(PDF_FORMAT) {
+        "pdf"
     } else if object && t.contains(super::attributes_clipboard::ATTRIBUTES_FORMAT) {
         "attributes"
     } else if glyphcraft_io_svg::clipboard::looks_like_fragment(t) {
@@ -107,7 +118,7 @@ fn holds_kerning_pairs(t: &str) -> bool {
 /// Whether a paste into a glyph takes the text rather than the clipboard's PDF: everything but plain text and the
 /// kinds only lists read.
 fn pasteable(flavour: &str) -> bool {
-    !matches!(flavour, "text" | "featureEntries" | "kerningPairs" | "infoRows")
+    !matches!(flavour, "text" | "featureEntries" | "kerningPairs" | "infoRows" | "kerningGroup")
 }
 
 fn classify_clipboard(_: &mut Session, v: &Value) -> Result<Value> {
@@ -134,6 +145,26 @@ fn run(command: &str, params: Map<String, Value>) -> Value {
 
 fn refused(text: impl Into<String>) -> Value {
     json!({ "refused": text.into() })
+}
+
+/// The command that puts the chosen glyphs into the copied group.
+fn paste_group(text: &str, glyphs: Vec<Value>) -> Value {
+    let copied: Value = serde_json::from_str(text).unwrap_or_default();
+    let command = match copied["side"].as_str() {
+        Some("left") => "kerning.setLeftGroup",
+        Some("right") => "kerning.setRightGroup",
+        Some("top") => "kerning.setTopGroup",
+        Some("bottom") => "kerning.setBottomGroup",
+        _ => return refused("Paste: the clipboard's kerning group cannot be read"),
+    };
+    let Some(group) = copied["name"].as_str() else { return refused("Paste: the clipboard's kerning group cannot be read") };
+    if glyphs.is_empty() {
+        return refused("Paste: select a glyph first");
+    }
+    let mut m = Map::new();
+    m.insert("glyphs".into(), Value::Array(glyphs));
+    m.insert("group".into(), json!(group));
+    run(command, m)
 }
 
 /// Whether the copied glyphs in `text` are a single one and it goes over a single other glyph: Paste Special then begins with
@@ -280,6 +311,23 @@ fn paste_target(s: &mut Session, v: &Value) -> Result<Value> {
     if font_view && flavour == "glyphs" {
         return Ok(run("edit.paste", with_text(Map::new())));
     }
+    if flavour == "kerningGroup"
+        && let Some(text) = text
+    {
+        let chosen = if font_view { glyphs } else { edited.map(|glyph| vec![json!(glyph)]).unwrap_or_default() };
+        return Ok(paste_group(text, chosen));
+    }
+    // A drawing app's PDF goes where its shapes would.
+    let pdf = (flavour == "pdf")
+        .then(|| text.and_then(|text| serde_json::from_str::<Value>(text).ok()).and_then(|copied| copied["pdf"].as_str().map(str::to_owned)))
+        .flatten();
+    let with_text = |mut m: Map<String, Value>| match &pdf {
+        Some(pdf) => {
+            m.insert("pdf".into(), json!(pdf));
+            m
+        }
+        None => with_text(m),
+    };
     // Letters copied in a line select their glyphs.
     if font_view
         && flavour == "text"
@@ -292,7 +340,7 @@ fn paste_target(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(json!({"pick": names, "missing": missing.join(" "), "add": codes.join(" ")}));
     }
     // A drawing goes into every chosen glyph, on the master in view.
-    if font_view && chosen && matches!(flavour, "drawing" | "svg" | "glif" | "glyphsDict") {
+    if font_view && chosen && matches!(flavour, "drawing" | "svg" | "pdf" | "glif" | "glyphsDict") {
         let spread = text.map_or(0, str::len).saturating_mul(glyphs.len());
         if spread > MAX_SPREAD_BYTES {
             return Ok(refused("Paste: the drawing is too large for so many glyphs at once"));

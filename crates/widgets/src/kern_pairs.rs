@@ -4,6 +4,7 @@
 use egui::{Context, Id, Rect, Ui, ViewportId};
 use glyphcraft_kit::controls::words;
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::cmd::flavour_of;
 use glyphcraft_kit::state::{KernPairs, Question};
 use glyphcraft_kit::{Cx, Look, Value, json, plain};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing, group_exists};
@@ -87,6 +88,10 @@ pub fn paste(cx: &Cx<'_>, master: &str, text: String) {
                     None
                 }
                 Ok(reply) => Some(pasted(&reply)),
+                // Another program's text is no list of pairs: the reader's line and byte would say nothing about it.
+                Err(_) if params["text"].as_str().is_some_and(|text| flavour_of(text) != "kerningPairs") => {
+                    Some("Paste: the clipboard holds no kerning pairs".to_owned())
+                }
                 Err(e) => Some(plain(&e)),
             }
         },

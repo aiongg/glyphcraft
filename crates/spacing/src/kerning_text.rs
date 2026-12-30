@@ -10,6 +10,7 @@
 //! | 3 | `left\tright\tvalue` | a pair; a side that starts with `@` is a group, in command spelling (the group that faces the pair) |
 //! | 2 | `kerning-text\t1` | the header with the version, optional, only as the first line |
 //! | 2 | `master\tname` | the master the lines were taken from, for information |
+//! | 2 | `unitsPerEm\t1000` | the units per em of the font the values are of; copied pairs say it |
 //! | 2 | `direction\tltr` | the pairs' direction: `ltr`, `rtl` or `vertical` |
 //! | 4 or more | `group\tside\tname\tmember…` | members of the group `name` on `side` (`left`, `right`, `top`, `bottom`); several lines for one group add up |
 //! | 8 | `metrics\tglyph\tlsb\trsb\twidth\tleftKey\trightKey\twidthKey` | a glyph's metrics; an empty field has no value |
@@ -67,6 +68,8 @@ pub const VERT_ORIGIN_RANGE: RangeInclusive<f64> = -MAX_COORDINATE..=MAX_COORDIN
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct KerningText {
     pub master: Option<String>,
+    /// The units per em of the font the values are of; a paste into a font with another number scales them.
+    pub units_per_em: Option<u16>,
     /// The direction of `pairs`; `None` is left to right.
     pub direction: Option<Direction>,
     /// One entry per group, in the order the groups first appear.
@@ -235,6 +238,9 @@ pub fn write(doc: &KerningText) -> Result<String, WriteError> {
     if let Some(m) = &doc.master {
         check_name("master", m)?;
         line(&mut out, &format!("master\t{m}"), &|| format!("master `{m}`"))?;
+    }
+    if let Some(units) = doc.units_per_em {
+        line(&mut out, &format!("unitsPerEm\t{units}"), &|| "the units per em".into())?;
     }
     let direction_line = |out: &mut String, d: Direction| line(out, &format!("direction\t{}", d.name()), &|| "the direction".into());
     if let Some(d) = doc.direction.filter(|_| !version_2) {
@@ -424,6 +430,13 @@ pub fn read(text: &str) -> Result<KerningText, ReadError> {
                     read_name(v).map_err(|m| bad(*vb, format!("master: {m}")))?;
                     doc.master = Some(v.to_string());
                 }
+                "unitsPerEm" => {
+                    let units = v.parse::<u16>().ok().filter(|units| *units > 0);
+                    if doc.units_per_em.is_some() || units.is_none() {
+                        return Err(bad(*vb, format!("units per em `{}` is not one number from 1 to 65535", clip(v))));
+                    }
+                    doc.units_per_em = units;
+                }
                 "direction" => {
                     if doc.direction.is_some() && !version_2 {
                         return Err(bad(*kb, format!("a second direction line; a text with several needs the header `{HEADER}` {VERSION_2}")));
@@ -443,7 +456,7 @@ pub fn read(text: &str) -> Result<KerningText, ReadError> {
                         }))
                     };
                 }
-                other => return Err(bad(*kb, format!("`{}` is not a line kind this format knows (master, direction)", clip(other)))),
+                other => return Err(bad(*kb, format!("`{}` is not a line kind this format knows (master, unitsPerEm, direction)", clip(other)))),
             },
             [(_, "group"), (sb, side), (nb, name), rest @ ..] if !rest.is_empty() => {
                 let side =
@@ -622,6 +635,7 @@ mod tests {
     /// Sections in three directions, groups on four sides and vertical metrics with every field.
     fn every_direction() -> KerningText {
         KerningText {
+            units_per_em: Some(1000),
             master: Some("Regular".into()),
             direction: Some(Direction::Rtl),
             groups: vec![
@@ -655,7 +669,7 @@ mod tests {
     fn several_directions_and_vertical_metrics_make_version_2_and_read_back() {
         let doc = every_direction();
         let text = write(&doc).unwrap();
-        assert!(text.starts_with("kerning-text\t2\nmaster\tRegular\ngroup\tbottom\tflat\tA\n"), "{text}");
+        assert!(text.starts_with("kerning-text\t2\nmaster\tRegular\nunitsPerEm\t1000\ngroup\tbottom\tflat\tA\n"), "{text}");
         assert!(text.contains("\nvmetrics\tA\t70.5\t-12\t1100\t-40000\t=H\t==|\t=T-100\t==T\nvmetrics\tT\t1\t\t\t\t\t=A\t\t\n"), "{text}");
         assert!(
             text.ends_with("\ndirection\trtl\nA\tT\t5\ndirection\tvertical\n@flat\t@flat\t-30\nA\tT\t7.5\ndirection\tltr\nA\tT\t-80\n"),
@@ -665,7 +679,7 @@ mod tests {
         // One section and no vertical metrics stay version 1, with the direction line at the top.
         let one = KerningText { vertical_metrics: Vec::new(), more: Vec::new(), ..doc };
         let text = write(&one).unwrap();
-        assert!(text.starts_with("kerning-text\t1\nmaster\tRegular\ndirection\trtl\ngroup\t"), "{text}");
+        assert!(text.starts_with("kerning-text\t1\nmaster\tRegular\nunitsPerEm\t1000\ndirection\trtl\ngroup\t"), "{text}");
         assert_eq!(read(&text).unwrap(), one);
     }
 

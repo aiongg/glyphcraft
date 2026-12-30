@@ -5,6 +5,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use egui::{Align2, DragAndDrop, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
+use glyphcraft_kit::clip::{await_pairs, take_pairs};
+use glyphcraft_kit::controls::no_cut;
 use glyphcraft_kit::controls::{ask_paste, fresh, icon_button, list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_button_on, menu_check, menu_line, menu_row};
@@ -661,6 +663,15 @@ impl Pairs {
 
     /// While the list holds the keys: the arrows go through it, ⌫ deletes, and the clipboard is for pairs.
     fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, keys: Id) {
+        // Pasted pairs have one place they fit, so the list takes them also when it was only just opened.
+        if fresh(ui) && ui.is_enabled() {
+            await_pairs(ui);
+            if let Some(text) = take_pairs(ui)
+                && let Some(master) = cx.master()
+            {
+                kern_pairs::paste(cx, master, text);
+            }
+        }
         if !ui.memory(|memory| memory.has_focus(keys)) {
             return;
         }
@@ -669,6 +680,7 @@ impl Pairs {
             ui.memory_mut(|memory| memory.surrender_focus(keys));
             return;
         }
+        no_cut(ui);
         let filter = egui::EventFilter { vertical_arrows: true, horizontal_arrows: true, ..egui::EventFilter::default() };
         ui.memory_mut(|memory| memory.set_focus_lock_filter(keys, filter));
         if !fresh(ui) {

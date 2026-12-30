@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use egui::{Event, ViewportId};
+use glyphcraft_kit::clip;
 use glyphcraft_kit::controls::{ask_paste, check, fresh};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
@@ -134,8 +135,9 @@ impl Paste {
             self.waited = self.waited.saturating_add(1);
             ui.ctx().request_repaint();
         }
-        let text =
-            ui.input(|input| input.events.iter().rev().find_map(|event| if let Event::Paste(text) = event { Some(text.clone()) } else { None }));
+        let text = ui.input(|input| {
+            input.events.iter().rev().find_map(|event| if let Event::Paste(text) = event { Some(clip::own(text).to_owned()) } else { None })
+        });
         let Some(text) = text.filter(|text| self.copied.as_deref() != Some(text)) else { return };
         let names = copied_glyphs::names(&text);
         let targets = targets(cx);

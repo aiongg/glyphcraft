@@ -6,8 +6,11 @@ mod read;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use egui::{Align, Align2, DragAndDrop, FontId, Id, Key, LayerId, Layout, Modifiers, Order, Rect, Shape, Stroke, StrokeKind, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{button, field_escape, fresh, icon_button, search, words_in};
+use egui::{
+    Align, Align2, DragAndDrop, Event, FontId, Id, Key, LayerId, Layout, Modifiers, Order, Rect, Shape, Stroke, StrokeKind, UiBuilder, pos2, vec2,
+};
+use glyphcraft_kit::controls::{button, field_escape, fresh, icon_button, no_cut, search, words_in};
+use glyphcraft_kit::engine::cmd::KERNING_GROUP_FORMAT;
 use glyphcraft_kit::menu::{menu_row, submenu};
 use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Cx, Direction, Look, Part, Ui, Value, gap, json, size};
@@ -520,6 +523,7 @@ impl Groups {
     }
 
     fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, side: &str) {
+        self.clipboard(ui, cx, side);
         // The list and the grid have the keys themselves: only a field takes these away.
         if self.picked.is_empty() || self.renaming.is_some() || !fresh(ui) || ui.ctx().text_edit_focused() {
             return;
@@ -531,6 +535,38 @@ impl Groups {
         if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Delete) || input.consume_key(Modifiers::NONE, Key::Backspace)) {
             let picked: Vec<String> = self.picked.iter().cloned().collect();
             self.remove(cx, side, &picked);
+        }
+    }
+}
+
+impl Groups {
+    /// Copy takes the name of the chosen group; Paste puts the picked glyphs into the group that was copied.
+    fn clipboard(&mut self, ui: &Ui, cx: &Cx<'_>, side: &str) {
+        if self.renaming.is_some() || !fresh(ui) || ui.ctx().text_edit_focused() {
+            return;
+        }
+        no_cut(ui);
+        for event in ui.input(|input| input.events.clone()) {
+            match event {
+                Event::Copy => {
+                    if let Some(name) = &self.chosen {
+                        ui.ctx().copy_text(json!({ "format": KERNING_GROUP_FORMAT, "side": side, "name": name }).to_string());
+                        cx.say(format!("Copied @{name}"));
+                    }
+                }
+                Event::Paste(text) => {
+                    let copied: Option<Value> = serde_json::from_str(&text).ok().filter(|copied: &Value| copied["format"] == KERNING_GROUP_FORMAT);
+                    if let Some(name) = copied.as_ref().and_then(|copied| copied["name"].as_str())
+                        && !self.picked.is_empty()
+                    {
+                        let picked: Vec<String> = self.picked.iter().cloned().collect();
+                        cx.run(setter(side), json!({ "glyphs": picked, "group": name }));
+                        self.picked.clear();
+                        self.picked_in = None;
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }
