@@ -73,7 +73,7 @@ function area(a) {
     body.append(s);
   }
   return el('details', { className: 'area', id: 'area-' + a.n },
-    el('summary', {}, el('h2', {}, num(a.n), el('span', {}, a.name), v1.length > 0 && el('small', {}, `${count(v1, 'complete')} of ${v1.length} done`)), v1.length > 0 && bar(v1)), body);
+    el('summary', {}, el('h2', {}, num(a.n), el('span', {}, a.name), v1.length > 0 && el('small', {}, el('b', {}, Math.floor(100 * count(v1, 'complete') / v1.length) + '%'), ` of ${v1.length}`)), v1.length > 0 && bar(v1)), body);
 }
 
 const text = (f, g) => [f.id, SHORT.includes(g.n) && g.title, f.name, f.what, f.how, f.key, f.missing, f.buttons].flat().filter(Boolean).join(' ').toLowerCase();
@@ -113,12 +113,25 @@ function go() {
 fetch('features.json', { cache: 'no-cache' }).then(r => r.json()).then(D => {
   for (const a of D.areas) for (const g of a.groups) for (const f of g.f) { const c = { f, area: a, group: g, text: text(f, g), inside: inside(f) }; cards.push(c); byId.set(f.id, c); }
   const all = cards.map(c => c.f).filter(f => f.when === 'v1');
+  const part = (name, fs) => el('div', { className: 'part' }, el('h3', {}, el('span', {}, name), el('small', {}, `${count(fs, 'complete')} of ${fs.length}`)), bar(fs));
+  const of = p => cards.filter(c => !!c.area.part === p && c.f.when === 'v1').map(c => c.f), open = cards.filter(c => c.f.when === 'v1' && c.f.status !== 'complete');
+  open.sort((a, b) => GRADES.indexOf(b.f.status) - GRADES.indexOf(a.f.status));
   $('#top').append(el('div', { className: 'total' }, el('h1', {}, `${count(all, 'complete')} of ${all.length} done`), bar(all),
+    part('Features', of(false)), part('Parts of the window', of(true)),
     el('ul', { className: 'key' }, GRADES.map(g => el('li', {}, el('i', { className: g }), `${count(all, g)} ${WORDS[g]}`))),
-    D.at && el('p', { className: 'muted' }, 'Last change: ' + new Date(D.at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))));
+    D.at && el('p', { className: 'muted' }, 'Last change: ' + new Date(D.at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))),
+    open.length > 0 && el('div', { className: 'total' }, el('h2', {}, `Still open \u00b7 ${open.length}`), el('ul', { className: 'todo' }, open.map(c =>
+      el('li', { className: c.f.status }, el('i', { title: WORDS[c.f.status] }), el('div', {}, to(c.f.id, num(c.f.id), full(c)), c.f.missing && el('p', { title: c.f.missing.replace(/^Larger: /, '') }, c.f.missing.replace(/^Larger: /, '').replace(/^./, x => x.toUpperCase()))))))));
   for (const g of GRADES) picks.status.append(el('option', { value: g }, WORDS[g][0].toUpperCase() + WORDS[g].slice(1)));
   if (D.private) picks.when.append(el('option', { value: 'no' }, 'Not planned'));
-  $('#areas').replaceChildren(...D.areas.map(area));
+  const boxes = D.areas.map(area), share = a => { const f = a.groups.flatMap(g => g.f).filter(f => f.when === 'v1'); return f.length ? count(f, 'complete') / f.length : 1; };
+  const sort = el('select', { ariaLabel: 'Order of the areas' }, el('option', { value: 'number' }, 'By number'), el('option', { value: 'least' }, 'Least done first'), el('option', { value: 'most' }, 'Most done first'));
+  sort.onchange = () => {
+    const by = sort.value, turn = by === 'least' ? 1 : -1, order = D.areas.map((a, i) => i);
+    if (by !== 'number') order.sort((a, b) => turn * (share(D.areas[a]) - share(D.areas[b])) || a - b);
+    order.forEach(i => $('#areas').append(boxes[i]));
+  };
+  $('#areas').replaceChildren(el('div', { className: 'head' }, el('h2', {}, `All ${boxes.length} areas`), sort), ...boxes);
   const change = () => { filter(); scrollTo(0, 0); };
   q.oninput = change; for (const k in picks) picks[k].onchange = change;
   $('#search').onsubmit = e => { e.preventDefault(); q.blur(); };
