@@ -1,6 +1,6 @@
 //! What an export says of paths that go astray between the drawings ([`glyphcraft_interp::astray`]).
 //! It writes the files, as fonts in use have such paths, and warns before all other warnings: first
-//! of the glyphs with a path that runs the other way round, then of those that fold. Before them come the composites
+//! of the glyphs with a path that runs the other way round, then of those that fold. Before them come the locked composites
 //! that stay with a drawing the export leaves out ([`stale_composites`]).
 //!
 //! A person who means it says so on the result of `check.variations.wrongStartPoint`
@@ -89,9 +89,10 @@ impl Folds {
     }
 }
 
-/// The glyphs aligned on a component whose drawing at a master is left out, one text for each such drawing: the export
-/// draws the component from the other masters there, while their own width and the places of their components at that
-/// master are still those the left-out drawing gave them.
+/// The locked glyphs aligned on a component whose drawing at a master is left out, one text for each such drawing: the export
+/// draws the component from the other masters there. Glyphs without a lock follow that ([`glyphcraft_compile::followers`]),
+/// while a lock keeps the width and the places of the components as the left-out drawing gave them. A glyph built on a locked
+/// one keeps to it and is not named: the lock is what there is to take off.
 fn stale_composites(font: &Font) -> Vec<String> {
     use glyphcraft_model::Shape;
     if !glyphcraft_interp::sources::has_inactive(font) {
@@ -120,7 +121,7 @@ fn stale_composites(font: &Font) -> Vec<String> {
                 _ => None,
             };
             let own_out = left.get(glyph.name.as_str()).is_some_and(|at| at.contains(&layer.master.as_str()));
-            if own_out || !layer.shapes.iter().any(|shape| on(shape).is_some()) {
+            if own_out || !(glyph.info.locked || layer.is_held()) || !layer.shapes.iter().any(|shape| on(shape).is_some()) {
                 continue;
             }
             for (shape, _) in glyphcraft_components::align::aligned_components(font, &data, glyph, layer) {
@@ -142,14 +143,14 @@ fn stale_composites(font: &Font) -> Vec<String> {
             let more = if more == 0 { String::new() } else { format!(" and {more} more") };
             let master = name(master);
             format!(
-                "the drawing of `{base}` in {master} is left out, but {named}{more} still take their width and the places of their parts from it there: leave them out in {master} too"
+                "the drawing of `{base}` in {master} is left out, but {named}{more}, locked, still take their width and the places of their parts from it there: unlock them, or leave them out in {master} too"
             )
         })
         .collect();
     let more = texts.len().saturating_sub(MAX_TOLD);
     if more > 0 {
         texts.truncate(MAX_TOLD);
-        texts.push(format!("{more} more left-out drawings have letters built on them that still follow them"));
+        texts.push(format!("{more} more left-out drawings have locked letters built on them that still follow them"));
     }
     texts
 }

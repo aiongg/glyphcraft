@@ -677,10 +677,9 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     notes.extend(designspace.warnings().iter().cloned().chain(designspace.origin_gap()));
     let cross_axis = avar::cross_axis_mappings(font, &designspace, &mut notes);
     // Layers left out of interpolation are no sources of their glyph; where another glyph draws
-    // it at that master, its interpolated drawing stands in.
-    let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
+    // it at that master, its interpolated drawing stands in, and what is built on it follows.
     crate::not_drawn::warn_variable(font, &designspace, options, &mut notes);
-    let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear)?;
+    let drawn = crate::followers::drawn_in(font, &designspace, options.glyph_data.0.as_ref())?;
     let font: &Font = drawn.as_ref().unwrap_or(font);
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     let axis_count = u16::try_from(designspace.axes().len()).map_err(|_| CompileError::Table { table: "fvar", message: "too many axes".into() })?;
@@ -1138,8 +1137,8 @@ fn in_designspace<T>(
         Some(s) => glyphcraft_interp::Designspace::for_setting(font, s)?,
         None => glyphcraft_interp::Designspace::for_discrete(font, &[])?,
     };
-    let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
-    let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear)?;
+    // `look` asks for paths and places, which no glyph data changes.
+    let drawn = crate::followers::drawn_in(font, &designspace, None)?;
     let font = drawn.as_ref().unwrap_or(font);
     look(font, &designspace, &Output::of(font, &designspace, &Options::default())?)
 }

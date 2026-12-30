@@ -2,9 +2,11 @@
 //!
 //! Package M7.13 (`docs/plans/M7.md` § 4).
 
+use glyphcraft_compile::not_drawn::with_missing_drawn;
+use glyphcraft_compile::{DataRef, Options, needs_instance_font};
 use glyphcraft_fontinfo::tokens::{self, TokenContext};
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, target};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Target};
 use serde_json::{Value, json};
 
 use super::*;
@@ -16,7 +18,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Expand Text Tokens",
         [],
         None,
-        "{font?: path, text: string (at most 65,535 bytes), master?: id, name or index, instance?: id, name or index} `text` with its {{{token}}} tokens replaced as an export would replace them: versionString and buildNumber anywhere; glyph:path (width, LSB, RSB, TSB, BSB, bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height, anchors.<name>.x, anchors.<name>.y) on the master's layer, else the first master's; with `instance` the instance's names and classes, then the font's fields, then number values, and number values and glyph properties are read on the master it lies on or interpolated; with `master` alone its number values; otherwise the font's fields (familyName, versionMajor, versionMinor, unitsPerEm, date, copyright, designer, manufacturer, license, description, vendorID…). Reads the active document, or the font file at `font` without opening it. A token that names nothing is kept as written → {text, unresolved: [token], context: \"font\" | \"master\" | \"instance\"}",
+        "{font?: path, text: string (at most 65,535 bytes), master?: id, name or index, instance?: id, name or index} `text` with its {{{token}}} tokens replaced as an export would replace them: versionString and buildNumber anywhere; glyph:path (width, LSB, RSB, TSB, BSB, bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height, anchors.<name>.x, anchors.<name>.y) on the master's layer, else the first master's; with `instance` the instance's names and classes, then the font's fields, then number values, and number values and glyph properties are read as its export has them, on the master it lies on or interpolated; with `master` alone its number values; otherwise the font's fields (familyName, versionMajor, versionMinor, unitsPerEm, date, copyright, designer, manufacturer, license, description, vendorID…). Reads the active document, or the font file at `font` without opening it. A token that names nothing is kept as written → {text, unresolved: [token], context: \"font\" | \"master\" | \"instance\"}",
         always,
         expand
     ).own_text(const { &["text"] }).files(const { &[FileParam::read("font")] })]
@@ -29,6 +31,7 @@ fn expand(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad(format!("`text` is longer than {MAX_FIELD_BYTES} bytes")));
     }
     let from_file;
+    let data = if p.get("font").is_some() { None } else { Some(s.glyph_data()?) };
     let font = match p.opt_str("font")? {
         Some(path) => {
             from_file = open_file(path)?;
@@ -50,17 +53,29 @@ fn expand(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => None,
     };
-    // An instance has no master of its own: the one it lies on, else its interpolated font.
+    // As the export: the instance's interpolated font, or the master it lies on, with the drawings that are missing there.
     let index = instance.and_then(|i| font.instances.iter().position(|other| std::ptr::eq(other, i)));
     let at = instance.filter(|_| master.is_none() && tokens::has_tokens(text)).map(|i| font.master_at(&i.location.in_order(&font.axes)));
-    let made = match (&at, index) {
-        (Some(None), Some(index)) => glyphcraft_interp::instance::options_for(font, index)
-            .and_then(|options| glyphcraft_interp::instance::instance_font(font, index, &options))
-            .ok(),
+    let interpolated = match (at, index) {
+        (Some(on), Some(index)) if on.is_none() || needs_instance_font(font, &Target::Instance(index)).is_some() => {
+            glyphcraft_interp::instance::options_for(font, index)
+                .and_then(|options| {
+                    let followed = glyphcraft_compile::followers::of(font, data.as_ref());
+                    glyphcraft_interp::instance::instance_font(followed.as_ref().unwrap_or(font), index, &options)
+                })
+                .ok()
+        }
         _ => None,
     };
-    let values = made.as_ref().unwrap_or(font);
-    let master = master.or_else(|| at.flatten()).or_else(|| made.as_ref().and_then(|m| m.masters.first()));
+    let filled = match (at, index) {
+        (Some(Some(_)), Some(index)) if interpolated.is_none() => {
+            let options = Options { glyph_data: DataRef(data.clone()), ..Options::default() };
+            with_missing_drawn(font, &Target::Instance(index), &options, &mut Vec::new()).ok().flatten()
+        }
+        _ => None,
+    };
+    let values = interpolated.as_ref().or(filled.as_ref()).unwrap_or(font);
+    let master = master.or_else(|| interpolated.as_ref().and_then(|m| m.masters.first())).or_else(|| at.flatten());
     let width = |glyph: &str, master: &str| values.glyph(glyph).and_then(|g| g.layer(master)).map(|l| l.width);
     let ctx = TokenContext { font: values, master, instance, glyph_width: &width };
     let out = tokens::expand(text, &ctx);

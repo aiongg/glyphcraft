@@ -23,6 +23,7 @@ use super::proof::Source;
 use super::proof_color::{Letters, Place};
 use super::view_export::{guide_line, key_of, nodes, segments};
 use crate::EngineError;
+use crate::finished::Finished;
 use crate::interp_cache::{InterpCache, ViewError, unblended};
 use crate::params::Params;
 
@@ -434,7 +435,7 @@ impl Placed {
     /// The pages as files: one PDF of all of them, or an SVG of each. With the letters in their colors or black.
     pub(super) fn files(&self, p: &Params<'_>, source: &Source, color: bool, svg: bool) -> Result<Vec<Vec<u8>>> {
         let font = &source.font;
-        let finished = crate::finished::finished(font, Some(&source.glyph_data)).unwrap_or_else(|| Arc::clone(font));
+        let finished = Finished::of(font, Some(&source.glyph_data), None);
         let Making { letters, styles, drawn, .. } = self.letters(p, source, &finished, color)?;
         let em = f64::from(font.units_per_em.max(1));
         let mut left = MAX_VECTOR_MARKS;
@@ -465,17 +466,17 @@ impl Placed {
     }
 
     /// The colors of the letters in the style `nth`: at a master those of `finished`.
-    fn colors(&self, source: &Source, finished: &Arc<Font>, nth: usize) -> Option<Letters> {
+    fn colors(&self, source: &Source, finished: &Finished, nth: usize) -> Option<Letters> {
         let (font, place) = match self.styles.get(nth)? {
-            Style::Master(id) => (finished, Place::master(finished, id)),
-            Style::Location(location) => (&source.font, Place::Location(location.clone())),
+            Style::Master(id) => (finished.shown(), Place::master(finished.shown(), id)),
+            Style::Location(location) => (finished.between(), Place::Location(location.clone())),
         };
         Some(Letters::at(Arc::clone(font), source.revision, place, Arc::clone(&source.assets)))
     }
 
-    /// The letters of every style: at a master as `finished` has them ([`crate::finished::finished`]).
-    fn letters<'s>(&self, p: &Params<'_>, source: &'s Source, finished: &Arc<Font>, color: bool) -> Result<Making<'s>> {
-        let font = &source.font;
+    /// The letters of every style: as `finished` has them.
+    fn letters<'s>(&self, p: &Params<'_>, source: &'s Source, finished: &Finished, color: bool) -> Result<Making<'s>> {
+        let font = finished.between();
         let drawn = self.used.iter().map(|_| Drawn::default()).collect();
         let mut making = Making {
             parts: self.parts,
@@ -503,7 +504,7 @@ impl Placed {
             let (made, drawn): (Vec<_>, Vec<_>) = used.into_iter().partition(|(_, used)| own.is_none() || switches(used));
             for one in drawn {
                 if let Some(id) = own {
-                    making.draw(p, one, &From { font: finished, master: id, nodes: font }, colors.as_ref())?;
+                    making.draw(p, one, &From { font: finished.shown(), master: id, nodes: font }, colors.as_ref())?;
                 }
             }
             for batch in made.chunks(BATCH) {
@@ -523,7 +524,7 @@ impl Placed {
                         .filter(|_| whole)
                         .and_then(|view| Some(From { font: view, master: view.masters.first()?.id.as_str(), nodes: view }));
                     // A glyph with a part that does not blend is not drawn without that part: a master has its own drawing.
-                    if let Some(from) = there.or_else(|| own.map(|id| From { font: finished, master: id, nodes: font })) {
+                    if let Some(from) = there.or_else(|| own.map(|id| From { font: finished.shown(), master: id, nodes: font })) {
                         making.draw(p, *one, &from, colors.as_ref())?;
                     }
                 }

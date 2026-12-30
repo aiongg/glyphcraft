@@ -283,7 +283,8 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     let (main, alternates) = main_design_only(font);
     let main = crate::image_carry::keyed(&main).unwrap_or(main);
     let options = options_for(&main, index).map_err(|e| interp_error(&p, e))?;
-    let (instance_font, notes) = hinted_instance_font(&main, index, &options).map_err(|e| interp_error(&p, e))?;
+    let data = s.glyph_data()?;
+    let (instance_font, notes) = hinted_instance_font(&main, Some(&data), index, &options).map_err(|e| interp_error(&p, e))?;
     let interpolated = instance_font.masters.first().ok_or_else(|| p.bad("the instance has no master"))?;
     let id = new_master_id(&p, &taken_ids(font))?;
     let mut master = interpolated.clone();
@@ -814,6 +815,7 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("with `open: false`, give a `destination` folder: otherwise nothing is made"));
     }
     let font = Arc::clone(&s.doc()?.font);
+    let data = s.glyph_data()?;
     let mut warnings = Vec::new();
     let indices: Vec<usize> = match p.get("instances") {
         None => {
@@ -849,8 +851,11 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     let mut made: Vec<(String, Font, Vec<String>)> = Vec::with_capacity(indices.len());
     for &i in &indices {
         let name = font.instances.get(i).map(|inst| target::instance_name(inst).to_string()).unwrap_or_default();
-        let one =
-            if gaps { generated_font_with_gaps(&p, &font, i) } else { generated_font(&p, &font, i, true).map(|(f, notes)| (f, notes, Vec::new())) };
+        let one = if gaps {
+            generated_font_with_gaps(&p, &font, Some(&data), i)
+        } else {
+            generated_font(&p, &font, Some(&data), i, true).map(|(f, notes)| (f, notes, Vec::new()))
+        };
         let (f, notes, without) = one.map_err(|e| match e {
             EngineError::BadParams { message, .. } => p.bad(format!("instance `{name}`: {message}")),
             other => other,

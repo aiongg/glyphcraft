@@ -169,7 +169,8 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
                 None if color => s.instance_color_view(i, &names),
                 None => s.instance_view(i, &names),
                 Some(named) => {
-                    let (named, revision, mut views) = (Arc::new(named), s.doc()?.revision, InterpCache::new());
+                    let followed = glyphcraft_compile::followers::of(&named, Some(&s.glyph_data()?));
+                    let (named, revision, mut views) = (Arc::new(followed.unwrap_or(named)), s.doc()?.revision, InterpCache::new());
                     if color {
                         views.instance_color_view(&named, revision, i, &names, s.files_seen().as_ref())
                     } else {

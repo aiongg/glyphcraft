@@ -6,20 +6,14 @@ pub use glyphcraft_hinting::shape_refs::{hint_shapes, move_hint_shapes as remap_
 
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_geom::Affine;
 use glyphcraft_hinting::{Renumbered, Source, Upkeep};
-use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{self, Reference};
 use glyphcraft_model::plist::{Str as PlistStr, Value as PlistValue};
-use glyphcraft_model::{
-    Family, Font, Glyph, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, MAX_NAME_LEN, RawShape, Renamed, Shape, Transform, hint_place,
-};
+use glyphcraft_model::{Family, Font, Glyph, Hint, MAX_NAME_LEN, Renamed, Shape};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::metrics_source;
 
-use super::common::in_range;
 use crate::params::Params;
 use crate::{Result, Session};
 
@@ -101,12 +95,7 @@ pub fn settle_taken(old: &Font, next: &mut Font, source: &Source<'_>, renames: &
 
 // ── Moving a layer ───────────────────────────────────────────────────────────────────────────
 
-/// Moves everything drawn in a layer sideways by `dx`, the background and the placed images too
-/// ([`drawing`]). Fails when a coordinate would leave the model's range or a shape cannot be moved,
-/// and then leaves the layer as it was. `both` says whether guides referenced to both sidebearings move too.
-pub fn shift_layer(layer: &mut Layer, dx: f64) -> std::result::Result<(), String> {
-    shift(layer, dx, |_| false)
-}
+pub use glyphcraft_spacing::set::{move_color_layers, shift_layer, shift_with_right_edge};
 
 /// The master whose spacing a color layer of `glyph` shows and changes: a letter has one spacing in each master. `None` for
 /// every other layer, intermediate color layers included, which keep their own.
@@ -114,153 +103,6 @@ pub fn color_layer_master<'g>(glyph: &'g Glyph, layer: &str) -> Option<&'g str> 
     let l = glyph.layers.iter().find(|l| l.id == layer)?;
     let color = glyphcraft_color::layers::kind(l).is_some() && !glyphcraft_color::layers::is_intermediate(l);
     (color && glyph.layer(&l.master).is_some()).then_some(l.master.as_str())
-}
-
-/// Moves the drawings of the color layers of the master layer `master`, and the further backgrounds that lie behind it alone, by
-/// the `dx` its drawing was moved, so that they stay on top of each other. `right_edge`: the width changed by as much, as for a left sidebearing
-/// ([`shift_with_right_edge`]); else the drawing moved inside the width. All of them move, or none.
-pub fn move_color_layers(glyph: &mut Glyph, master: &str, dx: f64, right_edge: bool) -> std::result::Result<(), String> {
-    if dx == 0.0 {
-        return Ok(());
-    }
-    let mut moved = Vec::new();
-    for (at, layer) in glyph.layers.iter().enumerate() {
-        let color = color_layer_master(glyph, &layer.id).is_some();
-        let behind = layer.is_background_layer() && !layer.is_for_all_masters();
-        if layer.master != master || layer.id == master || !(color || behind) {
-            continue;
-        }
-        let mut layer = layer.clone();
-        if right_edge {
-            shift_with_right_edge(&mut layer, dx)?;
-            // The master's own width follows from here (`color_layers_follow_master`).
-            if color {
-                layer.width += dx;
-            }
-        } else {
-            shift_layer(&mut layer, dx)?;
-        }
-        moved.push((at, layer));
-    }
-    for (at, layer) in moved {
-        if let Some(own) = glyph.layers.get_mut(at) {
-            *own = layer;
-        }
-    }
-    Ok(())
-}
-
-/// Moves a layer as [`shift_layer`] does for an edit that moves the right edge as well: a guide
-/// referenced to the right sidebearing keeps its distance from that edge, so its stored x stays
-/// (`guide_follow`).
-pub fn shift_with_right_edge(layer: &mut Layer, dx: f64) -> std::result::Result<(), String> {
-    shift(layer, dx, |r| r == Reference::Right)
-}
-
-/// `kept` names the references of the guides whose stored x stays.
-fn shift(layer: &mut Layer, dx: f64, kept: impl Fn(Reference) -> bool) -> std::result::Result<(), String> {
-    if dx == 0.0 {
-        return Ok(());
-    }
-    let mut moved = layer.clone();
-    drawing::change_layer(&mut moved, &mut Sideways { dx, kept })?;
-    *layer = moved;
-    Ok(())
-}
-
-/// Everything a layer holds, moved by `dx`, but for the guides whose reference `kept` names. The
-/// advances are lengths, and stay.
-struct Sideways<K> {
-    dx: f64,
-    kept: K,
-}
-
-type Moved = std::result::Result<(), String>;
-
-impl<K: Fn(Reference) -> bool> Change for Sideways<K> {
-    type Error = String;
-
-    fn width(&mut self, _width: &mut f64) -> Moved {
-        Ok(())
-    }
-
-    fn vert_width(&mut self, _height: &mut f64) -> Moved {
-        Ok(())
-    }
-
-    fn vert_origin(&mut self, _origin: &mut f64) -> Moved {
-        Ok(())
-    }
-
-    fn node(&mut self, _at: NodeAt, x: &mut f64, _y: &mut f64) -> Moved {
-        shift_x(x, self.dx)
-    }
-
-    fn curve(&mut self, _at: NodeAt, curve: &mut HoiCurve) -> Moved {
-        curve.position_mut().map_or(Ok(()), |(x, _)| shift_x(x, self.dx))
-    }
-
-    fn node_widths(&mut self, _at: NodeAt, _widths: &mut [f64; 2]) -> Moved {
-        Ok(())
-    }
-
-    fn component(&mut self, _at: PartAt, _base: &str, placement: &mut Transform) -> Moved {
-        shift_transform(placement, self.dx)
-    }
-
-    fn image(&mut self, _side: LayerSide, _shape: Option<usize>, placement: &mut Transform) -> Moved {
-        shift_transform(placement, self.dx)
-    }
-
-    /// Its points are not in the model, so it cannot follow the rest.
-    fn raw(&mut self, _at: PartAt, _shape: &mut RawShape) -> Moved {
-        Err("the layer holds a shape of a kind that cannot be moved yet".into())
-    }
-
-    fn stroke(&mut self, _at: PartAt, _size: &mut f64) -> Moved {
-        Ok(())
-    }
-
-    fn shadow(&mut self, _at: PartAt, _blur: &mut f64, _offset: &mut [f64; 2]) -> Moved {
-        Ok(())
-    }
-
-    fn anchor(&mut self, _at: PartAt, x: &mut f64, _y: &mut f64) -> Moved {
-        shift_x(x, self.dx)
-    }
-
-    fn guide(&mut self, _at: PartAt, guide: &mut Guide) -> Moved {
-        if (self.kept)(guide_follow::reference(guide)) { Ok(()) } else { shift_x(&mut guide.x, self.dx) }
-    }
-
-    fn hint(&mut self, _at: PartAt, hint: &mut Hint) -> std::result::Result<bool, String> {
-        hint_place::map(hint, Affine::translate((self.dx, 0.0)), |v| if in_range(v) { Ok(v) } else { Err(beyond(v)) })
-    }
-
-    fn annotation(&mut self, _at: PartAt, note: NoteMut<'_>) -> Moved {
-        shift_x(note.x, self.dx)
-    }
-}
-
-/// Why nothing goes to `x`.
-fn beyond(x: f64) -> String {
-    format!("the change puts a point at x = {x}, beyond ±{MAX_COORDINATE}")
-}
-
-fn shift_transform(t: &mut Transform, dx: f64) -> std::result::Result<(), String> {
-    match t {
-        Transform::Decomposed { pos, .. } => shift_x(&mut pos.0, dx),
-        Transform::Matrix([.., x, _]) => shift_x(x, dx),
-    }
-}
-
-fn shift_x(x: &mut f64, dx: f64) -> std::result::Result<(), String> {
-    let v = *x + dx;
-    if !in_range(v) {
-        return Err(beyond(v));
-    }
-    *x = v;
-    Ok(())
 }
 
 // ── Kerning parameters ───────────────────────────────────────────────────────────────────────

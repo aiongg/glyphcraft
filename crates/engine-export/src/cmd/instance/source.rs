@@ -505,7 +505,8 @@ fn build_ufos(
             ));
             continue;
         }
-        let (made, notes) = generated_font(p, font, job.index, steps.round).map_err(|e| match e {
+        // The built-in glyph data, as for the instances this command compiles.
+        let (made, notes) = generated_font(p, font, None, job.index, steps.round).map_err(|e| match e {
             EngineError::BadParams { message, .. } => p.bad(format!("instance `{label}`: {message}")),
             other => other,
         })?;

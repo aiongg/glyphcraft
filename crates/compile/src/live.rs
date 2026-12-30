@@ -317,13 +317,17 @@ impl LiveBase {
         // A swap needs both its glyphs.
         let swaps = self.swaps(font, place);
         let held: Vec<&str> = names.iter().copied().chain(swaps.iter().flat_map(|(a, b)| [a.as_str(), b.as_str()])).collect();
-        let mut small = few(font, &held, kerning);
+        // The glyph that one of these follows may not be among them. A master's preview has the drawings as they are stored.
+        let as_stored = matches!(place, LivePlace::Target(Target::Master(_)));
+        let followed = if as_stored { None } else { crate::followers::of(font, self.options.glyph_data.0.as_ref()) };
+        let mut small = few(followed.as_ref().unwrap_or(font), &held, kerning);
         if !own_place && !small.glyphs.iter().all(|g| alike_in_masters(g)) {
             return Ok(None);
         }
         let target = target_at(&mut small, place);
+        let options = Options { followed: true, ..self.options.clone() };
         let mut quiet = Vec::new();
-        let Prepared { source, resolved, glyphs, edits, .. } = Prepared::new(&small, &target, &self.options, &mut quiet)?;
+        let Prepared { source, resolved, glyphs, edits, .. } = Prepared::new(&small, &target, &options, &mut quiet)?;
         if !edits.is_empty() {
             return Ok(None);
         }

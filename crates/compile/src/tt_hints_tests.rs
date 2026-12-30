@@ -1258,7 +1258,7 @@ fn a_source_made_from_an_instance_has_the_instructions_the_instance_exports_with
     let of = |glyph: &str, master: &str| instructions(f.glyph(glyph).unwrap().layer(master).unwrap());
     for (index, own, position) in [(0, "m01", 25.0), (1, "m03", 80.0)] {
         let options = glyphcraft_interp::instance::options_for(&f, index).unwrap();
-        let (out, notes) = crate::hinted_instance_font(&f, index, &options).unwrap();
+        let (out, notes) = crate::hinted_instance_font(&f, None, index, &options).unwrap();
         let layer = |glyph: &str| &out.glyph(glyph).unwrap().layers[0];
         assert_eq!(instructions(layer("o")), of("o", own), "instance {index}: {notes:?}");
         assert_ne!(of("o", "m02"), of("o", own));

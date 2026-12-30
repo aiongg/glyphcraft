@@ -12,7 +12,7 @@ use glyphcraft_model::{Font, MAX_GLYPHS};
 use glyphcraft_render::color::{artwork, artwork_svg};
 use serde_json::{Value, json};
 
-use super::glyph_outlines::{MAX_OUTLINES, font_at, location_of, same_frame, unchanged};
+use super::glyph_outlines::{MAX_OUTLINES, followed_since, font_at, location_of, same_frame, unchanged};
 use super::*;
 use crate::color_drawing::{ColorFiles, Content, Mode, Source, Sources, cell_mode, content_from, data_key, has_color, mode, stamp};
 use crate::interp_cache::SessionInterpExt as _;
@@ -157,6 +157,10 @@ fn glyph_artwork(s: &mut Session, v: &Value) -> Result<Value> {
             && stamp(&font, &home_id) == stamp(t, &home_id)
             && want == asked(t, shown.as_ref(), &home_id, dark)
     });
+    let between = match &then {
+        Some(then) if located.is_some() => followed_since(s, &p, &font, then)?,
+        _ => None,
+    };
     let (src, src_master): (&Font, &str) = match &located {
         Some((view, id)) if !layered => (view.as_ref(), id.as_str()),
         _ => (&font, home_id.as_str()),
@@ -180,6 +184,7 @@ fn glyph_artwork(s: &mut Session, v: &Value) -> Result<Value> {
         if let Some(then) = &then
             && frame_same
             && unchanged(&font, then, name)
+            && between.as_ref().is_none_or(|(now, then)| unchanged(now, then, name))
         {
             glyphs.push(json!({"name": name, "unchanged": true}));
             continue;

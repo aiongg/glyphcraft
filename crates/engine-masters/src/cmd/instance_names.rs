@@ -8,12 +8,14 @@
 //! reply says which were left out.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use glyphcraft_compile::exported::{ExportedNames, TextScope, TokenProblem};
 use glyphcraft_compile::info::NameRecord;
 use glyphcraft_compile::var::stat::StatInput;
 use glyphcraft_compile::{CompileError, Options};
 use glyphcraft_fontinfo::target;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Instance, LANGUAGES};
 use serde_json::{Value, json};
 
@@ -48,11 +50,18 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn names(s: &mut Session, raw: &Value) -> Result<Value> {
     let title = s.doc()?.title.clone();
-    names_of(s.font()?, &title, raw)
+    let data = s.glyph_data()?;
+    names_with(s.font()?, Some(&data), &title, raw)
 }
 
-/// `font.instance.names` on `font`, whose document is called `title`: the same parameters and answer as the command.
+/// `font.instance.names` on `font`, whose document is called `title`: the same parameters and answer as the command for a
+/// document without glyph data of its own.
 pub fn names_of(font: &Font, title: &str, raw: &Value) -> Result<Value> {
+    names_with(font, None, title, raw)
+}
+
+/// [`names_of`] with the glyph data `data`, the built-in data when absent.
+pub fn names_with(font: &Font, data: Option<&Arc<GlyphData>>, title: &str, raw: &Value) -> Result<Value> {
     let p = Params::new("font.instance.names", raw)?;
     let asked: Option<Vec<usize>> = match p.get("instances") {
         Some(raw) => {
@@ -62,7 +71,7 @@ pub fn names_of(font: &Font, title: &str, raw: &Value) -> Result<Value> {
         None => None,
     };
     // Every entry is computed whichever are asked for: an entry's conflicts are with any of them.
-    let compiler = ExportedNames::new(font);
+    let compiler = ExportedNames::with_data(font, data);
     let options = Options { version_stamp: true, ..Options::default() };
     let mut entries: Vec<Entry> = Vec::new();
     let mut bytes = 0usize;

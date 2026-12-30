@@ -124,6 +124,8 @@ impl Source {
         let (_, target) = document_target(&self.font, p)?;
         let units_per_em = crate::preview_font::units_per_em(&built.bytes).unwrap_or_else(|| f64::from(self.font.units_per_em));
         let font = self.filtered(&target)?.map_or_else(|| Arc::clone(&self.font), Arc::new);
+        // The colors stand where the built letters do.
+        let font = crate::finished::with_followers(&font, Some(&self.glyph_data), None).unwrap_or(font);
         Ok(Letters::new(font, self.revision, target, Arc::clone(&self.assets), &built.names, units_per_em))
     }
 

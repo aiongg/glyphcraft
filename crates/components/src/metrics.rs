@@ -377,15 +377,22 @@ fn realign_in_order(
 }
 
 /// Whether a component of `layer` reads a base layer this pass re-aligns or that changed: the
-/// base is affected, and a layer the component reads is among `changes` or listed in `followed`. A
+/// base is affected, and a layer the component reads is among `changes` or listed in `followed`.
+fn reads_realigned(font: &Font, layer: &Layer, affected: &HashSet<usize>, changes: &Changes, followed: &HashMap<usize, HashSet<String>>) -> bool {
+    reads_a_layer(font, layer, |base, glyph, l| {
+        affected.contains(&base) && (has_changed(changes, &glyph.name, &l.id) || followed.get(&base).is_some_and(|ids| ids.contains(&l.id)))
+    })
+}
+
+/// Whether a component of `layer` reads a base layer that `moves` holds for; it gets the base's place in the font too. A
 /// base interpolated at an intermediate layer's location is read from its master and intermediate
 /// layers, a smart glyph from its pole layers as well.
-fn reads_realigned(font: &Font, layer: &Layer, affected: &HashSet<usize>, changes: &Changes, followed: &HashMap<usize, HashSet<String>>) -> bool {
+pub(crate) fn reads_a_layer(font: &Font, layer: &Layer, moves: impl Fn(usize, &Glyph, &Layer) -> bool) -> bool {
     layer.shapes.iter().any(|s| {
         let Shape::Component(c) = s else { return false };
-        let Some(base) = font.glyphs.position(&c.glyph).filter(|b| affected.contains(b)) else { return false };
+        let Some(base) = font.glyphs.position(&c.glyph) else { return false };
         let Some(glyph) = font.glyphs.as_arcs().get(base) else { return false };
-        let moves = |l: &Layer| has_changed(changes, &c.glyph, &l.id) || followed.get(&base).is_some_and(|ids| ids.contains(&l.id));
+        let moves = |l: &Layer| moves(base, glyph, l);
         match base_read(font, glyph, layer, c) {
             Some(BaseRead::Layer(l)) => moves(l) || (!glyph.info.parts.is_empty() && glyph.layers.iter().any(moves)),
             Some(BaseRead::Located { .. }) => glyph.layers.iter().any(moves),
@@ -540,7 +547,7 @@ fn with_users<R>(font: &Font, f: impl FnOnce(&Users) -> R) -> R {
 
 /// The positions of `changed` and of every glyph that uses one of them, directly or through
 /// other composites, each after all its bases. Glyphs on or above a cycle are left out.
-fn affected_order(font: &Font, changed: &[String]) -> Vec<usize> {
+pub(crate) fn affected_order(font: &Font, changed: &[String]) -> Vec<usize> {
     with_users(font, |users| order_with(font, users, changed))
 }
 

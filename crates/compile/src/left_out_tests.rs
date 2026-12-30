@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Array, Value};
 use glyphcraft_model::{Axis, Component, Features, Glyph, GlyphTable, Instance, Layer, Master, Param, Path, PerAxis, Snippet};
 
@@ -204,9 +205,27 @@ fn an_instance_on_a_master_takes_the_masters_drawing() {
 #[test]
 fn an_instance_document_keeps_an_incompatible_glyph_that_does_not_export() {
     let options = glyphcraft_interp::InterpOptions::default();
-    let (out, notes) = crate::hinted_instance_font(&hidden(&[]), 0, &options).unwrap();
+    let (out, notes) = crate::hinted_instance_font(&hidden(&[]), None, 0, &options).unwrap();
     assert!(out.glyph("o").is_some() && notes.iter().any(|n| n.contains("`o`")), "{notes:?}");
-    assert!(crate::hinted_instance_font(&font(), 0, &options).is_err(), "an exporting one is refused");
+    assert!(crate::hinted_instance_font(&font(), None, 0, &options).is_err(), "an exporting one is refused");
+}
+
+/// The glyph data of the document say what alignment places: beside a mark without anchors it places nothing, so the width stays
+/// as stored, where a letter follows its left-out neighbour.
+#[test]
+fn an_instance_document_goes_by_the_glyph_data_of_its_font() {
+    let mut f = hidden(&[]);
+    let after = |x: f64| Shape::Component(Component::new("zorb", x, 0.0));
+    f.glyphs.push(Glyph::clone(&glyph("zorb", 0xE100, [(200.0, vec![rect(160.0)]), (200.0, vec![rect(160.0)])])));
+    f.glyphs.push(Glyph::clone(&glyph("azorb", 0xE101, [(500.0, vec![uses("a"), after(300.0)]), (700.0, vec![uses("a"), after(500.0)])])));
+    glyphcraft_interp::sources::set_inactive(&mut f.glyph_mut("a").unwrap().layers[1], true);
+    let xml: &[u8] = br#"<glyphData><glyph unicode="E100" name="zorb" category="Mark" subCategory="Nonspacing" description="Z"/></glyphData>"#;
+    let marks = Arc::new(GlyphData::with_custom_files(&[xml]).unwrap());
+    let width = |data: Option<&Arc<GlyphData>>| {
+        let (out, _) = crate::hinted_instance_font(&f, data, 0, &glyphcraft_interp::InterpOptions::default()).unwrap();
+        out.glyph("azorb").unwrap().layers[0].width
+    };
+    assert_eq!((width(None), width(Some(&marks))), (500.0, 600.0));
 }
 
 /// The glyphs with a path that goes astray on the way to the instance, as its export draws them, and in the variable font.

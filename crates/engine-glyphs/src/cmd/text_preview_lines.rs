@@ -244,14 +244,21 @@ impl<'a> Shape<'a> {
         }
         let location: Vec<f64> = (0..self.font.axes.len()).map(|i| master.location.design(&self.font.axes, i)).collect();
         let names: BTreeSet<Arc<str>> = names_of(lines).into_iter().flatten().collect();
-        let other_form = |glyph: &Glyph| switches_at(&self.font, glyph, &location) || (self.ask.finished && is_left_out_at(&self.font, glyph, id));
+        let refuse = |message: String| EngineError::BadParams { command: "textPreview.layout".into(), message };
+        let between = if self.ask.finished { Some(s.font_between().map_err(|e| e.refusing(refuse))?) } else { None };
+        // A metrics key can lead to a left-out drawing too.
+        let follows = |glyph: &Glyph| {
+            let there = |font: &Font| font.glyph(&glyph.name).and_then(|g| g.layer(id)).map(|l| l.width);
+            between.as_deref().is_some_and(|between| there(between) != there(&self.font))
+        };
+        let left_out = |glyph: &Glyph| self.ask.finished && (is_left_out_at(&self.font, glyph, id) || follows(glyph));
+        let other_form = |glyph: &Glyph| switches_at(&self.font, glyph, &location) || left_out(glyph);
         let switches = |name: &&Arc<str>| self.font.glyph(name).is_some_and(|glyph| other_form(glyph));
         let other: Vec<&Arc<str>> = names.iter().filter(switches).collect();
         if other.is_empty() {
             return Ok(None);
         }
         let all: Vec<String> = names.iter().map(|name| name.to_string()).collect();
-        let refuse = |message: String| EngineError::BadParams { command: "textPreview.layout".into(), message };
         let view = match s.location_drawings(&location, &all).map_err(|e| e.refusing(refuse)) {
             Ok(view) => view,
             Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
@@ -422,7 +429,10 @@ impl Dress {
             }
         }
         let data = s.glyph_data_of(s.doc()?)?;
-        let font = Arc::clone(&s.doc()?.font);
+        let font = match place {
+            Place::Master(_) => Arc::clone(&s.doc()?.font),
+            Place::Instance(_) | Place::Location(_) => s.font_between().map_err(|e| e.refusing(|why| p.bad(why)))?,
+        };
         let own = match crate::interp_cache::anchors_at(&font, &data, place, &names) {
             Ok(own) => own.and_then(|own| Some((own.masters.first()?.id.clone(), own))),
             Err(InterpError::Cancelled) => return Err(EngineError::Cancelled),

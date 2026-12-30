@@ -271,7 +271,7 @@ impl Kept {
 
 /// The names that parsing `glyph`'s keys looks up (found or not), with the glyph each key names.
 /// Every key of every layer is read, so this covers the keys a chain through `glyph` parses.
-fn lookups(font: &Font, glyph: &Glyph, out: &mut HashSet<String>) {
+pub(crate) fn lookups(font: &Font, glyph: &Glyph, out: &mut HashSet<String>) {
     let sets = glyph.layers.iter().map(|l| (Scope::Local, &l.info.metrics_keys)).chain(std::iter::once((Scope::Glyph, &glyph.info.metrics_keys)));
     let asked: Cell<Vec<String>> = Cell::new(Vec::new());
     for (scope, keys) in sets {
