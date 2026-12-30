@@ -30,7 +30,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
     ScrollArea::vertical().id_salt("appearance").auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(10.0, gap::m());
         row(ui, "Mode", CELL.y, |ui| {
-            for (name, key) in [("As the Computer", "system"), ("Light", "light"), ("Dark", "dark")] {
+            for (name, key) in [("System", "system"), ("Light", "light"), ("Dark", "dark")] {
                 if mode(ui, name, key, value(MODE) == key).clicked() {
                     set(cx, MODE, json!(key));
                 }

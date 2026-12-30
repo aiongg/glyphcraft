@@ -341,10 +341,6 @@ pub fn review_ring(painter: &Painter, at: Pos2, look: &Look) {
     painter.circle_stroke(at, 3.0, Stroke::new(1.5, look.hold));
 }
 
-/// The names of the twelve color labels, in the order of their numbers.
-pub const COLORS: [&str; 12] =
-    ["Red", "Orange", "Brown", "Yellow", "Light Green", "Dark Green", "Cyan", "Blue", "Purple", "Pink", "Light Gray", "Dark Gray"];
-
 /// The color of a label: the file's twelve numbered colors, or a color of its own.
 pub fn label_color(label: ColorLabel) -> Color32 {
     const NUMBERED: [[u8; 3]; 12] = [

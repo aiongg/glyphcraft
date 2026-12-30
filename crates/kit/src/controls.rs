@@ -432,6 +432,18 @@ pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> 
     out.events.committed().cloned()
 }
 
+/// [`text`] with `hint` in gray while it is empty, for at most `limit` characters.
+pub fn text_or(ui: &mut Ui, name: &str, value: &str, hint: &str, limit: usize, width: f32) -> Option<String> {
+    let field = TextField::new(name.to_owned(), Bind::given(value.to_owned()))
+        .placeholder(hint.to_owned())
+        .sizing(Sizing::FillWidth)
+        .limit(limit)
+        .id_salt(name.to_owned());
+    let out = wide(ui, width, |ui| field.show(ui));
+    field::kept(ui, &out.response, Holds::Words);
+    out.events.committed().cloned()
+}
+
 /// A search field: `name` says what it finds and stands in it while it is empty, what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
 /// when the words changed.
 pub fn search(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f32) -> bool {

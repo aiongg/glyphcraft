@@ -28,10 +28,6 @@ use crate::params::Params;
 /// Most rows one `fontView.listRows` answer holds.
 pub const MAX_ROWS: usize = 5_000;
 
-/// The twelve colour label names, in index order (`glyph.colorLabelIndices`).
-pub const COLOR_LABEL_NAMES: [&str; 12] =
-    ["Red", "Orange", "Brown", "Yellow", "Light Green", "Dark Green", "Cyan", "Blue", "Purple", "Pink", "Light Gray", "Dark Gray"];
-
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
@@ -373,11 +369,13 @@ pub(super) struct Props {
     cache: Arc<PropsCache>,
     data: Arc<GlyphData>,
     keep_alternates: bool,
+    /// What each color label is called.
+    pub(super) labels: [String; 12],
 }
 
 impl Props {
     pub(super) fn of(s: &mut Session, font: &Font) -> Result<Props> {
-        Ok(Props { cache: s.effective_props()?, data: s.glyph_data()?, keep_alternates: keeps_alternates(font) })
+        Ok(Props { cache: s.effective_props()?, data: s.glyph_data()?, keep_alternates: keeps_alternates(font), labels: s.settings().label_names() })
     }
 
     pub(super) fn get(&self, glyph: &Glyph) -> Arc<GlyphProps> {
@@ -414,7 +412,7 @@ impl<'a> Lister<'a> {
         };
         let id = id.unwrap_or(usize::MAX);
         let status = status::status_of(&self.statuses, glyph);
-        Some(Cell { font: self.font, glyph, id, master: self.master, props: self.props.get(glyph), status })
+        Some(Cell { font: self.font, glyph, id, master: self.master, props: self.props.get(glyph), labels: &self.props.labels, status })
     }
 
     /// `names` in the order the list shows them: as given without a sort.
@@ -474,6 +472,7 @@ pub(super) struct Cell<'a> {
     pub id: usize,
     master: &'a str,
     props: Arc<GlyphProps>,
+    labels: &'a [String; 12],
     /// The status the glyph is in.
     status: Option<&'a StatusDef>,
 }
@@ -510,7 +509,7 @@ impl Cell<'_> {
             Column::Name => glyph.name.clone(),
             Column::Unicode => glyph.unicodes.iter().map(|u| format!("{u:04X}")).collect::<Vec<_>>().join(" "),
             Column::Export => if glyph.export { "Yes" } else { "No" }.into(),
-            Column::Color => glyph.info.color.map(color_name).unwrap_or_default(),
+            Column::Color => glyph.info.color.map(|color| color_name(color, self.labels)).unwrap_or_default(),
             Column::Tags => glyph.info.tags.join(", "),
             Column::Note => glyph.info.note.lines().next().unwrap_or_default().to_string(),
             Column::Components => components(glyph, self.master).join(", "),
@@ -570,9 +569,9 @@ fn first_char(glyph: &Glyph) -> Option<char> {
 }
 
 /// A colour label's name; a colour of its own as `#RRGGBBAA`.
-pub(super) fn color_name(color: ColorLabel) -> String {
+pub(super) fn color_name(color: ColorLabel, labels: &[String; 12]) -> String {
     match color {
-        ColorLabel::Index(i) => COLOR_LABEL_NAMES.get(usize::from(i)).map_or_else(|| i.to_string(), |n| (*n).to_string()),
+        ColorLabel::Index(i) => labels.get(usize::from(i)).map_or_else(|| i.to_string(), String::clone),
         ColorLabel::Rgba([r, g, b, a]) => {
             let byte = |v: f64| if v.is_finite() { (v.clamp(0.0, 1.0) * 255.0).round() as u8 } else { 0 };
             format!("#{:02X}{:02X}{:02X}{:02X}", byte(r), byte(g), byte(b), byte(a))

@@ -21,7 +21,7 @@ use crate::blocks::Tabs;
 use crate::choose::{Row, choose, menu};
 use crate::fields::{self, Num};
 use crate::form;
-use crate::glyph_cell::{COLORS, label_color};
+use crate::glyph_cell::label_color;
 
 use lines::{About, Reads, about};
 pub use lines::{Line, Lines, What};
@@ -408,7 +408,8 @@ fn value(ui: &mut Ui, rule: &mut Rule, choices: &Choices) {
                 _ => 0,
             };
             let row = |name: &str| Row { name: name.to_owned(), ..Row::default() };
-            let rows: Vec<Row> = std::iter::once("No Color").chain(COLORS).map(row).collect();
+            let names = glyphcraft_kit::labels::names(ui.ctx());
+            let rows: Vec<Row> = std::iter::once("No Color").chain(names.iter().map(String::as_str)).map(row).collect();
             let paint = |painter: &egui::Painter, at: usize, rect: Rect| {
                 if let Some(index) = at.checked_sub(1).and_then(|index| u8::try_from(index).ok()) {
                     painter.circle_filled(rect.center(), 5.0, label_color(ColorLabel::Index(index)));

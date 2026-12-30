@@ -179,7 +179,7 @@ how = "*Settings › Appearance*"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "*Light*, *Dark* or as the computer is set, which is the start value.",
+  "*System*, *Light* or *Dark*. *System* is as the computer is set and is the start value.",
   "*Always light* for the drawing area and for the glyph overview, each on its own.",
   "Counts at once. Exports and prints stay the same.",
 ]

@@ -193,6 +193,8 @@ pub struct App {
     fixed_mode: bool,
     /// How many of these frames are left.
     resized: u8,
+    /// The state of the settings whose label names the window has.
+    labels_at: Option<u64>,
     /// What the look at the start found, once it is there: the dialog to open.
     found: Option<std::sync::mpsc::Receiver<&'static str>>,
     /// The font a drag on the icon of a number field changes, while the change is shown and not kept yet.
@@ -267,6 +269,7 @@ impl App {
             changes: 0,
             fixed_mode,
             resized: 0,
+            labels_at: None,
             scrubbed: None,
             held: None,
             dragged: options.times.then_some(false),
@@ -280,6 +283,9 @@ impl App {
         if let Some(file) = options.file {
             app.open_file(&file);
             app.asked_for_font();
+        } else if app.session.settings().get_bool(glyphcraft_host::launch::SHOW_AT_LAUNCH) == Some(false) && app.session.documents().is_empty() {
+            // Without the Start Window a new font stands there.
+            app.open_with("file.new", &json!({}));
         }
         app.settle();
         menus::refresh(&mut app);
@@ -440,6 +446,16 @@ impl App {
             for window in self.ctx.input(|input| input.raw.viewports.keys().copied().collect::<Vec<_>>()) {
                 self.ctx.request_repaint_of(window);
             }
+        }
+    }
+
+    /// What the color labels of glyphs are called, for the menus and filters.
+    fn take_labels(&mut self) {
+        let now = self.session.settings().revision();
+        if self.labels_at != Some(now) {
+            self.labels_at = Some(now);
+            glyphcraft_kit::labels::set(&self.ctx, self.session.settings().label_names());
+            self.ctx.request_repaint();
         }
     }
 
@@ -880,6 +896,7 @@ impl App {
         }
         self.take_mode();
         self.take_ease();
+        self.take_labels();
         self.themes.take_asked(ctx, self.session.settings_mut());
         self.take_keys();
         self.take_picked();

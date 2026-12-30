@@ -509,7 +509,10 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
             if kind == CANVAS
                 && let (Some(m), Ok(font)) = (section.as_object_mut(), menu.session.font())
             {
-                m.insert("colors".into(), json!(glyph::colors(font, &menu.glyphs(), Some(menu.scene.layer_id.as_str()))));
+                m.insert(
+                    "colors".into(),
+                    json!(glyph::colors(font, &menu.glyphs(), Some(menu.scene.layer_id.as_str()), &menu.session.settings().label_names())),
+                );
             }
             sections.push(section);
         }

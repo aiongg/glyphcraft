@@ -6,9 +6,12 @@ use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::theme::Srgba;
 use craft::ui::contract::Bind;
 use egui::{Align2, Color32, Event, FontId, Key, Rect, Response, Role, ScrollArea, Sense, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::controls::{Face, button_if, icon_button, words, words_as_in, words_in};
+use glyphcraft_kit::controls::{Face, button_if, icon_button, text_or, words, words_as_in, words_in};
+use glyphcraft_kit::engine::model::ColorLabel;
+use glyphcraft_kit::engine::settings::{COLOR_LABELS, LABEL_NAMES, MAX_NAME_CHARS};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::color_pick::{fitted, hex, parse};
+use glyphcraft_widgets::glyph_cell::label_color;
 
 use super::sample::{self, Ink, Sample};
 use super::{set, text};
@@ -161,6 +164,7 @@ impl Colors {
                     }
                 }
             });
+            labels(ui, cx, all);
         });
     }
 
@@ -227,6 +231,31 @@ impl Colors {
                     }
                 }
             }
+        }
+    }
+}
+
+/// The color labels of glyphs, each by its dot with the person's name for it; an empty field shows the color's name.
+fn labels(ui: &mut Ui, cx: &Cx<'_>, all: &[Value]) {
+    let look = Look::of(ui);
+    ui.add_space(gap::m());
+    let (rule, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::m()), Sense::hover());
+    ui.painter().hline(rule.x_range(), rule.center().y, look.rule());
+    let (title, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+    words_as_in(ui, title, "Labels", Face::Bold, size::WORDS, look.text, Align2::LEFT_CENTER);
+    let between = gap::xl();
+    let column = (ui.available_width() - 2.0 * between) / 3.0;
+    let high = size::control() + gap::s();
+    let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0 * high), Sense::hover());
+    for (at, (color, id)) in (0u8..).zip(COLOR_LABELS.into_iter().zip(LABEL_NAMES)) {
+        let place = vec2(f32::from(at / 4) * (column + between), f32::from(at % 4) * high);
+        let cell = Rect::from_min_size(whole.min + place, vec2(column, size::control()));
+        ui.painter().circle_filled(pos2(cell.left() + 9.0, cell.center().y), 9.0, label_color(ColorLabel::Index(at)));
+        let room = Rect::from_min_max(pos2(cell.left() + 18.0 + gap::m(), cell.top()), cell.max);
+        let value = all.iter().find(|one| text(one, "id") == id).map_or("", |one| text(one, "value"));
+        let mut field = ui.new_child(UiBuilder::new().max_rect(room).id_salt(id));
+        if let Some(name) = text_or(&mut field, &format!("{color} Label"), value, color, MAX_NAME_CHARS, room.width()) {
+            set(cx, id, json!(name));
         }
     }
 }

@@ -4,6 +4,7 @@
 mod agents;
 mod appearance;
 mod colors;
+mod files;
 mod sample;
 mod shortcuts;
 mod themes;
@@ -18,12 +19,13 @@ use glyphcraft_widgets::{Asked, asked};
 use crate::sample_texts::SampleTexts;
 
 /// The pages by name and icon.
-const PAGES: [(&str, &str); 7] = [
+const PAGES: [(&str, &str); 8] = [
     ("Appearance", "display"),
     ("Themes", "color-layer"),
     ("Colors", "color-layer"),
     ("Shortcuts", "keyboard"),
     ("Sample Texts", "tool-type"),
+    ("Files", "folder"),
     ("AI Agents", "code"),
     ("Updates", "refresh"),
 ];
@@ -106,7 +108,12 @@ impl Part for Settings {
             }
             3 => self.shortcuts.show(&mut page, cx),
             4 => self.samples.show(&mut page, cx),
-            5 => agents::show(&mut page, cx),
+            5 => {
+                if let Some(all) = self.all(&page, cx) {
+                    files::show(&mut page, cx, &all);
+                }
+            }
+            6 => agents::show(&mut page, cx),
             _ => {
                 if let Some(all) = self.all(&page, cx) {
                     updates::show(&mut page, cx, &all, &mut self.check);

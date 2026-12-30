@@ -44,13 +44,24 @@ pub const MAX_RECENT_PATH_BYTES: usize = 4096;
 /// The longest name the person gives something in a setting ([`Kind::Name`]), in characters.
 pub const MAX_NAME_CHARS: usize = 40;
 
-/// What the person calls the color labels of glyphs: orange, red, green, blue, purple. Empty for the name the window gives them.
-pub const LABEL_NAMES: [&str; 5] = [
-    "appearance.labelName.orange",
+/// The twelve numbered color labels of glyphs, in the order of their numbers.
+pub const COLOR_LABELS: [&str; 12] =
+    ["Red", "Orange", "Brown", "Yellow", "Light Green", "Dark Green", "Cyan", "Blue", "Purple", "Pink", "Light Gray", "Dark Gray"];
+
+/// The settings that hold what the person calls each color label, in the same order. Empty for the color's own name.
+pub const LABEL_NAMES: [&str; 12] = [
     "appearance.labelName.red",
+    "appearance.labelName.orange",
+    "appearance.labelName.brown",
+    "appearance.labelName.yellow",
+    "appearance.labelName.lightGreen",
     "appearance.labelName.green",
+    "appearance.labelName.cyan",
     "appearance.labelName.blue",
     "appearance.labelName.purple",
+    "appearance.labelName.pink",
+    "appearance.labelName.lightGray",
+    "appearance.labelName.darkGray",
 ];
 
 /// The colour settings of Settings › Appearance start with this; each item has a `.light` and a `.dark` id.
@@ -243,10 +254,17 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.handleSize", kind: Kind::Choice(&["small", "regular", "large"]), default: DefaultValue::Text("regular") },
     SettingDef { id: "appearance.highContrast", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.labelName.blue", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.brown", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.cyan", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.darkGray", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.labelName.green", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.lightGray", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.lightGreen", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.labelName.orange", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.pink", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.labelName.purple", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.labelName.red", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.labelName.yellow", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.lessMotion", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.mode", kind: Kind::Choice(&["system", "light", "dark"]), default: DefaultValue::Text("system") },
     SettingDef { id: "appearance.newWindow", kind: Kind::Bool, default: DefaultValue::Bool(false) },
@@ -395,7 +413,7 @@ pub const SCREEN: &[ScreenDef] = &[
     screen(CHECK_AUTOMATICALLY, "Check Automatically", "At the start of the app, at most once a day.", "Updates", "updates"),
     screen(TEST_VERSIONS, "Include Test Versions", "Alpha, beta and release candidates count as new versions.", "Updates", "updates"),
     screen(LAST_CHECK, "Last Check", "When the app last looked for a new version by itself.", "Updates", "updates"),
-    screen("appearance.mode", "Mode", "Light, dark, or as the computer is set.", "Window", "appearance"),
+    screen("appearance.mode", "Mode", "System, light or dark. System follows the computer.", "Window", "appearance"),
     screen("appearance.accent", "Accent Color", "The color of buttons and of what is chosen in the window.", "Window", "appearance"),
     screen(
         "appearance.highContrast",
@@ -683,38 +701,57 @@ pub const SCREEN: &[ScreenDef] = &[
         "Colors",
         "appearance",
     ),
+    screen("appearance.labelName.red", "Red Label", "What the red label of glyphs is called. Empty: Red.", "Names of Labels", "appearance"),
     screen(
         "appearance.labelName.orange",
         "Orange Label",
-        "What the orange label of glyphs is called in the window with places. Empty: To check.",
+        "What the orange label of glyphs is called. Empty: Orange.",
+        "Names of Labels",
+        "appearance",
+    ),
+    screen("appearance.labelName.brown", "Brown Label", "What the brown label of glyphs is called. Empty: Brown.", "Names of Labels", "appearance"),
+    screen(
+        "appearance.labelName.yellow",
+        "Yellow Label",
+        "What the yellow label of glyphs is called. Empty: Yellow.",
         "Names of Labels",
         "appearance",
     ),
     screen(
-        "appearance.labelName.red",
-        "Red Label",
-        "What the red label of glyphs is called in the window with places. Empty: To redraw.",
+        "appearance.labelName.lightGreen",
+        "Light Green Label",
+        "What the light green label of glyphs is called. Empty: Light Green.",
         "Names of Labels",
         "appearance",
     ),
     screen(
         "appearance.labelName.green",
-        "Green Label",
-        "What the green label of glyphs is called in the window with places. Empty: Done.",
+        "Dark Green Label",
+        "What the dark green label of glyphs is called. Empty: Dark Green.",
         "Names of Labels",
         "appearance",
     ),
-    screen(
-        "appearance.labelName.blue",
-        "Blue Label",
-        "What the blue label of glyphs is called in the window with places. Empty: Blue.",
-        "Names of Labels",
-        "appearance",
-    ),
+    screen("appearance.labelName.cyan", "Cyan Label", "What the cyan label of glyphs is called. Empty: Cyan.", "Names of Labels", "appearance"),
+    screen("appearance.labelName.blue", "Blue Label", "What the blue label of glyphs is called. Empty: Blue.", "Names of Labels", "appearance"),
     screen(
         "appearance.labelName.purple",
         "Purple Label",
-        "What the purple label of glyphs is called in the window with places. Empty: Purple.",
+        "What the purple label of glyphs is called. Empty: Purple.",
+        "Names of Labels",
+        "appearance",
+    ),
+    screen("appearance.labelName.pink", "Pink Label", "What the pink label of glyphs is called. Empty: Pink.", "Names of Labels", "appearance"),
+    screen(
+        "appearance.labelName.lightGray",
+        "Light Gray Label",
+        "What the light gray label of glyphs is called. Empty: Light Gray.",
+        "Names of Labels",
+        "appearance",
+    ),
+    screen(
+        "appearance.labelName.darkGray",
+        "Dark Gray Label",
+        "What the dark gray label of glyphs is called. Empty: Dark Gray.",
         "Names of Labels",
         "appearance",
     ),
@@ -1064,6 +1101,17 @@ impl UserSettings {
             .iter()
             .map(|(key, id)| ((*key).to_string(), self.get(id).ok().filter(Value::is_number).unwrap_or_else(|| json!(100.0))))
             .collect()
+    }
+
+    /// What each color label is called, in the order of their numbers: the person's name for it, else the color's.
+    pub fn label_names(&self) -> [String; 12] {
+        let mut names = COLOR_LABELS.map(str::to_owned);
+        for (name, id) in names.iter_mut().zip(LABEL_NAMES) {
+            if let Some(own) = self.values.get(id).and_then(Value::as_str).filter(|own| name_shows(own)) {
+                own.clone_into(name);
+            }
+        }
+        names
     }
 
     /// A live setting's value as a boolean (its default when the stored value is not one).

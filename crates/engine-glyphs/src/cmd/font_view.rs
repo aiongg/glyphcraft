@@ -23,7 +23,7 @@ use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, PropsCache, data_prop
 use serde_json::{Map, Value, json};
 
 use super::common::{report_locked, skip_locked};
-use super::font_view_rows::{self as rows, COLOR_LABEL_NAMES, Cell, Column, Lister, Props};
+use super::font_view_rows::{self as rows, Cell, Column, Lister, Props};
 use super::new_parts::forecast;
 use super::status;
 use super::*;
@@ -31,7 +31,7 @@ use crate::EngineError;
 use crate::font_record as record;
 use crate::params::Params;
 use crate::prelude::*;
-use crate::settings::Reserved;
+use crate::settings::{COLOR_LABELS, Reserved};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -977,10 +977,10 @@ fn editor_value(font: &Font, cell: &Cell<'_>, column: Column) -> String {
         Column::Category | Column::Case | Column::Direction if cell.is_derived(column) => String::new(),
         // A stored noCase shows as an empty cell; the pop-up shows its No Case entry.
         Column::Case if cell.text(column).is_empty() => "noCase".to_string(),
-        Column::Color => {
-            let text = cell.text(column);
-            COLOR_LABEL_NAMES.iter().position(|n| *n == text).map_or(text, |i| i.to_string())
-        }
+        Column::Color => match cell.glyph.info.color {
+            Some(glyphcraft_model::ColorLabel::Index(i)) => i.to_string(),
+            _ => cell.text(column),
+        },
         Column::Status => status::stored_status(font, &cell.glyph.name).map(|c| c.to_string()).unwrap_or_default(),
         _ => cell.text(column),
     }
@@ -988,13 +988,13 @@ fn editor_value(font: &Font, cell: &Cell<'_>, column: Column) -> String {
 
 /// The entries of the pop-up of `column`. `automatic` is the glyph data's value the Automatic entry names; a
 /// `current` value outside the list keeps an entry of its own.
-fn choices(font: &Font, column: Column, current: &str, automatic: Option<&str>) -> Vec<Value> {
+fn choices(font: &Font, column: Column, current: &str, automatic: Option<&str>, labels: &[String; 12]) -> Vec<Value> {
     let entry = |value: &str, label: &str| json!({"value": value, "label": label});
     let mut out: Vec<Value> = Vec::new();
     match column {
         Column::Color => {
             out.push(entry("", "No Color"));
-            out.extend(COLOR_LABEL_NAMES.iter().enumerate().map(|(i, n)| entry(&i.to_string(), n)));
+            out.extend(labels.iter().enumerate().map(|(i, n)| entry(&i.to_string(), n)));
         }
         Column::Status => {
             out.push(entry("", "No Status"));
@@ -1044,7 +1044,7 @@ fn cell_editor(s: &mut Session, v: &Value) -> Result<Value> {
         // Automatic names the glyph data's value when every glyph takes the same one from it.
         let derived: Vec<String> = cells.iter().filter(|c| c.is_derived(column)).map(|c| c.text(column)).collect();
         let automatic = derived.first().filter(|t| derived.len() == cells.len() && derived.iter().all(|d| d == *t)).map(String::as_str);
-        out.insert("choices".into(), json!(choices(&font, column, &current, automatic)));
+        out.insert("choices".into(), json!(choices(&font, column, &current, automatic, &props.labels)));
     }
     Ok(Value::Object(out))
 }
@@ -1068,12 +1068,14 @@ fn choice_param(column: Column, text: &str) -> Value {
     json!(found.unwrap_or(text))
 }
 
-/// The `color` parameter a Color cell's text gives: the label index, or null for none.
-fn color_param(text: &str) -> Value {
+/// The `color` parameter a Color cell's text gives: the label index, or null for none. A label goes by the person's name
+/// for it (`labels`) and by its color's.
+fn color_param(text: &str, labels: &[String; 12]) -> Value {
     if text.is_empty() || text.eq_ignore_ascii_case("no color") {
         return Value::Null;
     }
-    if let Some(i) = COLOR_LABEL_NAMES.iter().position(|n| n.eq_ignore_ascii_case(text)) {
+    let same = |name: &str| name.eq_ignore_ascii_case(text);
+    if let Some(i) = labels.iter().position(|name| same(name)).or_else(|| COLOR_LABELS.iter().position(|name| same(name))) {
         return json!(i);
     }
     match text.parse::<u64>() {
@@ -1083,7 +1085,14 @@ fn color_param(text: &str) -> Value {
 }
 
 /// The commands an edit of `column` to `text` runs on `glyphs`, in order; none when the text sets nothing.
-fn cell_commands(p: &Params, column: Column, glyphs: &[String], master: &str, text: &str) -> Result<Vec<(&'static str, Value)>> {
+fn cell_commands(
+    p: &Params,
+    column: Column,
+    glyphs: &[String],
+    master: &str,
+    text: &str,
+    labels: &[String; 12],
+) -> Result<Vec<(&'static str, Value)>> {
     let list = |t: &str| t.split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()).map(str::to_string).collect::<Vec<_>>();
     let one = |id: &'static str, params: Value| Ok(vec![(id, params)]);
     let metric = |id: &'static str| {
@@ -1108,7 +1117,7 @@ fn cell_commands(p: &Params, column: Column, glyphs: &[String], master: &str, te
         Column::Note => one("glyph.setNote", json!({"glyphs": glyphs, "note": text})),
         Column::LeftGroup => one("kerning.setLeftGroup", json!({"glyphs": glyphs, "group": or_null(text)})),
         Column::RightGroup => one("kerning.setRightGroup", json!({"glyphs": glyphs, "group": or_null(text)})),
-        Column::Color => one("glyph.setColorLabel", json!({"glyphs": glyphs, "color": color_param(text)})),
+        Column::Color => one("glyph.setColorLabel", json!({"glyphs": glyphs, "color": color_param(text, labels)})),
         Column::TopGroup => one("kerning.setTopGroup", json!({"glyphs": glyphs, "group": or_null(text)})),
         Column::BottomGroup => one("kerning.setBottomGroup", json!({"glyphs": glyphs, "group": or_null(text)})),
         Column::Tsb => metric("spacing.setTopSidebearing"),
@@ -1166,7 +1175,7 @@ fn set_cell(s: &mut Session, v: &Value) -> Result<Value> {
     // Components runs one command per `glyph`, which would refuse the whole cell for a locked one.
     let mut glyphs = glyphs.to_vec();
     let locked = if matches!(column, Column::Components) { skip_locked(&font, &mut glyphs) } else { Vec::new() };
-    let calls = cell_commands(&p, column, &glyphs, &master, text.trim())?;
+    let calls = cell_commands(&p, column, &glyphs, &master, text.trim(), &s.settings().label_names())?;
     let Some(&(command, _)) = calls.first() else {
         let mut reply = json!({"column": column.id(), "command": null, "changed": false, "result": null});
         report_locked(&mut reply, locked);

@@ -35,6 +35,7 @@ pub mod fill;
 pub mod handbook;
 pub mod icons;
 pub mod key_sets;
+pub mod labels;
 pub mod letters;
 pub mod list;
 pub mod look;

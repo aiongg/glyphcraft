@@ -9,12 +9,13 @@ use egui::Context;
 use glyphcraft_kit::clip;
 use glyphcraft_kit::controls::ask_paste;
 use glyphcraft_kit::engine::model::ColorLabel;
+use glyphcraft_kit::labels;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{menu_check, menu_color, menu_line, menu_row, submenu};
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Ui, Value, json, plain};
 use glyphcraft_widgets::acting::{self, targets};
-use glyphcraft_widgets::glyph_cell::{COLORS, label_color};
+use glyphcraft_widgets::glyph_cell::label_color;
 use glyphcraft_widgets::shape_menu::{Right, draw};
 use glyphcraft_widgets::{copied_glyphs, forms};
 
@@ -258,14 +259,14 @@ pub(crate) struct Facts {
     export: Option<bool>,
     locked: Option<bool>,
     /// Whether all of them have a color, by its number.
-    colors: [bool; COLORS.len()],
+    colors: [bool; 12],
     /// Every tag of the font, and who of them has it.
     tags: Vec<(String, Option<bool>)>,
 }
 
 impl Facts {
     fn of(cx: &Cx<'_>, about: (u64, u64, u64), glyphs: Rc<Vec<String>>) -> Facts {
-        let (mut export, mut locked, mut colors) = (0, 0, [0; COLORS.len()]);
+        let (mut export, mut locked, mut colors) = (0, 0, [0; 12]);
         let mut tags: BTreeMap<&str, usize> = BTreeMap::new();
         let mut users = Vec::new();
         if let Some(font) = cx.font() {
@@ -331,7 +332,7 @@ fn color_rows(ui: &mut Ui, cx: &Cx<'_>, facts: &Facts) {
             _ => cx.run("glyph.setColorLabel", params),
         }
     };
-    for ((index, name), on) in (0u8..).zip(COLORS).zip(facts.colors) {
+    for ((index, name), on) in (0u8..).zip(labels::names(ui.ctx()).iter()).zip(facts.colors) {
         if menu_color(ui, name, label_color(ColorLabel::Index(index)), on) {
             set(json!(index));
         }
