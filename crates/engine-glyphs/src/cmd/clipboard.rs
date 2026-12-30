@@ -573,7 +573,7 @@ fn incoming(p: &Params, units_per_em: u16) -> Result<Incoming> {
         Some(text) if looks_like_glif(text) => from_glif(text),
         Some(text) if looks_like_glyphs_text(text) => from_glyphs(text),
         Some(text) if looks_like_svg(text) => from_svg(text),
-        Some(_) => Err(p.bad("the text is neither a clipboard fragment, a GLIF document, .glyphs text nor an SVG document")),
+        Some(_) => Err(p.bad("the clipboard holds no shapes")),
         None => Err(p.bad("give the clipboard data as `json`, `glif`, `glyphs`, `svg`, `pdf` or `text`")),
     }
 }

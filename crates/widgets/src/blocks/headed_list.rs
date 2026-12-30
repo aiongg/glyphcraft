@@ -2,7 +2,7 @@
 //! place of its group. One stop for Tab, which the arrows go through.
 
 use egui::{Align2, FontId, Key, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{fresh, words_in};
+use glyphcraft_kit::controls::{fresh, idle_keys, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::{Look, gap, size};
@@ -42,6 +42,10 @@ impl HeadedList<'_> {
         let width = ui.available_width();
         let whole = Rect::from_min_size(ui.cursor().min, vec2(width, height));
         let keys = stop(ui, ui.scope_id().with("headed list"), whole);
+        // The arrows are the list's; Copy and Paste stay with the rows of the page it chooses from.
+        if keys.has {
+            idle_keys(ui, keys.id);
+        }
         let count: usize = self.groups.iter().map(|group| group.rows.len()).sum();
         let mut reveal = None;
         if keys.has && fresh(ui) {
