@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Array, Value};
 use glyphcraft_model::{Axis, Component, Features, Glyph, GlyphTable, Instance, Layer, Master, Param, Path, PerAxis, Snippet};
 
