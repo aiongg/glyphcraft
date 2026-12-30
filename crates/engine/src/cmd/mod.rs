@@ -219,6 +219,7 @@ use glyphcraft_engine_audit::cmd::audit_reports;
 pub use glyphcraft_engine_audit::cmd::audit_services;
 use glyphcraft_engine_automation::cmd::actions_plan;
 use glyphcraft_engine_drawing::cmd::add_shape;
+use glyphcraft_engine_drawing::cmd::add_traced;
 use glyphcraft_engine_drawing::cmd::attach_cap;
 use glyphcraft_engine_drawing::cmd::attach_segment;
 use glyphcraft_engine_drawing::cmd::attachment_match;
@@ -635,6 +636,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     find_outline::specs,
     nonlinear::specs,
     autotrace::specs,
+    add_traced::specs,
     selections::specs,
     drag_aids::specs,
     measurements::specs,

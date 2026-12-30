@@ -1,0 +1,223 @@
+//! Pictures the app makes itself, such as the scanned letters behind traced glyphs. A font names its image files and does
+//! not hold them, so they are written beside it.
+//!
+//! | The font | Where the files go |
+//! |---|---|
+//! | is saved | `<name> images/` beside it |
+//! | was never saved | a folder of the app's own ([`folder`]); a save carries them to `<name> images/` ([`carry`]) |
+//! | is a UFO | its `images/` ([`crate::image_carry::settle`]) |
+//!
+//! Undo takes the layers back and leaves the files, for Redo. The app's own folder is not emptied: steps of Undo and
+//! recovered documents name its files.
+
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use glyphcraft_model::Font;
+
+use crate::image_carry::{At, at, name_parts, numbered};
+use crate::{EngineError, Result, Session, file_access};
+
+/// Image files to write, with their bytes.
+pub type Writes = Vec<(PathBuf, Arc<[u8]>)>;
+
+const FOLDER: &str = "pictures";
+/// The folder in the system's one for temporary files, where the app has none of its own.
+const TEMPORARY: &str = "glyphcraft-pictures";
+
+/// The folder of the app's own for pictures of fonts that were never saved.
+pub fn folder() -> PathBuf {
+    // The browser has no folders: a picture is an uploaded file by its name.
+    if cfg!(target_arch = "wasm32") {
+        return PathBuf::from("/").join(FOLDER);
+    }
+    let own = crate::crash::folder().and_then(|dir| Some(dir.parent()?.join(FOLDER)));
+    own.unwrap_or_else(|| std::env::temp_dir().join(TEMPORARY))
+}
+
+/// Whether `file` is a picture in [`folder`].
+pub fn holds(file: &Path) -> bool {
+    file.is_absolute() && !file.components().any(|c| c == Component::ParentDir) && file.starts_with(folder())
+}
+
+/// The folder for the images of the font at `path`.
+pub fn beside(path: &Path) -> PathBuf {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    path.parent().unwrap_or(Path::new("")).join(format!("{stem} images"))
+}
+
+/// `name` as the stem of a file's name that stands apart from that of another glyph also where capitals and small letters
+/// count as one.
+pub fn file_stem(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        match c {
+            '.' if out.is_empty() => out.push('_'),
+            '.' | '-' | '_' => out.push(c),
+            c if c.is_alphanumeric() => {
+                out.push(c);
+                if c.is_uppercase() {
+                    out.push('_');
+                }
+            }
+            _ => out.push('_'),
+        }
+    }
+    // Windows has no files of these names.
+    let first = out.split('.').next().unwrap_or_default();
+    if matches!(first, "aux" | "con" | "nul" | "prn") { format!("_{out}") } else { out }
+}
+
+/// Files on their way into one folder. None takes the place of a file with other content.
+pub struct Placing {
+    folder: PathBuf,
+    /// By lower-case name, the bytes there.
+    taken: HashMap<String, Arc<[u8]>>,
+    pub writes: Writes,
+}
+
+impl Placing {
+    pub fn new(folder: PathBuf) -> Placing {
+        Placing { folder, taken: HashMap::new(), writes: Vec::new() }
+    }
+
+    /// Where `bytes` go: under `name`, or with a number.
+    pub fn put(&mut self, name: &str, bytes: &Arc<[u8]>) -> Result<PathBuf> {
+        let (stem, ext) = name_parts(name);
+        for name in numbered(&stem, ext.as_deref()) {
+            let (lower, file) = (name.to_lowercase(), self.folder.join(&name));
+            if let Some(held) = self.taken.get(&lower) {
+                if held == bytes {
+                    return Ok(file);
+                }
+                continue;
+            }
+            match at(&file, bytes) {
+                At::Other => continue,
+                At::Same => {}
+                At::Nothing => self.writes.push((file.clone(), Arc::clone(bytes))),
+            }
+            self.taken.insert(lower, Arc::clone(bytes));
+            return Ok(file);
+        }
+        Err(EngineError::Io(format!("no free name for {name} in {}", self.folder.display())))
+    }
+}
+
+impl Session {
+    /// Where new pictures of the active document go, by the names of their glyphs, with the path its font names each by.
+    /// Nothing is written yet: [`Session::write_pictures`].
+    pub fn place_pictures<'p>(&self, pictures: impl IntoIterator<Item = (&'p str, &'p Arc<[u8]>)>) -> Result<(Writes, Vec<String>)> {
+        static NUMBER: AtomicU64 = AtomicU64::new(0);
+        let folder = match self.active().and_then(|doc| doc.path.as_deref()) {
+            Some(path) => beside(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())),
+            None if cfg!(target_arch = "wasm32") => PathBuf::new(),
+            None => {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+                folder().join(format!("{now}-{}", NUMBER.fetch_add(1, Ordering::Relaxed)))
+            }
+        };
+        let mut placing = Placing::new(folder);
+        let mut paths = Vec::new();
+        for (glyph, bytes) in pictures {
+            let file = placing.put(&format!("{}.png", file_stem(glyph)), bytes)?;
+            let stored = file.to_str().and_then(|file| self.stored_image_path(file));
+            paths.push(stored.ok_or_else(|| EngineError::Io(format!("{} cannot be named in a font", file.display())))?);
+        }
+        for (file, _) in placing.writes.iter().filter(|(file, _)| !holds(file)) {
+            crate::cmd::file_io::check_write(file)?;
+        }
+        Ok((placing.writes, paths))
+    }
+
+    /// Writes all of them or none.
+    pub fn write_pictures(&mut self, writes: Writes) -> Result<()> {
+        #[cfg(target_arch = "wasm32")]
+        for (file, bytes) in writes {
+            self.assets.memory.insert(file.to_string_lossy().into_owned(), bytes);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        for (n, (file, bytes)) in writes.iter().enumerate() {
+            let write = || -> Result<()> {
+                if let Some(folder) = file.parent() {
+                    std::fs::create_dir_all(folder).map_err(|e| EngineError::Io(format!("cannot make {}: {e}", folder.display())))?;
+                }
+                Ok(glyphcraft_format::write_atomic(file, bytes)?)
+            };
+            // The app's own folder is at a place no parameter names; the others were checked when they were placed.
+            if let Err(why) = if holds(file) { file_access::unguarded(write) } else { write() } {
+                for (file, _) in writes.iter().take(n) {
+                    let _ = std::fs::remove_file(file);
+                }
+                return Err(why);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Before `font` is written to `to`, with its image paths told from there: its pictures in [`folder`] go beside it, in
+/// `writes`, and it names them there.
+pub fn carry(font: &mut Font, to: &Path, writes: &mut Writes) -> Result<()> {
+    let base = std::path::absolute(to).ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let Some(base) = base else { return Ok(()) };
+    let mut placing = Placing::new(beside(to));
+    for (file, bytes) in writes.iter() {
+        if let Some(name) = file.file_name().and_then(|n| n.to_str()) {
+            placing.taken.insert(name.to_lowercase(), Arc::clone(bytes));
+        }
+    }
+    let mut placed: HashMap<PathBuf, String> = HashMap::new();
+    for i in 0..font.glyphs.len() {
+        let Some(glyph) = font.glyphs.as_arcs().get(i).cloned() else { continue };
+        let mut renames = HashMap::new();
+        for layer in &glyph.layers {
+            for path in crate::assets::images_of(layer).into_iter().filter_map(|image| image.path.as_deref()) {
+                let Some(file) = crate::assets::normalize(&base.join(path)).filter(|file| holds(file)) else { continue };
+                if !placed.contains_key(&file) {
+                    // One that is gone stays a path that leads nowhere, which the font shows as missing.
+                    let Ok(bytes) = file_access::unguarded(|| std::fs::read(&file)) else { continue };
+                    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("image.png");
+                    let new = placing.put(name, &Arc::from(bytes))?;
+                    let Some(new) = std::path::absolute(&new).ok().and_then(|new| crate::assets::relative_to(new.to_str()?, None, &base)) else {
+                        continue;
+                    };
+                    placed.insert(file.clone(), new);
+                }
+                if let Some(new) = placed.get(&file) {
+                    renames.insert((layer.master.clone(), path.to_owned()), new.clone());
+                }
+            }
+        }
+        drop(glyph);
+        crate::image_carry::rename(font, i, &renames);
+    }
+    for (file, _) in &placing.writes {
+        crate::cmd::file_io::check_write(file)?;
+    }
+    writes.append(&mut placing.writes);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_files_in_the_folder_itself_are_the_apps_own() {
+        let dir = folder();
+        assert!(holds(&dir.join("1/a.png")));
+        assert!(!holds(&dir.join("../secret.png")));
+        assert!(!holds(Path::new("pictures/a.png")));
+    }
+
+    #[test]
+    fn capitals_and_small_letters_get_names_that_differ_without_case() {
+        assert_eq!(file_stem("A.ss01"), "A_.ss01");
+        assert_eq!(file_stem("a.ss01"), "a.ss01");
+        assert_eq!(file_stem(".notdef"), "_notdef");
+        assert_eq!(file_stem("con"), "_con");
+    }
+}

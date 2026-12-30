@@ -67,6 +67,7 @@ pub mod locks;
 pub mod log;
 pub mod macros;
 pub mod other_font;
+pub mod own_pictures;
 pub mod preview_font;
 pub mod preview_shapers;
 pub mod project;
