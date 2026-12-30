@@ -46,6 +46,13 @@ const CUT_APART_PRINT: f64 = 0.3;
 const CUT_APART_WRITING: f64 = 0.22;
 /// A mark ends at least this many x-heights above the baseline.
 const MARK_FOOT: f64 = 0.72;
+/// How deep the open side of a letter counts for the gap beside it, in x-heights: larger takes a
+/// period and an r to stand farther from what follows them.
+const OPEN_SIDE: f64 = 0.2;
+/// A letter made by the person that is taller than this many x-heights is an initial: it is looked
+/// at as a capital, whose height in x-heights is the second number.
+const INITIAL: f64 = 2.6;
+const CAPITAL: f64 = 1.45;
 /// Most pieces of a line; the smallest beyond it are left out.
 const MOST_PIECES: usize = 600;
 
@@ -75,7 +82,7 @@ impl Bits {
         self.v.iter().enumerate().filter(|(_, b)| **b).map(|(i, _)| (self.x + i % self.w.max(1), self.y + i / self.w.max(1)))
     }
 
-    fn from_pixels(pixels: &[(usize, usize)]) -> Option<Bits> {
+    pub fn from_pixels(pixels: &[(usize, usize)]) -> Option<Bits> {
         let x = pixels.iter().map(|p| p.0).min()?;
         let y = pixels.iter().map(|p| p.1).min()?;
         let w = pixels.iter().map(|p| p.0).max()? - x + 1;
@@ -110,8 +117,15 @@ impl Bits {
         out
     }
 
-    fn right(&self) -> f64 {
+    pub fn right(&self) -> f64 {
         (self.x + self.w) as f64
+    }
+
+    /// The first and the last inked pixel of row `y` of the page.
+    fn ends(&self, y: usize) -> Option<(usize, usize)> {
+        let from = y.checked_sub(self.y)? * self.w;
+        let row = self.v.get(from..from + self.w)?;
+        Some((self.x + row.iter().position(|b| *b)?, self.x + row.iter().rposition(|b| *b)?))
     }
 }
 
@@ -125,6 +139,22 @@ pub(crate) struct Atom {
     pub whole: bool,
     /// Named by the person.
     pub name: Option<u32>,
+    /// Its place in the ink was marked by the person: shown even where the typed text has no
+    /// character for it.
+    pub marked: bool,
+    /// Where it stands, if not on the baseline of its line: an initial over several lines.
+    pub foot: Option<f64>,
+}
+
+impl Atom {
+    fn found(bits: Bits, cut: Option<(f64, f64)>) -> Atom {
+        Atom { bits, cut, whole: false, name: None, marked: false, foot: None }
+    }
+
+    /// A letter made by the person.
+    pub fn made(bits: Bits, cut: Option<(f64, f64)>, name: Option<u32>) -> Atom {
+        Atom { bits, cut, whole: true, name, marked: false, foot: None }
+    }
 }
 
 /// Pieces `first..=last` as one letter.
@@ -147,6 +177,8 @@ pub(crate) struct Row {
     pub atoms: Vec<Atom>,
     /// By `first`, then `last`.
     pub candidates: Vec<Candidate>,
+    /// For each piece the gap on its left, see [`Row::gap`].
+    pub gaps: Vec<f64>,
     joined: bool,
 }
 
@@ -321,13 +353,48 @@ impl Row {
             for (k, piece) in pieces.iter().enumerate() {
                 let Some(all) = Bits::joined(piece.iter()) else { continue };
                 let cut = k.checked_sub(1).and_then(|k| cuts.get(k)).map(|&c| stroke_middle(&bits, bits.x + c));
-                atoms.push(Atom { bits: all, cut, whole: false, name: None });
+                atoms.push(Atom::found(all, cut));
             }
         }
         atoms.truncate(MOST_PIECES);
-        let mut row = Row { base, x_height: xh, atoms, candidates: Vec::new(), joined: ink.joined };
+        let mut row = Row { atoms, ..Row::empty(base, xh, ink.joined) };
         row.look_again();
         row
+    }
+
+    pub fn empty(base: Baseline, x_height: f64, joined: bool) -> Row {
+        Row { base, x_height, atoms: Vec::new(), candidates: Vec::new(), gaps: Vec::new(), joined }
+    }
+
+    /// The first and the last column with ink.
+    pub fn extent(&self) -> Option<(f64, f64)> {
+        let x0 = self.atoms.iter().map(|a| a.bits.x).min()?;
+        Some((x0 as f64, self.atoms.iter().map(|a| a.bits.right()).fold(0.0, f64::max)))
+    }
+
+    /// How far `x` is outside the ink of the line, in pixels.
+    pub fn beside(&self, x: f64) -> f64 {
+        self.extent().map_or(0.0, |(x0, x1)| (x0 - x).max(x - x1).max(0.0))
+    }
+
+    /// The gap between two letters in x-heights as the eye sees it: from side to side over the
+    /// height of the small letters, where a round or an open side counts as standing farther off.
+    pub fn gap(&self, left: &[&Bits], right: &[&Bits]) -> f64 {
+        let (Some(from), Some(to)) = (left.iter().map(|b| b.right()).reduce(f64::max), right.iter().map(|b| b.x as f64).reduce(f64::min)) else {
+            return f64::MAX;
+        };
+        let deep = OPEN_SIDE * self.x_height;
+        let base = self.base.at((from + to) / 2.0);
+        let rows = (base - self.x_height).max(0.0) as usize..base.max(0.0) as usize;
+        let count = rows.len().max(1) as f64;
+        let open: f64 = rows
+            .map(|y| {
+                let l = left.iter().filter_map(|b| b.ends(y)).map(|e| e.1 as f64 + 1.0).reduce(f64::max);
+                let r = right.iter().filter_map(|b| b.ends(y)).map(|e| e.0 as f64).reduce(f64::min);
+                l.map_or(deep, |l| (from - l).min(deep)) + r.map_or(deep, |r| (r - to).min(deep))
+            })
+            .sum();
+        (to - from + open / count) / self.x_height
     }
 
     /// The candidates of the pieces as they are now.
@@ -335,6 +402,9 @@ impl Row {
         let most = if self.joined { JOIN_WRITING } else { JOIN_PRINT };
         let cut_cost = if self.joined { CUT_WRITING } else { CUT_PRINT };
         let xh = self.x_height;
+        let bits: Vec<&Bits> = self.atoms.iter().map(|a| &a.bits).collect();
+        self.gaps =
+            (0..bits.len()).map(|i| self.gap(bits.get(i.saturating_sub(4)..i).unwrap_or_default(), bits.get(i..=i).unwrap_or_default())).collect();
         let atom = |i: usize| self.atoms.get(i);
         let is_cut = |i: usize| atom(i).is_some_and(|a| a.cut.is_some());
         let mut out = Vec::new();
@@ -360,11 +430,14 @@ impl Row {
                 let middle = (x0 + x1) / 2.0;
                 let pixels = self.atoms.get(first..=last).unwrap_or_default().iter().flat_map(|a| a.bits.pixels());
                 let sides = f64::from(u8::from(is_cut(first))) + f64::from(u8::from(is_cut(last + 1)));
+                let foot = a.foot.unwrap_or((a.bits.y + a.bits.h) as f64);
+                let initial = a.whole && a.bits.h as f64 > INITIAL * xh;
+                let (base, size) = if initial { (foot, a.bits.h as f64 / CAPITAL) } else { (self.base.at(middle), xh) };
                 out.push(Candidate {
                     first,
                     last,
-                    look: look(pixels, middle, self.base.at(middle), xh),
-                    width: (x1 - x0) / xh,
+                    look: look(pixels, middle, base, size),
+                    width: (x1 - x0) / size,
                     x0,
                     x1,
                     cost: cost + if a.whole { 0.0 } else { cut_cost * sides },
@@ -395,8 +468,22 @@ impl Row {
     pub fn join(&mut self, first: usize, last: usize, name: Option<u32>) {
         let cut = self.atoms.get(first).and_then(|a| a.cut);
         if let Some(bits) = self.union(first, last) {
-            self.replace(first, last, vec![Atom { bits, cut, whole: true, name }]);
+            self.replace(first, last, vec![self.changed(first, bits, cut, name)]);
         }
+    }
+
+    /// The piece `first` with other ink.
+    fn changed(&self, first: usize, bits: Bits, cut: Option<(f64, f64)>, name: Option<u32>) -> Atom {
+        let (marked, foot) = self.atoms.get(first).map_or((false, None), |a| (a.marked, a.foot));
+        Atom { marked, foot, ..Atom::made(bits, cut, name) }
+    }
+
+    /// Adds a letter made by the person at its place from left to right.
+    pub fn insert(&mut self, atom: Atom) {
+        let place = |b: &Bits| b.x as f64 + 0.5 * (b.w as f64).min(self.x_height);
+        let at = self.atoms.partition_point(|a| place(&a.bits) <= place(&atom.bits));
+        self.atoms.insert(at, atom);
+        self.look_again();
     }
 
     pub fn remove(&mut self, first: usize, last: usize) {
@@ -418,8 +505,9 @@ impl Row {
         if let (Some(left), Some(right)) = bits.parted(|x, _| x < at) {
             let touched = columns.get(at.saturating_sub(bits.x)).is_some_and(|c| *c > 0.0);
             let between = touched.then(|| stroke_middle(&bits, at));
-            let whole = |bits, cut| Atom { bits, cut, whole: true, name: None };
-            self.replace(first, last, vec![whole(left, cut), whole(right, between)]);
+            let whole = |bits, cut| self.changed(first, bits, cut, None);
+            let halves = vec![whole(left, cut), whole(right, between)];
+            self.replace(first, last, halves);
         }
     }
 
@@ -433,7 +521,8 @@ impl Row {
             Side::Top | Side::Bottom => {
                 let (kept, _) = bits.parted(|_, y| if side == Side::Top { y >= limit } else { y < limit });
                 if let Some(bits) = kept {
-                    self.replace(first, last, vec![Atom { bits, cut, whole: true, name }]);
+                    let kept = self.changed(first, bits, cut, name);
+                    self.replace(first, last, vec![kept]);
                 }
             }
             Side::Left | Side::Right => {
@@ -459,10 +548,10 @@ impl Row {
                         _ => loose = Some(g),
                     }
                 }
-                let changed = |bits: Bits, cut| Atom { bits, cut, whole: true, name: None };
-                let loose = loose.map(|bits| Atom { bits, cut: None, whole: false, name: None });
+                let changed = |bits: Bits, cut| self.changed(neighbour.unwrap_or(first), bits, cut, None);
+                let loose = loose.map(|bits| Atom::found(bits, None));
                 let border = Some((limit as f64, self.base.at(limit as f64) - 0.5 * self.x_height)).filter(|_| other.is_some() || loose.is_some());
-                let own = |cut| Atom { bits: mine.clone(), cut, whole: true, name };
+                let own = |cut| self.changed(first, mine.clone(), cut, name);
                 let mut with: Vec<Atom> = Vec::new();
                 if left {
                     let before = neighbour.and_then(|n| self.atoms.get(n)).and_then(|a| a.cut);

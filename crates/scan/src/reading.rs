@@ -18,7 +18,7 @@ use glyphcraft_geom::{BezPath, Point, Rect};
 use crate::average::ink_level;
 use crate::ink::{self, Ink};
 pub use crate::letters::Side;
-use crate::letters::{Row, stroke};
+use crate::letters::{Atom, Bits, Row, stroke};
 use crate::lines::lines;
 use crate::names::{self, Known, Laid, Model, Named, Names, Sample, Shape, Slot};
 use crate::page::{self, Page};
@@ -43,6 +43,12 @@ const FEW_LINES: usize = 4;
 const MARGIN: f64 = 0.2;
 const SOFT: f64 = 0.1;
 
+/// A box drawn by the person takes a connected part of the ink whole from this share of it on.
+const MOST_OF_A_PART: f64 = 0.7;
+/// Farther than this, in x-heights, from the ends or the middle of a line a box is not of it.
+const BESIDE_LINE: f64 = 3.0;
+const OFF_LINE: f64 = 1.3;
+
 /// A letter found on a page. Places are pixels of the straight page, from the top left, y down.
 #[derive(Clone, Debug)]
 pub struct Letter {
@@ -60,7 +66,8 @@ pub struct Letter {
     pub space: bool,
 }
 
-/// A line of text, letters from left to right.
+/// A line of text, letters from left to right. Lines stand in the order of reading: one column of
+/// a page after the other.
 #[derive(Clone, Debug)]
 pub struct Line {
     pub letters: Arc<Vec<Letter>>,
@@ -77,7 +84,7 @@ pub struct Line {
 /// A repair by the person. Places are pixels of the scan, so that it outlives a new angle.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Repair {
-    /// A place in the letter.
+    /// A place in the letter. For [`Change::Add`] a corner of the box.
     pub at: Point,
     pub change: Change,
 }
@@ -92,6 +99,9 @@ pub enum Change {
     /// A side of the box moved to a place.
     Drag(Side, Point),
     Name(String),
+    /// A letter of the ink that belongs to none, in the box from `at` to this corner; with a name if
+    /// the person gave one.
+    Add(Point, Option<String>),
 }
 
 /// One letter cut out of its page.
@@ -123,6 +133,31 @@ struct Lined {
     named: Vec<Named>,
     missing: Vec<String>,
     letters: Arc<Vec<Letter>>,
+    /// The gap, in x-heights, from which on there is a space.
+    word_gap: f64,
+    /// The place of its block of text in the order of reading, to the right and to the left.
+    block: [usize; 2],
+}
+
+impl Lined {
+    fn new(row: Row, word_gap: f64, block: [usize; 2]) -> Self {
+        Lined {
+            row: Arc::new(row),
+            fonts: Arc::default(),
+            learned: BTreeMap::new(),
+            typed: None,
+            named: Vec::new(),
+            missing: Vec::new(),
+            letters: Arc::default(),
+            word_gap,
+            block,
+        }
+    }
+
+    /// How far a place is from the middle of the small letters, in pixels; beside its ends counts, too.
+    fn away(&self, x: f64, y: f64) -> f64 {
+        (self.row.base.at(x) - 0.5 * self.row.x_height - y).abs().hypot(self.row.beside(x))
+    }
 }
 
 #[derive(Clone)]
@@ -135,9 +170,30 @@ struct Scan {
     fonts: Vec<u16>,
     /// How little the page is like the nearest of them.
     unlike: f64,
-    word_gap: f64,
+    /// Lines in the order of reading.
     lines: Vec<Lined>,
     repairs: Vec<Repair>,
+}
+
+impl Scan {
+    /// Columns from the left or from the right; lines of one block keep their order.
+    fn order(&mut self, leftward: bool) {
+        self.lines.sort_by_key(|l| {
+            let [rightward, left] = l.block;
+            if leftward { left } else { rightward }
+        });
+    }
+
+    /// The letters with their line and place in it, and the box around each on the work page.
+    fn boxes(&self) -> impl Iterator<Item = (usize, usize, Rect)> + '_ {
+        self.lines.iter().enumerate().flat_map(|(i, l)| {
+            l.named.iter().enumerate().filter_map(move |(k, n)| {
+                let c = l.row.candidates.get(n.candidate)?;
+                let of = |b: &Bits| Rect::new(b.x as f64, b.y as f64, b.right(), (b.y + b.h) as f64);
+                Some((i, k, l.row.atoms.get(c.first..=c.last)?.iter().map(|a| of(&a.bits)).reduce(|a, b| a.union(b))?))
+            })
+        })
+    }
 }
 
 #[derive(Clone, Default)]
@@ -265,19 +321,32 @@ impl Reading {
             let Some(text) = &line.typed else { continue };
             let Some(middle) = line.letters.get(line.letters.len() / 2) else { continue };
             let (x, y) = next.ink.from_page(next.page.from_scan(old.page.to_scan(middle.anchor)));
-            let away = |l: &Lined| (l.row.base.at(x) - y).abs();
+            let away = |l: &Lined| l.away(x, y - 0.5 * l.row.x_height);
             let near = next.lines.iter_mut().min_by(|a, b| away(a).total_cmp(&away(b)));
             if let Some(l) = near.filter(|l| away(l) < 0.8 * l.row.x_height && l.typed.is_none()) {
                 l.typed = Some(text.clone());
             }
+        }
+        let typed = next.lines.iter().filter_map(|l| l.typed.as_deref());
+        if let Some(leftward) = most_leftward(typed) {
+            next.order(leftward);
         }
         let repairs = old.repairs.clone();
         if let Some(s) = self.scans.get_mut(scan) {
             *s = next;
         }
         self.name_again(scan, None);
+        // A repair needs the letters of its line.
+        for at in self.typed_lines().into_iter().filter(|t| t.0 == scan) {
+            self.lay(at, false);
+        }
         for r in repairs {
-            self.repair(scan, r);
+            // One that finds no ink now is kept for the next change of the settings.
+            if !self.repair(scan, r.clone())
+                && let Some(s) = self.scans.get_mut(scan)
+            {
+                s.repairs.push(r);
+            }
         }
         self.lay_typed(&self.typed_lines(), 3, cancel)?;
         self.name_all_again();
@@ -294,14 +363,15 @@ impl Reading {
     ) -> Result<Scan, Error> {
         let ink = ink::ink(&page, self.kind, &ink_settings, cancel)?;
         let stroke = stroke(&ink);
-        let mut rows = Vec::new();
-        for line in lines(&ink) {
+        let (mut rows, mut order) = (Vec::new(), Vec::new());
+        for line in lines(&ink, self.kind == Kind::Handwriting) {
             if cancel() {
                 return Err(Error::Cancelled);
             }
             let row = Row::new(&ink, &line, stroke, self.kind == Kind::Handwriting);
             if !row.atoms.is_empty() {
                 rows.push(row);
+                order.push(line.block);
             }
         }
         if rows.is_empty() {
@@ -309,18 +379,21 @@ impl Reading {
         }
         let all: Vec<&Row> = rows.iter().collect();
         let (fonts, unlike) = names::nearest_fonts(&all, &self.shapes);
-        let word_gap = names::word_gap(&all);
+        let word_gaps = names::word_gaps(&all);
         let shapes: Vec<&Shape> = self.shapes.iter().filter(|s| fonts.contains(&s.font)).collect();
         let mut lines = Vec::with_capacity(rows.len());
-        for row in rows {
+        for ((row, word_gap), block) in rows.into_iter().zip(word_gaps).zip(order) {
             if cancel() {
                 return Err(Error::Cancelled);
             }
             let fonts = Arc::new(names::by_fonts(&row, &shapes, &self.names, unlike));
             let learned = self.models.iter().map(|(&n, m)| (n, Arc::new(m.costs(&row)))).collect();
-            lines.push(Lined { row: Arc::new(row), fonts, learned, typed: None, named: Vec::new(), missing: Vec::new(), letters: Arc::default() });
+            lines.push(Lined { fonts, learned, ..Lined::new(row, word_gap, block) });
         }
-        Ok(Scan { picture, page_settings, ink_settings, page, ink: Arc::new(ink), fonts, unlike, word_gap, lines, repairs: Vec::new() })
+        let leftward = names::runs_leftward(lines.iter().map(|l| (&*l.row, l.fonts.as_slice())), &self.names);
+        let mut scan = Scan { picture, page_settings, ink_settings, page, ink: Arc::new(ink), fonts, unlike, lines, repairs: Vec::new() };
+        scan.order(leftward);
+        Ok(scan)
     }
 
     /// Names the lines of a page that are not typed, or one of them.
@@ -328,9 +401,9 @@ impl Reading {
         let Some(s) = self.scans.get_mut(scan) else { return };
         for (_, l) in s.lines.iter_mut().enumerate().filter(|(i, l)| l.typed.is_none() && only.is_none_or(|o| o == *i)) {
             let learned: BTreeMap<u32, Vec<f64>> = l.learned.iter().map(|(&n, v)| (n, v.to_vec())).collect();
-            l.named = names::suggest(&l.row, &mut self.names, &l.fonts, &learned, s.word_gap, s.unlike);
+            l.named = names::suggest(&l.row, &mut self.names, &l.fonts, &learned, l.word_gap, s.unlike);
             l.missing.clear();
-            l.letters = Arc::new(letters(&s.ink, l, &self.names, s.word_gap));
+            l.letters = Arc::new(letters(&s.ink, l, &self.names));
         }
     }
 
@@ -402,7 +475,7 @@ impl Reading {
         let known = Known { fonts: &fonts, learned: &self.models };
         let Laid { letters: named, missing, .. } = names::lay(&l.row, &names::typed(text), &mut self.names, &known, !s.ink.joined, early);
         (l.named, l.missing) = (named, missing);
-        l.letters = Arc::new(letters(&s.ink, l, &self.names, s.word_gap));
+        l.letters = Arc::new(letters(&s.ink, l, &self.names));
     }
 
     /// Lays typed lines again and again, learning their shapes in between.
@@ -459,18 +532,17 @@ impl Reading {
     /// Text for a whole page: with the page's line breaks, or running text, which is broken where
     /// it fits. Lines typed before are typed over. Returns how many lines got text.
     pub fn paste(&mut self, scan: usize, text: &str, cancel: &dyn Fn() -> bool) -> Result<usize, Error> {
-        let Some(s) = self.scans.get(scan) else { return Ok(0) };
-        let width = |l: &Lined| {
-            let x0 = l.row.atoms.iter().map(|a| a.bits.x).min().unwrap_or(0);
-            let x1 = l.row.atoms.iter().map(|a| a.bits.x + a.bits.w).max().unwrap_or(0);
-            x1.saturating_sub(x0) as f64 / l.row.x_height
-        };
-        let sure = |l: &Lined| l.named.iter().map(|n| 1.0 - n.doubt).sum::<f64>() / l.named.len().max(1) as f64;
-        let slots: Vec<Slot> = s.lines.iter().map(|l| Slot { width: width(l), text: self.text(l), sure: sure(l) }).collect();
-        let text: String = text.chars().take(1 << 18).collect();
-        let shares = names::share_out(&text, &slots);
         let mut next = self.clone();
         let Some(s) = next.scans.get_mut(scan) else { return Ok(0) };
+        s.order(names::reads_leftward(text));
+        let width = |l: &Lined| {
+            let (x0, x1) = l.row.extent().unwrap_or_default();
+            (x1 - x0) / l.row.x_height
+        };
+        let sure = |l: &Lined| l.named.iter().map(|n| 1.0 - n.doubt).sum::<f64>() / l.named.len().max(1) as f64;
+        let slots: Vec<Slot> = s.lines.iter().map(|l| Slot { width: width(l), text: text_of(&l.letters), sure: sure(l) }).collect();
+        let text: String = text.chars().take(1 << 18).collect();
+        let shares = names::share_out(&text, &slots);
         for (l, share) in s.lines.iter_mut().zip(shares) {
             l.typed = share;
         }
@@ -482,57 +554,37 @@ impl Reading {
         Ok(here.len())
     }
 
-    /// Changes one letter. Returns whether there was one.
+    /// Changes one letter or adds one. Returns whether there was something to change.
     pub fn repair(&mut self, scan: usize, repair: Repair) -> bool {
-        let Some(s) = self.scans.get(scan) else { return false };
-        let place = |p: Point| s.ink.from_page(s.page.from_scan(p));
-        let (x, y) = place(repair.at);
-        let away = |l: &Lined| (l.row.base.at(x) - 0.5 * l.row.x_height - y).abs();
-        let spans = |l: &&(usize, &Lined)| l.1.row.atoms.iter().any(|a| (a.bits.y as f64..=(a.bits.y + a.bits.h) as f64).contains(&y));
-        let lines: Vec<(usize, &Lined)> = s.lines.iter().enumerate().collect();
-        let near = lines.iter().filter(spans).min_by(|a, b| away(a.1).total_cmp(&away(b.1)));
-        let Some(&(line, l)) = near else { return false };
-        let boxes = |i: usize| l.named.get(i).and_then(|n| l.row.candidates.get(n.candidate)).map(|c| (c.first, c.last, c.x0, c.x1));
-        let off = |i: usize| boxes(i).map_or(f64::MAX, |b| (b.2 - x).max(x - b.3).max(0.0) + 1e-3 * ((b.2 + b.3) / 2.0 - x).abs());
-        let Some(k) = (0..l.named.len()).min_by(|&a, &b| off(a).total_cmp(&off(b))).filter(|&k| off(k) < l.row.x_height) else { return false };
-        let Some((first, last, ..)) = boxes(k) else { return false };
-        let mut row = (*l.row).clone();
-        match &repair.change {
-            Change::Split(at) => row.split(first, last, at.map(|p| place(p).0)),
-            Change::JoinNext => {
-                let leftward = names::reads_leftward(&self.text(l));
-                let other = if leftward { k.checked_sub(1) } else { Some(k + 1) }.and_then(boxes);
-                let Some((f, t, ..)) = other else { return false };
-                row.join(first.min(f), last.max(t), None);
-            }
-            Change::NotALetter => row.remove(first, last),
-            Change::Drag(side, to) => {
-                let to = place(*to);
-                row.drag(first, last, *side, if matches!(side, Side::Left | Side::Right) { to.0 } else { to.1 });
-            }
-            Change::Name(name) => {
-                let name = names::plain(name.trim()).chars().take(16).collect::<String>();
-                let number = (!name.is_empty()).then(|| self.names.number(&name));
-                row.join(first, last, number);
+        let rows = match &repair.change {
+            Change::Add(to, name) => self.with_letter(scan, repair.at, *to, name.as_deref()),
+            _ => self.repaired(scan, &repair).into_iter().collect(),
+        };
+        if rows.is_empty() {
+            return false;
+        }
+        let which: Vec<(usize, usize)> = rows.iter().map(|r| (scan, r.0)).collect();
+        let mut changed = self.names_of(&which);
+        let mut typed = false;
+        for (line, row) in rows {
+            let Some(s) = self.scans.get_mut(scan) else { return false };
+            let fonts: Vec<&Shape> = self.shapes.iter().filter(|x| s.fonts.contains(&x.font)).collect();
+            let Some(l) = s.lines.get_mut(line) else { continue };
+            l.fonts = Arc::new(names::by_fonts(&row, &fonts, &self.names, s.unlike));
+            l.learned = self.models.iter().map(|(&n, m)| (n, Arc::new(m.costs(&row)))).collect();
+            l.row = Arc::new(row);
+            l.named.clear();
+            if l.typed.is_some() {
+                typed = true;
+                self.lay((scan, line), false);
+            } else {
+                self.name_again(scan, Some(line));
             }
         }
-        let before = self.names_of(&[(scan, line)]);
-        let fonts: Vec<&Shape> = self.shapes.iter().filter(|x| s.fonts.contains(&x.font)).collect();
-        let by_fonts = Arc::new(names::by_fonts(&row, &fonts, &self.names, s.unlike));
-        let learned = self.models.iter().map(|(&n, m)| (n, Arc::new(m.costs(&row)))).collect();
-        let Some(s) = self.scans.get_mut(scan) else { return false };
-        s.repairs.push(repair);
-        let Some(l) = s.lines.get_mut(line) else { return false };
-        (l.row, l.fonts, l.learned) = (Arc::new(row), by_fonts, learned);
-        l.named.clear();
-        let typed = l.typed.is_some();
-        if typed {
-            self.lay((scan, line), false);
-        } else {
-            self.name_again(scan, Some(line));
+        if let Some(s) = self.scans.get_mut(scan) {
+            s.repairs.push(repair);
         }
-        let mut changed = before;
-        changed.extend(self.names_of(&[(scan, line)]));
+        changed.extend(self.names_of(&which));
         // Only typed lines and named letters teach.
         if typed || self.samples(None).keys().any(|n| changed.contains(n)) {
             self.learn(&changed, 1, true);
@@ -541,8 +593,104 @@ impl Reading {
         true
     }
 
-    fn text(&self, l: &Lined) -> String {
-        text(&l.letters)
+    /// The line of the letter at a place, with the change made.
+    fn repaired(&mut self, scan: usize, repair: &Repair) -> Option<(usize, Row)> {
+        let s = self.scans.get(scan)?;
+        let place = |p: Point| s.ink.from_page(s.page.from_scan(p));
+        let (x, y) = place(repair.at);
+        // The letter whose box is around the place, by the box whose middle is nearest.
+        let inner = |b: &Rect| ((b.center().x - x).abs() / b.width()).max((b.center().y - y).abs() / b.height());
+        let around = s.boxes().filter(|b| b.2.contains(Point::new(x, y))).min_by(|a, b| inner(&a.2).total_cmp(&inner(&b.2)));
+        let (line, k) = around.map(|b| (b.0, b.1)).or_else(|| {
+            let spans = |l: &Lined| l.row.atoms.iter().any(|a| (a.bits.y as f64..=(a.bits.y + a.bits.h) as f64).contains(&y));
+            let near = s.lines.iter().enumerate().filter(|(_, l)| spans(l)).min_by(|a, b| a.1.away(x, y).total_cmp(&b.1.away(x, y)))?;
+            let off = |b: &Rect| (b.x0 - x).max(x - b.x1).max(0.0) + 1e-3 * (b.center().x - x).abs();
+            let best = s.boxes().filter(|b| b.0 == near.0).min_by(|a, b| off(&a.2).total_cmp(&off(&b.2)))?;
+            (off(&best.2) < near.1.row.x_height).then_some((best.0, best.1))
+        })?;
+        let l = s.lines.get(line)?;
+        let pieces = |i: usize| l.named.get(i).and_then(|n| l.row.candidates.get(n.candidate)).map(|c| (c.first, c.last));
+        let (first, last) = pieces(k)?;
+        let mut row = (*l.row).clone();
+        match &repair.change {
+            Change::Split(at) => row.split(first, last, at.map(|p| place(p).0)),
+            Change::JoinNext => {
+                let leftward = names::reads_leftward(&text_of(&l.letters));
+                let (f, t) = if leftward { k.checked_sub(1) } else { Some(k + 1) }.and_then(pieces)?;
+                row.join(first.min(f), last.max(t), None);
+            }
+            Change::NotALetter => row.remove(first, last),
+            Change::Drag(side, to) => {
+                let to = place(*to);
+                row.drag(first, last, *side, if matches!(side, Side::Left | Side::Right) { to.0 } else { to.1 });
+            }
+            Change::Name(name) => {
+                let number = self.names.given(name);
+                row.join(first, last, number);
+            }
+            Change::Add(..) => return None,
+        }
+        Some((line, row))
+    }
+
+    /// The lines that change when the ink in a box that belongs to no letter becomes one. A box far
+    /// from all lines begins a new one. Empty if there is no such ink.
+    fn with_letter(&mut self, scan: usize, from: Point, to: Point, name: Option<&str>) -> Vec<(usize, Row)> {
+        let name = name.and_then(|n| self.names.given(n));
+        let Some(s) = self.scans.get_mut(scan) else { return Vec::new() };
+        let on_page = |p: Point| s.page.from_scan(p);
+        let area = Rect::from_points(on_page(from), on_page(to));
+        let Some((bits, loose)) = free_ink(s, area) else { return Vec::new() };
+        // Pieces that were left over are part of the new letter now.
+        let mut rows: BTreeMap<usize, Row> = BTreeMap::new();
+        for &(line, atom) in loose.iter().rev() {
+            let Some(l) = s.lines.get(line) else { continue };
+            rows.entry(line).or_insert_with(|| (*l.row).clone()).remove(atom, atom);
+        }
+        let (x, top, foot) = (bits.x as f64 + bits.w as f64 / 2.0, bits.y as f64, (bits.y + bits.h) as f64);
+        let near = |l: &Lined| l.row.beside(bits.x as f64).min(l.row.beside(bits.right())).min(l.row.beside(x));
+        let covers = |l: &Lined| {
+            let (middle, half) = (l.row.base.at(x) - 0.5 * l.row.x_height, 0.5 * l.row.x_height);
+            foot.min(middle + half) - top.max(middle - half) > half
+        };
+        let beside = |l: &Lined| near(l) < BESIDE_LINE * l.row.x_height;
+        let all = || s.lines.iter().enumerate();
+        // An initial over several lines begins the first of them.
+        let first = all().filter(|(_, l)| beside(l) && covers(l)).min_by(|a, b| a.1.row.base.at(x).total_cmp(&b.1.row.base.at(x)));
+        let line = first
+            .or_else(|| all().filter(|(_, l)| covers(l)).min_by(|a, b| near(a.1).total_cmp(&near(b.1))))
+            .or_else(|| {
+                let off = |l: &Lined| l.away(x, (top + foot) / 2.0);
+                all().filter(|(_, l)| beside(l) && off(l) < OFF_LINE * l.row.x_height).min_by(|a, b| off(a.1).total_cmp(&off(b.1)))
+            })
+            .map(|(i, _)| i);
+        // It stands on the baseline that its foot is on, or on none.
+        let hangs = |i: usize| s.lines.get(i).is_some_and(|l| foot > l.row.base.at(x) + l.row.x_height);
+        let stands = line.filter(|&i| hangs(i)).map(|_| {
+            let bases = s.lines.iter().filter(|l| beside(l)).map(|l| (l.row.base.at(x), l.row.x_height));
+            bases
+                .filter(|(b, xh)| (b - foot).abs() < 0.3 * xh)
+                .map(|b| b.0)
+                .min_by(|a, b| (a - foot).abs().total_cmp(&(b - foot).abs()))
+                .unwrap_or(foot)
+        });
+        let line = line.unwrap_or_else(|| {
+            let away = |l: &Lined| l.away(x, (top + foot) / 2.0);
+            let near = s.lines.iter().min_by(|a, b| away(a).total_cmp(&away(b)));
+            let block = near.map_or([0, 0], |l| l.block);
+            let word_gap = near.map_or(1.0, |l| l.word_gap);
+            let at = s.lines.iter().position(|l| l.block == block && l.row.base.at(x) > foot);
+            let at = at.or_else(|| s.lines.iter().rposition(|l| l.block == block).map(|i| i + 1)).unwrap_or(0);
+            let row = Row::empty(crate::lines::Baseline::level(foot), s.ink.x_height, s.ink.joined);
+            s.lines.insert(at, Lined::new(row, word_gap, block));
+            rows = std::mem::take(&mut rows).into_iter().map(|(i, r)| (if i >= at { i + 1 } else { i }, r)).collect();
+            at
+        });
+        if let Some(l) = s.lines.get(line) {
+            let row = rows.entry(line).or_insert_with(|| (*l.row).clone());
+            row.insert(Atom { marked: true, foot: stands, ..Atom::made(bits, None, name) });
+        }
+        rows.into_iter().collect()
     }
 
     pub fn lines(&self, scan: usize) -> Vec<Line> {
@@ -554,7 +702,7 @@ impl Reading {
                 typed: l.typed.clone(),
                 missing: l.missing.clone(),
                 x_height: l.row.x_height / s.ink.scale,
-                text: self.text(l),
+                text: text_of(&l.letters),
             })
             .collect()
     }
@@ -661,10 +809,59 @@ impl Reading {
     }
 }
 
+/// The ink in a box, given in pixels of the page, that belongs to no letter, and the pieces of
+/// lines that it takes with it. Parts of the ink that lie mostly in the box come whole.
+fn free_ink(s: &Scan, area: Rect) -> Option<(Bits, Vec<(usize, usize)>)> {
+    let (ink, wide) = (&s.ink, s.ink.w.max(1));
+    let inside = |x: usize, y: usize| area.contains(ink.to_page(x as f64 + 0.5, y as f64 + 0.5));
+    // Ink of letters, and the pieces without a name that lie mostly in the box.
+    let mut taken = vec![false; ink.labels.len()];
+    let mut loose = Vec::new();
+    for (i, l) in s.lines.iter().enumerate() {
+        let named: BTreeSet<usize> = l.named.iter().filter_map(|n| l.row.candidates.get(n.candidate)).flat_map(|c| c.first..=c.last).collect();
+        for (k, a) in l.row.atoms.iter().enumerate() {
+            let count = a.bits.pixels().filter(|&(x, y)| inside(x, y)).count();
+            if !named.contains(&k) && count as f64 > MOST_OF_A_PART * a.bits.pixels().count() as f64 {
+                loose.push((i, k));
+                continue;
+            }
+            for (x, y) in a.bits.pixels() {
+                if let Some(t) = taken.get_mut(y * wide + x) {
+                    *t = true;
+                }
+            }
+        }
+    }
+    // For each part of the ink its free pixels, in the box and in all.
+    let free = || ink.labels.iter().zip(&taken).enumerate().filter(|(_, (l, t))| **l > 0 && !**t).map(|(i, (l, _))| (*l, i % wide, i / wide));
+    let mut counts: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
+    for (l, ..) in free().filter(|&(_, x, y)| inside(x, y)) {
+        counts.entry(l).or_default().0 += 1;
+    }
+    for (l, ..) in free() {
+        if let Some(c) = counts.get_mut(&l) {
+            c.1 += 1;
+        }
+    }
+    let dot = (ink.smallest_dot * ink.scale).powi(2) * std::f64::consts::FRAC_PI_4;
+    let largest = counts.values().map(|c| c.0).max()?;
+    counts.retain(|_, c| c.0 as f64 >= dot || c.0 == largest);
+    let whole = |l: u32| counts.get(&l).map(|c| c.0 as f64 > MOST_OF_A_PART * c.1 as f64);
+    let pixels: Vec<(usize, usize)> = free().filter(|&(l, x, y)| whole(l).is_some_and(|w| w || inside(x, y))).map(|(_, x, y)| (x, y)).collect();
+    Some((Bits::from_pixels(&pixels)?, loose))
+}
+
+/// Whether most of some texts run to the left; `None` without a letter.
+fn most_leftward<'a>(texts: impl Iterator<Item = &'a str>) -> Option<bool> {
+    let votes: Vec<bool> = texts.filter(|t| t.chars().any(char::is_alphabetic)).map(names::reads_leftward).collect();
+    (!votes.is_empty()).then(|| 2 * votes.iter().filter(|v| **v).count() > votes.len())
+}
+
 /// The letters of a line as others see them.
-fn letters(ink: &Ink, l: &Lined, names: &Names, word_gap: f64) -> Vec<Letter> {
+fn letters(ink: &Ink, l: &Lined, names: &Names) -> Vec<Letter> {
     let row = &l.row;
-    let mut right = f64::MIN;
+    // The pieces of the last two letters: the one before may reach over the last.
+    let mut before: [&[Atom]; 2] = [&[], &[]];
     l.named
         .iter()
         .filter_map(|n| {
@@ -683,10 +880,13 @@ fn letters(ink: &Ink, l: &Lined, names: &Names, word_gap: f64) -> Vec<Letter> {
                 }
             }
             let bounds = bounds?;
-            let base = ink.to_page(0.0, row.base.at((c.x0 + c.x1) / 2.0)).y;
+            let foot = atoms.first().and_then(|a| a.foot).unwrap_or_else(|| row.base.at((c.x0 + c.x1) / 2.0));
+            let base = ink.to_page(0.0, foot).y;
             let cut = |i: usize| row.atoms.get(i).and_then(|a| a.cut).map(|(x, y)| ink.to_page(x, y));
-            let space = c.x0 - right > word_gap * row.x_height && right > f64::MIN;
-            right = right.max(c.x1);
+            let left: Vec<&Bits> = before.iter().flat_map(|b| b.iter()).map(|a| &a.bits).collect();
+            let own: Vec<&Bits> = atoms.iter().map(|a| &a.bits).collect();
+            let space = !left.is_empty() && n.space.unwrap_or_else(|| row.gap(&left, &own) > l.word_gap);
+            before = [before[1], atoms];
             Some(Letter {
                 name: if n.name == u32::MAX { String::new() } else { names.text(n.name).to_string() },
                 doubt: n.doubt,
@@ -701,7 +901,7 @@ fn letters(ink: &Ink, l: &Lined, names: &Names, word_gap: f64) -> Vec<Letter> {
 }
 
 /// Letters from left to right as text in the order of reading.
-fn text(letters: &[Letter]) -> String {
+fn text_of(letters: &[Letter]) -> String {
     let line: String = letters
         .iter()
         .map(|l| {
@@ -793,11 +993,26 @@ mod tests {
         // A letter named by hand stays named after a new angle and a new threshold.
         let at = r.page(0).unwrap().to_scan(r.lines(0)[4].letters[0].bounds.center());
         assert!(r.repair(0, Repair { at, change: Change::Name("K".into()) }));
+        // Ink without a letter gets one by a box, in a typed line and in another.
+        let mut added = Vec::new();
+        for (line, name) in [(1, None), (3, Some("Q".to_string()))] {
+            let b = r.lines(0)[line].letters[0].bounds.inset(4.0);
+            let [from, to] = [b.origin(), Point::new(b.x1, b.y1)].map(|p| r.page(0).unwrap().to_scan(p));
+            assert!(!r.repair(0, Repair { at: from, change: Change::Add(to, name.clone()) }), "it has a letter");
+            let at = r.page(0).unwrap().to_scan(b.center());
+            assert!(r.repair(0, Repair { at, change: Change::NotALetter }));
+            assert!(r.repair(0, Repair { at: from, change: Change::Add(to, name) }));
+            added.push(r.lines(0)[line].letters.len());
+        }
+        assert_eq!(r.lines(0)[1].text, "zoo colon hold nn");
         let (page, ink) = r.settings(0).unwrap();
         let angle = r.page(0).unwrap().angle - 0.3;
         r.set(0, page::Settings { angle: Some(angle), ..page }, ink::Settings { threshold: Some(0.5), ..ink }, GO_ON).unwrap();
         assert_eq!(r.lines(0)[1].typed.as_deref(), Some("zoo colon hold nn"));
         assert!(r.lines(0)[4].text.starts_with('K'), "{}", r.lines(0)[4].text);
+        assert!(r.lines(0)[3].text.starts_with("Qo hound"), "{}", r.lines(0)[3].text);
+        assert_eq!([1, 3].map(|l| r.lines(0)[l].letters.len()).to_vec(), added);
+        assert_eq!(r.repairs(0).len(), 5);
 
         // Running text finds its lines, and the pieces cut out are the letters.
         r.paste(0, &LINES.join(" "), GO_ON).unwrap();

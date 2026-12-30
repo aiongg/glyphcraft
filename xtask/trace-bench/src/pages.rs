@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glyphcraft_geom::{Point, Rect, Shape};
-use glyphcraft_scan::reading::{DOUBTFUL, Reading};
+use glyphcraft_scan::reading::{Change, DOUBTFUL, Reading, Repair};
 use glyphcraft_scan::scripts::Script;
 use glyphcraft_scan::{Kind, Picture};
 use image::{Rgb, RgbImage};
@@ -96,6 +96,9 @@ pub struct Set {
     pub shade: f64,
     /// Every letter drawn a little differently, as by hand.
     pub by_hand: bool,
+    /// Columns side by side, and a line in large type over all of them.
+    pub columns: usize,
+    pub headline: Option<&'static str>,
 }
 
 pub const PLAIN: Set = Set {
@@ -109,23 +112,62 @@ pub const PLAIN: Set = Set {
     tilt: (0.0, 0.0),
     shade: 0.12,
     by_hand: false,
+    columns: 1,
+    headline: None,
 };
 
-pub const SETS: [Set; 6] = [
+/// The gap between columns, and the size of the headline beside the text.
+const GUTTER: f64 = 2.4;
+const HEADLINE: f64 = 1.8;
+
+pub const SETS: [Set; 10] = [
     PLAIN,
     Set { name: "small print", font: "merriweather/Merriweather-Regular.ttf", x: 15.0, turned: -1.3, ..PLAIN },
     Set { name: "photo", font: "caladea/Caladea-Regular.ttf", turned: 2.0, tilt: (14.0, 18.0), shade: 0.45, ..PLAIN },
     Set { name: "photo, steep", font: "liberation-serif/LiberationSerif-Regular.ttf", turned: -4.0, tilt: (-24.0, 28.0), shade: 0.5, ..PLAIN },
     Set { name: "by hand", font: "lxgw-wenkai-lite/LXGWWenKaiLite-Regular.ttf", turned: 0.4, by_hand: true, ..PLAIN },
     Set { name: "right to left", font: "noto-sans-hebrew/NotoSansHebrew-Regular.ttf", text: HEBREW, lines: 10, script: Script::Hebrew, ..PLAIN },
+    Set { name: "two columns", font: "liberation-serif/LiberationSerif-Regular.ttf", x: 20.0, columns: 2, ..PLAIN },
+    Set {
+        name: "headline",
+        font: "caladea/Caladea-Regular.ttf",
+        x: 20.0,
+        turned: -1.0,
+        columns: 2,
+        headline: Some("The last printer of Bristol"),
+        ..PLAIN
+    },
+    Set {
+        name: "three columns",
+        font: "caladea/Caladea-Regular.ttf",
+        x: 20.0,
+        turned: -1.0,
+        columns: 3,
+        headline: Some("The last printer of Bristol"),
+        ..PLAIN
+    },
+    Set {
+        name: "columns, right to left",
+        font: "noto-sans-hebrew/NotoSansHebrew-Regular.ttf",
+        text: HEBREW,
+        lines: 20,
+        script: Script::Hebrew,
+        x: 20.0,
+        columns: 2,
+        headline: Some("הדפוס הישן בקצה הרחוב"),
+        ..PLAIN
+    },
 ];
 
 const LIGATURES: [(&str, char); 5] = [("ffi", '\u{fb03}'), ("ffl", '\u{fb04}'), ("ff", '\u{fb00}'), ("fi", '\u{fb01}'), ("fl", '\u{fb02}')];
 
-/// A page as it was set: the picture, and each line's letters with their boxes in it.
+/// A letter that is known: its name, its box in the picture, a space on its left.
+pub type Known = (String, Rect, bool);
+
+/// A page as it was set: the picture, and each line's letters.
 pub struct Page {
     pub picture: Picture,
-    pub lines: Vec<Vec<(String, Rect)>>,
+    pub lines: Vec<Vec<Known>>,
 }
 
 fn right_to_left(c: char) -> bool {
@@ -141,19 +183,29 @@ pub fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
     let leading = 2.35 * s.x * if s.script == Script::Hebrew { 0.8 } else { 1.0 };
     let space = 0.55 * s.x;
     // Letters with their place on the flat page, x from the left margin.
-    let mut placed: Vec<Vec<(String, Vec<Vec<Point>>)>> = Vec::new();
+    let mut placed: Vec<Vec<(String, Vec<Vec<Point>>, bool)>> = Vec::new();
     let mut widest = 0.0f64;
     let tremble = 0.010 * s.x;
-    for (row, line) in s.text().lines().enumerate() {
-        let base = (row as f64 + 1.0) * leading;
+    let columns = s.columns.max(1);
+    let rows = s.lines.div_ceil(columns);
+    let head = if s.headline.is_some() { 1.0 } else { 0.0 };
+    let (own_scale, own_space) = (scale, space);
+    for (i, line) in s.text().lines().enumerate() {
+        let headline = i == 0 && s.headline.is_some();
+        let i = i.saturating_sub(usize::from(s.headline.is_some()));
+        let larger = if headline { HEADLINE } else { 1.0 };
+        let (scale, space) = (own_scale * larger, own_space * larger);
+        let base = if headline { 1.4 * leading } else { ((i % rows) as f64 + 1.0 + 1.6 * head) * leading };
         let line: String = if line.chars().any(right_to_left) { line.chars().rev().collect() } else { line.to_string() };
         let mut at = 0.0;
         let mut out = Vec::new();
         let mut rest = line.as_str();
+        let mut after_space = false;
         while let Some(c) = rest.chars().next() {
             if c == ' ' {
                 at += space * (0.9 + 0.2 * r.next()) * if s.by_hand { 1.5 } else { 1.0 };
                 rest = &rest[1..];
+                after_space = true;
                 continue;
             }
             let ligature = LIGATURES.iter().filter(|_| !s.by_hand).find(|(text, c)| rest.starts_with(text) && face.letter(*c, scale).is_some());
@@ -179,16 +231,19 @@ pub fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
                 *p = fine;
             }
             if !polygons.is_empty() {
-                out.push((name, polygons));
+                out.push((name, polygons, std::mem::take(&mut after_space)));
             }
             at += advance * grow + gap;
         }
-        widest = widest.max(at);
+        if !headline {
+            widest = widest.max(at);
+        }
         placed.push(out);
     }
     let leftward = s.script == Script::Hebrew;
     let margin = 3.0 * s.x;
-    let (w, h) = (widest + 2.0 * margin, (placed.len() as f64 + 1.0) * leading + 2.0 * margin);
+    let across = widest * columns as f64 + GUTTER * s.x * (columns - 1) as f64;
+    let (w, h) = (across + 2.0 * margin, (rows as f64 + 1.0 + 1.6 * head) * leading + 2.0 * margin);
     // A camera over the middle of the page.
     let (turned, side, below) = (s.turned.to_radians(), s.tilt.0.to_radians(), s.tilt.1.to_radians());
     let away = 1.9 * w.max(h);
@@ -202,12 +257,18 @@ pub fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
     let (wu, hu) = (w.ceil() as usize, h.ceil() as usize);
     let mut layer = vec![0.0f32; wu * hu];
     let mut lines = Vec::new();
-    for words in placed {
+    for (i, words) in placed.into_iter().enumerate() {
         // Right-to-left lines end at the left: they are set to the right margin.
         let own = words.iter().flat_map(|w| w.1.iter().flatten()).map(|p| p.x).fold(0.0, f64::max);
-        let shift = if leftward { widest - own } else { 0.0 };
+        let column = i.saturating_sub(usize::from(s.headline.is_some())) / rows;
+        let column = if leftward { columns - 1 - column.min(columns - 1) } else { column };
+        let shift = if i == 0 && s.headline.is_some() {
+            (across - own) / 2.0
+        } else {
+            column as f64 * (widest + GUTTER * s.x) + if leftward { widest - own } else { 0.0 }
+        };
         let mut letters = Vec::new();
-        for (name, mut polygons) in words {
+        for (name, mut polygons, after_space) in words {
             let mut bounds: Option<Rect> = None;
             for p in polygons.iter_mut().flatten() {
                 *p = project(Point::new(p.x + shift, p.y));
@@ -223,7 +284,7 @@ pub fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
                     layer[y * wu + x] = layer[y * wu + x].max(*c);
                 }
             }
-            letters.push((name, b));
+            letters.push((name, b, after_space));
         }
         lines.push(letters);
     }
@@ -289,11 +350,15 @@ pub struct Score {
     /// Wrong letters that are shown as doubtful, and right ones that are.
     warned: usize,
     alarms: usize,
+    /// Words that begin inside a line; spaces that were not found, and those inside a word.
+    words: usize,
+    lost: usize,
+    false_spaces: usize,
 }
 
 impl Set {
     pub fn text(&self) -> String {
-        self.text.lines().map(str::trim).cycle().take(self.lines).collect::<Vec<_>>().join("\n")
+        self.headline.into_iter().chain(self.text.lines().map(str::trim).cycle().take(self.lines)).collect::<Vec<_>>().join("\n")
     }
 }
 
@@ -301,7 +366,18 @@ impl Score {
     pub fn short(&self) -> String {
         let share = |n: usize| 100.0 * n as f64 / self.letters.max(1) as f64;
         let wrong = self.found - self.right;
-        format!("found {:.1} right {:.1} (doubtful: {} of {wrong} wrong, {} right)", share(self.found), share(self.right), self.warned, self.alarms)
+        // Of the places between two letters, those with and without a space as they should be.
+        let spaces = 100.0 - share(self.lost + self.false_spaces);
+        format!(
+            "found {:.1} right {:.1} (doubtful: {} of {wrong} wrong, {} right) spaces {spaces:.1} ({} of {} lost, {} false)",
+            share(self.found),
+            share(self.right),
+            self.warned,
+            self.alarms,
+            self.lost,
+            self.words,
+            self.false_spaces
+        )
     }
 }
 
@@ -312,29 +388,32 @@ fn overlap(a: Rect, b: Rect) -> f64 {
 }
 
 /// Letters of the first page against boxes in its scan, without the first `skip` lines.
-pub fn score(reading: &Reading, truth: &[Vec<(String, Rect)>], skip: usize) -> Score {
+pub fn score(reading: &Reading, truth: &[Vec<Known>], skip: usize) -> Score {
     score_of(reading, 0, truth, skip)
 }
 
-pub fn score_of(reading: &Reading, scan: usize, truth: &[Vec<(String, Rect)>], skip: usize) -> Score {
+pub fn score_of(reading: &Reading, scan: usize, truth: &[Vec<Known>], skip: usize) -> Score {
     let mut out = Score::default();
     let Some(page) = reading.page(scan) else { return out };
-    let mut seen: Vec<(Rect, String, f64)> = Vec::new();
+    let mut seen: Vec<(Rect, String, f64, bool)> = Vec::new();
     for l in reading.lines(scan) {
         for x in l.letters.iter() {
             let b = x.bounds;
             let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)].map(|c| page.to_scan(c.into()));
             let r = corners.iter().fold(Rect::from_points(corners[0], corners[0]), |r, p| r.union_pt(*p));
-            seen.push((r, x.name.clone(), x.doubt));
+            seen.push((r, x.name.clone(), x.doubt, x.space));
         }
     }
-    for (name, place) in truth.iter().skip(skip).flatten() {
+    for (name, place, space) in truth.iter().skip(skip).flatten() {
         out.letters += 1;
+        out.words += usize::from(*space);
         let best = seen.iter().map(|s| (overlap(s.0, *place), s)).max_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((share, s)) = best
             && share > 0.5
         {
             out.found += 1;
+            out.lost += usize::from(*space && !s.3);
+            out.false_spaces += usize::from(!*space && s.3);
             let right = s.1 == *name;
             out.right += usize::from(right);
             if !right && std::env::var_os("TRACE_BENCH_TEXT").is_some() {
@@ -348,7 +427,7 @@ pub fn score_of(reading: &Reading, scan: usize, truth: &[Vec<(String, Rect)>], s
 }
 
 /// The page with boxes and names. Wrong names are red.
-fn picture(reading: &Reading, truth: &[Vec<(String, Rect)>], fonts: &Path) -> Option<RgbImage> {
+fn picture(reading: &Reading, truth: &[Vec<Known>], fonts: &Path) -> Option<RgbImage> {
     let page = reading.page(0)?;
     let zoom = (22.0 / reading.x_height()).min(2.0);
     let (w, h) = ((f64::from(page.ink.width()) * zoom) as u32, (f64::from(page.ink.height()) * zoom) as u32);
@@ -402,27 +481,19 @@ fn picture(reading: &Reading, truth: &[Vec<(String, Rect)>], fonts: &Path) -> Op
 }
 
 /// The three ways of naming a page: nothing typed, the first lines typed, all pasted.
-fn measure(
-    name: &str,
-    mut reading: Reading,
-    text: &str,
-    truth: Option<&[Vec<(String, Rect)>]>,
-    out: &Path,
-    fonts: &Path,
-    note: &str,
-) -> Result<(), String> {
+fn measure(name: &str, mut reading: Reading, text: &str, truth: Option<&[Vec<Known>]>, out: &Path, fonts: &Path, note: &str) -> Result<(), String> {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let mut pasted = reading.clone();
     let begun = Instant::now();
     let taken = pasted.paste(0, text, &|| false).map_err(|e| e.to_string())?;
     let paste = begun.elapsed().as_secs_f64();
     // Without known places the pasted text gives them.
-    let own: Vec<Vec<(String, Rect)>> = match truth {
+    let own: Vec<Vec<Known>> = match truth {
         Some(t) => t.to_vec(),
         None => {
             let page = pasted.page(0).ok_or("no page")?;
             let to_scan = |b: Rect| Rect::from_points(page.to_scan(b.origin()), page.to_scan(Point::new(b.x1, b.y1)));
-            pasted.lines(0).iter().map(|l| l.letters.iter().map(|x| (x.name.clone(), to_scan(x.bounds))).collect()).collect()
+            pasted.lines(0).iter().map(|l| l.letters.iter().map(|x| (x.name.clone(), to_scan(x.bounds), x.space)).collect()).collect()
         }
     };
     let file = name.replace([' ', ','], "-");
@@ -492,6 +563,15 @@ pub fn open(path: &Path, fonts: &Path) -> Result<(String, Reading, String, Strin
     let begun = Instant::now();
     reading.add(picture, Default::default(), Default::default(), &|| false).map_err(|e| format!("{name}: {e}"))?;
     let note = note(&reading, begun);
+    // Boxes drawn by a person: the corners in pixels of the scan, and a name or none.
+    for line in std::fs::read_to_string(path.with_extension("box")).unwrap_or_default().lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let place = |i: usize| words.get(i).and_then(|w| w.parse::<f64>().ok()).unwrap_or(f64::NAN);
+        let change = Change::Add(Point::new(place(2), place(3)), words.get(4).map(ToString::to_string));
+        let begun = Instant::now();
+        let done = reading.repair(0, Repair { at: Point::new(place(0), place(1)), change });
+        println!("box of {name} {line}: {done}, {:.0} ms", begun.elapsed().as_secs_f64() * 1000.0);
+    }
     Ok((name, reading, text, note))
 }
 

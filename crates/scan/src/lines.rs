@@ -1,6 +1,7 @@
 //! The lines of text on a page: where the rows of ink stand out, which parts belong to each, and
 //! the baseline under them.
 
+use crate::columns::{Block, blocks};
 use crate::ink::{Ink, Part, usual_height};
 
 /// Blur of the row counts in x-heights: larger melts close lines together.
@@ -78,12 +79,14 @@ pub(crate) struct Line {
     pub x_height: f64,
     /// Parts of the ink; of a part that touched two lines, the rows of it that belong here.
     pub pieces: Vec<Part>,
+    /// The place of its block of text in the order of reading, see [`Block::order`].
+    pub block: [usize; 2],
 }
 
 /// Peaks of the row counts, from the top.
-fn peaks(ink: &Ink) -> Vec<f64> {
+fn peaks(ink: &Ink, parts: &[Part]) -> Vec<f64> {
     let xh = ink.x_height;
-    let kept = kept(ink, |p| p.h as f64 <= 3.4 * xh && (p.h as f64 > 0.3 * xh));
+    let kept = kept(parts, |p| p.h as f64 <= 3.4 * xh && (p.h as f64 > 0.3 * xh));
     let mut rows = vec![0.0f64; ink.h];
     for (row, count) in ink.labels.chunks(ink.w.max(1)).zip(&mut rows) {
         *count = row.iter().filter(|l| kept.get(**l as usize) == Some(&true)).count() as f64;
@@ -124,10 +127,10 @@ fn peaks(ink: &Ink) -> Vec<f64> {
 }
 
 /// For each label whether its part is wanted.
-fn kept(ink: &Ink, wanted: impl Fn(&Part) -> bool) -> Vec<bool> {
-    let most = ink.parts.iter().map(|p| p.label).max().unwrap_or(0) as usize;
+fn kept(parts: &[Part], wanted: impl Fn(&Part) -> bool) -> Vec<bool> {
+    let most = parts.iter().map(|p| p.label).max().unwrap_or(0) as usize;
     let mut kept = vec![false; most + 1];
-    for p in ink.parts.iter().filter(|p| wanted(p)) {
+    for p in parts.iter().filter(|p| wanted(p)) {
         if let Some(k) = kept.get_mut(p.label as usize) {
             *k = true;
         }
@@ -154,9 +157,9 @@ fn cut_out(ink: &Ink, p: &Part, y0: usize, y1: usize) -> Option<Part> {
 }
 
 /// Every part to the line whose band of small letters it covers most, or that is nearest.
-fn assign(ink: &Ink, middles: &[(Baseline, f64)]) -> Vec<Vec<Part>> {
+fn assign(ink: &Ink, parts: &[Part], middles: &[(Baseline, f64)]) -> Vec<Vec<Part>> {
     let mut out: Vec<Vec<Part>> = vec![Vec::new(); middles.len()];
-    for p in &ink.parts {
+    for p in parts {
         let (x, top, bottom) = (p.x as f64 + p.w as f64 / 2.0, p.y as f64, (p.y + p.h) as f64);
         let middle = |k: usize| middles.get(k).map_or(0.0, |(b, xh)| b.at(x) - 0.5 * xh);
         let size = |k: usize| middles.get(k).map_or(1.0, |m| m.1);
@@ -288,20 +291,28 @@ fn columns(ink: &Ink, pieces: &[Part], before: &Baseline, xh: f64) -> Vec<(f64, 
         .collect()
 }
 
-pub(crate) fn lines(ink: &Ink) -> Vec<Line> {
+/// The lines of the page in the order of reading, for text that runs to the right.
+pub(crate) fn lines(ink: &Ink, hand: bool) -> Vec<Line> {
+    let mut out: Vec<Line> = blocks(ink, hand).iter().flat_map(|b| of_block(ink, b)).collect();
+    out.truncate(MOST_LINES);
+    out
+}
+
+fn of_block(ink: &Ink, block: &Block) -> Vec<Line> {
     let xh = ink.x_height;
-    let mut middles: Vec<(Baseline, f64)> = peaks(ink).into_iter().map(|y| (Baseline::level(y + 0.5 * xh), xh)).collect();
-    let mut given = assign(ink, &middles);
+    let parts = &block.parts;
+    let mut middles: Vec<(Baseline, f64)> = peaks(ink, parts).into_iter().map(|y| (Baseline::level(y + 0.5 * xh), xh)).collect();
+    let mut given = assign(ink, parts, &middles);
     for _ in 0..2 {
         for (m, pieces) in middles.iter_mut().zip(&given) {
             *m = baseline(ink, pieces, &m.0, xh);
         }
-        given = assign(ink, &middles);
+        given = assign(ink, parts, &middles);
     }
     middles
         .into_iter()
         .zip(given)
         .filter(|((_, xh), pieces)| pieces.iter().any(|p| p.h as f64 > 0.55 * xh))
-        .map(|((base, x_height), pieces)| Line { base, x_height, pieces })
+        .map(|((base, x_height), pieces)| Line { base, x_height, pieces, block: block.order })
         .collect()
 }
