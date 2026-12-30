@@ -107,7 +107,7 @@ what = "What is switched on in the tab, and the zoom."
 how = "At the lower edge, in every tab with lines."
 when = "v1"
 ref = "Glyphs"
-serves = ["11.6", "7.2.2", "11.7", "11.9", "12.1.5"]
+serves = ["11.6", "7.2.2", "11.7", "11.9", "12.1.5", "3.2.6"]
 rows = [
   { label = "Eye", serves = ["11.6", "9.2.2"], note = "opens the preview strip" },
   { label = "Features", serves = ["7.2.2"], note = "names what is on; a triangle: glyphs changed since the last update; a red sign: an error in the code" },
@@ -119,6 +119,8 @@ rows = [
   { label = "Left to Right", level = 1, serves = ["11.7"] },
   { label = "Right to Left", level = 1, serves = ["11.7"] },
   { label = "Top to Bottom", level = 1, serves = ["11.8"], note = "columns" },
+  { label = "Upright Box", serves = ["3.2.6"], note = "only in a master with an italic angle" },
+  { label = "Slanted Box", serves = ["3.2.6"], note = "beside it" },
   { label = "Zoom field", serves = ["12.1.5"], note = "in percent, at the right" },
 ]
 

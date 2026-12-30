@@ -16,7 +16,7 @@ ref = "Glyphs"
 serves = ["2.5.1", "2.5.3"]
 buttons = "*Cancel*, **Change Bold** (it says the verb of the filter, or *Apply 3*)"
 rows = [
-  { label = "Change Weight", serves = ["2.3.1"], note = "*Stems* by how much, horizontal strokes with a chain; *Keep*: sides, width or counters" },
+  { label = "Change Weight", serves = ["2.3.1"], note = "thick and thin strokes, now → then, with a chain; *Light*, *Bold*; *Keep*: sides, width or counters" },
   { label = "Adjust Stems", serves = ["2.3.1"], note = "vertical or horizontal; *Range*, *Width*" },
   { label = "Condense / Extend", serves = ["2.3.3"], note = "insides and sidebearings in percent" },
   { label = "Change x-Height", serves = ["2.3.4"], note = "new height", when = "later" },
@@ -29,7 +29,8 @@ rows = [
   { label = "Extrude", serves = ["2.4.3"], note = "length, angle; the letter cut out of the shadow, or filled" },
   { label = "Hatch", serves = ["2.4.3"], note = "spacing, thickness, angle, start; *Open lines*" },
   { label = "Roughen", serves = ["2.4.3"], note = "*Length*, *Horizontal*, *Vertical*" },
-  { label = "Trace Image", serves = ["1.5.2"], note = "*Threshold*, *Smallest dot*, *Precision*" },
+  { label = "Trace Image", serves = ["1.5.2"], note = "*Tolerance*, *Corners*, *Offset*, *Stems*; *Replace*, *Add* or *Background*; *Average of 6* or *This Image*" },
+  { label = "All Masters", serves = ["2.3.1", "2.3.2", "2.3.3"], note = "the button *nn* at the upper right: off, the master you see; on, all" },
   { heading = "Several steps", serves = ["2.5.1"] },
   { label = "Add Step", serves = ["2.5.1"], note = "behind **…**: a filter or a *Path* command; drag to reorder" },
   { label = "Remove Step", serves = ["2.5.1"], note = "behind **…**" },

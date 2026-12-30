@@ -119,6 +119,7 @@ rows = [
   { label = "Check", serves = ["13.1.1"], note = "opens the window Checks" },
   { line = true },
   { label = "Compare…", serves = ["13.2.1", "13.2.2"] },
+  { label = "Links…", serves = ["1.5.7"] },
   { line = true },
   { label = "Generate Instances…", serves = ["9.1.5"] },
 ]
@@ -566,7 +567,7 @@ what = "The picture behind the letter."
 how = "Right-click the picture."
 when = "v1"
 ref = "Glyphs"
-serves = ["1.5.1", "1.5.2"]
+serves = ["1.5.1", "1.5.2", "1.5.4", "1.5.5", "1.5.6", "1.5.7"]
 rows = [
   { label = "Cut", key = "⌘X", serves = ["1.5.1"] },
   { label = "Copy", key = "⌘C", serves = ["1.5.1"] },
@@ -574,7 +575,16 @@ rows = [
   { label = "Delete", key = "⌫", serves = ["1.5.1"] },
   { line = true },
   { label = "Trace…", serves = ["1.5.2"] },
-  { label = "Set Crop to Layer Bounds", serves = ["1.5.1"] },
+  { label = "Open in Trace Pages", serves = ["1.5.4"] },
+  { label = "Add Adjustment", serves = ["1.5.6"] },
+  { label = "Levels", level = 1, serves = ["1.5.6"] },
+  { label = "Invert", level = 1, serves = ["1.5.6"] },
+  { label = "Even Paper", level = 1, serves = ["1.5.6"] },
+  { label = "Straighten", level = 1, serves = ["1.5.6"] },
+  { label = "Add Mask", serves = ["1.5.5"] },
+  { line = true },
+  { label = "Show in Links", serves = ["1.5.7"] },
+  { label = "Relink…", serves = ["1.5.7"] },
   { line = true },
   { label = "Lock", serves = ["1.5.1"], note = "becomes *Unlock*" },
 ]

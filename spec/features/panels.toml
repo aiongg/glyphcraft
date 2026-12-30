@@ -154,6 +154,8 @@ rows = [
   { label = "Color", level = 2, serves = ["16.1.2", "16.1.3"], note = "the color drawing of this master, with its own shapes" },
   { label = "Axis layer", level = 2, serves = ["5.2.5"], note = "in a component with axes of its own, such as Width 100" },
   { label = "Background", level = 2, serves = ["4.2.1"], note = "any number, with the scratch paper sign; click to draw in it, double-click to rename, drag it to another master, with ⌥ a copy" },
+  { label = "Picture", level = 2, serves = ["1.5.1", "1.5.5"], note = "with its mask as a second small picture; ⇧-click hides the mask" },
+  { label = "Adjustment", level = 3, serves = ["1.5.6"], note = "folded under its picture, the first one applied at the bottom" },
   { label = "Versions", level = 2, serves = ["4.1.1", "4.1.2"], note = "one row with their number, closed at first; the newest first, each with its day; double-click a name to rename; drag one onto its master to use it" },
   { label = "Intermediate layer", level = 1, serves = ["9.2.5"], note = "in its place between them, such as Weight 600; double-click to change it" },
   { label = "Background for all masters", serves = ["4.2.1"], note = "at the very bottom; while a background is dragged, *All Masters* marks where to drop it" },
@@ -410,10 +412,13 @@ what = "A selected picture behind the letter."
 how = "At the right from the start. *Window › Properties*."
 when = "v1"
 ref = "Glyphs"
-serves = ["1.5.1"]
+serves = ["1.5.1", "1.5.6", "1.5.7"]
 rows = [
   { label = "File", serves = ["1.5.1"], note = "name and place; a mark when it is missing" },
-  { label = "Crop", serves = ["1.5.1"], note = "four numbers" },
+  { label = "Relink…", serves = ["1.5.7"], note = "when the file is missing" },
+  { label = "Opacity", serves = ["1.5.1"], note = "in percent" },
+  { label = "Adjustment", serves = ["1.5.6"], note = "its numbers while its row is selected: black and white point, angle and tilt" },
+  { label = "Glyphs", serves = ["1.5.6"], note = "all of the page, or only this one" },
 ]
 
 [[group.f]]

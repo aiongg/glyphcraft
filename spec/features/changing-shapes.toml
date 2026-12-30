@@ -210,15 +210,17 @@ when = "v1"
 ref = "FontForge"
 fix = "In Glyphs, *Offset Curve* does this only in part."
 details = [
-  "You type by how much each stem grows. A minus makes it lighter.",
-  "Horizontal strokes grow by the same; a chain opens a number of their own, such as 40 and 25, or 40 and 0.",
+  "You type the thickness you want for thick and for thin strokes. The one now stands before it, such as 156 → 280 and 96 → 118. *(ours)*",
+  "How thick a stroke is decides how much it grows, not its direction. *(ours)*",
+  "With the chain closed, thin strokes follow the thick ones as designers of open fonts draw them. *(ours)*",
+  "*Light* and *Bold* fill in usual numbers, from a Regular only. *(ours)*",
   "Baseline, x-height, cap height and overshoots stay. No node is added.",
   "The sidebearings stay, so the width changes. *Keep width* holds it instead.",
   "*Keep counters* keeps the insides open and widens the letter.",
   "Anchors move with their stems.",
   "In a letter made of components, the letters they show change (not marks), and the letter follows. The window lists what changes unselected.",
   "Too much for a thin part: that letter stays as it was, and is named.",
-  "*Masters*: the one you see, or all.",
+  "*All Masters*: you type units to add, because each master has a thickness of its own.",
   "*Filter › Adjust Stems*: only stems within a width range, to one value. Diagonals stay. Components as above.",
 ]
 # Left out: choice of method (Latin or CJK), serif height and zone fields

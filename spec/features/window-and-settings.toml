@@ -358,3 +358,13 @@ details = [
   "Counts at once.",
 ]
 
+[[group.f]]
+id = "12.2.14"
+name = "Start window"
+what = "What shows when no font is open."
+how = "*Settings › Files › Show Start Window*"
+when = "v1"
+ref = "ours"
+details = [
+  "On at the start. Off: only the menus stay.",
+]

@@ -35,7 +35,7 @@ when = "v1"
 ref = "Glyphs"
 fix = "Glyphs doesn’t say what is missing in a finished font."
 details = [
-  "**Our format:** everything comes back as saved.",
+  "**Our format:** everything comes back as saved, from a folder or a single file.",
   "**Glyphs files and packages:** everything comes in. What our app doesn’t use is kept for saving back.",
   "**UFO:** one master. Data from other apps is kept.",
   "**Designspace:** its UFOs open together as masters of one font, with axes and instances.",
@@ -187,6 +187,22 @@ open = [
   ["Use the same text file layout as Glyphs?", "yes, so files move both ways."],
 ]
 # Left out: Reading spacing from Glyphs or UFO files, PFM files, and kerning from feature files.
+
+[[group.f]]
+id = "14.1.9"
+name = "Font as a folder"
+what = "A file for each glyph, made for version control."
+how = "⌘S of a new font; an older one: ⇧⌘S › *Format*"
+when = "v1"
+ref = "ours"
+details = [
+  "One file per glyph with all its masters, one per master for kerning, one per feature. Plain text.",
+  "Saving writes only the files that changed. All of them, or none.",
+  "Open tabs and what is visible stand in a file of their own that Git leaves out.",
+  "On a Mac the folder is one document. Elsewhere open `font.glyphcraft` in it.",
+  "*GlyphCraft, Single File* is the other choice. A font you have stays as it is.",
+  "Pictures are linked; *Copy to Font Folder* puts them inside (1.5.7).",
+]
 
 [[group]]
 number = "14.2"
@@ -435,3 +451,14 @@ open = [
   ["Where are pixels drawn?", "In the line, like outlines, with pixel tools shown only for bitmap work."],
 ]
 # Left out: a separate bitmap editor window.
+
+[[group.f]]
+id = "14.2.12"
+name = "Split large font"
+what = "A font with more than 65,535 glyphs is exported as several files."
+how = "⌘E"
+when = "v1"
+ref = "ours"
+details = [
+  "A font file can hold at most 65,535 glyphs.",
+]
