@@ -270,9 +270,15 @@ pub(crate) fn two_groups(values: impl Iterator<Item = f32>) -> f64 {
 /// The areas, in pixels, of the connected parts of `mask` that equal `want`; `corners` counts
 /// pixels that touch at a corner as connected.
 pub(crate) fn parts(mask: &[bool], w: usize, want: bool, corners: bool) -> Vec<usize> {
-    let mut seen = vec![false; mask.len()];
-    let mut stack = Vec::new();
     let mut out = Vec::new();
+    each_part(mask, w, want, corners, &mut |part| out.push(part.len()));
+    out
+}
+
+/// The pixels of each of those parts.
+pub(crate) fn each_part(mask: &[bool], w: usize, want: bool, corners: bool, each: &mut dyn FnMut(&[usize])) {
+    let mut seen = vec![false; mask.len()];
+    let mut part = Vec::new();
     for start in 0..mask.len() {
         if mask.get(start) != Some(&want) || seen.get(start) == Some(&true) {
             continue;
@@ -280,27 +286,61 @@ pub(crate) fn parts(mask: &[bool], w: usize, want: bool, corners: bool) -> Vec<u
         if let Some(s) = seen.get_mut(start) {
             *s = true;
         }
-        stack.push(start);
-        let mut area = 0;
-        while let Some(i) = stack.pop() {
-            area += 1;
-            let (x, y) = ((i % w) as isize, (i / w) as isize);
-            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)].into_iter().take(if corners { 8 } else { 4 }) {
-                let (nx, ny) = (x + dx, y + dy);
-                if nx < 0 || ny < 0 || nx as usize >= w {
-                    continue;
-                }
-                let n = ny as usize * w + nx as usize;
+        part.clear();
+        part.push(start);
+        let mut next = 0;
+        while let Some(&i) = part.get(next) {
+            next += 1;
+            for n in beside(i, w, corners) {
                 if mask.get(n) == Some(&want)
                     && let Some(s) = seen.get_mut(n)
                     && !*s
                 {
                     *s = true;
-                    stack.push(n);
+                    part.push(n);
                 }
             }
         }
-        out.push(area);
+        each(&part);
+    }
+}
+
+/// The pixels at the sides of one, with `corners` also those at its corners. Under the last row they don't exist.
+fn beside(i: usize, w: usize, corners: bool) -> impl Iterator<Item = usize> {
+    let (x, y) = ((i % w.max(1)) as isize, (i / w.max(1)) as isize);
+    [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)].into_iter().take(if corners { 8 } else { 4 }).filter_map(
+        move |(dx, dy)| {
+            let (nx, ny) = (x + dx, y + dy);
+            (nx >= 0 && ny >= 0 && (nx as usize) < w).then(|| ny as usize * w + nx as usize)
+        },
+    )
+}
+
+/// Every hollow filled up to the lowest place of its rim; what slopes down to the edge stays.
+pub(crate) fn filled(field: &Field) -> Field {
+    use std::cmp::Reverse;
+    let height = |v: f32| (v * 65_535.0) as u32;
+    let mut out = field.clone();
+    let mut seen = vec![false; field.v.len()];
+    let mut rim = std::collections::BinaryHeap::new();
+    for (i, (s, &v)) in seen.iter_mut().zip(&field.v).enumerate() {
+        let (x, y) = (i % field.w.max(1), i / field.w.max(1));
+        if x == 0 || y == 0 || x + 1 == field.w || y + 1 == field.h {
+            *s = true;
+            rim.push(Reverse((height(v), i)));
+        }
+    }
+    while let Some(Reverse((_, i))) = rim.pop() {
+        let level = out.v.get(i).copied().unwrap_or(0.0);
+        for n in beside(i, field.w, true) {
+            if let (Some(s), Some(v)) = (seen.get_mut(n), out.v.get_mut(n))
+                && !*s
+            {
+                *s = true;
+                *v = v.max(level);
+                rim.push(Reverse((height(*v), n)));
+            }
+        }
     }
     out
 }

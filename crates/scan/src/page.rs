@@ -7,7 +7,7 @@
 
 use glyphcraft_geom::{Point, Vec2};
 
-use crate::raster::{Field, cubic, extreme, two_groups};
+use crate::raster::{Field, cubic, each_part, extreme, filled, two_groups};
 use crate::{Error, MAX_PIXELS, Picture};
 
 /// The shorter side, in pixels, of the small picture in which the paper is estimated.
@@ -17,6 +17,15 @@ const PAPER_SIDE: f64 = 500.0;
 const PAPER_GAP: usize = 12;
 /// Blur of the paper in pixels of that small picture: larger evens out less of small stains.
 const PAPER_BLUR: f64 = 8.0;
+/// A solid shape larger than that gap is ink, not dark paper, from this share of the darkest ink on: smaller takes more
+/// shadows and gray boxes for ink. The second is the least, for a picture with next to nothing on it.
+const SOLID: f32 = 0.6;
+const LEAST_SOLID: f32 = 0.3;
+/// The share of the pixels that is darker than what counts as the darkest ink.
+const DARKEST: f64 = 0.001;
+/// It is dark paper with writing on it if more than this share of it is darker than the rest by at least the second.
+const WRITTEN: f64 = 0.002;
+const WRITING: f32 = 0.2;
 /// The longer side, in pixels, of the small picture in which the angle is sought.
 const ANGLE_SIDE: f64 = 1200.0;
 /// Most inked pixels the angle is judged by: more is slower and finer.
@@ -106,29 +115,72 @@ impl Page {
     }
 }
 
-/// The brightness of the paper alone, in a small picture, and its scale.
-fn paper(scan: &Picture) -> (Field, f64) {
+/// The brightness of the paper alone, in a small picture.
+struct Paper {
+    even: Field,
+    /// The same with solid shapes larger than [`PAPER_GAP`] taken for paper. The angle is judged by it: one large shape
+    /// would outweigh the lines of text.
+    with_solids: Field,
+    scale: f64,
+}
+
+fn paper(scan: &Picture) -> Paper {
     let scale = (PAPER_SIDE / f64::from(scan.width.min(scan.height))).min(1.0);
     let mut bright = Field::of(scan).scaled(scale);
     bright.v.iter_mut().for_each(|v| *v = 1.0 - *v);
     let closed = extreme(&extreme(&bright, PAPER_GAP, true), PAPER_GAP, false);
-    // Blurred with the edge carried on, so that the paper does not darken toward it.
+    let with_solids = smooth(&closed);
+    let even = without_solids(&bright, closed).map_or_else(|| with_solids.clone(), |f| smooth(&f));
+    Paper { even, with_solids, scale }
+}
+
+/// The paper under the solid shapes on it that are too large for [`PAPER_GAP`]; `None` if there are none. What reaches the edge
+/// of the picture stays: that is the table around the page, or a shadow.
+fn without_solids(bright: &Field, mut closed: Field) -> Option<Field> {
+    let around = filled(&closed);
+    let darker = |of: &Field| -> Vec<f32> { of.v.iter().zip(&around.v).map(|(&v, &a)| darkness(1.0 - v, a)).collect() };
+    let (ink, solid) = (darker(bright), darker(&closed));
+    let mut sorted = ink.clone();
+    let at = ((sorted.len() as f64 * (1.0 - DARKEST)) as usize).min(sorted.len().saturating_sub(1));
+    let darkest = if sorted.is_empty() { 0.0 } else { *sorted.select_nth_unstable_by(at, f32::total_cmp).1 };
+    let least = (SOLID * darkest).max(LEAST_SOLID);
+    let mask: Vec<bool> = solid.iter().map(|&d| d >= least).collect();
+    let mut any = false;
+    each_part(&mask, closed.w, true, true, &mut |part| {
+        // By the shape as a whole: along a round edge the closed picture is paler than the ink there.
+        let whole = part.iter().filter_map(|&i| solid.get(i)).sum::<f32>() / part.len().max(1) as f32;
+        let written = part.iter().filter(|&&i| ink.get(i).is_some_and(|d| *d > whole + WRITING)).count();
+        if written as f64 > WRITTEN * part.len() as f64 {
+            return;
+        }
+        any = true;
+        for &i in part {
+            if let (Some(v), Some(a)) = (closed.v.get_mut(i), around.v.get(i)) {
+                *v = *a;
+            }
+        }
+    });
+    any.then_some(closed)
+}
+
+/// Blurred with the edge carried on, so that the paper does not darken toward it.
+fn smooth(paper: &Field) -> Field {
     let pad = (3.0 * PAPER_BLUR) as usize;
-    let mut wide = Field::new(closed.w + 2 * pad, closed.h + 2 * pad, 0.0);
+    let mut wide = Field::new(paper.w + 2 * pad, paper.h + 2 * pad, 0.0);
     for y in 0..wide.h {
         for x in 0..wide.w {
             let inside = |v: usize, n: usize| v.saturating_sub(pad).min(n.saturating_sub(1)) as isize;
-            wide.set(x, y, closed.get(inside(x, closed.w), inside(y, closed.h)));
+            wide.set(x, y, paper.get(inside(x, paper.w), inside(y, paper.h)));
         }
     }
     let blurred = wide.blurred(PAPER_BLUR);
-    let mut out = Field::new(closed.w, closed.h, 1.0);
+    let mut out = Field::new(paper.w, paper.h, 1.0);
     for y in 0..out.h {
         for x in 0..out.w {
             out.set(x, y, blurred.get((x + pad) as isize, (y + pad) as isize));
         }
     }
-    (out, scale)
+    out
 }
 
 /// How much darker than its paper.
@@ -356,11 +408,11 @@ pub fn page(scan: &Picture, settings: &Settings, cancel: &dyn Fn() -> bool) -> R
     if settings.angle.is_some_and(|a| !(a.abs() <= 180.0)) {
         return Err(Error::BadSetting("the angle must be from -180 to 180 degrees"));
     }
-    let (paper, paper_scale) = paper(scan);
+    let Paper { even: paper, with_solids, scale: paper_scale } = paper(scan);
     if cancel() {
         return Err(Error::Cancelled);
     }
-    let Straight { angle, tilt, lean, flat } = straighten(&places(scan, &paper, paper_scale), settings, cancel)?;
+    let Straight { angle, tilt, lean, flat } = straighten(&places(scan, &with_solids, paper_scale), settings, cancel)?;
     let size = Vec2::new(f64::from(scan.width), f64::from(scan.height));
     let mut map = Map { middle: size / 2.0, unit: size.hypot() / 2.0, middle_on_page: Vec2::ZERO, angle, tilt, lean, flat };
     let corners = [(0.0, 0.0), (size.x, 0.0), (0.0, size.y), (size.x, size.y)].map(|c| map.to_page(c.into()));
@@ -393,4 +445,69 @@ pub fn page(scan: &Picture, settings: &Settings, cancel: &dyn Fn() -> bool) -> R
         }
     }
     Ok(Page { ink: Picture::new(w as u32, h as u32, ink)?, angle: angle.to_degrees(), tilt: (tilt.x, tilt.y), map })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How dark the places of a picture of 1000 × 1000 pixels are on its page. `ink` is the darkness at a pixel.
+    fn on_page(ink: impl Fn(f64, f64) -> f64, places: &[(usize, usize)]) -> Vec<u8> {
+        let pixels = (0..1_000_000).map(|i| (ink(f64::from(i % 1000), f64::from(i / 1000)) * 255.0) as u8).collect();
+        let still = Settings { angle: Some(0.0), keep_tilt: true };
+        let page = page(&Picture::new(1000, 1000, pixels).unwrap(), &still, &|| false).unwrap();
+        places.iter().map(|&(x, y)| page.ink.ink[y * 1000 + x]).collect()
+    }
+
+    #[test]
+    fn a_solid_shape_of_any_size_is_ink_to_its_middle() {
+        type Shape<'a> = &'a dyn Fn(f64, f64) -> bool;
+        let shapes: [(&str, Shape); 5] = [
+            ("dot", &|x, y| (x - 500.0).hypot(y - 500.0) < 90.0),
+            ("small dot", &|x, y| (x - 500.0).hypot(y - 500.0) < 50.0),
+            ("large dot", &|x, y| (x - 500.0).hypot(y - 500.0) < 400.0),
+            ("square", &|x, y| (x - 500.0).abs().max((y - 500.0).abs()) < 150.0),
+            ("heavy l", &|x, y| (x - 500.0).abs() < 60.0 && (y - 500.0).abs() < 420.0),
+        ];
+        for (name, shape) in shapes {
+            for shadow in [0.0, 0.4] {
+                // Paper that darkens to the right.
+                let ink = |x: f64, y: f64| if shape(x, y) { 0.88 } else { 0.05 + shadow * x / 1000.0 };
+                let at = on_page(ink, &[(500, 500), (540, 500), (500, 535), (30, 30), (970, 500), (500, 970)]);
+                assert!(at[..3].iter().all(|v| *v > 180) && at[3..].iter().all(|v| *v < 40), "{name}, shadow {shadow}: {at:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_dark_card_with_writing_and_a_dark_table_are_paper() {
+        let writing = |x: f64, y: f64| (300.0..700.0).contains(&x) && (300.0..700.0).contains(&y) && y % 80.0 < 10.0;
+        let card = |x: f64, y: f64| (150.0..850.0).contains(&x) && (150.0..850.0).contains(&y);
+        let at = on_page(
+            |x, y| {
+                if writing(x, y) {
+                    0.97
+                } else if card(x, y) {
+                    0.65
+                } else {
+                    0.05
+                }
+            },
+            &[(500, 325), (500, 360), (250, 500)],
+        );
+        assert!(at[0] > 180 && at[1] < 40 && at[2] < 40, "card: {at:?}");
+        let at = on_page(
+            |x, y| {
+                if writing(x, y) {
+                    0.9
+                } else if card(x, y) {
+                    0.05
+                } else {
+                    0.85
+                }
+            },
+            &[(500, 325), (500, 360), (40, 500)],
+        );
+        assert!(at[0] > 180 && at[1] < 40 && at[2] < 40, "table: {at:?}");
+    }
 }

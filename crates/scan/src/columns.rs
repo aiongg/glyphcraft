@@ -88,7 +88,7 @@ fn strip(parts: &[Part], xh: f64, limits: &Limits) -> Option<Strip> {
                     continue;
                 }
                 let run = from..y;
-                let top = std::mem::replace(&mut from, y + 1);
+                from = y + 1;
                 if run.len() < least_high {
                     continue;
                 }
