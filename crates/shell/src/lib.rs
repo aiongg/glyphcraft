@@ -46,6 +46,7 @@ mod finishing;
 mod fit;
 mod folder;
 mod help;
+mod help_words;
 mod kept;
 mod keys;
 mod menus;

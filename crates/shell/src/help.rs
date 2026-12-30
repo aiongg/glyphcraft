@@ -16,6 +16,7 @@ use glyphcraft_kit::{Look, controls, gap, handbook, list};
 use glyphcraft_state::Front;
 
 use crate::app::App;
+use crate::help_words::WORDS;
 use crate::menus::NOT_BUILT;
 
 pub const ROW: &str = "help.glyphcraft-help";
@@ -77,11 +78,18 @@ fn has(label: &str, words: &str) -> bool {
     words.split_whitespace().all(|word| label.contains(word))
 }
 
+/// Whether a row is meant: each typed word stands in its name or among its other words.
+fn known(label: &str, row: &str, words: &str) -> bool {
+    let row = crate::keys::row(row);
+    let others = WORDS.iter().find(|(id, _)| *id == row).map_or("", |(_, others)| others);
+    has(&format!("{label} {others}"), words)
+}
+
 fn menu_rows(menus: &Menus, words: &str) -> Vec<Row> {
     fn walk(nodes: &[Node], place: &str, menu: usize, words: &str, found: &mut Vec<Row>) {
         for node in nodes {
             match node {
-                Node::Item(item) if item.disabled_reason.as_deref() != Some(NOT_BUILT) && has(&item.label, words) => {
+                Node::Item(item) if item.disabled_reason.as_deref() != Some(NOT_BUILT) && known(&item.label, &item.command.id, words) => {
                     let (label, command) = (item.label.to_string(), item.command.id.to_string());
                     found.push(Row { label, place: place.to_owned(), menu, command });
                 }
@@ -94,8 +102,8 @@ fn menu_rows(menus: &Menus, words: &str) -> Vec<Row> {
     for (at, menu) in menus.menus.iter().enumerate().filter(|(_, menu)| menu.title.as_str() != HELP && menu.title.as_str() != "Parts") {
         walk(&menu.children, &menu.title, at, words, &mut found);
     }
-    // The ones that begin with what was typed come first.
-    found.sort_by_key(|row| !row.label.to_lowercase().starts_with(words));
+    // The ones that begin with what was typed come first, then those with it in their name, then those found by another word.
+    found.sort_by_key(|row| (!row.label.to_lowercase().starts_with(words), !has(&row.label, words)));
     found.truncate(MOST);
     found
 }
@@ -164,6 +172,9 @@ fn help_rows(ui: &mut Ui, menus: &Menus, own: &[Node], kept: &mut Kept) {
     let found = pages(&words);
     let entered = entered && ui.input(|input| input.key_pressed(Key::Enter));
     let mut chosen = rows.first().filter(|_| entered);
+    if rows.is_empty() && clicks.is_empty() && found.is_empty() {
+        heading(ui, "Nothing found");
+    }
     if !rows.is_empty() || !clicks.is_empty() {
         heading(ui, "Menus");
     }
