@@ -32,7 +32,7 @@ use serde_json::Map;
 
 use super::at_export::{self, Handed};
 use super::{has_letters, letters, listed};
-use kinds::{COMPATIBLE, Dial, Field, Kind, STEM, Takes, Values, What};
+use kinds::{AMOUNT, COMPATIBLE, Dial, Field, Kind, LEVEL, STEM, Takes, Values, What};
 use steps::Step;
 
 /// How many letters follow while one types. The others change with the button.
@@ -130,15 +130,15 @@ struct Shown {
     /// The font as it was when the window opened.
     before: Option<Arc<Font>>,
     outcome: Outcome,
-    /// The lowest number of Change Weight at which a letter still changes, and what else was set when it was looked for.
-    floor: Option<(Besides, f64)>,
+    /// The lowest numbers of Change Weight at which a letter still changes, and what else was set when they were looked for.
+    floor: Option<(Besides, Weights)>,
 }
 
-/// What a change is made of beside the number of Change Weight.
+/// What a change is made of beside the numbers of Change Weight.
 type Besides = (bool, Vec<Step>);
-/// The number of Change Weight.
-const AMOUNT: &str = "amount";
-/// How long the window looks for the lowest number.
+/// The numbers of Change Weight: for the stems, and for the horizontal strokes when they have their own.
+type Weights = [Option<f64>; 2];
+/// How long the window looks for a lowest number.
 const SEARCH: Duration = Duration::from_millis(1500);
 
 /// What came of it.
@@ -155,6 +155,8 @@ struct Outcome {
     some: Vec<(String, Vec<String>)>,
     /// The letters that got only a part of the change.
     less: Vec<String>,
+    /// The letters with a stroke thinner than the offset, which have other nodes now.
+    thin: Vec<String>,
     /// The letters whose masters matched before.
     apart: Vec<String>,
     /// The letters that change without having been selected.
@@ -300,21 +302,25 @@ impl FilterWindow {
         let letters: Vec<String> = about.letters.iter().take(FOLLOWING).cloned().collect();
         let selected = about.letters.clone();
         let besides = self.besides();
-        let lighter = self.steps.iter().find(|step| step.kind == Kind::ChangeWeight).map(|step| step.kind.number(&step.values, AMOUNT));
+        let weights = self.steps.iter().find(|step| step.kind == Kind::ChangeWeight).map(|step| {
+            let own = step.values.contains_key(LEVEL).then(|| step.kind.number(&step.values, LEVEL));
+            [Some(step.kind.number(&step.values, AMOUNT)), own]
+        });
         cx.work(move |session, _, _| {
-            let read = |session: &mut Session, amount: Option<f64>| {
-                let change = amount.map_or_else(|| change.clone(), |amount| with_amount(&change, amount));
+            let read = |session: &mut Session, weights: Option<Weights>| {
+                let change = weights.map_or_else(|| change.clone(), |weights| with_weights(&change, weights));
                 let answer = show(session, name, &change)?;
                 Outcome::read(&answer, &before, session, (&letters, &selected), &layer)
             };
             let outcome = match read(session, None) {
-                Ok(outcome) => match lighter.filter(|amount| *amount < 0.0 && outcome.lacks_room()) {
-                    Some(amount) => lowest(amount, |amount| read(session, amount)).map(|found| match found {
-                        Some((floor, outcome)) => {
-                            shown.borrow_mut().floor = Some((besides, floor));
-                            outcome
+                Ok(outcome) => match weights.filter(|weights| weights.iter().flatten().any(|one| *one < 0.0) && outcome.lacks_room()) {
+                    Some(weights) => lowest(weights, |weights| read(session, Some(weights))).and_then(|floors| {
+                        let stop = |weight: Option<f64>, floor: Option<f64>| weight.map(|weight| floor.map_or(weight, |floor| weight.max(floor)));
+                        let stopped = [stop(weights[0], floors[0]), stop(weights[1], floors[1])];
+                        if floors.iter().any(Option::is_some) {
+                            shown.borrow_mut().floor = Some((besides, floors));
                         }
-                        None => outcome,
+                        read(session, Some(stopped))
                     }),
                     None => Ok(outcome),
                 },
@@ -515,6 +521,9 @@ impl FilterWindow {
         let mut steps = self.steps.clone();
         for step in steps.iter_mut().filter(|step| step.kind == Kind::ChangeWeight) {
             step.values.remove(AMOUNT);
+            if let Some(level) = step.values.get_mut(LEVEL) {
+                *level = Value::Null;
+            }
         }
         (self.all, steps)
     }
@@ -731,35 +740,43 @@ fn show(session: &mut Session, name: &str, change: &Value) -> Result<Value, Engi
     session.preview("command.batch", change)
 }
 
-/// `change` with another number for Change Weight.
-fn with_amount(change: &Value, amount: f64) -> Value {
+/// `change` with other numbers for Change Weight.
+fn with_weights(change: &Value, weights: Weights) -> Value {
     let mut change = change.clone();
     for step in change.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
         if step.get("command").and_then(Value::as_str) == Some("filter.changeWeight")
             && let Some(params) = step.get_mut("params").and_then(Value::as_object_mut)
         {
-            params.insert(AMOUNT.to_owned(), json!(amount));
+            for (key, weight) in [AMOUNT, LEVEL].into_iter().zip(weights) {
+                params.extend(weight.map(|weight| (key.to_owned(), json!(weight))));
+            }
         }
     }
     change
 }
 
-/// The lowest whole number above `amount`, which is too low, at which a letter changes, with what comes of it, which is shown then.
-/// `None` when there is none, or the search takes too long; then `amount` is shown again.
-fn lowest(amount: f64, mut read: impl FnMut(Option<f64>) -> Result<Outcome, EngineError>) -> Result<Option<(f64, Outcome)>, EngineError> {
-    let (since, mut low, mut high, mut found) = (Instant::now(), amount.floor(), 0.0, None);
-    while high - low > 1.0 && since.elapsed() < SEARCH {
-        let middle = f64::midpoint(low, high).floor();
-        let outcome = read(Some(middle))?;
-        if outcome.changes == Some(true) {
-            (high, found) = (middle, Some((middle, outcome)));
-        } else {
-            low = middle;
+/// The lowest whole number above each of `weights`, where that is too low, at which a letter changes. Each is looked for with
+/// the other one at 0, so that it is that of its own strokes. `None` for one that isn't too low, has no such number or takes too long.
+fn lowest(weights: Weights, mut read: impl FnMut(Weights) -> Result<Outcome, EngineError>) -> Result<Weights, EngineError> {
+    let mut floors = [None, None];
+    for (at, floor) in floors.iter_mut().enumerate() {
+        let Some(weight) = weights.get(at).copied().flatten().filter(|weight| *weight < 0.0) else { continue };
+        let own = |weight: f64| if at == 0 { [Some(weight), weights[1].map(|_| 0.0)] } else { [Some(0.0), Some(weight)] };
+        if weights[1].is_some() && !read(own(weight))?.lacks_room() {
+            continue;
         }
+        let (since, mut low, mut high) = (Instant::now(), weight.floor(), 0.0);
+        while high - low > 1.0 && since.elapsed() < SEARCH {
+            let middle = f64::midpoint(low, high).floor();
+            if read(own(middle))?.changes == Some(true) {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+        *floor = Some(high).filter(|_| high < 0.0 && high - low <= 1.0);
     }
-    let found = found.filter(|_| high - low <= 1.0);
-    read(found.as_ref().map(|(floor, _)| *floor))?;
-    Ok(found)
+    Ok(floors)
 }
 
 /// Why the engine refused a step, without the name of the command.
@@ -794,7 +811,13 @@ impl Outcome {
         let now = &*now;
         let mut left: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut less: Vec<String> = Vec::new();
+        let mut thin: Vec<String> = Vec::new();
         for result in answer.get("results").and_then(Value::as_array).into_iter().flatten() {
+            for glyph in result.get("thin").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                if !thin.iter().any(|name| name == glyph) {
+                    thin.push(glyph.to_owned());
+                }
+            }
             for entry in result.get("skipped").and_then(Value::as_array).into_iter().flatten() {
                 let text = |key: &str| entry.get(key).and_then(Value::as_str);
                 let (Some(glyph), Some(why)) = (text("glyph"), text("reason")) else { continue };
@@ -839,7 +862,7 @@ impl Outcome {
         let apart = changed.iter().map(|(name, ..)| *name).filter(|name| !open.contains(*name) && parted(name)).cloned().collect();
         let too = too::too(before, now, selected);
         let changes = Some(!changed.is_empty() || !too.is_empty());
-        Ok(Outcome { refused: None, changes, tight, left: left.into_iter().collect(), some, less, apart, too })
+        Ok(Outcome { refused: None, changes, tight, left: left.into_iter().collect(), some, less, thin, apart, too })
     }
 
     /// Whether nothing changes because the letters have no room for it.
@@ -854,6 +877,9 @@ impl Outcome {
         said.extend(self.some.iter().map(|(why, names)| format!("Not changed in every master: {} ({why}).", listed(names))));
         if !self.less.is_empty() {
             said.push(format!("Changed less than asked, so that no shape crosses itself or closes up: {}.", listed(&self.less)));
+        }
+        if !self.thin.is_empty() {
+            said.push(format!("Drawn with other nodes, as a stroke is thinner than the offset: {}.", listed(&self.thin)));
         }
         if !self.apart.is_empty() {
             let names = listed(&self.apart);
@@ -889,14 +915,28 @@ fn listed_parts(parts: &[String]) -> String {
 const ACROSS: &str = "arrows-across";
 const UPRIGHT: &str = "arrows-down";
 
-/// The row of a field. `stem` is the stem of the master, `floor` the lowest number of Change Weight that still changes a letter.
+/// The row of a field. `stems` are the first upright and level stems of the master, `floors` the lowest numbers of Change Weight that
+/// still change a letter.
 /// `true` when the stem is to be measured.
-fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, (stem, floor): (Option<f64>, Option<f64>), cursor: Option<Cursor>) -> bool {
-    let floor = floor.filter(|_| kind == Kind::ChangeWeight && field.key == AMOUNT);
+fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, (stems, floors): ([Option<f64>; 2], Weights), cursor: Option<Cursor>) -> bool {
+    let weight = kind == Kind::ChangeWeight;
+    let ([upright, level], [floor, level_floor]) = (stems, floors);
+    let (stem, floor) = if weight && field.key == LEVEL { (level, level_floor) } else { (upright, floor.filter(|_| weight)) };
     let used = (field.used)(kind, values);
-    let name = if matches!(field.what, What::Check(_)) { "" } else { field.label };
+    // The horizontal strokes stand under the name of the stems.
+    let name = if matches!(field.what, What::Check(_)) || (weight && field.key == LEVEL) { "" } else { field.label };
     let mut measure = false;
-    let sign = if field.key == "vertical" { UPRIGHT } else { ACROSS };
+    let sign = match field.key {
+        AMOUNT => "stem-vertical",
+        LEVEL if weight => "stem-horizontal",
+        "vertical" => UPRIGHT,
+        _ => ACROSS,
+    };
+    let at_floor = |ui: &mut Ui, value: f64| {
+        if let Some(floor) = floor.filter(|floor| value <= *floor) {
+            glyphcraft_widgets::blocks::warning(ui, &format!("Lowest: \u{2212}{}", floor.abs()));
+        }
+    };
     let entered = form::row(ui, name, |ui| match field.what {
         What::Number { least, most, unit, signed, dial: turned, .. } => {
             let (least, most) = kind.limits(field.key, values, stem, (least, most));
@@ -914,21 +954,26 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, (stem, flo
                 Some(Dial::Lean) => dial(ui, 90.0 - value),
                 None => {}
             }
-            if let Some(floor) = floor.filter(|floor| value <= *floor) {
-                glyphcraft_widgets::blocks::warning(ui, &format!("Lowest: \u{2212}{}", floor.abs()));
-            }
+            at_floor(ui, value);
             entered.map(|value| (field.key, value))
         }
-        What::Locked { least, most, lock } => {
-            let (least, most) = kind.limits(field.key, values, stem, (least, most));
+        What::Locked { least, most, lock, signed, .. } => {
             let open = values.contains_key(field.key);
-            let number =
-                Num::new(field.label, kind.number(values, field.key).clamp(least, most)).enabled(used && open).icon(sign).between(least, most);
+            let typed = kind.number(values, field.key);
+            let (least, most) = if open || !weight { kind.limits(field.key, values, stem, (least, most)) } else { (least, most) };
+            let least = floor.filter(|_| open).map_or(least, |floor| least.max(floor));
+            let value = typed.clamp(least, most);
+            let number = Num::new(field.label, value).enabled(used && open).icon(sign).between(least, most);
+            let number = if signed { number.signed() } else { number };
             let entered = number.live(ui, size::FIELD).map(|value| json!(value.clamp(least, most)));
+            let entered = entered.or_else(|| (open && value != typed).then(|| json!(value)));
             let (icon, tip) = if open { ("link-broken", "Use the Same Number") } else { ("link", "Use Its Own Number") };
             if icon_toggle(ui, icon, tip, !open) {
                 values.insert(lock, json!(open));
-                return Some((field.key, if open { Value::Null } else { json!(kind.number(values, field.key)) }));
+                return Some((field.key, if open { Value::Null } else { json!(typed) }));
+            }
+            if open {
+                at_floor(ui, value);
             }
             entered.map(|value| (field.key, value))
         }
@@ -1020,11 +1065,11 @@ impl Part for FilterWindow {
             return;
         }
         let Some(about) = &self.about else { return };
-        let stem = cx.font().and_then(|font| font.master(&about.master).ok().and_then(|master| font.first_stem(master, false)));
+        let stems = [false, true].map(|level| cx.font().and_then(|font| font.first_stem(font.master(&about.master).ok()?, level)));
         let cursor = self.cursor.clone();
         let (at, mut measure, mut lacking) = (self.chosen, false, false);
         let besides = self.besides();
-        let floor = self.shown.borrow().floor.as_ref().filter(|(set, _)| *set == besides).map(|(_, floor)| *floor);
+        let floor = self.shown.borrow().floor.as_ref().filter(|(set, _)| *set == besides).map(|(_, floors)| *floors).unwrap_or_default();
         if let Some(step) = self.steps.get_mut(at) {
             ui.push_id(("fields", at), |ui| {
                 let fields = step.kind.fields();
@@ -1033,11 +1078,11 @@ impl Part for FilterWindow {
                 for (nth, one) in fields.iter().enumerate() {
                     if (one.shown)(step.kind, &step.values) {
                         let cursor = Some(cursor.clone()).filter(|_| first == Some(nth));
-                        measure |= field(ui, step.kind, one, &mut step.values, (stem, floor), cursor);
+                        measure |= field(ui, step.kind, one, &mut step.values, (stems, floor), cursor);
                     }
                 }
             });
-            lacking = step.kind == Kind::RoundedFont && stem.is_none() && !step.values.contains_key(STEM);
+            lacking = step.kind == Kind::RoundedFont && stems[0].is_none() && !step.values.contains_key(STEM);
         }
         if measure {
             self.measure(cx);

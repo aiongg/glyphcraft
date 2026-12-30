@@ -211,6 +211,7 @@ ref = "FontForge"
 fix = "In Glyphs, *Offset Curve* does this only in part."
 details = [
   "You type by how much each stem grows. A minus makes it lighter.",
+  "Horizontal strokes grow by the same; a chain opens a number of their own, such as 40 and 25, or 40 and 0.",
   "Baseline, x-height, cap height and overshoots stay. No node is added.",
   "The sidebearings stay, so the width changes. *Keep width* holds it instead.",
   "*Keep counters* keeps the insides open and widens the letter.",

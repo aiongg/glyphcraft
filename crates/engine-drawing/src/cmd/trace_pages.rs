@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::sync::mpsc;
 
 use glyphcraft_geom::{BezPath, Point};
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, sniff};

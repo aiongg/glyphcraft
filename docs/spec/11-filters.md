@@ -158,6 +158,7 @@ Changes stem thickness by moving the outline, or turns paths into strokes.
 | `autoStroke` | like Make Stroke but vertical dimensions of the shape are preserved; implies position 50 % |
 | `position` | split of the stroke across the path: 0 % all left, 100 % all right, 50 % centred |
 | `keepCompatible` | never add nodes or handles, so masters stay compatible; accuracy may drop |
+| `exactWhereThin` | with `keepCompatible`: exact mode for paths with strokes thinner than the offset |
 | `capStyle` | end shape for open paths when stroking: flat, square, round, round inset, aligned to the axes |
 
 "Left" and "right" are relative to path direction. A non-destructive equivalent exists as a stroke
@@ -189,7 +190,15 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
   inset (the stroke shortened by half its width, then round); aligned (cut along the vertical
   through the end when the path ends closer to horizontal, else along the horizontal).
 - Keep Compatible: every node moves to where the offset lines of its segments meet, handles are
-  refitted, nothing is merged; in a stroke, caps add a fixed number of nodes.
+  refitted, nothing is merged; in a stroke, caps add a fixed number of nodes. Without a stroke:
+  - An edge that lies inside another path, such as the end of a bar in a stem, moves only as far as
+    it must to stay inside.
+  - A piece that the offset swallows (the moved edges on both sides of it cross) shrinks, with its
+    nodes and handles, onto the point where they cross.
+  - `exactWhereThin`: paths with a stroke thinner than the offset, for which no place of the same
+    nodes gives an outline, are built in exact mode, and the reply names their glyphs in `thin`.
+  - The *Offset Curve* window has *Keep compatible* on for an offset, with `exactWhereThin`, and off
+    for a stroke.
 - Variable export: the export string has no slot for Keep Compatible. Where an `OffsetCurve`
   filter of the variable font leaves a glyph's masters incompatible, the export runs it again with
   Keep Compatible on every source of that glyph and warns with the names.

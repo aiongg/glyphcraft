@@ -16,7 +16,7 @@ ref = "Glyphs"
 serves = ["2.5.1", "2.5.3"]
 buttons = "*Cancel*, **Change Bold** (it says the verb of the filter, or *Apply 3*)"
 rows = [
-  { label = "Change Weight", serves = ["2.3.1"], note = "*Stems* by how much; *Keep*: sides, width or counters" },
+  { label = "Change Weight", serves = ["2.3.1"], note = "*Stems* by how much, horizontal strokes with a chain; *Keep*: sides, width or counters" },
   { label = "Adjust Stems", serves = ["2.3.1"], note = "vertical or horizontal; *Range*, *Width*" },
   { label = "Condense / Extend", serves = ["2.3.3"], note = "insides and sidebearings in percent" },
   { label = "Change x-Height", serves = ["2.3.4"], note = "new height", when = "later" },

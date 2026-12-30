@@ -308,13 +308,50 @@ pub(crate) fn fit_along(
     counts: impl Fn(f64) -> bool,
     fallback: [f64; 2],
 ) -> CubicBez {
-    let (mut m11, mut m12, mut m22, mut r1, mut r2) = (0.0, 0.0, 0.0, 0.0, 0.0);
-    for i in 1..=SAMPLES {
-        let t = i as f64 / (SAMPLES + 1) as f64;
-        if !counts(t) {
-            continue;
+    let points: Vec<(f64, Point)> =
+        (1..=SAMPLES).map(|i| i as f64 / (SAMPLES + 1) as f64).filter(|t| counts(*t)).filter_map(|t| Some((t, offset_at(c, t, pen, k)?))).collect();
+    let limit = p0.distance(p3) + c.p0.distance(c.p1) + c.p1.distance(c.p2) + c.p2.distance(c.p3);
+    with_handles(&points, [p0, p3], [d0, d1], retracted, fallback, 2.0 * limit)
+}
+
+/// A cubic through `points`, in their order, between two ends which it leaves and reaches in the directions given: least squares,
+/// with the places of the points on the curve found anew after each pass.
+pub(crate) fn fit_points(points: &[Point], [p0, p3]: [Point; 2], directions: [Vec2; 2], retracted: [bool; 2]) -> CubicBez {
+    const PASSES: usize = 6;
+    let mut length = 0.0;
+    let mut before = p0;
+    let mut placed: Vec<(f64, Point)> = Vec::with_capacity(points.len());
+    for &p in points {
+        length += before.distance(p);
+        placed.push((length, p));
+        before = p;
+    }
+    length += before.distance(p3);
+    for (t, _) in &mut placed {
+        *t = if length > 0.0 { *t / length } else { 0.5 };
+    }
+    let mut fitted = CubicBez::new(p0, p0, p3, p3);
+    for _ in 0..PASSES {
+        fitted = with_handles(&placed, [p0, p3], directions, retracted, [length / 3.0; 2], 2.0 * length);
+        for (t, p) in &mut placed {
+            *t = fitted.nearest(*p, 1e-6).t;
         }
-        let Some(target) = offset_at(c, t, pen, k) else { continue };
+    }
+    fitted
+}
+
+/// The cubic between two ends whose handles, in the directions given, bring it nearest to the points at their parameters. A handle
+/// longer than `limit` is a fit gone wrong: it gets the length in `fallback`, as does one the points don't settle.
+fn with_handles(
+    points: &[(f64, Point)],
+    [p0, p3]: [Point; 2],
+    [d0, d1]: [Vec2; 2],
+    retracted: [bool; 2],
+    fallback: [f64; 2],
+    limit: f64,
+) -> CubicBez {
+    let (mut m11, mut m12, mut m22, mut r1, mut r2) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for &(t, target) in points {
         let mt = 1.0 - t;
         let base = p0.to_vec2() * (mt * mt * mt + 3.0 * mt * mt * t) + p3.to_vec2() * (3.0 * mt * t * t + t * t * t);
         let r = target.to_vec2() - base;
@@ -325,7 +362,6 @@ pub(crate) fn fit_along(
         r1 += u.dot(r);
         r2 += w.dot(r);
     }
-    let chord = p0.distance(p3);
     let [fallback0, fallback1] = fallback;
     let (a, b) = match retracted {
         [true, true] => (0.0, 0.0),
@@ -338,8 +374,6 @@ pub(crate) fn fit_along(
             if det > 0.0 && det > 1e-12 * m11 * m22 { ((r1 * m22 - r2 * m12) / det, (r2 * m11 - r1 * m12) / det) } else { (fallback0, fallback1) }
         }
     };
-    // A handle longer than this is a fit gone wrong.
-    let limit = 2.0 * (chord + c.p0.distance(c.p1) + c.p1.distance(c.p2) + c.p2.distance(c.p3));
     let sane = |l: f64, keep: bool, fallback: f64| {
         if keep {
             0.0

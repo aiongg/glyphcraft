@@ -11,7 +11,7 @@
 //!
 //! - Exact (the default). Each segment is offset on its own: a line exactly, a curve as cubics
 //!   fitted to the true offset and split until they are within [`TOLERANCE`] of it. Offset pieces
-//!   meet in a mitre on the outer side of a corner (a bevel past [`MITER_LIMIT`]) and through the
+//!   meet in a mitre on the outer side of a corner (a bevel past [`crate::stroker::MITER_LIMIT`]) and through the
 //!   node on the inner side. A stroke is the union of the two sides of a path. An offset outline is
 //!   the union of the outline and the stroke of its paths (positive distances) or the outline less
 //!   that stroke (negative ones), so the boolean engine resolves every overlap and loop. Distances
@@ -24,25 +24,22 @@
 //! counter shrinks as the outline grows whichever way it is drawn.
 //!
 //! The pen, the curve fitting, the mitre, the arcs of round caps and the axis-aligned cut come
-//! from [`crate::stroker`], which path strokes share. Beyond [`MITER_LIMIT`] a corner is
+//! from [`crate::stroker`], which path strokes share. Beyond [`crate::stroker::MITER_LIMIT`] a corner is
 //! bevelled, or with Keep Compatible the mitre is shortened.
 //!
 //! Everything is built as cubics. On a quadratic layer (a quadratic segment in the contours, or
 //! [`Context::quadratic`]) the filter rewrites the cubics of the result as quadratic splines
 //! within [`crate::QUADRATIC_TOLERANCE`].
 
-use glyphcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
+use glyphcraft_geom::{ParamCurve, Point, Vec2};
 
 use super::offset_in_place::{in_place, moved_ring};
 use super::round_corners::fill_sides;
 use super::{Args, Context, Filter, Input, Item, Param, ParamKind, Slot, Value};
 use crate::boolean::takes_part;
-use crate::contour::{Contour, Node, NodeKind, RNode, Ring, Seg, round_to_grid};
+use crate::contour::{Contour, Node, NodeKind, RNode, Ring, round_to_grid};
 use crate::stroke::CapAxis;
-use crate::stroker::{
-    Bez, CapShape, Fit, JOIN_EPSILON, MITER_LIMIT, cap_edge, cut_normal, folds, intersect, miter_tip, offset_piece, reach, to_cut, turn_stretches,
-    unit,
-};
+use crate::stroker::{Bez, CapShape, Fit, JOIN_EPSILON, cap_edge, cut_normal, folds, intersect, miter_tip, offset_piece, to_cut, turn_stretches};
 use crate::{
     BoolOp, MAX_NODES, OpenPaths, OverlapOptions, PathOpError, QUADRATIC_TOLERANCE, SMOOTH_MAX_DEGREES, boolean, contours_quadratic, make_quadratic,
     remove_overlap,
@@ -336,6 +333,10 @@ fn offset_exact(contours: &[Contour], rings: &[Ring], h: f64, v: f64, grid: f64)
         }
     }
     for (i, (pen, grow)) in passes.into_iter().enumerate() {
+        // Edges inside other paths are no edges of the letter; a stroke along them would cut the paths apart.
+        if !grow {
+            shape = remove_overlap(&shape, unrounded())?;
+        }
         let mut sweep = Vec::new();
         for c in &shape {
             let pieces = pieces_of(&Ring::from_contour(c)?);
@@ -912,6 +913,39 @@ mod tests {
         // The exact form gives the same outline here.
         let exact = offset_curve(std::slice::from_ref(&l), &options(10.0, 10.0), 1.0).unwrap();
         assert_eq!(on_curve(&exact[0]), on_curve(&out[0]));
+    }
+
+    /// A bowl that joins a stem in a small arc: what the offset swallows goes onto one point, and no node is lost.
+    #[test]
+    fn keep_compatible_puts_a_swallowed_arc_onto_the_crossing() {
+        // An L whose inward corner is an arc of radius 5.
+        let mut l = poly(true, &[(0.0, 0.0), (200.0, 0.0), (200.0, 50.0), (55.0, 50.0), (50.0, 55.0), (50.0, 200.0), (0.0, 200.0)]);
+        let k = 5.0 * (1.0 - KAPPA);
+        l.nodes[4].kind = NodeKind::Curve;
+        l.nodes.splice(4..4, [Node::off(Point::new(50.0 + k, 50.0)), Node::off(Point::new(50.0, 50.0 + k))]);
+        let out = offset_curve(&[l.clone()], &OffsetOptions { compatible: true, ..options(20.0, 20.0) }, 1.0).unwrap();
+        assert_eq!(out[0].nodes.len(), l.nodes.len());
+        let points: Vec<(f64, f64)> = out[0].nodes.iter().map(|n| (n.point.x, n.point.y)).collect();
+        assert_eq!(points[3..7], [(70.0, 70.0); 4]);
+        assert!(near(bounds(&out), -20.0, -20.0, 220.0, 220.0));
+    }
+
+    /// A stroke thinner than the offset has no outline with the same nodes; a hairline just thick enough keeps them.
+    #[test]
+    fn exact_where_thin_only_for_strokes_thinner_than_the_offset() {
+        // A stem 60 wide with a bar 14 high.
+        let t = [poly(true, &[(0.0, 0.0), (60.0, 0.0), (60.0, 100.0), (200.0, 100.0), (200.0, 114.0), (60.0, 114.0), (60.0, 200.0), (0.0, 200.0)])];
+        let by = |h: f64| offset_curve(&t, &OffsetOptions { compatible: true, exact_where_thin: true, ..options(h, h) }, 1.0).unwrap();
+        let kept = by(-5.0);
+        assert_eq!(on_curve(&kept[0])[6], (195.0, 105.0));
+        assert_eq!(kept[0].nodes.len(), 8);
+        let gone = by(-10.0);
+        assert_eq!(gone.len(), 1);
+        assert!(near(bounds(&gone), 10.0, 10.0, 50.0, 190.0), "{:?}", bounds(&gone));
+        // A dot smaller than the offset, whose edges would all change places.
+        let dot =
+            offset_curve(&[rect(0.0, 0.0, 14.0, 14.0)], &OffsetOptions { compatible: true, exact_where_thin: true, ..options(-10.0, -10.0) }, 1.0);
+        assert!(dot.unwrap().is_empty());
     }
 
     #[test]

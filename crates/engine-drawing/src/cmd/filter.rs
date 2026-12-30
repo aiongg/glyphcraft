@@ -154,8 +154,15 @@ fn run_filter(s: &mut Session, params: &Value, f: &'static dyn Filter) -> Result
     // Chosen before the first master changes, for all of them.
     let alike = args.flag("compatible") && selected.is_none();
     let corners = if alike { corners_of(font, &scope) } else { HashMap::new() };
+    // The glyphs an offset in place could not be drawn for.
+    let in_place = args.flag("exactWhereThin") && args.flag("keepCompatible") && !args.flag("makeStroke") && !args.flag("autoStroke");
+    let mut thin: Vec<String> = Vec::new();
     let out = s.edit(f.label(), |font| {
         each_layer(font, &scope, f.id(), |name, layer| {
+            let nodes = |layer: &Layer| -> Vec<usize> {
+                layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p.nodes.len()) } else { None }).collect()
+            };
+            let before = if in_place { nodes(layer) } else { Vec::new() };
             let data = masters.get(&layer.master);
             let mut metrics = data.map(|d| d.metrics).unwrap_or_default();
             if let Some(angle) = angles.get(&(name.to_string(), layer.master.clone())) {
@@ -171,10 +178,19 @@ fn run_filter(s: &mut Session, params: &Value, f: &'static dyn Filter) -> Result
                 ..Context::default()
             };
             let corners = alike.then(|| corners.get(&(name.to_string(), layer.id.clone())).map(Vec::as_slice).unwrap_or_default());
-            filter_layer(&p, layer, f, &args, cx, (selected.as_ref(), only.as_ref(), corners))
+            let left = filter_layer(&p, layer, f, &args, cx, (selected.as_ref(), only.as_ref(), corners))?;
+            if in_place && nodes(layer) != before && thin.last().is_none_or(|last| last != name) {
+                thin.push(name.to_owned());
+            }
+            Ok(left)
         })
     })?;
     let mut v = out.to_json();
+    if !thin.is_empty()
+        && let Some(o) = v.as_object_mut()
+    {
+        o.insert("thin".into(), json!(thin));
+    }
     if f.has_string_form()
         && let Some(o) = v.as_object_mut()
     {

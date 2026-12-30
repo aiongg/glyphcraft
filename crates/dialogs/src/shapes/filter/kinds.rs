@@ -54,11 +54,14 @@ pub enum What {
         signed: bool,
         dial: Option<Dial>,
     },
-    /// A number with a lock beside it: closed, it is the same as the field over it. The lock is kept under the key.
+    /// A number with a lock beside it: closed, it is the same as `over`, the field over it. The lock is kept under the key.
     Locked {
         least: f64,
         most: f64,
         lock: &'static str,
+        over: &'static str,
+        /// A change, shown with its `+`.
+        signed: bool,
     },
     /// Two numbers in one row, the second under its own key. Each has its name for those who can't see it, its first value
     /// and a short word before it; `between` stands between them.
@@ -103,6 +106,9 @@ impl Field {
 
 /// The farthest a filter moves an edge, in units, and the longest shadow and largest radius it makes.
 const FAR: f64 = 1_000.0;
+/// The numbers of Change Weight: for the stems, and for the horizontal strokes, which follow until they get their own.
+pub const AMOUNT: &str = "amount";
+pub const LEVEL: &str = "horizontal";
 /// The field of Change Weight that says what stays as wide as it was.
 const KEEP: &str = "keep";
 const LONG: f64 = 10_000.0;
@@ -146,9 +152,13 @@ fn stroke(kind: Kind, values: &Values) -> bool {
 
 const PERCENT: &str = "%";
 const LOCK: &str = "lock";
+/// *Keep compatible* of an offset, and that of a stroke, whose nodes come out better without it.
+const IN_PLACE: &str = "keepCompatible";
+const STROKE_ALIKE: &str = "keepStrokeCompatible";
 
 const WEIGHT: &[Field] = &[
-    field("amount", "Stems", What::Number { least: -FAR, most: FAR, first: 10.0, unit: "", signed: true, dial: None }),
+    field(AMOUNT, "Stems", What::Number { least: -FAR, most: FAR, first: 10.0, unit: "", signed: true, dial: None }),
+    field(LEVEL, "Level Stems", What::Locked { least: -FAR, most: FAR, lock: LOCK, over: AMOUNT, signed: true }),
     choice(KEEP, "Keep", &[("sidebearings", "Sides", ""), ("width", "Width", ""), ("counters", "Counters", "")]),
 ];
 const STEMS: &[Field] = &[
@@ -166,7 +176,7 @@ const SLANTER: &[Field] = &[angle("slant", "Angle", (-UPRIGHT, UPRIGHT), 10.0, D
 const OFFSET: &[Field] = &[
     field("makeStroke", "Type", What::Switch(&[("Offset", ""), ("Stroke", "")])),
     number("horizontal", "Horizontal", (-LONG, LONG), 10.0, ""),
-    field("vertical", "Vertical", What::Locked { least: -LONG, most: LONG, lock: LOCK }),
+    field("vertical", "Vertical", What::Locked { least: -LONG, most: LONG, lock: LOCK, over: "horizontal", signed: false }),
     only(when(number("position", "Position", (0.0, 100.0), 50.0, PERCENT), |kind, values| !kind.flag(values, "autoStroke")), stroke),
     only(
         choice(
@@ -183,7 +193,8 @@ const OFFSET: &[Field] = &[
         stroke,
     ),
     only(check("autoStroke", "Keep height", false), stroke),
-    check("keepCompatible", "Keep compatible", false),
+    only(check(IN_PLACE, "Keep compatible", true), |kind, values| !stroke(kind, values)),
+    only(check(STROKE_ALIKE, "Keep compatible", false), stroke),
 ];
 const CORNERS: &[Field] = &[
     number("radius", "Radius", (0.0, LONG), 20.0, ""),
@@ -344,9 +355,7 @@ impl Kind {
             let found = self.fields().iter().find(|field| field.keys().any(|one| one == key));
             match found.map(|field| field.what) {
                 Some(What::Number { first, .. }) => first,
-                Some(What::Locked { .. }) => {
-                    self.fields().iter().find(|over| over.key == "horizontal").map_or(0.0, |over| self.number(values, over.key))
-                }
+                Some(What::Locked { over, .. }) => self.number(values, over),
                 Some(What::Pair { second, first: [one, other], .. }) => {
                     if key == second {
                         other
@@ -359,12 +368,12 @@ impl Kind {
         })
     }
 
-    /// The range of a number of a field as far as the other values and the master's vertical stem narrow it: a stroke has
+    /// The range of a number of a field as far as the other values and the master's stem of the field narrow it: a stroke has
     /// no width below 0, and stems stop thinning at about half their width.
     pub fn limits(self, key: &str, values: &Values, stem: Option<f64>, (least, most): (f64, f64)) -> (f64, f64) {
         match (self, key) {
             (Kind::OffsetCurve, "horizontal" | "vertical") if self.flag(values, "makeStroke") => (0.0, most),
-            (Kind::ChangeWeight, "amount") => (stem.map_or(least, |stem| (-(stem / 2.0).floor()).max(least)), most),
+            (Kind::ChangeWeight, AMOUNT | LEVEL) => (stem.map_or(least, |stem| (-(stem / 2.0).floor()).max(least)), most),
             _ => (least, most),
         }
     }
@@ -430,7 +439,10 @@ impl Kind {
         let word = |key| json!(self.word(values, key));
         let (command, params) = match self {
             Kind::ChangeWeight => {
-                let mut params = json!({"amount": number("amount")});
+                let mut params = json!({AMOUNT: number(AMOUNT)});
+                if let Some(params) = params.as_object_mut().filter(|_| values.contains_key(LEVEL)) {
+                    params.insert(LEVEL.to_owned(), number(LEVEL));
+                }
                 // Without a choice the engine keeps the sidebearings, and in Chinese, Japanese and Korean letters the width.
                 if let (Some(kept), Some(params)) = (values.get(KEEP), params.as_object_mut()) {
                     params.insert(KEEP.to_owned(), kept.clone());
@@ -452,7 +464,7 @@ impl Kind {
                 let stroked = |key| json!(self.number(values, key).max(self.limits(key, values, None, (-LONG, LONG)).0));
                 let mut params = json!({
                     "horizontal": stroked("horizontal"), "vertical": stroked("vertical"), "makeStroke": stroke,
-                    "keepCompatible": flag("keepCompatible"),
+                    "keepCompatible": flag(if stroke { STROKE_ALIKE } else { IN_PLACE }), "exactWhereThin": !stroke,
                 });
                 if let Some(params) = params.as_object_mut().filter(|_| stroke) {
                     params.insert("autoStroke".to_owned(), flag("autoStroke"));
