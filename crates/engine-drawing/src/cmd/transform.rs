@@ -1150,6 +1150,12 @@ fn image_bounds(s: &Session, p: &Params, jobs: &[Targets]) -> Result<Option<Rect
     super::image::shown_box(s, p, t).map(Some)
 }
 
+/// The foreground layer of each job, with its id and the name of its glyph.
+fn drawn_layers(font: &Font, jobs: &[Targets]) -> Vec<(String, String, Layer)> {
+    let drawn = jobs.iter().filter(|t| t.side == LayerSide::Foreground);
+    drawn.filter_map(|t| Some((t.layer_id(font).ok()?, t.glyph.clone(), t.resolve(font).ok()?.layer.clone()))).collect()
+}
+
 /// One Palette transformation.
 ///
 /// A transformation that undoes the last one exactly (`transform.oppositeButtonsExact`) gives back
@@ -1178,8 +1184,15 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     // A drag with the Rotate or Scale tool previews from the interaction's start: no memory. Nor for a copy, which
     // the opposite button does not take away.
     if copy || s.interaction().is_some() || strokes.is_some() {
+        let blends = strokes.as_ref().is_some_and(strokes::Strokes::blends);
+        let doc = s.doc()?.id;
         let mut kept = match &strokes {
-            Some(strokes) => strokes::plan(&p, s.font()?, &mut jobs, lin, strokes)?,
+            Some(strokes) => {
+                let originals = std::mem::take(s.slot_mut::<strokes::Originals>());
+                let planned = strokes::plan(&p, s.font()?, &mut jobs, lin, strokes, (&originals, doc));
+                *s.slot_mut::<strokes::Originals>() = originals;
+                planned?
+            }
             None => Default::default(),
         };
         s.slot_mut::<LastPalette>().0 = None;
@@ -1188,8 +1201,20 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
         if jobs.is_empty() {
             return Ok(result(&jobs, &Ran { origins: Vec::new(), inexact: Vec::new(), freed: Vec::new(), copy: None }, locked));
         }
+        let before = if blends { drawn_layers(s.font()?, &jobs) } else { Vec::new() };
         let ran = run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None, copy, &kept)?;
+        for (at, glyph, layer) in before {
+            let after = s.font()?.glyph(&glyph).and_then(|g| g.layer(&at)).cloned();
+            if let Some(after) = after {
+                s.slot_mut::<strokes::Originals>().note(doc, &glyph, layer, after);
+            }
+        }
         let mut out = with_matched(result(&jobs, &ran, locked), plan);
+        if !kept.narrow.is_empty()
+            && let Some(map) = out.as_object_mut()
+        {
+            map.insert("narrow".into(), json!(kept.narrow));
+        }
         if !kept.thinned.is_empty()
             && let Some(map) = out.as_object_mut()
         {

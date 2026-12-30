@@ -297,6 +297,16 @@ impl Transform {
         let two = wide >= 2.0 * COLUMN + LOCK + 2.0 * BESIDE;
         let column = if two { (wide - LOCK - 2.0 * BESIDE) / 2.0 } else { wide };
         let mut asked = None;
+        // Blending a master with itself means nothing: in the one that was chosen, the other of two takes its place.
+        if let (Method::With(id), Some(here)) = (&self.method, cx.master())
+            && id == here
+        {
+            let mut others = cx.font().into_iter().flat_map(|font| font.masters.iter()).filter(|master| master.id != here);
+            self.method = match (others.next(), others.next()) {
+                (Some(other), None) => Method::With(other.id.clone()),
+                _ => Method::Scale,
+            };
+        }
         let medial = self.method == Method::Medial;
         let kept = self.method != Method::Scale;
         let [strokes_apart, serifs_joined] = self.turned.get();
@@ -807,6 +817,10 @@ fn left_out(reply: &Value) -> Option<String> {
     if let Some((one, count)) = first("skipped") {
         let why = one.get("reason").and_then(Value::as_str).unwrap_or("");
         return Some(format!("Left as it is: {}{}. {}", name(one), more(count), sentence(why)));
+    }
+    if let Some((one, count)) = first("narrow") {
+        let why = one.get("reason").and_then(Value::as_str).unwrap_or("");
+        return Some(format!("The width stays: {}{}. {}", name(one), more(count), sentence(why)));
     }
     let (one, count) = first("thinned")?;
     let share = one.get("share").and_then(Value::as_f64).unwrap_or(0.0);

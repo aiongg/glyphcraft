@@ -9,6 +9,8 @@ use glyphcraft_kit::{Cx, Part, Room, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{AxisMap, MAP_ROWS, MapHand, MapPoint as Point, MapRows, Mapped, Tabs, warning};
 use glyphcraft_widgets::form::room_for;
 
+use crate::axes::SHOW_TABLE;
+
 const MAPPINGS: &str = "Axis Mappings";
 /// The room of the content, with the tabs of the axes over the graph.
 const ROOM: [f32; 2] = [500.0, GRAPH + size::CONTROL + gap::L];
@@ -30,6 +32,7 @@ pub struct AxisMappings {
     hand: MapHand,
     /// The numbers entered last don't fit: the line would turn back.
     turned: bool,
+    opened: bool,
 }
 
 impl Part for AxisMappings {
@@ -39,6 +42,12 @@ impl Part for AxisMappings {
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(font) = cx.font() else { return };
+        if !std::mem::replace(&mut self.opened, true)
+            && let Some(question) = cx.stand.question.as_ref().filter(|question| question.command == SHOW_TABLE)
+        {
+            self.axis = question.params.get("axis").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()).unwrap_or(0);
+            cx.desk(|_, stand| stand.question = None);
+        }
         self.axis = self.axis.min(font.axes.len().saturating_sub(1));
         let names: Vec<&str> = font.axes.iter().map(|axis| crate::axes::shown_name(&axis.tag, &axis.name)).collect();
         if let Some(chosen) = Tabs::new("Axis", &names, self.axis).or_menu().show(ui) {

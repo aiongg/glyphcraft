@@ -71,6 +71,9 @@ the text cursor (`spacing.currentGlyphFollowsCursor`).
 - Text tool required; disabled in locked-kerning mode (`spacing.shortcutsNeedTextTool`).
 - macOS reserves Ctrl+Left/Right for Mission Control by default (`spacing.ctrlArrowSystemConflict`).
 
+### 1.4 Auto Space and figures of one width
+A set is at least three figures with the same ending that have one width. Names ending in `.tf` count as such a set by their name. Sets are recognised in each master on its own, so a set can keep its width in one master and not in another. A figure of a set keeps its width, whether all glyphs are spaced or a selection. What its two sides would gain or lose together is shared between them.
+
 ## 2. Metrics keys
 
 A metrics key is text stored in place of a number for LSB, RSB or width. It links the metric to

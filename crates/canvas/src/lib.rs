@@ -242,6 +242,8 @@ struct Canvas {
     cover: Option<(Option<Rect>, f32)>,
     /// The room between the rows of the last frame.
     apart: Option<f64>,
+    /// How the lines lay in the window the last time no button was down.
+    spans: Option<camera::Span>,
     /// Whether the last frame had lines or columns.
     flow: Option<(glyphcraft_kit::TabId, plan::Flow)>,
     /// The numbers under the gaps, with the Text tool.
@@ -479,6 +481,16 @@ impl Part for Canvas {
             && (seen.y != 0.0 || camera::large(Some(tab), &plan, cx.font(), &plan.flow.canvas_camera(seen)))
         {
             seen.y += new.baseline - old.baseline;
+        }
+        // A line scrolled along goes back to its start when it has come to fit: by another size or zoom, a wider window, or
+        // letters taken out. While a button is down, nothing moves.
+        if fit.is_none() && !ui.input(|input| input.pointer.any_down()) {
+            let now = camera::Span::of(tab.id, &plan, &seen);
+            if let Some(before) = self.spans.replace(now)
+                && now.made_room(&before)
+            {
+                seen = now.from_start(seen);
+            }
         }
         camera = plan.flow.canvas_camera(seen).with_covered(covered);
         // Another master gives the letters before it other widths, and so does a letter put in beside it. The open letter

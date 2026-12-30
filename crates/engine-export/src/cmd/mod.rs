@@ -21,6 +21,7 @@ pub mod file_io;
 mod icon_names;
 mod installed_elsewhere;
 pub mod instance;
+mod mark_places;
 pub mod merge_masters;
 pub mod project;
 pub mod proof;
