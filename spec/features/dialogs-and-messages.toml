@@ -21,7 +21,7 @@ rows = [
   { label = "Condense / Extend", serves = ["2.3.3"], note = "insides and sidebearings in percent" },
   { label = "Change x-Height", serves = ["2.3.4"], note = "new height", when = "later" },
   { label = "Slanter", serves = ["2.2.3", "9.2.8"], note = "angle; *Keep stems*; stem values that are missing are measured in the drawing" },
-  { label = "Offset Curve", serves = ["2.3.2"], note = "*Offset* or *Stroke*; horizontal and vertical with a lock; *Position*, ends, *Keep height*, *Keep compatible*" },
+  { label = "Offset Curve", serves = ["2.3.2"], note = "*Offset* or *Stroke*; horizontal and vertical with a chain; *Position*, ends, *Keep height*, *Keep compatible*" },
   { label = "Round Corners", serves = ["2.4.1"], note = "radius; *Visual corrections*, *Keep compatible*" },
   { label = "Rounded Font", serves = ["2.4.2"], note = "*Stem*; without one the field is red, and *Measure* takes it from the drawing" },
   { label = "Ink Traps", serves = ["2.4.4"], note = "notch width for each master", when = "later" },

@@ -77,10 +77,10 @@ pub(super) fn width(ui: &mut Ui, id: Id, now: [Option<f64>; 2], set: &dyn Fn(Val
                 set(json!({"left": side, "right": side}));
             }
         }
-        let (icon, tip) = if open { ("lock-open", "Same on Both Sides") } else { ("lock", "Each Side on Its Own") };
+        let (icon, tip) = if open { ("link-broken", "Same on Both Sides") } else { ("link", "Each Side on Its Own") };
         if icon_button(ui, icon, tip, true) {
             ui.data_mut(|data| data.insert_temp(id, !open));
-            // Closing the lock shares the width out evenly.
+            // Linking the sides shares the width out evenly.
             if open
                 && differ
                 && let Some((left, right)) = left.zip(right)

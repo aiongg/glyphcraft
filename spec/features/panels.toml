@@ -219,8 +219,8 @@ rows = [
   { label = "Move", serves = ["2.2.1"], note = "across and up" },
   { label = "Slant", serves = ["2.2.1", "5.2.4"], note = "degrees; right and up; below 0 the other way" },
   { label = "Rotate", serves = ["2.2.1"], note = "degrees to the right" },
-  { label = "Width and Height", serves = ["2.2.1"], note = "in percent, with a lock; in Glyphs, *Width too*" },
-  { label = "Strokes and serifs", serves = ["2.2.4"], note = "how they go with the size, and their thickness, each pair with a lock" },
+  { label = "Width and Height", serves = ["2.2.1"], note = "in percent, with a chain; in Glyphs, *Width too*" },
+  { label = "Strokes and serifs", serves = ["2.2.4"], note = "how they go with the size, and their thickness, each pair with a chain" },
   { label = "Flip", serves = ["2.2.1"], note = "horizontally, vertically" },
   { label = "All Masters", serves = ["2.2.1"], note = "a button that stays pressed, or ⌥" },
 ]

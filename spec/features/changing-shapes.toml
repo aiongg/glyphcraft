@@ -132,7 +132,7 @@ ref = "Glyphs"
 details = [
   "With two or more nodes selected, a box appears: drag a handle to scale, just outside to rotate.",
   "⇧ keeps the proportions. ⌥ scales or rotates around the center.",
-  "Control bar: position, width and height of the selection, with a lock for proportions.",
+  "Control bar: position, width and height of the selection, with a chain for proportions.",
   "*Transform*: move, slant, rotate, scale, flip. Back at 0 and 100 %, the old shape is there again.",
   "Center: a corner or the middle of the selection, a point you click, or a height such as half x-height.",
   "From the Glyphs view the center is the baseline until one is chosen. *Width too* (off at first) scales the advance widths and both sidebearings as well, those of an italic too. *(ours)*",
@@ -231,7 +231,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "More than 0 grows the letter, less than 0 shrinks it.",
-  "Horizontal and vertical are separate, with a lock. Vertical 0 keeps the heights.",
+  "Horizontal and vertical are separate, with a chain. Vertical 0 keeps the heights.",
   "*Make Stroke* draws an outline on both sides; *Position* shifts it inward or outward.",
   "*Auto Stroke*: a stroke that keeps the height of the letter.",
   "Ends of open paths: flat, square, round, round inside, or level and upright.",

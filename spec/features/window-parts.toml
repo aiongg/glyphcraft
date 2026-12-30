@@ -235,7 +235,7 @@ details = [
 rows = [
   { label = "Nine points", serves = ["2.2.1"], note = "what place, size, angle, slant and flip are about; the same setting as *Center* in Transform" },
   { label = "X and Y", serves = ["1.3.2", "2.2.1"] },
-  { label = "W and H", serves = ["1.3.2", "2.2.1", "1.3.4"], note = "with a lock for the proportions" },
+  { label = "W and H", serves = ["1.3.2", "2.2.1", "1.3.4"], note = "with a chain for the proportions" },
   { label = "Angle", serves = ["2.2.1", "3.1.1"] },
   { label = "Slant", serves = ["2.2.1"] },
   { label = "Align", serves = ["2.2.2"], note = "left, center, right, top, middle, bottom" },
