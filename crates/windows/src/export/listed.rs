@@ -1,4 +1,4 @@
-//! A list a problem leads to: the empty glyphs, the marks without a place, or the kerning pairs left out. It stands in the place of the page.
+//! A list a problem leads to: the glyphs it names, the marks without a place, or the kerning pairs left out. It stands in the place of the page.
 
 use std::collections::BTreeMap;
 
@@ -68,8 +68,13 @@ impl<'w> Lost<'w> {
 
 impl Listed {
     pub fn empty(font: &Font, glyphs: &[String]) -> Listed {
+        Listed::glyphs(font, empty_words(glyphs.len()), glyphs)
+    }
+
+    /// One row for each glyph.
+    pub fn glyphs(font: &Font, title: String, glyphs: &[String]) -> Listed {
         let one = |name: &String| ProblemRow { bare: true, ..row(font, false, Some(name), "", "", "") };
-        Listed { title: empty_words(glyphs.len()), rows: glyphs.iter().map(one).collect() }
+        Listed { title, rows: glyphs.iter().map(one).collect() }
     }
 
     /// One row for each letter and mark of `marks`, as the check of the export gives them.

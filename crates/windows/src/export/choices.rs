@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::engine::model::{Font, Shape};
+use glyphcraft_kit::engine::model::{Font, Shape, SourceFormat};
 use glyphcraft_kit::{Value, json};
 
 pub const FORMATS: [&str; 4] = ["otf", "ttf", "woff2", "woff"];
@@ -127,6 +127,19 @@ fn place(all: &[(&str, &str)], kept: &Value) -> usize {
 }
 
 impl Choices {
+    /// What a font starts with. One that was opened from a compiled font starts with that font's format, and with nothing
+    /// that replaces or removes its hinting.
+    pub fn new(font: Option<&Font>) -> Choices {
+        let mut out = Choices::default();
+        let Some(source) = font.map(|font| &font.source) else { return out };
+        if source.truetype_outlines || source.format == SourceFormat::Binary {
+            out.formats = [!source.truetype_outlines, source.truetype_outlines, false, false];
+            out.truetype = source.truetype_outlines;
+            (out.remove_overlap, out.autohint) = (false, false);
+        }
+        out
+    }
+
     /// The switches by the names they are kept under.
     fn switches(&mut self) -> [(&'static str, &mut bool); 15] {
         [
@@ -149,8 +162,8 @@ impl Choices {
     }
 
     /// What `file.exportSettings` kept: the choices of this window, or else those of the last export by another way.
-    pub fn read(kept: &Value) -> Choices {
-        let mut out = Choices::default();
+    pub fn read(kept: &Value, font: Option<&Font>) -> Choices {
+        let mut out = Choices::new(font);
         let set = |key: &str| kept.get(key).filter(|set| set.is_object());
         if let Some(window) = set("window") {
             for (key, on) in out.switches() {
@@ -176,8 +189,8 @@ impl Choices {
             let has = |name: &str| otf.get("containers").and_then(Value::as_array).is_some_and(|all| all.iter().any(|one| one == name));
             let cff = otf.get("outlines").and_then(Value::as_str) != Some("truetype");
             out.formats = [cff && has("plain"), !cff && has("plain"), has("woff2"), has("woff")];
-            out.remove_overlap = otf.get("removeOverlap").and_then(Value::as_bool).unwrap_or(true);
-            out.autohint = otf.get("autohint").and_then(Value::as_bool).unwrap_or(true);
+            out.remove_overlap = otf.get("removeOverlap").and_then(Value::as_bool).unwrap_or(out.remove_overlap);
+            out.autohint = otf.get("autohint").and_then(Value::as_bool).unwrap_or(out.autohint);
         }
         if let Some(variable) = set("variable") {
             let has = |name: &str| variable.get("containers").and_then(Value::as_array).is_some_and(|all| all.iter().any(|one| one == name));
@@ -215,5 +228,24 @@ impl Choices {
             Ok(reply) => reply.get("warning").and_then(Value::as_str).map(str::to_owned),
             Err(e) => Some(glyphcraft_kit::plain(&e)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glyphcraft_kit::engine::model::{Font, SourceFormat};
+
+    use super::Choices;
+
+    #[test]
+    fn an_opened_font_starts_with_its_own_format_and_keeps_its_hinting() {
+        for (truetype, formats) in [(true, [false, true, false, false]), (false, [true, false, false, false])] {
+            let mut font = Font::default();
+            (font.source.format, font.source.truetype_outlines) = (SourceFormat::Binary, truetype);
+            let made = Choices::new(Some(&font));
+            assert_eq!((made.formats, made.remove_overlap, made.autohint), (formats, false, false));
+        }
+        let drawn = Choices::new(Some(&Font::default()));
+        assert_eq!((drawn.formats, drawn.remove_overlap, drawn.autohint), ([true, false, false, false], true, true));
     }
 }

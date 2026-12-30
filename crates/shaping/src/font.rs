@@ -112,6 +112,11 @@ impl ShapingFont {
         &self.bytes
     }
 
+    /// Whether the font has a `GPOS` table. Without one a shaper puts marks by their boxes, which says nothing of the font.
+    pub fn has_positioning(&self) -> bool {
+        read_fonts::FontRef::new(&self.bytes).is_ok_and(|font| font.gpos().is_ok())
+    }
+
     /// The number of glyphs in the font.
     pub fn glyph_count(&self) -> u32 {
         self.font.num_glyphs()

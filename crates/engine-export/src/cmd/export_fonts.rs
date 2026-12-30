@@ -16,9 +16,11 @@ use super::export_check::{self, Build, MAX_JOBS, Problems, Subject};
 use super::export_palettes;
 use super::export_settings::{self, Tab};
 use super::file_io::same_file_key;
+use super::own_hinting::OwnHinting;
 use super::test_install::{self, Built};
 use super::*;
 use crate::params::Params;
+use crate::preview_shapers::{PreviewPlace, text_shaper};
 
 /// Most runs of static fonts in one export: one for each outline format.
 const MAX_STATIC_RUNS: usize = 2;
@@ -64,6 +66,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{} the fonts Test Install put in the user's font folder that are still there, for every document → {files: [name]}. Refused like Test Install for a caller confined to automation folders",
             has_doc,
             test_installs
+        ),
+        cmd!(
+            query "font.markPlaced",
+            "Is Mark Placed",
+            [],
+            None,
+            "{master: id, glyphs: [name]} whether the finished font at the master puts the last glyph, a mark, on those before it, also where their anchors give it no place (the font's own code can) → {placed: bool}",
+            has_doc,
+            mark_placed
         ),
     ]
 }
@@ -194,7 +205,20 @@ fn shared_in_run(warning: &str) -> Option<&str> {
 const MAX_PARTLY: usize = 100;
 
 fn check(s: &mut Session, v: &Value) -> Result<Value> {
-    let s: &Session = s;
+    let (mut out, unanchored) = looked_at(s, v)?;
+    // Shaping needs the finished font, which is built and kept in the session.
+    let mut without = Vec::new();
+    for one in unanchored {
+        if !placed(s, &one.master, &one.text)? {
+            without.push(one.entry);
+        }
+    }
+    out.insert("marksWithoutPlace".into(), Value::Array(without));
+    Ok(Value::Object(out))
+}
+
+/// Everything the check says but the marks, and the marks the anchors give no place.
+fn looked_at(s: &Session, v: &Value) -> Result<(Map<String, Value>, Vec<mark_places::Unanchored>)> {
     let p = Params::new("file.exportFontsCheck", v)?;
     let Runs { list, .. } = read_runs(&p)?;
     let doc = s.doc()?;
@@ -204,13 +228,17 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     let mut shared: BTreeSet<String> = BTreeSet::new();
     let mut files = 0usize;
     let mut exported: HashSet<String> = HashSet::new();
+    let mut hinting = OwnHinting::default();
     for (tab, params) in &list {
         let (checked, names, idle) = match tab {
             Tab::Otf => {
                 let p = Params::new("file.exportStatic", params)?;
                 let chosen = super::compile_export::subset(&p, &doc.font)?;
                 let font = chosen.as_ref().unwrap_or(&doc.font);
-                exported.extend(exported_glyphs(font));
+                let glyphs: HashSet<String> = exported_glyphs(font).collect();
+                let autohint = p.bool_or("autohint", false)?;
+                hinting.add(font, &glyphs, !matches!(p.opt_str("outlines")?, Some("cff" | "cff2")), autohint);
+                exported.extend(glyphs);
                 let plan = super::compile_export::static_plan(s, &p, font)?;
                 let build = Build::Static { jobs: &plan.jobs, req: &plan.req };
                 let mut checked = Subject { font, ..export_check::subject(s, doc, build)? }.check(&mut found, MAX_JOBS)?;
@@ -236,7 +264,9 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
                 let plain = if p.opt_str("outlines")? == Some("cff2") { "otf" } else { "ttf" };
                 let chosen = super::compile_export::subset(&p, &doc.font)?;
                 let font = chosen.as_ref().unwrap_or(&doc.font);
-                exported.extend(exported_glyphs(font));
+                let glyphs: HashSet<String> = exported_glyphs(font).collect();
+                hinting.add(font, &glyphs, plain == "ttf", p.bool_or("autohint", false)?);
+                exported.extend(glyphs);
                 let settings = compile::picked_settings(&p, font)?;
                 let build = Build::Variable { settings: &settings, dest: &dest, flavours: &[Flavour::TrueType], containers: &containers };
                 let checked = Subject { font, ..export_check::subject(s, doc, build)? }.check(&mut found, MAX_JOBS)?;
@@ -286,8 +316,9 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     out.insert("skipped".into(), json!(skipped));
     out.insert("warnings".into(), json!(warnings));
     out.insert("files".into(), json!(files));
+    out.insert("hinting".into(), hinting.json());
     out.insert("empty".into(), json!(empty_glyphs(&doc.font, &exported)));
-    out.insert("marksWithoutPlace".into(), json!(mark_places::missing(&doc.font, &*s.glyph_data()?, &exported)));
+    let unanchored = mark_places::missing(&doc.font, &*s.glyph_data()?, &exported);
     let color = glyphcraft_color::export::has_color_layers(&doc.font);
     out.insert("color".into(), json!(color));
     out.insert("palettes".into(), json!(export_palettes::count(&doc.font)));
@@ -296,7 +327,26 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     {
         out.insert("installedElsewhere".into(), json!(found));
     }
-    Ok(Value::Object(out))
+    Ok((out, unanchored))
+}
+
+/// Whether the finished font at `master` places the mark that ends `text`.
+fn placed(s: &mut Session, master: &str, text: &str) -> Result<bool> {
+    crate::work::check()?;
+    Ok(text_shaper(s, &PreviewPlace::Master(master.to_owned()))?.is_ok_and(|made| made.shaper.places_mark(text)))
+}
+
+fn mark_placed(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("font.markPlaced", v)?;
+    let master = p.opt_str("master")?.ok_or_else(|| p.bad("`master` is required"))?.to_owned();
+    let glyphs = p.opt_strings("glyphs")?.ok_or_else(|| p.bad("`glyphs` is required"))?;
+    let made = text_shaper(s, &PreviewPlace::Master(master))?;
+    let font = &s.doc()?.font;
+    let placed = made.is_ok_and(|made| {
+        let text: Option<String> = glyphs.iter().map(|name| made.shaper.char_of(font, name, None)).collect();
+        text.is_some_and(|text| made.shaper.places_mark(&text))
+    });
+    Ok(json!({ "placed": placed }))
 }
 
 fn exported_glyphs(font: &Font) -> impl Iterator<Item = String> {

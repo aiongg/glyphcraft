@@ -5,7 +5,7 @@ use std::sync::Arc;
 use egui::{Align2, Event, FontId, Id, Key, Ui, vec2};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::{Line, Mode, Tab};
-use glyphcraft_kit::{Caret, Cx, Front, Place, clip, gap, json, plain, size};
+use glyphcraft_kit::{Caret, Cx, Front, Place, Value, clip, gap, json, plain, size};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use glyphcraft_widgets::copied_glyphs;
 use glyphcraft_widgets::pair_context::PairContext;
@@ -129,7 +129,16 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
         && let Some(before) = tab.lines().get(caret.line).and_then(|line| line.letters.get(..caret.at))
         && let Some(words) = accents::unplaced(font, master, before, accent)
     {
-        page.cx.say(words);
+        // The font's own code can place what the anchors don't.
+        let start = before.len().saturating_sub(8);
+        let mut glyphs: Vec<String> = before.get(start..).unwrap_or_default().to_vec();
+        glyphs.push(accent.clone());
+        let question = json!({ "master": master, "glyphs": glyphs });
+        page.cx.work(move |session, _, _| {
+            let answer = session.query("font.markPlaced", &question).ok();
+            let placed = answer.and_then(|answer| answer.get("placed").and_then(Value::as_bool));
+            (placed != Some(true)).then_some(words)
+        });
     }
     if pasted {
         let copied = words.and_then(|words| looks_of(ui.ctx(), font, &words));

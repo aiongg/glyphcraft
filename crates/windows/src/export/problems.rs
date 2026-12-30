@@ -1,25 +1,30 @@
 //! What is wrong with the font for this export, and what settles it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
-use egui::Ui;
+use egui::{Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, vec2};
+use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::lost_kerning::tells_pairs_left_out;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Value, gap, json, plain, sentence};
-use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, sentence, size};
+use glyphcraft_widgets::blocks::{Drawn, PROBLEM_ROW, ProblemHit, ProblemRow, ProblemRows};
 use glyphcraft_widgets::code_place::show_code;
 
 use super::Export;
 use super::listed::{Listed, Lost, empty_words, marks_words};
 
-/// The problems that are listed at most.
-const MOST: usize = 200;
+/// The problems of one kind that are read at most.
+const MOST: usize = 20_000;
+/// How many rows of problems are seen at once; their room is there from the start.
+const SEEN_ROWS: usize = 4;
 
 /// What the engine says about the export as it is chosen now.
 #[derive(Default)]
 pub struct Checked {
     /// How many fonts it would write; `None` while the export as it is chosen now is still being looked at.
     pub files: Option<usize>,
+    /// The answer about this export is still waited for.
+    checking: bool,
     /// The engine has answered, about this export or the one chosen before.
     pub known: bool,
     /// Something in it stops the export.
@@ -49,6 +54,8 @@ enum Leads {
     Code(Value),
     /// The list of the empty glyphs.
     Empty,
+    /// A list of these glyphs under this title.
+    Glyphs(String, Vec<String>),
     /// The list of the marks without a place.
     Marks,
     /// The list of the kerning pairs left out, of all these warnings.
@@ -57,8 +64,8 @@ enum Leads {
 
 enum Settles {
     Nothing,
-    LeavingOut(String),
-    PuttingBack(String),
+    LeavingOut(Vec<String>),
+    PuttingBack(Vec<String>),
     Updating,
 }
 
@@ -208,6 +215,61 @@ fn about_glyph(glyph: Option<&str>) -> Leads {
     glyph.map_or(Leads::Nowhere, |glyph| Leads::Glyph(glyph.to_owned()))
 }
 
+fn glyphs(count: usize) -> String {
+    format!("{count} glyph{}", if count == 1 { "" } else { "s" })
+}
+
+/// One row about several glyphs that leads to their list.
+fn several(font: &Font, bad: bool, words: &str, names: Vec<String>) -> Problem {
+    let count = glyphs(names.len());
+    let row = ProblemRow { leads: true, ..row(font, bad, None, &count, words, "") };
+    Problem { leads: Leads::Glyphs(format!("{count}: {words}"), names), row, settles: Settles::Nothing }
+}
+
+/// The rows that say the same of different glyphs, as one row with their number and one button.
+fn grouped(font: &Font, problems: Vec<Problem>) -> Vec<Problem> {
+    let key = |one: &Problem| one.row.glyph.is_some().then(|| (one.row.bad, one.row.name.clone(), one.row.words.clone(), one.row.button));
+    let mut counts: HashMap<_, usize> = HashMap::new();
+    for found in problems.iter().filter_map(key) {
+        *counts.entry(found).or_default() += 1;
+    }
+    let mut at: HashMap<_, usize> = HashMap::new();
+    // Each with the place its first row had.
+    let mut groups: Vec<(usize, Vec<String>, Vec<Problem>)> = Vec::new();
+    let mut out = Vec::new();
+    for problem in problems {
+        match key(&problem).filter(|key| counts.get(key).is_some_and(|count| *count > 1)) {
+            None => out.push(problem),
+            Some(key) => {
+                let group = *at.entry(key).or_insert_with(|| {
+                    groups.push((out.len(), Vec::new(), Vec::new()));
+                    groups.len() - 1
+                });
+                if let Some((_, names, rows)) = groups.get_mut(group) {
+                    names.extend(problem.row.glyph.clone());
+                    rows.push(problem);
+                }
+            }
+        }
+    }
+    // From the last, so that the places of those before stay.
+    for (place, mut names, rows) in groups.into_iter().rev() {
+        // A glyph can have the same said of it more than once.
+        let mut seen = BTreeSet::new();
+        names.retain(|name| seen.insert(name.clone()));
+        let Some(first) = rows.first() else { continue };
+        let mut one = several(font, first.row.bad, &first.row.words, names.clone());
+        one.row.button = first.row.button;
+        one.settles = match first.settles {
+            Settles::LeavingOut(_) => Settles::LeavingOut(names),
+            Settles::PuttingBack(_) => Settles::PuttingBack(names),
+            _ => Settles::Nothing,
+        };
+        out.insert(place.min(out.len()), one);
+    }
+    out
+}
+
 /// An error of the check in two or three words; all of it stands under the pointer.
 fn error(font: &Font, without: &BTreeSet<String>, error: &Value) -> Problem {
     let message = word(error, "message").unwrap_or_default();
@@ -243,7 +305,7 @@ fn error(font: &Font, without: &BTreeSet<String>, error: &Value) -> Problem {
     let settles = match glyph.filter(|glyph| matches!(kind, "incompatible" | "codepoint" | "glyphName" | "glyph") && !without.contains(*glyph)) {
         Some(glyph) => {
             row.button = Some("Leave Out");
-            Settles::LeavingOut(glyph.to_owned())
+            Settles::LeavingOut(vec![glyph.to_owned()])
         }
         None => Settles::Nothing,
     };
@@ -265,6 +327,7 @@ impl Export {
             now.or_else(|| self.checked.last(cx))
         });
         out.known = answer.is_some();
+        out.checking = params.is_some() && !fresh;
         match answer.as_deref() {
             None => {}
             Some(Err(words)) => {
@@ -299,7 +362,7 @@ impl Export {
             for name in &self.without {
                 let mut row = row(font, false, Some(name), "", "Left out", "");
                 row.button = Some("Put Back");
-                out.problems.push(Problem { row, leads: Leads::Glyph(name.clone()), settles: Settles::PuttingBack(name.clone()) });
+                out.problems.push(Problem { row, leads: Leads::Glyph(name.clone()), settles: Settles::PuttingBack(vec![name.clone()]) });
             }
             if let Some(words) = words {
                 let mut row = row(font, false, None, "Features", "Older than the glyphs", &words);
@@ -334,46 +397,90 @@ impl Export {
                 let settles = match glyph.filter(|_| warning.contains(FOLDS)) {
                     Some(glyph) => {
                         row.button = Some("Leave Out");
-                        Settles::LeavingOut(glyph.to_owned())
+                        Settles::LeavingOut(vec![glyph.to_owned()])
                     }
                     None => Settles::Nothing,
                 };
                 out.problems.push(Problem { row, leads: about_glyph(glyph), settles });
             }
         }
+        out.problems = grouped(font, out.problems);
         out.problems.sort_by_key(|one| (!one.row.bad, place(&one.row.full)));
+        // What the fonts do to the hinting stands right under what stops them: it is seen before the export.
+        if let Some(Ok(found)) = answer.as_deref() {
+            let mut at = out.problems.iter().take_while(|one| one.row.bad).count();
+            for (key, one, many) in [("lost", "Loses its hinting", "Lose their hinting"), ("replaced", "Gets other hinting", "Get other hinting")] {
+                let names: Vec<String> = found
+                    .get("hinting")
+                    .into_iter()
+                    .flat_map(|hinting| list(hinting, key))
+                    .filter_map(|name| name.as_str().map(str::to_owned))
+                    .collect();
+                if !names.is_empty() {
+                    out.problems.insert(at, several(font, false, if names.len() == 1 { one } else { many }, names));
+                    at += 1;
+                }
+            }
+        }
         out
     }
 
     pub(super) fn problems(&mut self, ui: &mut Ui, cx: &Cx<'_>, checked: &Checked) {
+        ui.add_space(gap::l());
+        // The window has its full height before the check has answered.
+        let room = SEEN_ROWS as f32 * size::row(PROBLEM_ROW) + 2.0;
+        let (room, _) = ui.allocate_exact_size(vec2(ui.available_width(), room), Sense::hover());
         if checked.problems.is_empty() {
             return;
         }
-        ui.add_space(gap::l());
+        let ui = &mut ui.new_child(UiBuilder::new().max_rect(room).id_salt("problems"));
         let rows: Vec<ProblemRow> = checked.problems.iter().map(|one| one.row.clone()).collect();
-        match ProblemRows::new(&rows).show(ui, Drawn::of(cx)) {
+        match ProblemRows::new(&rows).seen(SEEN_ROWS).show(ui, Drawn::of(cx)) {
             None => {}
-            Some(ProblemHit::Open(at)) => match checked.problems.get(at).map(|one| &one.leads) {
-                Some(Leads::Glyph(name)) => self.opened.glyph(cx, name),
-                Some(Leads::Code(error)) => show_code(ui, cx, error),
-                Some(Leads::Empty) => *self.listed.borrow_mut() = cx.font().map(|font| Listed::empty(font, &checked.empty)),
-                Some(Leads::Marks) => *self.listed.borrow_mut() = cx.font().map(|font| Listed::marks(font, &checked.marks)),
-                Some(Leads::Kerning(warnings)) => {
-                    let lost = Lost::of(warnings.iter().map(String::as_str));
-                    *self.listed.borrow_mut() = cx.font().zip(lost).map(|(font, lost)| Listed::kerning(font, &lost));
-                }
-                _ => {}
-            },
+            Some(ProblemHit::Open(at)) => self.go_to(ui, cx, checked, at),
             Some(ProblemHit::Button(at)) => match checked.problems.get(at).map(|one| &one.settles) {
-                Some(Settles::LeavingOut(name)) => {
-                    self.without.insert(name.clone());
-                }
-                Some(Settles::PuttingBack(name)) => {
-                    self.without.remove(name);
-                }
+                Some(Settles::LeavingOut(names)) => self.without.extend(names.iter().cloned()),
+                Some(Settles::PuttingBack(names)) => self.without.retain(|name| !names.contains(name)),
                 Some(Settles::Updating) => cx.run("font.features.update", json!({})),
                 _ => {}
             },
+        }
+    }
+
+    /// Goes where the problem in row `at` is about.
+    fn go_to(&mut self, ui: &Ui, cx: &Cx<'_>, checked: &Checked, at: usize) {
+        let Some(problem) = checked.problems.get(at) else { return };
+        let listed = match &problem.leads {
+            Leads::Nowhere => return,
+            Leads::Glyph(name) => return self.opened.glyph(cx, name),
+            Leads::Code(error) => return show_code(ui, cx, error),
+            Leads::Empty => cx.font().map(|font| Listed::empty(font, &checked.empty)),
+            Leads::Glyphs(title, names) => cx.font().map(|font| Listed::glyphs(font, title.clone(), names)),
+            Leads::Marks => cx.font().map(|font| Listed::marks(font, &checked.marks)),
+            Leads::Kerning(warnings) => {
+                let lost = Lost::of(warnings.iter().map(String::as_str));
+                cx.font().zip(lost).map(|(font, lost)| Listed::kerning(font, &lost))
+            }
+        };
+        *self.listed.borrow_mut() = listed;
+    }
+
+    /// At the start of the row of the buttons: a turning sign as long as the export is looked at, a red one when something
+    /// stops it, which leads to the reason.
+    pub(super) fn sign(&mut self, ui: &mut Ui, cx: &Cx<'_>, checked: &Checked) {
+        let (place, response) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
+        let place = Rect::from_center_size(place.center(), vec2(size::ICON, size::ICON));
+        if checked.checking {
+            egui::Spinner::new().paint_at(ui, place);
+        } else if checked.stops {
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Show what stops the export"));
+            icons::paint(ui.painter(), place.center(), "error", size::ICON, Look::of(ui).bad);
+            if let Some(at) = checked.problems.iter().position(|one| one.row.bad)
+                && response.clicked()
+                && fresh(ui)
+            {
+                self.go_to(ui, cx, checked, at);
+            }
         }
     }
 }

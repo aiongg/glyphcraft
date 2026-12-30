@@ -23,6 +23,7 @@ mod installed_elsewhere;
 pub mod instance;
 mod mark_places;
 pub mod merge_masters;
+mod own_hinting;
 pub mod project;
 pub mod proof;
 pub mod proof_input;
