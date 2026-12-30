@@ -1,16 +1,12 @@
 //! Copies within a glyph: a layer beside itself, and paths and components of one layer into another or again into their own.
 //! What a drag in Layers needs: moving a path to another layer is its copy and then its deletion, in one batch.
 
-use std::collections::HashMap;
-
-use glyphcraft_model::attach::is_attachment;
-use glyphcraft_model::corner::is_corner;
-use glyphcraft_model::{Hint, Layer, LayerSide, MAX_LAYER_HINTS, Shape};
+use glyphcraft_hinting::{Copied, add_hints, carried, hints_on};
+use glyphcraft_model::{Hint, Layer, LayerSide, Shape};
 use serde_json::{Value, json};
 
 use super::drawing_layers::{DRAWING_GROUP, is_drawing_layer};
 use super::layers::{MAX_LAYERS, new_layer_id};
-use super::shared::remap_hint;
 use super::*;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets};
 use crate::stated_placement::Copies;
@@ -160,16 +156,9 @@ fn copy_shapes(s: &mut Session, v: &Value) -> Result<Value> {
         })
         .collect();
     super::shared::name_copies(target.parts(to_side).shapes, &mut shapes);
-    let places: HashMap<usize, usize> = picked.iter().enumerate().map(|(n, &from)| (from, at + n)).collect();
-    let hints: &[Hint] = match t.side {
-        LayerSide::Foreground => &source.layer.info.hints,
-        LayerSide::Background => source.layer.info.background.as_ref().map(|b| b.hints.as_slice()).unwrap_or_default(),
-    };
-    let attached: Vec<Hint> = hints
-        .iter()
-        .filter(|hint| is_corner(hint) || is_attachment(hint))
-        .filter_map(|hint| remap_hint(hint, &|shape| places.get(&shape).copied()).filter(|_| on_any(hint, &places)))
-        .collect();
+    // Corners, caps, segments, brushes and hints of both kinds go along where all they hang on is copied.
+    let ways: Vec<Copied> = picked.iter().enumerate().map(|(n, &from)| Copied::whole(from, at + n)).collect();
+    let (hints, from): (Vec<Hint>, Vec<Shape>) = (hints_on(source.layer, t.side).to_vec(), source.parts.shapes.to_vec());
     let copied: Vec<usize> = (at..at + shapes.len()).collect();
     let glyph = t.glyph.clone();
     s.edit("Copy Paths", |font| {
@@ -178,29 +167,18 @@ fn copy_shapes(s: &mut Session, v: &Value) -> Result<Value> {
         let parts = layer.parts_mut(to_side);
         let at = at.min(parts.shapes.len());
         parts.shapes.splice(at..at, shapes);
-        if !attached.is_empty() {
-            let hints = match to_side {
-                LayerSide::Foreground => &mut layer.info.hints,
-                LayerSide::Background => &mut layer.info.background.get_or_insert_with(Default::default).hints,
-            };
-            let room = MAX_LAYER_HINTS.saturating_sub(hints.len());
-            // Each is a new one, not the one it was copied from.
-            hints.extend(attached.into_iter().take(room).map(|hint| Hint::new(hint.family, hint.value)));
-        }
+        let hints = carried(&hints, &from, parts.shapes, &ways);
+        add_hints(layer, to_side, hints);
         Ok(())
     })?;
     Ok(json!({"glyph": glyph, "layer": to, "shapes": copied}))
-}
-
-/// Whether `hint` points at one of the copied shapes. One that names no shape stays where it is.
-fn on_any(hint: &Hint, places: &HashMap<usize, usize>) -> bool {
-    super::shared::hint_shapes(hint).iter().any(|shape| places.contains_key(shape))
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+    use glyphcraft_model::corner::is_corner;
     use glyphcraft_model::{Node, NodeKind, Path};
 
     use super::*;
