@@ -28,6 +28,7 @@
 //! | Stroke outlines | [`stroke_outline`] |
 //! | Cubic segments as quadratic splines | [`make_quadratic`] |
 //! | A layer's shapes in order: strokes expanded, masks applied | [`composite`] |
+//! | How thick the strokes of a drawing are, all along them | [`strokes::measured`] |
 //! | Handles that follow moved nodes; the flaws a moved drawing got | [`weight::refit`], [`weight::flaws`] |
 //! | One operation on a worker thread with a time limit | [`run_with_time_limit`] |
 //!
@@ -71,6 +72,7 @@ mod stroke_compatible;
 mod stroke_ends;
 mod stroke_redraw;
 mod stroker;
+pub mod strokes;
 pub mod tension;
 pub mod thickness;
 mod tidy;

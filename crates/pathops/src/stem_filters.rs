@@ -8,7 +8,7 @@
 //! | Operation | What moves |
 //! |---|---|
 //! | [`adjust_stems`] | The edges of each horizontal or vertical stem whose width a rule's range holds, to the rule's width, both edges by half the change; a horizontal stem's edge on a fixed height (baseline, x-height…) stays and the other edge takes the whole change. Diagonal stems stay |
-//! | [`change_weight`] | Every edge of a closed contour moves outwards by half the amount, upright ones by half of `amount` and level ones by half of `level`, but takes no more than a part of the counter or the stroke in front of it; a node goes where its two edges meet, and handles are stretched with their segments ([`crate::weight`]). A drawing that would still cross itself or close up gets three, two or one quarter of the change, else none ([`Reshaped::share`]). Method `lcg` then shifts nodes back vertically so the bottom and top zones keep their heights: nodes within the serif height of a zone shift rigidly, the rest by a linear blend. Counters `retain` spreads the vertical stems apart so the counters between them keep their widths, and the advance width grows by what that adds |
+//! | [`change_weight`] | Every edge of a closed contour moves outwards by half the amount, upright ones by half of `amount` and level ones by half of `level`, or with [`ChangeWeight::strokes`] each by half of what its own stroke gains ([`crate::strokes`]), but takes no more than a part of the counter or the stroke in front of it; a node goes where its two edges meet, and handles are stretched with their segments ([`crate::weight`]). A drawing that would still cross itself or close up gets three, two or one quarter of the change, else none ([`Reshaped::share`]). Method `lcg` then shifts nodes back vertically so the bottom and top zones keep their heights: nodes within the serif height of a zone shift rigidly, the rest by a linear blend. Counters `retain` spreads the vertical stems apart so the counters between them keep their widths, and the advance width grows by what that adds |
 //! | [`condense_extend`] | Horizontal positions, piece by piece: vertical stems keep their widths, the spaces between and beside them scale, counters (between two stems) also take `counter_add`, and the sidebearings scale and add their own values. A slanted outline is unslanted by the italic angle first and reslanted after |
 //! | [`change_x_height`] | Vertical positions: the band from the serif height to the x-height minus the serif height stretches; within the serif height of the baseline nothing moves, within it of the x-height everything shifts rigidly; between the x-height band and the ascender the outline is stretched so the ascender stays |
 //!
@@ -29,7 +29,8 @@ use glyphcraft_geom::{BezPath, Line, ParamCurve, PathSeg, Point, Rect, Shape, Ve
 
 use crate::contour::{Contour, MAX_NODES, Piece, Ring, round_to_grid};
 use crate::stems::{self, Found, Part, Side, StemDirection, StemOptions};
-use crate::weight::{self, Shift, Weigh};
+use crate::strokes::{self, Strokes};
+use crate::weight::{self, Gain, Shift, Weigh};
 use crate::{OpenPaths, OverlapOptions, PathOpError, remove_overlap};
 
 /// Most rules of one direction that [`adjust_stems`] takes.
@@ -112,6 +113,8 @@ pub struct ChangeWeight {
     pub amount: f64,
     /// How much thicker a level stroke gets; a leaning one gets something between the two.
     pub level: f64,
+    /// Each stroke by how thick it is, whichever way it runs, in place of the two amounts.
+    pub strokes: Option<Strokes>,
     /// Units per em: what is small in a drawing goes by it.
     pub em: f64,
     pub method: WeightMethod,
@@ -597,6 +600,9 @@ pub fn change_weight_within(
             return Err(PathOpError::Invalid(format!("the {name} must be within ±{MAX_WEIGHT_CHANGE}, got {amount}")));
         }
     }
+    if let Some(strokes) = &o.strokes {
+        strokes.check()?;
+    }
     if o.method == WeightMethod::Lcg && o.top <= o.bottom {
         return Err(PathOpError::Invalid(format!("the top zone ({}) must be above the bottom zone ({})", o.top, o.bottom)));
     }
@@ -612,42 +618,44 @@ pub fn change_weight_within(
         Some(_) => covered(&loaded.rings, &around.ink, work),
         None => HashSet::new(),
     };
-    let side_start = SIDE_WORK.min(*work);
-    let mut budget = side_start;
-    let cost = loaded.ink.elements().len().max(1);
-    // The pieces each contour's side tests look at, gathered once.
-    let mut samples: Vec<Vec<&Part>> = vec![Vec::new(); loaded.rings.len()];
-    for part in &loaded.parts {
-        if let Some(list) = samples.get_mut(part.contour)
-            && list.len() < SIDE_SAMPLES
-        {
-            list.push(part);
-        }
-    }
-    let ink_left: Vec<bool> = loaded
-        .rings
-        .iter()
-        .zip(&samples)
-        .map(|(ring, parts)| ring.as_ref().is_some_and(|ring| ink_on_left(ring, parts, &loaded, &mut budget, cost)))
-        .collect();
-    // Side tests cut short by the caller's budget, not this call's own, use it all up.
-    *work = if budget < cost.saturating_mul(2) && side_start == *work { 0 } else { work.saturating_sub(side_start.saturating_sub(budget)) };
+    let ink_left = sides(&loaded, work);
 
     let extents = if o.counters == CounterMode::Retain { vertical_stems(joined.as_deref().unwrap_or(all), work)? } else { Vec::new() };
-    let gain = Vec2::new(o.amount, o.level) / 2.0;
+    // Where each stem goes: the first one stays, and the next ones make room for what lies between their middles.
+    let thicker = |(l, r): &(f64, f64)| o.strokes.map_or(o.amount, |strokes| strokes.becomes(r - l) - (r - l));
+    let steps = extents.iter().zip(extents.iter().skip(1)).map(|(a, b)| (thicker(a) + thicker(b)) / 2.0);
+    let starts: Vec<f64> = std::iter::once(0.0)
+        .chain(steps.scan(0.0, |sum, step| {
+            *sum += step;
+            Some(*sum)
+        }))
+        .collect();
+    let start = |i: usize, share: f64| match &o.strokes {
+        Some(_) => starts.get(i).copied().unwrap_or(0.0) * share,
+        None => o.amount * share * i as f64,
+    };
+    let gain = match &o.strokes {
+        Some(strokes) => {
+            let around_left = if whole.is_some() { sides(&around, work) } else { ink_left.clone() };
+            // The contours are the first ones of the whole.
+            match strokes::gains(&loaded.rings, &around.rings, &around_left, strokes, work) {
+                Some(gain) => gain,
+                None => return Ok(as_it_is(0.0)),
+            }
+        }
+        None => Gain::Axes(Vec2::new(o.amount, o.level) / 2.0),
+    };
     let inside = |c: usize, j: usize| covered.contains(&(c, j));
     let Some(mut weigh) = Weigh::new(&loaded.rings, &around.rings, &ink_left, inside, gain, work) else { return Ok(as_it_is(0.0)) };
     let (s, bottom, top) = (o.serif_height.min((o.top - o.bottom) / 2.0), o.bottom, o.top);
     for share in SHARES {
-        // Stem `i` moves right by the amount times `i`; the counters between stems stretch to match. Beyond the first and
+        // Each stem moves right by what the stems before it gain; the counters between stems stretch to match. Beyond the first and
         // the last stem the slope is 1: everything there moves with that stem.
-        let by = o.amount * share;
-        let spread = extents.iter().enumerate().flat_map(|(i, (l, r))| [*l, *r].map(|x| (x, x + by * i as f64)));
+        let spread = extents.iter().enumerate().flat_map(|(i, (l, r))| [*l, *r].map(|x| (x, x + start(i, share))));
         let points: Vec<(f64, f64)> = spread.collect();
         let map = if points.is_empty() { PositionMap::Stay } else { PositionMap::Columns { points, slope: 1.0, slant: 0.0 } };
         let across = |x: f64| map.apply(Point::new(x, 0.0)).x - x;
-        let h = gain.y * share;
-        let up = |y: f64| -> f64 {
+        let up = |y: f64, h: f64| -> f64 {
             if o.method != WeightMethod::Lcg {
                 return 0.0;
             }
@@ -679,9 +687,9 @@ pub fn change_weight_within(
         if !weight::flaws(contours, &out, o.em.max(1.0), work)?.is_empty() {
             continue;
         }
-        let width_change = by * extents.len().saturating_sub(1) as f64;
-        // A stroke that gets thinner keeps a part of itself: the drawing then did not go all the way.
-        let share = if o.amount < 0.0 { share * weigh.least_part(o.amount.abs()) } else { share };
+        let width_change = start(extents.len().saturating_sub(1), share);
+        // A stroke that gets thinner by an amount keeps a part of itself: the drawing then did not go all the way.
+        let share = if o.amount < 0.0 && o.strokes.is_none() { share * weigh.least_part(o.amount.abs()) } else { share };
         if o.cleanup {
             let cleaned = remove_overlap(&out, OverlapOptions { grid: o.grid.max(0.0), open_paths: OpenPaths::Keep })?;
             return Ok(Reshaped { contours: cleaned, width_change, rebuilt: true, map, share });
@@ -689,6 +697,38 @@ pub fn change_weight_within(
         return Ok(Reshaped { contours: out, width_change, rebuilt: false, map, share });
     }
     Ok(as_it_is(0.0))
+}
+
+/// For each ring, whether the ink lies left of its direction.
+fn sides(loaded: &Loaded, work: &mut usize) -> Vec<bool> {
+    let side_start = SIDE_WORK.min(*work);
+    let mut budget = side_start;
+    let cost = loaded.ink.elements().len().max(1);
+    // The pieces each contour's side tests look at, gathered once.
+    let mut samples: Vec<Vec<&Part>> = vec![Vec::new(); loaded.rings.len()];
+    for part in &loaded.parts {
+        if let Some(list) = samples.get_mut(part.contour)
+            && list.len() < SIDE_SAMPLES
+        {
+            list.push(part);
+        }
+    }
+    let ink_left: Vec<bool> = loaded
+        .rings
+        .iter()
+        .zip(&samples)
+        .map(|(ring, parts)| ring.as_ref().is_some_and(|ring| ink_on_left(ring, parts, loaded, &mut budget, cost)))
+        .collect();
+    // Side tests cut short by the caller's budget, not this call's own, use it all up.
+    *work = if budget < cost.saturating_mul(2) && side_start == *work { 0 } else { work.saturating_sub(side_start.saturating_sub(budget)) };
+    ink_left
+}
+
+/// The closed `contours` as rings, `None` for the others, and for each whether the ink lies left of its direction.
+pub(crate) fn sided(contours: &[Contour], work: &mut usize) -> Result<(Vec<Option<Ring>>, Vec<bool>), PathOpError> {
+    let loaded = load(contours)?;
+    let left = sides(&loaded, work);
+    Ok((loaded.rings, left))
 }
 
 /// The segments (contour, ring node they end at) with ink on both sides all along: they lie inside the shape.
@@ -970,6 +1010,7 @@ mod tests {
         // A bar that ends at the edge of a stem goes on with it when the stem gets thinner.
         for (amount, deep) in [(20.0, 20.0), (-36.0, 20.0), (-36.0, 0.0), (-36.0, 75.0)] {
             let o = ChangeWeight {
+                strokes: None,
                 amount,
                 level: amount,
                 em: 1000.0,
@@ -991,6 +1032,7 @@ mod tests {
     #[test]
     fn change_weight_lcg_keeps_the_zones_and_retain_keeps_the_counter() {
         let o = ChangeWeight {
+            strokes: None,
             amount: 20.0,
             level: 20.0,
             em: 1000.0,
@@ -1025,6 +1067,7 @@ mod tests {
     #[test]
     fn a_small_counter_stays_open_and_a_sharp_corner_does_not_shoot_out() {
         let o = ChangeWeight {
+            strokes: None,
             amount: 60.0,
             level: 60.0,
             em: 1000.0,
@@ -1053,6 +1096,7 @@ mod tests {
     #[test]
     fn a_stem_beside_an_arch_gains_as_much_as_the_other_leg() {
         let o = ChangeWeight {
+            strokes: None,
             amount: 40.0,
             level: 40.0,
             em: 1000.0,

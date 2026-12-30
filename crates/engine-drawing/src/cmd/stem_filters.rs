@@ -723,7 +723,19 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
         let m = &cx.metrics;
         let (bottom, top, serif_height) = zones.unwrap_or((0.0, if is_lowercase(cx) { m.x_height } else { m.cap_height }, 0.0));
         let counters = if keep == Some("counters") { CounterMode::Retain } else { CounterMode::Squish };
-        ChangeWeight { amount, level, em: cx.em, method, bottom, top, serif_height, counters, cleanup: cleanup && !cx.composite, grid: cx.grid }
+        ChangeWeight {
+            strokes: None,
+            amount,
+            level,
+            em: cx.em,
+            method,
+            bottom,
+            top,
+            serif_height,
+            counters,
+            cleanup: cleanup && !cx.composite,
+            grid: cx.grid,
+        }
     };
     let first = Cx {
         glyph: "",

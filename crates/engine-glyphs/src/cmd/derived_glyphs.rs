@@ -714,6 +714,7 @@ fn derive_layer(
         let method = if top > bottom { WeightMethod::Lcg } else { WeightMethod::Cjk };
         let em = f64::from(font.units_per_em);
         let options = ChangeWeight {
+            strokes: None,
             amount: cv,
             level: cv,
             em,

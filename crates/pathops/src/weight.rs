@@ -10,6 +10,8 @@
 //! open on the other side, so nothing closes when both edges take the whole change; the point only moves along the stem.
 //! Were it one, the stem would stay thinner than the arch, since the whole edge takes the smallest part.
 //!
+//! Every upright and every level edge moves alike, or each edge by what its own stroke gains ([`Gain`]).
+//!
 //! What the factors cannot prevent is found afterwards by [`flaws`].
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +27,9 @@ const STEPS: usize = 12;
 /// The part of the room in front of the middle of a segment that it may take, and of a quarter from either end, where the
 /// next segment is near.
 const ROOM: [(f64, f64); 3] = [(0.5, 0.3), (0.25, 0.45), (0.75, 0.45)];
+/// The part of a stroke that one of its edges may take where the stroke is given a thickness of its own: that is never
+/// nothing, and the edge across takes the other half.
+const HALF: f64 = 0.48;
 /// A corner goes at most this many times as far as the edges that meet there.
 const MITER: f64 = 2.0;
 /// The part of its length that a segment keeps.
@@ -32,12 +37,14 @@ const KEEP: f64 = 0.3;
 /// How the factors at the ends of a segment go down that would become shorter than that, and how often.
 const EASE: (f64, usize) = (0.7, 12);
 /// Two directions within this many degrees are one, at a node that is smooth or as good as smooth.
-const SMOOTH_DEGREES: f64 = 8.0;
+pub(crate) const SMOOTH_DEGREES: f64 = 8.0;
 const AS_GOOD_AS_SMOOTH_DEGREES: f64 = 2.0;
 /// The least and the most a handle is stretched with its segment.
 const STRETCH: (f64, f64) = (0.1, 4.0);
 /// A segment that runs along an axis for less than this part of its length says nothing about the stretch on that axis.
 const ALONG: f64 = 0.3;
+/// The most level an edge at the tip of a stroke is: the part of its direction that is level.
+const POINTED: f64 = 0.9;
 /// How far the outline turns at least at the open end of a notch, in degrees.
 const OUTER_CORNER_DEGREES: f64 = 45.0;
 /// How near an outline a point lies on it, in font units.
@@ -67,7 +74,7 @@ pub enum Flaw {
 }
 
 /// Takes `cost` from `work`; false, and nothing left, when it does not suffice.
-fn spend(work: &mut usize, cost: usize) -> bool {
+pub(crate) fn spend(work: &mut usize, cost: usize) -> bool {
     match work.checked_sub(cost) {
         Some(left) => {
             *work = left;
@@ -97,16 +104,16 @@ impl<'r> Track<'r> {
     }
 
     /// The two ends of segment `j`.
-    fn ends(&self, j: usize) -> (Point, Point) {
+    pub fn ends(&self, j: usize) -> (Point, Point) {
         (self.ring.prev(j).map_or(Point::ZERO, |i| self.node(i)), self.node(j))
     }
 
-    fn straight(&self, j: usize) -> bool {
+    pub fn straight(&self, j: usize) -> bool {
         self.ring.nodes.get(j).is_some_and(|r| r.ctrl.is_empty())
     }
 
     /// The place at the part `t` of segment `j`, and the direction there.
-    fn along(&self, j: usize, t: f64) -> Option<(Point, Vec2)> {
+    pub fn along(&self, j: usize, t: f64) -> Option<(Point, Vec2)> {
         let pieces = self.pieces.get(j)?;
         let at = t * pieces.len() as f64;
         let k = (at.floor() as usize).min(pieces.len().checked_sub(1)?);
@@ -132,11 +139,18 @@ impl<'r> Track<'r> {
         out
     }
 
-    fn area(&self) -> f64 {
+    /// How long segment `j` is.
+    pub fn length(&self, j: usize) -> f64 {
+        let steps = if self.straight(j) { 1 } else { STEPS };
+        let places: Vec<Point> = (0..=steps).filter_map(|i| self.along(j, i as f64 / steps as f64)).map(|(p, _)| p).collect();
+        places.windows(2).map(|w| if let [a, b] = w { a.distance(*b) } else { 0.0 }).sum()
+    }
+
+    pub fn area(&self) -> f64 {
         self.lines().iter().map(|(_, l)| l.p0.to_vec2().cross(l.p1.to_vec2())).sum::<f64>() / 2.0
     }
 
-    fn meets_smoothly(&self, j: usize) -> bool {
+    pub fn meets_smoothly(&self, j: usize) -> bool {
         self.angle(j).is_some_and(|degrees| degrees <= SMOOTH_DEGREES)
     }
 
@@ -144,6 +158,13 @@ impl<'r> Track<'r> {
     fn turn(&self, j: usize, outward: f64) -> Option<f64> {
         let (a, b) = (self.ring.tangent_in(j)?, self.ring.tangent_out(j)?);
         Some((a.cross(b) * outward).atan2(a.dot(b)).to_degrees())
+    }
+
+    /// Whether node `j` is the tip of a stroke that points up or down: a corner of the ink between two edges neither of which
+    /// is level.
+    fn points_up_or_down(&self, j: usize, outward: f64) -> bool {
+        let (Some(a), Some(b)) = (self.ring.tangent_in(j), self.ring.tangent_out(j)) else { return false };
+        a.y * b.y < 0.0 && a.x.abs().max(b.x.abs()) < POINTED && self.turn(j, outward).is_some_and(|turn| turn > 0.0)
     }
 
     /// Whether the white at node `j` is a notch: an acute corner that opens to the outside, as between a stem and the arch
@@ -169,7 +190,7 @@ impl<'r> Track<'r> {
     }
 
     /// The degrees by which the path turns at node `j`.
-    fn angle(&self, j: usize) -> Option<f64> {
+    pub fn angle(&self, j: usize) -> Option<f64> {
         Some(angle_degrees(self.ring.tangent_in(j)?, self.ring.tangent_out(j)?))
     }
 }
@@ -251,22 +272,54 @@ struct Edge {
     tucked: Vec<Option<Tucked>>,
 }
 
+/// By how much edges move outwards.
+pub(crate) enum Gain {
+    /// Half of what upright and level strokes gain; a leaning one gains something between the two.
+    Axes(Vec2),
+    /// Each edge by half of what its own stroke gains.
+    Each {
+        /// For each ring and segment, at its start and at its end.
+        each: Vec<Vec<[f64; 2]>>,
+        /// For each ring and node, of the level strokes around it: what heights are held with.
+        level: Vec<Vec<f64>>,
+    },
+}
+
+impl Gain {
+    /// Where the edge at the part `t` of segment `j` of ring `c` goes, `out` being the way to the outside.
+    fn push(&self, c: usize, j: usize, t: f64, out: Vec2) -> Vec2 {
+        match self {
+            Self::Axes(gain) => Vec2::new(gain.x * out.x, gain.y * out.y),
+            Self::Each { each, .. } => {
+                let [a, b] = each.get(c).and_then(|ring| ring.get(j)).copied().unwrap_or_default();
+                out * (a + (b - a) * t)
+            }
+        }
+    }
+
+    fn level(&self, c: usize, j: usize) -> f64 {
+        match self {
+            Self::Axes(gain) => gain.y,
+            Self::Each { level, .. } => level.get(c).and_then(|ring| ring.get(j)).copied().unwrap_or(0.0),
+        }
+    }
+}
+
 /// A drawing that gets heavier or lighter.
 pub(crate) struct Weigh<'r> {
     tracks: Vec<Option<Track<'r>>>,
     edges: Vec<Option<Edge>>,
     /// Straight upright or level lines on one coordinate that run the same way: (ring, segment).
     aligned: Vec<Vec<(usize, usize)>>,
-    /// Half of what upright and level strokes gain.
-    gain: Vec2,
+    gain: Gain,
 }
 
 /// Where the nodes go beside the change of weight.
 pub(crate) struct Shift<'f> {
     /// What is added at a horizontal place, so that counters keep their widths.
     pub across: &'f dyn Fn(f64) -> f64,
-    /// What is added at a height for an edge that takes the whole change, so that heights stay.
-    pub up: &'f dyn Fn(f64) -> f64,
+    /// What is added at a height for an edge that moved outwards by the given number, so that heights stay.
+    pub up: &'f dyn Fn(f64, f64) -> f64,
 }
 
 impl<'r> Weigh<'r> {
@@ -278,7 +331,7 @@ impl<'r> Weigh<'r> {
         whole: &[Option<Ring>],
         ink_left: &[bool],
         inside: impl Fn(usize, usize) -> bool,
-        gain: Vec2,
+        gain: Gain,
         work: &mut usize,
     ) -> Option<Self> {
         let lines: Vec<Line> = whole.iter().flatten().flat_map(|r| Track::new(r).lines()).map(|(_, l)| l).collect();
@@ -312,7 +365,7 @@ impl<'r> Weigh<'r> {
                 for (t, share) in ROOM.into_iter().filter(|_| is_open(Some(j))) {
                     let Some((from, tangent)) = track.along(j, t) else { continue };
                     let out = Vec2::new(tangent.y, -tangent.x) * outward;
-                    let push = Vec2::new(gain.x * out.x, gain.y * out.y);
+                    let push = gain.push(c, j, t, out);
                     let far = push.hypot();
                     if far < 1e-6 {
                         continue;
@@ -326,6 +379,7 @@ impl<'r> Weigh<'r> {
                     if growing && in_notch(from + to * free) {
                         continue;
                     }
+                    let share = if !growing && matches!(gain, Gain::Each { .. }) { HALF } else { share };
                     list.push(Room { push: far, most: free * share, from: from.x, to: from.x + to.x * free, across: to.x });
                 }
                 rooms.push(list);
@@ -333,7 +387,7 @@ impl<'r> Weigh<'r> {
                 tucked.push(match middle {
                     Some((from, tangent)) => {
                         let out = Vec2::new(tangent.y, -tangent.x) * outward;
-                        let push = -Vec2::new(gain.x * out.x, gain.y * out.y).dot(out);
+                        let push = -gain.push(c, j, 0.5, out).dot(out);
                         if !spend(work, cost) {
                             return None;
                         }
@@ -385,14 +439,18 @@ impl<'r> Weigh<'r> {
             }
         }
         let mut out = Vec::with_capacity(self.tracks.len());
-        for ((track, edge), by) in self.tracks.iter().zip(&self.edges).zip(moved) {
+        for (c, ((track, edge), by)) in self.tracks.iter().zip(&self.edges).zip(moved).enumerate() {
             let (Some(track), Some(edge)) = (track, edge) else {
                 out.push(Vec::new());
                 continue;
             };
             let place = |(j, by): (usize, Vec2)| {
                 let p = track.node(j);
-                let to = p + by + Vec2::new((shift.across)(p.x), (shift.up)(p.y) * edge.level_part(j));
+                let up = (shift.up)(p.y, self.gain.level(c, j) * share) * edge.level_part(j);
+                let mut to = p + by + Vec2::new((shift.across)(p.x), up);
+                if matches!(self.gain, Gain::Each { .. }) && (shift.up)(p.y, 1.0).abs() == 1.0 && track.points_up_or_down(j, edge.outward) {
+                    to.y = p.y;
+                }
                 if (to - p).hypot() < 1e-9 { p } else { round_to_grid(to, grid) }
             };
             out.push(by.into_iter().enumerate().map(place).collect());
@@ -445,19 +503,28 @@ impl<'r> Weigh<'r> {
     }
 
     fn moved(&self, share: f64) -> Vec<Vec<Vec2>> {
-        let gain = self.gain * share;
-        let of = |edge: &Edge| -> Vec<Vec2> {
-            let by = |side: &Side, segment: Option<usize>| -> Option<(Vec2, Vec2)> {
+        let of = |c: usize, edge: &Edge| -> Vec<Vec2> {
+            // `end`: which end of the segment, 0 or 1.
+            let by = |side: &Side, segment: Option<usize>, end: f64| -> Option<(Vec2, Vec2)> {
                 match side.tangent {
-                    Some(t) => Some((t, Vec2::new(gain.x * t.y, -gain.y * t.x) * (edge.outward * side.part))),
+                    Some(t) => {
+                        let far = match &self.gain {
+                            Gain::Axes(gain) => {
+                                let gain = *gain * share;
+                                Vec2::new(gain.x * t.y, -gain.y * t.x)
+                            }
+                            each => each.push(c, segment?, end, Vec2::new(t.y, -t.x)) * share,
+                        };
+                        Some((t, far * (edge.outward * side.part)))
+                    }
                     None => edge.tucked.get(segment?).copied().flatten().map(|t| (t.tangent, t.by(share))),
                 }
             };
             let n = edge.sides.len();
-            let node = |(j, ([a, b], smooth)): (usize, (&[Side; 2], &bool))| corner(by(a, Some(j)), by(b, (j + 1).checked_rem(n)), *smooth);
+            let node = |(j, ([a, b], smooth)): (usize, (&[Side; 2], &bool))| corner(by(a, Some(j), 1.0), by(b, (j + 1).checked_rem(n), 0.0), *smooth);
             edge.sides.iter().zip(&edge.smooth).enumerate().map(node).collect()
         };
-        self.edges.iter().map(|edge| edge.as_ref().map(of).unwrap_or_default()).collect()
+        self.edges.iter().enumerate().map(|(c, edge)| edge.as_ref().map(|edge| of(c, edge)).unwrap_or_default()).collect()
     }
 
     /// Lowers the factors that push the ends of a segment together until too little is left of it; whether there was one.
