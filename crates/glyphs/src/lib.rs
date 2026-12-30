@@ -23,7 +23,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use egui::Rect;
-use glyphcraft_glyphquery::exact_glyph;
+use glyphcraft_glyphquery::{closeness, exact_glyph};
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Desk, Fit, Front, Look, Part, Stand, Ui, json, plain, size};
@@ -246,9 +246,10 @@ impl Glyphs {
             }
             "edit.paste" => ask_paste(ui.ctx()),
             sidebar::OPEN_FOUND => {
-                // The exact glyph, else the first that was found.
-                let exact = cx.font().and_then(|font| exact_glyph(font, &list.names, &cx.stand.overview.search));
-                if let Some(name) = exact.or_else(|| list.names.first().map(String::as_str)) {
+                // The exact glyph, else the first whose name begins with what was typed, else the first that was found.
+                let typed = &cx.stand.overview.search;
+                let exact = cx.font().and_then(|font| exact_glyph(font, &list.names, typed));
+                if let Some(name) = exact.or_else(|| list.names.iter().min_by_key(|name| closeness(name, typed)).map(String::as_str)) {
                     self.pick_one(name, cx);
                     self.open(name, cx, list);
                 }

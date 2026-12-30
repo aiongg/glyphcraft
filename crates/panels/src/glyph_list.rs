@@ -313,9 +313,9 @@ impl GlyphList {
         {
             let names = answer["glyphs"].as_array().into_iter().flatten();
             self.names = names.filter_map(Value::as_str).map(str::to_owned).collect();
-            // The exact name first; the others stay in the order of the font.
+            // The exact name first, then the names that begin with what was typed; each group stays in the order of the font.
             if !self.typed.trim().is_empty() {
-                self.names.sort_by_key(|name| closeness(name, &self.typed).min(2));
+                self.names.sort_by_key(|name| closeness(name, &self.typed));
             }
             self.list_from = Some(answer.value);
         }
