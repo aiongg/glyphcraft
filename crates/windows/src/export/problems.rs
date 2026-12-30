@@ -73,6 +73,9 @@ const FOLDS: &str = "between its masters: ";
 const PARTLY_COLORED: &str = "in some masters only";
 const TWO_ANCHORS: &str = "two anchors to attach by";
 const NOT_BETWEEN: &str = "lists cannot be interpolated";
+/// What the engine says of a parameter that names glyphs, masters or features the font lacks, and of glyph names it changes.
+const NOT_IN_FONT: &str = "names what the font does not have";
+const RENAMED: &str = "changed to be valid and unique";
 /// Warnings that something is seen otherwise in the font than in the window. They stand before those that only tell something,
 /// in this order.
 const SEEN: [&str; 4] = [PARTLY_COLORED, FOLDS, NOT_BETWEEN, TWO_ANCHORS];
@@ -101,6 +104,12 @@ pub fn short(warning: &str) -> (String, String) {
     }
     if warning.contains(NOT_BETWEEN) {
         return (quoted(), "Masters don’t match".to_owned());
+    }
+    if warning.contains(NOT_IN_FONT) {
+        return (quoted(), "Names what the font doesn’t have".to_owned());
+    }
+    if warning.contains(RENAMED) {
+        return told("", "Name changed in the font file");
     }
     if let Some((_, rest)) = warning.split_once("PostScript hint settings (") {
         let about = rest.split_once("): ").map_or(rest, |(_, about)| about);

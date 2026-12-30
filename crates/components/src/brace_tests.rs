@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, KernWrite, Layer, Master, Path, PerAxis, Shape};
 
 use crate::align::align_layer;
 use crate::metrics::{derived_metrics, realign, realign_glyphs};
@@ -259,9 +259,9 @@ fn an_accent_placed_by_hand_on_an_intermediate_layer_leaves_the_width_to_the_let
     assert_eq!(align_layer(&f, &built_in(), "Aacute", "Aacute-500").unwrap(), None);
 }
 
-/// Each layer has gaps of its own, also one between the masters, where the base is drawn or interpolated.
+/// The kerning of a row on a layer between the masters is interpolated there, whether the base is drawn or interpolated.
 #[test]
-fn a_row_on_an_intermediate_layer_keeps_its_gap() {
+fn a_row_on_an_intermediate_layer_has_the_interpolated_kerning() {
     let row = |master: &str, second: f64, width: f64| {
         let mut l = comps(master, &["A", "A"]);
         l.shapes[1] = Shape::Component(Component::new("A", second, 0.0));
@@ -269,17 +269,18 @@ fn a_row_on_an_intermediate_layer_keeps_its_gap() {
         l
     };
     let mut old = font();
-    // `A` is 400, 500, 550 and 600 wide.
+    // `A` is 400, 500, 550 and 600 wide; the kerning is -40, -32, -16 and none.
+    Arc::make_mut(&mut old.kerning).ltr.apply([KernWrite { master: "light", first: "A", second: "A", value: Some(-40.0) }]);
     let layers = vec![
         row("light", 360.0, 760.0),
-        brace(row("light", 450.0, 950.0), "AA-500", 500.0),
-        brace(row("light", 520.0, 1070.0), "AA-700", 700.0),
+        brace(row("light", 468.0, 968.0), "AA-500", 500.0),
+        brace(row("light", 534.0, 1084.0), "AA-700", 700.0),
         row("bold", 600.0, 1200.0),
     ];
     old.glyphs.push(glyph("AA", "Letter", layers));
     let mut new = old.clone();
     new.glyph_mut("A").unwrap().layers[1].width = 520.0;
     let new = realign(&old, new, &built_in()).unwrap();
-    let got: Vec<(f64, f64)> = new.glyph("AA").unwrap().layers.iter().map(|l| (translation(l, 1).0, l.width)).collect();
-    assert_eq!(got, [(360.0, 760.0), (470.0, 990.0), (530.0, 1090.0), (600.0, 1200.0)]);
+    let got: Vec<(f64, f64)> = new.glyph("AA").unwrap().layers.iter().map(|l| (translation(l, 1).0.round(), l.width.round())).collect();
+    assert_eq!(got, [(360.0, 760.0), (488.0, 1008.0), (544.0, 1104.0), (600.0, 1200.0)]);
 }
