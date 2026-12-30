@@ -35,6 +35,8 @@ struct Doc {
     title: String,
     path: Option<PathBuf>,
     font: Arc<Font>,
+    /// It differs from its file.
+    changed: bool,
 }
 
 /// One column: a font and the id of a master.
@@ -143,6 +145,12 @@ pub struct Compare {
     /// The file of the font in front, and whether its last file was asked for.
     front: Option<PathBuf>,
     recalled: bool,
+    /// The last file was there to compare with.
+    last: bool,
+    /// The saved file of the one open font, while it stands in the second column by itself.
+    saved: Option<PathBuf>,
+    /// What taking from each of the first two columns is called.
+    tips: [String; 2],
 }
 
 impl Default for Compare {
@@ -164,6 +172,9 @@ impl Default for Compare {
             opened: Opened::default(),
             front: None,
             recalled: false,
+            last: false,
+            saved: None,
+            tips: Default::default(),
         }
     }
 }
@@ -175,7 +186,7 @@ fn master_like(font: &Font, wanted: &str) -> String {
 }
 
 /// The columns at the start: all fonts of the family in front when more than two are open, else the font in front and the
-/// next one, else the first two masters of the one font.
+/// next one, else the one font alone.
 fn at_start(docs: &[Doc], front: u64) -> Vec<Side> {
     let Some(at) = docs.iter().position(|doc| doc.id == front) else { return Vec::new() };
     let Some(here) = docs.get(at) else { return Vec::new() };
@@ -187,11 +198,7 @@ fn at_start(docs: &[Doc], front: u64) -> Vec<Side> {
     }
     match docs.iter().cycle().skip(at + 1).take(docs.len().saturating_sub(1)).next() {
         Some(next) => vec![side(here), side(next)],
-        None => {
-            let first = side(here);
-            let second = here.font.masters.get(1).map_or_else(|| first.master.clone(), |master| master.id.to_string());
-            vec![first, Side { from: From::Open(here.id), master: second }]
-        }
+        None => vec![side(here)],
     }
 }
 
@@ -207,12 +214,14 @@ impl Part for Compare {
             return;
         }
         self.recall(ui, cx, front);
+        self.saved_file(ui, cx);
         self.compare(ui);
 
         let all = ui.available_rect_before_wrap().expand(gap::m());
         let left = Rect::from_min_size(all.min, vec2(LEFT, all.height()));
         let main = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
         let mut deeds = Vec::new();
+        self.tips = head::take_words(self);
         let made = self.made.as_ref().map(|(_, made)| Rc::clone(made));
         head::list(ui, left, self, made.as_deref(), &mut deeds);
         let under = head::fonts(ui, main, self, &mut deeds);
@@ -251,6 +260,7 @@ impl Compare {
                         title: doc.title.clone(),
                         path: doc.path.clone(),
                         font: Arc::clone(&doc.font),
+                        changed: doc.modified(),
                     })
                     .collect();
                 ctx.request_repaint_of(viewport);
@@ -267,13 +277,13 @@ impl Compare {
             return false;
         }
         let files = self.files.borrow();
-        if self.sides.len() >= 2
+        if !self.sides.is_empty()
             && let Some((column, path)) = self.picked.borrow_mut().take()
             && let Some(font) = files.get(&path)
         {
             let first = self.sides.first().and_then(|side| docs.iter().find(|doc| side.from == From::Open(doc.id)));
             let name = first.and_then(|doc| doc.font.masters.first()).map(|master| master.name.to_string()).unwrap_or_default();
-            if let Some(own) = &self.front {
+            if let Some(own) = self.front.as_ref().filter(|own| **own != path) {
                 keep_last(own, Some(&path));
             }
             let side = Side { master: master_like(font, &name), from: From::File(path) };
@@ -295,10 +305,36 @@ impl Compare {
             }
             true
         });
+        // Saved again, the file holds what the font does: it leaves the column, and is read anew after the next change.
+        if let Some(saved) = self.saved.clone()
+            && !docs.iter().any(|doc| doc.changed && doc.path.as_ref() == Some(&saved))
+        {
+            self.sides.retain(|side| side.from != From::File(saved.clone()));
+            self.saved = None;
+            drop(files);
+            self.files.borrow_mut().remove(&saved);
+        }
         if self.sides.len() < 2 {
             self.sides = at_start(&docs, front);
         }
-        self.sides.len() >= 2
+        !self.sides.is_empty()
+    }
+
+    /// Beside the one open font, once it has changes, stands the file it was saved in.
+    fn saved_file(&mut self, ui: &Ui, cx: &Cx<'_>) {
+        if self.last || self.saved.is_some() || self.sides.len() != 1 {
+            return;
+        }
+        let path = self
+            .docs
+            .borrow()
+            .iter()
+            .find(|doc| self.sides.first().is_some_and(|side| side.from == From::Open(doc.id)) && doc.changed)
+            .and_then(|doc| doc.path.clone());
+        let Some(path) = path else { return };
+        self.saved = Some(path.clone());
+        self.files.borrow_mut().remove(&path);
+        self.read(ui, cx, None, path);
     }
 
     /// Puts the file this font was last compared with in the second column, once.
@@ -308,6 +344,7 @@ impl Compare {
         }
         self.front = self.docs.borrow().iter().find(|doc| doc.id == front).and_then(|doc| doc.path.clone());
         if let Some(path) = self.front.as_ref().and_then(last_of) {
+            self.last = true;
             self.read(ui, cx, Some(1), path);
         }
     }
@@ -349,6 +386,10 @@ impl Compare {
         }
         if self.pending.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(50));
+            return;
+        }
+        if self.sides.len() < 2 {
+            self.made = None;
             return;
         }
         let docs = self.docs.borrow();
@@ -481,7 +522,7 @@ impl Compare {
         if rows.is_empty() {
             return;
         }
-        // The engine's Use Left writes the left value into the right font.
+        // The engine's useLeft writes the left value into the right font.
         let command = if to == 1 { "compareFonts.useLeft" } else { "compareFonts.useRight" };
         let sides = [(first.from.clone(), first.master.clone()), (second.from.clone(), second.master.clone())];
         let file = match &giver.from {
@@ -489,8 +530,16 @@ impl Compare {
             From::Open(_) => None,
         };
         let words = Rc::clone(&self.words);
+        // The switches name the engine's kinds in their order.
+        const PARTS: [&str; 6] = ["outline", "width", "sidebearings", "components", "anchors", "groups"];
+        let kinds: Vec<&str> = PARTS.into_iter().zip(self.on).filter_map(|(kind, on)| on.then_some(kind)).collect();
+        let kinds = (self.section == GLYPHS).then_some(kinds);
         cx.work(move |session, _, _| {
-            let said = write(session, command, sides, file, rows, into);
+            let mut asked = json!({ "rows": rows });
+            if let (Some(kinds), Some(map)) = (kinds, asked.as_object_mut()) {
+                map.insert("kinds".to_owned(), json!(kinds));
+            }
+            let said = write(session, command, sides, file, asked, into);
             *words.borrow_mut() = said.unwrap_or_else(|words| words);
             None
         });
@@ -531,18 +580,17 @@ fn read_into(
     }
 }
 
-/// Runs Use Left or Use Right; gives what there is to say about it.
+/// Takes rows over from one side; gives what there is to say about it.
 fn write(
     session: &mut Session,
     command: &str,
     sides: [(From, String); 2],
     file: Option<PathBuf>,
-    rows: Vec<Value>,
+    mut asked: Value,
     into: u64,
 ) -> Result<String, String> {
     let closed = || "That font was closed.".to_owned();
     session.position_of(into).ok_or_else(closed)?;
-    let mut asked = json!({ "rows": rows });
     for (key, (from, master)) in ["left", "right"].into_iter().zip(sides) {
         let side = match from {
             From::Open(id) => json!({ "document": session.position_of(id).ok_or_else(closed)?, "master": master }),

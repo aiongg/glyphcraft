@@ -31,7 +31,7 @@ use glyphcraft_model::{
 use serde_json::{Map, json};
 
 use super::merged_layers::{leave_out_crowded, left_out};
-use super::shared::document_index;
+use super::shared::{document_index, move_color_layers, shift_layer};
 use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
 use crate::assets::ImageBase;
@@ -49,20 +49,20 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "compareFonts.useLeft",
-            "Use Left",
+            "Take from Left Font",
             [],
             None,
-            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning|kerningGroup|feature|instance, key: string, first?: string, second?: string} | rows: [row] (at most 100,000), file?: path (the left side is this font file, which stays closed; `left.master` names its master)} write the value of the row, or of each of `rows`, from the left master to the right one, as one undo step in the right document; of several rows, one that can't be written is left out and listed in skipped; a locked glyph is not written; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category and key (of `row`) | written: count and skipped: [{category, key, reason}] (of `rows`), warnings?: [string]}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning|kerningGroup|feature|instance, key: string, first?: string, second?: string} | rows: [row] (at most 100,000), kinds?: [outline|width|sidebearings|components|anchors|groups] (what a glyph row takes into a glyph the receiving font has; all six or left out: the whole glyph), file?: path (the left side is this font file, which stays closed; `left.master` names its master)} write the value of the row, or of each of `rows`, from the left master to the right one, as one undo step in the right document; of several rows, one that can't be written is left out and listed in skipped; a locked glyph is not written; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category and key (of `row`) | written: count and skipped: [{category, key, reason}] (of `rows`), warnings?: [string]}",
             has_doc,
             use_left
         )
         .files(const { &[FileParam::read("file")] }),
         cmd!(
             "compareFonts.useRight",
-            "Use Right",
+            "Take from Right Font",
             [],
             None,
-            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning|kerningGroup|feature|instance, key: string, first?: string, second?: string} | rows: [row], file?: path (the right side is this font file, which stays closed)} write the value of the row, or of each of `rows`, from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category and key (of `row`) | written: count and skipped: [{category, key, reason}] (of `rows`), warnings?: [string]}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning|kerningGroup|feature|instance, key: string, first?: string, second?: string} | rows: [row], kinds?: as compareFonts.useLeft, file?: path (the right side is this font file, which stays closed)} write the value of the row, or of each of `rows`, from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category and key (of `row`) | written: count and skipped: [{category, key, reason}] (of `rows`), warnings?: [string]}",
             has_doc,
             use_right
         )
@@ -621,7 +621,7 @@ fn diff(s: &mut Session, p: &Value) -> Result<Value> {
     }))
 }
 
-// ---------- Use Left, Use Right ----------
+// ---------- Taking over from a side ----------
 
 fn use_left(s: &mut Session, p: &Value) -> Result<Value> {
     use_side(s, p, "compareFonts.useLeft", true)
@@ -634,6 +634,7 @@ fn use_right(s: &mut Session, p: &Value) -> Result<Value> {
 fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) -> Result<Value> {
     let p = Params::new(command, p)?;
     let (from_key, to_key) = if from_left { ("left", "right") } else { ("right", "left") };
+    let parts = Parts::read(&p)?;
     let from = giving(s, &p, from_key)?;
     let to = side(s, &p, to_key)?;
     let rows = match (p.opt_object("row")?, p.opt_array("rows")?) {
@@ -676,10 +677,11 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
         crate::assets::carry_image_paths(Arc::make_mut(&mut source), base, ImageBase::of(into));
     }
     let before = s.documents().get(to.index).map(|d| d.revision);
-    let label = if from_left { "Use Left" } else { "Use Right" };
+    let taken_from = from.path.as_deref().and_then(Path::file_stem).map_or_else(|| "Other Font".into(), |name| name.to_string_lossy());
+    let label = format!("Take from {taken_from}");
     let names = (from_key, to_key);
-    let (mut warnings, skipped) = edit_document(s, to.index, label, |font, told| {
-        let copy = Transfer { p: &p, source: &source, from: &from.master, to: &to.master, names };
+    let (mut warnings, skipped) = edit_document(s, to.index, &label, |font, told| {
+        let copy = Transfer { p: &p, source: &source, from: &from.master, to: &to.master, names, parts };
         let (mut warnings, mut skipped) = (Vec::new(), Vec::new());
         crate::work::plan(rows.len());
         for row in &rows {
@@ -774,6 +776,40 @@ struct Transfer<'a> {
     to: &'a str,
     /// The names of the giving and the receiving side, for messages.
     names: (&'static str, &'static str),
+    /// What a glyph row takes; `None`: the whole glyph.
+    parts: Option<Parts>,
+}
+
+/// The kinds of difference a glyph row takes, where not all of them.
+#[derive(Clone, Copy, Debug, Default)]
+struct Parts {
+    outline: bool,
+    width: bool,
+    sidebearings: bool,
+    components: bool,
+    anchors: bool,
+}
+
+impl Parts {
+    /// The parameter `kinds`. Kerning groups are rows of their own, so `groups` picks nothing of a glyph row.
+    fn read(p: &Params) -> Result<Option<Parts>> {
+        let Some(kinds) = p.opt_strings("kinds")? else { return Ok(None) };
+        let mut parts = Parts::default();
+        let mut groups = false;
+        for kind in &kinds {
+            match *kind {
+                "outline" => parts.outline = true,
+                "width" => parts.width = true,
+                "sidebearings" => parts.sidebearings = true,
+                "components" => parts.components = true,
+                "anchors" => parts.anchors = true,
+                "groups" => groups = true,
+                other => return Err(p.bad(format!("`kinds` has no `{other}`: give outline, width, sidebearings, components, anchors or groups"))),
+            }
+        }
+        let all = parts.outline && parts.width && parts.sidebearings && parts.components && parts.anchors && groups;
+        Ok((!all).then_some(parts))
+    }
 }
 
 impl Transfer<'_> {
@@ -953,13 +989,20 @@ impl Transfer<'_> {
             .glyph(name)
             .ok_or_else(|| self.p.bad(format!("the {giver} font has no glyph `{name}`; Use copies values, it does not delete glyphs")))?;
         let layer = src_glyph.layer(self.from).ok_or_else(|| self.p.bad(format!("glyph `{name}` has no layer for the {giver} master")))?;
+        let to = self.to;
+        // A glyph or a layer the receiving font lacks comes whole.
+        let had = font.glyph(name).is_some_and(|g| g.layer(to).is_some());
         if font.glyph(name).is_none() {
             add_glyph_like(font, src_glyph, layer.width)?;
         }
-        let to = self.to;
         let mut g = font.glyph_mut(name)?;
         if g.layer(to).is_none() {
             g.layers.push(Layer::new(to, layer.width));
+        }
+        if let Some(parts) = self.parts.filter(|_| had) {
+            drop(g);
+            self.take_parts(font, src_glyph, layer, name, parts)?;
+            return Ok(Vec::new());
         }
         let target = g.layer_mut(to).ok_or_else(|| EngineError::Internal(format!("glyph `{name}` lost its new layer")))?;
         target.width = layer.width;
@@ -985,6 +1028,64 @@ impl Transfer<'_> {
         drop(g);
         let codes = self.unicodes(font, src_glyph, name)?;
         Ok(codes.into_iter().chain(self.special_layers(font, src_glyph, name)?).collect())
+    }
+
+    /// Writes the `parts` of the giving layer into the receiving one, which keeps everything else.
+    fn take_parts(&self, font: &mut Font, src_glyph: &Glyph, source: &Layer, name: &str, parts: Parts) -> Result<()> {
+        let to = self.to;
+        let lost = || EngineError::Internal(format!("glyph `{name}` lost its layer"));
+        if parts.outline || parts.components {
+            let mut g = font.glyph_mut(name)?;
+            let target = g.layer_mut(to).ok_or_else(lost)?;
+            let taken = |shape: &Shape| if matches!(shape, Shape::Component(_)) { parts.components } else { parts.outline };
+            if parts.outline && parts.components {
+                target.shapes.clone_from(&source.shapes);
+            } else if !source.shapes.iter().filter(|s| taken(s)).eq(target.shapes.iter().filter(|s| taken(s))) {
+                // Shapes of two drawings in one layer: their ids are given anew, so that no two are one.
+                let mut given = source.clone();
+                given.forget_ids();
+                let mut shapes: Vec<Shape> = target.shapes.iter().filter(|s| !taken(s)).cloned().collect();
+                let came = given.shapes.into_iter().filter(|s| taken(s));
+                // Paths come before components.
+                if parts.outline {
+                    shapes.splice(0..0, came);
+                } else {
+                    shapes.extend(came);
+                }
+                target.shapes = shapes;
+            }
+        }
+        if parts.anchors {
+            let mut g = font.glyph_mut(name)?;
+            g.layer_mut(to).ok_or_else(lost)?.anchors.clone_from(&source.anchors);
+        }
+        let bounds = |font: &Font, glyph: &Glyph, layer: &Layer| {
+            use glyphcraft_geom::Shape as _;
+            let path = font.layer_outline_of(glyph, layer).ok()?;
+            (!path.elements().is_empty()).then(|| path.bounding_box())
+        };
+        // The left and right space of the giving drawing, and the receiving drawing as it is now.
+        let sides = if parts.sidebearings {
+            let now = font.glyph(name).and_then(|g| Some(bounds(font, g, g.layer(to)?)?));
+            bounds(self.source, src_glyph, source).map(|b| (b.x0, source.width - b.x1)).zip(now)
+        } else {
+            None
+        };
+        let mut g = font.glyph_mut(name)?;
+        let mut moved = 0.0;
+        {
+            let target = g.layer_mut(to).ok_or_else(lost)?;
+            if let Some(((left, right), ink)) = sides {
+                moved = left - ink.x0;
+                if moved != 0.0 {
+                    shift_layer(target, moved).map_err(|why| self.p.bad(format!("glyph `{name}`: {why}")))?;
+                }
+                target.width = if parts.width { source.width } else { left + ink.width() + right };
+            } else if parts.width {
+                target.width = source.width;
+            }
+        }
+        move_color_layers(&mut g, to, moved, false).map_err(|why| self.p.bad(format!("glyph `{name}`: {why}")))
     }
 
     /// Gives glyph `name` the giving glyph's code points, leaving out those another glyph of

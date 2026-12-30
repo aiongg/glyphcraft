@@ -104,9 +104,8 @@ fn takes(made: &Made, from: usize) -> bool {
 }
 
 /// The arrow that takes the values of the column `from` over to the other, at `rect`.
-fn arrow(ui: &mut Ui, id: &str, rect: Rect, from: usize, rows: impl FnOnce() -> BTreeSet<String>, deeds: &mut Vec<Deed>) {
+fn arrow(ui: &mut Ui, id: &str, rect: Rect, from: usize, tip: &str, rows: impl FnOnce() -> BTreeSet<String>, deeds: &mut Vec<Deed>) {
     let to_right = from == 0;
-    let tip = if to_right { "Use Left" } else { "Use Right" };
     let id = ui.scope_id().with(("arrow", id, from));
     if draw::arrow(ui, id, rect, to_right, tip).clicked() {
         deeds.push(Deed::Take { from, to: 1 - from.min(1), rows: rows() });
@@ -119,6 +118,7 @@ fn use_menu(
     response: &Response,
     name: &str,
     made: &Made,
+    tips: &[String; 2],
     has: impl Fn(usize) -> bool,
     rows: impl Fn() -> BTreeSet<String>,
     deeds: &mut Vec<Deed>,
@@ -130,7 +130,7 @@ fn use_menu(
     context_menu(ui, response, name, |ui| {
         for from in sides.iter().copied() {
             let rows = rows();
-            let side = if from == 0 { "Use Left" } else { "Use Right" };
+            let side = tips.get(from).map_or("", String::as_str);
             let words = if rows.len() > 1 { format!("{side} for {} Rows", rows.len()) } else { side.to_owned() };
             if menu_row(ui, &words, true) {
                 deeds.push(Deed::Take { from, to: 1 - from, rows });
@@ -206,7 +206,7 @@ fn tile(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, glyph: &Gly
         deeds.push(Deed::Open(0, glyph.name.clone()));
     }
     let chosen = &compare.chosen;
-    use_menu(ui, &response, name, made, |from| glyph.has.get(from) == Some(&true), || chosen.with(name), deeds);
+    use_menu(ui, &response, name, made, &compare.tips, |from| glyph.has.get(from) == Some(&true), || chosen.with(name), deeds);
     // What has no switch is told under the pointer.
     if !glyph.other.is_empty() {
         let words: Vec<&str> = glyph.other.iter().map(|other| other_name(other)).collect();
@@ -221,7 +221,8 @@ fn tile(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, glyph: &Gly
             let x = if from == 1 { rect.left() + 6.0 } else { rect.right() - 6.0 - ARROW };
             let place = Rect::from_min_size(pos2(x, rect.top() + 6.0), vec2(ARROW, ARROW));
             let chosen = &compare.chosen;
-            arrow(ui, name, place, from, || chosen.with(name), deeds);
+            let tip = compare.tips.get(from).map_or("", String::as_str);
+            arrow(ui, name, place, from, tip, || chosen.with(name), deeds);
         }
     }
 }
@@ -299,7 +300,7 @@ fn values(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: &m
         }
         if !family {
             let chosen = &compare.chosen;
-            use_menu(ui, &response, id, made, |from| row.gives(from), || chosen.with(id), deeds);
+            use_menu(ui, &response, id, made, &compare.tips, |from| row.gives(from), || chosen.with(id), deeds);
         }
         if let Some(Some(full)) = row.cells.iter().find(|cell| cell.as_ref().is_some_and(|cell| cell.len() > 40)) {
             response.on_hover_text(full.as_str());
@@ -313,7 +314,8 @@ fn values(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: &m
                 let x = if from == 1 { center - ARROW - 3.0 } else { center + 3.0 };
                 let button = Rect::from_min_size(pos2(x, place.center().y - ARROW / 2.0), vec2(ARROW, ARROW));
                 let chosen = &compare.chosen;
-                arrow(ui, id, button, from, || chosen.with(id), deeds);
+                let tip = compare.tips.get(from).map_or("", String::as_str);
+                arrow(ui, id, button, from, tip, || chosen.with(id), deeds);
             }
         }
     });

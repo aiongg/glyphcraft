@@ -82,6 +82,24 @@ fn names(compare: &Compare, side: &Side) -> (String, String) {
     (name, format!("{}.{:03} · {}", font.version_major, font.version_minor, master.unwrap_or_default()))
 }
 
+/// What the arrow and the menu that take from each of two columns say: the font's name, and what else tells it from the
+/// other one.
+pub fn take_words(compare: &Compare) -> [String; 2] {
+    let of = |at: usize| compare.sides.get(at).map(|side| (side, names(compare, side)));
+    let stem = |name: &str| std::path::Path::new(name).file_stem().map_or_else(|| name.to_owned(), |stem| stem.to_string_lossy().into_owned());
+    [0, 1].map(|at| {
+        let (Some((side, (name, detail))), other) = (of(at), of(1 - at)) else { return String::new() };
+        let name = stem(&name);
+        match other {
+            Some((_, (other, _))) if stem(&other) == name => match side.from {
+                From::File(_) => "Take from Saved File".to_owned(),
+                From::Open(_) => format!("Take from {name} {}", detail.split_once(" · ").map_or("", |parts| parts.1)),
+            },
+            _ => format!("Take from {name}"),
+        }
+    })
+}
+
 /// The open fonts and the files with their masters, and Choose File. `now` is the column the menu is of.
 fn fonts_menu(ui: &mut Ui, compare: &Compare, now: Option<&Side>, column: Option<usize>, deeds: &mut Vec<Deed>) {
     let docs = compare.docs.borrow();
@@ -176,7 +194,7 @@ pub fn fonts(ui: &mut Ui, main: Rect, compare: &Compare, deeds: &mut Vec<Deed>) 
     let row = Rect::from_min_size(main.min + vec2(SIDE, gap::m()), vec2((main.width() - 2.0 * SIDE).max(0.0), size::row(ROW)));
     let button = |x: f32| Rect::from_center_size(pos2(x, row.center().y), vec2(size::control(), size::control()));
     let child = |ui: &mut Ui, rect: Rect, salt: &str| ui.new_child(UiBuilder::new().max_rect(rect).id_salt(salt));
-    if compare.sides.len() == 2 {
+    if compare.sides.len() <= 2 {
         let plus = button(row.right() - size::control() / 2.0);
         let room = plus.left() - gap::s() - row.left();
         let swap_room = size::control() + 2.0 * gap::s();
@@ -184,9 +202,14 @@ pub fn fonts(ui: &mut Ui, main: Rect, compare: &Compare, deeds: &mut Vec<Deed>) 
         let first = Rect::from_min_size(row.min, vec2(wide, size::row(ROW)));
         let second = Rect::from_min_size(pos2(first.right() + swap_room, row.top()), vec2(wide, size::row(ROW)));
         font_field(ui, first, compare, 0, Some(BLUE), deeds);
-        font_field(ui, second, compare, 1, Some(ORANGE), deeds);
+        if compare.sides.len() == 2 {
+            font_field(ui, second, compare, 1, Some(ORANGE), deeds);
+        } else {
+            let mut empty = child(ui, second, "empty");
+            menu_words(&mut empty, "Choose File…", "Choose File…", wide, |ui| fonts_menu(ui, compare, None, None, deeds));
+        }
         let mut swap = child(ui, button(first.right() + swap_room / 2.0), "swap");
-        if icon_button(&mut swap, "swap", "Swap Sides", true) {
+        if icon_button(&mut swap, "swap", "Swap Sides", compare.sides.len() == 2) {
             deeds.push(Deed::Swap);
         }
         let mut add = child(ui, plus, "add");

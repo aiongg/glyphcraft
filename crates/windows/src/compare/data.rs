@@ -293,12 +293,19 @@ fn glyphs(columns: &[Column], mut others: HashMap<String, Vec<&'static str>>) ->
     let mut seen = HashSet::new();
     let names: Vec<&str> =
         columns.iter().flat_map(|column| column.font.glyphs.iter()).map(|glyph| glyph.name.as_str()).filter(|name| seen.insert(*name)).collect();
+    let styles: Vec<String> = columns
+        .iter()
+        .map(|column| {
+            let master = column.font.masters.iter().find(|master| *master.id == *column.master);
+            master.map_or_else(String::new, |master| column.font.master_label(master).trim().to_lowercase())
+        })
+        .collect();
     names
         .into_iter()
         .map(|name| {
             let all: Vec<Option<(&Column, &Glyph, &Layer)>> =
                 columns.iter().map(|column| column.layer(name).map(|(glyph, layer)| (column, glyph, layer))).collect();
-            let has = all.iter().map(Option::is_some).collect();
+            let has: Vec<bool> = all.iter().map(Option::is_some).collect();
             // For each column the first one that is equal by `equal`.
             let classes = |equal: &dyn Fn((&Column, &Glyph, &Layer), (&Column, &Glyph, &Layer)) -> bool| -> Vec<usize> {
                 all.iter()
@@ -327,14 +334,23 @@ fn glyphs(columns: &[Column], mut others: HashMap<String, Vec<&'static str>>) ->
             let anchors = classes(&|a, b| anchors_of(a.2) == anchors_of(b.2));
             let groups = classes(&|a, b| a.1.kern_groups == b.1.kern_groups);
             let mut same = [outline, width, sides, components, anchors, groups];
-            // Across a family the drawings and the places differ by design: what is shown is compared.
+            // Fonts of one style are compared exactly, however many there are. Between two styles of a family the
+            // drawings and the places differ by design: there what is shown is compared.
             if columns.len() > 2 {
                 for (kind, same) in same.iter_mut().enumerate() {
                     let words: Vec<String> = columns.iter().map(|column| shown(column, name, kind)).collect();
-                    *same = classes(&|a, b| {
-                        let of = |one: &Column| columns.iter().position(|column| std::ptr::eq(column, one)).and_then(|at| words.get(at));
-                        of(a.0) == of(b.0)
-                    });
+                    let alike = |a: usize, b: usize| {
+                        if styles.get(a) != styles.get(b) {
+                            return words.get(a) == words.get(b);
+                        }
+                        // A glyph that two fonts both lack is alike in them.
+                        match (has.get(a), has.get(b)) {
+                            (Some(true), Some(true)) => same.get(a) == same.get(b),
+                            (a, b) => a == b,
+                        }
+                    };
+                    let classes: Vec<usize> = (0..columns.len()).map(|at| (0..at).find(|other| alike(*other, at)).unwrap_or(at)).collect();
+                    *same = classes;
                 }
             }
             GlyphRow { name: name.to_owned(), has, same, other: others.remove(name).unwrap_or_default() }
