@@ -349,7 +349,9 @@ pub fn layer_glyphs(
             g.vert_origin = base.vert_origin;
             match source.layers.iter().find(|l| l.id == shape.layer) {
                 Some(layer) => {
-                    g.width = layer.width;
+                    if !crate::loses_advance(resolved, base) {
+                        g.width = layer.width;
+                    }
                     if let Err(message) = draw_shapes(font, layer, shape, &resolved.master, &by_name, &mut g) {
                         warnings.push(format!("glyph `{}`: its color layer glyph `{name}` was written empty: {message}", cg.glyph));
                     }
@@ -665,6 +667,41 @@ mod tests {
                 assert_eq!(post.glyph_name(skrifa::raw::types::GlyphId16::new(gid(&out, "B.color0"))), Some("bee.color0"));
             }
         }
+    }
+
+    /// The advance of `name` at `coords` of the font's one axis (the default location for none).
+    fn advance_at(out: &Compiled, name: &str, coords: &[f32]) -> Option<f32> {
+        let coords: Vec<_> = coords.iter().map(|c| skrifa::instance::NormalizedCoord::from_f32(*c)).collect();
+        let font = FontRef::new(&out.bytes).unwrap();
+        font.glyph_metrics(Size::unscaled(), LocationRef::new(&coords)).advance_width(GlyphId::new(u32::from(gid(out, name))))
+    }
+
+    #[test]
+    fn the_layer_glyphs_of_a_non_spacing_mark_have_no_advance() {
+        let as_mark = |f: &mut Font| {
+            let mut b = f.glyph_mut("B").unwrap();
+            b.info.category = Some("Mark".into());
+            b.info.sub_category = Some("Nonspacing".into());
+        };
+        let advances = |f: &Font| {
+            let out = compile(f, &f.default_target().unwrap(), Flavour::TrueType, &Options::default()).unwrap();
+            ["B", "B.color0"].map(|n| advance_at(&out, n, &[]))
+        };
+        let mut f = palette_font();
+        as_mark(&mut f);
+        assert_eq!(advances(&f), [Some(0.0); 2]);
+        Arc::make_mut(&mut f.info)
+            .params
+            .set("DisableAllAutomaticBehaviour", glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::float(1.0).unwrap()));
+        assert!(advances(&f).iter().all(|a| a.is_some_and(|a| a > 0.0)), "the parameter keeps both advances");
+
+        let mut f = variable_colour_font();
+        as_mark(&mut f);
+        let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+        for wght in [0.0, 1.0] {
+            assert_eq!(["B", "B.color0"].map(|n| advance_at(&var.compiled, n, &[wght])), [Some(0.0); 2], "at {wght}");
+        }
+        assert_eq!(advance_at(&var.compiled, "A.color0", &[1.0]), Some(900.0), "a base glyph's layer glyph keeps its own");
     }
 
     #[test]

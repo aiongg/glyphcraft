@@ -1054,10 +1054,41 @@ pub fn fill_glyph_data(resolved: &mut Resolved, options: &Options, warnings: &mu
         return;
     }
     for g in &mut resolved.glyphs {
-        if g.category.as_deref() == Some("Mark") && g.sub_category.as_deref() == Some("Nonspacing") {
+        if is_non_spacing(g.category.as_deref(), g.sub_category.as_deref()) {
             g.width = 0.0;
         }
     }
+}
+
+fn is_non_spacing(category: Option<&str>, sub_category: Option<&str>) -> bool {
+    category == Some("Mark") && sub_category == Some("Nonspacing")
+}
+
+/// Whether [`fill_glyph_data`] gives `g`, a glyph of `resolved` whose category it has filled, no advance.
+pub(crate) fn loses_advance(resolved: &Resolved, g: &ResolvedGlyph) -> bool {
+    if glyphcraft_model::is_ufo_family(resolved.format) {
+        return g.no_advance;
+    }
+    !export_params::automatic_disabled(&resolved.params) && is_non_spacing(g.category.as_deref(), g.sub_category.as_deref())
+}
+
+/// [`loses_advance`] of a glyph of the source `font` when `master` is compiled.
+pub(crate) fn source_loses_advance(font: &Font, master: &str, glyph: &glyphcraft_model::Glyph, options: &Options) -> bool {
+    if glyphcraft_model::is_ufo_family(font.source.format) {
+        let marks = glyphcraft_model::mark_widths::MarkWidths::of(font);
+        return glyph.layer(master).is_some_and(|l| marks.is_zero(glyph, l));
+    }
+    let own = font.masters.iter().find(|m| m.id == master).map(|m| &m.params);
+    let params = own.filter(|p| p.get(export_params::DISABLE_AUTOMATIC).is_some()).unwrap_or(&font.info.params);
+    if export_params::automatic_disabled(params) {
+        return false;
+    }
+    let found = compile_glyph_data(options).map(|d| d.lookup(&glyph.name, &glyph.unicodes));
+    let found = found.as_ref();
+    is_non_spacing(
+        glyph.info.category.as_deref().or_else(|| found?.category.as_ref().map(|c| c.value.as_str())),
+        glyph.info.sub_category.as_deref().or_else(|| found?.sub_category.as_ref().map(|c| c.value.as_str())),
+    )
 }
 
 /// The glyph database the compile reads categories from: the options' (a document's custom glyph

@@ -296,6 +296,7 @@ pub fn split_layer_glyphs(
     font: &Font,
     designspace: &Designspace,
     switches: &Switches,
+    options: &crate::Options,
     warnings: &mut Vec<String>,
 ) -> Result<Option<Font>, CompileError> {
     let Some(origin) = designspace.origin().map(|m| m.id.clone()) else { return Ok(None) };
@@ -320,6 +321,7 @@ pub fn split_layer_glyphs(
         let paints: Vec<Option<Paint>> =
             per_master.iter_mut().map(|mp| mp.paint(source, &mut Vec::new()).ok().flatten().filter(|p| same_structure(&cg.paint, p))).collect();
         let slots = slots(font, source, &all, warnings);
+        let no_advance = crate::source_loses_advance(font, &origin, source, options);
         for (i, name) in split {
             let Some(default) = refs.get(&i).and_then(|s| layer_glyph_layer(source, s, &origin)) else { continue };
             let mut glyph = Glyph::new(name.clone());
@@ -345,6 +347,9 @@ pub fn split_layer_glyphs(
                 if let Some(mut g) = out.glyphs.get_mut(&name) {
                     g.layers = all.iter().map(|m| copy(m)).collect();
                 }
+            }
+            if no_advance && let Some(mut g) = out.glyphs.get_mut(&name) {
+                g.layers.iter_mut().for_each(|l| l.width = 0.0);
             }
         }
     }

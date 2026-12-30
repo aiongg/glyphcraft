@@ -182,7 +182,7 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     let colored = glyphcraft_color::inline::inline_left_out(font, &|name| font.glyph(name).is_some_and(|g| g.export), &mut notes);
     let font: &Font = colored.as_ref().unwrap_or(font);
     let switches = glyphcraft_color::export::read_switches(font, &Target::Master(origin.id.clone())).unwrap_or_default();
-    let split = crate::color::variable::split_layer_glyphs(font, &designspace, &switches, &mut notes)?;
+    let split = crate::color::variable::split_layer_glyphs(font, &designspace, &switches, &options, &mut notes)?;
     let prepared = crate::prepare_source(split.as_ref().unwrap_or(font), &mut notes);
     let prepared: &Font = &prepared;
     let mut glyph_sources: HashMap<String, GlyphSources> = HashMap::new();
