@@ -68,10 +68,10 @@ fn primitive_drags_follow_shift_and_alt() {
 #[test]
 fn shift_keeps_to_45_degree_steps() {
     let o = Point::new(0.0, 0.0);
-    assert_eq!(constrain(o, Point::new(100.0, 10.0)), Point::new(100.0, 0.0));
-    let d = constrain(o, Point::new(100.0, 90.0));
+    assert_eq!(constrain(o, Point::new(100.0, 10.0), 0.0), Point::new(100.0, 0.0));
+    let d = constrain(o, Point::new(100.0, 90.0), 0.0);
     assert!((d.x - d.y).abs() < 1e-9 && (d.x - 95.0).abs() < 1e-9, "{d:?}");
-    assert_eq!(constrain(o, o), o);
+    assert_eq!(constrain(o, o, 0.0), o);
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //!
 //! The straight segment on the side of the drag becomes a curve (`path.convertSegmentToCurveInAllMasters`: the masters go on
 //! matching, and the other ones keep their shape), and its handle at the node follows the pointer. `Shift` keeps the handle to
-//! steps of 45°; else it snaps level or upright with its node ([`crate::snap::snap_to_nodes`]) unless `Ctrl` is held. Which
+//! steps of 45°, in an italic also to the italic angle; else it snaps level or upright with its node, or along the slant ([`crate::snap::snap_to_nodes`]) unless `Ctrl` is held. Which
 //! side it is, is settled when the drag begins. A node without a straight segment gives the nearest of its handles, which then
 //! moves alone; a smooth node becomes a corner. The drag is one interaction, so one undo step.
 

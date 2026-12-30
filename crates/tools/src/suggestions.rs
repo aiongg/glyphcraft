@@ -5,7 +5,7 @@
 //! | Switch | While dragging | Targets |
 //! |---|---|---|
 //! | handles | one handle | its node's horizontal and vertical, the direction of the segment's other handle, and the right angle to that direction |
-//! | lines | nodes | the continuations of nearby straight segments and handles, the perpendiculars of diagonal guides, the centrelines between facing straight edges (stems and counters) |
+//! | lines | nodes | the continuations of nearby straight segments and handles, the perpendiculars of diagonal guides, the centrelines between facing straight edges (stems and counters), in an italic also along the slant |
 //! | distance | nodes | the outlines parallel to the segments that stay put, at the master's `suggestDistance` |
 //! | stems | a straight vertical or horizontal edge | the positions where the edge and a facing edge are one of the declared stems apart |
 //!
@@ -467,16 +467,28 @@ fn guidelines(scene: &Scene, view: &View, moving: &Moving, p: Point) -> Vec<Guid
             out.push(Guideline { a, b: Point::new(a.x + ux, a.y + uy) });
         }
     }
-    // Centrelines between neighbouring facing edges: the middles of stems and counters.
-    for vertical in [true, false] {
-        let edges: Vec<(f64, f64, f64)> =
-            segments.iter().filter_map(straight_ends).filter_map(|e| axis_edge(e, vertical)).take(MAX_CENTRELINE_EDGES).collect();
+    // Centrelines between neighbouring facing edges: the middles of stems and counters. In an italic also between edges along
+    // the slant: leaning a point back by it puts such an edge upright.
+    let slant = if scene.slant.is_finite() { scene.slant } else { 0.0 };
+    let ways = [(true, 0.0), (false, 0.0), (true, slant)];
+    for (vertical, lean) in ways.into_iter().take(if slant == 0.0 { 2 } else { 3 }) {
+        let back = |p: Point| Point::new(p.x - lean * p.y, p.y);
+        let edges: Vec<(f64, f64, f64)> = segments
+            .iter()
+            .filter_map(straight_ends)
+            .filter_map(|(a, b)| axis_edge((back(a), back(b)), vertical))
+            .take(MAX_CENTRELINE_EDGES)
+            .collect();
         for &(pos, lo, hi) in &edges {
             // The nearest edge past this one whose run overlaps it.
             let partner = edges.iter().filter(|&&(q, l, h)| q > pos + STRAIGHT && l.max(lo) < h.min(hi)).min_by(|x, y| x.0.total_cmp(&y.0));
             let Some(&(q, l, h)) = partner else { continue };
             let (mid, from, to) = ((pos + q) / 2.0, l.max(lo), h.min(hi));
-            let (a, b) = if vertical { (Point::new(mid, from), Point::new(mid, to)) } else { (Point::new(from, mid), Point::new(to, mid)) };
+            let (a, b) = if vertical {
+                (Point::new(mid + lean * from, from), Point::new(mid + lean * to, to))
+            } else {
+                (Point::new(from, mid), Point::new(to, mid))
+            };
             let along = if vertical { p.y } else { p.x };
             if (from - reach..=to + reach).contains(&along) {
                 out.push(Guideline { a, b });

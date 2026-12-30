@@ -5,7 +5,7 @@
 //! | click a corner | smooth, with both handles at once (`path.convertNodes`) |
 //! | click a smooth node, or any node while Corner is chosen | a corner without handles |
 //! | click with Keep Curve Shape | `path.toggleNodeTypeKeepingOutline`: the handles stay where they are |
-//! | drag from a node | both handles, opposite and of equal length; `Shift` keeps to steps of 45° |
+//! | drag from a node | both handles, opposite and of equal length; `Shift` keeps to steps of 45°, in an italic also to the italic angle |
 //! | drag a handle | its node becomes a corner and the handle moves alone |
 //!
 //! Which of the two handles follows the pointer is settled when the drag begins, by the side it goes to: the outline does

@@ -395,6 +395,7 @@ details = [
   "A handle snaps only level or upright with its own node; in an italic, also along the slant.",
   "The Slanted Box has no upright sides, so nothing snaps to them.",
   "In a master with an italic angle, nodes also snap to the slanted sides of the box and along the slant through other nodes. *(ours)*",
+  "With *Suggest Lines*, also to the middle of a stem or a counter; in an italic, between sides along the slant too.",
   "Hold ⌃ to move freely.",
 ]
 open = [

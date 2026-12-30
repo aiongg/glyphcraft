@@ -4,7 +4,6 @@ use glyphcraft_geom::Point;
 use glyphcraft_model::{Layer, Path, Shape};
 use serde_json::{Map, Value, json};
 
-use crate::scene::Scene;
 use crate::selection::Selection;
 use crate::view::View;
 
