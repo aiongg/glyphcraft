@@ -213,6 +213,7 @@ details = [
   "**Nothing selected:** It changes the whole letter; in Glyphs, all selected glyphs.",
   "Each number says how the drawing differs from how it was when selected: 0, 0° or 100 % at first. 80 and then 86 % is 86 %. Each drag or entry is one Undo.",
   "A click on a field’s icon does its last number once more.",
+  "**All Masters:** in a letter and in Glyphs, one Undo for all of them. While it is on, or ⌥ is held over the panel, the outlines of the other masters stand behind the open letter.",
 ]
 rows = [
   { label = "Center", serves = ["2.2.1"], note = "nine points of the selection, a point you click, or a height of the master from *Ascender* to *Descender*" },
