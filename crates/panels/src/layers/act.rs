@@ -785,4 +785,31 @@ mod tests {
         run(&mut session, "edit.undo", json!({}));
         assert_eq!(colored(&session), 0);
     }
+
+    /// A copied color drawing goes into every master of every chosen glyph, as one step of Undo, and painted as it was.
+    #[test]
+    fn a_color_drawing_pasted_into_glyphs_is_in_every_master() {
+        let mut session = Session::new();
+        let run = |session: &mut Session, command: &str, params: Value| session.execute(command, &params).unwrap();
+        run(&mut session, "file.new", json!({"glyphs": "none"}));
+        for name in ["A", "B", "C"] {
+            run(&mut session, "glyph.newGlyph", json!({"name": name}));
+            run(&mut session, "path.addRectangle", json!({"glyph": name, "x": 0, "y": 0, "width": 50, "height": 50}));
+        }
+        run(&mut session, "font.master.add", json!({"name": "Bold"}));
+        let first = session.font().unwrap().masters.first().unwrap().id.clone();
+        let made = run(&mut session, "layer.convertToColor", json!({"glyph": "A", "layer": first, "add": true}));
+        let layer = made["layer"].as_str().unwrap().to_owned();
+        let copied = session.query("edit.copy", &json!({"glyph": "A", "layer": layer})).unwrap();
+        let colors = |session: &Session, name: &str| {
+            let glyph = session.font().unwrap().glyph(name).unwrap().clone();
+            glyph.layers.iter().filter(|layer| layer.info.attrs.full_color).map(|layer| layer.shapes.len()).collect::<Vec<_>>()
+        };
+        let before = session.font().unwrap().glyph("B").unwrap().clone();
+        run(&mut session, "edit.pasteColorDrawing", json!({"json": copied["json"], "glyphs": ["B", "C"]}));
+        assert_eq!((colors(&session, "B"), colors(&session, "C")), (vec![1, 1], vec![1, 1]));
+        run(&mut session, "edit.undo", json!({}));
+        assert_eq!(*session.font().unwrap().glyph("B").unwrap(), before);
+        assert!(colors(&session, "C").is_empty());
+    }
 }

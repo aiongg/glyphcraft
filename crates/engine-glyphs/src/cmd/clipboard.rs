@@ -95,6 +95,15 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(&[TargetKind::Layer]),
         cmd!(
+            "edit.pasteColorDrawing",
+            "Paste Color Drawing",
+            [],
+            None,
+            "{json: string (what edit.copy returns for the whole drawing of a color layer), glyphs: [names], colorsOnly?: bool (default false), scale?: bool (default true)} gives each glyph the copied color drawing in every master, as one undo step: in a master where the copied glyph has its own drawing in that color, that one. A glyph that has such a drawing keeps it, and the shapes are added to it. With `colorsOnly` each glyph gets a color drawing of its own shape in the copied color, or has the one it has painted in it; a copied drawing with more than one color is refused. A locked glyph is left out and listed in `skipped` → {glyphs: [changed], skipped: [{glyph, reason}]}",
+            has_doc,
+            super::clipboard_color::paste
+        ),
+        cmd!(
             "file.importOutlines",
             "Outlines…",
             ["File", "Import"],
@@ -135,7 +144,13 @@ fn copy(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(copied) = super::thing_clipboard::copy(s, &p)? {
         return Ok(copied);
     }
-    let c = gather(s.font()?, CopiedFrom::active(s)?, &p)?;
+    let mut c = gather(s.font()?, CopiedFrom::active(s)?, &p)?;
+    // The whole drawing of a color layer says that it is one.
+    let t = Targets::parse(&p)?;
+    if !t.has_lists() && t.side == LayerSide::Foreground {
+        let font = s.font()?;
+        c.json = super::clipboard_color::mark(font, &t.glyph, t.resolve(font)?.layer, c.json);
+    }
     let mut out = json!({"json": c.json, "svg": c.svg});
     if let Some(o) = out.as_object_mut() {
         if let Some(glif) = c.glif {
@@ -797,7 +812,7 @@ fn opt_point(p: &Params, key: &str) -> Result<Option<Point>> {
 }
 
 /// `f` with every length in it scaled.
-fn scale_fragment(f: Fragment, scale: &PasteScale) -> std::result::Result<Fragment, ScaleError> {
+pub(super) fn scale_fragment(f: Fragment, scale: &PasteScale) -> std::result::Result<Fragment, ScaleError> {
     let scopes: Vec<FragmentScope> = f.guides.iter().map(|g| g.scope).collect();
     let mut layer = Layer::new(PASTED_MASTER, 0.0);
     layer.shapes = f.shapes.into_iter().map(FragmentShape::into_shape).collect();
@@ -816,7 +831,7 @@ fn scale_fragment(f: Fragment, scale: &PasteScale) -> std::result::Result<Fragme
 }
 
 /// Makes the masks of `shapes`, from a font whose masks read as version `from`, do in `font` what they do there.
-fn keep_masks(shapes: &mut [FragmentShape], from: u32, font: &Font) {
+pub(super) fn keep_masks(shapes: &mut [FragmentShape], from: u32, font: &Font) {
     for shape in shapes {
         let attrs = match shape {
             FragmentShape::Path(path) if path.info.attrs.mask.is_some() => &mut path.info.attrs,
