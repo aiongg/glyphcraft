@@ -5,6 +5,7 @@ use egui::{Align2, FontId, Rect, Stroke, Ui, pos2, vec2};
 use glyphcraft_components::undrawn::{layer_or_stand_in, nearest_drawn};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Glyph, Layer, LayerSide, Shape};
+use glyphcraft_kit::faces::{self, Face};
 use glyphcraft_kit::{DraggedLine, gap, icons, size};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::{color_letters, color_paint};
@@ -227,8 +228,8 @@ fn pale(ui: &Ui, page: &Page<'_>, doc: &DocState, letter: (&Glyph, &str), at: eg
     !is_drawn(page, doc, letter) && sample(ui, page, doc, letter, at, scale)
 }
 
-/// What a letter without a drawing is to look like, pale: its drawing in the nearest master, else its character in the window's
-/// own font.
+/// What a letter without a drawing is to look like, pale: its drawing in the nearest master, else its character in a font of the
+/// app, else the code of that.
 fn sample(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str), at: egui::Pos2, scale: f32) -> bool {
     if let Some(near) = nearest_drawn(&doc.font, glyph, master).filter(|near| is_drawn(page, doc, (glyph, &near.id))) {
         page.cx.letters.paint(ui.painter(), doc, &glyph.name, &near.id, at, scale, page.look.pale);
@@ -246,20 +247,29 @@ fn sample(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &s
     let units = f64::from(doc.font.units_per_em);
     let em = scale * units as f32;
     let layer = layer_or_stand_in(&doc.font, behind::data(), glyph, master);
-    if let Some(mark) = layer.as_deref().and_then(|layer| Mark::of(layer, units)) {
-        return in_window_font(ui, page, &format!("{ALONE}{character}"), at, em, Stands::At(mark, scale));
+    let face = Face::of(ui, character, Some(&doc.font));
+    let width = layer.as_deref().map_or(0.0, |layer| layer.width as f32 * scale);
+    match face {
+        // It comes in a moment.
+        Face::Waiting => return true,
+        Face::Nowhere => {
+            let middle = egui::pos2(at.x + width / 2.0, at.y - em * 0.35);
+            let room = egui::Rect::from_center_size(middle, vec2(width.abs().max(em * 0.5), em));
+            faces::code(ui, room, character, page.look.pale);
+            return true;
+        }
+        Face::Own | Face::File(..) => {}
     }
-    let width = layer.map_or(0.0, |layer| layer.width as f32 * scale);
+    let words = face.text(character);
     let combines = behind::data().is_some_and(|data| data.canonical_combining_class(u32::from(character)) > 0);
-    if combines || width.abs() < 1.0 {
-        return in_window_font(ui, page, &format!("{ALONE}{character}"), at, em, Stands::Around(width / 2.0));
-    }
-    // In the middle of its box, whose width was set without looking at this face.
-    in_window_font(ui, page, &character.to_string(), at, em, Stands::Within(width))
+    let stands = match layer.as_deref().and_then(|layer| Mark::of(layer, units)) {
+        Some(mark) => Stands::At(mark, scale),
+        None if combines || width.abs() < 1.0 => Stands::Around(width / 2.0),
+        // In the middle of its box, whose width was set without looking at this face.
+        None => Stands::Within(width),
+    };
+    in_window_font(ui, page, (&words, &face), at, em, stands)
 }
-
-/// Before an accent: without a letter it would be drawn with a dotted circle.
-const ALONE: char = '\u{00A0}';
 
 /// Where an accent belongs by the anchor it hangs on.
 #[derive(Clone, Copy)]
@@ -306,14 +316,14 @@ enum Stands {
     At(Mark, f32),
 }
 
-/// Characters in the window's own font, pale, on the baseline at `at` or where `stands` says.
-fn in_window_font(ui: &Ui, page: &Page<'_>, characters: &str, at: egui::Pos2, em: f32, stands: Stands) -> bool {
+/// Characters in a font of the app, pale, on the baseline at `at` or where `stands` says.
+fn in_window_font(ui: &Ui, page: &Page<'_>, (characters, face): (&str, &Face), at: egui::Pos2, em: f32, stands: Stands) -> bool {
     if !(em > 4.0 && em.is_finite()) {
         return false;
     }
     let points = em.min(LARGEST);
     let mut em = em;
-    let galley = ui.painter().layout_no_wrap(characters.to_owned(), FontId::proportional(points), page.look.pale);
+    let galley = ui.painter().layout_no_wrap(characters.to_owned(), face.font(points), page.look.pale);
     let ascent = galley.rows.first().and_then(|row| row.glyphs.first()).map_or(points * 0.8, |glyph| glyph.pos.y);
     let mut letter = egui::Shape::galley(egui::Pos2::ZERO - vec2(0.0, ascent), galley, page.look.pale);
     let ink = letter.visual_bounding_rect();
@@ -525,8 +535,15 @@ fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) -> 
 fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f32, f32)) {
     let own = behind::character(name).map(String::from);
     let text = own.or_else(|| behind::data().map(|data| data.name_to_text(name))).filter(|text| !text.is_empty() && !text.contains(char::is_control));
-    if text.is_some_and(|text| in_window_font(ui, page, &text, pos2(rect.left(), baseline), em, Stands::Within(rect.width()))) {
-        return;
+    if let Some(text) = text {
+        let mut characters = text.chars();
+        let one = characters.next().filter(|_| characters.next().is_none());
+        let face = one.map_or(Face::Own, |one| Face::of(ui, one, page.cx.font()));
+        let text = one.map_or(text, |one| face.text(one));
+        let stands = Stands::Within(rect.width());
+        if face == Face::Waiting || face != Face::Nowhere && in_window_font(ui, page, (&text, &face), pos2(rect.left(), baseline), em, stands) {
+            return;
+        }
     }
     let rect = rect.shrink2(vec2(2.0, rect.height() * 0.2));
     ui.painter().rect_stroke(rect, 2.0, page.look.rule(), egui::StrokeKind::Inside);

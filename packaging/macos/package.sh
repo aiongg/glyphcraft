@@ -110,6 +110,7 @@ cp "$HERE/Credits.rtf" "$APP/Contents/Resources/Credits.rtf"
 # The licences go with the app when it is dragged out of the image.
 copy_docs "$APP/Contents/Resources" "${TARGETS[@]}"
 copy_handbook "$APP/Contents/Resources"
+copy_fonts "$APP/Contents/Resources"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" \
   -e "s/@BUILD_SHA@/${GLYPHCRAFT_BUILD_SHA:-unknown}/g" \
   "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"

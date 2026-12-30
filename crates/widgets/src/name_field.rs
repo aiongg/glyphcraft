@@ -11,6 +11,7 @@ use craft::ui::text::TextField;
 use egui::{Align, Align2, FontId, Key, Layout, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::{fresh, icon_control, list_row, words, words_in};
 use glyphcraft_kit::engine::{DocState, Session};
+use glyphcraft_kit::faces::stand_in;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::{Desk, Stand, Tab};
 use glyphcraft_kit::{Caret, Cx, Front, Look, Place, Tool, Value, gap, json, plain, size};
@@ -412,10 +413,7 @@ pub fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &
     let empty = letters.outline(doc, glyph, master).is_none_or(|path| path.elements().is_empty());
     match character.filter(|_| empty) {
         Some(character) => {
-            let font = FontId::proportional(place.height() * 0.6);
-            if ui.fonts_mut(|fonts| fonts.has_glyph(&font, character)) {
-                ui.painter().text(place.center(), Align2::CENTER_CENTER, character, font, look.pale);
-            }
+            stand_in(ui, place, place.height() * 0.6, character, look.pale, Some(&doc.font));
         }
         None => whole_glyph(ui.painter(), Drawn { letters, doc, master }, glyph, place, look.ink),
     }

@@ -2,7 +2,8 @@
 
 use craft::ui::menu::Menu;
 use egui::{FontId, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{Face, font_as, words_as};
+use glyphcraft_kit::controls::{self, font_as, words_as};
+use glyphcraft_kit::faces::{self, Face};
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::spell::written;
 use glyphcraft_kit::{Cx, DraggedLine, Look, gap, icons, size};
@@ -133,7 +134,7 @@ fn ground(ui: &Ui, rect: Rect, front: bool, hovered: bool) {
 /// The name of a tab: semibold in front, quiet otherwise.
 fn title(ui: &Ui, rect: Rect, words: &str, front: bool) {
     let look = Look::of(ui);
-    let (face, color) = if front { (Face::Bold, look.text) } else { (Face::Plain, look.quiet) };
+    let (face, color) = if front { (controls::Face::Bold, look.text) } else { (controls::Face::Plain, look.quiet) };
     words_as(ui, rect, words, face, color);
 }
 
@@ -154,9 +155,16 @@ fn said(ui: &Ui, cx: &Cx<'_>, letter: &str) -> String {
     if shows(ui, &words) { words } else { format!("/{letter} ") }
 }
 
-/// The letters of a title that takes a drawing: each with its words, or `None` for the glyph to draw. `None` for a title
-/// that words alone can show.
-fn drawn_letters<'a>(ui: &Ui, tab: &'a Tab, cx: &Cx<'_>) -> Option<Vec<(Option<String>, &'a str)>> {
+/// A letter of a title that is put together: its words, in a font of their own where they need one, or `None` for the drawing
+/// of its glyph.
+struct Piece<'a> {
+    words: Option<(String, Option<FontId>)>,
+    glyph: &'a str,
+}
+
+/// The letters of a title that takes a drawing or a font of its own for some of them. `None` for a title that plain words can
+/// show.
+fn drawn_letters<'a>(ui: &Ui, tab: &'a Tab, cx: &Cx<'_>) -> Option<Vec<Piece<'a>>> {
     /// A tab shows far fewer; the rest would only be cut.
     const ENOUGH: usize = 60;
     if tab.own_name().is_some() {
@@ -164,36 +172,49 @@ fn drawn_letters<'a>(ui: &Ui, tab: &'a Tab, cx: &Cx<'_>) -> Option<Vec<(Option<S
     }
     let (doc, master) = cx.doc().zip(cx.master())?;
     let line = tab.lines().iter().find(|line| !line.letters.is_empty())?;
-    let letters: Vec<(Option<String>, &str)> = line
+    let letters: Vec<Piece<'a>> = line
         .letters
         .iter()
         .take(ENOUGH)
         .map(|letter| {
             let words = written(cx.font(), letter);
+            let glyph = letter.as_str();
+            let mut characters = words.chars();
+            // Han characters in the forms of the font's language, and a mark without its letter.
+            if let Some(one) = characters.next().filter(|_| characters.next().is_none())
+                && (faces::differs(&words, cx.font()) || !shows(ui, &words))
+                && let face @ (Face::File(..) | Face::Waiting) = Face::of(ui, one, cx.font())
+            {
+                let words = if face == Face::Waiting { " ".to_owned() } else { face.text(one) };
+                return Piece { words: Some((words, Some(face.font(size::WORDS)))), glyph };
+            }
             if shows(ui, &words) {
-                return (Some(words), letter.as_str());
+                return Piece { words: Some((words, None)), glyph };
             }
             let drawn = cx.letters.outline(doc, letter, master).is_some_and(|path| !path.elements().is_empty());
-            ((!drawn).then(|| format!("/{letter} ")), letter.as_str())
+            Piece { words: (!drawn).then(|| (format!("/{letter} "), None)), glyph }
         })
         .collect();
-    letters.iter().any(|(words, _)| words.is_none()).then_some(letters)
+    letters.iter().any(|piece| piece.words.as_ref().is_none_or(|(_, font)| font.is_some())).then_some(letters)
 }
 
 /// A title with drawings between its words, cut at the end of `rect`.
-fn letters_title(ui: &Ui, rect: Rect, letters: &[(Option<String>, &str)], front: bool, cx: &Cx<'_>) {
+fn letters_title(ui: &Ui, rect: Rect, letters: &[Piece<'_>], front: bool, cx: &Cx<'_>) {
     let Some((doc, master)) = cx.doc().zip(cx.master()) else { return };
     let look = Look::of(ui);
-    let (face, color) = if front { (Face::Bold, look.text) } else { (Face::Plain, look.quiet) };
+    let (face, color) = if front { (controls::Face::Bold, look.text) } else { (controls::Face::Plain, look.quiet) };
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let font = font_as(ui, face, size::WORDS);
     let mut at = rect.left();
-    for (words, glyph) in letters {
+    for Piece { words, glyph } in letters {
         if at >= rect.right() {
             break;
         }
         at += match words {
-            Some(words) => painter.text(pos2(at, rect.center().y), egui::Align2::LEFT_CENTER, words, font.clone(), color).width(),
+            Some((words, own)) => {
+                let font = own.as_ref().unwrap_or(&font).clone();
+                painter.text(pos2(at, rect.center().y), egui::Align2::LEFT_CENTER, words, font, color).width()
+            }
             None => {
                 let place = Rect::from_min_size(pos2(at, rect.center().y - size::WORDS * 0.75), vec2(size::WORDS, size::WORDS * 1.5));
                 whole_glyph(&painter, Drawn { letters: cx.letters, doc, master }, glyph, place, color);

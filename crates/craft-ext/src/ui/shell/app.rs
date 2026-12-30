@@ -23,7 +23,7 @@ use craft::ui::runtime::motion;
 use craft::ui::shell::app::{AppSpec, ShellApp, native_options, restore_position_with_defaults};
 use craft::ui::shell::embed;
 use craft::window::restore::MAIN;
-use egui::{Context, Id};
+use egui::{Context, FontProvider, Id};
 
 use crate::ui::runtime::hints::WindowHints;
 use crate::ui::runtime::keys::gate::KeyGate;
@@ -64,14 +64,17 @@ pub fn run<A: WindowApp + 'static>(
     faces: Option<[egui::FontData; 2]>,
     make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,
 ) -> eframe::Result {
-    run_after(spec, icon, faces, |_| {}, make)
+    run_after(spec, icon, faces, None, |_| {}, make)
 }
 
 /// [`run`], with `first` run on the context before the runtime is installed: a plugin added there reads the input first.
+/// `others` is asked for a font for the characters the interface face lacks, in place of craft's lookup among the installed
+/// fonts.
 pub fn run_after<A: WindowApp + 'static>(
     mut spec: AppSpec,
     icon: Option<egui::IconData>,
     faces: Option<[egui::FontData; 2]>,
+    others: Option<Arc<dyn FontProvider>>,
     first: impl FnOnce(&Context) + 'static,
     make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,
 ) -> eframe::Result {
@@ -86,7 +89,7 @@ pub fn run_after<A: WindowApp + 'static>(
     let title = spec.app_id.clone();
     // Before the event loop starts, so that the request that launched the app is caught.
     let requests = Requests::listen();
-    eframe::run_native(&title, options, Box::new(create(spec, requests, faces, first, make)))
+    eframe::run_native(&title, options, Box::new(create(spec, requests, faces, others, first, make)))
 }
 
 /// What the system asks of the running app. A request that arrives before the window exists is taken in its first frame.
@@ -152,6 +155,7 @@ fn create<A: WindowApp + 'static>(
     spec: AppSpec,
     requests: Requests,
     faces: Option<[egui::FontData; 2]>,
+    others: Option<Arc<dyn FontProvider>>,
     first: impl FnOnce(&Context) + 'static,
     make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,
 ) -> impl FnOnce(&eframe::CreationContext<'_>) -> Result<Box<dyn eframe::App>, Box<dyn Error + Send + Sync>> {
@@ -181,6 +185,9 @@ fn create<A: WindowApp + 'static>(
                 .app_face("ui", regular, &[FontRef::proportional()])
                 .app_face("ui-semibold", semibold, &[FontRef::named(SEMIBOLD)])
                 .family(Family::named(SEMIBOLD).weight(600));
+        }
+        if let Some(others) = others {
+            fonts = fonts.system_provider(others);
         }
         // Plugins see the input in the order they were added, and the runtime takes the keys out of it.
         first(&cc.egui_ctx);

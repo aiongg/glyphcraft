@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/*", "packaging/licenses", "xtask", "xtask/features", "xtask/han", "xtask/trace-bench"]
+members = ["crates/*", "apps/*", "packaging/licenses", "xtask", "xtask/features", "xtask/fonts", "xtask/han", "xtask/trace-bench"]
 exclude = ["xtask/glyphdata-oracle", "vendor/linesweeper"]
 # What a plain `cargo build` or `cargo check` compiles, with what it needs. The window before this one
 # (`crates/ui`, `apps/glyphcraft-old`) is left out.

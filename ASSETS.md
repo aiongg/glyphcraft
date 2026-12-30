@@ -19,6 +19,18 @@ Rules for fonts (the full text is in [docs/clean-room.md](docs/clean-room.md)):
 - Fonts the app itself draws its interface with, when it needs more than the toolkit's defaults,
   come from the shared craft-fonts repository as an optional build input, as in the sibling apps.
 
+The packages carry the fonts that show every script, each a file of its own that `cargo fonts` fetches unchanged; none is in
+the repository. The address, version and SHA-256 of each stand in `xtask/fonts/fonts.toml`, and their licence texts go along:
+
+| Fonts | Author | Source | Licence |
+|---|---|---|---|
+| Noto Sans, Noto Serif, Noto Music and the Noto fonts for single scripts, Regular | The Noto Project Authors | notofonts.github.io commit e0ddd89 | OFL-1.1 (`LICENSE-Noto.txt`) |
+| Noto Sans CJK SC Regular | Adobe; Google | noto-cjk commit f8d1575 | OFL-1.1 (`LICENSE-NotoSansCJK.txt`) |
+| Noto Emoji (one color) | Google | google/fonts commit d50d12f | OFL-1.1 (`LICENSE-NotoEmoji.txt`) |
+| Plangothic P1 and P2 Regular | The Plangothic Project | Plangothic_Project V2.9.5795 | OFL-1.1 (`LICENSE-Plangothic.txt`) |
+| UniHieroglyphica | Regents of the University of California, with the others its licence names | unihieroglyphica commit 9375eba | OFL-1.1 (`LICENSE-UniHieroglyphica.txt`) |
+| Unifont Upper | The Unifont authors | unifoundry.com, 18.0.02 | OFL-1.1 (`LICENSE-Unifont.txt`) |
+
 | Path | What | Author | Source | Licence |
 |---|---|---|---|---|
 | `assets/app-icon/` | The GlyphCraft app icon (an engraved ibis): the master SVGs and the PNG, `.ico` and `.icns` renders made from them by `packaging/icons.sh` | The project owner (drawn in ArtCraft, vectorised) | original, see `assets/app-icon/README.md` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) |

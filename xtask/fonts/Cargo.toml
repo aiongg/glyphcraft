@@ -1,0 +1,17 @@
+[package]
+name = "glyphcraft-fonts"
+description = "Fetches the fonts that show every script in the window, and lists which file has which characters"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Build tooling, not shipped code, and a crate of its own: xtask compiles the engine with it.
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+serde.workspace = true
+sha2.workspace = true
+skrifa.workspace = true
+toml.workspace = true
