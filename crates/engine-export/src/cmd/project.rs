@@ -97,7 +97,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Duplicate Instances",
             [],
             None,
-            "{project?: id|path|title, instances: [id|name|index], to?: index} copy the named instances: each copy keeps its original's name and settings, but no Link Style and no stated style-linked family, and goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was → {project, indexes: [index of each copy]}",
+            "{project?: id|path|title, instances: [id|name|index], to?: index} copy the named instances: each copy keeps its original's name and settings, but no Link Style and no stated style-linked family, and goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. `warnings` names the instances that have the same names as their copies → {project, indexes: [index of each copy], warnings}",
             has_project,
             duplicate_instances
         ),
@@ -442,11 +442,21 @@ fn duplicate_instances(s: &mut Session, v: &Value) -> Result<Value> {
             (list, indexes)
         }
     };
+    // A copy keeps every name, so an export of both would write one file twice.
+    let warnings: Vec<String> = originals
+        .iter()
+        .filter_map(|&k| doc.data.instances.get(k))
+        .map(|original| {
+            let name = target::instance_name(original);
+            format!("`{name}` and its copy have the same names. Give one of them another name or file name before you export both.")
+        })
+        .collect();
     let mut data = ProjectData::clone(&doc.data);
     data.instances = Arc::new(list);
     s.update_project(i, data, None)?;
     let mut out = Map::new();
     out.insert("indexes".into(), json!(indexes));
+    out.insert("warnings".into(), json!(warnings));
     with_project(s, i, out)
 }
 
