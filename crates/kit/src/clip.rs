@@ -35,6 +35,11 @@ pub fn no_words(text: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether a text from the clipboard was copied by a part of the app, or is a drawing: no field shows it.
+pub fn not_for_fields(text: &str) -> bool {
+    no_words(text).is_some() && (!matches!(glyphcraft_engine::cmd::flavour_of(text), "json" | "svg") || text.contains("glyphcraft"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{both, no_words, own};

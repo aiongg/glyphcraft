@@ -640,7 +640,14 @@ impl Hand {
                         // The picture is selected in the tools, not in the selection.
                         "edit.copy" | "edit.copy-picture" => {
                             let picture = row == "edit.copy-picture" || self.tools.image_selected();
-                            letter.copy(session, &now, picture).map(|text| self.keep(text))
+                            // With nothing selected the whole letter goes, so say which one.
+                            let whole = !picture && now == Selection::new();
+                            letter.copy(session, &now, picture).map(|text| {
+                                if whole && text.is_some() {
+                                    said = Some(format!("Copied {}", letter.glyph));
+                                }
+                                self.keep(text)
+                            })
                         }
                         "edit.cut" | "edit.cut-picture" => {
                             let picture = row == "edit.cut-picture" || self.tools.image_selected();
