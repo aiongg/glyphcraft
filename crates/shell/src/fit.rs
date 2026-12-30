@@ -36,10 +36,22 @@ pub(crate) fn hints<R>(ctx: &Context, draw: impl FnOnce() -> R) -> R {
 
 /// Called while the window of the system that `ctx` draws is drawn.
 pub(crate) fn on_screen(ctx: &Context) {
-    let viewport = ctx.viewport_id();
-    if viewport == ViewportId::ROOT {
-        return;
+    if ctx.viewport_id() != ViewportId::ROOT {
+        put_right(ctx, true);
     }
+}
+
+/// A font's window: one that is larger than its screen gets smaller. One that fits stays where it was put.
+pub(crate) fn font_window(ctx: &Context) {
+    let full = ctx.input(|input| input.viewport().fullscreen == Some(true) || input.viewport().maximized == Some(true));
+    if !full {
+        put_right(ctx, false);
+    }
+}
+
+/// `moves` also brings back a window that fits and is partly off its screen.
+fn put_right(ctx: &Context, moves: bool) {
+    let viewport = ctx.viewport_id();
     let host = WindowHost::of(ctx);
     let Some(facts) = host.facts(viewport) else { return };
     let Some(monitor) = host.monitor_of(viewport).or_else(|| host.monitors().into_iter().next()) else { return };
@@ -63,7 +75,8 @@ pub(crate) fn on_screen(ctx: &Context) {
         let size = outer.size().min(room.size());
         let at = outer.min.min(room.max - size).max(room.min);
         let fits = Rect::from_min_size(at, size);
-        let off = (fits.min - outer.min).abs().max_elem() > 1.0 || (fits.size() - outer.size()).abs().max_elem() > 1.0;
+        let larger = (size - outer.size()).abs().max_elem() > 1.0;
+        let off = (moves || larger) && ((fits.min - outer.min).abs().max_elem() > 1.0 || larger);
         if off && kept.asked != Some(fits) {
             kept.asked = Some(fits);
             host.set_outer(viewport, fits);

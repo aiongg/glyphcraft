@@ -283,6 +283,7 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
             self.cover = Some(Rect::from_min_max(own.min - vec2(0.0, size::tabs()), own.max));
         }
         if pulled_out {
+            crate::fit::on_screen(ui.ctx());
             apart::hand_over(ui, self.clips);
         }
         timed("panels", || self.content(panel, ui));
