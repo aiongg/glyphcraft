@@ -132,10 +132,10 @@ fn an_agent_builds_composites_and_exports_them() {
     let wide = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["_part.bar"], "name": "Wide"}));
     let wide = wide["layer"].as_str().unwrap().to_string();
     rect(&mut s, "_part.bar", "m01", 0.0, 0.0, 200.0, 60.0);
-    rect(&mut s, "_part.bar", &wide, 0.0, 0.0, 600.0, 60.0);
     run(&mut s, "smartGlyph.addProperty", json!({"glyph": "_part.bar", "name": "Width", "min": 200, "max": 600}));
     run(&mut s, "smartGlyph.setLayerPole", json!({"glyph": "_part.bar", "layer": "m01", "property": "Width", "pole": "min"}));
     run(&mut s, "smartGlyph.setLayerPole", json!({"glyph": "_part.bar", "layer": wide, "property": "Width", "pole": "max"}));
+    rect(&mut s, "_part.bar", &wide, 0.0, 0.0, 600.0, 60.0);
     let part = run(&mut s, "glyph.addComponent", json!({"glyph": "E", "component": "_part.bar"}));
     run(&mut s, "smartComponent.setValue", json!({"glyph": "E", "component": part["shape"], "property": "Width", "value": 400}));
     let corner = json!([{"x": 0, "y": 50}, {"x": -50, "y": 50}, {"x": -50, "y": 0}, {"x": 25, "y": 0}]);

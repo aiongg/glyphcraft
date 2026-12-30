@@ -238,9 +238,12 @@ mod tests {
     use super::*;
 
     fn font() -> Font {
-        let mut font = Font::default();
+        let mut font = Font::new("Turns");
         for name in ["space", "a", "a.ss02", "a.ss01", "b", "b.alt", "c", "c.sc"] {
-            font.glyphs.push(Glyph::new(name));
+            // A new font has some of them.
+            if font.glyph(name).is_none() {
+                font.glyphs.push(Glyph::new(name));
+            }
         }
         font
     }

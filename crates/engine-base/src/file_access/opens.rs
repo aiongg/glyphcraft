@@ -28,7 +28,13 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("engine-base/src/image_carry.rs", 1, "compares what a write that passed check_write replaces"),
     ("engine-base/src/io.rs", 3, "stamps, the start of a source that is stamped, and whether the folder a save goes to is empty"),
     ("engine-base/src/macros.rs", 1, OWN),
+    (
+        "engine-base/src/own_pictures.rs",
+        3,
+        "the app's own folder for pictures; elsewhere the folder for new pictures whose places passed check_write, and those just written when one fails",
+    ),
     ("engine-base/src/versions.rs", 1, OWN),
+    ("engine-drawing/src/compare_fonts.rs", 2, "the fonts folders of the computer, which no parameter names; a reply tells nothing of the files"),
     ("engine-export/src/cmd/file_io.rs", 2, STAGED),
     ("engine-export/src/cmd/installed_elsewhere.rs", 2, "the names of installed fonts; a request needs the person's setting for Test Install"),
     ("engine-export/src/cmd/instance/source.rs", 3, STAGED),

@@ -38,6 +38,7 @@ struct Call {
 const WITHOUT_A_CALL: &[(&str, &str)] = &[
     ("app.loadExtensions", "needs safe mode, which no command turns on"),
     ("file.revertTo", "its version id holds the time of the save; `versions.rs` runs it with Undo"),
+    ("file.tracePages", "needs a scanned page, which no command makes; its one step is that of `glyph.addTraced`"),
     ("script.openScriptsFolder", "a session here has no scripts folder"),
     ("script.reloadScripts", "a session here has no scripts folder"),
     ("sharing.answerDevice", "needs a device in the network"),
