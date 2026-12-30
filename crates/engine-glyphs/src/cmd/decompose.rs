@@ -25,6 +25,7 @@
 //! [`MAX_CALL_VISITS`] components; past these the command is refused and nothing changes.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use glyphcraft_compile::thickness::{outline_of_pen, outlines_of_pen};
 use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, base_layer, effective_anchors_with};
@@ -188,6 +189,8 @@ struct Expander<'f, 'b> {
     smart_draws: usize,
     call: &'b mut CallBudget,
     warnings: Vec<String>,
+    /// Components of a decomposed one that are decomposed too although `nested` is off: where their shapes are, and their glyph.
+    restroked: Vec<(Range<usize>, String)>,
 }
 
 impl<'f, 'b> Expander<'f, 'b> {
@@ -201,6 +204,7 @@ impl<'f, 'b> Expander<'f, 'b> {
             smart_draws: smart::MAX_SMART_DRAWS_PER_LAYER,
             call,
             warnings: Vec::new(),
+            restroked: Vec::new(),
         }
     }
 
@@ -330,7 +334,11 @@ impl<'f, 'b> Expander<'f, 'b> {
                 // No share of the scale says how thick the strokes in it are drawn, so they are taken out of it too.
                 let restroked = inner.has_own_pen() && has_strokes(self.font, &inner.glyph);
                 if self.nested || restroked {
+                    let first = out.len();
                     self.component(&inner, context, depth + 1, out)?;
+                    if !self.nested {
+                        self.restroked.push((first..out.len(), inner.glyph.clone()));
+                    }
                 } else {
                     inner.drop_own_pen();
                     // The lock held it in its own glyph; here it is part of what was decomposed.
@@ -361,6 +369,8 @@ struct Decomposed {
     added: Vec<usize>,
     components: usize,
     warnings: Vec<String>,
+    /// [`Expander::restroked`].
+    restroked: Vec<(Range<usize>, String)>,
 }
 
 impl Decomposed {
@@ -521,7 +531,7 @@ fn decompose_shapes(
             }
         }
     }
-    Ok(Decomposed { shapes, map, added, components, warnings: ex.warnings })
+    Ok(Decomposed { shapes, map, added, components, warnings: ex.warnings, restroked: ex.restroked })
 }
 
 /// `shapes` (one side of `layer`) with every component of a glyph `doomed` accepts decomposed,
@@ -558,6 +568,55 @@ pub(crate) fn decompose_with_pens(
             return Ok(side.shapes);
         }
         side.shapes = decompose_shapes(font, &side, Some(&which), false, &mut call)?.shapes;
+    }
+    Err(format!("components nest more than {MAX_COMPONENT_DEPTH} deep, or a glyph uses itself"))
+}
+
+/// For each of `shapes` whether it is a component of a glyph `marks` accepts.
+fn are_marks(shapes: &[Shape], marks: &mut impl FnMut(&str) -> bool) -> Vec<bool> {
+    shapes.iter().map(|shape| matches!(shape, Shape::Component(c) if marks(&c.glyph))).collect()
+}
+
+/// The shapes of `layer`, each with whether it is a mark: a component of a glyph `marks` accepts is one, a path is none. A
+/// component `holds` accepts, one of a letter with marks in it, is replaced by its own components and paths, level by level.
+pub(crate) fn decompose_to_marks(
+    font: &Font,
+    layer: &Layer,
+    mut marks: impl FnMut(&str) -> bool,
+    mut holds: impl FnMut(&Component, &Layer) -> bool,
+) -> std::result::Result<Vec<(Shape, bool)>, String> {
+    let mut side = layer.clone();
+    let mut call = CallBudget::new();
+    let mut found = are_marks(&side.shapes, &mut marks);
+    // Each pass descends one level of nesting.
+    for _ in 0..=MAX_COMPONENT_DEPTH {
+        let which: BTreeSet<usize> =
+            side.shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Component(c) if holds(c, &side))).map(|(i, _)| i).collect();
+        if which.is_empty() {
+            let outlined = outline_strokes(&mut [(layer.id.as_str(), &mut side.shapes)], &mut call, &mut Vec::new());
+            let mut out = Vec::with_capacity(side.shapes.len());
+            for done in outlined {
+                let places = done?.places;
+                for (i, shape) in std::mem::take(&mut side.shapes).into_iter().enumerate() {
+                    let was = places.partition_point(|place| *place <= i).checked_sub(1);
+                    out.push((shape, was.and_then(|was| found.get(was)).copied().unwrap_or(false)));
+                }
+            }
+            return Ok(out);
+        }
+        let done = decompose_shapes(font, &side, Some(&which), false, &mut call)?;
+        let mut now = are_marks(&done.shapes, &mut marks);
+        for (was, to) in found.iter().zip(&done.map) {
+            if let Some(slot) = to.and_then(|to| now.get_mut(to)) {
+                *slot = *was;
+            }
+        }
+        for (shapes, glyph) in &done.restroked {
+            if marks(glyph) {
+                now.iter_mut().take(shapes.end).skip(shapes.start).for_each(|mark| *mark = true);
+            }
+        }
+        (side.shapes, found) = (done.shapes, now);
     }
     Err(format!("components nest more than {MAX_COMPONENT_DEPTH} deep, or a glyph uses itself"))
 }

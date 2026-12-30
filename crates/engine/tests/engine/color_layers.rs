@@ -349,3 +349,103 @@ fn a_fitted_file_is_as_high_as_the_ascender() {
     near(image["height"].as_f64().unwrap(), top, top / f64::from(size));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Colors Only gives the letter one color and its marks the other. A component of a letter with marks in it comes apart in the
+/// color drawing, where it stands, and stays whole in the normal drawing.
+#[test]
+fn colors_only_paints_the_letter_and_its_marks_apart() {
+    use glyphcraft_engine::model::{Color, Component, Glyph};
+
+    let mut s = session();
+    let part = |name: &str, x: f64, y: f64| Shape::Component(Component::new(name, x, y));
+    let path = |x: f64, y: f64| Shape::Path(Path::rect(x, y, x + 100.0, y + 100.0));
+    s.edit("glyphs", |font| {
+        let built = [
+            ("e", vec![path(0.0, 0.0)]),
+            ("u", vec![path(10.0, 0.0)]),
+            ("n", vec![path(20.0, 0.0), path(200.0, 0.0)]),
+            ("idotless", vec![path(30.0, 0.0)]),
+            ("acutecomb", vec![path(0.0, 600.0)]),
+            ("circumflexcomb", vec![path(0.0, 500.0)]),
+            ("dieresiscomb", vec![path(0.0, 600.0), path(150.0, 600.0)]),
+            ("dotaccentcomb", vec![path(0.0, 550.0)]),
+            ("acute", vec![path(0.0, 610.0)]),
+            ("eacute", vec![part("e", 0.0, 0.0), part("acutecomb", 7.0, 0.0)]),
+            ("udieresis", vec![part("u", 0.0, 0.0), part("dieresiscomb", 8.0, 0.0)]),
+            ("ecircumflex", vec![part("e", 0.0, 0.0), part("circumflexcomb", 9.0, 5.0)]),
+            ("ecircumflexacute", vec![part("ecircumflex", 3.0, 0.0), part("acutecomb", 11.0, 90.0)]),
+            ("i", vec![part("idotless", 0.0, 0.0), part("dotaccentcomb", 12.0, 0.0)]),
+            ("eacute.old", vec![part("e", 0.0, 0.0), part("acute", 13.0, 0.0)]),
+            ("udieresis.plain", vec![path(0.0, 0.0), path(0.0, 600.0)]),
+        ];
+        for (name, shapes) in built {
+            let mut glyph = Glyph::new(name);
+            let mut layer = Layer::new("m01", 500.0);
+            layer.shapes = shapes;
+            glyph.layers.push(layer);
+            font.glyphs.push(glyph);
+        }
+        Ok(())
+    })
+    .unwrap();
+    for color in ["#FF0000", "#0000FF", "#00FF00"] {
+        run(&mut s, "colorPalette.addColor", json!({"color": color}));
+    }
+    let drawing = run(&mut s, "layer.convertToColor", json!({"glyph": "eacute", "layer": "m01", "add": true}))["layer"].clone();
+    let [half, copied] = [0, 1].map(|at| {
+        run(&mut s, "attributes.setFillColor", json!({"glyph": "eacute", "layer": drawing, "shapes": [at], "color": {"palette": at}}));
+        run(&mut s, "edit.copy", json!({"glyph": "eacute", "layer": drawing}))["json"].clone()
+    });
+
+    let targets = ["udieresis", "n", "ecircumflexacute", "i", "eacute.old", "udieresis.plain", "dieresiscomb"];
+    let before = font(&s);
+    run(&mut s, "edit.pasteColorDrawing", json!({"json": copied, "glyphs": targets, "colorsOnly": true}));
+    // Of each shape: the glyph of a component and its place, and the palette row.
+    let shown = |s: &Session, glyph: &str| -> Vec<(String, f64, f64, u16)> {
+        let glyph = s.font().unwrap().glyph(glyph).unwrap();
+        let layer = glyph.layers.iter().find(|l| l.info.attrs.full_color).unwrap();
+        let row = |color: Option<Color>| if let Some(Color::Palette { index, .. }) = color { index } else { panic!("{}: {color:?}", glyph.name) };
+        let shapes = layer.shapes.iter().map(|shape| match shape {
+            Shape::Component(c) => (c.glyph.clone(), c.affine().as_coeffs()[4], c.affine().as_coeffs()[5], row(c.info.attrs.fill_color)),
+            Shape::Path(p) => (String::new(), p.nodes[0].x, p.nodes[0].y, row(p.info.attrs.fill_color)),
+            other => panic!("{other:?}"),
+        });
+        shapes.collect()
+    };
+    let at = |name: &str, x: f64, y: f64, row: u16| (name.to_owned(), x, y, row);
+    let rows = |s: &Session, glyph: &str| shown(s, glyph).into_iter().map(|shape| shape.3).collect::<Vec<_>>();
+    // Where the normal drawing has a component.
+    let stands = |glyph: &str, shape: usize| match &layer(&s, glyph, "m01").shapes[shape] {
+        Shape::Component(c) => (c.affine().as_coeffs()[4], c.affine().as_coeffs()[5]),
+        other => panic!("{other:?}"),
+    };
+    let ((ux, uy), (dx, dy)) = (stands("udieresis", 0), stands("udieresis", 1));
+    assert_eq!(shown(&s, "udieresis"), [at("u", ux, uy, 0), at("dieresiscomb", dx, dy, 1)]);
+    let ((x, y), (ex, ey), (cx, cy)) = (stands("ecircumflexacute", 0), stands("ecircumflex", 0), stands("ecircumflex", 1));
+    let (ax, ay) = stands("ecircumflexacute", 1);
+    let stacked = [at("e", x + ex, y + ey, 0), at("circumflexcomb", x + cx, y + cy, 1), at("acutecomb", ax, ay, 1)];
+    assert_eq!(shown(&s, "ecircumflexacute"), stacked);
+    assert_eq!(layer(&s, "ecircumflexacute", "m01").shapes.len(), 2, "the normal drawing");
+    for (glyph, wanted) in [("n", [0, 0]), ("i", [0, 1]), ("eacute.old", [0, 1]), ("udieresis.plain", [0, 0]), ("dieresiscomb", [1, 1])] {
+        assert_eq!(rows(&s, glyph), wanted, "{glyph}");
+    }
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font(&s), before, "one step");
+
+    // An unpainted accent leaves the accents of the others alone.
+    run(&mut s, "edit.pasteColorDrawing", json!({"json": half, "glyphs": ["udieresis"], "colorsOnly": true}));
+    let glyph = s.font().unwrap().glyph("udieresis").unwrap();
+    let drawn = glyph.layers.iter().find(|l| l.info.attrs.full_color).unwrap();
+    let painted = drawn.shapes.iter().map(|shape| matches!(shape, Shape::Component(c) if c.info.attrs.fill_color.is_some()));
+    assert_eq!(painted.collect::<Vec<_>>(), [true, false]);
+    run(&mut s, "edit.undo", json!({}));
+
+    // Two colors in the letter itself.
+    let drawing = run(&mut s, "layer.convertToColor", json!({"glyph": "n", "layer": "m01", "add": true}))["layer"].clone();
+    for (at, color) in [(0, 0), (1, 2)] {
+        run(&mut s, "attributes.setFillColor", json!({"glyph": "n", "layer": drawing, "shapes": [at], "color": {"palette": color}}));
+    }
+    let copied = run(&mut s, "edit.copy", json!({"glyph": "n", "layer": drawing}))["json"].clone();
+    let params = json!({"json": copied, "glyphs": ["udieresis"], "colorsOnly": true});
+    fails(&mut s, "edit.pasteColorDrawing", params, "several colors");
+}
