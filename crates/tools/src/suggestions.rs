@@ -204,7 +204,7 @@ pub fn refine(scene: &Scene, view: &View, dragged: Dragged<'_>, target: Point, s
         return snapped;
     }
     match suggest(scene, view, dragged, target, tol) {
-        Some(f) => Snap { point: f.point, kind: Some(SnapKind::Align), node: None, marker: Some(f.point), lines: f.lines, held: [true; 2] },
+        Some(f) => Snap { point: f.point, kind: Some(SnapKind::Align), marker: Some(f.point), lines: f.lines, held: [true; 2], ..Snap::none(target) },
         None => snapped,
     }
 }
@@ -579,14 +579,19 @@ fn stem_suggestion(scene: &Scene, dragged: Dragged<'_>, target: Point, tol: f64)
     if ends.len() < 2 {
         return None;
     }
-    let (lo, hi) = bounds(ends.iter().copied())?;
     let (shift_x, shift_y) = (target.x - dragged.grab.x, target.y - dragged.grab.y);
     let segments = still_segments(scene, dragged.moving);
     let mut best = None;
-    for vertical in [true, false] {
+    // Upright and level edges; in an italic also those along the slant. Leaning a point back by the slant puts such an edge
+    // upright, so that its stem is measured level, as designers state it.
+    let slant = if scene.slant.is_finite() { scene.slant } else { 0.0 };
+    let ways = [(true, 0.0), (false, 0.0), (true, slant)];
+    for (vertical, lean) in ways.into_iter().take(if slant == 0.0 { 2 } else { 3 }) {
+        let back = |p: Point| Point::new(p.x - lean * p.y, p.y);
+        let Some((lo, hi)) = bounds(ends.iter().map(|&p| back(p))) else { continue };
         let Some((pos, run_lo, run_hi)) = axis_edge((lo, hi), vertical) else { continue };
-        let now = pos + if vertical { shift_x } else { shift_y };
-        for (q, l, h) in segments.iter().filter_map(straight_ends).filter_map(|e| axis_edge(e, vertical)) {
+        let now = pos + if vertical { shift_x - lean * shift_y } else { shift_y };
+        for (q, l, h) in segments.iter().filter_map(straight_ends).filter_map(|(a, b)| axis_edge((back(a), back(b)), vertical)) {
             let (from, to) = (l.max(run_lo), h.min(run_hi));
             if to - from <= STRAIGHT {
                 continue;
@@ -600,7 +605,7 @@ fn stem_suggestion(scene: &Scene, dragged: Dragged<'_>, target: Point, tol: f64)
                         continue;
                     }
                     let (point, line) = if vertical {
-                        (Point::new(target.x + at - now, target.y), (Point::new(q, middle), Point::new(at, middle)))
+                        (Point::new(target.x + at - now, target.y), (Point::new(q + lean * middle, middle), Point::new(at + lean * middle, middle)))
                     } else {
                         (Point::new(target.x, target.y + at - now), (Point::new(middle, q), Point::new(middle, at)))
                     };

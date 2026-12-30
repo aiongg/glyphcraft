@@ -9,7 +9,8 @@
 //! | drag an angle-locked guide elsewhere | it moves, as a knob drag does |
 //! | drag any guide elsewhere on a canvas with rulers ([`crate::Rulers`]) | it moves; one that lies or stands straight moves across itself only |
 //! | drag a moving guide onto its ruler | `guide.remove`; it is back when the drag leaves the ruler again |
-//! | `Shift` while a guide moves | it moves only sideways or only up and down, and snaps along that axis |
+//! | `Shift` while a guide moves | it moves only sideways or only up and down, and snaps along that axis; in an italic also along the italic angle or at right angles to it |
+//! | `Shift` while a guide turns | it lies or stands at a step of 45°, the italic angle or the right angle to it |
 //! | double-click the knob | the guide turns by 90° (an angle-locked guide does not) |
 //! | double-click the guide elsewhere | nothing more than a click: the guide is selected |
 //!
@@ -22,7 +23,7 @@ use glyphcraft_model::{Guide, Layer};
 use serde_json::{Map, Value, json};
 
 use crate::event::Modifiers;
-use crate::geometry::{dist, finite};
+use crate::geometry::{Way, dist, finite, lock};
 use crate::output::Invocation;
 use crate::scene::Scene;
 use crate::selection::{GuideRef, GuideScope};
@@ -59,6 +60,28 @@ pub fn on_knob(cx: &Context<'_>, scope: GuideScope, g: &Guide, pos: Point) -> bo
 fn norm_angle(a: f64) -> f64 {
     let r = a.rem_euclid(360.0);
     if r.is_finite() && r < 360.0 { r } else { 0.0 }
+}
+
+/// The angle of a guide that stands at the italic angle of a slant of `slant` sideways for one up, in degrees: kept to
+/// thousandths, the angle of the master without the leftovers of the tangent.
+pub fn italic_guide_angle(slant: f64) -> f64 {
+    norm_angle((1f64.atan2(slant).to_degrees() * 1000.0).round() / 1000.0)
+}
+
+/// The angle `Shift` turns a guide to: the nearest of the steps of 45°, the italic angle and the right angle to it.
+fn turn_to(a: f64, slant: f64) -> f64 {
+    let step = (a / 45.0).round() * 45.0;
+    let mut best = step;
+    if slant != 0.0 && slant.is_finite() {
+        let lean = italic_guide_angle(slant);
+        for quarter in [0.0, 90.0, 180.0, 270.0] {
+            let to = lean + quarter;
+            if ((a - to + 180.0).rem_euclid(360.0) - 180.0).abs() < ((a - best + 180.0).rem_euclid(360.0) - 180.0).abs() {
+                best = to;
+            }
+        }
+    }
+    norm_angle(best)
 }
 
 /// Whether a guide at `angle` degrees lies rather than stands.
@@ -236,9 +259,12 @@ impl GuideDrag {
         let sent = match self.mode {
             Mode::Move => {
                 let to = Point::new(self.grab.x + pos.x - self.down.x, self.grab.y + pos.y - self.down.y);
-                let axis = self.across.or_else(|| mods.shift.then(|| HoldAxis::of(self.grab, to)));
-                let to = axis.map_or(to, |a| a.hold(self.grab, to));
-                self.snap = if mods.ctrl { None } else { Some(snap_apart(cx, own, to, axis)) };
+                let held = (self.across.is_none() && mods.shift).then(|| lock(self.grab, to, cx.scene.slant));
+                let axis = self.across.or_else(|| held.filter(|(way, _)| *way == Way::Square).map(|_| HoldAxis::of(self.grab, to)));
+                let to = held.map_or_else(|| axis.map_or(to, |a| a.hold(self.grab, to)), |(_, at)| at);
+                // Nothing snaps a guide held along the italic angle or at right angles to it: it would leave its line.
+                let leaves = held.is_some() && axis.is_none();
+                self.snap = if mods.ctrl || leaves { None } else { Some(snap_apart(cx, own, to, axis)) };
                 let to = self.snap.as_ref().map_or(to, |s| s.point);
                 let (x, y) = (self.knob.x + to.x - self.grab.x, self.knob.y + to.y - self.grab.y);
                 if !(x.is_finite() && y.is_finite()) {
@@ -254,7 +280,10 @@ impl GuideDrag {
                 }
                 // The pressed side of the knob follows the pointer, so the guide does not jump
                 // when the drag starts.
-                let a = norm_angle(self.angle + heading(self.knob, pos) - heading(self.knob, self.down));
+                let mut a = norm_angle(self.angle + heading(self.knob, pos) - heading(self.knob, self.down));
+                if mods.shift {
+                    a = turn_to(a, cx.scene.slant);
+                }
                 params.insert("angle".into(), json!(a));
                 (self.knob.x, self.knob.y, a)
             }

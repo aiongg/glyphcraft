@@ -84,7 +84,7 @@ pub fn background(scene: &Scene, p: Point, tol: f64) -> Option<Snap> {
         }
         if let Some((_, q)) = best {
             let kind = if want_on_curve { SnapKind::Node } else { SnapKind::Handle };
-            return Some(Snap { point: q, kind: Some(kind), node: None, marker: Some(q), lines: Vec::new(), held: [true; 2] });
+            return Some(Snap { point: q, kind: Some(kind), marker: Some(q), held: [true; 2], ..Snap::none(p) });
         }
     }
     None
@@ -145,6 +145,21 @@ pub fn crossings(scene: &Scene, view: &View, p: Point, axis: HoldAxis, distance:
     lines(scene, view, view.units(distance)).iter().filter_map(|g| held.crossing(&g.line).map(|q| (q, g.tol))).collect()
 }
 
+/// The sides of the box that are on the canvas, upright, slanted or both.
+fn sides(scene: &Scene) -> Vec<Line> {
+    let width = if scene.layer.width.is_finite() { scene.layer.width } else { 0.0 };
+    let mut out = Vec::new();
+    for x in [0.0, width] {
+        if scene.upright_sides || scene.slant == 0.0 {
+            out.extend(Line::new(Point::new(x, 0.0), 90.0));
+        }
+        if scene.slant != 0.0 {
+            out.extend(Line::new(Point::new(x, scene.half_height), 1f64.atan2(scene.slant).to_degrees()));
+        }
+    }
+    out
+}
+
 /// The guide line nearest to `p` within its distance (the guide's magnetism, else `distance`
 /// screen points): where it crosses another guide line, a metric line or a sidebearing, when that
 /// crossing is also within that distance, else the nearest point of the line.
@@ -161,14 +176,13 @@ pub fn guides(scene: &Scene, view: &View, p: Point, distance: f64) -> Option<Sna
     let guide = all.get(index)?;
     let tol = guide.tol;
 
-    let width = if scene.layer.width.is_finite() { scene.layer.width } else { 0.0 };
     let others = all
         .iter()
         .enumerate()
         .filter(|(i, _)| *i != index)
         .map(|(_, g)| g.line)
         .chain(scene.metric_lines.iter().filter_map(|&y| Line::new(Point::new(0.0, y), 0.0)))
-        .chain([0.0, width].into_iter().filter_map(|x| Line::new(Point::new(x, 0.0), 90.0)));
+        .chain(sides(scene));
     let mut crossing: Option<(f64, Point)> = None;
     for other in others {
         let Some(q) = guide.line.crossing(&other) else { continue };
@@ -186,5 +200,5 @@ pub fn guides(scene: &Scene, view: &View, p: Point, distance: f64) -> Option<Sna
         _ => [true; 2],
     };
     let lines = guide.marker.filter(|m| dist(*m, point) > 0.0).map(|m| vec![(m, point)]).unwrap_or_default();
-    Some(Snap { point, kind: Some(SnapKind::Guide), node: None, marker: Some(point), lines, held })
+    Some(Snap { point, kind: Some(SnapKind::Guide), marker: Some(point), lines, held, ..Snap::none(p) })
 }

@@ -366,7 +366,7 @@ how = ["Select › arrow keys: 1, with ⇧ 10, with ⌘ 100", "Or type the posit
 when = "v1"
 ref = "Glyphs"
 details = [
-  "⇧ while dragging keeps the move level or upright; in a master with an italic angle, also along it.",
+  "⇧ while dragging keeps the move level or upright; in a master with an italic angle, also along it or at right angles to it. The same for a handle and for a line pulled into shape.",
   "Handles move with their node. Dragged with ⌥, only what is selected moves.",
   "⌥← and ⌥→, or a drag with ⌥, slide a smooth node between its handles, which stay.",
   "⌥ drag on a handle changes only its length.",
@@ -393,11 +393,12 @@ details = [
   "A line shows what you snapped to. The old outline stays faint.",
   "Also to metric lines, overshoot zones, guides, components and the background.",
   "A handle snaps only level or upright with its own node; in an italic, also along the slant.",
+  "The Slanted Box has no upright sides, so nothing snaps to them.",
   "In a master with an italic angle, nodes also snap to the slanted sides of the box and along the slant through other nodes. *(ours)*",
   "Hold ⌃ to move freely.",
 ]
 open = [
-  ["Which lines does a dragged node snap to?", "Level and upright ones, and the extension of a neighboring line or handle. No lines between any two points, unlike Glyphs."],
+  ["Which lines does a dragged node snap to?", "Level and upright ones, in an italic also along the slant, and the extension of a neighboring line or handle. No lines between any two points, unlike Glyphs."],
 ]
 
 [[group.f]]
@@ -408,7 +409,7 @@ how = "Select both › *Path › Align Selection*"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "⇧⌘A aligns level or upright, whichever needs the smaller move.",
+  "⇧⌘A aligns level or upright, whichever needs the smaller move; in an italic also along the slant.",
   "Two nodes meet halfway.",
   "Also for handles and anchors.",
   "Typing `0` as width or height of the selection does the same.",

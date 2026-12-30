@@ -49,11 +49,14 @@ pub struct Snap {
     /// Whether x and y are taken: the magnetic guides move neither a taken axis.
     #[serde(skip)]
     pub held: [bool; 2],
+    /// x lies on a slanted line: it goes this far sideways for one up.
+    #[serde(skip)]
+    pub lean: f64,
 }
 
 impl Snap {
     pub(crate) fn none(p: Point) -> Self {
-        Self { point: p, kind: None, node: None, marker: None, lines: Vec::new(), held: [false; 2] }
+        Self { point: p, kind: None, node: None, marker: None, lines: Vec::new(), held: [false; 2], lean: 0.0 }
     }
 }
 
@@ -99,9 +102,9 @@ impl Moving {
     }
 }
 
-/// Where a handle dragged to `p` lands: level or upright with one of `nodes`, its own, or on it. Nothing else holds a handle: a
-/// metric line or a guide would turn the curve away from its extreme.
-pub fn snap_to_nodes(view: &View, nodes: &[Point], p: Point, distance: f64) -> Snap {
+/// Where a handle dragged to `p` lands: level or upright with one of `nodes`, its own, along the italic angle from it, or on
+/// it. Nothing else holds a handle: a metric line or a guide would turn the curve away from its extreme.
+pub fn snap_to_nodes(view: &View, nodes: &[Point], p: Point, slant: f64, distance: f64) -> Snap {
     let tol = view.units(distance);
     if !finite(p) || tol <= 0.0 {
         return Snap::none(p);
@@ -109,7 +112,8 @@ pub fn snap_to_nodes(view: &View, nodes: &[Point], p: Point, distance: f64) -> S
     if let Some(&at) = nodes.iter().find(|node| dist(**node, p) <= tol) {
         return Snap { point: at, kind: Some(SnapKind::Align), marker: Some(at), held: [true; 2], ..Snap::none(p) };
     }
-    let ways = nodes.iter().flat_map(|&node| [(node, Point::new(p.x, node.y)), (node, Point::new(node.x, p.y))]);
+    let leaning = move |node: Point| (slant != 0.0 && slant.is_finite()).then(|| (node, Point::new(node.x + slant * (p.y - node.y), p.y)));
+    let ways = nodes.iter().flat_map(|&node| [Some((node, Point::new(p.x, node.y))), Some((node, Point::new(node.x, p.y))), leaning(node)]).flatten();
     let near = ways.map(|(node, to)| (dist(p, to), node, to)).filter(|(d, ..)| *d <= tol).min_by(|a, b| a.0.total_cmp(&b.0));
     near.map_or_else(
         || Snap::none(p),
@@ -154,7 +158,7 @@ pub fn snap(scene: &Scene, view: &View, p: Point, moving: &Moving, distance: f64
         }
         if let Some((_, q, node)) = best {
             let kind = if want_on_curve { SnapKind::Node } else { SnapKind::Handle };
-            return Snap { point: q, kind: Some(kind), node, marker: Some(q), lines: Vec::new(), held: [true; 2] };
+            return Snap { point: q, kind: Some(kind), node, marker: Some(q), held: [true; 2], ..Snap::none(p) };
         }
     }
 
@@ -164,50 +168,62 @@ pub fn snap(scene: &Scene, view: &View, p: Point, moving: &Moving, distance: f64
         return s;
     }
 
-    // Metric lines on y, the sidebearings on x, then alignment with other nodes on each axis
-    // that is still free.
+    // Metric lines and other nodes on y; then, at that height, the sides of the box and other nodes on x, upright or along
+    // the italic angle.
     let width = if scene.layer.width.is_finite() { scene.layer.width } else { 0.0 };
+    let slant = if scene.slant.is_finite() { scene.slant } else { 0.0 };
     let mut out = Snap::none(p);
-    let mut x_snapped = false;
-    let mut y_snapped = false;
-    if let Some(y) = nearest_value(p.y, scene.metric_lines.iter().copied(), tol) {
+    let mut align_y: Option<(f64, Point)> = None;
+    let level = nearest_value(p.y, scene.metric_lines.iter().copied(), tol);
+    if let Some(y) = level {
         out.point.y = y;
         out.kind = Some(SnapKind::Metric);
         out.lines.push((Point::new(p.x.min(0.0), y), Point::new(p.x.max(width), y)));
-        y_snapped = true;
+    } else {
+        for q in still_nodes(scene, moving) {
+            let dy = (q.y - p.y).abs();
+            if dy <= tol && align_y.is_none_or(|b| dy < b.0) {
+                align_y = Some((dy, q));
+            }
+        }
+        if let Some((_, q)) = align_y {
+            out.point.y = q.y;
+        }
     }
-    if let Some(x) = nearest_value(p.x, [0.0, width], tol) {
+    let y = out.point.y;
+    let side = nearest_value(p.x, scene.sides_at(y), tol);
+    // Another node, straight above or below, or along the italic angle: how far, the node, and the lean of that line.
+    let mut align_x: Option<(f64, Point, f64)> = None;
+    for q in still_nodes(scene, moving) {
+        for lean in [Some(0.0), (slant != 0.0).then_some(slant)].into_iter().flatten() {
+            let d = (q.x + lean * (y - q.y) - p.x).abs();
+            if d <= tol && align_x.is_none_or(|b| d < b.0) {
+                align_x = Some((d, q, lean));
+            }
+        }
+    }
+    // A side of the box comes before a node; in an italic the nearer of the two does.
+    if let (Some(x), Some((d, ..))) = (side, align_x) {
+        if slant == 0.0 || (x - p.x).abs() <= d {
+            align_x = None;
+        }
+    }
+    if let (Some(x), None) = (side, align_x) {
         out.point.x = x;
         out.kind = Some(SnapKind::Metric);
-        x_snapped = true;
+        out.lean = if scene.upright_sides && (x == 0.0 || x == width) { 0.0 } else { slant };
     }
-    let mut align_x: Option<(f64, Point)> = None;
-    let mut align_y: Option<(f64, Point)> = None;
-    for q in still_nodes(scene, moving) {
-        let dx = (q.x - p.x).abs();
-        if !x_snapped && dx <= tol && align_x.is_none_or(|b| dx < b.0) {
-            align_x = Some((dx, q));
-        }
-        let dy = (q.y - p.y).abs();
-        if !y_snapped && dy <= tol && align_y.is_none_or(|b| dy < b.0) {
-            align_y = Some((dy, q));
-        }
-    }
-    if let Some((_, q)) = align_x {
-        out.point.x = q.x;
+    if let Some((_, q, lean)) = align_x {
+        out.point.x = q.x + lean * (y - q.y);
+        out.lean = lean;
         out.kind = out.kind.or(Some(SnapKind::Align));
+        out.lines.push((q, out.point));
     }
     if let Some((_, q)) = align_y {
-        out.point.y = q.y;
         out.kind = out.kind.or(Some(SnapKind::Align));
-    }
-    if let Some((_, q)) = align_x {
-        out.lines.push((q, Point::new(q.x, out.point.y)));
-    }
-    if let Some((_, q)) = align_y {
         out.lines.push((q, Point::new(out.point.x, q.y)));
     }
-    out.held = [x_snapped || align_x.is_some(), y_snapped || align_y.is_some()];
+    out.held = [side.is_some() || align_x.is_some(), level.is_some() || align_y.is_some()];
     out
 }
 
@@ -305,7 +321,7 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
         }
         if let Some((_, u, node)) = best {
             let kind = if want_on_curve { SnapKind::Node } else { SnapKind::Handle };
-            return Snap { point: at(u), kind: Some(kind), node, marker: Some(at(u)), lines: Vec::new(), held: [true; 2] };
+            return Snap { point: at(u), kind: Some(kind), node, marker: Some(at(u)), held: [true; 2], ..Snap::none(p) };
         }
     }
     if scene.guides_shown {
@@ -319,12 +335,12 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
             }
         }
         if let Some((_, u)) = best {
-            return Snap { point: at(u), kind: Some(SnapKind::Guide), node: None, marker: Some(at(u)), lines: Vec::new(), held: [true; 2] };
+            return Snap { point: at(u), kind: Some(SnapKind::Guide), marker: Some(at(u)), held: [true; 2], ..Snap::none(p) };
         }
     }
     let width = if scene.layer.width.is_finite() { scene.layer.width } else { 0.0 };
     let metric = match axis {
-        HoldAxis::Horizontal => nearest_value(along, [0.0, width], tol),
+        HoldAxis::Horizontal => nearest_value(along, scene.sides_at(p.y), tol),
         HoldAxis::Vertical => nearest_value(along, scene.metric_lines.iter().copied(), tol),
     };
     if let Some(u) = metric {
@@ -332,29 +348,26 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
             HoldAxis::Horizontal => Vec::new(),
             HoldAxis::Vertical => vec![(Point::new(p.x.min(0.0), u), Point::new(p.x.max(width), u))],
         };
-        return Snap { point: at(u), kind: Some(SnapKind::Metric), node: None, marker: None, lines, held: [true; 2] };
+        return Snap { point: at(u), kind: Some(SnapKind::Metric), lines, held: [true; 2], ..Snap::none(p) };
     }
-    let mut aligned: Option<(f64, Point)> = None;
+    // Sideways, also along the italic angle from a node.
+    let slant = if axis == HoldAxis::Horizontal && scene.slant.is_finite() { scene.slant } else { 0.0 };
+    let mut aligned: Option<(f64, f64, Point)> = None;
     for q in still_nodes(scene, moving) {
-        let d = (axis.split(q).0 - along).abs();
-        if d <= tol && aligned.is_none_or(|b| d < b.0) {
-            aligned = Some((d, q));
+        for u in [Some(axis.split(q).0), (slant != 0.0).then(|| q.x + slant * (p.y - q.y))].into_iter().flatten() {
+            let d = (u - along).abs();
+            if d <= tol && aligned.is_none_or(|b| d < b.0) {
+                aligned = Some((d, u, q));
+            }
         }
     }
     match aligned {
-        Some((_, q)) => {
-            let to = at(axis.split(q).0);
-            Snap { point: to, kind: Some(SnapKind::Align), node: None, marker: None, lines: vec![(q, to)], held: [true; 2] }
+        Some((_, u, q)) => {
+            let to = at(u);
+            Snap { point: to, kind: Some(SnapKind::Align), lines: vec![(q, to)], held: [true; 2], ..Snap::none(p) }
         }
         None => Snap::none(p),
     }
-}
-
-/// Whether the way from `from` to `to` is nearer to a slant of `slant` sideways for one up than to the horizontal and the
-/// vertical.
-pub fn nearest_to_slant(from: Point, to: Point, slant: f64) -> bool {
-    let (dx, dy) = (to.x - from.x, to.y - from.y);
-    slant != 0.0 && slant.is_finite() && (dx - slant * dy).abs() / slant.hypot(1.0) < dx.abs().min(dy.abs())
 }
 
 /// Snaps the height of `p`, which a drag holds on the slant through `from`: to a metric line, then to the height of a node
@@ -370,13 +383,13 @@ pub fn snap_on_slant(scene: &Scene, view: &View, from: Point, p: Point, slant: f
     if let Some(y) = nearest_value(p.y, scene.metric_lines.iter().copied(), tol) {
         let point = at(y);
         let lines = vec![(Point::new(point.x.min(0.0), y), Point::new(point.x.max(width), y))];
-        return Snap { point, kind: Some(SnapKind::Metric), node: None, marker: None, lines, held: [true; 2] };
+        return Snap { point, kind: Some(SnapKind::Metric), lines, held: [true; 2], ..Snap::none(to) };
     }
     let near = still_nodes(scene, moving).map(|q| ((q.y - p.y).abs(), q)).filter(|(d, _)| *d <= tol);
     match near.reduce(|a, b| if b.0 < a.0 { b } else { a }) {
         Some((_, q)) => {
             let point = at(q.y);
-            Snap { point, kind: Some(SnapKind::Align), node: None, marker: None, lines: vec![(q, point)], held: [true; 2] }
+            Snap { point, kind: Some(SnapKind::Align), lines: vec![(q, point)], held: [true; 2], ..Snap::none(to) }
         }
         None => Snap::none(to),
     }

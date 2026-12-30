@@ -70,6 +70,10 @@ pub struct Scene<'a> {
     pub metric_lines: Vec<f64>,
     /// How far sideways the layer's master leans the glyph for one unit up; 0 for an upright one.
     pub slant: f64,
+    /// Half the x-height: the slanted sides of the box cross the upright ones there.
+    pub half_height: f64,
+    /// The upright sides of the box are on the canvas. An italic letter in the Slanted Box has none.
+    pub upright_sides: bool,
     /// The glyph is open where a copy of it stands in another glyph ([`Scene::placed_by`]): the metric lines, the zones and
     /// the global guides one sees are at their places in that one.
     pub placed: bool,
@@ -131,6 +135,15 @@ pub struct Scene<'a> {
 }
 
 impl<'a> Scene<'a> {
+    /// Where the sides of the box that are on the canvas stand at height `y`.
+    pub(crate) fn sides_at(&self, y: f64) -> impl Iterator<Item = f64> {
+        let width = if self.layer.width.is_finite() { self.layer.width } else { 0.0 };
+        let upright = (self.upright_sides || self.slant == 0.0).then_some([0.0, width]);
+        let shift = self.slant * (y - self.half_height);
+        let slanted = (self.slant != 0.0 && shift.is_finite()).then_some([shift, width + shift]);
+        upright.into_iter().chain(slanted).flatten()
+    }
+
     /// A scene of a bare layer: no component outlines, no metric lines, no global guides.
     pub fn new(glyph: impl Into<String>, layer_id: impl Into<String>, layer: &'a Layer) -> Self {
         Self::bare(glyph.into(), layer_id.into(), Cow::Borrowed(layer))
@@ -146,6 +159,8 @@ impl<'a> Scene<'a> {
             hidden_global_guides: Vec::new(),
             metric_lines: Vec::new(),
             slant: 0.0,
+            half_height: 0.0,
+            upright_sides: true,
             placed: false,
             locked: false,
             focus: None,
@@ -227,6 +242,8 @@ impl<'a> Scene<'a> {
         if let Ok(master) = font.master(&layer.master) {
             scene.global_guides = &master.guides;
             scene.slant = glyph_slant(font, master, Some(g), data);
+            let half = font.metric_pos(master, metric::X_HEIGHT, f64::from(font.units_per_em) * 0.5) / 2.0;
+            scene.half_height = if half.is_finite() { half } else { 0.0 };
             // The lines the canvas draws for this glyph, per-script parameters applied.
             let shown = shown_metrics(font, master, g, data);
             let snapped = [metric::DESCENDER, metric::X_HEIGHT, SHOULDER_HEIGHT, metric::CAP_HEIGHT, metric::ASCENDER];

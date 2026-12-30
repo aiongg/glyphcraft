@@ -132,11 +132,11 @@ impl Pull {
         let to = self.at + (pos - self.down);
         self.snap = None;
         let to = if mods.shift {
-            constrain(self.at, to)
+            constrain(self.at, to, cx.scene.slant)
         } else if mods.ctrl {
             to
         } else {
-            let snap = snap_to_nodes(&cx.view, &[self.at], to, cx.settings.snap_distance);
+            let snap = snap_to_nodes(&cx.view, &[self.at], to, cx.scene.slant, cx.settings.snap_distance);
             let to = snap.point;
             self.snap = Some(snap);
             to

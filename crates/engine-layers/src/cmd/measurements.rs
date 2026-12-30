@@ -16,8 +16,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glyphcraft_geom::{BezPath, Line, ParamCurve, ParamCurveNearest, PathEl, PathSeg, Point, Shape as _, Vec2};
-use glyphcraft_model::{Font, LayerParts, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, MetricValue, Node, Shape, metric, shown_metrics};
+use glyphcraft_geom::{Affine, BezPath, Line, ParamCurve, ParamCurveNearest, PathEl, PathSeg, Point, Shape as _, Vec2};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, LayerParts, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, MetricValue, Node, Shape, metric, shown_metrics};
 use glyphcraft_pathops::stem_filters::{MAX_FILTER_STEM, MIN_STEM_WIDTH};
 use glyphcraft_pathops::stems::{Stem, StemDirection, StemOptions, detect_stems, joined};
 use serde_json::{Map, Value, json};
@@ -142,11 +143,21 @@ pub struct MeterOptions {
     pub max_width: f64,
     /// How far from a stem value a near miss may be, in font units.
     pub tolerance: f64,
+    /// How far sideways the letter leans for one up; 0 for an upright one ([`slant_of`]).
+    pub slant: f64,
 }
 
 impl Default for MeterOptions {
     fn default() -> Self {
-        Self { stems: true, counters: true, corners: true, min_width: DEFAULT_MIN_WIDTH, max_width: DEFAULT_MAX_WIDTH, tolerance: DEFAULT_TOLERANCE }
+        Self {
+            stems: true,
+            counters: true,
+            corners: true,
+            min_width: DEFAULT_MIN_WIDTH,
+            max_width: DEFAULT_MAX_WIDTH,
+            tolerance: DEFAULT_TOLERANCE,
+            slant: 0.0,
+        }
     }
 }
 
@@ -166,8 +177,50 @@ fn width_range(p: &Params) -> Result<(f64, f64)> {
     Ok((lo, hi))
 }
 
-fn stems_of(outline: &BezPath, (lo, hi): (f64, f64)) -> Vec<Stem> {
-    detect_stems(outline, &StemOptions { min_width: lo, max_width: hi, ..StemOptions::default() })
+/// The slant of a glyph on a master, as the canvas draws it.
+pub fn slant_of(font: &Font, data: Option<&GlyphData>, master: &Master, glyph: Option<&Glyph>) -> f64 {
+    shown_metrics::glyph_slant(font, master, glyph, data)
+}
+
+/// `outline` with every point moved sideways by `slant` for one up.
+fn leaned(outline: &BezPath, slant: f64) -> BezPath {
+    let mut out = outline.clone();
+    out.apply_affine(shear(slant));
+    out
+}
+
+fn shear(slant: f64) -> Affine {
+    Affine::new([1.0, 0.0, slant, 1.0, 0.0, 0.0])
+}
+
+/// The stems of `outline`. In an italic, a straight stem along the slant counts as an upright one and its width is measured
+/// level, as designers of italics state it.
+fn stems_of(outline: &BezPath, options: &StemOptions, slant: f64) -> Vec<Stem> {
+    let found = detect_stems(outline, options);
+    if slant == 0.0 || !slant.is_finite() {
+        return found;
+    }
+    let mut out: Vec<Stem> = detect_stems(&leaned(outline, -slant), options)
+        .into_iter()
+        .filter(|s| !s.round && s.direction == StemDirection::Vertical)
+        .map(|s| Stem { first: shear(slant) * s.first, second: shear(slant) * s.second, ..s })
+        .collect();
+    // The same pairs of edges, found once more with their width at right angles.
+    let on = |p: Point, l: &Line| {
+        let d = l.p1 - l.p0;
+        d.hypot() > 0.0 && d.cross(p - l.p0).abs() / d.hypot() <= ON_EDGE
+    };
+    let again = |s: &Stem, t: &Stem| {
+        let (a, b) = (s.first.midpoint(), s.second.midpoint());
+        (on(a, &t.first) && on(b, &t.second)) || (on(a, &t.second) && on(b, &t.first))
+    };
+    let leaning = out.clone();
+    out.extend(found.into_iter().filter(|s| s.round || !leaning.iter().any(|t| again(s, t))));
+    out
+}
+
+fn width_options((lo, hi): (f64, f64)) -> StemOptions {
+    StemOptions { min_width: lo, max_width: hi, ..StemOptions::default() }
 }
 
 fn direction_name(d: StemDirection) -> &'static str {
@@ -321,7 +374,8 @@ fn corner_angle(nodes: &[Node], closed: bool, i: usize) -> Option<f64> {
 
 /// The white space between neighbouring stems of one direction whose extents overlap, where it
 /// is not ink.
-fn counters(stems: &[&Stem], direction: StemDirection, outline: &BezPath) -> Vec<Value> {
+/// The counters between `stems`, both in a place where the stems stand upright; `back` takes a point to where it is.
+fn counters(stems: &[&Stem], direction: StemDirection, outline: &BezPath, back: Affine) -> Vec<Value> {
     // Across: the coordinate the width is measured along; along: the other one.
     type Coord = fn(Point) -> f64;
     let (x, y): (Coord, Coord) = match direction {
@@ -357,8 +411,8 @@ fn counters(stems: &[&Stem], direction: StemDirection, outline: &BezPath) -> Vec
             out.push(json!({
                 "direction": direction_name(direction),
                 "width": round2(width),
-                "from": pt(make(a.1, at)),
-                "to": pt(make(b.0, at)),
+                "from": pt(back * make(a.1, at)),
+                "to": pt(back * make(b.0, at)),
             }));
         }
     }
@@ -385,9 +439,12 @@ fn measure(s: &mut Session, v: &Value) -> Result<Value> {
         min_width: range.0,
         max_width: range.1,
         tolerance,
+        slant: 0.0,
     };
     let font = s.font()?;
     let r = t.resolve(font)?;
+    let data = s.glyph_data()?;
+    let options = MeterOptions { slant: slant_of(font, Some(&data), r.master, Some(r.glyph)), ..options };
     let mut out = measure_parts(font, r.master, &r.parts, &options).map_err(|e| p.bad(e))?;
     if let Some(o) = out.as_object_mut() {
         o.insert("glyph".into(), json!(r.glyph.name));
@@ -404,7 +461,7 @@ pub fn measure_parts(font: &Font, master: &Master, parts: &LayerParts, options: 
     let range = (options.min_width, options.max_width);
     let tolerance = options.tolerance;
     let outline = if want_stems || want_counters { side_outline(font, parts, &master.id)? } else { BezPath::new() };
-    let found = if want_stems || want_counters { stems_of(&outline, range) } else { Vec::new() };
+    let found = if want_stems || want_counters { stems_of(&outline, &width_options(range), options.slant) } else { Vec::new() };
     let mut stems = Vec::new();
     if want_stems {
         for (index, stem) in found.iter().enumerate() {
@@ -436,8 +493,13 @@ pub fn measure_parts(font: &Font, master: &Master, parts: &LayerParts, options: 
     let mut counter_list = Vec::new();
     if want_counters {
         for d in [StemDirection::Vertical, StemDirection::Horizontal] {
-            let of: Vec<&Stem> = found.iter().filter(|s| s.direction == d).collect();
-            counter_list.extend(counters(&of, d, &outline));
+            let slant = if d == StemDirection::Vertical && options.slant.is_finite() { options.slant } else { 0.0 };
+            let upright: Vec<Stem> = found
+                .iter()
+                .filter(|s| s.direction == d)
+                .map(|s| Stem { first: shear(-slant) * s.first, second: shear(-slant) * s.second, ..s.clone() })
+                .collect();
+            counter_list.extend(counters(&upright.iter().collect::<Vec<_>>(), d, &leaned(&outline, -slant), shear(slant)));
         }
     }
     let mut corners = Vec::new();
@@ -675,7 +737,8 @@ fn set_stem_width(s: &mut Session, v: &Value) -> Result<Value> {
     let (moves, was, width, ends, across) = {
         let r = t.resolve(font)?;
         let outline = side_outline(font, &r.parts, &r.layer.master).map_err(|e| p.bad(e))?;
-        let found = stems_of(&outline, range);
+        let data = s.glyph_data()?;
+        let found = stems_of(&outline, &width_options(range), slant_of(font, Some(&data), r.master, Some(r.glyph)));
         let stem = found.get(index).ok_or_else(|| p.bad(format!("there is no stem {index}: the layer has {} in this width range", found.len())))?;
         let was = stem.width;
         let width = match (p.opt_f64("width")?, p.opt_f64("by")?, p.bool_or("snap", false)?) {
@@ -824,12 +887,14 @@ fn first_bounds(font: &Font, master: &str, names: &[&str]) -> Option<(f64, f64)>
 
 /// The most frequent straight stem width of `direction`, in whole units, across `names`; ties go
 /// to the narrower width.
-fn frequent_width(font: &Font, master: &str, names: &[&str], direction: StemDirection) -> Option<f64> {
+fn frequent_width(font: &Font, data: &GlyphData, master: &Master, names: &[&str], direction: StemDirection) -> Option<f64> {
     let mut counts: HashMap<i64, usize> = HashMap::new();
     for name in names {
-        let Ok(outline) = font.outline(name, master) else { continue };
-        let options = StemOptions { direction: Some(direction), max_width: MAX_FILTER_STEM, ..StemOptions::default() };
-        for stem in detect_stems(&outline, &options).iter().filter(|s| !s.round) {
+        let Ok(outline) = font.outline(name, &master.id) else { continue };
+        // Every direction is asked for: a stem along the slant is found apart from the rest.
+        let options = StemOptions { max_width: MAX_FILTER_STEM, ..StemOptions::default() };
+        let slant = slant_of(font, Some(data), master, font.glyph(name).map(|glyph| &**glyph));
+        for stem in stems_of(&outline, &options, slant).iter().filter(|s| !s.round && s.direction == direction) {
             *counts.entry(stem.width.round() as i64).or_default() += 1;
         }
     }
@@ -845,6 +910,7 @@ enum NewValue {
 
 fn recalculate(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.recalculateMeasurements", v)?;
+    let data = s.glyph_data()?;
     let font = s.font()?;
     let masters: Vec<&Master> = match p.opt_strings("masters")? {
         None => font.masters.iter().collect(),
@@ -934,8 +1000,8 @@ fn recalculate(s: &mut Session, v: &Value) -> Result<Value> {
                 skip(field, "the font defines no stem of this direction");
                 continue;
             }
-            let lower_w = frequent_width(font, &m.id, lower, direction);
-            let upper_w = frequent_width(font, &m.id, upper, direction);
+            let lower_w = frequent_width(font, &data, m, lower, direction);
+            let upper_w = frequent_width(font, &data, m, upper, direction);
             // The first stem value stands for the lowercase, the second for the capitals; a font
             // without lowercase stems gives its first value the capitals' width.
             let values = [lower_w.or(upper_w), upper_w];

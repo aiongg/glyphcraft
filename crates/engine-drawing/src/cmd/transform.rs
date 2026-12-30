@@ -255,7 +255,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Selection",
             ["Path"],
             Some("Cmd+Shift+A"),
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index] (paths, or one component), anchors?: [name], axis?: \"auto\" (default) | \"vertical\" | \"horizontal\", origin?: origin (default the box center)} lines the selected nodes, handles and anchors up on one coordinate. vertical: they share one x; horizontal: one y; auto collapses the smaller of the selection's width and height (a tie shares one x). The coordinate is the origin's (see transform.mirrorHorizontal): the box's left, center or right for a box origin. A smooth node's handles move with it. One node alone moves onto the nearest node of the background. One anchor with one point moves horizontally above or below the point, with two points between them, along the master's italic angle; the points stay. One component (in `shapes`) with one node moves so its origin point lands on the node: the base glyph's `origin` anchor, else where its baseline meets its left sidebearing line; a locked or automatically aligned component refuses it. Fewer than two points change nothing → {glyph, moved: count, axis?: \"x\" | \"y\", coordinate?, anchor?, x?, component?, origin?: [x, y], message?}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index] (paths, or one component), anchors?: [name], axis?: \"auto\" (default) | \"vertical\" | \"horizontal\" | \"slant\", origin?: origin (default the box center)} lines the selected nodes, handles and anchors up on one coordinate. vertical: they share one x; horizontal: one y; slant: one line along the master's italic angle, moving sideways (vertical in an upright); auto collapses the smallest of the selection's width, height and, in an italic, width across the italic angle (a tie of width and height shares one x). The coordinate is the origin's (see transform.mirrorHorizontal): the box's left, center or right for a box origin. A smooth node's handles move with it. One node alone moves onto the nearest node of the background. One anchor with one point moves horizontally above or below the point, with two points between them, along the master's italic angle; the points stay. One component (in `shapes`) with one node moves so its origin point lands on the node: the base glyph's `origin` anchor, else where its baseline meets its left sidebearing line; a locked or automatically aligned component refuses it. Fewer than two points change nothing → {glyph, moved: count, axis?: \"x\" | \"y\" | \"slant\", coordinate? (for slant, the x of the line at y 0), anchor?, x?, component?, origin?: [x, y], message?}",
             has_doc,
             align_selection
         )
@@ -1821,12 +1821,14 @@ fn align_bottom(s: &mut Session, v: &Value) -> Result<Value> {
 /// What Align Selection lines up along.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum AlignAxis {
-    /// The smaller of the selection's width and height.
+    /// The smallest of the selection's width, its height and, in an italic, its width across the italic angle.
     Auto,
     /// One x.
     X,
     /// One y.
     Y,
+    /// One line along the italic angle.
+    Slant,
 }
 
 /// Path › Align Selection: the selected points onto one coordinate.
@@ -1844,7 +1846,8 @@ pub(super) fn align_selection_as(s: &mut Session, v: &Value, command: &'static s
         None | Some("auto") => AlignAxis::Auto,
         Some("vertical") => AlignAxis::X,
         Some("horizontal") => AlignAxis::Y,
-        Some(other) => return Err(p.bad(format!("`axis` must be auto, vertical or horizontal, got \"{other}\""))),
+        Some("slant") => AlignAxis::Slant,
+        Some(other) => return Err(p.bad(format!("`axis` must be auto, vertical, horizontal or slant, got \"{other}\""))),
     };
     let origin = parse_origin(&p, Origin::Box(BoxPoint::Center))?;
     let plan = Plan::of(s.font()?, &p, &t)?;
@@ -1854,6 +1857,7 @@ pub(super) fn align_selection_as(s: &mut Session, v: &Value, command: &'static s
         if let Some(plan) = &plan {
             let axis = match reply.get("axis").and_then(Value::as_str) {
                 Some("x") => AlignAxis::X,
+                Some("slant") => AlignAxis::Slant,
                 Some(_) => AlignAxis::Y,
                 None => axis,
             };
@@ -1932,13 +1936,35 @@ fn align_in(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, axis: Al
         return Ok(none());
     }
     let Some(bounds) = glyphcraft_geom::bounds(positions.iter().copied()) else { return Ok(none()) };
-    let on_x = match axis {
-        AlignAxis::X => true,
-        AlignAxis::Y => false,
-        AlignAxis::Auto => bounds.width() <= bounds.height(),
+    // Moved back by the italic angle, what lies on one line along it has one x.
+    let lean = glyphcraft_model::shown_metrics::glyph_slant(font, r.master, Some(r.glyph), Some(data));
+    let leaned: Vec<Point> = positions.iter().map(|q| Point::new(q.x - lean * q.y, q.y)).collect();
+    let Some(upright) = glyphcraft_geom::bounds(leaned.iter().copied()) else { return Ok(none()) };
+    let way = match axis {
+        AlignAxis::Auto => {
+            let x = bounds.width() <= bounds.height();
+            // Across the slant: a width measured level stands a little longer than the same one at right angles.
+            let across = upright.width() / lean.hypot(1.0);
+            if lean != 0.0 && across < bounds.width().min(bounds.height()) {
+                AlignAxis::Slant
+            } else if x {
+                AlignAxis::X
+            } else {
+                AlignAxis::Y
+            }
+        }
+        AlignAxis::Slant if lean == 0.0 => AlignAxis::X,
+        other => other,
     };
-    let o = origin_point(origin, Some(bounds), font, r.master, r.layer.width);
-    let target = if on_x { o.x } else { o.y };
+    let o = match (way, origin) {
+        (AlignAxis::Slant, Origin::Box(_)) => origin_point(origin, Some(upright), font, r.master, r.layer.width),
+        (AlignAxis::Slant, _) => {
+            let o = origin_point(origin, Some(bounds), font, r.master, r.layer.width);
+            Point::new(o.x - lean * o.y, o.y)
+        }
+        _ => origin_point(origin, Some(bounds), font, r.master, r.layer.width),
+    };
+    let target = if way == AlignAxis::Y { o.y } else { o.x };
     // The handles of a smooth node that is not itself among the points move with it.
     let mut followers: Vec<(NodeRef, Vec<NodeRef>)> = Vec::new();
     let mut followed: BTreeSet<NodeRef> = BTreeSet::new();
@@ -1950,7 +1976,11 @@ fn align_in(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, axis: Al
             }
         }
     }
-    let shift = |at: Point| if on_x { Vec2::new(target - at.x, 0.0) } else { Vec2::new(0.0, target - at.y) };
+    let shift = |at: Point| match way {
+        AlignAxis::Y => Vec2::new(0.0, target - at.y),
+        AlignAxis::Slant => Vec2::new(target + lean * at.y - at.x, 0.0),
+        _ => Vec2::new(target - at.x, 0.0),
+    };
     let moved = t.edit_layer(font, |l| {
         let mut moved = keeping_tangents(l, t.side, &points, &points, step, |l| {
             let mut moved = 0usize;
@@ -1979,7 +2009,9 @@ fn align_in(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, axis: Al
         }
         Ok(moved)
     })?;
-    Ok(json!({"glyph": t.glyph, "moved": moved, "axis": if on_x { "x" } else { "y" }, "coordinate": target}))
+    Ok(
+        json!({"glyph": t.glyph, "moved": moved, "axis": match way { AlignAxis::Y => "y", AlignAxis::Slant => "slant", _ => "x" }, "coordinate": target}),
+    )
 }
 
 fn no_stems(p: &Params, font: &Font, master: &Master) -> EngineError {

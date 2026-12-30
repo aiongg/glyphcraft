@@ -104,7 +104,9 @@ impl Magnetic {
             c.nodes.iter().for_each(|&q| target(q));
         }
         let width = if scene.layer.width.is_finite() { scene.layer.width } else { 0.0 };
-        xs.extend([(0.0, 0.0), (width, 0.0)]);
+        if scene.upright_sides || scene.slant == 0.0 {
+            xs.extend([(0.0, 0.0), (width, 0.0)]);
+        }
         ys.extend(scene.metric_lines.iter().flat_map(|&y| [(y, 0.0), (y, width)]));
 
         let selected = |&&(s, n): &&(usize, usize)| selection.shapes.contains(&s) || selection.points.contains(&(s, n));
@@ -162,6 +164,8 @@ impl Magnetic {
                 snap.kind = snap.kind.or(Some(SnapKind::Align));
             }
         }
+        // A point on a slanted line stays on it.
+        shift[0] += snap.lean * shift[1];
         let from = snap.point;
         snap.point = Point::new(from.x + shift[0], from.y + shift[1]);
         // A marker and a line that end on the point go with it.
@@ -189,7 +193,7 @@ impl Magnetic {
         }
         // These lines include the grabbed point's own alignment and metric lines.
         if self.grab_is_point && snap.marker.is_none() {
-            snap.lines.clear();
+            snap.lines.retain(|(a, b)| a.x != b.x && a.y != b.y);
         }
         let lines = found.into_iter().filter(|(_, (_, lo, hi))| hi > lo).take(MAX_MAGNETIC_LINES);
         snap.lines.extend(lines.map(|((i, _), (at, lo, hi))| match i {

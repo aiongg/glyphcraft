@@ -64,8 +64,8 @@ const SAME_PLACE: f64 = 1.0;
 /// Segment parameters this close to an end are the end node, not a place to insert.
 const END_T: f64 = 1e-6;
 
-/// `p` moved onto the nearest 45° direction from `origin`.
-pub(crate) fn constrain(origin: Point, p: Point) -> Point {
+/// `p` moved onto the nearest 45° direction from `origin`, or along the italic angle or at right angles to it.
+pub(crate) fn constrain(origin: Point, p: Point, slant: f64) -> Point {
     let v = p - origin;
     let len = v.hypot();
     if !len.is_finite() || len < MIN_HANDLE {
@@ -73,7 +73,7 @@ pub(crate) fn constrain(origin: Point, p: Point) -> Point {
     }
     let a = (v.y.atan2(v.x) / FRAC_PI_4).round() * FRAC_PI_4;
     let u = Vec2::new(a.cos(), a.sin());
-    origin + u * v.dot(u)
+    crate::geometry::slanted(origin, p, origin + u * v.dot(u), slant).1
 }
 
 fn unit(v: Vec2) -> Option<Vec2> {
@@ -232,7 +232,7 @@ impl Handles {
         Self { node, down, last: down, mods, dragging: false, out: None, inn, smooth: false, alt_in: None, cmd_dir: None, space: None }
     }
 
-    fn update(&mut self, view: &View, threshold: f64, pos: Point, mods: Modifiers, space: bool) {
+    fn update(&mut self, view: &View, slant: f64, threshold: f64, pos: Point, mods: Modifiers, space: bool) {
         if !finite(pos) {
             return;
         }
@@ -254,7 +254,7 @@ impl Handles {
             self.dragging = true;
         }
         let node = self.node;
-        let d = if mods.shift { constrain(node, pos) } else { pos };
+        let d = if mods.shift { constrain(node, pos, slant) } else { pos };
         if mods.alt {
             let kept = *self.alt_in.get_or_insert(self.inn);
             self.cmd_dir = None;
@@ -624,7 +624,7 @@ impl DrawTool {
             _ => snap(cx.scene, &cx.view, ev.pos, &Moving::default(), cx.settings.snap_distance).point,
         };
         match from {
-            Some(e) if ev.mods.shift => constrain(e, p),
+            Some(e) if ev.mods.shift => constrain(e, p, cx.scene.slant),
             _ => p,
         }
     }
@@ -772,12 +772,12 @@ impl DrawTool {
         let (threshold, space) = (cx.settings.drag_threshold, self.space);
         match &mut self.gesture {
             Gesture::Placing(p) => {
-                p.h.update(&cx.view, threshold, ev.pos, ev.mods, space);
+                p.h.update(&cx.view, cx.scene.slant, threshold, ev.pos, ev.mods, space);
                 if let Some(a) = p.preview() {
                     out.push(a);
                 }
             }
-            Gesture::Pull { h, .. } => h.update(&cx.view, threshold, ev.pos, ev.mods, false),
+            Gesture::Pull { h, .. } => h.update(&cx.view, cx.scene.slant, threshold, ev.pos, ev.mods, false),
             Gesture::Node(pull, _) => out.extend(pull.update(cx, ev.pos, ev.mods)),
             Gesture::Click(..) => {}
             Gesture::Idle => out.handled = false,
@@ -807,7 +807,7 @@ impl DrawTool {
                 out.extend(select.map_or_else(Output::default, |(shape, node)| Output::with(select_point(shape, node))));
             }
             Gesture::Pull { mut h, mut d } => {
-                h.update(&cx.view, threshold, ev.pos, ev.mods, false);
+                h.update(&cx.view, cx.scene.slant, threshold, ev.pos, ev.mods, false);
                 // A click without a drag takes the handle back: a straight line follows the curve.
                 d.pending = h.out.filter(|_| h.dragging);
                 if self.drawing.is_none_or(|old| old.shape != d.shape) {
@@ -818,7 +818,7 @@ impl DrawTool {
                 out.push(select_point(d.shape, d.end_index()));
             }
             Gesture::Placing(mut p) => {
-                p.h.update(&cx.view, threshold, ev.pos, ev.mods, space);
+                p.h.update(&cx.view, cx.scene.slant, threshold, ev.pos, ev.mods, space);
                 if let Some(a) = p.preview() {
                     out.push(a);
                 }
@@ -1023,7 +1023,7 @@ impl Tool for DrawTool {
                 self.space = ev.pressed;
                 if let Gesture::Placing(p) = &mut self.gesture {
                     let (last, mods) = (p.h.last, p.h.mods);
-                    p.h.update(&cx.view, cx.settings.drag_threshold, last, mods, ev.pressed);
+                    p.h.update(&cx.view, cx.scene.slant, cx.settings.drag_threshold, last, mods, ev.pressed);
                     if let Some(a) = p.preview() {
                         out.push(a);
                     }
@@ -1051,14 +1051,14 @@ impl Tool for DrawTool {
         match &mut self.gesture {
             Gesture::Placing(p) => {
                 let last = p.h.last;
-                p.h.update(&cx.view, threshold, last, mods, space);
+                p.h.update(&cx.view, cx.scene.slant, threshold, last, mods, space);
                 if let Some(a) = p.preview() {
                     out.push(a);
                 }
             }
             Gesture::Pull { h, .. } => {
                 let last = h.last;
-                h.update(&cx.view, threshold, last, mods, false);
+                h.update(&cx.view, cx.scene.slant, threshold, last, mods, false);
             }
             Gesture::Node(pull, _) => {
                 let last = pull.last_pos;

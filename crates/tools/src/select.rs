@@ -44,6 +44,7 @@ use serde_json::{Value, json};
 use crate::attachment;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::free_parts::Freed;
+use crate::geometry::Way;
 use crate::geometry::{dist, finite, rect_corners};
 use crate::guide_drag::GuideDrag;
 use crate::hint_drag::HintDrag;
@@ -54,7 +55,7 @@ use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_bad
 use crate::pull::Pull;
 use crate::scene::Scene;
 use crate::selection::{Item, Selection, in_region, path_points};
-use crate::snap::{HoldAxis, Moving, Snap, SnapKind, nearest_to_slant, snap, snap_along, snap_on_slant, snap_to_nodes};
+use crate::snap::{HoldAxis, Moving, Snap, SnapKind, snap, snap_along, snap_on_slant, snap_to_nodes};
 use crate::tool::{Context, Tool, ToolSettings};
 
 /// How a drag moves points (`selection.move`'s `mode`).
@@ -295,7 +296,7 @@ impl Reshape {
     /// `Shift` keeps the move level or upright.
     fn update(&mut self, cx: &Context<'_>, pos: Point, mods: Modifiers) -> Option<Invocation> {
         let to = Point::new(self.grab.x + pos.x - self.down.x, self.grab.y + pos.y - self.down.y);
-        let to = if mods.shift { HoldAxis::of(self.grab, to).hold(self.grab, to) } else { to };
+        let to = if mods.shift { crate::geometry::lock(self.grab, to, cx.scene.slant).1 } else { to };
         if !finite(to) || self.last == Some(to) {
             return None;
         }
@@ -784,14 +785,14 @@ impl Drag {
         let pos = self.lever.apply(cx, pos, mods);
         let target = Point::new(self.grab.x + pos.x - self.down.x, self.grab.y + pos.y - self.down.y);
         let stretched = self.handle_node.filter(|_| mods.alt && !mods.ctrl).and_then(|node| on_its_line(node, self.grab, target));
-        // A lone handle keeps to the axes through its node.
+        // A lone handle keeps to the directions through its node.
         let slant = cx.scene.slant;
-        let along = mods.shift && self.handle_node.is_none() && nearest_to_slant(self.grab, target, slant);
-        let axis = (mods.shift && !along).then(|| {
-            let from = self.handle_node.unwrap_or(self.grab);
-            (HoldAxis::of(from, target), from)
-        });
-        let target = axis.map_or(target, |(axis, from)| axis.hold(from, target));
+        let from = self.handle_node.unwrap_or(self.grab);
+        let held = mods.shift.then(|| crate::geometry::lock(from, target, slant));
+        // Moving along the italic angle goes by the height, so that each master follows its own angle.
+        let along = self.handle_node.is_none() && held.is_some_and(|(way, _)| way == Way::Slant);
+        let axis = held.filter(|(way, _)| *way == Way::Square).map(|_| (HoldAxis::of(from, target), from));
+        let target = held.map_or(target, |(_, to)| to);
         self.component_markers = if mods.ctrl || self.handles_only {
             Vec::new()
         } else {
@@ -802,7 +803,7 @@ impl Drag {
         } else if along {
             let distance = if mods.ctrl || self.handles_only { 0.0 } else { cx.settings.snap_distance };
             Some(snap_on_slant(cx.scene, &cx.view, self.grab, target, slant, &self.moving, distance))
-        } else if mods.ctrl {
+        } else if mods.ctrl || (held.is_some() && axis.is_none()) {
             None
         } else if self.handles_only && axis.is_some() {
             None
@@ -810,7 +811,7 @@ impl Drag {
             Some(snap_along(cx.scene, &cx.view, target, axis, &self.moving, cx.settings.snap_distance))
         } else {
             let plain = if self.handles_only {
-                snap_to_nodes(&cx.view, &self.own_nodes, target, cx.settings.snap_distance)
+                snap_to_nodes(&cx.view, &self.own_nodes, target, slant, cx.settings.snap_distance)
             } else {
                 snap(cx.scene, &cx.view, target, &self.moving, cx.settings.snap_distance)
             };

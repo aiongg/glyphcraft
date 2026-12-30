@@ -16,11 +16,13 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::cmd::corner_made::{CornerKind, corner_at};
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::node_width::path_stroke;
+use glyphcraft_kit::engine::model::shown_metrics::glyph_slant;
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, menu_row_why, submenu};
 use glyphcraft_kit::{Cx, Fit, Front, Tool, Value, json, plain};
+use glyphcraft_tools::guide_drag::italic_guide_angle;
 use glyphcraft_tools::{Selection, side_view};
 
 use crate::acting::{masters_left_out, users};
@@ -225,7 +227,7 @@ const LOCKS: [(&str, &[(&str, &str)]); 4] = [
 const CORNER: &str = "cornerComponent.add";
 
 /// The rows that mean the spot that was clicked.
-const AT_SPOT: [&str; 5] = ["add-width-point", "add-segment", "add-anchor", "add-guide", "edit-anchor-name"];
+const AT_SPOT: [&str; 6] = ["add-width-point", "add-segment", "add-anchor", "add-guide", "add-guide-at-italic-angle", "edit-anchor-name"];
 
 fn steps(item: &Value) -> Option<Act> {
     let enabled = item.get("enabled").and_then(Value::as_bool) == Some(true);
@@ -274,6 +276,22 @@ fn everywhere(font: &Font, right: &Right, line: Line) -> Line {
         .collect();
     let act = (!locked).then(|| Act::Run("command.batch", json!({ "label": label, "steps": steps })));
     Line { label, act, checked: None, why: None }
+}
+
+/// The row for a guide through the spot at the italic angle, only in a letter that leans; with ⌥ a global one.
+fn italic_guide(font: &Font, right: &Right, label: &str, alt: bool) -> Option<Line> {
+    let master = font.master(&right.master).ok()?;
+    let slant = glyph_slant(font, master, font.glyph(&right.glyph).map(|glyph| &**glyph), None);
+    if slant == 0.0 {
+        return None;
+    }
+    let global = right.item("guide.addGlobal").filter(|_| alt);
+    let label = if global.is_some() { "Add Global Guide at Italic Angle" } else { label };
+    let mut steps = global.or_else(|| right.item("guide.add")).and_then(|item| item.get("steps")?.as_array().cloned())?;
+    for step in &mut steps {
+        step.get_mut("params")?.as_object_mut()?.insert("angle".to_owned(), json!(italic_guide_angle(slant)));
+    }
+    line(label, Some(Act::Steps(steps)))
 }
 
 /// The rows of the menu about something in the open letter. `alt`: ⌥ is held.
@@ -360,6 +378,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         "add-brush" => parts(right, row.label, "brush.add", "_brush.", "brush"),
         // The engine offers it for one selected anchor of a glyph that is not locked.
         "edit-anchor-name" => line(row.label, right.item("anchor.editName").and_then(steps).map(|_| Act::Own("edit-anchor-name"))),
+        "add-guide-at-italic-angle" => italic_guide(font, right, row.label, alt),
         "add-anchor" => line(row.label, (!is_locked(font, glyph)).then_some(Act::Own("add-anchor"))),
         "link-nodes" => {
             let to = right.line?;

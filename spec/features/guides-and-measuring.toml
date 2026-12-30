@@ -15,10 +15,11 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "The new guide is level, goes through the click and is selected.",
+  "In a letter that leans, *Add Guide at Italic Angle* stands it at that angle; with ⌥ a global one. *(ours)*",
   "With two nodes selected, it runs through both.",
   "It belongs to this letter in the master you see. It is blue, and never exported.",
   "Double-click the dot: turns by 90°. A lock in the control bar holds the angle.",
-  "⇧ while turning: level, upright, 45°, the italic angle and the right angle to it. *(ours)*",
+  "⇧ while turning: level, upright, 45°, the italic angle and the right angle to it. While moving: sideways or up and down, in an italic also along the angle and at right angles to it. *(ours)*",
   "Arrows move it by 1, with ⇧ by 10, with ⌘ by 100. ⌫ deletes it.",
   "⌥-drag makes a copy. Tab goes to the next guide.",
   "It can have a name, shown on the line.",
@@ -208,6 +209,7 @@ details = [
   "Off at first, and without a one-letter key.",
   "A number never covers a node; a click on a node always gets the node.",
   "Type a number, or use ↑ and ↓. Both edges move; an edge on a metric line stays.",
+  "In an italic, a stem along the slant is measured level.",
   "Stems that match *Font Info › Masters › Stems* have one color, near misses another.",
   "A change counts in the master you see. One Undo takes it back.",
   "*View › Show › Counters* shows the white between stems too.",

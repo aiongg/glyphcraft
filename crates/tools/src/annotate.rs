@@ -32,7 +32,6 @@ use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
 use crate::output::{Action, Invocation, Output};
 use crate::selection::{Item, Selection};
-use crate::snap::HoldAxis;
 use crate::tool::{Context, Tool};
 use crate::view::View;
 
@@ -201,7 +200,7 @@ impl Press {
         let params = match &self.grab {
             Grab::Handle(i) => cx.scene.layer.info.annotations.get(*i).and_then(|a| handle_params(cx, *i, a, pos)),
             Grab::Body { .. } if !self.selection.annotations.is_empty() => {
-                let to = if mods.shift { HoldAxis::of(self.down, pos).hold(self.down, pos) } else { pos };
+                let to = if mods.shift { crate::geometry::lock(self.down, pos, cx.scene.slant).1 } else { pos };
                 let mut m = layer_params(cx);
                 m.insert("annotations".into(), annotations_of(&self.selection));
                 m.insert("dx".into(), json!(to.x - self.down.x));

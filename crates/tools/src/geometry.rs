@@ -1,7 +1,7 @@
 //! Small plane-geometry helpers the tools share. Every function accepts any input, NaN
 //! included, and answers without panicking.
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Point, Vec2};
 use glyphcraft_model::MAX_COORDINATE;
 
 /// Both coordinates are numbers within the model's coordinate limit.
@@ -18,6 +18,39 @@ pub fn dist(a: Point, b: Point) -> f64 {
     let dx = a.x - b.x;
     let dy = a.y - b.y;
     (dx * dx + dy * dy).sqrt()
+}
+
+/// A direction `Shift` holds to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    /// Level or upright, or another direction the tool has in every master.
+    Square,
+    /// Along the italic angle.
+    Slant,
+    /// At right angles to the italic angle.
+    Across,
+}
+
+/// The one rule of `Shift` for every tool: of `square` (`p` moved onto the tool's own nearest direction from `from`) and, for
+/// a `slant` of sideways for one up that is not 0, `p` moved onto the line through `from` along the slant or at right angles
+/// to it, the one nearest to `p`.
+pub(crate) fn slanted(from: Point, p: Point, square: Point, slant: f64) -> (Way, Point) {
+    if slant == 0.0 || !slant.is_finite() {
+        return (Way::Square, square);
+    }
+    let v = p - from;
+    let lean = Vec2::new(slant, 1.0) / slant.hypot(1.0);
+    let across = Vec2::new(lean.y, -lean.x);
+    let (way, u) = if v.dot(lean).abs() >= v.dot(across).abs() { (Way::Slant, lean) } else { (Way::Across, across) };
+    let on = from + u * v.dot(u);
+    if dist(on, p) < dist(square, p) { (way, on) } else { (Way::Square, square) }
+}
+
+/// [`slanted`] for a tool whose own directions are level and upright.
+pub(crate) fn lock(from: Point, p: Point, slant: f64) -> (Way, Point) {
+    let v = p - from;
+    let square = if v.x.abs() >= v.y.abs() { Point::new(p.x, from.y) } else { Point::new(from.x, p.y) };
+    slanted(from, p, square, slant)
 }
 
 /// Whether `p` lies inside the polygon, by the even-odd rule. Fewer than three corners enclose
@@ -113,4 +146,41 @@ pub fn bounds(points: impl IntoIterator<Item = Point>) -> Option<(Point, Point)>
 /// Whether `p` is within `margin` of the box `(min, max)`.
 pub fn near_box(p: Point, (lo, hi): (Point, Point), margin: f64) -> bool {
     (lo.x - margin..=hi.x + margin).contains(&p.x) && (lo.y - margin..=hi.y + margin).contains(&p.y)
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+    use crate::draw::constrain;
+
+    #[test]
+    fn shift_locks_to_level_upright_the_slant_and_the_right_angle_to_it() {
+        let a = Point::new(100.0, 100.0);
+        for degrees in [0.0, 12.0, -12.0f64] {
+            let slant = degrees.to_radians().tan();
+            let lean = Vec2::new(slant, 1.0) * 500.0;
+            let across = Vec2::new(1.0, -slant) * 500.0;
+            // Where the pointer is, from `a`; where the lock puts it, with a slant of 0 as in an upright.
+            let cases = [
+                (Vec2::new(500.0, 3.0), Way::Square, Vec2::new(500.0, 0.0)),
+                (Vec2::new(-3.0, 500.0), Way::Square, Vec2::new(0.0, 500.0)),
+                (lean + Vec2::new(2.0, 0.0), Way::Slant, lean),
+                (-across + Vec2::new(0.0, 2.0), Way::Across, -across),
+            ];
+            for (by, way, to) in cases {
+                let (got, at) = lock(a, a + by, slant);
+                if degrees == 0.0 {
+                    let square = if by.x.abs() >= by.y.abs() { Point::new(a.x + by.x, a.y) } else { Point::new(a.x, a.y + by.y) };
+                    assert_eq!((got, at), (Way::Square, square), "{by:?}");
+                } else {
+                    assert_eq!(got, way, "{degrees}: {by:?}");
+                    assert!(dist(at, a + to) < 4.0, "{degrees}: {by:?} -> {at:?}");
+                }
+            }
+            // The pen has the steps of 45° besides.
+            let diagonal = constrain(a, a + Vec2::new(300.0, 298.0), slant) - a;
+            assert!((diagonal.x - diagonal.y).abs() < 1e-6, "{degrees}");
+            assert!((constrain(a, a + lean, slant) - a).cross(if degrees == 0.0 { Vec2::new(0.0, 1.0) } else { lean }).abs() < 1e-6, "{degrees}");
+        }
+    }
 }

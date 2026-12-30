@@ -79,7 +79,7 @@ impl Press {
     }
 
     fn preview(&self, scene: &Scene, mods: Modifiers) -> Option<Invocation> {
-        let pos = if mods.shift { constrain(self.at, self.last) } else { self.last };
+        let pos = if mods.shift { constrain(self.at, self.last, scene.slant) } else { self.last };
         let pull = (pos - self.at) * self.side.unwrap_or(1.0);
         if !(pull.hypot().is_finite() && pull.hypot() > MIN_HANDLE) {
             return None;

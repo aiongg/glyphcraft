@@ -603,6 +603,8 @@ impl ToolSession {
         if self.little_room {
             scene.hidden_handles = glyphcraft_tools::apart::hidden_handles(&scene.layer, &self.kept.selection);
         }
+        // An italic letter in the Slanted Box has no upright sides to snap to.
+        scene.upright_sides = session.settings().get("appearance.slantedBox").ok().is_none_or(|value| value != true);
         scene.ps_hints = marks;
         scene.suggest = suggest(session, font, &self.edit, self.options.suggest);
         if self.toolbox.base_id() == glyphcraft_tools::hoi::ID {
