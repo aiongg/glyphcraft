@@ -141,7 +141,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Guides",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\"} every guide the layer shows, its own (local) then its master's (global), with all their properties; x is the place in this layer, whatever the guide is relative to → {glyph, layer, master, guides: [{scope, index, x, y, angle, locked, angleLocked, measurement, relativeTo: \"left\" | \"right\" | \"both\", name?, filter?, color?}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\"} every guide the layer shows, its own (local) then its master's (global), with all their properties; x is the place in this layer, whatever the guide is relative to → {glyph, layer, master, guides: [{scope, index, x, y, angle, locked, angleLocked, measurement, relativeTo: \"left\" | \"right\" | \"both\", name?, filter?, color?, thickness?, markers?: [distances from its knob]}]}",
             has_doc,
             list
         )
@@ -161,7 +161,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Display Guides",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", box?: [x0, y0, x1, y1] (font units; the grid lines are listed over it)} what Edit View draws as guides: the layer's guides and the master's global guides whose filter takes the glyph in (a filter that does not read as a glyph predicate leaves the guide in), each with its place, angle, color and whether it may change, the crossings and gaps of every measurement guide, the grid lines over `box`, and the lines of the CJK grid and the design grid → {glyph, layer, master, width, locked, guides: [{scope, index, x, y, angle, locked, angleLocked, measurement, relativeTo, name?, filter?, color?, editable, crossings?: [{x, y}], gaps?: [{from, to, distance}]}], outOfScope: [global guide index…], grid?: {step, x: [numbers], y: [numbers]}, cjk?: {x, y, guide?: [x0, y0, x1, y1]}, designGrid?: {x, y}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", box?: [x0, y0, x1, y1] (font units; the grid lines are listed over it)} what Edit View draws as guides: the layer's guides and the master's global guides whose filter takes the glyph in (a filter that does not read as a glyph predicate leaves the guide in), each with its place, angle, color and whether it may change, the crossings and gaps of every measurement guide, the grid lines over `box`, and the lines of the CJK grid and the design grid → {glyph, layer, master, width, locked, guides: [{scope, index, x, y, angle, locked, angleLocked, measurement, relativeTo, name?, filter?, color?, thickness?, markers?: [distances from its knob], editable, crossings?: [{x, y}], gaps?: [{from, to, distance}]}], outOfScope: [global guide index…], grid?: {step, x: [numbers], y: [numbers]}, cjk?: {x, y, guide?: [x0, y0, x1, y1]}, designGrid?: {x, y}}",
             has_doc,
             display_items
         )
@@ -337,6 +337,13 @@ fn guide_json(scope: GuideScope, index: usize, g: &Guide, width: f64) -> Value {
             if let Some(text) = text {
                 o.insert(key.into(), json!(text));
             }
+        }
+        if let Some(thickness) = guide_data::thickness(g) {
+            o.insert("thickness".into(), json!(thickness));
+        }
+        let markers = guide_data::markers(g);
+        if !markers.is_empty() {
+            o.insert("markers".into(), json!(markers));
         }
     }
     v
