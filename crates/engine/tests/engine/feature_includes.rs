@@ -82,6 +82,24 @@ fn a_rename_names_the_included_files_that_keep_the_old_name() {
 }
 
 #[test]
+fn a_rename_changes_the_included_files_with_the_font_and_save_writes_them() {
+    let (mut s, dir) = including("includes-rewrite", "rules.fea");
+    let file = dir.join("rules.fea");
+    run(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.x", "updateInfo": false, "updateFeatureCode": true}));
+    assert_eq!(listed(&mut s, "rules.fea")["code"], "sub a.x by b;\n");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(listed(&mut s, "rules.fea")["code"], "sub a by b;\n");
+    assert!(!s.active().unwrap().modified());
+    run(&mut s, "edit.redo", json!({}));
+    // A copy away from the session, as the checks have it, reads the changed text too.
+    let mut away = s.detached().unwrap().session();
+    assert_eq!(listed(&mut away, "rules.fea")["code"], "sub a.x by b;\n");
+    run(&mut s, "file.save", json!({"includedFiles": "write"}));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "sub a.x by b;\r\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn the_code_of_a_feature_is_its_shared_blocks_and_then_its_entry() {
     let mut s = Session::with_document();
     run(&mut s, "font.features.addPrefix", json!({"code": "feature liga { sub a by b; } liga;"}));

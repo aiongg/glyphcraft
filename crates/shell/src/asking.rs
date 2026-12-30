@@ -124,7 +124,7 @@ impl Asking {
             _ => {
                 paragraph(ui, &format!("Feature files that “{name}” includes are not written yet:"));
                 for file in list(&self.question, "includes") {
-                    paragraph(ui, &format!("•  {}", text(file, "path")));
+                    paragraph(ui, &format!("•  {}", text(file, "include")));
                 }
             }
         }

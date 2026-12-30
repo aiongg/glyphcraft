@@ -34,12 +34,16 @@ const MAX_LINES: usize = 1_000;
 pub struct Fault {
     /// Where it is; `None` when it is about no entry.
     pub entry: Option<Key>,
+    /// The included file it is in.
+    pub file: Option<String>,
     pub error: bool,
     pub words: String,
     /// Bytes of the entry's code.
     pub range: Range<usize>,
     /// From 1; 0 without a place.
     pub line: u64,
+    /// From 1.
+    pub column: usize,
     /// What the first of its repairs does.
     pub fix: Option<String>,
 }
@@ -48,8 +52,10 @@ pub struct Fault {
 pub struct Shown<'a> {
     pub key: &'a Key,
     pub code: &'a str,
-    /// The app writes it.
+    /// Nobody types in it: the app writes it, or its file can't be changed.
     pub automatic: bool,
+    /// For the text of an included file, which `key` names: the version of that text.
+    pub file: Option<&'a str>,
     /// What is wrong with exactly this code.
     pub faults: &'a [&'a Fault],
     /// Places to mark, in bytes: what the search found.
@@ -72,6 +78,8 @@ struct Typed {
     key: Key,
     text: String,
     since: f64,
+    /// As [`Shown::file`].
+    file: Option<String>,
 }
 
 /// A place to go to.
@@ -116,8 +124,14 @@ impl Code {
 
     /// Gives the font what was typed. Call it before anything else changes the entries.
     pub fn save(&mut self, cx: &Cx<'_>, hand: &Hand) {
-        if let Some(Typed { font, key, text, .. }) = self.typed.take() {
-            hand.run(cx, "font.features.setCode", key.with(&[("code", json!(text)), ("document", json!(font))]));
+        if let Some(Typed { font, key, text, file, .. }) = self.typed.take() {
+            match file {
+                Some(version) => {
+                    let params = json!({"include": key.name, "code": text, "version": version, "document": font});
+                    hand.run(cx, "font.features.setIncluded", params);
+                }
+                None => hand.run(cx, "font.features.setCode", key.with(&[("code", json!(text)), ("document", json!(font))])),
+            }
         }
     }
 
@@ -139,7 +153,7 @@ impl Code {
 
     /// Shows the code in the height there is. Gives the fault whose repair was asked for.
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, shown: &Shown<'_>, height: f32) -> Option<Fault> {
-        if self.typed.as_ref().is_some_and(|typed| typed.key != *shown.key) {
+        if self.typed.as_ref().is_some_and(|typed| typed.key != *shown.key || typed.file.is_some() != shown.file.is_some()) {
             self.save(cx, hand);
         }
         let mut fix = None;
@@ -180,7 +194,10 @@ impl Code {
         let now = ui.input(|input| input.time);
         if let Some(text) = out.events.value().filter(|_| !shown.automatic) {
             let font = cx.doc().map_or(0, |doc| doc.id);
-            self.typed = Some(Typed { font, key: shown.key.clone(), text: text.clone(), since: now });
+            // The change began from the text that stood there before the first letter of it.
+            let began = self.typed.take().and_then(|typed| typed.file);
+            let file = shown.file.map(|version| began.unwrap_or_else(|| version.to_owned()));
+            self.typed = Some(Typed { font, key: shown.key.clone(), text: text.clone(), since: now, file });
         }
         let left = out.events.committed().is_some();
         if let Some(typed) = &self.typed {
@@ -197,7 +214,8 @@ impl Code {
         let focused = text_focused(ui.ctx(), out.response.id);
         let look = Look::of(ui);
         let caret = out.selection(ui.ctx()).filter(|at| focused && at.is_empty()).map(|at| at.caret);
-        let typed = out.events.value().filter(|_| !shown.automatic);
+        // The names that fit are asked for by entry, which a file is not.
+        let typed = out.events.value().filter(|_| !shown.automatic && shown.file.is_none());
         let inks = Inks::of(ui);
         let seen = self.seen;
         let mut drawn: Option<String> = None;

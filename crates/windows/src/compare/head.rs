@@ -49,6 +49,11 @@ pub fn list(ui: &mut Ui, rect: Rect, compare: &Compare, made: Option<&Made>, dee
             deeds.push(Deed::Section(at));
         }
     }
+    let foot = Rect::from_min_max(pos2(rect.left(), rect.bottom() - size::control() - 2.0 * gap::s()), rect.max).shrink(gap::s());
+    let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).id_salt("foot").layout(Layout::left_to_right(Align::Center)));
+    if icon_button(&mut foot, "export", "Save Report…", made.is_some()) {
+        deeds.push(Deed::Save);
+    }
 }
 
 fn count(compare: &Compare, made: &Made, section: usize) -> String {
@@ -66,7 +71,7 @@ pub fn ring(ui: &Ui, rect: Rect) {
 }
 
 /// What a column is called: the family, and the version with the master.
-fn names(compare: &Compare, side: &Side) -> (String, String) {
+pub fn names(compare: &Compare, side: &Side) -> (String, String) {
     let docs = compare.docs.borrow();
     let files = compare.files.borrow();
     let (font, file) = match &side.from {
@@ -79,7 +84,10 @@ fn names(compare: &Compare, side: &Side) -> (String, String) {
     let Some(font) = font else { return Default::default() };
     let master = font.masters.iter().find(|master| master.id.as_str() == side.master).map(|master| master.name.to_string());
     let name = file.map_or_else(|| font.family_name.clone(), |file| file.to_string_lossy().into_owned());
-    (name, format!("{}.{:03} · {}", font.version_major, font.version_minor, master.unwrap_or_default()))
+    // Beside an open font with changes, its own file has the same name.
+    let saved = matches!(&side.from, From::File(path) if docs.iter().any(|doc| doc.changed && doc.path.as_ref() == Some(path)));
+    let version = if saved { "Saved File".to_owned() } else { format!("{}.{:03}", font.version_major, font.version_minor) };
+    (name, format!("{version} · {}", master.unwrap_or_default()))
 }
 
 /// What the arrow and the menu that take from each of two columns say: the font's name, and what else tells it from the

@@ -227,7 +227,7 @@ fn tile(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, glyph: &Gly
     }
 }
 
-fn other_name(other: &str) -> &'static str {
+pub fn other_name(other: &str) -> &'static str {
     match other {
         "unicodes" => "Code points",
         "category" => "Category",

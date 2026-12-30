@@ -18,6 +18,7 @@ mod body;
 mod data;
 mod draw;
 mod head;
+mod report;
 
 use data::{From, GLYPHS, GROUPS, MOST_COLUMNS, Made};
 
@@ -123,6 +124,8 @@ enum Deed {
         rows: BTreeSet<String>,
     },
     Open(usize, String),
+    /// Saves the list of all differences.
+    Save,
 }
 
 pub struct Compare {
@@ -474,6 +477,7 @@ impl Compare {
             Deed::Show(at) => self.show = at,
             Deed::Take { from, to, rows } => self.take(cx, from, to, &rows),
             Deed::Open(at, glyph) => self.open(cx, at, glyph),
+            Deed::Save => self.save(cx),
         }
     }
 
@@ -541,6 +545,34 @@ impl Compare {
             }
             let said = write(session, command, sides, file, asked, into);
             *words.borrow_mut() = said.unwrap_or_else(|words| words);
+            None
+        });
+    }
+
+    fn save(&self, cx: &Cx<'_>) {
+        let Some((_, made)) = &self.made else { return };
+        let made = Rc::clone(made);
+        let names: Vec<String> = self
+            .sides
+            .iter()
+            .map(|side| {
+                let (name, detail) = head::names(self, side);
+                format!("{name} {detail}")
+            })
+            .collect();
+        // As the window shows them.
+        let on = self.on;
+        let pick = FilePick {
+            saves: true,
+            title: "Save Report".to_owned(),
+            kinds: vec![("Report".to_owned(), vec!["html", "md", "txt"])],
+            name: Some("differences.html".to_owned()),
+        };
+        let words = Rc::clone(&self.words);
+        cx.pick(pick, move |_, path| {
+            let text = report::text(path, &made, &names, on);
+            let wrote = glyphcraft_format::write_atomic(path, text.as_bytes());
+            *words.borrow_mut() = wrote.err().map(|e| format!("The report was not saved: {e}")).unwrap_or_default();
             None
         });
     }

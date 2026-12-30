@@ -188,6 +188,11 @@ pub struct Features {
     forms: Forms,
     /// The table of the languages stands in the place of the code.
     table: bool,
+    /// The included file that stands in the place of the chosen entry.
+    file: Option<String>,
+    /// The included files, and the text of the chosen one.
+    files: Asked,
+    file_text: Asked,
     snippets: Asked,
     /// The ready-made classes and how many glyphs each would hold.
     ready: Asked,
@@ -221,6 +226,9 @@ impl Features {
             names: Names::default(),
             forms: Forms::default(),
             table: false,
+            file: None,
+            files: Asked::default(),
+            file_text: Asked::default(),
             snippets: Asked::default(),
             ready: Asked::default(),
             examples: Examples::default(),
@@ -237,12 +245,14 @@ impl Features {
     pub fn go_to(&mut self, all: &Entries, place: &CodePlace) {
         let Some(key) = Key::read(&place.entry).and_then(|key| key.now(all)) else { return };
         let bytes = key.entry(all).map(|entry| bytes_at(&entry.code, place.line, place.column));
+        self.file = None;
         *self.next.borrow_mut() = Next { choose: Some(key), name: false, go: bytes.map(|bytes| (bytes, true)) };
     }
 
     /// Shows the page Languages with the forms of one letter.
     pub fn show_languages(&mut self, letter: String) {
         self.table = true;
+        self.file = None;
         self.forms.find(letter);
     }
 
@@ -255,6 +265,7 @@ impl Features {
             self.chosen = Some(key);
             self.also.clear();
             self.table = false;
+            self.file = None;
         }
         if let Some((bytes, cursor)) = next.go {
             self.code.go_to(bytes, cursor);
@@ -283,6 +294,8 @@ impl Features {
         let mut side = ui.new_child(UiBuilder::new().id_salt("page").max_rect(page).layout(Layout::top_down(Align::Min)));
         if self.table {
             self.forms.show(&mut side, cx, hand);
+        } else if let Some(name) = self.file.clone() {
+            self.file_page(&mut side, cx, hand, &name, checked);
         } else {
             self.page(&mut side, cx, hand, all, checked);
         }
@@ -300,7 +313,7 @@ impl Features {
     }
 
     fn is_chosen(&self, key: &Key) -> bool {
-        !self.table && (self.chosen.as_ref() == Some(key) || self.also.contains(key))
+        !self.table && self.file.is_none() && (self.chosen.as_ref() == Some(key) || self.also.contains(key))
     }
 
     /// The entries as the list has them, those the search leaves out left out.
@@ -312,7 +325,7 @@ impl Features {
 
     /// ↑ and ↓, Copy and Paste for the list, while no field has the keys.
     fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries) {
-        if self.table || !clip_free(ui) {
+        if self.table || self.file.is_some() || !clip_free(ui) {
             return;
         }
         no_cut(ui);
@@ -436,6 +449,7 @@ impl Features {
             }
             self.rows(ui, cx, hand, Kind::Prefix, all, checked);
             ui.add_space(gap::s());
+            self.file_list(ui, cx, hand, checked);
             self.languages_row(ui, cx, hand, checked.languages);
             under = ui.cursor().top();
         });
@@ -446,7 +460,7 @@ impl Features {
         context_menu(ui, &ground, "Features", |ui| self.file_rows(ui, cx, hand, any));
         ui.add_space(gap::s());
         ui.horizontal(|ui| {
-            if icon_button(ui, "minus", "Delete", self.chosen.is_some() && !self.table) {
+            if icon_button(ui, "minus", "Delete", self.chosen.is_some() && !self.table && self.file.is_none()) {
                 self.run(cx, hand, "font.features.remove", json!({"entries": self.targets()}));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -474,6 +488,97 @@ impl Features {
         if response.clicked() && !self.table {
             self.code.save(cx, hand);
             self.table = true;
+            self.file = None;
+        }
+    }
+
+    /// The files the code includes, each a part of its own.
+    fn file_list(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, checked: &Checked) {
+        let look = Look::of(ui);
+        let Some(answer) = self.files.get(ui, cx, "font.features.includedFiles", &json!({})) else { return };
+        let Some(files) = answer.value.get("includes").and_then(Value::as_array) else { return };
+        let named = |name: &str| files.iter().any(|file| file.get("include").and_then(Value::as_str) == Some(name));
+        if self.file.as_deref().is_some_and(|name| !named(name)) {
+            self.file = None;
+        }
+        if files.is_empty() {
+            return;
+        }
+        heading(ui, "Files", |_| false);
+        for (index, file) in files.iter().enumerate() {
+            let Some(name) = file.get("include").and_then(Value::as_str) else { continue };
+            let chosen = !self.table && self.file.as_deref() == Some(name);
+            let (rect, response) = list_row(ui, ("file", index), chosen, size::row(ROW));
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, name));
+            let sign = Rect::from_center_size(pos2(rect.right() - 0.5 * size::ICON, rect.center().y), vec2(size::ICON, size::row(ROW)));
+            let here = || checked.faults.iter().filter(|fault| fault.file.as_deref() == Some(name));
+            let worst = here().find(|fault| fault.error).or_else(|| here().next());
+            let unread = file.get("unread").and_then(Value::as_str);
+            let changed = file.get("changed").and_then(Value::as_bool) == Some(true);
+            let conflict = file.get("conflict").and_then(Value::as_bool) == Some(true);
+            let mark = if let Some(fault) = worst {
+                let (icon, ink) = if fault.error { ("error", look.bad) } else { ("warning", look.warn) };
+                Some((icon, ink, format!("Line {}: {}", fault.line, fault.words)))
+            } else if let Some(why) = unread {
+                Some(("error", look.bad, format!("Not read: {why}")))
+            } else if conflict {
+                Some(("warning", look.warn, "Changed here and on disk".to_owned()))
+            } else {
+                changed.then(|| ("tool-pencil", look.quiet, "Not written to the file yet".to_owned()))
+            };
+            if let Some((icon, ink, tip)) = mark {
+                icons::paint(ui.painter(), sign.center(), icon, size::ICON, ink);
+                ui.interact(sign, ui.scope_id().with(("file sign", index)), Sense::hover()).on_hover_text(tip);
+            }
+            words(ui, Rect::from_min_max(rect.min, pos2(sign.left() - gap::s(), rect.bottom())), name, look.text);
+            if response.clicked() && !chosen {
+                self.code.save(cx, hand);
+                self.table = false;
+                self.also.clear();
+                self.file = Some(name.to_owned());
+                ui.ctx().request_repaint();
+            }
+        }
+        ui.add_space(gap::s());
+    }
+
+    /// The text of an included file, as the code of an entry is shown.
+    fn file_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, name: &str, checked: &Checked) {
+        let look = Look::of(ui);
+        let Some(answer) = self.file_text.get(ui, cx, "font.features.includedFiles", &json!({ "include": name })) else { return };
+        // The answer for the file chosen before can still stand here.
+        let file = answer.value.get("includes").and_then(|list| list.get(0));
+        let Some(file) = file.filter(|file| file.get("include").and_then(Value::as_str) == Some(name)) else { return };
+        let text = |key: &str| file.get(key).and_then(Value::as_str);
+        let (code, version) = (text("code").unwrap_or_default(), text("version").unwrap_or_default());
+        let refused = text("unread").or_else(|| text("locked"));
+        let row = vec2(ui.available_width(), size::control());
+        ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
+            let font = font_as(ui, Face::Bold, TITLE);
+            let wide = ui.painter().layout_no_wrap(name.to_owned(), font, look.text).size().x.ceil();
+            let (place, _) = ui.allocate_exact_size(vec2(wide.min(ui.available_width()), size::control()), Sense::hover());
+            words_as_in(ui, place, name, Face::Bold, TITLE, look.text, Align2::LEFT_CENTER);
+            if file.get("changed").and_then(Value::as_bool) == Some(true) {
+                changed_sign(ui, "Not written to the file yet");
+            }
+        });
+        ui.add_space(gap::m());
+        let key = Key { kind: Kind::Prefix, index: 0, name: name.to_owned() };
+        let faults: Vec<Fault> = checked
+            .faults
+            .iter()
+            .filter(|fault| fault.file.as_deref() == Some(name))
+            .map(|fault| Fault { range: bytes_at(code, usize::try_from(fault.line).unwrap_or(0), fault.column), fix: None, ..fault.clone() })
+            .collect();
+        let faults: Vec<&Fault> = faults.iter().collect();
+        let shown = Shown { key: &key, code, automatic: refused.is_some(), file: Some(version), faults: &faults, found: &[], here: false };
+        let under = if refused.is_some() { size::control() + gap::s() } else { 0.0 };
+        let height = (ui.available_height() - under).max(3.0 * size::control());
+        ui.push_id(("file", name), |ui| self.code.show(ui, cx, hand, &shown, height));
+        if let Some(why) = refused {
+            ui.add_space(gap::s());
+            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
+            words(ui, place, &format!("Can't be changed: {why}"), look.bad);
         }
     }
 
@@ -645,7 +750,15 @@ impl Features {
             let under = size::control() + gap::s() + if note { field.height() + gap::s() } else { 0.0 };
             let faults: Vec<&Fault> = checked.faults.iter().filter(|fault| fault.entry.as_ref() == Some(&key)).collect();
             let found = self.find.found(&key);
-            let shown = Shown { key: &key, code: &entry.code, automatic: entry.automatic, faults: &faults, found: &found, here: self.find.is_open() };
+            let shown = Shown {
+                key: &key,
+                code: &entry.code,
+                automatic: entry.automatic,
+                file: None,
+                faults: &faults,
+                found: &found,
+                here: self.find.is_open(),
+            };
             let height = (ui.available_height() - under).max(3.0 * size::control());
             if let Some(fault) = self.code.show(ui, cx, hand, &shown, height) {
                 self.repair(cx, hand, &key, &fault, &entry.code);
@@ -783,7 +896,7 @@ impl Features {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(known.spec_url()));
             }
             // What is wrong with no entry has no sign in the list.
-            if let Some(fault) = checked.faults.iter().find(|fault| fault.entry.is_none()) {
+            if let Some(fault) = checked.faults.iter().find(|fault| fault.entry.is_none() && fault.file.is_none()) {
                 let ink = if fault.error { Look::of(ui).bad } else { Look::of(ui).warn };
                 let (place, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
                 words_in(ui, place, &fault.words, FontId::proportional(size::WORDS), ink, Align2::RIGHT_CENTER);
@@ -866,12 +979,16 @@ impl Features {
 }
 
 fn read_fault(found: &Value) -> Option<Fault> {
+    // The message of a name the font lacks leaves the name out.
+    let glyph = found.get("glyph").and_then(Value::as_str).map(|name| format!(": {name}")).unwrap_or_default();
     let text = |name: &str| found.get(name).and_then(Value::as_str);
     let place = |at: usize| found.get("range")?.get(at)?.as_u64().and_then(|at| usize::try_from(at).ok());
     Some(Fault {
         entry: found.get("entry").and_then(Key::read),
         error: text("severity") == Some("error"),
-        words: text("message")?.to_owned(),
+        file: text("file").map(str::to_owned),
+        column: found.get("column").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()).unwrap_or(1),
+        words: format!("{}{glyph}", text("message")?),
         range: place(0).unwrap_or(0)..place(1).unwrap_or(0),
         line: found.get("line").and_then(Value::as_u64).unwrap_or(0),
         fix: found.get("fixes").and_then(|fixes| fixes.get(0)?.as_str().map(str::to_owned)),
@@ -933,6 +1050,8 @@ fn empty_rules(session: &mut Session, all: &Entries) -> Vec<Fault> {
     });
     let fault = |(key, code, range): (Key, String, std::ops::Range<usize>)| Fault {
         entry: Some(key),
+        file: None,
+        column: 1,
         error: false,
         words: "This rule matches no glyph".to_owned(),
         line: code.get(..range.start).map_or(0, |before| before.matches('\n').count().saturating_add(1)) as u64,
@@ -948,7 +1067,7 @@ fn unknown_languages(font: &Font) -> Vec<Fault> {
     let forms = regional::forms(font).filter(|(.., tag)| language_name(tag).is_none());
     let first = forms.filter(|(.., tag)| seen.insert(*tag));
     let words = first.map(|(_, name, tag)| format!("{name}: no language has the code {tag}"));
-    words.map(|words| Fault { entry: None, error: false, words, range: 0..0, line: 0, fix: None }).collect()
+    words.map(|words| Fault { entry: None, file: None, error: false, words, range: 0..0, line: 0, column: 1, fix: None }).collect()
 }
 
 fn codes(all: &Entries) -> Vec<(&str, &str)> {

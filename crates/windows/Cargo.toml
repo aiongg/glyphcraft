@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 glyphcraft-engine-core.workspace = true
+glyphcraft-format.workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-io-pdf.workspace = true
 glyphcraft-kit.workspace = true
