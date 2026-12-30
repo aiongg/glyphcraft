@@ -3,6 +3,13 @@
 //!
 //! | Module | From | To |
 //! |---|---|---|
+//! | [`page`] | a scan or photo | a straight page on even paper |
+//! | [`ink`] | the page | what is ink, without dust and stains, and the size of the type |
+//! | `lines` | the ink | the lines of text and their baselines |
+//! | `letters` | a line | its pieces, where they may be cut or joined, and what each could be |
+//! | [`names`] | the pieces, letters of fonts, typed text | a name and a doubt for each letter |
+//! | [`reading`] | all of the above for several pages | the letters; a change recalculates what depends on it |
+//! | [`tidy`] | the chosen handwritten examples of a letter | the same with one height, foot and pen |
 //! | [`average`] | several pictures of one letter | one picture, and the order of the examples, best first |
 //! | [`outline`] | one picture of a letter | closed cubic paths in font units |
 //!
@@ -10,13 +17,30 @@
 //! whether to go on.
 
 pub mod average;
+pub mod ink;
+mod letters;
+mod lines;
+pub mod names;
 pub mod outline;
+pub mod page;
 mod raster;
+pub mod reading;
+pub mod scripts;
+pub mod tidy;
 
 use std::fmt;
 
 /// Most pixels one picture may have.
 pub const MAX_PIXELS: u64 = 1 << 26;
+
+/// What is on the pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// The same sort of type printed again and again.
+    #[default]
+    Print,
+    Handwriting,
+}
 
 /// A gray picture: one byte of ink per pixel (0 paper, 255 ink), rows from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +91,8 @@ pub enum Error {
     BadSetting(&'static str),
     /// More contours or more outline than is traced.
     TooDetailed,
+    /// No letters on the page.
+    NoText,
     /// `cancel` said to stop.
     Cancelled,
 }
@@ -79,6 +105,7 @@ impl fmt::Display for Error {
             Error::BadPixels => write!(f, "the pixel data does not match the image size"),
             Error::BadSetting(what) => write!(f, "{what}"),
             Error::TooDetailed => write!(f, "the image has too much detail to trace; raise the threshold or clean up the image"),
+            Error::NoText => write!(f, "no letters were found on the page"),
             Error::Cancelled => write!(f, "cancelled"),
         }
     }

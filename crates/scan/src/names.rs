@@ -1,0 +1,793 @@
+//! A name for each letter of a line, and how doubtful it is.
+//!
+//! Without typed text every candidate is compared with letters of fonts and with the letters
+//! learned from typed lines, and the row of candidates that covers the line at the least cost is
+//! taken. With typed text the characters are laid over the pieces in their order, so that only
+//! the places are open; what lies under a character is learned as a shape of it.
+//!
+//! A cost is `1 - likeness` plus the difference of the widths; 0 is the same shape.
+
+use std::collections::{BTreeMap, HashMap};
+
+use glyphcraft_geom::{BezPath, ParamCurve, Point, Shape as _};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
+use crate::letters::{Candidate, LOOK, Row, alike, look};
+
+/// Cost of a width that differs by the factor e.
+const WIDTH: f64 = 0.15;
+/// Pixels per x-height at which letters of fonts are drawn to be looked at.
+const DRAWN_X: f64 = 32.0;
+/// Fonts, of those given, that the page is compared with: those most like it.
+const FONTS: usize = 6;
+/// Names kept for each candidate from the fonts.
+const KEPT: usize = 8;
+/// Added to the likeness with a font once shapes were learned from the page: larger trusts the
+/// page more. The second is for a name that was learned itself.
+const FONT_BESIDE_PAGE: f64 = 0.05;
+const FONT_OF_LEARNED: f64 = 0.12;
+/// Added for capitals and figures, for accents, and for rare marks and ligatures: larger names
+/// fewer of them.
+const RARE_CASE: f64 = 0.025;
+const RARE_ACCENT: f64 = 0.04;
+const RARE_MARK: f64 = 0.03;
+/// Added for a capital or a figure after a small letter of the same word.
+const CASE_IN_WORD: f64 = 0.06;
+/// Cost of a piece that is no letter; a small one costs less.
+const STRAY: f64 = 0.45;
+const STRAY_SMALL: f64 = 0.3;
+/// Cost for each letter, so that fewer and larger ones win.
+const EACH: f64 = 0.02;
+/// A gap, in x-heights, between words: the limits within which the page decides.
+const WORD_GAP: (f64, f64) = (0.2, 1.1);
+
+/// Typed text: cost of a character of unknown shape, and of its width differing by the factor e.
+const UNKNOWN: f64 = 0.42;
+const UNKNOWN_WIDTH: f64 = 0.25;
+/// Typed text: a piece without a character, plus its width in x-heights.
+const LEFT_OVER: f64 = 0.25;
+/// Typed text: a character without a piece, while shapes are still being learned and after.
+const NOT_FOUND_EARLY: f64 = 2.0;
+const NOT_FOUND: f64 = 1.2;
+/// Typed text: cost of a second and third character in one piece.
+const LIGATURE: f64 = 0.22;
+const LIGATURE_SHARE: f64 = 0.15;
+/// Typed text: a space where the letters are close, and a wide gap where no space was typed.
+const SPACE_TIGHT: f64 = 0.35;
+const SPACE_NARROW: f64 = 0.1;
+const GAP_IN_WORD: f64 = 0.25;
+/// Most characters of a line.
+pub(crate) const MOST_TYPED: usize = 500;
+
+/// Doubt: how much better, in cost, the name must be than the next for a doubt of one half, and
+/// how fast the doubt falls beyond it.
+const SURE_FROM: f64 = 0.022;
+const SURE_STEP: f64 = 0.010;
+/// The cost from which a letter is doubtful whatever the others cost, and the step.
+const UNLIKE_FROM: f64 = 0.36;
+const UNLIKE_STEP: f64 = 0.03;
+/// How much less a typed name must lead the next.
+const TYPED_LEAD: f64 = 0.09;
+
+/// Characters that are much narrower or wider than the rest, for text whose shapes nobody knows.
+const NARROW: &str = "iljtfrI1.,:;!'’‘”“-()[]|ſιίἰἱὶ·וזיןג׳״ії";
+const WIDE: &str = "mwMWωφψῶώHNGOQDCAUVXBRKΘΤ—æœÆŒшщжюыфмШЩЖЮЫФМש";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Class {
+    Small,
+    Capital,
+    Figure,
+    Other,
+}
+
+/// All names of a reading, by number.
+#[derive(Clone, Default)]
+pub(crate) struct Names {
+    list: Vec<(String, Class, f64)>,
+    numbers: HashMap<String, u32>,
+}
+
+impl Names {
+    pub fn number(&mut self, name: &str) -> u32 {
+        if let Some(&n) = self.numbers.get(name) {
+            return n;
+        }
+        let n = self.list.len() as u32;
+        self.list.push((name.to_string(), class(name), rarity(name)));
+        self.numbers.insert(name.to_string(), n);
+        n
+    }
+
+    pub fn text(&self, n: u32) -> &str {
+        self.list.get(n as usize).map_or("", |e| e.0.as_str())
+    }
+
+    fn class(&self, n: u32) -> Class {
+        self.list.get(n as usize).map_or(Class::Other, |e| e.1)
+    }
+
+    fn rarity(&self, n: u32) -> f64 {
+        self.list.get(n as usize).map_or(0.0, |e| e.2)
+    }
+}
+
+fn class(name: &str) -> Class {
+    match name.chars().next() {
+        Some(c) if c.is_lowercase() => Class::Small,
+        Some(c) if c.is_uppercase() => Class::Capital,
+        Some(c) if c.is_numeric() => Class::Figure,
+        _ => Class::Other,
+    }
+}
+
+fn rarity(name: &str) -> f64 {
+    let first = name.chars().next().unwrap_or(' ');
+    let case = if first.is_uppercase() || first.is_numeric() { RARE_CASE } else { 0.0 };
+    let accent = if name.nfd().nth(1).is_some_and(is_combining_mark) { RARE_ACCENT } else { 0.0 };
+    let mark = if (!first.is_alphanumeric() && !".,;:-’".contains(first)) || matches!(name, "ſ" | "æ" | "œ" | "Æ") { RARE_MARK } else { 0.0 };
+    case + accent + mark
+}
+
+/// Text in one form: composed characters, and the usual apostrophe.
+pub(crate) fn plain(text: &str) -> String {
+    text.nfc().map(|c| if c == '\'' { '’' } else { c }).collect()
+}
+
+/// A letter of a font as it is compared.
+#[derive(Clone)]
+pub(crate) struct Shape {
+    pub name: u32,
+    pub font: u16,
+    pub look: Box<[f32]>,
+    pub width: f64,
+}
+
+/// How an outline looks, and its width in x-heights; `None` if it is empty or far too large.
+pub(crate) fn drawn(paths: &[BezPath], x_height: f64) -> Option<(Box<[f32]>, f64)> {
+    let bounds = paths.iter().map(|p| p.bounding_box()).reduce(|a, b| a.union(b))?;
+    if !(x_height.is_finite() && x_height > 0.0 && bounds.width().is_finite() && bounds.width() > 0.0 && bounds.height() > 0.0) {
+        return None;
+    }
+    if !(bounds.width() < 8.0 * x_height && bounds.height() < 8.0 * x_height && bounds.y0.abs() < 8.0 * x_height && bounds.x0.is_finite()) {
+        return None;
+    }
+    if paths.iter().map(|p| p.elements().len()).sum::<usize>() > 4000 {
+        return None;
+    }
+    let px = DRAWN_X / x_height;
+    let (w, h) = ((bounds.width() * px).ceil() as usize + 1, (bounds.height() * px).ceil() as usize + 1);
+    let place = |p: Point| Point::new((p.x - bounds.x0) * px, (bounds.y1 - p.y) * px);
+    let mut crossings: Vec<Vec<(f64, i32)>> = vec![Vec::new(); h];
+    for path in paths {
+        for segment in path.segments() {
+            let steps = if matches!(segment, glyphcraft_geom::PathSeg::Line(_)) { 1 } else { 8 };
+            for k in 0..steps {
+                let (a, b) = (place(segment.eval(f64::from(k) / f64::from(steps))), place(segment.eval(f64::from(k + 1) / f64::from(steps))));
+                let (top, bottom, turn) = if a.y < b.y { (a, b, 1) } else { (b, a, -1) };
+                for row in (top.y - 0.5).ceil().max(0.0) as usize..((bottom.y - 0.5).ceil().max(0.0) as usize).min(h) {
+                    let t = (row as f64 + 0.5 - top.y) / (bottom.y - top.y);
+                    if let Some(c) = crossings.get_mut(row) {
+                        c.push((top.x + t * (bottom.x - top.x), turn));
+                    }
+                }
+            }
+        }
+    }
+    let mut pixels = Vec::new();
+    for (y, row) in crossings.iter_mut().enumerate() {
+        row.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut turns = 0;
+        for (a, b) in row.iter().zip(row.iter().skip(1)) {
+            turns += a.1;
+            if turns != 0 {
+                pixels.extend(((a.0 - 0.5).ceil().max(0.0) as usize..((b.0 - 0.5).ceil().max(0.0) as usize).min(w)).map(|x| (x, y)));
+            }
+        }
+    }
+    if pixels.is_empty() {
+        return None;
+    }
+    let width = bounds.width() * px;
+    Some((look(pixels.into_iter(), width / 2.0, bounds.y1 * px, DRAWN_X), bounds.width() / x_height))
+}
+
+fn cost(c: &Candidate, look: &[f32], width: f64) -> f64 {
+    1.0 - alike(&c.look, look) + WIDTH * (c.width.max(0.02) / width.max(0.02)).ln().abs()
+}
+
+/// The fonts most like the page, by some of its letters.
+pub(crate) fn nearest_fonts(rows: &[&Row], shapes: &[Shape]) -> Vec<u16> {
+    let fonts = shapes.iter().map(|s| s.font as usize + 1).max().unwrap_or(0);
+    let clear: Vec<&Candidate> =
+        rows.iter().flat_map(|r| r.candidates.iter().filter(|c| c.first == c.last && c.cost == 0.0 && (0.4..1.8).contains(&c.width))).collect();
+    let mut sums = vec![(0.0f64, 0u32); fonts];
+    for c in clear.iter().step_by(clear.len().div_ceil(80).max(1)) {
+        let mut best = vec![f64::MAX; fonts];
+        for s in shapes {
+            if let Some(b) = best.get_mut(s.font as usize) {
+                *b = b.min(cost(c, &s.look, s.width));
+            }
+        }
+        for (s, b) in sums.iter_mut().zip(best).filter(|(_, b)| *b < f64::MAX) {
+            *s = (s.0 + b, s.1 + 1);
+        }
+    }
+    let mut order: Vec<(f64, u16)> = sums.iter().enumerate().filter(|(_, s)| s.1 > 0).map(|(k, s)| (s.0 / f64::from(s.1), k as u16)).collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    order.into_iter().take(FONTS).map(|o| o.1).collect()
+}
+
+/// For each candidate the names whose letters in the fonts are most like it, best first.
+pub(crate) fn by_fonts(row: &Row, shapes: &[&Shape], names: &Names) -> Vec<Vec<(u32, f64)>> {
+    row.candidates
+        .iter()
+        .map(|c| {
+            let mut best: BTreeMap<u32, f64> = BTreeMap::new();
+            for s in shapes {
+                // Far too wide or narrow: the width alone costs more than any likeness gains.
+                if !(0.25..4.0).contains(&(c.width.max(0.02) / s.width.max(0.02))) {
+                    continue;
+                }
+                let v = cost(c, &s.look, s.width) + names.rarity(s.name);
+                best.entry(s.name).and_modify(|b| *b = b.min(v)).or_insert(v);
+            }
+            let mut list: Vec<(u32, f64)> = best.into_iter().collect();
+            list.sort_by(|a, b| a.1.total_cmp(&b.1));
+            list.truncate(KEPT);
+            list
+        })
+        .collect()
+}
+
+/// A letter whose name the person gave, by typing its line.
+#[derive(Clone)]
+pub(crate) struct Sample {
+    pub name: u32,
+    pub look: Box<[f32]>,
+    pub width: f64,
+    /// Several characters in pieces that no cut parts.
+    pub one_piece: bool,
+}
+
+/// What a name looks like on these pages.
+#[derive(Clone)]
+pub(crate) struct Model {
+    looks: Vec<Box<[f32]>>,
+    width: f64,
+}
+
+/// Other looks kept beside the average, for letters that are not all alike.
+const OTHER_LOOKS: usize = 2;
+/// A sample less like the average than the usual one by more than this is left out of it.
+const ODD: f64 = 0.02;
+
+fn average<'a>(looks: impl Iterator<Item = &'a [f32]>) -> Box<[f32]> {
+    let mut sum = vec![0.0f32; LOOK];
+    for l in looks {
+        sum.iter_mut().zip(l).for_each(|(s, v)| *s += v);
+    }
+    let length = sum.iter().map(|v| v * v).sum::<f32>().sqrt() + 1e-9;
+    sum.iter_mut().for_each(|v| *v /= length);
+    sum.into_boxed_slice()
+}
+
+fn median(mut v: Vec<f64>) -> f64 {
+    v.sort_by(f64::total_cmp);
+    v.get(v.len() / 2).copied().unwrap_or(0.0)
+}
+
+impl Model {
+    pub fn of(samples: &[&Sample]) -> Option<Model> {
+        let mut used: Vec<&Sample> = samples.to_vec();
+        let mut middle = average(used.iter().map(|s| &*s.look));
+        if used.len() >= 3 {
+            let like: Vec<f64> = used.iter().map(|s| alike(&s.look, &middle)).collect();
+            let least = median(like.clone()) - ODD;
+            used = used.into_iter().zip(like).filter(|(_, l)| *l >= least).map(|(s, _)| s).collect();
+            middle = average(used.iter().map(|s| &*s.look));
+        }
+        let width = median(used.iter().map(|s| s.width).collect());
+        let mut looks = vec![middle];
+        for _ in 0..OTHER_LOOKS {
+            let near = |s: &Sample| looks.iter().map(|l| alike(l, &s.look)).fold(f64::MIN, f64::max);
+            let Some(odd) = samples.iter().min_by(|a, b| near(a).total_cmp(&near(b))).filter(|s| near(s) < 0.93) else { break };
+            looks.push(odd.look.clone());
+        }
+        (!samples.is_empty()).then_some(Model { looks, width })
+    }
+
+    fn cost(&self, c: &Candidate) -> f64 {
+        let like = self.looks.iter().map(|l| alike(l, &c.look)).fold(f64::MIN, f64::max);
+        1.0 - like + WIDTH * (c.width.max(0.02) / self.width.max(0.02)).ln().abs()
+    }
+
+    pub fn costs(&self, row: &Row) -> Vec<f64> {
+        row.candidates.iter().map(|c| self.cost(c)).collect()
+    }
+}
+
+/// The gap, in x-heights, from which on the pages' words part.
+pub(crate) fn word_gap(rows: &[&Row]) -> f64 {
+    let mut gaps: Vec<f32> = Vec::new();
+    for row in rows {
+        let mut right = f64::MIN;
+        for a in &row.atoms {
+            let gap = (a.bits.x as f64 - right) / row.x_height;
+            if (0.0..1.3).contains(&gap) {
+                gaps.push(gap as f32);
+            }
+            right = right.max((a.bits.x + a.bits.w) as f64);
+        }
+    }
+    crate::raster::two_groups(gaps.into_iter()).max(0.0).clamp(WORD_GAP.0, WORD_GAP.1)
+}
+
+/// One letter of a line, by its pieces.
+#[derive(Clone, Debug)]
+pub(crate) struct Named {
+    pub candidate: usize,
+    pub name: u32,
+    pub doubt: f64,
+}
+
+fn step(from: Option<Class>, to: Class) -> f64 {
+    match (from, to) {
+        (Some(Class::Small), Class::Capital | Class::Figure) | (Some(Class::Figure), Class::Small | Class::Capital) => CASE_IN_WORD,
+        _ => 0.0,
+    }
+}
+
+fn doubt(own: f64, next: f64, lead: f64) -> f64 {
+    let level = |v: f64| 1.0 / (1.0 + (-v).exp());
+    level((SURE_FROM - (next - own + lead)) / SURE_STEP).max(level((own - lead - UNLIKE_FROM) / UNLIKE_STEP))
+}
+
+/// The names each candidate could have, best first, from fonts and from what was learned.
+fn choices(i: usize, fonts: &[Vec<(u32, f64)>], learned: &BTreeMap<u32, Vec<f64>>) -> Vec<(u32, f64)> {
+    let mut all: Vec<(u32, f64)> = learned.iter().filter_map(|(&n, costs)| costs.get(i).map(|&c| (n, c))).collect();
+    for &(n, c) in fonts.get(i).map(Vec::as_slice).unwrap_or_default() {
+        if let Some(own) = all.iter_mut().find(|a| a.0 == n) {
+            own.1 = own.1.min(c + FONT_OF_LEARNED);
+        } else {
+            all.push((n, c + if learned.is_empty() { 0.0 } else { FONT_BESIDE_PAGE }));
+        }
+    }
+    all.sort_by(|a, b| a.1.total_cmp(&b.1));
+    all
+}
+
+/// Names without typed text: the cheapest way through the line.
+pub(crate) fn suggest(row: &Row, names: &Names, fonts: &[Vec<(u32, f64)>], learned: &BTreeMap<u32, Vec<f64>>, word_gap: f64) -> Vec<Named> {
+    const CLASSES: [Class; 4] = [Class::Small, Class::Capital, Class::Figure, Class::Other];
+    /// The way to a place whose last letter has a class.
+    #[derive(Clone, Copy)]
+    struct Way {
+        cost: f64,
+        class: Option<Class>,
+        /// Candidate and name of the last letter, and the way before it.
+        last: Option<(usize, u32, f64)>,
+        before: Option<(usize, usize)>,
+    }
+    let n = row.atoms.len();
+    let all: Vec<Vec<(u32, f64)>> = (0..row.candidates.len()).map(|i| choices(i, fonts, learned)).collect();
+    let mut ways: Vec<Vec<Way>> = vec![Vec::new(); n + 1];
+    if let Some(w) = ways.first_mut() {
+        w.push(Way { cost: 0.0, class: None, last: None, before: None });
+    }
+    let add = |ways: &mut Vec<Vec<Way>>, at: usize, way: Way| {
+        let Some(list) = ways.get_mut(at) else { return };
+        match list.iter_mut().find(|w| w.class == way.class) {
+            Some(w) if w.cost <= way.cost => {}
+            Some(w) => *w = way,
+            None => list.push(way),
+        }
+    };
+    let mut next = 0;
+    for at in 0..n {
+        let here = ways.get(at).cloned().unwrap_or_default();
+        let Some(atom) = row.atoms.get(at) else { break };
+        let small = (atom.bits.w.max(atom.bits.h) as f64) < 0.3 * row.x_height;
+        let left = row.atoms.get(..at).unwrap_or_default().iter().rev().take(4).map(|a| (a.bits.x + a.bits.w) as f64).fold(f64::MIN, f64::max);
+        let new_word = atom.bits.x as f64 - left > word_gap * row.x_height;
+        for (k, way) in here.iter().enumerate() {
+            if !atom.whole {
+                let cost = way.cost + if small { STRAY_SMALL } else { STRAY };
+                add(&mut ways, at + 1, Way { cost, class: way.class, last: None, before: Some((at, k)) });
+            }
+        }
+        while let Some(c) = row.candidates.get(next).filter(|c| c.first == at) {
+            let options = all.get(next).map(Vec::as_slice).unwrap_or_default();
+            for (k, way) in here.iter().enumerate() {
+                let from = if new_word { None } else { way.class };
+                if let Some(name) = atom.name {
+                    let way = Way { cost: way.cost, class: Some(names.class(name)), last: Some((next, name, 0.0)), before: Some((at, k)) };
+                    add(&mut ways, c.last + 1, way);
+                    continue;
+                }
+                for class in CLASSES {
+                    let of_class = options.iter().find(|o| names.class(o.0) == class);
+                    // A piece the person made stays a letter even where no name is known.
+                    let Some(&(name, cost)) = of_class.or(options.first()).or((atom.whole && class == Class::Other).then_some(&(u32::MAX, STRAY)))
+                    else {
+                        continue;
+                    };
+                    let total = way.cost + cost + step(from, names.class(name)) + c.cost + EACH;
+                    let way = Way { cost: total, class: Some(names.class(name)), last: Some((next, name, cost)), before: Some((at, k)) };
+                    add(&mut ways, c.last + 1, way);
+                }
+            }
+            next += 1;
+        }
+    }
+    let mut out = Vec::new();
+    let end = ways.last().and_then(|w| w.iter().enumerate().min_by(|a, b| a.1.cost.total_cmp(&b.1.cost))).map(|(k, _)| (n, k));
+    let mut at = end;
+    while let Some(way) = at.and_then(|(i, k)| ways.get(i)?.get(k)) {
+        if let Some((candidate, name, own)) = way.last {
+            let pinned = row.candidates.get(candidate).and_then(|c| row.atoms.get(c.first)).is_some_and(|a| a.name.is_some());
+            let from = way.before.and_then(|(i, k)| ways.get(i)?.get(k)).and_then(|w| w.class);
+            let own_total = own + step(from, names.class(name));
+            let next = all
+                .get(candidate)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter(|o| o.0 != name)
+                .map(|o| o.1 + step(from, names.class(o.0)))
+                .fold(f64::MAX, f64::min);
+            let doubt = if pinned {
+                0.0
+            } else if name == u32::MAX {
+                1.0
+            } else {
+                doubt(own_total, next, 0.0)
+            };
+            out.push(Named { candidate, name, doubt });
+        }
+        at = way.before;
+    }
+    out.reverse();
+    out
+}
+
+/// One typed character with its marks, in the order from left to right.
+#[derive(Clone, Debug)]
+pub(crate) struct Typed {
+    pub text: String,
+    /// Its place in the order of reading.
+    place: usize,
+    /// A space on its left.
+    space: bool,
+}
+
+impl Typed {
+    pub fn space(&self) -> bool {
+        self.space
+    }
+}
+
+/// Right-to-left scripts.
+fn is_right_to_left(c: char) -> bool {
+    matches!(u32::from(c), 0x590..=0x8ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff | 0x10800..=0x10fff | 0x1e800..=0x1efff)
+}
+
+pub(crate) fn reads_leftward(text: &str) -> bool {
+    text.chars().find(|c| c.is_alphabetic()).is_some_and(is_right_to_left)
+}
+
+/// The characters from left to right: in a right-to-left line the words of other scripts and the
+/// figures keep their own order.
+pub(crate) fn typed(text: &str) -> Vec<Typed> {
+    let mut out: Vec<Typed> = Vec::new();
+    let mut space = false;
+    for c in plain(text).chars() {
+        if c.is_whitespace() || c.is_control() {
+            space = true;
+        } else if let Some(last) = out.last_mut().filter(|_| is_combining_mark(c) && !space) {
+            last.text.push(c);
+        } else if out.len() < MOST_TYPED {
+            out.push(Typed { text: c.to_string(), place: out.len(), space });
+            space = false;
+        }
+    }
+    let leftward = reads_leftward(text);
+    let turned = |t: &Typed| t.text.chars().next().is_some_and(is_right_to_left);
+    let steady = |t: &Typed| t.text.chars().next().is_some_and(char::is_alphanumeric) && !turned(t);
+    if !leftward {
+        // Runs of right-to-left letters inside a left-to-right line.
+        return turn_runs(out, turned);
+    }
+    // The whole line turned, then the steady runs in it turned back.
+    let line = turn(out);
+    turn_runs(line, steady)
+}
+
+/// The order turned round; a space on the left of one becomes a space on its right.
+fn turn(run: Vec<Typed>) -> Vec<Typed> {
+    let spaces: Vec<bool> = run.iter().map(|t| t.space).collect();
+    let n = run.len();
+    // The gap before run[i] lies, turned, before the one that was run[i - 1].
+    run.into_iter().enumerate().map(|(i, t)| Typed { space: i + 1 < n && spaces.get(i + 1).copied().unwrap_or(false), ..t }).rev().collect()
+}
+
+fn turn_runs(line: Vec<Typed>, inside: impl Fn(&Typed) -> bool) -> Vec<Typed> {
+    let mut out: Vec<Typed> = Vec::with_capacity(line.len());
+    let mut run: Vec<Typed> = Vec::new();
+    let flush = |run: &mut Vec<Typed>, out: &mut Vec<Typed>| {
+        let before = run.first().is_some_and(|t| t.space);
+        let mut turned = turn(std::mem::take(run));
+        if let Some(first) = turned.first_mut() {
+            first.space = before;
+        }
+        out.extend(turned);
+    };
+    for t in line {
+        if inside(&t) {
+            run.push(t);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(t);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
+/// A rough width in x-heights.
+fn rough_width(text: &str) -> f64 {
+    let one = |c: char| {
+        if is_combining_mark(c) {
+            0.0
+        } else if NARROW.contains(c) {
+            0.5
+        } else if WIDE.contains(c) {
+            1.5
+        } else {
+            0.95
+        }
+    };
+    text.chars().map(one).sum::<f64>().max(0.3)
+}
+
+/// What typed text can be compared with.
+pub(crate) struct Known<'a> {
+    pub fonts: &'a [&'a Shape],
+    pub learned: &'a BTreeMap<u32, Model>,
+}
+
+impl Known<'_> {
+    /// The cost of a name for every candidate of the row.
+    fn costs(&self, row: &Row, name: u32, text: &str) -> Vec<f64> {
+        if let Some(model) = self.learned.get(&name) {
+            return model.costs(row);
+        }
+        let shapes: Vec<&&Shape> = self.fonts.iter().filter(|s| s.name == name).collect();
+        let width = rough_width(text);
+        row.candidates
+            .iter()
+            .map(|c| {
+                let rough = UNKNOWN + UNKNOWN_WIDTH * (c.width.max(0.02) / width).ln().abs();
+                shapes.iter().map(|s| cost(c, &s.look, s.width)).fold(rough, f64::min)
+            })
+            .collect()
+    }
+}
+
+/// The result of laying typed text over a line.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Laid {
+    pub letters: Vec<Named>,
+    /// Typed characters without ink, in the order of reading.
+    pub missing: Vec<String>,
+}
+
+/// Lays the typed characters over the line. `early`: shapes are still being learned.
+pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, ligatures: bool, early: bool) -> Laid {
+    let (m, n) = (text.len(), row.atoms.len());
+    let most = if ligatures { 3 } else { 1 };
+    // Names of one, two and three characters from each place on, and their costs.
+    let mut costs: BTreeMap<u32, Vec<f64>> = BTreeMap::new();
+    let mut named: Vec<Vec<u32>> = Vec::with_capacity(m);
+    for i in 0..m {
+        let mut list = Vec::new();
+        for length in 1..=most {
+            let Some(run) = text.get(i..i + length) else { break };
+            let letters = |t: &Typed| t.text.chars().next().is_some_and(char::is_alphabetic);
+            if length > 1 && !(run.iter().all(letters) && run.iter().skip(1).all(|t| !t.space)) {
+                break;
+            }
+            let mut order: Vec<&Typed> = run.iter().collect();
+            order.sort_by_key(|t| t.place);
+            let name: String = order.iter().map(|t| t.text.as_str()).collect();
+            let number = names.number(&name);
+            costs.entry(number).or_insert_with(|| known.costs(row, number, &name));
+            list.push(number);
+        }
+        named.push(list);
+    }
+    let edge = |i: usize| row.atoms.get(i).map_or((0.0, 0.0), |a| (a.bits.x as f64, (a.bits.x + a.bits.w) as f64));
+    let starts: Vec<usize> = (0..=n).map(|j| row.candidates.partition_point(|c| c.first < j)).collect();
+    let not_found = if early { NOT_FOUND_EARLY } else { NOT_FOUND };
+    #[derive(Clone, Copy)]
+    enum Move {
+        Start,
+        Skip,
+        Missing,
+        Letter { length: usize, candidate: usize, name: u32, own: f64 },
+    }
+    let width = n + 1;
+    let mut best = vec![(f64::MAX, Move::Start); (m + 1) * width];
+    if let Some(b) = best.first_mut() {
+        b.0 = 0.0;
+    }
+    let improve = |best: &mut Vec<(f64, Move)>, i: usize, j: usize, cost: f64, by: Move| {
+        if let Some(b) = best.get_mut(i * width + j).filter(|b| cost < b.0) {
+            *b = (cost, by);
+        }
+    };
+    for i in 0..=m {
+        for j in 0..=n {
+            let Some(&(here, _)) = best.get(i * width + j).filter(|b| b.0 < f64::MAX) else { continue };
+            if j < n {
+                let (l, r) = edge(j);
+                let small = LEFT_OVER + LEFT_OVER * ((r - l) / row.x_height).min(1.2);
+                improve(&mut best, i, j + 1, here + small, Move::Skip);
+            }
+            let (Some(t), Some(list)) = (text.get(i), named.get(i)) else { continue };
+            improve(&mut best, i + 1, j, here + not_found, Move::Missing);
+            let gap = if i > 0 && j > 0 && j < n {
+                let gap = (edge(j).0 - edge(j - 1).1) / row.x_height;
+                match (t.space, gap) {
+                    (true, g) if g < 0.12 => SPACE_TIGHT,
+                    (true, g) if g < 0.25 => SPACE_NARROW,
+                    (true, _) => 0.0,
+                    (false, g) => (GAP_IN_WORD * (g - 0.45).max(0.0)).min(0.3),
+                }
+            } else {
+                0.0
+            };
+            let from = starts.get(j).copied().unwrap_or(0);
+            for (k, c) in row.candidates.iter().enumerate().skip(from).take_while(|(_, c)| c.first == j) {
+                for (extra, &name) in list.iter().enumerate() {
+                    // Pieces that stand apart are no ligature.
+                    if extra > 0 && (c.first + 1..=c.last).any(|z| !row.is_cut(z)) {
+                        break;
+                    }
+                    let own = costs.get(&name).and_then(|v| v.get(k)).copied().unwrap_or(1.0);
+                    let extra = extra as f64;
+                    let cost = here + (own + c.cost + LIGATURE * extra) * (1.0 + LIGATURE_SHARE * extra) + gap;
+                    let by = Move::Letter { length: extra as usize + 1, candidate: k, name, own };
+                    improve(&mut best, i + extra as usize + 1, c.last + 1, cost, by);
+                }
+            }
+        }
+    }
+    let mut out = Laid::default();
+    let (mut i, mut j) = (m, n);
+    let mut missing: Vec<usize> = Vec::new();
+    while let Some(&(_, by)) = best.get(i * width + j) {
+        match by {
+            Move::Start => break,
+            Move::Skip => j -= 1,
+            Move::Missing => {
+                i -= 1;
+                missing.push(i);
+            }
+            Move::Letter { length, candidate, name, own } => {
+                let next = known.learned.iter().filter(|(n, _)| **n != name).filter_map(|(_, m)| row.candidates.get(candidate).map(|c| m.cost(c)));
+                let doubt = doubt(own, next.fold(f64::MAX, f64::min), TYPED_LEAD);
+                out.letters.push(Named { candidate, name, doubt });
+                i -= length;
+                j = row.candidates.get(candidate).map_or(0, |c| c.first);
+            }
+        }
+    }
+    out.letters.reverse();
+    let mut gone: Vec<&Typed> = missing.iter().filter_map(|&i| text.get(i)).collect();
+    gone.sort_by_key(|t| t.place);
+    out.missing = gone.into_iter().map(|t| t.text.clone()).collect();
+    out
+}
+
+/// Cost of a line of the page or of the text that has no partner.
+const NO_PARTNER: f64 = 0.4;
+/// Width of a space in x-heights.
+const SPACE_WIDTH: f64 = 0.6;
+
+/// The rough width of a line of text in x-heights.
+fn line_width(text: &str) -> f64 {
+    text.split_whitespace().map(|w| rough_width(&plain(w)) + SPACE_WIDTH).sum::<f64>().max(0.3)
+}
+
+/// Pasted text to the lines of a page, whose widths are given in x-heights. A text with the
+/// page's line breaks keeps them, and lines that only one of the two has are passed over; running
+/// text is broken where the widths fit best.
+pub(crate) fn share_out(text: &str, widths: &[f64]) -> Vec<Option<String>> {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    if lines.len() == widths.len() {
+        return lines.into_iter().map(|l| Some(l.to_string())).collect();
+    }
+    let mean = |v: f64, n: usize| v / n.max(1) as f64;
+    let own = mean(lines.iter().map(|l| line_width(l)).sum(), lines.len());
+    let page = mean(widths.iter().sum(), widths.len());
+    let broken = lines.len() > 1 && own < 1.6 * page;
+    let units: Vec<String> =
+        if broken { lines.into_iter().map(str::to_string).collect() } else { text.split_whitespace().map(str::to_string).collect() };
+    let sizes: Vec<f64> = units.iter().map(|u| line_width(u)).collect();
+    // How wide the page's type is beside the rough widths.
+    let mut ratios: Vec<f64> = Vec::new();
+    if broken {
+        let middle = |v: &[f64]| median(v.to_vec()).max(0.1);
+        ratios.push(middle(widths) / middle(&sizes));
+    } else {
+        ratios.push(widths.iter().sum::<f64>() / sizes.iter().sum::<f64>().max(0.1));
+    }
+    let ratio = ratios.first().copied().unwrap_or(1.0);
+    let before: Vec<f64> = std::iter::once(0.0)
+        .chain(sizes.iter().scan(0.0, |sum, s| {
+            *sum += s * ratio;
+            Some(*sum)
+        }))
+        .collect();
+    let (rows, count) = (widths.len(), units.len());
+    let wide = count + 1;
+    // best[row][unit]: cost and the unit where the row before it ended.
+    let mut best = vec![(f64::MAX, 0usize, false); (rows + 1) * wide];
+    if let Some(b) = best.first_mut() {
+        b.0 = 0.0;
+    }
+    let most = if broken { 1 } else { 60 };
+    for r in 0..=rows {
+        if broken {
+            for u in 0..count {
+                let here = best.get(r * wide + u).map_or(f64::MAX, |b| b.0);
+                if here < f64::MAX
+                    && let Some(b) = best.get_mut(r * wide + u + 1).filter(|b| here + NO_PARTNER < b.0)
+                {
+                    *b = (here + NO_PARTNER, u, false);
+                }
+            }
+        }
+        let Some(width) = widths.get(r) else { break };
+        for u in 0..=count {
+            let here = best.get(r * wide + u).map_or(f64::MAX, |b| b.0);
+            if here == f64::MAX {
+                continue;
+            }
+            if let Some(b) = best.get_mut((r + 1) * wide + u).filter(|b| here + NO_PARTNER < b.0) {
+                *b = (here + NO_PARTNER, u, false);
+            }
+            for end in u + 1..=(u + most).min(count) {
+                let size = before.get(end).copied().unwrap_or(0.0) - before.get(u).copied().unwrap_or(0.0);
+                let cost = here + (size.max(0.1) / width.max(0.1)).ln().abs();
+                if let Some(b) = best.get_mut((r + 1) * wide + end).filter(|b| cost < b.0) {
+                    *b = (cost, u, true);
+                }
+            }
+        }
+    }
+    let mut out = vec![None; rows];
+    // Running text may end before the page does; the cheapest end that uses it all.
+    let (mut r, mut u) = (rows, count);
+    while r > 0 || u > 0 {
+        let Some(&(cost, from, used)) = best.get(r * wide + u) else { break };
+        if cost == f64::MAX {
+            break;
+        }
+        if used {
+            r -= 1;
+            if let Some(o) = out.get_mut(r) {
+                *o = units.get(from..u).map(|w| w.join(" "));
+            }
+        } else if from == u && r > 0 {
+            r -= 1;
+        }
+        if from == u && r == 0 && !used {
+            break;
+        }
+        u = from;
+    }
+    out
+}
