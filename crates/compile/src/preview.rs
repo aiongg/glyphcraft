@@ -185,7 +185,7 @@ impl<'a> Prepared<'a> {
 }
 
 impl Stages {
-    fn run(font: &Font, target: &Target, options: &Options, gpos: bool) -> Result<Self, CompileError> {
+    pub(crate) fn run(font: &Font, target: &Target, options: &Options, gpos: bool) -> Result<Self, CompileError> {
         Self::run_with(font, target, options, LayoutOptions { gpos, debug_lookups: gpos, ..Default::default() })
     }
 
@@ -255,7 +255,7 @@ impl Stages {
                 && origin.name.is_none()
                 && origin.feature.is_some_and(|(_, _, tag)| FEATURES.iter().any(|known| tag.to_be_bytes() == **known))
         };
-        (0u16..).zip(origins).filter(|(_, origin)| made(origin)).map(|(index, _)| index).collect()
+        (0..=u16::MAX).zip(origins).filter(|(_, origin)| made(origin)).map(|(index, _)| index).collect()
     }
 
     /// The preview font of `kind`. A `GsubOnly` font lists its `GSUB` features only.
@@ -296,7 +296,7 @@ fn tables(resolved: &Resolved, glyphs: &[ResolvedGlyph], kind: PreviewKind, layo
     let count = u16::try_from(glyphs.len()).map_err(|_| CompileError::TooManyGlyphs(glyphs.len()))?;
     let mut mappings: Vec<(char, GlyphId)> = Vec::new();
     let mut code_points: BTreeSet<u32> = BTreeSet::new();
-    for (gid, g) in (0u16..).zip(glyphs) {
+    for (gid, g) in (0..=u16::MAX).zip(glyphs) {
         for &cp in &g.unicodes {
             let Some(ch) = char::from_u32(cp) else { continue };
             if code_points.insert(cp) {
@@ -306,7 +306,7 @@ fn tables(resolved: &Resolved, glyphs: &[ResolvedGlyph], kind: PreviewKind, layo
     }
     let mut private_use = Vec::new();
     let mut next = 0usize;
-    for (gid, g) in (0u16..).zip(glyphs).skip(1) {
+    for (gid, g) in (0..=u16::MAX).zip(glyphs).skip(1) {
         if g.unicodes.iter().any(|cp| char::from_u32(*cp).is_some()) {
             continue;
         }

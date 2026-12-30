@@ -89,6 +89,7 @@ pub mod tt_hints;
 mod ufo_anchors;
 mod ufo_flags;
 pub mod var;
+pub mod without_faults;
 pub mod woff_metadata;
 
 use std::borrow::Cow;

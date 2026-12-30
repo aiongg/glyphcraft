@@ -182,6 +182,7 @@ mod filters_offset_curve;
 mod filters_roughen;
 mod filters_rounded_font;
 mod find_outline;
+mod first_line;
 mod first_thing;
 mod fit_curve_context;
 mod font_convert;

@@ -47,7 +47,15 @@ impl<T: Send + 'static> Beside<T> {
     /// lost. Two never run at once: when the font changes meanwhile, the next begins when the running one has ended.
     pub fn get(&self, ui: &Ui, cx: &Cx<'_>, about: &str, work: impl FnOnce(&mut Session) -> Worked<T> + Send + 'static) -> Option<Rc<Worked<T>>> {
         let doc = cx.doc()?;
-        let now: Key = (doc.id, doc.revision, about.to_owned());
+        self.at(ui, cx, (doc.id, doc.revision, about.to_owned()), work)
+    }
+
+    /// [`Beside::get`] for a result that goes by `about` alone: another change of the font doesn't have it worked out again.
+    pub fn by(&self, ui: &Ui, cx: &Cx<'_>, about: &str, work: impl FnOnce(&mut Session) -> Worked<T> + Send + 'static) -> Option<Rc<Worked<T>>> {
+        self.at(ui, cx, (cx.doc()?.id, 0, about.to_owned()), work)
+    }
+
+    fn at(&self, ui: &Ui, cx: &Cx<'_>, now: Key, work: impl FnOnce(&mut Session) -> Worked<T> + Send + 'static) -> Option<Rc<Worked<T>>> {
         let mut slot = self.0.borrow_mut();
         let ended = slot.running.as_ref().and_then(|(_, result)| match result.try_recv() {
             Ok(result) => Some(result),
@@ -61,7 +69,7 @@ impl<T: Send + 'static> Beside<T> {
             let (send, receive) = channel();
             slot.running = Some((now.clone(), receive));
             // A dialog has a window of its own, which is drawn anew only when it is asked for.
-            let (font, ctx, asking) = (doc.id, ui.ctx().clone(), ui.ctx().viewport_id());
+            let (font, ctx, asking) = (now.0, ui.ctx().clone(), ui.ctx().viewport_id());
             cx.work(move |session, _, _| {
                 let away = session.detached_from(font);
                 let begun = away.map_err(|e| e.to_string()).and_then(|away| {

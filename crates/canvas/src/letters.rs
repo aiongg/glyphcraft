@@ -163,6 +163,21 @@ pub(crate) fn heading_end(ui: &Ui, page: &Page<'_>, top: f32, bottom: f32) -> Op
     Some(page.room.left() + gap::m() + words + gap::m() + size::ICON + gap::xs() + SIZE_FIELD)
 }
 
+/// The turning ring behind each row that is still to be set anew by itself, once the features are read.
+pub(crate) fn waiting(ui: &Ui, page: &Page<'_>, compiled: &crate::features::Compiled) {
+    for row in page.plan.rows.iter().filter(|row| !row.letters.is_empty() && compiled.waits(&row.master)) {
+        let (left, right) = row.ends();
+        let end = page.screen(if row.right_to_left { left } else { right }, (row.top + row.foot) / 2.0);
+        let beside = egui::pos2(end.x + if row.right_to_left { -size::ICON } else { size::ICON }, end.y);
+        // A long row ends outside of the window.
+        let room = page.room.shrink(size::ICON);
+        let place = beside.clamp(room.min, room.max);
+        if (beside.y - place.y).abs() < 1.0 {
+            glyphcraft_widgets::blocks::turning(ui, place);
+        }
+    }
+}
+
 /// Over the line one works in: its master, and its size, which is typed in place or dragged by its sign.
 pub(crate) fn heading(ui: &mut Ui, page: &Page<'_>) {
     let (Some(doc), Some(tab)) = (page.cx.doc(), page.cx.tab()) else { return };

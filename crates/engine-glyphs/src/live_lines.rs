@@ -7,6 +7,9 @@
 //! kerning pair) takes a new build, and so does another state of an included file ([`crate::kept_files`]). The builds last
 //! used stay, so undoing such an edit finds the build before it.
 //!
+//! Who uses it: `textPreview.layout` with `lines`, and the old window (`crates/ui`), which goes. The canvas of the window doesn't: it
+//! takes the substitutions from a compile and the kerning and the anchors from the font itself (`crates/canvas/src/features.rs`).
+//!
 //! A window does not wait for a build: [`shaper_now`] gives it back as [`Wanted`], to run on another thread, and
 //! [`shapers_before`] has what shapes the lines meanwhile. While an interaction is open (a drag), it goes on with a build
 //! whose automatic feature code alone is in doubt, because a drawing changed that the code goes by, so that no step takes a build.

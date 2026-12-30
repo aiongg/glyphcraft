@@ -354,6 +354,9 @@ impl Panels<'_, '_> {
 
     fn page(&mut self, ui: &mut Ui, rect: Rect) {
         let (row, rest) = rect.split_top_bottom_at_y(rect.top() + size::tabs());
+        for work in &self.registry.beside {
+            work(ui, self.cx);
+        }
         let lines = self.cx.tab().is_some();
         let light = if lines { self.lit.letter } else { self.lit.glyphs };
         timed("tabs", || tabs::show(ui, row, self.tabs, self.cx));

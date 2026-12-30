@@ -529,6 +529,9 @@ fn read_source(
         turn_truetype_contours(&mut d.font);
         if let Some(sfnt) = &sfnt {
             keep_stored_tables(&mut d.font, sfnt, face);
+            if let Some(read) = d.layout.take() {
+                crate::preview_shapers::keep_opened(&mut d.font, sfnt, face, read);
+            }
         }
         if let Some(web) = &web {
             let limit = glyphcraft_container::MAX_METADATA;

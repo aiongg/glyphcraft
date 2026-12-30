@@ -10,7 +10,7 @@ use egui::{Align, Align2, FontId, Key, Layout, Modifiers, Rect, Response, Role, 
 use glyphcraft_engine_core::sample_strings::as_text;
 use glyphcraft_kit::controls::{Typed, field_in_place, fresh, icon_button, words, words_in};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
+use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, text_shaper};
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
@@ -597,7 +597,9 @@ impl SampleTexts {
     fn kept(&mut self, ui: &Ui, cx: &Cx<'_>, written: &str) -> Option<Rc<Letters>> {
         let (doc, master) = (cx.doc()?, cx.master()?.to_owned());
         let place = PreviewPlace::Master(master.clone());
-        let shaper = self.shaper.get(ui, cx, &master, move |session| full_shaper(session, &place).map(Result::ok).map_err(|e| plain(&e)));
+        let shaper = self
+            .shaper
+            .get(ui, cx, &master, move |session| text_shaper(session, &place).map(|made| made.ok().map(|made| made.shaper)).map_err(|e| plain(&e)));
         let shaper = shaper.as_deref().and_then(|shaper| shaper.as_ref().ok()).and_then(Option::as_ref);
         let of = (doc.id, doc.revision, master, shaper.is_some());
         if self.rows.of.as_ref() != Some(&of) || self.rows.rows.len() >= KEPT {

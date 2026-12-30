@@ -26,6 +26,7 @@ pub fn registry() -> Registry {
         canvas: Some(glyphcraft_canvas::part),
         glyphs: Some(glyphcraft_glyphs::part),
         sidebar: Some(glyphcraft_glyphs::sidebar),
+        beside: vec![glyphcraft_canvas::read_features],
         begin: vec![glyphcraft_dialogs::filters_from_settings],
         look_out: Some(glyphcraft_dialogs::look_for_updates),
         asked: Some(glyphcraft_dialogs::asked),

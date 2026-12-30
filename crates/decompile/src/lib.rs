@@ -122,6 +122,17 @@ pub struct Decompiled {
     /// stored path in each layer's image. A document that keeps the font serves them from an
     /// asset store; saving the font to a source format writes them beside it.
     pub assets: glyphcraft_color::MemoryAssets,
+    /// `None` when the font has no layout tables, or they don't go with its glyphs.
+    pub layout: Option<ReadLayout>,
+}
+
+/// What the layout tables of the compiled font have to do with the document made from it.
+#[derive(Clone, Debug, Default)]
+pub struct ReadLayout {
+    /// The names the glyphs had when the tables were read, by glyph id. Some may have left the document since.
+    pub names: Vec<String>,
+    /// The `GPOS` lookups the document's kerning and anchors give back.
+    pub given_back: Vec<u16>,
 }
 
 /// The kind of compiled font `bytes` holds, from its first bytes; `None` for anything else.
@@ -501,7 +512,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     font.check()?;
     cff_hints::import(sfnt, &mut font, &mut warnings)?;
     tt_hints::import(sfnt, &mut font, &mut warnings)?;
-    Ok(Decompiled { font, warnings, assets: Default::default() })
+    Ok(Decompiled { font, warnings, assets: Default::default(), layout: None })
 }
 
 /// A TrueType contour as nodes, quadratic segments kept: an on-curve point ends a quadratic
