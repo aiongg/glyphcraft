@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use glyphcraft_engine_base::cmd::font_view::keep_languages;
 use glyphcraft_glyphquery as gq;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::glyphdata::countries::country;
@@ -402,6 +403,18 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
     super::file::both_spaces(&mut font)?;
     let count = font.glyphs.len();
     super::font_fields::created_now(s, &mut font);
+    // The font keeps what was chosen by name, as fontView.addGlyphSets has it; a script alone is no entry of the font.
+    let known = s.languages()?;
+    let listed = |id: &str| {
+        id.split_once('/').is_some_and(|(script, own)| {
+            script == gq::COUNTRIES || known.iter().any(|l| l.script == script && l.id == own) || gq::character_set(script, own).is_some()
+        })
+    };
+    let mut kept: Vec<String> = p.opt_strings("entries")?.unwrap_or_default().into_iter().map(str::to_string).chain(named.iter().cloned()).collect();
+    let mut once = HashSet::new();
+    kept.retain(|id| listed(id) && once.insert(id.clone()));
+    kept.truncate(gq::MAX_VISIBLE_SCRIPTS);
+    keep_languages(&mut font, &kept).map_err(|e| p.bad(e))?;
     s.add_document(font, None)?;
     if !picks.is_empty() {
         s.settings_mut().set_reserved(Reserved::ChooserPicks, &picks)?;

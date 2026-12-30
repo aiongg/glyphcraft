@@ -1158,6 +1158,6 @@ fn a_style_on_a_master_moves_with_it_and_its_weight_class_follows() {
 
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": {"wght": 720}}));
     assert_eq!(taken(&mut s), [(json!(600), json!(600)), (json!(720), json!(720))]);
-    s.undo().unwrap();
+    run(&mut s, "edit.undo", json!({}));
     assert_eq!(taken(&mut s), before, "one step");
 }

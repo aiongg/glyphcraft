@@ -271,13 +271,17 @@ fn classes(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, f
             name_column(ui, "Weight Class");
             let now = if weight.is("mixed") { None } else { Some(weight.value().and_then(class_of).map_or_else(String::new, weight_words)) };
             let usual: Vec<String> = WEIGHTS.iter().map(|(class, _)| weight_words(u64::from(*class))).collect();
-            let Some(typed) = Combo::new("Weight Class", now.as_deref(), &usual).gray("400 Regular").show(ui, MENU) else { return };
-            match weight_of(&typed) {
-                Some(class) => set("weightClass", json!(class)),
-                None => hand.say("The Weight Class is a number from 1 to 1000, or a name such as Bold."),
+            if let Some(typed) = Combo::new("Weight Class", now.as_deref(), &usual).gray("400 Regular").show(ui, MENU) {
+                match weight_of(&typed) {
+                    Some(class) => set("weightClass", json!(class)),
+                    None => hand.say("The Weight Class is a number from 1 to 1000, or a name such as Bold."),
+                }
+            }
+            let said = weight.sentences().collect::<Vec<_>>().join("\n");
+            if !said.is_empty() {
+                warning(ui, &said);
             }
         });
-        tell(ui, weight.sentences());
     }
     if let Some(width) = field("widthClass") {
         line(ui, |ui| {
