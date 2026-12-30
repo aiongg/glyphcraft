@@ -111,7 +111,7 @@ pub use stroke::{
 };
 pub use stroke_compatible::{MAX_SPLITS, MAX_STROKE_SOURCE_SEGMENTS, MAX_STROKE_SOURCES, StrokeSource, stroke_outlines_compatible};
 pub use stroke_redraw::redraw_stroke;
-pub use tidy::{TIDY_TOLERANCE, tidy_up, tidy_up_straightening};
+pub use tidy::{TIDY_TOLERANCE, tidy_up, tidy_up_straightening, tidy_up_together};
 
 /// Largest coordinate magnitude, in font units, an operation accepts. Equal to the model's limit.
 /// Below it linesweeper's tolerance stays at its floor of 1e-6 units.

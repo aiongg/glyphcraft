@@ -180,7 +180,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Tidy up Paths",
             ["Path"],
             Some("Cmd+Shift+T"),
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], straighten?: units (0 to 100, default 0)} or {glyphs: [names], layer?: id | layers?: [ids], straighten?}. On the nodes in `points`, the paths in `shapes`, or every path: straight curves become lines when either end node is selected (with `straighten`, also curves that stray less than that many units from the line between their ends), a node on the one before it is merged into it, a node on the line between its on-curve neighbors is removed when its segments run along that line (lines, or curves whose handles lie on it), and each node becomes smooth when a curve meets it and its directions are within 1°, else a corner. Removing points can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], straighten?: units (0 to 100, default 0), allMasters?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids], straighten?, allMasters?}. On the nodes in `points`, the paths in `shapes`, or every path: straight curves become lines when either end node is selected (with `straighten`, also curves that stray less than that many units from the line between their ends), a node on the one before it is merged into it, a node on the line between its on-curve neighbors is removed when its segments run along that line (lines, or curves whose handles lie on it), and each node becomes smooth when a curve meets it and its directions are within 1°, else a corner. With `allMasters` every master, intermediate and alternate layer is tidied. Layers built the same that are tidied together, by `allMasters` or `layers`, stay so: a curve becomes a line, and a node goes, only where that is so in each of them. On one layer, removing points can break compatibility with other masters: `incompatible` lists the glyphs whose layers could interpolate before and no longer can → {glyphs, skipped, incompatible: [names], selection?: {glyph, layer, shapes}}",
             has_doc,
             tidy_up_paths
         )
@@ -190,7 +190,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Tidy up Paths for All Masters",
             ["Path"],
             Some("Cmd+Alt+Shift+T"),
-            "{glyphs: [names] | glyph: name} path.tidyUpPaths on every path of every master layer of the glyphs. A locked glyph is skipped (an error with one `glyph`) → {glyphs, skipped: [{glyph, layer?, reason}], incompatible: [names]}",
+            "{glyphs: [names] | glyph: name} path.tidyUpPaths with `allMasters` on every path of the glyphs. A locked glyph is skipped (an error with one `glyph`) → {glyphs, skipped: [{glyph, layer?, reason}], incompatible: [names]}",
             has_doc,
             tidy_up_paths_for_all_masters
         )
@@ -1797,16 +1797,26 @@ fn extremes(s: &mut Session, v: &Value, id: &'static str, label: &str, force: bo
     }
     let options = po::ExtremesOptions { force, grid: grid(s.font()?), min_segment };
     if p.bool_or("allMasters", false)? {
-        return extremes_in_all_masters(s, &p, label, options);
+        return in_all_masters(s, &p, label, options.grid, move |drawn, chosen| po::add_extremes_together(drawn, chosen, options));
+    }
+    if names_several_layers(&p) {
+        return on_layers_together(s, &p, label, options.grid, move |drawn, chosen| po::add_extremes_together(drawn, chosen, options));
     }
     run_layers(s, &p, label, &["points", "shapes"], |layer, side, t| {
         each_contour(layer.parts_mut(side).shapes, t, options.grid, move |c, sel| po::add_extremes(c, sel, options))
     })
 }
 
-/// Add Extremes on every master, intermediate and alternate layer of the glyphs. Layers that are built the same get the same nodes, so
-/// that they still are. With `points` or `shapes` these name a part of the addressed layer, and only the layers built like it take part.
-fn extremes_in_all_masters(s: &mut Session, p: &Params, label: &str, options: po::ExtremesOptions) -> Result<Value> {
+/// `op`, which takes the drawings of one path and the nodes chosen on it, on every master, intermediate and alternate layer of the
+/// glyphs. It gets the drawings of layers that are built the same together, so that they still are. With `points` or `shapes` these name
+/// a part of the addressed layer, and only the layers built like it take part.
+fn in_all_masters(
+    s: &mut Session,
+    p: &Params,
+    label: &str,
+    grid: f64,
+    op: impl Fn(&[&po::Contour], Option<&[usize]>) -> std::result::Result<Vec<po::Contour>, PathOpError> + Clone + Send + 'static,
+) -> Result<Value> {
     let form = form(p, s.font()?)?;
     let (glyphs, one) = match &form {
         Form::One(t) => {
@@ -1837,7 +1847,7 @@ fn extremes_in_all_masters(s: &mut Session, p: &Params, label: &str, options: po
                 let id = first.id.clone();
                 let mut group = vec![first];
                 group.extend(alike);
-                match extremes_together(&mut group, choice.as_ref(), options) {
+                match paths_together(&mut group, choice.as_ref(), grid, op.clone()) {
                     Ok((own, any)) => {
                         changed |= any;
                         if one.as_ref().is_some_and(|(_, hand)| *hand == id) {
@@ -1858,6 +1868,36 @@ fn extremes_in_all_masters(s: &mut Session, p: &Params, label: &str, options: po
     Ok(out)
 }
 
+fn names_several_layers(p: &Params) -> bool {
+    p.get("layers").and_then(Value::as_array).is_some_and(|layers| layers.len() > 1)
+}
+
+/// [`in_all_masters`] on the layers that `layers` names.
+fn on_layers_together(
+    s: &mut Session,
+    p: &Params,
+    label: &str,
+    grid: f64,
+    op: impl Fn(&[&po::Contour], Option<&[usize]>) -> std::result::Result<Vec<po::Contour>, PathOpError> + Clone + Send + 'static,
+) -> Result<Value> {
+    run_together(s, p, label, |name, layers, out| {
+        let mut rest: Vec<&mut Layer> = layers.iter_mut().map(|layer| &mut **layer).collect();
+        let mut changed = false;
+        while !rest.is_empty() {
+            let first = rest.remove(0);
+            let (alike, others): (Vec<_>, Vec<_>) = rest.into_iter().partition(|layer| built_alike(first, layer));
+            rest = others;
+            let mut group = vec![first];
+            group.extend(alike);
+            match paths_together(&mut group, None, grid, op.clone()) {
+                Ok((_, any)) => changed |= any,
+                Err(why) => group.iter().for_each(|layer| out.skip(name, Some(layer.id.as_str()), why.clone())),
+            }
+        }
+        Ok(changed)
+    })
+}
+
 /// Whether two layers have paths of the same nodes at the same places among their shapes.
 fn built_alike(a: &Layer, b: &Layer) -> bool {
     let same = |pair: (&Shape, &Shape)| match pair {
@@ -1868,12 +1908,13 @@ fn built_alike(a: &Layer, b: &Layer) -> bool {
     a.shapes.len() == b.shapes.len() && a.shapes.iter().zip(&b.shapes).all(same)
 }
 
-/// Add Extremes on layers that are [`built_alike`]: what to select on the first, and whether any of them changed. Without a choice
+/// `op` on layers that are [`built_alike`]: what to select on the first, and whether any of them changed. Without a choice
 /// a path that is locked in one of them takes no part.
-fn extremes_together(
+fn paths_together(
     layers: &mut [&mut Layer],
     choice: Option<&BTreeMap<usize, Option<Vec<usize>>>>,
-    options: po::ExtremesOptions,
+    grid: f64,
+    op: impl Fn(&[&po::Contour], Option<&[usize]>) -> std::result::Result<Vec<po::Contour>, PathOpError> + Send + 'static,
 ) -> Op<(Option<Picked>, bool)> {
     let locked: BTreeSet<usize> = layers
         .iter()
@@ -1890,7 +1931,7 @@ fn extremes_together(
             }
         }
     }
-    let inputs: Vec<Input> = drawings.iter().map(|shapes| Input::new(shapes, Reads::Look(options.grid), takes)).collect();
+    let inputs: Vec<Input> = drawings.iter().map(|shapes| Input::new(shapes, Reads::Look(grid), takes)).collect();
     let slots = inputs.first().map(|input| input.slots.clone()).unwrap_or_default();
     let chosen: Vec<Option<Vec<usize>>> = slots.iter().map(|slot| choice.and_then(|choice| choice.get(slot).cloned().flatten())).collect();
     let contours: Vec<Vec<po::Contour>> = inputs.iter().map(|input| input.contours.clone()).collect();
@@ -1899,7 +1940,7 @@ fn extremes_together(
         let mut made: Vec<Vec<po::Contour>> = vec![Vec::new(); count];
         for (c, chosen) in chosen.iter().enumerate() {
             let drawn: Vec<&po::Contour> = contours.iter().filter_map(|list| list.get(c)).collect();
-            for (list, contour) in made.iter_mut().zip(po::add_extremes_together(&drawn, chosen.as_deref(), options)?) {
+            for (list, contour) in made.iter_mut().zip(op(&drawn, chosen.as_deref())?) {
                 list.push(contour);
             }
         }
@@ -1946,6 +1987,14 @@ fn tidy_up_paths(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let before = font_before(s)?;
     let step = grid(s.font()?);
+    if p.bool_or("allMasters", false)? {
+        let out = in_all_masters(s, &p, "Tidy up Paths for All Masters", step, move |drawn, chosen| po::tidy_up_together(drawn, chosen, straighten))?;
+        return Ok(note_incompatible(s, before, out));
+    }
+    if names_several_layers(&p) {
+        let out = on_layers_together(s, &p, "Tidy up Paths", step, move |drawn, chosen| po::tidy_up_together(drawn, chosen, straighten))?;
+        return Ok(note_incompatible(s, before, out));
+    }
     let out = run_layers(s, &p, "Tidy up Paths", &["points", "shapes"], |layer, side, t| {
         each_contour(layer.parts_mut(side).shapes, t, step, move |c, sel| po::tidy_up_straightening(c, sel, straighten))
     })?;
@@ -1956,9 +2005,8 @@ fn tidy_up_paths_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.tidyUpPathsForAllMasters", v)?;
     let before = font_before(s)?;
     let step = grid(s.font()?);
-    let out = run_all_masters(s, &p, "Tidy up Paths for All Masters", master_layer, |layer, side, t| {
-        each_contour(layer.parts_mut(side).shapes, t, step, po::tidy_up)
-    })?;
+    all_masters_glyphs(&p, s.font()?)?;
+    let out = in_all_masters(s, &p, "Tidy up Paths for All Masters", step, |drawn, chosen| po::tidy_up_together(drawn, chosen, 0.0))?;
     Ok(note_incompatible(s, before, out))
 }
 

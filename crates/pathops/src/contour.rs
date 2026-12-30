@@ -544,32 +544,46 @@ impl Ring {
         let mut j = usize::from(!self.closed);
         // Each pass of the loop either removes a node or moves on, so it ends.
         while j < self.nodes.len() && self.nodes.len() > 1 {
-            let Some(prev) = self.prev(j) else { break };
-            let (Some(a), Some(b)) = (self.nodes.get(prev), self.nodes.get(j)) else { break };
-            let near = |p: Point| p.distance(a.node.point) <= epsilon;
-            let zero = near(b.node.point) && b.ctrl.iter().all(|c| near(c.point));
-            if !(zero && merge(a, b)) {
-                j += 1;
-                continue;
-            }
-            if j == 0 {
-                // The node before the start goes; the start takes over its incoming segment.
-                if let Some(gone) = self.nodes.pop()
-                    && let Some(start) = self.nodes.first_mut()
-                {
-                    start.ctrl = gone.ctrl;
-                    start.node.kind = gone.node.kind;
-                    start.node.tag = start.node.tag.or(gone.node.tag);
-                    start.mark |= gone.mark;
-                }
+            if self.zero_length(j, epsilon, &merge) {
+                self.merge_back(j);
             } else {
-                let gone = self.nodes.remove(j);
-                if let Some(kept) = self.nodes.get_mut(prev) {
-                    kept.node.tag = kept.node.tag.or(gone.node.tag);
-                    kept.mark |= gone.mark;
-                }
+                j += 1;
             }
         }
+    }
+
+    /// Whether [`Ring::remove_zero_length`] would remove the segment that ends at node `j`.
+    pub fn zero_length(&self, j: usize, epsilon: f64, merge: impl Fn(&RNode, &RNode) -> bool) -> bool {
+        let Some((a, b)) = self.prev(j).and_then(|prev| self.nodes.get(prev)).zip(self.nodes.get(j)) else { return false };
+        let near = |p: Point| p.distance(a.node.point) <= epsilon;
+        near(b.node.point) && b.ctrl.iter().all(|c| near(c.point)) && merge(a, b)
+    }
+
+    /// Removes the segment that ends at node `j`, whose two ends become one node.
+    pub fn merge_back(&mut self, j: usize) {
+        if j == 0 {
+            // The node before the start goes; the start takes over its incoming segment.
+            if let Some(gone) = self.nodes.pop()
+                && let Some(start) = self.nodes.first_mut()
+            {
+                start.ctrl = gone.ctrl;
+                start.node.kind = gone.node.kind;
+                start.node.tag = start.node.tag.or(gone.node.tag);
+                start.mark |= gone.mark;
+            }
+        } else if j < self.nodes.len() {
+            let gone = self.nodes.remove(j);
+            if let Some(kept) = self.nodes.get_mut(j - 1) {
+                kept.node.tag = kept.node.tag.or(gone.node.tag);
+                kept.mark |= gone.mark;
+            }
+        }
+    }
+
+    /// Whether the two have the same segments, but for where their points are.
+    pub fn alike(&self, other: &Ring) -> bool {
+        let same = |(a, b): (&RNode, &RNode)| a.node.kind == b.node.kind && a.ctrl.len() == b.ctrl.len();
+        self.closed == other.closed && self.len() == other.len() && self.nodes.iter().zip(&other.nodes).all(same)
     }
 }
 

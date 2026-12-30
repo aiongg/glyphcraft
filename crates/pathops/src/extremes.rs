@@ -83,11 +83,7 @@ pub fn add_extremes(contour: &Contour, selected: Option<&[usize]>, options: Extr
 /// and the curve keeps its shape. Drawings that are not built the same get their nodes each by itself.
 pub fn add_extremes_together(contours: &[&Contour], selected: Option<&[usize]>, options: ExtremesOptions) -> Result<Vec<Contour>, PathOpError> {
     let mut rings = contours.iter().map(|contour| Ring::from_contour(contour)).collect::<Result<Vec<Ring>, _>>()?;
-    let alike = |a: &Ring, b: &Ring| {
-        let same = |(a, b): (&RNode, &RNode)| a.node.kind == b.node.kind && a.ctrl.len() == b.ctrl.len();
-        a.closed == b.closed && a.len() == b.len() && a.nodes.iter().zip(&b.nodes).all(same)
-    };
-    if !rings.windows(2).all(|pair| matches!(pair, [a, b] if alike(a, b))) {
+    if !rings.windows(2).all(|pair| matches!(pair, [a, b] if a.alike(b))) {
         return contours.iter().map(|contour| add_extremes(contour, selected, options)).collect();
     }
     let set: Option<HashSet<usize>> = selected.map(|s| s.iter().copied().collect());
