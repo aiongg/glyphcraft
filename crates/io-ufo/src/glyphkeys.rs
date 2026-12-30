@@ -1693,7 +1693,7 @@ mod tests {
         assert!(font.glyph("A").unwrap().layers[0].info.user_data.get(INFO).is_some());
         assert!(font.masters[0].user_data.get(WEIGHT).is_some());
         assert_eq!(ufo::write(&font).unwrap(), files, "without an edit the keys stay as read");
-        let replaced = |font: &Font| ufo::info_losses(font).iter().filter(|l| l.contains("later edits")).count();
+        let replaced = |font: &Font| ufo::info_losses(font).iter().filter(|l| l.contains("later changes")).count();
         assert_eq!(replaced(&font), 0);
 
         {

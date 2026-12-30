@@ -840,6 +840,14 @@ fn semicolon_position(code: &str, at: usize) -> Option<usize> {
     }
 }
 
+/// Whether `range` is the last word of `code` and goes on its line: a statement that breaks off at the end of the code is
+/// reported there, and any other missing semicolon at the word after it.
+fn is_unfinished_end(code: &str, range: &std::ops::Range<usize>) -> bool {
+    let (Some(before), Some(after)) = (code.get(..range.start), code.get(range.end..)) else { return false };
+    let line = before.rsplit(['\n', '\r']).next().unwrap_or_default();
+    !line.trim().is_empty() && after.lines().all(|line| matches!(line.trim_start().chars().next(), None | Some('#')))
+}
+
 /// The fixes offered for `diagnostic` in `code` (the code of the entry it points at), the
 /// names coming from `names`; empty when there are none, and for a warning. Each gives code
 /// that compiles past that error.
@@ -882,7 +890,7 @@ pub fn fixes(code: &str, diagnostic: &EntryDiagnostic, names: &CompletionNames) 
             out.push(Fix { label: format!("Replace `{name}` with `{lookup}`"), edits: vec![(range.clone(), lookup.clone())] });
         }
     } else if message == "expected ';'"
-        && let Some(at) = semicolon_position(code, range.start)
+        && let Some(at) = semicolon_position(code, if is_unfinished_end(code, &range) { range.end } else { range.start })
     {
         out.push(Fix { label: "Insert a semicolon".into(), edits: vec![(at..at, ";".into())] });
     } else if (message.contains("feature block is unclosed") || message.contains("table is unclosed"))

@@ -68,6 +68,7 @@ fn add_glyphs_takes_every_item_kind() {
     for (before, new, after) in [("C", "Ccedilla", "D"), ("a", "adieresis", "b"), ("S", "Scommaaccent", "T"), ("t", "tcommaaccent", "u")] {
         assert!(at(before) < at(new) && at(new) < at(after), "{new}: {order:?}");
     }
+    assert!(at("xacute") < at("acutecomb"), "a built glyph stands among the letters, as its base does: {order:?}");
     assert_eq!(order.last().map(String::as_str), Some("myGlyph"));
     // One undo step for the lot.
     run(&mut s, "edit.undo", json!({}));

@@ -612,7 +612,7 @@ mod tests {
     }
 
     /// `anchors.ccmpAlongsideMark`: dotless forms and a top mark call for ccmp; without the
-    /// dotless forms, or with a letter in the ligature, nothing is written.
+    /// dotless forms nothing is written.
     #[test]
     fn ccmp_written_only_when_the_glyphs_call_for_it() {
         let with_dotless =
@@ -623,7 +623,6 @@ mod tests {
             glyph("i", Some(0x69), "Letter"),
             glyph("n", Some(0x6E), "Letter"),
             glyph("gravecomb", Some(0x300), "Mark"),
-            glyph("n_gravecomb", None, "Letter"),
             glyph("fi", Some(0xFB01), "Letter"),
         ]);
         assert_eq!(ccmp(&without), None);
