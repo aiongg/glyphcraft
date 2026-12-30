@@ -10,10 +10,8 @@ use glyphcraft_format::output;
 use glyphcraft_io_ufo::images::MAX_CONVERTED;
 use glyphcraft_model::Font;
 
+pub(crate) use crate::own_pictures::Writes;
 use crate::{EngineError, Result};
-
-/// Image files to write, with their bytes.
-pub(crate) type Writes = Vec<(PathBuf, Arc<[u8]>)>;
 
 /// What [`out_of_ufo`] did.
 #[derive(Default)]

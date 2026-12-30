@@ -165,7 +165,7 @@ pub fn is_network_or_device(stored: &str) -> bool {
 
 impl FsAssets {
     fn may_read(&self, file: &Path) -> bool {
-        self.scope.run(|| file_access::check_read(file)).is_ok()
+        self.scope.run(|| file_access::check_read(file)).is_ok() || crate::own_pictures::holds(file)
     }
 
     /// The file `path` names and its metadata, whatever its size.
@@ -485,7 +485,7 @@ pub fn relative_to(stored: &str, old_base: Option<&Path>, new_base: &Path) -> Op
 
 /// An absolute `path` with `.` dropped and `..` applied; `None` for a relative path or one that
 /// climbs above its root.
-fn normalize(path: &Path) -> Option<PathBuf> {
+pub(crate) fn normalize(path: &Path) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
     }
