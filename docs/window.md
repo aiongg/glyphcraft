@@ -343,7 +343,9 @@ the app. Work it out before.
 A window of the system that a part, a dialog or a pulled-out panel stands in can close in any frame. Asking egui about a closed one
 (`input_for`), sending it something (`send_viewport_cmd_to`) or asking for its next frame (`request_repaint_of`) makes it again,
 empty, and it stays on the screen. Ask for a frame of `ViewportId::ROOT`, which draws every window, or ask `is_there` first
-(`crates/shell/src/windows.rs`). On a Mac no font stands in the root window; `--bare-root` with `--control` does the same on Linux.
+(`crates/shell/src/windows.rs`). On a Mac no font stands in the root window; `--bare-root` with `--control` does the same on Linux,
+and `app.mac-key` then presses a key such as ⌘V the way a Mac's menu bar does. AppKit takes such a key before any window has it.
+eframe answers `ViewportCommand::RequestPaste` for the root window only; `crates/shell/src/pastes.rs` does it for all others.
 
 ## Faults
 

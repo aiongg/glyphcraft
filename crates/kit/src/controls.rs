@@ -87,7 +87,7 @@ pub fn or_return(ui: &Ui, picked: Option<usize>, main: Option<usize>) -> Option<
 }
 
 /// Asks for the text of the clipboard, as a menu row Paste does: the window gets it as `Event::Paste` in its next frame.
-/// `ViewportCommand::RequestPaste` is answered in the first window of the app only.
+/// A `ViewportCommand::RequestPaste` would press the row Paste again.
 pub fn ask_paste(ctx: &Context) {
     let at = ctx.viewport_id();
     ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<ViewportId>>(paste_key()).push(at));
