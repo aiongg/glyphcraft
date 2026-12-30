@@ -507,11 +507,18 @@ impl Shown<'_> {
         }
     }
 
+    /// Combines the selected paths with the others, in every master with ⌥.
     fn combine(&self, ui: &mut Ui, icon: &str, tip: &str, command: &'static str) {
         let chosen = self.cx.tab().map(|tab| &tab.selection);
         let paths = self.layer.zip(chosen).map(|(layer, chosen)| combinable(layer, chosen)).unwrap_or_default();
         if icon_button(ui, icon, tip, self.boxed() && !paths.is_empty()) {
-            self.own(command, json!({ "shapes": paths }));
+            if self.all {
+                let params = json!({ "glyph": self.asked.get("glyph"), "layer": self.asked.get("layer"), "shapes": paths });
+                let steps = json!([{ "command": command, "params": params }]);
+                run(self.cx, "command.batch", json!({ "label": tip, "everyMaster": true }), json!({ "steps": steps }));
+            } else {
+                self.own(command, json!({ "shapes": paths }));
+            }
         }
     }
 

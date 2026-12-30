@@ -37,7 +37,7 @@ details = [
   "Open paths are left alone, with a message.",
   "Components must be decomposed first; a message says so.",
   "Shapes that don’t overlap: nothing changes, with a message.",
-  "With ⌥: in all masters.",
+  "With ⌥ on the button: in all masters.",
 ]
 open = [
   ["With two shapes selected, which one is cut away?", "the one higher in *Layers*. With only one selected, it is cut out of all it overlaps."],
@@ -141,7 +141,7 @@ details = [
   "Components, anchors, guides and pictures transform too. Locked ones stay. *(ours)*",
   "The advance width stays; the sidebearings follow.",
   "R rotates and S scales freely: click to set the center, then drag.",
-  "With ⌥: in all masters.",
+  "With ⌥ on the button: in all masters.",
   "*Path › Transform Again*: the last scaling, rotation, slant or flip once more, also on other shapes.",
 ]
 # Left out: scale several paths to one size; CJK-only center control (the box covers it); view switch for the box

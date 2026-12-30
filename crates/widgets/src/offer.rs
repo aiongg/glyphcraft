@@ -56,8 +56,8 @@ impl Offer {
             let here = self.in_font.get(ui, cx, "fontView.queryGlyphs", &question)?;
             let names = here.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
             there = names.map(str::to_owned).collect();
-            // The exact name first, as in the list.
-            there.sort_by_key(|name| closeness(name, typed).min(2));
+            // The names in the order of the list.
+            there.sort_by_key(|name| closeness(name, typed));
         }
         let mut found: Vec<Value> = list("typed").cloned().unwrap_or_default();
         if !there.is_empty() {
