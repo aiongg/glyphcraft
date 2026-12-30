@@ -459,7 +459,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let (mut helped, mut broken) = (false, false);
     app.draw(|part| {
         let floating = !part.window.bare && part.window.stand.on.contains(rows::BAR_BOTTOM);
-        let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, fields, clips, viewport, .. } = part.window;
+        let Window { id: number, workspace, flyout, specs, parts, tabs, say, help, bare, places, fields, clips, viewport, .. } = part.window;
         let help = help.as_ref().filter(|help| help.words == *say).map(|help| help.label.as_str());
         places.clear();
         let mut panels = Panels {
@@ -491,7 +491,9 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         if let Some(panel) = raised {
             area = area.raise(panel);
         }
-        let out = area.show(ui);
+        // craft names a dock after its place alone: without the window's number every font window would have the same one,
+        // and a drag in one window would move the panel of another.
+        let out = ui.scope_builder(egui::UiBuilder::new().id_salt(("panels of window", *number)), |ui| area.show(ui)).inner;
         // A click on a button of the dock that opened, closed or moved something: the keys are the page's again.
         if ui.input(|input| input.pointer.any_click()) && (*flyout != opened || !out.requested.is_empty() || !out.events.is_empty()) {
             glyphcraft_kit::controls::hand_back(ui.ctx());
