@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Master Metric",
             [],
             None,
-            "{masters: [id|name|index], metric: index|name, position?: number, zone?: number} set the masters' value for one metric: the position is the offset from the baseline, the zone the size of the alignment zone from that position (negative for a zone below it). At least one of position and zone. Nodes linked to the metric's line (guide.makePowerGuide) move with it. The baseline stays at 0; Italic Angle takes a position from -89 to 89 degrees clockwise and no zone, and a caret slope the master states for its old angle is taken out, so that it follows the new one. All masters change in one undo step → {metric: index, masters: [{master, position, zone}]}",
+            "{masters: [id|name|index], metric: index|name, position?: number, zone?: number} set the masters' value for one metric: the position is the offset from the baseline, the zone the size of the alignment zone from that position (negative for a zone below it). At least one of position and zone. Nodes linked to the metric's line (guide.makePowerGuide) move with it. The baseline stays at 0; Italic Angle takes a position from -89 to 89 degrees clockwise and no zone, and a caret slope that states the old angle follows the new one. All masters change in one undo step → {metric: index, masters: [{master, position, zone}]}",
             has_doc,
             set_master_metric
         ),
@@ -318,6 +318,7 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
         take_linked_nodes(s, &masters, index, position, zone)?;
         s.edit("Set Master Metric", |font| {
             let hints = HintLists::of(font);
+            let shared = Arc::clone(&font.info);
             for (i, m) in Arc::make_mut(&mut font.masters).iter_mut().enumerate() {
                 if !masters.contains(&i) {
                     continue;
@@ -325,7 +326,7 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
                 if let Some(value) = m.metric_values.entry(&font.metrics, id) {
                     if let Some(pos) = position {
                         if angle && pos != value.pos {
-                            free_caret(&mut m.params, value.pos);
+                            lead_caret(&mut m.params, &shared.params, value.pos, pos);
                         }
                         value.pos = pos;
                     }
@@ -340,15 +341,29 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "metric": index, "masters": report }))
 }
 
-/// Takes a stated caret slope that follows the italic angle `was` out, so that the export makes it from the new angle. One that says
-/// something else stays.
-fn free_caret(params: &mut glyphcraft_model::Params, was: f64) {
+/// Lets the caret slope of a master follow its italic angle from `was` to `now`, where one is stated that says the angle it had: by the
+/// master, or by the font for all of them. A slope that says something else stays, and without one the export makes it from the angle.
+fn lead_caret(own: &mut glyphcraft_model::Params, font: &glyphcraft_model::Params, was: f64, now: f64) {
     const NEAR: f64 = 0.5;
-    let number = |name: &str| params.get(name).and_then(glyphcraft_fontinfo::value::number);
-    let Some((rise, run)) = number(CARET[0]).zip(number(CARET[1])) else { return };
-    if rise > 0.0 && (run.atan2(rise).to_degrees() - was).abs() <= NEAR {
-        for name in CARET {
-            params.remove(name);
+    const RISE: f64 = 1000.0;
+    let stated = |params: &glyphcraft_model::Params, name: &str| params.get(name).and_then(glyphcraft_fontinfo::value::number);
+    let says = |rise: Option<f64>, run: Option<f64>, angle: f64| {
+        rise.zip(run).is_some_and(|(rise, run)| rise > 0.0 && (run.atan2(rise).to_degrees() - angle).abs() <= NEAR)
+    };
+    let [rise, run] = CARET.map(|name| stated(own, name).or_else(|| stated(font, name)));
+    if !says(rise, run, was) {
+        return;
+    }
+    for name in CARET {
+        own.remove(name);
+    }
+    let [rise, run] = CARET.map(|name| stated(font, name));
+    if (rise.is_some() || run.is_some()) && !says(rise, run, now) {
+        for (name, value) in CARET.into_iter().zip([RISE, (RISE * now.to_radians().tan()).round()]) {
+            // Within ±57290 for the angles a master can have.
+            #[allow(clippy::cast_possible_truncation)]
+            let value = glyphcraft_model::plist::Number::int(value as i64);
+            own.set(name, glyphcraft_model::plist::Value::Number(value));
         }
     }
 }
