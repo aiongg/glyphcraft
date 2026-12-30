@@ -153,21 +153,55 @@ fn has_shapes_of_other_version(glyph: &Value, version: i64) -> bool {
     layers.items.iter().filter_map(Value::as_dict).any(filled)
 }
 
-/// Most glyphs [`other_version_line`] names.
-const MAX_NAMED: usize = 10;
+/// Whether the glyph file `glyph` has a color label written as only the versions on the other side of 4 write one: 4 has
+/// components from 0 to 1, older ones have bytes.
+fn has_colors_of_other_version(glyph: &Value, version: i64) -> bool {
+    let other = |d: &Dict| {
+        let Some(Value::Array(parts)) = d.get("color") else { return false };
+        let mut parts = parts.items.iter().filter_map(Value::as_num).map(Num::as_f64);
+        if version >= 4 { parts.any(|c| c > 1.0) } else { parts.any(|c| c.fract() != 0.0) }
+    };
+    let items = |d: &Dict, key: &str| match d.get(key) {
+        Some(Value::Array(a)) => a.items.iter().filter_map(Value::as_dict).cloned().collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    let Some(glyph) = glyph.as_dict() else { return false };
+    let of_shape = |shape: &Dict| shape.get("attr").and_then(Value::as_dict).is_some_and(other);
+    other(glyph) || items(glyph, "layers").iter().any(|layer| other(layer) || items(layer, "shapes").iter().any(of_shape))
+}
 
-/// The warning for `glyphs`, those of [`has_shapes_of_other_version`].
-fn other_version_line(glyphs: &[String], version: i64) -> Option<String> {
+/// The warning for `glyphs`, those of [`has_colors_of_other_version`].
+fn other_colors_line(glyphs: &[String], version: i64) -> Option<String> {
+    (!glyphs.is_empty()).then(|| {
+        let written = if version >= 4 { "older than 4" } else { "4" };
+        format!(
+            "the package says that it is of format version {version}, but the colors of these glyphs are written as in version {written}, so they \
+             are not shown: {}. A save that stopped halfway can leave a package like this; go back to a copy of it",
+            some_named(glyphs)
+        )
+    })
+}
+
+/// The names of `glyphs`, of many the first ones and how many more there are.
+fn some_named(glyphs: &[String]) -> String {
     let mut named: Vec<String> = glyphs.iter().take(MAX_NAMED).map(|n| format!("`{n}`")).collect();
     let more = glyphs.len().saturating_sub(MAX_NAMED);
     if more > 0 {
         named.push(format!("and {more} more"));
     }
+    named.join(", ")
+}
+
+/// Most glyphs [`other_version_line`] names.
+const MAX_NAMED: usize = 10;
+
+/// The warning for `glyphs`, those of [`has_shapes_of_other_version`].
+fn other_version_line(glyphs: &[String], version: i64) -> Option<String> {
     (!glyphs.is_empty()).then(|| {
         format!(
             "the package says that it is of format version {version}, but these glyphs are of another version, so their shapes are not shown and \
              their code points can be wrong: {}. Other glyphs can have wrong code points too. A save that stopped halfway can leave a package like this; go back to a copy of it",
-            named.join(", ")
+            some_named(glyphs)
         )
     })
 }
@@ -256,6 +290,7 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
     let mut by_name: BTreeMap<String, (String, Value)> = BTreeMap::new();
     let mut stray: Vec<(String, String)> = Vec::new();
     let mut of_other_version: Vec<String> = Vec::new();
+    let mut colors_of_other_version: Vec<String> = Vec::new();
     for path in files.keys().filter(|p| p.starts_with(GLYPHS_DIR) && p.ends_with(".glyph")) {
         let stem = path.get(GLYPHS_DIR.len()..path.len() - ".glyph".len()).unwrap_or_default();
         if stem.contains('/') {
@@ -267,6 +302,9 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
         let name = name.to_string();
         if has_shapes_of_other_version(&doc.root, version) {
             of_other_version.push(name.clone());
+        }
+        if has_colors_of_other_version(&doc.root, version) {
+            colors_of_other_version.push(name.clone());
         }
         stray.push((stem.to_string(), name.clone()));
         if by_name.insert(name.clone(), (stem.to_string(), doc.root)).is_some() {
@@ -292,6 +330,7 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
         Value::Array(Array { items: ordered.into_iter().map(|(_, v)| v).collect(), layout: Layout::Multiline, ..Default::default() }),
     ));
     warnings.extend(other_version_line(&of_other_version, version));
+    warnings.extend(other_colors_line(&colors_of_other_version, version));
     let (mut font, root_warnings) = read_root(root)?;
     warnings.extend(root_warnings);
     font.source.format = SourceFormat::GlyphsPackage;

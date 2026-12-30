@@ -81,3 +81,18 @@ fn glyph_files_of_another_version_than_the_package_are_named() {
         assert!(!warnings.iter().any(|w| w.contains("another version")), "{warnings:?}");
     }
 }
+
+/// Version 4 writes a color with parts from 0 to 1, older versions with bytes.
+#[test]
+fn glyph_files_with_colors_of_another_version_are_named() {
+    let with_color = |color: &str| {
+        let mut files = write_package(&read(V3).unwrap()).unwrap();
+        let file = files.keys().find(|k| k.ends_with("/A_.glyph")).unwrap().clone();
+        let text = String::from_utf8(files[&file].clone()).unwrap().replacen("glyphname = A;", &format!("color = {color};\nglyphname = A;"), 1);
+        files.insert(file, text.into_bytes());
+        let (_, warnings) = read_package_reporting(&files).unwrap();
+        warnings.iter().any(|w| w.contains("the colors of these glyphs") && w.contains("`A`"))
+    };
+    assert!(with_color("(0.5,0,0,1)"));
+    assert!(!with_color("(120,0,0,255)") && !with_color("3"));
+}

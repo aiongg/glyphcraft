@@ -656,7 +656,7 @@ pub(crate) fn not_read(font: &Font, from: u32, to: u32) -> Vec<String> {
     if from == to {
         return Vec::new();
     }
-    let mut found = NotRead { font, from, to, v2_keys: crate::taken_v2_keys(&font.extra), out: Vec::new(), more: 0 };
+    let mut found = NotRead { font, from, to, v2_keys: crate::taken_v2_keys(&font.extra), named: Vec::new(), out: Vec::new(), more: 0 };
     // The glyphs one at a time: the saved form of a large font is large.
     let mut rest = font.clone();
     rest.glyphs = GlyphTable::default();
@@ -674,6 +674,7 @@ pub(crate) fn not_read(font: &Font, from: u32, to: u32) -> Vec<String> {
     if from == 2 && crate::v2::has_unread_axes(font) {
         found.name("the font", "the custom parameter `Axes`");
     }
+    found.say_named();
     if found.more > 0 {
         found.out.push(format!(
             "{} more {values} of the version {from} file, kept unread, which version {to} may not read",
@@ -684,6 +685,9 @@ pub(crate) fn not_read(font: &Font, from: u32, to: u32) -> Vec<String> {
     found.out
 }
 
+/// Most places a line of [`NotRead`] names.
+const MAX_PLACES: usize = 10;
+
 /// The walk of [`not_read`]. An `owner` is the key an object stands under in the saved document.
 struct NotRead<'a> {
     font: &'a Font,
@@ -691,13 +695,37 @@ struct NotRead<'a> {
     to: u32,
     /// The version 2 names a version 3 or 4 file holds, which the reader took.
     v2_keys: Vec<String>,
+    /// What was kept unread, how often, and the first places it is in.
+    named: Vec<(String, usize, Vec<String>)>,
     out: Vec<String>,
     more: usize,
 }
 
 impl NotRead<'_> {
     fn name(&mut self, place: &str, what: &str) {
-        self.line(format!("{place}: {what} of the version {} file, kept unread, which version {} may not read", self.from, self.to));
+        if let Some((_, count, places)) = self.named.iter_mut().find(|(named, _, _)| named == what) {
+            *count = count.saturating_add(1);
+            if places.len() < MAX_PLACES {
+                places.push(place.to_string());
+            }
+        } else if self.named.len() < MAX_WARNINGS {
+            self.named.push((what.to_string(), 1, vec![place.to_string()]));
+        } else {
+            self.more = self.more.saturating_add(1);
+        }
+    }
+
+    /// One line for each kind of value [`Self::name`] was given, with the places it is in.
+    fn say_named(&mut self) {
+        for (what, count, places) in std::mem::take(&mut self.named) {
+            let more = count.saturating_sub(places.len());
+            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+            let tail = format!("of the version {} file, kept unread, which version {} may not read", self.from, self.to);
+            self.line(match places.as_slice() {
+                [place] => format!("{place}: {what} {tail}"),
+                _ => format!("{what} {tail}, in {count} places: {}{more}", places.join("; ")),
+            });
+        }
     }
 
     fn line(&mut self, line: String) {
