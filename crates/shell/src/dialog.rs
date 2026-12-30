@@ -128,6 +128,11 @@ fn screen(ctx: &Context) -> f32 {
 
 fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: &mut Body<'_>) -> Shown {
     let ctx = ui.ctx().clone();
+    // The system shows a window after its first frame. A dialog that opened during that frame would then lie under it.
+    if !dialog.question && ctx.cumulative_frame_nr() == 0 {
+        ctx.request_repaint();
+        return Shown { picked: None, closed: None };
+    }
     let (opener, now, id) = (ctx.viewport_id(), ctx.cumulative_pass_nr(), ui.scope_id());
     let mut kept = ctx.data(|data| data.get_temp::<Open>(id)).filter(|kept| kept.frame.saturating_add(1) >= now);
     if kept.is_none() && dialog.question {
@@ -365,5 +370,32 @@ impl Fit {
         }
         (self.asked, self.at) = (fits, now);
         ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(vec2(window.x, fits)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{RawInput, ViewportId};
+
+    use super::*;
+
+    /// Unsaved work is offered at the start (23.7.1). A dialog that opens in the first frame of the window lies under it, where
+    /// nobody sees it, and keeps the window from clicks.
+    #[test]
+    fn a_dialog_waits_until_its_window_is_there() {
+        let ctx = Context::default();
+        let dialog = Dialog::new("recover", "Recover Work", 420.0, vec![Button::action("Recover 1")]);
+        let mut shown = Vec::new();
+        for _ in 0..4 {
+            let mut drawn = false;
+            let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                let _ = given(ui, &dialog, &mut |_| drawn = true);
+            });
+            output.textures_delta.clear();
+            let again = output.viewport_output.get(&ViewportId::ROOT).is_some_and(|out| out.repaint_delay.is_zero());
+            shown.push((drawn, again));
+        }
+        assert_eq!(shown.first(), Some(&(false, true)), "not in the first frame, which asks for the next one");
+        assert!(shown.iter().skip(1).all(|(drawn, _)| *drawn), "{shown:?}");
     }
 }

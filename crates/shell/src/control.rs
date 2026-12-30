@@ -257,7 +257,7 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
                 "caret": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| [tab.caret().line, tab.caret().at]),
                 "open": app.window.open,
                 "asks": app.asked_about(),
-                "question": !app.asking.is_empty(),
+                "question": !app.asking.is_empty() || app.services.has_question(),
                 "say": app.window.say,
                 "picked": app.window.stand.picked,
                 "glyphs": app.doc().map_or(0, |doc| doc.font.glyphs.len()),

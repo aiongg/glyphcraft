@@ -49,7 +49,13 @@ impl Asking {
         answer.get("params").filter(|params| !params.is_null()).cloned()
     }
 
-    fn dialog(&self, buttons: Vec<Button>) -> Dialog {
+    /// Whether it is about replacing the file of a recovered font, which no other app changed (23.7.1).
+    fn recovered(&self, app: &App) -> bool {
+        let font = self.question.get("document").and_then(Value::as_u64);
+        font.and_then(|font| app.doc_of(font)).is_some_and(|doc| doc.recovered && doc.stamp_now() == doc.stamp)
+    }
+
+    fn dialog(&self, buttons: Vec<Button>, recovered: bool) -> Dialog {
         let name = text(&self.question, "title");
         match self.kind() {
             "collection" => Dialog::new("collection", format!("Fonts in {}", text(&self.question, "file")), COLLECTION, buttons),
@@ -64,6 +70,9 @@ impl Asking {
                     _ => "This format",
                 };
                 Dialog::question("losses", format!("{format} can’t keep everything"), WIDTH, buttons)
+            }
+            "changedOnDisk" if recovered => {
+                Dialog::question("changedOnDisk", format!("Replace “{name}” with the recovered work?"), QUESTION, buttons)
             }
             "changedOnDisk" => Dialog::question("changedOnDisk", format!("“{name}” has changed on disk"), QUESTION, buttons),
             "newerVersion" => Dialog::new("newerVersion", "File of a Newer Version", WIDTH, buttons),
@@ -114,6 +123,7 @@ impl Asking {
                     app.with_cx(|cx| body.show(ui, cx));
                 }
             }
+            "changedOnDisk" if self.recovered(app) => paragraph(ui, "The file may hold work that the recovered font doesn’t have."),
             "changedOnDisk" => paragraph(ui, "Another app changed the file since it was opened. Saving replaces those changes."),
             "newerVersion" => {
                 paragraph(ui, &format!("“{name}” comes from a newer version of GlyphCraft. This version can’t save these parts of it:"));
@@ -276,7 +286,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     }
     let mut asking = app.asking.remove(0);
     let (buttons, ids): (Vec<_>, Vec<_>) = asking.buttons().into_iter().unzip();
-    let asked = asking.dialog(buttons);
+    let asked = asking.dialog(buttons, asking.recovered(app));
     // The list of fonts scrolls by itself.
     let given = match asking.kind() {
         "collection" => crate::dialog::given(ui, &asked, &mut |ui| asking.show(ui, app)),
