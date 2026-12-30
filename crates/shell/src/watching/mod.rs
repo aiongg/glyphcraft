@@ -44,6 +44,8 @@ const NEAR: f64 = 400.0;
 const DRAG: f64 = 0.6;
 const BEFORE_KEY: f64 = 0.2;
 const BEFORE_ROW: f64 = 0.6;
+/// How long held keys are shown before a click, at least.
+const BEFORE_HELD: f64 = 0.4;
 /// Seconds between two letters, and for a whole text at most. A long text comes in this many pieces.
 const LETTER: f64 = 0.07;
 const TEXT: f64 = 3.0;
@@ -141,6 +143,17 @@ fn aim(host: &WindowHost, window: ViewportId, method: &str, params: &Value) -> O
 
 fn place(host: &WindowHost, window: ViewportId, at: &At) -> Result<Pos2, String> {
     at.resolve_with_nodes(&|_, _| None, &|target| target.rect(host, window), &|node| node_rect(host, window, node))
+}
+
+/// The modifier keys a request holds while it moves, clicks or turns the wheel.
+fn holds(method: &str, params: &Value) -> Option<Mods> {
+    match method {
+        "ui.click" => Click::from_params(params).ok().map(|click| click.mods),
+        "ui.drag" => Drag::from_params(params).ok().map(|drag| drag.mods),
+        "ui.move" => Move::from_params(params).ok().map(|step| step.mods),
+        "ui.wheel" => Wheel::from_params(params).ok().map(|wheel| wheel.mods),
+        _ => None,
+    }
 }
 
 /// A row as one reads it in the menu bar: `File › Import › Outlines…`.
@@ -243,7 +256,9 @@ impl Watch {
                 if is_there(&app.ctx, *window) {
                     host.inject_release(*window, None, Released::All);
                 }
-                self.scene.lock().down = None;
+                let mut scene = self.scene.lock();
+                scene.down = None;
+                scene.let_go(&app.ctx, None);
                 Next::Done(running.request, Err(format!("input cancelled: {TARGET_CHANGED}")))
             }
             Step::Drag(_) | Step::Type { .. } if !host.injected_idle() => {
@@ -251,7 +266,7 @@ impl Watch {
                 Next::Wait
             }
             Step::Drag(drag) => {
-                if self.drag_on(host, drag) {
+                if self.drag_on(&app.ctx, host, drag) {
                     self.now = Some(running);
                     return Next::Wait;
                 }
@@ -265,7 +280,9 @@ impl Watch {
                         self.scene.lock().add_typed(&piece);
                         host.inject_text(*window, &piece);
                     }
-                    *next = motion::now() + Duration::from_secs_f64(*every);
+                    // No hand types evenly.
+                    let uneven = 0.5 + self.scene.lock().uneven();
+                    *next = motion::now() + Duration::from_secs_f64(*every * uneven);
                 }
                 if pieces.is_empty() {
                     return Next::AfterInput(running.request);
@@ -295,12 +312,20 @@ impl Watch {
         if request.method == "ui.key" {
             let press = KeyPress::from_params(&params)?;
             let words = Chord::new(press.mods, press.key).display(craft::keymap::egui::platform(&app.ctx));
-            scene.say(host, window, app.window.viewport, words);
+            if press.hold {
+                scene.hold(host, window, app.window.viewport, press.mods, Some(press.key));
+            } else {
+                scene.say(host, window, app.window.viewport, words);
+            }
             return Ok(Some(after(BEFORE_KEY / speed)));
         }
         let Some(to) = aim(host, window, &request.method, &params).transpose()? else { return Ok(None) };
         if scene.on_caption(window, to) {
             return Err(ON_CAPTION.to_owned());
+        }
+        let mods = holds(&request.method, &params);
+        if let Some(mods) = mods {
+            scene.hold(host, window, app.window.viewport, mods, None);
         }
         // With the button down the way itself is input.
         if request.method == "ui.move" && scene.down.is_some() {
@@ -308,7 +333,8 @@ impl Watch {
         }
         let takes = scene.start_in(host, window).map_or(0.0, |from| way(from, to)) / speed;
         scene.go(host, window, to, takes);
-        Ok(Some(after(takes)))
+        let held = mods.is_some_and(|mods| !mods.is_none());
+        Ok(Some(after(if held { takes.max(BEFORE_HELD / speed) } else { takes })))
     }
 
     /// The pointer is there: the input goes out.
@@ -336,12 +362,26 @@ impl Watch {
             "ui.move" => Ok(self.start_held_move(host, window, &params)),
             "ui.type" => Ok(self.start_text(app, host, window, &params)),
             "ui.click" => {
-                self.show_click(host, window, &params);
+                self.show_click(&app.ctx, host, window, &params);
                 Ok(None)
             }
             "ui.release" => {
-                if Release::from_params(&params).is_ok_and(|release| !matches!(release.released, Released::Key(_))) {
-                    self.scene.lock().down = None;
+                if let Ok(release) = Release::from_params(&params) {
+                    let mut scene = self.scene.lock();
+                    match release.released {
+                        Released::Key(key) => scene.let_go(&app.ctx, Some(key)),
+                        Released::All => {
+                            scene.down = None;
+                            scene.let_go(&app.ctx, None);
+                        }
+                        _ => scene.down = None,
+                    }
+                }
+                Ok(None)
+            }
+            "ui.key" => {
+                if KeyPress::from_params(&params).is_ok_and(|press| !press.hold) {
+                    self.scene.lock().let_mods_go(&app.ctx);
                 }
                 Ok(None)
             }
@@ -358,7 +398,7 @@ impl Watch {
         }
     }
 
-    fn show_click(&self, host: &WindowHost, window: ViewportId, params: &Value) {
+    fn show_click(&self, ctx: &Context, host: &WindowHost, window: ViewportId, params: &Value) {
         let (Ok(click), Some(Ok(at))) = (Click::from_params(params), aim(host, window, "ui.click", params)) else { return };
         let mut scene = self.scene.lock();
         // What was pointed at can have moved meanwhile.
@@ -368,6 +408,8 @@ impl Watch {
         }
         if click.hold {
             scene.down = Some(click.button);
+        } else {
+            scene.let_mods_go(ctx);
         }
     }
 
@@ -398,7 +440,7 @@ impl Watch {
     }
 
     /// One more step of a drag. `false` when it is at its end.
-    fn drag_on(&self, host: &WindowHost, drag: &Dragged) -> bool {
+    fn drag_on(&self, ctx: &Context, host: &WindowHost, drag: &Dragged) -> bool {
         let part = motion::now().saturating_duration_since(drag.since).as_secs_f64() / drag.takes.max(0.001);
         let at = if part >= 1.0 { drag.to } else { drag.from.lerp(drag.to, scene::eased(part)) };
         let mut scene = self.scene.lock();
@@ -412,6 +454,7 @@ impl Watch {
             // A click of no presses lets the modifiers go, as craft's own drag does.
             host.inject_click(drag.window, drag.to, button, 0, drag.mods, false);
             scene.down = None;
+            scene.let_mods_go(ctx);
         }
         false
     }

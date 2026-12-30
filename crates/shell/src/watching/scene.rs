@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use craft::behavior::PointerButton;
+use craft::keymap::egui::platform;
+use craft::keymap::{Chord, Key, Mods};
 use craft::ui::fonts::SEMIBOLD;
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
@@ -14,7 +16,7 @@ use egui::mutex::Mutex;
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
     Align2, Color32, Context, CornerRadius, Event, FontFamily, FontId, Galley, Id, LayerId, Order, Painter, Plugin, Pos2, RawInput, Rect, Sense,
-    Shape, Stroke, StrokeKind, Ui, ViewportId, pos2, vec2,
+    Shape, Stroke, StrokeKind, Ui, Vec2, ViewportId, pos2, vec2,
 };
 use glyphcraft_kit::look::LIGHT;
 use glyphcraft_kit::{Look, gap, size};
@@ -28,6 +30,11 @@ const POINTER: f32 = 1.5;
 /// How long a ring grows and a key stays, in seconds at the usual speed.
 const RING: f64 = 0.55;
 const KEY: f64 = 1.5;
+/// How long held keys stay once they are let go: a click is over before one has read them.
+const LET_GO: f64 = 0.3;
+/// How far a way of the pointer bends, as a part of its length, and from which length on.
+const BENDS: std::ops::RangeInclusive<f32> = 0.025..=0.065;
+const BENDS_FROM: f32 = 40.0;
 /// The words of a key.
 const KEY_WORDS: f32 = 20.0;
 /// How many of the letters typed last are shown.
@@ -48,8 +55,16 @@ struct Spot {
 #[derive(Clone, Copy)]
 struct Way {
     from: Pos2,
+    /// How far its middle lies beside the straight line.
+    bend: Vec2,
     since: Instant,
     takes: f64,
+}
+
+impl Way {
+    fn at(&self, to: Pos2, part: f32) -> Pos2 {
+        self.from.lerp(to, part) + self.bend * (part * std::f32::consts::PI).sin()
+    }
 }
 
 struct Ring {
@@ -64,6 +79,25 @@ struct Label {
     viewport: ViewportId,
     words: String,
     since: Instant,
+}
+
+/// The keys an agent holds down.
+#[derive(Default)]
+struct Held {
+    viewport: ViewportId,
+    mods: Mods,
+    keys: Vec<Key>,
+    /// What was held until a moment ago.
+    gone: Option<Label>,
+}
+
+impl Held {
+    fn words(&self, ctx: &Context) -> String {
+        let platform = platform(ctx);
+        let keys = self.keys.iter().map(|key| Chord::new(Mods::NONE, *key).display(platform));
+        let parts: Vec<String> = self.mods.parts(platform).into_iter().map(str::to_owned).chain(keys).collect();
+        parts.join(if platform.is_mac() { "" } else { "+" })
+    }
 }
 
 /// What the agent is about to do.
@@ -88,6 +122,9 @@ pub struct Scene {
     pub down: Option<PointerButton>,
     rings: Vec<Ring>,
     label: Option<Label>,
+    held: Held,
+    /// How many uneven numbers were given.
+    uneven: u32,
     pub caption: Caption,
     pub speed: f64,
     pub paused: bool,
@@ -111,6 +148,8 @@ impl Default for Scene {
             down: None,
             rings: Vec::new(),
             label: None,
+            held: Held::default(),
+            uneven: 0,
             caption: Caption::default(),
             speed: 1.0,
             paused: false,
@@ -126,6 +165,12 @@ impl Default for Scene {
 /// Where the inside of a window begins on the screen. Some systems don't tell where a window stands.
 fn origin(host: &WindowHost, viewport: ViewportId) -> Option<Pos2> {
     host.facts(viewport).filter(|facts| facts.outer.is_some()).map(|facts| facts.inner.min)
+}
+
+/// The keys for a low window are shown in that of the font.
+fn window_of_keys(host: &WindowHost, viewport: ViewportId, font: Option<ViewportId>) -> ViewportId {
+    let low = host.facts(viewport).is_some_and(|facts| facts.inner.height() < LOW);
+    font.filter(|_| low).unwrap_or(viewport)
 }
 
 fn since(then: Instant) -> f64 {
@@ -159,7 +204,7 @@ impl Scene {
     /// The pointer's place in the window `viewport`, now or at the end of its way.
     fn place_in(&self, viewport: ViewportId, own: Option<Pos2>) -> Option<Pos2> {
         let spot = self.spot?;
-        let at = self.way.map_or(spot.at, |way| way.from.lerp(spot.at, eased(since(way.since) / way.takes)));
+        let at = self.way.map_or(spot.at, |way| way.at(spot.at, eased(since(way.since) / way.takes)));
         if spot.viewport == viewport {
             return Some(at);
         }
@@ -175,8 +220,30 @@ impl Scene {
     /// Sends the pointer to `to`, where it arrives after `takes` seconds.
     pub fn go(&mut self, host: &WindowHost, viewport: ViewportId, to: Pos2, takes: f64) {
         let from = self.start_in(host, viewport).unwrap_or(to);
-        self.way = (takes > 0.0).then(|| Way { from, since: motion::now(), takes });
+        let bend = if takes > 0.0 { self.bend(host, viewport, from, to) } else { Vec2::ZERO };
+        self.way = (takes > 0.0).then(|| Way { from, bend, since: motion::now(), takes });
         self.spot = Some(Spot { viewport, at: to, origin: origin(host, viewport) });
+    }
+
+    /// A number from 0 to 1, another one each time.
+    pub fn uneven(&mut self) -> f64 {
+        self.uneven = self.uneven.wrapping_add(1);
+        ((f64::from(self.uneven) * 12.9898).sin() * 43758.5453).rem_euclid(1.0)
+    }
+
+    /// A hand goes in a flat arc, to one side or the other, and stays in the window.
+    fn bend(&mut self, host: &WindowHost, viewport: ViewportId, from: Pos2, to: Pos2) -> Vec2 {
+        let far = from.distance(to);
+        let (much, side) = (self.uneven() as f32, if self.uneven() < 0.5 { 1.0 } else { -1.0 });
+        let Some(facts) = host.facts(viewport).filter(|_| far >= BENDS_FROM) else { return Vec2::ZERO };
+        let window = Rect::from_min_size(Pos2::ZERO, facts.inner.size());
+        let bend = (to - from).rot90() * side * egui::lerp(BENDS, much);
+        let stays = |bend: Vec2| {
+            let way = Way { from, bend, since: motion::now(), takes: 1.0 };
+            // It can come from another window.
+            (1..10u8).map(|k| f32::from(k) / 10.0).all(|part| window.contains(way.at(to, part)) || !window.contains(from.lerp(to, part)))
+        };
+        [bend, -bend].into_iter().find(|bend| stays(*bend)).unwrap_or(Vec2::ZERO)
     }
 
     pub fn ring(&mut self, viewport: ViewportId, at: Pos2, button: PointerButton, count: u64) {
@@ -186,9 +253,37 @@ impl Scene {
 
     /// Shows a key or a row of the menu. `font` is the window of the font, for a key that goes to a low window.
     pub fn say(&mut self, host: &WindowHost, viewport: ViewportId, font: Option<ViewportId>, words: String) {
-        let low = host.facts(viewport).is_some_and(|facts| facts.inner.height() < LOW);
-        let viewport = font.filter(|_| low).unwrap_or(viewport);
-        self.label = Some(Label { viewport, words, since: motion::now() });
+        self.label = Some(Label { viewport: window_of_keys(host, viewport, font), words, since: motion::now() });
+    }
+
+    /// Shows the keys that are held from now on, until they are let go.
+    pub fn hold(&mut self, host: &WindowHost, viewport: ViewportId, font: Option<ViewportId>, mods: Mods, key: Option<Key>) {
+        self.held.mods = mods;
+        self.held.keys.retain(|held| Some(*held) != key);
+        self.held.keys.extend(key);
+        if !mods.is_none() || key.is_some() {
+            self.held.viewport = window_of_keys(host, viewport, font);
+            self.label = None;
+        }
+    }
+
+    /// The modifier keys are let go at the end of a request, unless a button or another key stays down.
+    pub fn let_mods_go(&mut self, ctx: &Context) {
+        if self.down.is_none() && self.held.keys.is_empty() {
+            self.let_go(ctx, None);
+        }
+    }
+
+    /// Lets go of one key, or of all with the modifier keys.
+    pub fn let_go(&mut self, ctx: &Context, key: Option<Key>) {
+        let words = self.held.words(ctx);
+        match key {
+            Some(key) => self.held.keys.retain(|held| *held != key),
+            None => (self.held.mods, self.held.keys) = (Mods::NONE, Vec::new()),
+        }
+        if !words.is_empty() {
+            self.held.gone = Some(Label { viewport: self.held.viewport, words, since: motion::now() });
+        }
     }
 
     /// Shows one more piece of what is typed.
@@ -268,7 +363,11 @@ impl Scene {
         }
         let foot = self.captions.get(&viewport).map_or(ctx.content_rect().bottom(), |caption| caption.top());
         self.label = self.label.take().filter(|label| since(label.since) < KEY / self.speed);
-        if let Some(label) = self.label.as_ref().filter(|label| label.viewport == viewport && !label.words.is_empty()) {
+        self.held.gone = self.held.gone.take().filter(|gone| since(gone.since) < LET_GO / self.speed);
+        let held = Label { viewport: self.held.viewport, words: self.held.words(ctx), since: motion::now() };
+        let held = if held.words.is_empty() { self.held.gone.as_ref() } else { Some(&held) };
+        // A key pressed beside held ones is shown first.
+        if let Some(label) = self.label.as_ref().or(held).filter(|label| label.viewport == viewport && !label.words.is_empty()) {
             self.draw_label(&layer("keys"), &label.words, pos2(ctx.content_rect().center().x, foot - gap::M));
         }
         self.rings.retain(|ring| since(ring.since) < RING / self.speed);
@@ -283,7 +382,7 @@ impl Scene {
             draw_pointer(&painter, at, &self.look);
         }
         self.way = self.way.filter(|way| since(way.since) < way.takes);
-        self.way.is_some() || !self.rings.is_empty() || self.label.is_some()
+        self.way.is_some() || !self.rings.is_empty() || self.label.is_some() || self.held.gone.is_some()
     }
 
     fn draw_ring(&self, painter: &Painter, ring: &Ring) {
