@@ -883,6 +883,9 @@ fn scaling_with_a_master_gives_the_same_letters_in_both_orders() {
         s.execute("font.master.add", &serde_json::json!({"name": "Bold"})).unwrap();
         s.edit("thicker", |font| {
             let mut glyph = font.glyph_mut("L")?;
+            // A new master begins empty: it takes the first one's drawing, thickened.
+            let drawn = glyph.layers[0].shapes.clone();
+            glyph.layers[1].shapes = drawn;
             if let Some(glyphcraft_engine::model::Shape::Path(path)) = glyph.layers.get_mut(1).and_then(|layer| layer.shapes.first_mut()) {
                 for (node, (x, y)) in path.nodes.iter_mut().zip(l(160.0, 120.0)) {
                     (node.x, node.y) = (x, y);
