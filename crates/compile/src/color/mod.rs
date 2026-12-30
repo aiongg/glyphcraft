@@ -126,9 +126,18 @@ pub fn check_instance(font: &Font, target: &Target) -> Result<(), CompileError> 
 /// `SVG ` and `CBDT` are static and are not written into a variable font, with a warning.
 pub fn variable_plan(font: Option<&Font>, master: &str, switches: &Switches, masters: &[glyphcraft_features::var_layout::VarMaster]) -> ExportPlan {
     let Some(font) = font.filter(|f| has_color_layers(f)) else { return ExportPlan::default() };
+    let settled = glyphcraft_color::follow::settled_font(font);
     let mut plan = plan_master(font, master, switches);
+    let font = settled.as_ref();
     if plan.refused() {
         return plan;
+    }
+    if let Some(colr) = plan.colr.as_mut() {
+        let others: Vec<&str> = masters.iter().map(|m| m.id.as_str()).filter(|m| *m != master).collect();
+        plan.problems.extend(variable::leave_out_unvarying(font, colr, master, &others));
+    }
+    if plan.colr.as_ref().is_some_and(|c| c.glyphs.is_empty()) {
+        plan.colr = None;
     }
     let mut dropped = Vec::new();
     if plan.sbix.take().is_some() {
@@ -1284,6 +1293,31 @@ mod tests {
 
         // Without colour layers nothing is planned.
         assert_eq!(variable_plan(Some(&Font::new("Plain")), "m01", &Switches::default(), &[]), ExportPlan::default());
+    }
+
+    #[test]
+    fn a_master_without_colors_takes_them_and_other_parts_are_left_without_color() {
+        // A is painted in one master only; B has one part more in Bold.
+        let mut f = variable_colour_font();
+        let mut a = f.glyph_mut("A").unwrap();
+        if let Some(Shape::Path(p)) = a.layers[1].shapes.first_mut() {
+            p.info.attrs.gradient = None;
+        }
+        drop(a);
+        let mut b = f.glyph_mut("B").unwrap();
+        let more = Shape::Path(Path::rect(0.0, 0.0, 50.0, 50.0));
+        b.layers[3].shapes.push(more);
+        drop(b);
+        let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+        let out = &var.compiled;
+        assert!(out.warnings.iter().any(|w| w.contains('B') && w.contains("no color")), "{:?}", out.warnings);
+        assert!(!out.glyph_order.iter().any(|n| n == "B.color0"), "{:?}", out.glyph_order);
+        let font = FontRef::new(&out.bytes).unwrap();
+        let coords = [skrifa::instance::NormalizedCoord::from_f32(1.0)];
+        let a = font.color_glyphs().get_with_format(GlyphId::new(u32::from(gid(out, "A"))), ColorGlyphFormat::ColrV1).unwrap();
+        let mut log = PaintLog { names: &out.glyph_order, events: Vec::new() };
+        a.paint(LocationRef::new(&coords), &mut log).unwrap();
+        assert_eq!(log.events, ["glyph A.color0", "linear 141 70 764 630 [0 2 1, 1 3 1]"]);
     }
 
     #[test]
