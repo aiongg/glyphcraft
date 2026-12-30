@@ -72,9 +72,9 @@ pub fn compile_entries(
         Err(FeatureError::Code(found)) => found,
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(p, e)),
         Err(other) => vec![request_diagnostic(other.to_string())],
-        Ok(Prepared { map, files, .. }) => match compiler_order(font, &cx.glyph_data) {
+        Ok(Prepared { assembly, files, .. }) => match compiler_order(font, &cx.glyph_data) {
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
-            Ok(order) => map.map_all(compile_at(&files, &order, values)),
+            Ok(order) => assembly.map.map_all(compile_at(&files, &order, values)),
         },
     };
     Ok(found.into_iter().map(|d| entries.place(d)).collect())

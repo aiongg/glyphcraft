@@ -227,6 +227,8 @@ impl Stages {
             variable: None,
             feature_axes: options.feature_axes.as_ref(),
             alternates: &options.alternates,
+            // Put together for the document's own font.
+            assembled: Some(&options.assembled).filter(|_| matches!(target, Target::Master(_)) && !source_filtered),
         };
         let placed = |found: Vec<EntryDiagnostic>| -> Vec<EntryDiagnostic> {
             let Some((_, written)) = automatic.as_ref().filter(|_| !found.is_empty()) else { return found };

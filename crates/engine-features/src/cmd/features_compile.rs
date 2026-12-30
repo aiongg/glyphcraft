@@ -36,6 +36,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_compile::CompileError;
+use glyphcraft_compile::layout::AssembledCode;
 use glyphcraft_compile::preview::{self, PreviewBuild, PreviewFont, PreviewKind};
 use glyphcraft_fea::{CompileRequest, LayoutTable, MAX_DIAGNOSTICS, MAX_GLYPHS};
 use glyphcraft_features::edit::{self, Bodies, CompletionKind, CompletionNames, Definitions, Fix, MAX_FIXES};
@@ -383,7 +384,7 @@ fn compile_state(
 ) -> Result<AheadCompile> {
     let CompileOf { revision, master, .. } = *of;
     let values = glyphcraft_compile::token_values(font, &cx.glyph_data, master).map_err(|e| feature_error(p, e))?;
-    let preview_options = glyphcraft_compile::Options {
+    let mut preview_options = glyphcraft_compile::Options {
         glyph_data: glyphcraft_compile::DataRef(Some(cx.glyph_data.clone())),
         // The folder an export reads includes from; none outside the automation read root.
         feature_dir: cx.include_dir.clone(),
@@ -405,7 +406,9 @@ fn compile_state(
         Err(other) => {
             FeatureState { master: master.to_string(), diagnostics: vec![request_diagnostic(other.to_string())], ..FeatureState::default() }
         }
-        Ok(Prepared { map, files, hash, code_hash, keyed: includes_keyed }) => {
+        Ok(Prepared { assembly, files, hash, code_hash, keyed: includes_keyed }) => {
+            preview_options.assembled = AssembledCode::new(entries.made(), master, Arc::clone(&assembly));
+            let map = &assembly.map;
             let stored_hash = match &entries.written {
                 Some(_) => prepare(font, &Entries::as_stored(&font.features), master, &cx.includes(), &values).map_or(0, |stored| stored.hash),
                 None => hash,

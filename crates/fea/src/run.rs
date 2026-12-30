@@ -55,6 +55,10 @@ pub(crate) struct Ready<'a> {
     parsed: OnceLock<Parsed>,
     /// `GSUB` as fea-rs built it in the first pass, for the compile.
     gsub: Mutex<Option<Option<Gsub>>>,
+    /// A compile follows the first pass, which then looks for advice beside its own work.
+    both: bool,
+    /// The warnings of [`crate::advice`] and [`crate::conflicts`], placed in the parsed tree's files.
+    advised: OnceLock<Vec<Diagnostic>>,
 }
 
 struct Parsed {
@@ -90,10 +94,6 @@ struct Job<'a> {
     debug_lookups: bool,
     limits: Limits,
     mode: Mode,
-    /// [`crate::advice`]'s warnings, placed in the parsed tree's files.
-    advice: OnceLock<Vec<Diagnostic>>,
-    /// [`crate::conflicts`]'s warnings, placed likewise.
-    conflicts: OnceLock<Vec<Diagnostic>>,
 }
 
 /// How far a run goes.
@@ -147,7 +147,7 @@ impl<'a> Ready<'a> {
     /// The request without its generated lookups, for a first pass and a compile of the same code.
     pub(crate) fn for_both(req: &CompileRequest<'a>) -> Result<Self, Vec<Diagnostic>> {
         check_request(req)?;
-        Self::new(&CompileRequest { generated: None, ..*req }, true)
+        Ok(Self { both: true, ..Self::new(&CompileRequest { generated: None, ..*req }, true)? })
     }
 
     /// The compile with `generated`, of a request made ready with [`Self::for_both`].
@@ -217,6 +217,8 @@ impl<'a> Ready<'a> {
             unusable,
             parsed: OnceLock::new(),
             gsub: Mutex::new(None),
+            both: false,
+            advised: OnceLock::new(),
         })
     }
 
@@ -254,13 +256,9 @@ impl<'a> Ready<'a> {
             debug_lookups: req.debug_lookups,
             limits,
             mode,
-            advice: OnceLock::new(),
-            conflicts: OnceLock::new(),
         };
         let result = on_big_stack(|| job.run());
-        let Job { advice, conflicts, .. } = job;
-        let mut advice = advice.into_inner().unwrap_or_default();
-        advice.extend(conflicts.into_inner().unwrap_or_default());
+        let advice = self.advised.get().filter(|_| mode != Mode::FirstPass).cloned().unwrap_or_default();
         let max = limits.diagnostics.max(1);
         let placed = |found: Vec<Diagnostic>| -> Vec<Diagnostic> {
             // Last, so that the limit drops advice before it drops an error. A file included twice
@@ -319,6 +317,24 @@ pub(crate) fn on_big_stack<T: Send>(work: impl FnOnce() -> Result<T, Vec<Diagnos
     })
 }
 
+/// Both results, `other` worked out on a thread of its own with a [`STACK_SIZE`] stack where there are threads. A panic
+/// in it goes on here.
+pub fn beside<A, B: Send>(here: impl FnOnce() -> A, other: impl Fn() -> B + Sync) -> (A, B) {
+    if cfg!(target_arch = "wasm32") {
+        return (here(), other());
+    }
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().name("fea-beside".into()).stack_size(STACK_SIZE).spawn_scoped(scope, &other);
+        let first = here();
+        let second = match thread.map(|thread| thread.join()) {
+            Ok(Ok(second)) => second,
+            Ok(Err(panic)) => std::panic::resume_unwind(panic),
+            Err(_) => other(),
+        };
+        (first, second)
+    })
+}
+
 impl Job<'_> {
     fn run(&self) -> Result<Output, Vec<Diagnostic>> {
         let max = self.limits.diagnostics.max(1);
@@ -353,34 +369,45 @@ impl Job<'_> {
                 if validated.has_errors() {
                     // Code with errors (or checked without its font) is advised too.
                     if self.mode != Mode::FirstPass {
-                        let _ = self.advice.set(self.advise(&self.places(&tree), crate::advice::warnings(tree.root(), max)));
+                        let _ = self.ready.advised.set(self.advise(&self.places(&tree), crate::advice::warnings(tree.root(), max)));
                     }
                     return Err(messages);
                 }
                 (self.ready.parsed.get_or_init(|| Parsed { glyph_map, tree, messages }), info)
             }
         };
+        if self.ready.advised.get().is_some() || (self.mode == Mode::FirstPass && !self.ready.both) {
+            return self.go_on(parsed, info.as_ref(), max);
+        }
+        let advise = || {
+            let (tree, remap) = (&parsed.tree, self.places(&parsed.tree));
+            let mut found = self.advise(&remap, crate::advice::warnings(tree.root(), max));
+            found.extend(self.advise(&remap, crate::conflicts::find(tree.root(), self.order)));
+            found
+        };
+        let (result, advised) = beside(|| self.go_on(parsed, info.as_ref(), max), advise);
+        let _ = self.ready.advised.set(advised);
+        result
+    }
+
+    /// The run from the parsed and valid code on.
+    fn go_on(&self, parsed: &Parsed, info: Option<&Info>, max: usize) -> Result<Output, Vec<Diagnostic>> {
         let Parsed { glyph_map, tree, messages } = parsed;
         let mut messages = messages.clone();
         // Places in the files, worked out on first use.
         let remap = self.places(tree);
-        if self.mode != Mode::FirstPass {
-            // Set once: a job runs once.
-            let _ = self.advice.set(self.advise(&remap, crate::advice::warnings(tree.root(), max)));
-            let _ = self.conflicts.set(self.advise(&remap, crate::conflicts::find(tree.root(), self.order)));
-        }
         let source = |file: &str, pos: usize| self.lifted.source(file, pos);
         // Checked and validated as written, so messages name the files; then compiled from one
         // file with the lookup breaks, its messages put back where they came from.
         if self.lookup_per_rule_type && self.mode != Mode::Validate {
             let why = match crate::split::split(tree.root()) {
                 Ok(None) => None,
-                Ok(Some(split)) => match self.reparse(&split.text, glyph_map, info.as_ref(), max) {
+                Ok(Some(split)) => match self.reparse(&split.text, glyph_map, info, max) {
                     Ok(rewritten) => {
                         let remap = Remap::new(tree, self.root, self.files, split.inserts, self.limits.text_bytes);
                         let positions = Positions { rewritten: Some(&split.text), locate: &|pos: usize| remap.place(pos), source: &source };
                         let convert = |set: &DiagnosticSet| remap.convert(set, max);
-                        return self.finish(&rewritten, glyph_map, info.as_ref(), max, messages, &convert, &positions);
+                        return self.finish(&rewritten, glyph_map, info, max, messages, &convert, &positions);
                     }
                     Err(why) => Some(why),
                 },
@@ -392,7 +419,7 @@ impl Job<'_> {
             }
         }
         let positions = Positions { rewritten: None, locate: &|pos: usize| remap.place(pos), source: &source };
-        self.finish(tree, glyph_map, info.as_ref(), max, messages, &|set: &DiagnosticSet| convert(tree, set, max), &positions)
+        self.finish(tree, glyph_map, info, max, messages, &|set: &DiagnosticSet| convert(tree, set, max), &positions)
     }
 
     fn places<'t>(&'t self, tree: &'t ParseTree) -> Remap<'t> {
@@ -612,8 +639,9 @@ impl Job<'_> {
             }
             None => None,
         };
-        let gsub = dump("GSUB", c.gsub.as_mut().map(crate::overflow::dump_gsub));
-        let gpos = dump("GPOS", c.gpos.as_ref().map(write_fonts_052::dump_table));
+        let (gsub, gpos) = beside(|| c.gsub.as_mut().map(crate::overflow::dump_gsub), || c.gpos.as_ref().map(write_fonts_052::dump_table));
+        let gsub = dump("GSUB", gsub);
+        let gpos = dump("GPOS", gpos);
         let gdef = dump("GDEF", c.gdef.as_ref().map(write_fonts_052::dump_table));
         let base = dump("BASE", c.base.as_ref().map(write_fonts_052::dump_table));
         let name = dump("name", c.name.as_ref().map(write_fonts_052::dump_table));

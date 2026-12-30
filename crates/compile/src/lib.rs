@@ -260,6 +260,8 @@ pub struct Options {
     /// The automatic feature code last written for a preview font, which the next one takes while it still holds
     /// ([`automatic`]). An export writes its own.
     pub automatic: automatic::AutomaticCode,
+    /// For a preview font: the code of its master, where the caller has put it together already.
+    pub assembled: layout::AssembledCode,
     /// Append `;GlyphCraft <version>` to a generated version string (name ID 5), as the reference
     /// app appends its own name; a versionString parameter is written as it is
     /// (`fontInfo.version.headAndNameId5`). Exports turn it on; the default leaves it off.
@@ -462,6 +464,7 @@ impl Default for Options {
             include_check: None,
             include_texts: glyphcraft_fea::IncludeTexts::default(),
             automatic: automatic::AutomaticCode::default(),
+            assembled: layout::AssembledCode::default(),
             version_stamp: false,
             feature_axes: None,
             alternates: glyphcraft_features::Alternates::new(),
@@ -1037,6 +1040,7 @@ pub(crate) fn layout_tables(
         variable,
         feature_axes: options.feature_axes.as_ref(),
         alternates: &options.alternates,
+        assembled: None,
     };
     // A project compile groups rules into lookups and writes the font revision as the reference's
     // feature compiler does.
