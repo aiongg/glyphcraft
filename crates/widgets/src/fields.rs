@@ -403,6 +403,7 @@ pub struct Num<'a> {
     hands_back: bool,
     again: Option<&'a Cell<bool>>,
     words: Option<Words>,
+    range: Option<&'a str>,
 }
 
 /// Reads typed text that is no number of the field's own, such as a thickness in units.
@@ -455,6 +456,7 @@ impl<'a> Num<'a> {
             hands_back: false,
             again: None,
             words: None,
+            range: None,
         }
     }
 
@@ -536,6 +538,11 @@ impl<'a> Num<'a> {
     /// What the field is about: a number typed for one thing is given before another is shown.
     pub fn of(self, of: &'a str) -> Self {
         Num { of: Some(of), ..self }
+    }
+
+    /// What a field for different numbers shows in gray, such as the least and the largest.
+    pub fn range(self, range: &'a str) -> Self {
+        Num { range: Some(range), ..self }
     }
 
     /// The number comes from elsewhere, and stands in parentheses until one is entered here.
@@ -702,7 +709,7 @@ impl<'a> Num<'a> {
         let mut field = TextField::new(self.name.to_owned(), Bind::given(String::new()))
             .enabled(self.enabled)
             .sizing(Sizing::FillWidth)
-            .placeholder("\u{2014}".to_owned())
+            .placeholder(self.range.unwrap_or("\u{2014}").to_owned())
             .tooltip(self.tip.map_or_else(|| format!("{}: {SEVERAL}", self.name), str::to_owned))
             .id_salt(self.name.to_owned());
         if let Some(of) = self.of {
