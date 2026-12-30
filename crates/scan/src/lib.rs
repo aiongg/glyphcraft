@@ -12,19 +12,23 @@
 //! | [`reading`] | all of the above for several pages | the letters; a change recalculates what depends on it |
 //! | [`tidy`] | the chosen handwritten examples of a letter | the same with one height, foot and pen |
 //! | [`average`] | several pictures of one letter | one picture, and the order of the examples, best first |
+//! | [`drawn`] | which examples of a letter are taken | the picture of each drawing, and the room beside it |
 //! | [`outline`] | one picture of a letter | closed cubic paths in font units |
 //!
 //! Pictures are input from outside: sizes and numbers are limited, and long work asks `cancel`
-//! whether to go on.
+//! whether to go on and says how far it is ([`progress`]).
 
 pub mod average;
 mod columns;
+pub mod drawn;
+pub mod forms;
 pub mod ink;
 mod letters;
 mod lines;
 pub mod names;
 pub mod outline;
 pub mod page;
+pub mod progress;
 mod raster;
 pub mod reading;
 pub mod scripts;

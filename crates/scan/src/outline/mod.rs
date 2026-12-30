@@ -16,7 +16,7 @@ mod stems;
 
 use glyphcraft_geom::{BezPath, Point};
 
-use crate::{Error, Picture};
+use crate::{Error, Picture, progress};
 
 /// The tolerance, as a share of the type height: larger gives fewer nodes and a looser outline.
 pub const TOLERANCE_SHARE: f64 = 0.0065;
@@ -110,7 +110,8 @@ pub fn trace(picture: &Picture, scale: &Scale, settings: &Settings, cancel: &dyn
     let tolerance = settings.tolerance.map_or((TOLERANCE_SHARE * soft.type_px).max(TOLERANCE_PIXELS * soft.zoom), |t| t / unit).max(0.05);
     let spec = shape::Spec { h: soft.type_px, pixel: soft.zoom, tolerance, corners: settings.corners };
     let mut shapes = Vec::with_capacity(soft.loops.len());
-    for points in &soft.loops {
+    for (i, points) in soft.loops.iter().enumerate() {
+        progress::of(i, soft.loops.len());
         if cancel() {
             return Err(Error::Cancelled);
         }
