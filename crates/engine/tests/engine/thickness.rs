@@ -95,7 +95,15 @@ fn expand_outline_and_saving_keep_node_widths() {
     let outline: Vec<BezPath> = shapes.iter().map(|sh| if let Shape::Path(p) = sh { p.to_bez().unwrap() } else { panic!("not a path") }).collect();
     let kinds: Vec<Vec<NodeKind>> =
         shapes.iter().filter_map(|sh| if let Shape::Path(p) = sh { Some(p.nodes.iter().map(|n| n.kind).collect()) } else { None }).collect();
-    assert_eq!(kinds, [vec![NodeKind::Line; 4]], "one path with straight edges");
+    // The width swells smoothly from one node to the next (1.4.2), so both long edges are curves; the ends are straight.
+    let edge = [NodeKind::Line, NodeKind::OffCurve, NodeKind::OffCurve, NodeKind::Curve];
+    let from_an_end = |kinds: &Vec<NodeKind>| {
+        let mut kinds = kinds.clone();
+        let first = kinds.iter().position(|k| *k == NodeKind::Line).unwrap_or(0);
+        kinds.rotate_left(first);
+        kinds
+    };
+    assert_eq!(kinds.iter().map(from_an_end).collect::<Vec<_>>(), [[edge, edge].concat()], "one path, {kinds:?}");
     let (y0, y1) = bounds(&outline);
     assert!((y0 + 10.0).abs() < 0.5 && (y1 - 30.0).abs() < 0.5, "the expanded outline follows the node widths: {y0} {y1}");
 }
