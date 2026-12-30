@@ -210,6 +210,8 @@ fn a_composite_without_a_layer_for_a_master_goes_with_its_component() {
         g.layers.truncate(1);
     });
     let v = build(&f);
-    assert_eq!(along(&v, "eogonek", "acutecomb"), along(&v, "e", "acutecomb"));
     assert_eq!(along(&v, "eogonek", "acutecomb"), [(200.0, 500.0), (260.0, 560.0), (300.0, 540.0)]);
+    assert_eq!(along(&v, "eogonek.alt", "acutecomb"), [(200.0, 510.0), (260.0, 570.0), (300.0, 550.0)]);
+    // Its own anchor has the one place it is drawn with.
+    assert_eq!(along(&v, "eogonek", "dotbelowcomb"), [(205.0, -5.0); 3]);
 }

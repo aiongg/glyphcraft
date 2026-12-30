@@ -138,10 +138,17 @@ pub(crate) fn input(
             let mut anchors = vec![MasterAnchors { master: resolved.master.clone(), anchors: anchors_of(g, name, first.as_ref()) }];
             for (other, map) in &others {
                 // Only the masters the glyph varies with, as for its outline.
-                if let Some(own) = other.glyphs.get(g.name.as_str())
-                    && variable.is_none_or(|v| is_source(v, name, &resolved.master, other.id))
+                if variable.is_none_or(|v| is_source(v, name, &resolved.master, other.id)) {
+                    if let Some(own) = other.glyphs.get(g.name.as_str()) {
+                        anchors.push(MasterAnchors { master: other.id.to_string(), anchors: anchors_of(own, name, map.as_ref()) });
+                    }
+                } else if let Some(list) = map.as_ref().filter(|_| passes(name)).and_then(|map| map.get(name))
+                    && variable.is_some_and(|v| varies(v, name, &resolved.master))
+                    && list.iter().any(|a| matches!(a.source, glyphcraft_components::propagate::AnchorSource::Component { .. }))
                 {
-                    anchors.push(MasterAnchors { master: other.id.to_string(), anchors: anchors_of(own, name, map.as_ref()) });
+                    // Without a drawing of its own there, it is drawn from its others, but the components in it have theirs, and
+                    // the anchors they give move with them.
+                    anchors.push(MasterAnchors { master: other.id.to_string(), anchors: placed(list, true) });
                 }
             }
             for (k, list) in at_layers.get(name).into_iter().flatten() {
@@ -238,7 +245,12 @@ fn listed(items: &[impl AsRef<str>], between: &str) -> String {
 /// varies with every master.
 fn is_source(variable: &VariableLayout, name: &str, origin: &str, master: &str) -> bool {
     let Some(sources) = variable.glyph_sources.get(name) else { return true };
-    !sources.missing_masters.iter().any(|m| m == origin) && sources.main.iter().any(|s| s.is_master && s.master == master)
+    varies(variable, name, origin) && sources.main.iter().any(|s| s.is_master && s.master == master)
+}
+
+/// Whether the glyph `name` has a drawing at the origin: one without does not vary.
+fn varies(variable: &VariableLayout, name: &str, origin: &str) -> bool {
+    variable.glyph_sources.get(name).is_some_and(|sources| !sources.missing_masters.iter().any(|m| m == origin))
 }
 
 /// The anchors of `master`'s glyphs passed on from their components, or `None` when they are not
