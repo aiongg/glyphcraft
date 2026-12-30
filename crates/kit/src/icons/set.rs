@@ -288,5 +288,6 @@ icon_set![
     "warning",
     "weights",
     "weights-behind",
+    "x-height",
     "zoom-out",
 ];

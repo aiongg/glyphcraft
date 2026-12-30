@@ -78,12 +78,10 @@ pub struct Rows {
     taken: HashMap<String, Taken>,
     /// What `taken` was worked out for.
     taken_for: Option<(u64, Picks)>,
+    /// Counts how often it was worked out.
+    turn: u64,
     /// The state that was there last, and since when.
     still: Option<(u64, f64)>,
-}
-
-fn letter<'a>(state: &'a State, (scan, line, letter): Place) -> Option<&'a Letter> {
-    state.sheets.get(scan)?.lines.get(line)?.letters.get(letter)
 }
 
 fn unclean(letter: &Letter) -> bool {
@@ -94,7 +92,7 @@ fn key(state: &State, places: &[Place]) -> u64 {
     let mut hash = DefaultHasher::new();
     (state.reading.kind() == Kind::Print, places.len()).hash(&mut hash);
     for place in places {
-        let (Some(sheet), Some(letter)) = (state.sheets.get(place.0), letter(state, *place)) else { continue };
+        let (Some(sheet), Some(letter)) = (state.sheets.get(place.0), state.letter(*place)) else { continue };
         (sheet.id, sheet.drawn, unclean(letter)).hash(&mut hash);
         for number in [letter.bounds.x0, letter.bounds.y0, letter.bounds.x1, letter.bounds.y1] {
             number.to_bits().hash(&mut hash);
@@ -166,7 +164,7 @@ impl Rows {
             let Some(places) = state.examples.get(&name) else { continue };
             let stop = Arc::new(AtomicBool::new(false));
             self.making.insert(name.clone(), (key, Arc::clone(&stop)));
-            let letters = places.iter().filter_map(|place| Some((*place, letter(state, *place)?))).map(|(place, letter)| Seen {
+            let letters = places.iter().filter_map(|place| Some((*place, state.letter(*place)?))).map(|(place, letter)| Seen {
                 place,
                 doubt: letter.doubt,
                 unclean: unclean(letter),
@@ -186,6 +184,7 @@ impl Rows {
         if !self.taken_for.as_ref().is_some_and(same) {
             self.taken = state.examples.keys().map(|name| (name.clone(), self.work_out(state, picks, name))).collect();
             self.taken_for = Some((state.version, picks.clone()));
+            self.turn += 1;
         }
     }
 
@@ -199,9 +198,18 @@ impl Rows {
         self.taken.get(name)
     }
 
+    /// Another number when something else is taken, or a row was made.
+    pub fn turn(&self) -> u64 {
+        self.turn
+    }
+
     /// The glyphs that will be added.
     pub fn count(&self) -> usize {
         self.taken.values().map(Taken::count).sum()
+    }
+
+    pub fn count_of(&self, comes: impl Fn(&str) -> bool) -> usize {
+        self.taken.iter().filter(|(name, _)| comes(name)).map(|(_, taken)| taken.count()).sum()
     }
 
     fn work_out(&self, state: &State, picks: &Picks, name: &str) -> Taken {
@@ -214,7 +222,7 @@ impl Rows {
         let Some(pick) = picks.0.get(&(print, name.to_owned())) else {
             let clean = match row {
                 Some(row) => row.pale.iter().filter(|pale| !**pale).count(),
-                None => places.iter().filter(|place| letter(state, **place).is_some_and(|letter| !unclean(letter))).count(),
+                None => places.iter().filter(|place| state.letter(**place).is_some_and(|letter| !unclean(letter))).count(),
             };
             let at_start = if print { 1 } else { (1 + order.len() / ONE_MORE_IN).min(MOST_AT_START) };
             let first = if averaged { 0 } else { at_start.min(clean).max(1) };
@@ -222,7 +230,7 @@ impl Rows {
         };
         let taken = |at: &usize| {
             let Some(place) = places.get(*at) else { return false };
-            let (Some(sheet), Some(page), Some(letter)) = (state.sheets.get(place.0), state.reading.page(place.0), letter(state, *place)) else {
+            let (Some(sheet), Some(page), Some(letter)) = (state.sheets.get(place.0), state.reading.page(place.0), state.letter(*place)) else {
                 return false;
             };
             pick.taken.iter().any(|(of, point)| *of == sheet.id && letter.bounds.contains(page.from_scan(*point)))
@@ -245,7 +253,7 @@ impl Rows {
         let point = |(at, _): (&usize, &bool)| {
             let place = *places.get(*at)?;
             let page = state.reading.page(place.0)?;
-            Some((state.sheets.get(place.0)?.id, page.to_scan(letter(state, place)?.bounds.center())))
+            Some((state.sheets.get(place.0)?.id, page.to_scan(state.letter(place)?.bounds.center())))
         };
         let taken = row.order.iter().zip(&now.cells).filter(|(_, taken)| **taken).filter_map(point).collect();
         let mut all = BTreeMap::clone(&picks.0);

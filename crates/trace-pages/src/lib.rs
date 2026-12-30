@@ -1,8 +1,13 @@
-//! 22.2.19 Trace Pages: scanned pages of type or handwriting, their letters with names, and which examples become glyphs.
+//! 22.2.19 Trace Pages: scanned pages of type or handwriting, their letters with names, which examples become glyphs, and their outlines.
 #![forbid(unsafe_code)]
 
+mod add;
+mod board;
+mod drawings;
 mod fonts;
 mod letters;
+mod numbers;
+mod outlines;
 mod page;
 mod past;
 mod pictures;
