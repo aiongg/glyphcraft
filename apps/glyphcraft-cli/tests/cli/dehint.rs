@@ -1,6 +1,6 @@
 //! `glyphcraft-cli dehint` on compiled fonts, run as a user runs it: the TrueType font programs and
 //! the CFF stems removed, the options that keep font-wide data, where the output goes, and the
-//! lines it refuses. Sources are covered in `tests/autohint.rs`.
+//! lines it refuses. Sources are covered in `autohint.rs`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};

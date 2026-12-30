@@ -1,4 +1,4 @@
-//! `glyphcraft-cli stems` beyond the report layout in `tests/autohint.rs`, run as a user runs it:
+//! `glyphcraft-cli stems` beyond the report layout in `autohint.rs`, run as a user runs it:
 //! a compiled font as input, `--json`, glyph selections, several inputs with their base paths, and
 //! the lines it refuses.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]

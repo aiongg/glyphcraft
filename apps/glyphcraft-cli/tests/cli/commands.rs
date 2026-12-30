@@ -1,4 +1,4 @@
-//! `glyphcraft-cli commands`, beyond the kind, area and describe cases in `tests/global.rs`: the
+//! `glyphcraft-cli commands`, beyond the kind, area and describe cases in `global.rs`: the
 //! pattern, the subcommand listing narrowed by a pattern, a window command described, and the lines
 //! it refuses.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
