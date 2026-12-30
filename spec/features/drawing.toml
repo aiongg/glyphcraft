@@ -662,7 +662,7 @@ details = [
   "*Add* puts all letters taken into the font. One *Undo* takes them back.",
   "The first drawing of a letter is the glyph, the others are its alternates `a.ss01`, `a.ss02`….",
   "The picture of each drawing lies in the background, exactly behind the outline.",
-  "Glyphs that are there: *Keep*, *Replace*, or the outline into their background.",
+  "Existing glyphs: *Keep*, *Replace*, or the outline into their background.",
   "The x-height is chosen. Sidebearings and the space come from the page.",
   "`fi`, `ct` become ligatures. Small capitals and old-style figures get glyphs of their own.",
   "Joined handwriting gets `entry` and `exit`, so that the letters join again.",
