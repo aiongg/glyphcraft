@@ -669,7 +669,7 @@ mod tests {
     fn several_directions_and_vertical_metrics_make_version_2_and_read_back() {
         let doc = every_direction();
         let text = write(&doc).unwrap();
-        assert!(text.starts_with("kerning-text\t2\nmaster\tRegular\ngroup\tbottom\tflat\tA\n"), "{text}");
+        assert!(text.starts_with("kerning-text\t2\nmaster\tRegular\nunitsPerEm\t1000\ngroup\tbottom\tflat\tA\n"), "{text}");
         assert!(text.contains("\nvmetrics\tA\t70.5\t-12\t1100\t-40000\t=H\t==|\t=T-100\t==T\nvmetrics\tT\t1\t\t\t\t\t=A\t\t\n"), "{text}");
         assert!(
             text.ends_with("\ndirection\trtl\nA\tT\t5\ndirection\tvertical\n@flat\t@flat\t-30\nA\tT\t7.5\ndirection\tltr\nA\tT\t-80\n"),
@@ -679,7 +679,7 @@ mod tests {
         // One section and no vertical metrics stay version 1, with the direction line at the top.
         let one = KerningText { vertical_metrics: Vec::new(), more: Vec::new(), ..doc };
         let text = write(&one).unwrap();
-        assert!(text.starts_with("kerning-text\t1\nmaster\tRegular\ndirection\trtl\ngroup\t"), "{text}");
+        assert!(text.starts_with("kerning-text\t1\nmaster\tRegular\nunitsPerEm\t1000\ndirection\trtl\ngroup\t"), "{text}");
         assert_eq!(read(&text).unwrap(), one);
     }
 
