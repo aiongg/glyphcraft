@@ -791,7 +791,10 @@ pub(super) fn prepare(
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
     }
-    let carried = if format.is_ufo() { Default::default() } else { crate::image_carry::out_of_ufo(font, images.to)? };
+    let mut carried = if format.is_ufo() { Default::default() } else { crate::image_carry::out_of_ufo(font, images.to)? };
+    if let Some(to) = images.to.filter(|_| !format.is_ufo()) {
+        crate::own_pictures::carry(font, to, &mut carried.writes)?;
+    }
     let kept = doc.ext::<crate::io::ParkedFiles>();
     let (mut losses, parked) = crate::io::place_files(font, format, kept);
     crate::io::keep_advances(font, format);

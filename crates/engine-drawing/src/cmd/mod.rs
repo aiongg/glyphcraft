@@ -1,6 +1,7 @@
 //! Part of `cmd`: what only this area uses of it.
 
 pub mod add_shape;
+pub mod add_traced;
 pub mod anchor;
 pub mod anchor_context;
 pub mod arrange;

@@ -313,7 +313,7 @@ fn node_kind(k: glyphcraft_pathops::NodeKind) -> NodeKind {
 
 /// One traced contour as a closed model path on the grid; `None` when fewer than three nodes
 /// are left once nodes that repeat the one before are dropped.
-fn to_path(contour: &Contour, step: f64) -> std::result::Result<Option<Path>, String> {
+pub(super) fn to_path(contour: &Contour, step: f64) -> std::result::Result<Option<Path>, String> {
     let mut nodes: Vec<Node> = Vec::with_capacity(contour.nodes.len());
     for n in &contour.nodes {
         let at = round_point(n.point, step);
