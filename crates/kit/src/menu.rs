@@ -46,14 +46,14 @@ pub fn menu_button_on(ui: &mut Ui, icon: &str, tip: &str, on: bool, mut rows: im
 
 /// A button that shows what is chosen, as a field with a menu does, and opens the menu of `rows` under it; `name` names it.
 pub fn menu_words(ui: &mut Ui, name: &str, words: &str, width: f32, mut rows: impl FnMut(&mut Ui)) {
-    let (rect, button) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::click());
+    let (rect, button) = ui.allocate_exact_size(vec2(width, size::control()), Sense::click());
     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     let look = Look::of(ui);
     let ground = if button.hovered() { look.hover } else { look.paper };
     ui.painter().rect(rect, size::RADIUS, ground, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-    let arrow = pos2(rect.right() - gap::S - 4.0, rect.center().y);
+    let arrow = pos2(rect.right() - gap::s() - 4.0, rect.center().y);
     crate::icons::paint(ui.painter(), arrow, "chevron-down", 12.0, look.icon);
-    let room = Rect::from_min_max(pos2(rect.left() + gap::S, rect.top()), pos2(arrow.x - gap::S, rect.bottom()));
+    let room = Rect::from_min_max(pos2(rect.left() + gap::s(), rect.top()), pos2(arrow.x - gap::s(), rect.bottom()));
     crate::controls::words_in(ui, room, words, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
     let button = button.on_hover_text(name);
     let _ = Menu::new(name.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));
@@ -61,16 +61,16 @@ pub fn menu_words(ui: &mut Ui, name: &str, words: &str, width: f32, mut rows: im
 
 /// [`menu_words`] with an icon before the words.
 pub fn menu_icon_words(ui: &mut Ui, name: &str, icon: &str, words: &str, width: f32, mut rows: impl FnMut(&mut Ui)) {
-    let (rect, button) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::click());
+    let (rect, button) = ui.allocate_exact_size(vec2(width, size::control()), Sense::click());
     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     let look = Look::of(ui);
     let ground = if button.hovered() { look.hover } else { look.paper };
     ui.painter().rect(rect, size::RADIUS, ground, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-    let mark = pos2(rect.left() + gap::S + size::ICON / 2.0, rect.center().y);
+    let mark = pos2(rect.left() + gap::s() + size::ICON / 2.0, rect.center().y);
     crate::icons::paint(ui.painter(), mark, icon, size::ICON, look.icon);
-    let arrow = pos2(rect.right() - gap::S - 4.0, rect.center().y);
+    let arrow = pos2(rect.right() - gap::s() - 4.0, rect.center().y);
     crate::icons::paint(ui.painter(), arrow, "chevron-down", 12.0, look.icon);
-    let room = Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::S, rect.top()), pos2(arrow.x - gap::S, rect.bottom()));
+    let room = Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::s(), rect.top()), pos2(arrow.x - gap::s(), rect.bottom()));
     crate::controls::words_in(ui, room, words, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
     let button = button.on_hover_text(name);
     let _ = Menu::new(name.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));

@@ -62,11 +62,11 @@ fn way_out(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
     let Some(tab) = cx.tab().filter(|tab| !tab.inside().is_empty() || tab.alone().is_some()) else { return };
     let glyph = &here.glyph.name;
     let words = tab.alone().map_or_else(|| glyph.to_string(), |alone| format!("{glyph} › {}", alone.name));
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Leave {words}")));
     let look = Look::of(ui);
     ui.painter().rect_filled(rect, 0.0, if response.hovered() { look.hover } else { look.band });
-    let arrow = pos2(rect.left() + gap::S + size::ICON / 2.0, rect.center().y);
+    let arrow = pos2(rect.left() + gap::s() + size::ICON / 2.0, rect.center().y);
     icons::paint(ui.painter(), arrow, "move-left", size::ICON, look.icon);
     words_as(ui, rect.with_min_x(arrow.x + size::ICON / 2.0), &words, Face::Bold, look.text);
     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
@@ -82,7 +82,7 @@ pub(super) fn masters_only(ui: &mut Ui, cx: &Cx<'_>) {
     let Some(font) = cx.font() else { return };
     for master in font.masters.iter() {
         let chosen = cx.master() == Some(&master.id);
-        let (rect, response) = list_row(ui, &master.id, chosen, ROW);
+        let (rect, response) = list_row(ui, &master.id, chosen, size::row(ROW));
         words_as(ui, rect, &master.name, Face::Bold, Look::of(ui).text);
         if response.clicked() {
             let id = master.id.clone();
@@ -105,7 +105,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
     let mut toggled = None;
     let mut under = None;
     for (at, line) in lines.iter().enumerate() {
-        let (rect, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(width, size::row(ROW)), Sense::hover());
         if let (Some(reveal), Key::Shape(place, index)) = (reveal, &line.key)
             && *index == reveal
             && *place == here.place()
@@ -142,18 +142,18 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
     }
     pointed::set(ui.ctx(), under);
-    let bottom = top + ROW * lines.len() as f32;
+    let bottom = top + size::row(ROW) * lines.len() as f32;
     let held = match &panel.held {
         Some(Held::Background(from)) => Some(act::carries(here, from, None, ui.input(|input| input.modifiers.alt))),
         _ => None,
     };
     // Where a background goes behind all masters: under the rows, and in a list that scrolls at the foot of what is seen.
     let strip = held.filter(|carries| *carries).map(|_| {
-        let top = bottom.min(ui.clip_rect().bottom() - ROW);
-        Rect::from_x_y_ranges(left + COLUMN * 2.0..=left + width, top..=top + ROW)
+        let top = bottom.min(ui.clip_rect().bottom() - size::row(ROW));
+        Rect::from_x_y_ranges(left + COLUMN * 2.0..=left + width, top..=top + size::row(ROW))
     });
     // Room below the rows: to drop on, to right-click, and to scroll the last row out from under the bar of All Masters.
-    let high = (ui.clip_rect().bottom() - ui.cursor().top()).max(2.0 * ROW);
+    let high = (ui.clip_rect().bottom() - ui.cursor().top()).max(2.0 * size::row(ROW));
     let (_, free) = ui.allocate_exact_size(vec2(width, high), Sense::click());
     if here.layer(here.master).is_some() {
         context_menu(ui, &free, menus::MENU, |ui| {
@@ -293,7 +293,7 @@ impl Row<'_, '_> {
                 ui.painter().rect_filled(rect, 0.0, look.hover.gamma_multiply(0.6));
             }
         }
-        let column = Rect::from_min_size(rect.min, vec2(COLUMN, ROW));
+        let column = Rect::from_min_size(rect.min, vec2(COLUMN, size::row(ROW)));
         self.column(panel, ui, column, false, false);
         let has = self.holds(selected);
         let colored = !swatch::of(self.cx, self.here, line, look.ink).is_empty();
@@ -308,10 +308,10 @@ impl Row<'_, '_> {
         } else {
             look.text
         };
-        let mut left = rect.left() + COLUMN * 2.0 + gap::XS + INDENT * f32::from(line.depth);
+        let mut left = rect.left() + COLUMN * 2.0 + gap::xs() + INDENT * f32::from(line.depth);
         let mut toggled = false;
         if let Some(open) = line.open {
-            let arrow = Rect::from_min_size(pos2(left, rect.top()), vec2(ARROW, ROW));
+            let arrow = Rect::from_min_size(pos2(left, rect.top()), vec2(ARROW, size::row(ROW)));
             let press = ui.interact(arrow, id.with("arrow"), Sense::click());
             press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if open { "Close" } else { "Open" }));
             icons::paint(ui.painter(), arrow.center(), if open { "chevron-down" } else { "chevron-right" }, 12.0, look.quiet);
@@ -409,7 +409,7 @@ impl Row<'_, '_> {
         let room = self.rect.with_min_x(left);
         let sign = |left: f32, icon: &str, color: Color32| {
             icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, room.center().y), icon, size::ICON, color);
-            left + size::ICON + gap::XS + 1.0
+            left + size::ICON + gap::xs() + 1.0
         };
         let glyph = |left: f32, layer: &Layer| {
             let square = picture::place(room.with_min_x(left));
@@ -417,7 +417,7 @@ impl Row<'_, '_> {
                 let color = if line.apart { look.quiet } else { look.ink };
                 picture::paint_glyph(ui, cx, square, layer.width, &here.glyph.name, &layer.id, color);
             }
-            square.right() + gap::S
+            square.right() + gap::s()
         };
         let master = |left: f32, layer: &Layer| glyph(sign(left, "panel-layers", look.quiet), layer);
         match &line.what {
@@ -438,7 +438,7 @@ impl Row<'_, '_> {
                 if let Some(outline) = cx.doc().and_then(|doc| cx.letters.background(doc, &here.glyph.name, &layer.id)) {
                     picture::paint(ui, square, here.font.units_per_em, layer.width, &outline, look.quiet);
                 }
-                square.right() + gap::S
+                square.right() + gap::s()
             }
             What::Versions => sign(left, "version", look.apart),
             What::Anchors | What::Anchor => sign(left, "anchor", look.bad),
@@ -457,7 +457,7 @@ impl Row<'_, '_> {
         let (cx, here, line) = (self.cx, self.here, self.line);
         let look = Look::of(ui);
         let square = picture::place(room);
-        let left = square.right() + gap::S;
+        let left = square.right() + gap::s();
         let Some((place, layer)) = line.place().and_then(|place| here.layer(&place.layer).map(|layer| (place, layer))) else { return left };
         let outline = match shape {
             Shape::Path(path) => path.to_bez().ok().map(Arc::new),
@@ -515,36 +515,36 @@ impl Row<'_, '_> {
     fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, start: f32, at: &At<'_>) -> f32 {
         let (line, rect) = (self.line, self.rect);
         let look = Look::of(ui);
-        let mut right = rect.right() - gap::S;
+        let mut right = rect.right() - gap::s();
         let has = at.selected.is_some();
         if let Some(selected) = at.selected {
             let square = Rect::from_center_size(pos2(right - SQUARE / 2.0, rect.center().y), vec2(SQUARE, SQUARE));
             self.square(panel, ui, id, square, 5.0, selected);
-            right = square.left() - gap::S;
+            right = square.left() - gap::s();
         }
         let wrong = at.wrong;
         if let Some(wrong) = wrong {
             let sign = pos2(right - size::ICON / 2.0, rect.center().y);
             icons::paint(ui.painter(), sign, "warning", size::ICON, look.warn);
-            ui.interact(Rect::from_center_size(sign, vec2(size::ICON, ROW)), id.with("wrong"), Sense::hover()).on_hover_text(wrong);
-            right -= size::ICON + gap::XS;
+            ui.interact(Rect::from_center_size(sign, vec2(size::ICON, size::row(ROW))), id.with("wrong"), Sense::hover()).on_hover_text(wrong);
+            right -= size::ICON + gap::xs();
         }
         let colors = if at.colors { swatch::of(self.cx, self.here, line, look.ink) } else { Vec::new() };
         if !colors.is_empty() {
             // Beside the square of the selection the colors stand close, so that the name stays whole.
             if has {
-                right += gap::XS;
+                right += gap::xs();
             }
             let wide = swatch::SIDE + swatch::STEP * (colors.len() - 1) as f32;
             let room = Rect::from_min_size(pos2(right - wide, rect.center().y - swatch::SIDE / 2.0), vec2(wide, swatch::SIDE));
             self.colors(panel, ui, id, room, room.expand(3.0), &colors);
-            right = room.left() - gap::XS;
+            right = room.left() - gap::xs();
         }
         let mut note = line.note.clone();
         // A version's date gives way to its name: first the year goes, then the date, which stays on the pointer.
         if matches!(line.what, What::Drawing(_, Sort::Version)) && !note.is_empty() {
             let width = |text: &str, font: FontId| ui.painter().layout_no_wrap(text.to_owned(), font, look.quiet).size().x;
-            let room = right - start - width(&line.text, egui::TextStyle::Body.resolve(ui.style())) - gap::S - 1.0;
+            let room = right - start - width(&line.text, egui::TextStyle::Body.resolve(ui.style())) - gap::s() - 1.0;
             let fits = |text: &str| width(text, FontId::proportional(size::SMALL)) <= room;
             if !fits(&note) {
                 note = note.rsplit_once(' ').map(|(short, _)| short).filter(|short| fits(short)).unwrap_or_default().to_owned();
@@ -557,14 +557,14 @@ impl Row<'_, '_> {
             let least = rect.left() + rect.width() * 0.55;
             let color = if line.apart { look.apart } else { look.quiet };
             let width = ui.painter().layout_no_wrap(note.clone(), font.clone(), color).size().x.min(right - least);
-            let pill = if matches!(line.what, What::Set(_)) { gap::XS } else { 0.0 };
+            let pill = if matches!(line.what, What::Set(_)) { gap::xs() } else { 0.0 };
             let room = Rect::from_min_max(pos2(right - width - 1.0 - pill, rect.top()), pos2(right - pill, rect.bottom()));
             if pill > 0.0 {
-                let ground = Rect::from_center_size(room.center(), vec2(room.width() + 2.0 * pill, size::SMALL + gap::S));
+                let ground = Rect::from_center_size(room.center(), vec2(room.width() + 2.0 * pill, size::SMALL + gap::s()));
                 ui.painter().rect_filled(ground, ground.height() / 2.0, look.band);
             }
             words_in(ui, room, &note, font, color, Align2::RIGHT_CENTER);
-            right = room.left() - gap::S;
+            right = room.left() - gap::s();
         }
         right
     }
@@ -747,8 +747,8 @@ fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Opti
             if let Some(at) = ui.input(|input| input.pointer.latest_pos()) {
                 // The row under the pointer: all rows are equally high and begin at the top of the list.
                 let top = ui.min_rect().top();
-                let row = top + ((at.y - top) / ROW).floor() * ROW;
-                ui.painter().rect_stroke(Rect::from_x_y_ranges(across, row..=row + ROW), 0.0, line, StrokeKind::Inside);
+                let row = top + ((at.y - top) / size::row(ROW)).floor() * size::row(ROW);
+                ui.painter().rect_stroke(Rect::from_x_y_ranges(across, row..=row + size::row(ROW)), 0.0, line, StrokeKind::Inside);
             }
         };
         match (&landing, held) {

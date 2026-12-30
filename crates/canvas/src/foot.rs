@@ -37,7 +37,7 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     let (cx, look) = (page.cx, &page.look);
     ui.painter().rect_filled(rect, 0.0, look.frame);
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
-    let inner = rect.shrink2(vec2(gap::S, 0.0));
+    let inner = rect.shrink2(vec2(gap::s(), 0.0));
     let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
     // What the row takes without its menus, as it was in the last frame.
     let id = row.id().with("beside the menus");
@@ -75,7 +75,7 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
         let zoomed = typed(page, percent / 100.0 / page.camera.scale);
         cx.change_tab(move |tab| tab.camera = Some(zoomed));
     }
-    let now = row.min_rect().width() - menus * share + gap::M + end.min_rect().width();
+    let now = row.min_rect().width() - menus * share + gap::m() + end.min_rect().width();
     if (now - beside).abs() > 0.5 {
         ui.data_mut(|data| data.insert_temp(id, now));
         ui.ctx().request_repaint();

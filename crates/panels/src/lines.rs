@@ -33,11 +33,11 @@ impl Part for Lines {
         let lines = tab.lines();
         self.set.resize_with(lines.len(), Vec::new);
         let now = cx.line_now().unwrap_or_default();
-        ui.spacing_mut().item_spacing = vec2(0.0, gap::XS);
-        ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, lines.len(), |ui, seen| {
+        ui.spacing_mut().item_spacing = vec2(0.0, gap::xs());
+        ScrollArea::vertical().auto_shrink(false).show_rows(ui, size::row(ROW), lines.len(), |ui, seen| {
             for at in seen {
                 let Some((line, set)) = lines.get(at).zip(self.set.get_mut(at)) else { continue };
-                let (rect, response) = list_row(ui, ("line", at), at == now, ROW);
+                let (rect, response) = list_row(ui, ("line", at), at == now, size::row(ROW));
                 let look = Look::of(ui);
                 let first = doc.font.masters.first().map(|master| master.id.as_str());
                 let Some(master) = line.master.as_deref().filter(|id| doc.font.master(id).is_ok()).or(first) else { continue };
@@ -84,11 +84,11 @@ impl Part for Lines {
                     paint(ui, cx, doc, master, picture, &parts, tab.direction == Direction::RightToLeft);
                 }
                 let under = rect.with_min_y(picture.bottom());
-                let under = under.with_max_y(under.bottom() - gap::XS);
+                let under = under.with_max_y(under.bottom() - gap::xs());
                 let name = doc.font.master(master).map_or("", |master| master.name.as_str());
                 let font = FontId::proportional(size::SMALL);
-                words_in(ui, under.with_max_x(under.right() - gap::XL * 2.0), name, font.clone(), look.quiet, Align2::LEFT_CENTER);
-                words_in(ui, under.with_min_x(under.right() - gap::XL * 2.0), &trimmed(line.size, 0), font, look.quiet, Align2::RIGHT_CENTER);
+                words_in(ui, under.with_max_x(under.right() - gap::xl() * 2.0), name, font.clone(), look.quiet, Align2::LEFT_CENTER);
+                words_in(ui, under.with_min_x(under.right() - gap::xl() * 2.0), &trimmed(line.size, 0), font, look.quiet, Align2::RIGHT_CENTER);
                 let text: String = letters.iter().map(|letter| written(Some(&doc.font), letter)).collect();
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, at == now, &text));
                 if response.clicked() && fresh(ui) {

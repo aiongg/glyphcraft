@@ -138,8 +138,8 @@ impl Values {
             None => words(ui, name, &one.style, written(look.text)),
         }
 
-        let field = Rect::from_center_size(pos2(rect.right() - FIELD / 2.0, rect.center().y), vec2(FIELD, size::CONTROL));
-        let room = Rect::from_min_max(pos2(name.right(), rect.top()), pos2(field.left() - gap::M, rect.bottom()));
+        let field = Rect::from_center_size(pos2(rect.right() - FIELD / 2.0, rect.center().y), vec2(FIELD, size::control()));
+        let room = Rect::from_min_max(pos2(name.right(), rect.top()), pos2(field.left() - gap::m(), rect.bottom()));
         if let Some(word) = one.instance.and_then(|at| self.word(ui, cx, font, at)) {
             let scale = (f64::from(EM) / word.em).min(f64::from(room.width() - 6.0) / word.width.max(1.0)).max(0.0) as f32;
             let foot = room.center().y + EM * 0.2;

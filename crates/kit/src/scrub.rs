@@ -361,7 +361,7 @@ pub fn mark(ui: &mut Ui, icon: Option<&str>, words: Option<&str>, enabled: bool)
         let text = ui.fonts_mut(|fonts| fonts.layout_no_wrap(words.to_owned(), font.clone(), look.quiet));
         text.size().x.max(size::ICON)
     });
-    let (rect, _) = ui.allocate_exact_size(vec2(wide + gap::XS, size::CONTROL), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(wide + gap::xs(), size::control()), Sense::hover());
     let middle = pos2(rect.left() + wide / 2.0, rect.center().y);
     if let Some(icon) = icon {
         icons::paint(ui.painter(), middle, icon, size::ICON, if enabled { look.icon } else { look.pale });

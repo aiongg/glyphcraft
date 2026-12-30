@@ -34,7 +34,7 @@ pub fn axis_places(ui: &mut Ui, places: &[AxisPlace], ticks: &[f32], letter: &dy
         letter(ui.painter(), at, Rect::from_min_size(pos2(middle - LETTER.x / 2.0, whole.top()), LETTER));
         // Small and gray: these can't be dragged.
         ui.painter().circle_filled(pos2(middle, line), 3.5, look.quiet);
-        let below = pos2(middle, line + gap::M);
+        let below = pos2(middle, line + gap::m());
         ui.painter().text(below, Align2::CENTER_TOP, &place.number, FontId::proportional(size::WORDS), look.quiet);
     }
 }

@@ -33,21 +33,21 @@ fn heading(ui: &mut Ui, name: &str, count: usize, on: Option<bool>, end: impl Fn
     let mut turned = None;
     super::place::ends(ui, end, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
         if let Some(on) = on {
             turned = check_box(ui, name, on);
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
         }
         let look = Look::of(ui);
         let bold = glyphcraft_kit::controls::font_as(ui, Face::Bold, size::WORDS);
         let width = ui.painter().layout_no_wrap(name.to_owned(), bold, look.text).size().x.ceil() + 1.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
         words_as(ui, rect, name, Face::Bold, look.text);
-        ui.add_space(gap::S);
-        let (rect, _) = ui.allocate_exact_size(vec2(size::CODE, size::CONTROL), Sense::hover());
+        ui.add_space(gap::s());
+        let (rect, _) = ui.allocate_exact_size(vec2(size::CODE, size::control()), Sense::hover());
         words(ui, rect, &count.to_string(), look.quiet);
     });
-    ui.add_space(gap::S);
+    ui.add_space(gap::s());
     turned
 }
 
@@ -71,10 +71,10 @@ type Format<'a> = Option<(&'a str, &'a mut bool, bool)>;
 
 /// A row of formats behind the sign of what they are for.
 fn formats(ui: &mut Ui, icon: &str, row: [Format<'_>; 2]) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let look = Look::of(ui);
     icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, look.quiet);
-    let mut left = rect.left() + size::ICON + gap::M + 2.0;
+    let mut left = rect.left() + size::ICON + gap::m() + 2.0;
     for (name, on, free) in row.into_iter().flatten() {
         let place = rect.with_min_x(left).with_max_x(left + COLUMN);
         let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt((icon, name)).layout(Layout::left_to_right(Align::Center)));
@@ -88,11 +88,11 @@ fn formats(ui: &mut Ui, icon: &str, row: [Format<'_>; 2]) {
         }
         left += COLUMN;
     }
-    ui.add_space(gap::XS);
+    ui.add_space(gap::xs());
 }
 
 fn option(ui: &mut Ui, name: &str, on: &mut bool, picture: Option<OptionPicture>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), OPTION), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), size::row(OPTION)), Sense::hover());
     let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)));
     if let Some(now) = check(&mut row, name, *on) {
         *on = now;
@@ -106,10 +106,10 @@ fn option(ui: &mut Ui, name: &str, on: &mut bool, picture: Option<OptionPicture>
 /// The color tables of the static fonts: which are written, and the palette the SVG table holds.
 fn color_tables(ui: &mut Ui, palettes: usize, format: &mut usize, palette: &mut usize) {
     let mut row = |name: &str, now: usize, choices: &[String]| {
-        let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), OPTION), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), size::row(OPTION)), Sense::hover());
         let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)));
         row.spacing_mut().item_spacing.x = 0.0;
-        let (place, _) = row.allocate_exact_size(vec2(NAMED, size::CONTROL), Sense::hover());
+        let (place, _) = row.allocate_exact_size(vec2(NAMED, size::control()), Sense::hover());
         let text = Look::of(&row).text;
         words(&mut row, place, name, text);
         let width = row.available_width();
@@ -130,18 +130,18 @@ fn color_tables(ui: &mut Ui, palettes: usize, format: &mut usize, palette: &mut 
 
 /// The options that are needed seldom, closed at first.
 fn more(ui: &mut Ui, open: &mut bool, options: impl FnOnce(&mut Ui)) {
-    let (rect, response) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), OPTION), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), size::row(OPTION)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *open, "More"));
     let look = Look::of(ui);
     let icon = if *open { "chevron-down" } else { "chevron-right" };
     icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, look.quiet);
-    words(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), "More", look.text);
+    words(ui, rect.with_min_x(rect.left() + size::ICON + gap::s()), "More", look.text);
     if response.clicked() {
         *open = !*open;
     }
     if *open {
         ui.horizontal_top(|ui| {
-            ui.add_space(size::ICON + gap::S);
+            ui.add_space(size::ICON + gap::s());
             ui.vertical(options);
         });
     }
@@ -283,10 +283,10 @@ impl Export {
         if !several {
             return;
         }
-        ui.add_space(gap::L);
+        ui.add_space(gap::l());
         let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
         ui.painter().hline(line.x_range(), line.center().y, Look::of(ui).rule());
-        ui.add_space(gap::L);
+        ui.add_space(gap::l());
         let on = self.choices.variable;
         if let Some(on) = heading(ui, "Variable", variable.len(), Some(on), |_| {}) {
             self.choices.variable = on;
@@ -317,7 +317,7 @@ impl Export {
                 let [otf, ttf, woff2, woff] = &mut choices.formats;
                 formats(ui, "screen", [Some(("OTF", otf, true)), Some(("TTF", ttf, true))]);
                 formats(ui, "language", [Some(("WOFF2", woff2, web)), Some(("WOFF", woff, web))]);
-                ui.add_space(gap::S);
+                ui.add_space(gap::s());
                 option(ui, "Remove Overlap", &mut choices.remove_overlap, Some(OptionPicture::Overlap));
                 option(ui, "Autohint", &mut choices.autohint, Some(OptionPicture::Hint));
                 more(ui, open, |ui| {
@@ -372,13 +372,13 @@ impl Export {
                 let plain = if choices.truetype { "TTF" } else { "OTF" };
                 formats(ui, "screen", [Some((plain, ttf, true)), None]);
                 formats(ui, "language", [Some(("WOFF2", woff2, web)), Some(("WOFF", woff, web))]);
-                ui.add_space(gap::S);
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+                ui.add_space(gap::s());
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
                 let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("curves").layout(Layout::left_to_right(Align::Center)));
                 {
                     let ui = &mut row;
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    let (rect, _) = ui.allocate_exact_size(vec2(CURVES, size::CONTROL), Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(vec2(CURVES, size::control()), Sense::hover());
                     words(ui, rect, "Curves", Look::of(ui).text);
                     if let Some(at) = Tabs::new("Curves", &["TrueType", "PostScript"], usize::from(!choices.truetype)).fitted().show(ui) {
                         choices.truetype = at == 0;

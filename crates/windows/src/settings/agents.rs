@@ -21,10 +21,10 @@ const BESIDE: f32 = FOLDER + CHOOSE;
 const CLOSED: [(&str, Closed); 3] = [("Start It", Closed::Start), ("Work Without a Window", Closed::Headless), ("Report an Error", Closed::Error)];
 
 pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
-    ui.spacing_mut().item_spacing = vec2(10.0, gap::M);
+    ui.spacing_mut().item_spacing = vec2(10.0, gap::m());
     let Some(shown) = agents::shown(ui.ctx()) else { return };
     let ctx = ui.ctx().clone();
-    row(ui, "", size::CONTROL, |ui| {
+    row(ui, "", size::control(), |ui| {
         if shown.launcher_decides {
             ui.label(RichText::new("The ArtCraft Launcher decides whether AI agents may use the apps.").size(size::WORDS));
         } else if let Some(on) = check(ui, SWITCH, shown.on) {
@@ -39,7 +39,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
             cx.pick_folder_then("Folder for AI Agents", move |_, path| agents::post(&ctx, Change::Folder(path)));
         }
     };
-    row(ui, "Folder", size::CONTROL, |ui| {
+    row(ui, "Folder", size::control(), |ui| {
         let room = if beside { ui.available_width() - CHOOSE } else { ui.available_width() };
         folder(ui, &shown, room);
         if beside {
@@ -47,9 +47,9 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
         }
     });
     if !beside {
-        row(ui, "", size::CONTROL, choose);
+        row(ui, "", size::control(), choose);
     }
-    row(ui, "App Closed", size::CONTROL, |ui| {
+    row(ui, "App Closed", size::control(), |ui| {
         let now = CLOSED.iter().position(|(_, choice)| *choice == shown.closed).unwrap_or(0);
         let names = CLOSED.map(|(name, _)| name.to_owned());
         if let Some((_, choice)) = pick(ui, "App Closed", now, &names, ui.available_width().min(LIST)).and_then(|at| CLOSED.get(at)) {
@@ -58,7 +58,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
     });
     if let Some(problem) = &shown.problem {
         ui.horizontal_top(|ui| {
-            ui.allocate_exact_size(vec2(NAMES, size::CONTROL), Sense::hover());
+            ui.allocate_exact_size(vec2(NAMES, size::control()), Sense::hover());
             ui.add(egui::Label::new(RichText::new(problem).size(size::WORDS).color(Look::of(ui).bad)).wrap());
         });
     }
@@ -67,13 +67,13 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
 /// The folder in a frame, from the home folder on; the whole path under the pointer.
 fn folder(ui: &mut Ui, shown: &Shown, wide: f32) {
     let look = Look::of(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
     let name = shown.folder.as_deref().map(short).unwrap_or_else(|| "None".to_owned());
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("Folder {name}")));
     ui.painter().rect_stroke(rect, CornerRadius::from(size::RADIUS), look.rule(), StrokeKind::Inside);
-    let mark = pos2(rect.left() + gap::S + size::ICON / 2.0, rect.center().y);
+    let mark = pos2(rect.left() + gap::s() + size::ICON / 2.0, rect.center().y);
     icons::paint(ui.painter(), mark, "folder", size::ICON, look.icon);
-    let room = egui::Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::S, rect.top()), pos2(rect.right() - gap::S, rect.bottom()));
+    let room = egui::Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::s(), rect.top()), pos2(rect.right() - gap::s(), rect.bottom()));
     words(ui, room, &name, look.text);
     if let Some(path) = &shown.folder {
         response.on_hover_text(path.display().to_string());

@@ -53,23 +53,23 @@ impl List {
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, rows: &[Row<'_>], chosen: Option<&Key>, pen: Pen<'_>) -> Option<Did> {
         let look = Look::of(ui);
         let mut did = None;
-        let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
+        let head = Rect::from_min_size(rect.min, vec2(rect.width(), size::row(HEAD)));
         under(ui, head);
-        let inner = head.shrink2(vec2(gap::M, 0.0));
+        let inner = head.shrink2(vec2(gap::m(), 0.0));
         let words = inner.with_min_x(inner.left() + FOLD);
         words_as(ui, words, "Contextual Alternates", Face::Bold, look.text);
         let heading = ui.painter().layout_no_wrap("Contextual Alternates".to_owned(), FontId::proportional(size::WORDS), look.text);
-        let count = words.with_min_x(words.left() + heading.size().x + gap::M + gap::XS);
+        let count = words.with_min_x(words.left() + heading.size().x + gap::m() + gap::xs());
         let chevron = if self.folded { "chevron-right" } else { "chevron-down" };
-        icons::paint(ui.painter(), pos2(inner.left() + FOLD / 2.0 - gap::XS, inner.center().y), chevron, 10.0, look.icon);
-        let title = head.with_max_x(inner.right() - size::CONTROL - gap::S);
+        icons::paint(ui.painter(), pos2(inner.left() + FOLD / 2.0 - gap::xs(), inner.center().y), chevron, 10.0, look.icon);
+        let title = head.with_max_x(inner.right() - size::control() - gap::s());
         let fold = ui.interact(title, ui.scope_id().with("fold"), egui::Sense::click());
         fold.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Fold Contextual Alternates"));
         if fold.clicked() && fresh(ui) {
             self.folded = !self.folded;
         }
         words_in(ui, count, &rows.len().to_string(), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
-        let plus = Rect::from_center_size(pos2(inner.right() - size::CONTROL / 2.0, inner.center().y), vec2(size::CONTROL, size::CONTROL));
+        let plus = Rect::from_center_size(pos2(inner.right() - size::control() / 2.0, inner.center().y), vec2(size::control(), size::control()));
         ui.scope_builder(UiBuilder::new().max_rect(plus), |ui| {
             if icon_button(ui, "plus", "New Rule", true) && fresh(ui) {
                 did = Some(Did::New);
@@ -92,12 +92,12 @@ impl List {
         }
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ScrollArea::vertical().id_salt("rules").auto_shrink(false).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = gap::XS;
-                ui.add_space(gap::XS);
+                ui.spacing_mut().item_spacing.y = gap::xs();
+                ui.add_space(gap::xs());
                 let mut places = Vec::with_capacity(rows.len());
                 for (at, row) in rows.iter().enumerate() {
                     let is = chosen == Some(row.key);
-                    let (place, response) = list_row(ui, ("rule", at), is, ROW);
+                    let (place, response) = list_row(ui, ("rule", at), is, size::row(ROW));
                     places.push(response.rect);
                     let title = row.rule.title(&pen.doc.font);
                     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, is, &title));
@@ -173,7 +173,7 @@ impl List {
         let look = Look::of(ui);
         let rule = row.rule;
         let left = place.left() + 20.0;
-        let picture = Rect::from_min_max(pos2(left, place.top() + 2.0), pos2(place.right() - size::ICON - gap::XS, place.top() + 40.0));
+        let picture = Rect::from_min_max(pos2(left, place.top() + 2.0), pos2(place.right() - size::ICON - gap::xs(), place.top() + 40.0));
         let (ink, pale) = if rule.active { (look.ink, look.quiet) } else { (look.pale, look.pale) };
         let o = pen.doc.font.glyphs.iter().find(|g| g.unicodes.first() == Some(&u32::from('o'))).map_or("", |g| &*g.name);
         let letters = picture_of(rule, o, rule.is_rtl(&pen.doc.font), ink, pale);
@@ -200,7 +200,7 @@ impl List {
                 words_in(ui, name, title, FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
             }
         }
-        let sign = pos2(place.right() - size::ICON / 2.0, place.center().y - gap::XS);
+        let sign = pos2(place.right() - size::ICON / 2.0, place.center().y - gap::xs());
         if !rule.never.is_empty() {
             icons::paint(ui.painter(), sign, "warning", size::ICON, look.bad);
         } else if !rule.fits {

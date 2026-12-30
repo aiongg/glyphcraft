@@ -140,10 +140,10 @@ fn glyphs(ui: &Ui, rect: Rect, front: bool, cx: &Cx<'_>) {
     let response = ui.interact(rect, Id::unique("tab.glyphs"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, front, "Glyphs"));
     ground(ui, rect, front, response.hovered());
-    let at = pos2(rect.left() + gap::M + size::ICON / 2.0, rect.center().y);
+    let at = pos2(rect.left() + gap::m() + size::ICON / 2.0, rect.center().y);
     let look = Look::of(ui);
     icons::paint(ui.painter(), at, "view-grid", size::ICON, if front { look.text } else { look.quiet });
-    let words = rect.with_min_x(rect.left() + gap::M + size::ICON + gap::S);
+    let words = rect.with_min_x(rect.left() + gap::m() + size::ICON + gap::s());
     title(ui, words, "Glyphs", front);
     if response.clicked() {
         cx.desk(|_, stand| stand.front = Front::Glyphs);
@@ -162,7 +162,7 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, front: bool, tabs: &mut Tabs, cx: &Cx
     let hovered = ui.rect_contains_pointer(rect);
     ground(ui, rect, front, hovered);
     let close = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
-    let words = rect.with_min_x(rect.left() + gap::M).with_max_x(if hovered { close.left() } else { rect.right() - gap::S });
+    let words = rect.with_min_x(rect.left() + gap::m()).with_max_x(if hovered { close.left() } else { rect.right() - gap::s() });
     title(ui, words, &name, front);
     if hovered && square(ui, close, "close", "Close Tab") || response.middle_clicked() {
         close_tab(cx, id);
@@ -245,7 +245,7 @@ fn name_field(ui: &mut Ui, rect: Rect, id: TabId, front: bool, tabs: &mut Tabs, 
         .text_color(look.text)
         .background_color(look.paper)
         .hint_text("First line");
-    let field = ui.put(rect.shrink2(vec2(gap::S, 4.0)), field);
+    let field = ui.put(rect.shrink2(vec2(gap::s(), 4.0)), field);
     let (enter, escape) = ui.input(|input| (input.key_pressed(Key::Enter), input.key_pressed(Key::Escape)));
     if !(field.lost_focus() || enter || escape) {
         if !field.has_focus() {

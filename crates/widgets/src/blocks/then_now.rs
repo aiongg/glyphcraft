@@ -36,14 +36,14 @@ pub fn then_now(ui: &mut Ui, letters: &[ThenNow], one: OneSize) {
     let columns = ((ui.available_width() / size::THEN_NOW).floor() as usize).max(1);
     // Under the letter a line for its two widths.
     let room = size::THEN_NOW;
-    let height = room + size::SMALL + gap::XS;
+    let height = room + size::SMALL + gap::xs();
     let rows = letters.len().div_ceil(columns);
     ui.spacing_mut().item_spacing.y = 0.0;
     ScrollArea::vertical().id_salt("then and now").auto_shrink(false).show_rows(ui, height, rows, |ui, shown| {
         for row in shown {
             let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
             let wide = line.width() / columns as f32;
-            let (scale, foot) = one.stand(wide - gap::S, room);
+            let (scale, foot) = one.stand(wide - gap::s(), room);
             for (column, letter) in letters.iter().skip(row.saturating_mul(columns)).take(columns).enumerate() {
                 let cell = Rect::from_min_size(pos2(line.left() + column as f32 * wide, line.top()), vec2(wide, height));
                 let width = letter.then.iter().chain(&letter.now).map(|drawing| drawing.1).fold(1.0, f64::max);
@@ -64,7 +64,7 @@ pub fn then_now(ui: &mut Ui, letters: &[ThenNow], one: OneSize) {
                     if moved || resized {
                         let line = |x: f64, color| {
                             let x = at.x + x as f32 * scale;
-                            painter.vline(x, cell.top() + gap::S..=cell.top() + room - gap::XS, Stroke::new(1.0, color));
+                            painter.vline(x, cell.top() + gap::s()..=cell.top() + room - gap::xs(), Stroke::new(1.0, color));
                         };
                         line(0.0, look.quiet);
                         line(*now, look.hand);
@@ -72,7 +72,7 @@ pub fn then_now(ui: &mut Ui, letters: &[ThenNow], one: OneSize) {
                     }
                     if resized {
                         let words = format!("{} → {}", number(*then), number(*now));
-                        let foot = pos2(cell.center().x, cell.bottom() - gap::XS);
+                        let foot = pos2(cell.center().x, cell.bottom() - gap::xs());
                         painter.text(foot, Align2::CENTER_BOTTOM, words, FontId::proportional(size::SMALL), look.text);
                     }
                 }

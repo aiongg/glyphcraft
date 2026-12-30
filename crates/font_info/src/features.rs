@@ -271,15 +271,15 @@ impl Features {
         let checked = checked.as_deref().and_then(|checked| checked.as_ref().ok()).unwrap_or(&none);
         // The list and the page reach to the edges of the window's content.
         let room = ui.available_rect_before_wrap();
-        let whole = Rect::from_min_max(room.min - vec2(gap::M, gap::M), room.max + vec2(gap::M, 0.0));
+        let whole = Rect::from_min_max(room.min - vec2(gap::m(), gap::m()), room.max + vec2(gap::m(), 0.0));
         ui.allocate_rect(room, Sense::hover());
         ui.set_clip_rect(ui.clip_rect().union(whole));
         let edge = whole.left() + if whole.width() < NARROW { LIST_NARROW } else { LIST };
         ui.painter().vline(edge - 0.5, whole.y_range(), Look::of(ui).rule());
-        let list = Rect::from_min_max(whole.min, pos2(edge, whole.bottom())).shrink(gap::S);
+        let list = Rect::from_min_max(whole.min, pos2(edge, whole.bottom())).shrink(gap::s());
         let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(list).layout(Layout::top_down(Align::Min)));
         self.list(&mut side, cx, hand, all, checked);
-        let page = Rect::from_min_max(pos2(edge, whole.top()), whole.max).shrink2(vec2(AROUND, AROUND - gap::S));
+        let page = Rect::from_min_max(pos2(edge, whole.top()), whole.max).shrink2(vec2(AROUND, AROUND - gap::s()));
         let mut side = ui.new_child(UiBuilder::new().id_salt("page").max_rect(page).layout(Layout::top_down(Align::Min)));
         if self.table {
             self.forms.show(&mut side, cx, hand);
@@ -390,9 +390,9 @@ impl Features {
     fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries, checked: &Checked) {
         if let Some(font) = cx.font() {
             self.sift.show(ui, &font.features);
-            ui.add_space(gap::XS);
+            ui.add_space(gap::xs());
         }
-        let height = (ui.available_height() - ROW - size::CONTROL - 2.0 * gap::S).max(ROW);
+        let height = (ui.available_height() - size::row(ROW) - size::control() - 2.0 * gap::s()).max(size::row(ROW));
         let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
         let mut under = room.top();
         ScrollArea::vertical().id_salt("entries").auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
@@ -401,7 +401,7 @@ impl Features {
                 self.adding.open(ui);
             }
             self.rows(ui, cx, hand, Kind::Feature, all, checked);
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
             let mut class = None;
             heading(ui, "Classes", |ui| {
                 menu_button(ui, "plus", "Add a class", true, |ui| {
@@ -430,12 +430,12 @@ impl Features {
                 None => {}
             }
             self.rows(ui, cx, hand, Kind::Class, all, checked);
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
             if heading(ui, "Prefix", |ui| icon_button(ui, "plus", "Add a prefix", true)) {
                 self.then_choose(cx, hand, "font.features.addPrefix", json!({}), true);
             }
             self.rows(ui, cx, hand, Kind::Prefix, all, checked);
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
             self.languages_row(ui, cx, hand, checked.languages);
             under = ui.cursor().top();
         });
@@ -444,7 +444,7 @@ impl Features {
         let ground = ui.interact(ground, ui.scope_id().with("ground"), Sense::click());
         let any = Key::all(all).next().is_some();
         context_menu(ui, &ground, "Features", |ui| self.file_rows(ui, cx, hand, any));
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         ui.horizontal(|ui| {
             if icon_button(ui, "minus", "Delete", self.chosen.is_some() && !self.table) {
                 self.run(cx, hand, "font.features.remove", json!({"entries": self.targets()}));
@@ -464,10 +464,10 @@ impl Features {
 
     fn languages_row(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, count: usize) {
         let look = Look::of(ui);
-        let (rect, response) = list_row(ui, "languages", self.table, ROW);
+        let (rect, response) = list_row(ui, "languages", self.table, size::row(ROW));
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, self.table, "Languages"));
         icons::paint(ui.painter(), pos2(rect.left() + 0.5 * size::ICON, rect.center().y), "language", size::ICON, look.quiet);
-        words(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), "Languages", look.text);
+        words(ui, rect.with_min_x(rect.left() + size::ICON + gap::s()), "Languages", look.text);
         if count > 0 {
             words_in(ui, rect, &count.to_string(), FontId::monospace(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         }
@@ -488,13 +488,13 @@ impl Features {
             }
             let key = Key { kind, index, name: entry.name.clone() };
             let chosen = self.is_chosen(&key);
-            let (rect, response) = list_row(ui, (kind.id(), index), chosen, ROW);
+            let (rect, response) = list_row(ui, (kind.id(), index), chosen, size::row(ROW));
             let shown = shown_name(kind, entry);
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, &entry.name));
             places.push(response.rect);
 
             // One sign: what is wrong with the code, else who writes it.
-            let sign = Rect::from_center_size(pos2(rect.right() - 0.5 * size::ICON, rect.center().y), vec2(size::ICON, ROW));
+            let sign = Rect::from_center_size(pos2(rect.right() - 0.5 * size::ICON, rect.center().y), vec2(size::ICON, size::row(ROW)));
             let here = || checked.faults.iter().filter(|fault| fault.entry.as_ref() == Some(&key));
             if let Some(worst) = here().find(|fault| fault.error).or_else(|| here().next()) {
                 let click = ui.interact(sign, ui.scope_id().with((kind.id(), index, "fault")), Sense::click());
@@ -519,13 +519,13 @@ impl Features {
                 }
             }
 
-            let mut right = sign.left() - gap::S;
+            let mut right = sign.left() - gap::s();
             if kind == Kind::Feature && !entry.name.is_empty() {
                 let font = FontId::monospace(size::SMALL);
                 let wide = ui.painter().layout_no_wrap(entry.name.clone(), font.clone(), look.quiet).size().x.ceil();
                 let tag = Rect::from_min_max(pos2(right - wide, rect.top()), pos2(right, rect.bottom()));
                 words_in(ui, tag, &entry.name, font, look.quiet, Align2::LEFT_CENTER);
-                right = tag.left() - gap::S;
+                right = tag.left() - gap::s();
             }
             let name = Rect::from_min_max(rect.min, pos2(right, rect.bottom()));
             if let Some((_, typed)) = self.naming.as_mut().filter(|(of, _)| *of == key) {
@@ -618,7 +618,7 @@ impl Features {
     fn page(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries, checked: &Checked) {
         let look = Look::of(ui);
         let Some(key) = self.chosen.clone() else {
-            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
             return words(ui, place, "No Features", look.quiet);
         };
         let Some(entry) = key.entry(all) else { return };
@@ -642,15 +642,15 @@ impl Features {
             }
             let note = self.note || !entry.notes.is_empty();
             let field = Line::new("Note", Some(&entry.notes)).lines(NOTE_LINES).cursor(self.note_cursor.clone());
-            let under = size::CONTROL + gap::S + if note { field.height() + gap::S } else { 0.0 };
+            let under = size::control() + gap::s() + if note { field.height() + gap::s() } else { 0.0 };
             let faults: Vec<&Fault> = checked.faults.iter().filter(|fault| fault.entry.as_ref() == Some(&key)).collect();
             let found = self.find.found(&key);
             let shown = Shown { key: &key, code: &entry.code, automatic: entry.automatic, faults: &faults, found: &found, here: self.find.is_open() };
-            let height = (ui.available_height() - under).max(3.0 * size::CONTROL);
+            let height = (ui.available_height() - under).max(3.0 * size::control());
             if let Some(fault) = self.code.show(ui, cx, hand, &shown, height) {
                 self.repair(cx, hand, &key, &fault, &entry.code);
             }
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
             if note {
                 // The button for the note has the same name.
                 let typed = ui.push_id("note", |ui| field.show(ui, ui.available_width())).inner;
@@ -658,7 +658,7 @@ impl Features {
                 if let Some(text) = typed {
                     self.run(cx, hand, "font.features.setNotes", key.with(&[("notes", json!(text))]));
                 }
-                ui.add_space(gap::S);
+                ui.add_space(gap::s());
             }
             ui.horizontal(|ui| self.foot(ui, cx, hand, &key, entry, note, checked));
         });
@@ -673,14 +673,14 @@ impl Features {
             // In code that is typed the room stays free: the first picture must not move what is typed.
             if own {
                 ui.allocate_space(vec2(ui.available_width(), RuleExamples::HIGH));
-                ui.add_space(gap::M);
+                ui.add_space(gap::m());
             }
             return;
         };
         let em = cx.font().map_or(0.0, |font| f64::from(font.units_per_em));
         let open = self.all_examples.as_ref() == Some(key);
         let looked = RuleExamples { examples: &drawn, em, open }.show(ui);
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
         if looked.turned {
             self.all_examples = (!open).then(|| key.clone());
         }
@@ -698,7 +698,7 @@ impl Features {
 
     fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet) {
         let look = Look::of(ui);
-        let row = vec2(ui.available_width(), size::CONTROL);
+        let row = vec2(ui.available_width(), size::control());
         ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
             if entry.automatic || is_generated(key.kind.engine(), &key.name) {
                 let now = usize::from(!entry.automatic);
@@ -707,11 +707,11 @@ impl Features {
                 {
                     self.set_automatic(cx, hand, key, entry, picked == 0);
                 }
-                ui.add_space(gap::M);
+                ui.add_space(gap::m());
             }
             // A box takes all the room it is given.
             let words = ui.painter().layout_no_wrap("Active".to_owned(), FontId::proportional(size::WORDS), look.text).size().x.ceil();
-            let on = ui.allocate_ui(vec2(words + size::ICON + 2.0 * gap::S, size::CONTROL), |ui| check(ui, "Active", !entry.disabled)).inner;
+            let on = ui.allocate_ui(vec2(words + size::ICON + 2.0 * gap::s(), size::control()), |ui| check(ui, "Active", !entry.disabled)).inner;
             if let Some(on) = on {
                 self.run(cx, hand, "font.features.setDisabled", json!({"entries": [key.json()], "disabled": !on}));
             }
@@ -721,22 +721,22 @@ impl Features {
                     let font = FontId::monospace(size::WORDS);
                     ui.painter().layout_no_wrap(key.name.clone(), font, look.text)
                 });
-                let chip = tag.as_ref().map_or(0.0, |tag| tag.size().x + 2.0 * gap::S + gap::M);
+                let chip = tag.as_ref().map_or(0.0, |tag| tag.size().x + 2.0 * gap::s() + gap::m());
                 let font = font_as(ui, Face::Bold, TITLE);
                 let wide = ui.painter().layout_no_wrap(name.clone(), font, look.text).size().x.ceil();
-                let wide = wide.min((ui.available_width() - chip - gap::S).max(0.0));
-                let (place, _) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::hover());
+                let wide = wide.min((ui.available_width() - chip - gap::s()).max(0.0));
+                let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
                 let ink = if key.name.is_empty() { look.quiet } else { look.text };
                 words_as_in(ui, place, &name, Face::Bold, TITLE, ink, Align2::LEFT_CENTER);
                 if let Some(tag) = tag {
-                    ui.add_space(gap::S);
-                    let (chip, _) = ui.allocate_exact_size(tag.size() + vec2(2.0 * gap::S, gap::S), Sense::hover());
+                    ui.add_space(gap::s());
+                    let (chip, _) = ui.allocate_exact_size(tag.size() + vec2(2.0 * gap::s(), gap::s()), Sense::hover());
                     ui.painter().rect_filled(chip, size::RADIUS, look.band);
                     ui.painter().galley(chip.center() - 0.5 * tag.size(), tag, look.text);
                 }
             });
         });
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
     }
 
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet, note: bool, checked: &Checked) {
@@ -785,7 +785,7 @@ impl Features {
             // What is wrong with no entry has no sign in the list.
             if let Some(fault) = checked.faults.iter().find(|fault| fault.entry.is_none()) {
                 let ink = if fault.error { Look::of(ui).bad } else { Look::of(ui).warn };
-                let (place, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+                let (place, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
                 words_in(ui, place, &fault.words, FontId::proportional(size::WORDS), ink, Align2::RIGHT_CENTER);
                 response.on_hover_text(&fault.words);
             }
@@ -957,10 +957,10 @@ fn codes(all: &Entries) -> Vec<(&str, &str)> {
 
 /// A gray heading of the list with what stands at its end; gives what that says.
 fn heading(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> bool) -> bool {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::right_to_left(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::right_to_left(Align::Center), |ui| {
         let pressed = add(ui);
-        let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-        words_in(ui, place.shrink2(vec2(gap::S, 0.0)), name, FontId::proportional(size::SMALL), Look::of(ui).quiet, Align2::LEFT_CENTER);
+        let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
+        words_in(ui, place.shrink2(vec2(gap::s(), 0.0)), name, FontId::proportional(size::SMALL), Look::of(ui).quiet, Align2::LEFT_CENTER);
         pressed
     })
     .inner

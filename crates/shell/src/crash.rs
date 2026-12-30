@@ -84,7 +84,7 @@ fn public(ui: &mut Ui) {
     ui.horizontal(|ui| {
         let (place, _) = ui.allocate_exact_size(vec2(size::ICON, size::ICON), Sense::hover());
         icons::paint(ui.painter(), place.center(), "globe", size::ICON, quiet);
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
         ui.add(Label::new(RichText::new("Public on GitHub").size(size::WORDS).color(quiet)));
     });
 }

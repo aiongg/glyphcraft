@@ -89,7 +89,7 @@ impl Forms {
             }
             add = icon_button(ui, "plus", "Add a language", true);
         });
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         let key = (doc.id, doc.revision, self.added.clone(), self.query.trim().to_owned());
         let table = match &self.made {
             Some((of, table)) if *of == key => Rc::clone(table),
@@ -110,7 +110,7 @@ impl Forms {
         }
         let rows: Vec<&Row> = table.rows.iter().filter(|row| !self.lacking || row.cells.iter().any(is_lacking)).collect();
         if rows.is_empty() || table.columns.is_empty() {
-            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
             let sentence = match () {
                 () if self.lacking => "No form is missing.",
                 () if !self.query.trim().is_empty() && table.rows.is_empty() => "The font has no such letter.",
@@ -125,7 +125,7 @@ impl Forms {
             for row in rows.get(range).unwrap_or_default() {
                 let (rect, _) = ui.allocate_exact_size(vec2(NAME + CELL * (table.columns.len() + 1) as f32, HIGH), Sense::hover());
                 ui.painter().hline(rect.x_range(), rect.bottom(), look.rule());
-                let name = Rect::from_min_size(rect.min, vec2(NAME - gap::S, HIGH));
+                let name = Rect::from_min_size(rect.min, vec2(NAME - gap::s(), HIGH));
                 let upper = Rect::from_min_max(name.min, pos2(name.right(), name.center().y));
                 let shown = row.character.map_or_else(String::new, |c| c.to_string());
                 words_in(ui, upper, &shown, FontId::proportional(size::WORDS), look.text, Align2::LEFT_BOTTOM);
@@ -153,11 +153,11 @@ impl Forms {
     /// The names of the languages; they stay in view.
     fn heads(&self, ui: &mut Ui, table: &Table) {
         let look = Look::of(ui);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
         ui.scope(|ui| {
             ui.set_clip_rect(ui.clip_rect().intersect(rect));
             let place = |at: usize| {
-                Rect::from_min_size(pos2(rect.left() + NAME + CELL * at as f32 - self.slid, rect.top()), vec2(CELL - gap::XS, size::CONTROL))
+                Rect::from_min_size(pos2(rect.left() + NAME + CELL * at as f32 - self.slid, rect.top()), vec2(CELL - gap::xs(), size::control()))
             };
             words_in(ui, place(0), "Normal", FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
             for (at, tags) in table.columns.iter().enumerate() {
@@ -218,7 +218,7 @@ impl Forms {
         let mut add = false;
         // The + stands there as long as the pointer is in the cell.
         if new.is_some() && ui.rect_contains_pointer(place) {
-            let corner = Rect::from_min_size(pos2(place.right() - size::CONTROL, place.top()), vec2(size::CONTROL, size::CONTROL));
+            let corner = Rect::from_min_size(pos2(place.right() - size::control(), place.top()), vec2(size::control(), size::control()));
             let tip = format!("Add a form for {language}");
             add = ui.scope_builder(egui::UiBuilder::new().max_rect(corner), |ui| icon_button(ui, "plus", &tip, true)).inner;
         }

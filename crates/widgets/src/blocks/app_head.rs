@@ -25,10 +25,10 @@ pub fn app_head(ui: &mut Ui, name: &str, under: &str, side: f32) {
     ui.horizontal(|ui| {
         if let Some(icon) = icon(ui) {
             ui.add(egui::Image::new((icon.id(), vec2(side, side))));
-            ui.add_space(gap::M);
+            ui.add_space(gap::m());
         }
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = gap::XS;
+            ui.spacing_mut().item_spacing.y = gap::xs();
             ui.add_space((side / 2.0 - size::LETTER_LARGE).max(0.0));
             ui.label(RichText::new(name).size(size::LETTER_LARGE * 0.75).strong().color(look.text));
             ui.label(RichText::new(under).size(size::WORDS).color(look.quiet));

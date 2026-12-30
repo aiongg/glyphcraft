@@ -166,19 +166,19 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
     let mut names: Vec<Entry<String>> = AXES.iter().map(|(name, ..)| Entry::new((*name).to_owned(), *name)).collect();
     names.extend(MORE_AXES.iter().map(|name| Entry::new((*name).to_owned(), *name)));
     let mut grips = Grips::default();
-    ui.spacing_mut().item_spacing.y = gap::M;
+    ui.spacing_mut().item_spacing.y = gap::m();
     for (at, axis) in font.axes.iter().enumerate() {
         let set = |key: &str, value: Value| hand.run(cx, "font.axes.set", json!({"axis": at, key: value}));
         let look = Look::of(ui);
-        let card = egui::Frame::new().fill(look.paper).stroke(look.rule()).corner_radius(size::RADIUS_MENU).inner_margin(gap::M);
+        let card = egui::Frame::new().fill(look.paper).stroke(look.rule()).corner_radius(size::RADIUS_MENU).inner_margin(gap::m());
         ui.push_id(axis.id, |ui| {
             card.show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = gap::S;
+                ui.spacing_mut().item_spacing.y = gap::s();
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap::S;
+                    ui.spacing_mut().item_spacing.x = gap::s();
                     grips.row(ui, "axis");
-                    ui.allocate_ui(vec2(NAME, size::CONTROL), |ui| {
+                    ui.allocate_ui(vec2(NAME, size::control()), |ui| {
                         ui.set_width(NAME);
                         let combo = ComboBox::new("Name of the axis", Bind::given(shown_name(&axis.tag, &axis.name).to_owned()), &names)
                             .sizing(Sizing::FillWidth)
@@ -218,12 +218,12 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
     }
     for table in &loose {
         let look = Look::of(ui);
-        let card = egui::Frame::new().stroke(look.rule()).corner_radius(size::RADIUS_MENU).inner_margin(gap::M);
+        let card = egui::Frame::new().stroke(look.rule()).corner_radius(size::RADIUS_MENU).inner_margin(gap::m());
         ui.push_id(&table.tag, |ui| {
             card.show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap::S;
+                    ui.spacing_mut().item_spacing.x = gap::s();
                     ui.weak(&table.name);
                     ui.weak(&table.range);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

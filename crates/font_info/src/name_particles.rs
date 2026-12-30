@@ -119,7 +119,7 @@ impl NameParticles {
         let Some(places) = self.places.as_mut() else { return };
         ScrollArea::both().id_salt("places").auto_shrink([false, true]).max_height(PLACES).show(ui, |ui| {
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap::L;
+                ui.spacing_mut().item_spacing.x = gap::l();
                 for (at, (axis, list)) in font.axes.iter().zip(places.iter_mut()).enumerate() {
                     ui.push_id(&axis.tag, |ui| {
                         ui.allocate_ui_with_layout(vec2(COLUMN, 0.0), Layout::top_down(egui::Align::Min), |ui| {
@@ -137,7 +137,7 @@ fn column(ui: &mut Ui, font: &Font, axis: usize, name: &str, places: &mut Vec<Pl
     let look = Look::of(ui);
     let mut add = false;
     ui.horizontal(|ui| {
-        ui.set_min_height(size::CONTROL);
+        ui.set_min_height(size::control());
         ui.label(egui::RichText::new(name).strong().size(size::WORDS).color(look.text));
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
             add = icon_button(ui, "plus", &format!("Add to {name}"), true);
@@ -145,9 +145,9 @@ fn column(ui: &mut Ui, font: &Font, axis: usize, name: &str, places: &mut Vec<Pl
     });
     for (row, place) in places.iter_mut().enumerate() {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
+            ui.spacing_mut().item_spacing.x = gap::s();
             typing(ui, &format!("{name} {}", row + 1), &mut place.number, "", 12, None, NUMBER);
-            typing(ui, &format!("{name} {} name", row + 1), &mut place.name, "–", LONGEST, None, COLUMN - NUMBER - gap::S);
+            typing(ui, &format!("{name} {} name", row + 1), &mut place.name, "–", LONGEST, None, COLUMN - NUMBER - gap::s());
         });
     }
     if add {
@@ -189,7 +189,7 @@ fn free_place(mut taken: Vec<f64>, font: &Font, axis: usize) -> Option<f64> {
 
 impl Part for NameParticles {
     fn room(&self) -> Room {
-        Room::Size([COLUMN * 2.0 + gap::L, 620.0])
+        Room::Size([COLUMN * 2.0 + gap::l(), 620.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -201,7 +201,7 @@ impl Part for NameParticles {
             self.read(ui, cx, font);
         }
         self.columns(ui, font);
-        let (rule, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::L), Sense::hover());
+        let (rule, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::l()), Sense::hover());
         ui.painter().hline(rule.x_range(), rule.center().y, Look::of(ui).rule());
         if self.places.is_none() {
             return;

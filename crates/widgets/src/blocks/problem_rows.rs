@@ -55,23 +55,24 @@ impl<'a> ProblemRows<'a> {
 
     pub fn show(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) -> Option<ProblemHit> {
         let count = self.0.len();
-        let height = count.min(self.1) as f32 * PROBLEM_ROW + 2.0;
+        let height = count.min(self.1) as f32 * size::row(PROBLEM_ROW) + 2.0;
         let mut hit = None;
-        Paper { name: "problems", height, total: count as f32 * PROBLEM_ROW, step: Some(PROBLEM_ROW), ..Paper::default() }.show(
-            ui,
-            |ui, all, seen| {
-                let first = (seen.min / PROBLEM_ROW).floor().max(0.0) as usize;
-                let last = ((seen.max / PROBLEM_ROW).ceil().max(0.0) as usize).min(count);
+        Paper { name: "problems", height, total: count as f32 * size::row(PROBLEM_ROW), step: Some(size::row(PROBLEM_ROW)), ..Paper::default() }
+            .show(ui, |ui, all, seen| {
+                let first = (seen.min / size::row(PROBLEM_ROW)).floor().max(0.0) as usize;
+                let last = ((seen.max / size::row(PROBLEM_ROW)).ceil().max(0.0) as usize).min(count);
                 for at in first..last {
                     let Some(one) = self.0.get(at) else { continue };
-                    let rect = Rect::from_min_size(pos2(all.left(), all.top() + at as f32 * PROBLEM_ROW), vec2(all.width(), PROBLEM_ROW));
+                    let rect = Rect::from_min_size(
+                        pos2(all.left(), all.top() + at as f32 * size::row(PROBLEM_ROW)),
+                        vec2(all.width(), size::row(PROBLEM_ROW)),
+                    );
                     hit = row(ui, at, rect, one, drawn).or(hit);
                     if at + 1 < count {
                         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Look::of(ui).rule());
                     }
                 }
-            },
-        );
+            });
         hit
     }
 }
@@ -89,22 +90,23 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &ProblemRow, drawn: Option<Drawn
     if response.has_focus() {
         edge(ui, rect.shrink(1.0), true);
     }
-    let inner = rect.shrink2(vec2(gap::M, 0.0));
+    let inner = rect.shrink2(vec2(gap::m(), 0.0));
     let (sign, ink) = if one.bad { ("error", look.bad) } else { ("warning", look.warn) };
     if !one.bare {
         icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, inner.center().y), sign, size::ICON, ink);
     }
-    let mut left = inner.left() + size::ICON + gap::M;
+    let mut left = inner.left() + size::ICON + gap::m();
     if let Some(name) = &one.glyph {
         // A letter stands in its place with half an em around it.
-        let place = Rect::from_center_size(pos2(left + GLYPH / 2.0, inner.center().y), vec2(GLYPH + 2.0 * gap::XS, PROBLEM_ROW - gap::XS));
+        let place =
+            Rect::from_center_size(pos2(left + GLYPH / 2.0, inner.center().y), vec2(GLYPH + 2.0 * gap::xs(), size::row(PROBLEM_ROW) - gap::xs()));
         glyph(ui, place, drawn, name, &one.letter, look.ink);
-        left += GLYPH + gap::M;
+        left += GLYPH + gap::m();
     }
     let mut right = inner.right();
     if one.leads {
         icons::paint(ui.painter(), pos2(right - size::ICON / 2.0, inner.center().y), "chevron-right", size::ICON, look.quiet);
-        right -= size::ICON + gap::S;
+        right -= size::ICON + gap::s();
     }
     if let Some(label) = one.button {
         let place = Rect::from_min_max(pos2(right - BUTTON, inner.top()), pos2(right, inner.bottom()));
@@ -112,14 +114,14 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &ProblemRow, drawn: Option<Drawn
         if button(&mut cell, label) && fresh(ui) {
             hit = Some(ProblemHit::Button(at));
         }
-        right = cell.min_rect().left() - gap::M;
+        right = cell.min_rect().left() - gap::m();
     }
     let room = Rect::from_min_max(pos2(left, inner.top()), pos2(right.max(left), inner.bottom()));
     let mut from = left;
     if !about.is_empty() {
         let own = wide(ui, about, Face::Plain, size::WORDS).min(room.width() * 0.6);
         words(ui, room.with_max_x(left + own + 1.0), about, look.text);
-        from += own + gap::M;
+        from += own + gap::m();
     }
     words_in(ui, room.with_min_x(from), &one.words, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
     let clicked = response.clicked();

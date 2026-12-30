@@ -93,9 +93,9 @@ impl Part for Curves {
             let track = Track { left: ui.cursor().left() + EDGE + SIGN, cell: room / 8.0, range };
             self.rows.go_on(ui, cx, target.as_ref(), track, self.lengths.is_current());
             let step_now = self.rows.step().or(step_now);
-            line(ui, size::CONTROL, |ui| {
-                ui.spacing_mut().item_spacing.x = gap::XS;
-                let field = ((wide - size::CONTROL - 2.0 * gap::XS) / 2.0).max(FIELD);
+            line(ui, size::control(), |ui| {
+                ui.spacing_mut().item_spacing.x = gap::xs();
+                let field = ((wide - size::control() - 2.0 * gap::xs()) / 2.0).max(FIELD);
                 handle_field(ui, cx, target.as_ref(), &percents, 0, &of, field, self.rows.drags(0));
                 if icon_button(ui, "compare", "Balance Handles", on)
                     && let Some(target) = &target
@@ -166,7 +166,7 @@ fn typed(words: &str) -> Option<f64> {
 fn handle_field(ui: &mut Ui, cx: &Cx<'_>, target: Option<&Value>, percents: &[[f64; 2]], which: usize, of: &str, width: f32, lit: bool) {
     let name = if which == 0 { "First Handle" } else { "Second Handle" };
     let Some((handle, icon, _)) = SIGNS.get(which).copied() else { return };
-    let place = Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - size::CONTROL / 2.0), vec2(width, size::CONTROL));
+    let place = Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - size::control() / 2.0), vec2(width, size::control()));
     let ends = ends(percents, which);
     // The grid can part handles that are dragged together: the field stays the same one until the button is let go.
     let entered = match ends {

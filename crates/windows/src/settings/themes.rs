@@ -16,9 +16,9 @@ const CELL: egui::Vec2 = egui::vec2(104.0, 96.0);
 pub fn show(ui: &mut Ui) {
     let themes = Themes::of(ui.ctx());
     // The button and the box stay in view under the themes.
-    let room = (ui.available_height() - size::CONTROL - 2.0 * gap::M).max(0.0);
+    let room = (ui.available_height() - size::control() - 2.0 * gap::m()).max(0.0);
     ScrollArea::vertical().id_salt("themes").max_height(room).auto_shrink(false).show(ui, |ui| {
-        ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
+        ui.spacing_mut().item_spacing = vec2(gap::s(), gap::s());
         for dark in [false, true] {
             let (heading, chosen) = if dark { ("Dark", &themes.dark) } else { ("Light", &themes.light) };
             ui.label(egui::RichText::new(heading).strong().color(Look::of(ui).text));
@@ -44,8 +44,8 @@ pub fn show(ui: &mut Ui) {
         }
     });
     line(ui);
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), egui::Layout::left_to_right(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = gap::XL;
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), egui::Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = gap::xl();
         if button(ui, "Add Theme…") {
             ask(ui.ctx(), ThemeAsk::Add);
         }

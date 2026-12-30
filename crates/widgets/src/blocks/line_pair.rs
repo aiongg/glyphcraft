@@ -25,7 +25,7 @@ pub fn line_pair(ui: &mut Ui, spacing: Spacing, widest: f64, line: &dyn Fn(usize
     let usable = all.is_finite() && all > 0.0 && height > 0.0;
     let mut scale = if usable { TALL / all as f32 } else { 0.0 };
     if widest > 0.0 {
-        scale = scale.min((WIDE - 2.0 * PADDING - gap::XS) / widest as f32);
+        scale = scale.min((WIDE - 2.0 * PADDING - gap::xs()) / widest as f32);
     }
     let shown = if usable { all as f32 * scale } else { TALL };
     let (whole, response) = ui.allocate_exact_size(vec2(WIDE, shown + 2.0 * PADDING), Sense::hover());
@@ -44,6 +44,6 @@ pub fn line_pair(ui: &mut Ui, spacing: Spacing, widest: f64, line: &dyn Fn(usize
     }
     for at in 0..2 {
         let top = inside.top() + at as f32 * step as f32 * scale;
-        line(at, pos2(inside.left() + gap::XS, top + spacing.above as f32 * scale), scale);
+        line(at, pos2(inside.left() + gap::xs(), top + spacing.above as f32 * scale), scale);
     }
 }

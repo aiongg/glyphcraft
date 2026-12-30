@@ -216,7 +216,7 @@ impl Part for Metrics {
         }
         list.show(ui, Fill::default());
         let spacing = self.ticked("spacing");
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
         form::row(ui, "Spacing from", |ui| {
             let off: &[usize] = if spacing { &[] } else { &[0, 1, 2, 3] };
             let names = FROM.map(|(name, _, _)| name);

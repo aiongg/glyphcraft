@@ -182,7 +182,7 @@ impl Part for Checks {
             self.marks = Marks::default();
         }
 
-        let all = ui.available_rect_before_wrap().expand(gap::M);
+        let all = ui.available_rect_before_wrap().expand(gap::m());
         let left = Rect::from_min_size(all.min, vec2(left::WIDTH, all.height()));
         let right = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
         let mut deeds = Vec::new();
@@ -277,9 +277,9 @@ fn said(ui: &Ui, rect: Rect, words: &str) -> Rect {
     let look = Look::of(ui);
     let galley =
         ui.painter().layout(words.to_owned(), egui::FontId::proportional(size::WORDS), look.warn, (rect.width() - 2.0 * places::SIDE).max(1.0));
-    let top = rect.bottom() - galley.size().y - gap::M;
+    let top = rect.bottom() - galley.size().y - gap::m();
     ui.painter().galley(pos2(rect.left() + places::SIDE, top), galley, look.warn);
-    rect.with_max_y(top - gap::S)
+    rect.with_max_y(top - gap::s())
 }
 
 impl Checks {

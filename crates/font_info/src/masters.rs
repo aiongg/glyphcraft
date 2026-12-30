@@ -124,12 +124,12 @@ impl Masters {
 
         // The list and the page reach to the edges of the window's content.
         let room = ui.available_rect_before_wrap();
-        let all = Rect::from_min_max(room.min - vec2(gap::M, gap::M), room.max + vec2(gap::M, 0.0));
+        let all = Rect::from_min_max(room.min - vec2(gap::m(), gap::m()), room.max + vec2(gap::m(), 0.0));
         ui.allocate_rect(room, Sense::hover());
         ui.set_clip_rect(ui.clip_rect().union(all));
         let edge = all.left() + LIST;
         ui.painter().vline(edge - 0.5, all.y_range(), Look::of(ui).rule());
-        let list = Rect::from_min_max(all.min, pos2(edge, all.bottom())).shrink(gap::S);
+        let list = Rect::from_min_max(all.min, pos2(edge, all.bottom())).shrink(gap::s());
         let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(list).layout(Layout::top_down(Align::Min)));
         let then = self.list(&mut side, cx, hand);
         let right = Rect::from_min_max(pos2(edge, all.top()), all.max);
@@ -233,9 +233,9 @@ impl Masters {
         let Some(font) = cx.font() else { return };
         let masters: Vec<&Master> = of.as_array().into_iter().flatten().filter_map(|id| font.master(id.as_str()?).ok()).collect();
         let Some(first) = masters.first().copied() else { return };
-        ui.spacing_mut().item_spacing.y = gap::S;
+        ui.spacing_mut().item_spacing.y = gap::s();
         self.head(ui, cx, hand, answer, of, &masters);
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
         let mut taken = None;
         if ui.available_width() < ONE_COLUMN {
             numbers(ui, cx, hand, answer, of, &masters);
@@ -259,7 +259,7 @@ impl Masters {
             part(ui, "Number Values", |_| {});
             for number in &stated {
                 crate::masters::cells(ui, |ui| {
-                    let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
+                    let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::control()), Sense::hover());
                     words(ui, place, number.text("name"), Look::of(ui).text);
                     if let Some(value) = Num::shared(number.text("name"), number.number("value")).show(ui, FIELD) {
                         hand.run(cx, "font.master.setNumber", json!({"masters": of, "number": number.number("index"), "value": value}));
@@ -284,29 +284,29 @@ impl Masters {
         let mut open = false;
         self.sheet.markable_as(ui, &[Mark::of(field)], "Name", None, |sheet, ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap::M;
-                let (place, response) = ui.allocate_exact_size(vec2(ICON_BOX, HEAD), Sense::click());
+                ui.spacing_mut().item_spacing.x = gap::m();
+                let (place, response) = ui.allocate_exact_size(vec2(ICON_BOX, size::row(HEAD)), Sense::click());
                 let what = if same { format!("Icon: {icon}") } else { "Icon: Multiple Values".to_owned() };
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &what));
                 framed(ui, place, &response);
                 if !same {
-                    words(ui, place.shrink(gap::S), "—", look.quiet);
+                    words(ui, place.shrink(gap::s()), "—", look.quiet);
                 } else {
-                    small_letter(ui, cx, doc, first, icon, place.shrink(gap::S));
+                    small_letter(ui, cx, doc, first, icon, place.shrink(gap::s()));
                 }
                 open = response.on_hover_text("Choose the glyph of the icon").clicked();
 
                 let width = ui.available_width().max(1.0);
-                let (place, _) = ui.allocate_exact_size(vec2(width, HEAD), Sense::hover());
+                let (place, _) = ui.allocate_exact_size(vec2(width, size::row(HEAD)), Sense::hover());
                 if self.naming.is_open() {
-                    let mut inside = ui.new_child(UiBuilder::new().max_rect(place.shrink2(vec2(0.0, (HEAD - size::CONTROL) / 2.0))));
+                    let mut inside = ui.new_child(UiBuilder::new().max_rect(place.shrink2(vec2(0.0, (size::row(HEAD) - size::control()) / 2.0))));
                     sheet.name_line(&mut inside, cx, hand, answer, field, width, 1, None, Some("Name"));
                     self.naming.after(ui, place, &text);
                 } else {
                     let response = ui.interact(place, ui.scope_id().with("name"), Sense::click());
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Name: {text}")));
                     framed(ui, place, &response);
-                    let inside = place.shrink2(vec2(gap::M, 0.0));
+                    let inside = place.shrink2(vec2(gap::m(), 0.0));
                     let word = Word::set(&doc.font, &first.id, &text);
                     if field.is("mixed") {
                         words(ui, inside, SEVERAL, look.quiet);
@@ -377,7 +377,7 @@ fn numbers(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, m
     for (at, axis) in rows.into_iter().enumerate() {
         let Some(tag) = font.axes.get(at).map(|axis| axis.tag.as_str()) else { continue };
         ui.push_id(tag, |ui| {
-            field_row(ui, axis.text("name"), size::CONTROL, |ui| {
+            field_row(ui, axis.text("name"), size::control(), |ui| {
                 if let Some(value) = Num::shared("Internal", axis.number("value")).show(ui, FIELD) {
                     hand.run(cx, "font.master.setAxisLocation", json!({"masters": of, "location": {tag: value}}));
                 }
@@ -394,7 +394,7 @@ fn numbers(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, m
         });
     }
     let angle = Row::all(answer, "metrics").into_iter().find(|line| line.is("angle"));
-    field_row(ui, "Italic Angle", size::CONTROL, |ui| {
+    field_row(ui, "Italic Angle", size::control(), |ui| {
         let now = angle.map_or(Some(0.0), |line| line.number("position"));
         if let Some(degrees) = Num::shared("Italic Angle", now).show(ui, FIELD) {
             set_angle(cx, hand, of, angle.and_then(|line| line.number("index")), degrees);
@@ -458,7 +458,7 @@ fn map(ui: &mut Ui, cx: &Cx<'_>, shown: &Master, chosen: &[String]) -> Option<St
             cx.letters.paint_in(ui.painter(), doc, letter, &master.id, place, if chosen { look.ink } else { look.quiet });
         }
     };
-    let widest = ui.available_width() - gap::M;
+    let widest = ui.available_width() - gap::m();
     let taken = master_map(ui, widest, across.len(), up.len().max(1), &cells, &letter)?;
     ids.get(taken).map(|master| master.id.clone())
 }
@@ -565,8 +565,8 @@ fn add_master(cx: &Cx<'_>, hand: &Hand, next: &Next, command: &'static str, para
 }
 
 pub fn cells(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = gap::S;
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = gap::s();
         add(ui);
     });
 }

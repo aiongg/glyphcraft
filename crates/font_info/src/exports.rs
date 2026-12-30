@@ -174,7 +174,7 @@ impl Exports {
         let (all, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let edge = all.left() + LIST;
         ui.painter().vline(edge, all.y_range(), Look::of(ui).rule());
-        let left = Rect::from_min_max(all.min + vec2(0.0, gap::M), pos2(edge - gap::S, all.bottom() - gap::S));
+        let left = Rect::from_min_max(all.min + vec2(0.0, gap::m()), pos2(edge - gap::s(), all.bottom() - gap::s()));
         let right = Rect::from_min_max(pos2(edge + AROUND, all.top()), all.max);
         let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(left));
         let then = self.list(&mut side, cx, hand, font, &at);
@@ -254,7 +254,7 @@ impl Exports {
                 pale_letter(ui.painter(), place, look.pale);
             }
         };
-        let height = (ui.available_height() - size::CONTROL - gap::S).max(size::CONTROL);
+        let height = (ui.available_height() - size::control() - gap::s()).max(size::control());
         let wanted = Cell::new(None);
         let menu = |ui: &mut Ui, row: usize| {
             for (label, want) in [("Duplicate", Want::Duplicate), ("Rename", Want::Rename), ("Delete", Want::Delete)] {
@@ -279,7 +279,7 @@ impl Exports {
                 }
             }
         }
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
         let mut add: Option<(&'static str, Value)> = None;
         ui.horizontal(|ui| {
             menu_button(ui, "plus", "Add", true, |ui| {
@@ -411,7 +411,7 @@ impl Exports {
         if response.has_focus() {
             ui.painter().rect_stroke(place, size::RADIUS_MENU, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
         }
-        let inside = place.shrink2(vec2(gap::M, gap::XS));
+        let inside = place.shrink2(vec2(gap::m(), gap::xs()));
         // A field that was open for other entries is dropped.
         let of = of.to_string();
         let Some((_, mut typed)) = self.typed.take().filter(|(for_these, _)| *for_these == of) else {
@@ -427,7 +427,7 @@ impl Exports {
             }
             return None;
         };
-        let field = Rect::from_center_size(inside.center(), vec2(inside.width(), size::CONTROL));
+        let field = Rect::from_center_size(inside.center(), vec2(inside.width(), size::control()));
         match glyphcraft_kit::controls::field_in_place(ui, field, name, &mut typed) {
             None if glyphcraft_kit::controls::field_escape(ui) => None,
             None => {
@@ -490,7 +490,7 @@ fn none(ui: &mut Ui, cx: &Cx<'_>, font: &Font) {
     } else {
         words_in(ui, place, &font.family_name, FontId::proportional(28.0), Look::of(ui).text, Align2::LEFT_CENTER);
     }
-    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let words = format!("1 file from the master {}", font.master_name(master));
     words_in(ui, line, &words, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);
 }
@@ -502,7 +502,7 @@ pub fn pale_letter(painter: &egui::Painter, place: Rect, ink: egui::Color32) {
 
 /// The line between two parts of a page.
 pub fn rule(ui: &mut Ui) {
-    let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), 2.0 * gap::M), Sense::hover());
+    let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), 2.0 * gap::m()), Sense::hover());
     ui.painter().hline(place.x_range(), place.center().y, Look::of(ui).rule());
 }
 
@@ -709,7 +709,7 @@ impl Narrow {
             let cursor = self.cursor.as_ref().filter(|(of, cursor)| of == id && !cursor.granted()).map(|(_, cursor)| cursor.clone());
             let line = Line::new("Glyph names", text.as_deref()).gray("Names of glyphs, with spaces between them").lines(2).cursor(cursor);
             let entered = tall_row(ui, "", line.height(), |ui| {
-                let width = ui.available_width() - 2.0 * (size::CONTROL + gap::S);
+                let width = ui.available_width() - 2.0 * (size::control() + gap::s());
                 line.show(ui, width)
             });
             if let Some(names) = entered.map(|text| split_names(&text)) {

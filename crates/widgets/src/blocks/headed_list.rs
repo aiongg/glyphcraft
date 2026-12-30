@@ -63,12 +63,12 @@ impl HeadedList<'_> {
             let mut at = 0usize;
             for (number, group) in self.groups.iter().enumerate() {
                 if number > 0 {
-                    ui.add_space(gap::M);
+                    ui.add_space(gap::m());
                 }
-                let (heading, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADING), Sense::hover());
+                let (heading, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(HEADING)), Sense::hover());
                 words_in(
                     ui,
-                    heading.with_min_x(heading.left() + gap::S),
+                    heading.with_min_x(heading.left() + gap::s()),
                     group.heading,
                     FontId::proportional(size::WORDS),
                     look.quiet,
@@ -78,7 +78,7 @@ impl HeadedList<'_> {
                 let mut rows: Vec<Rect> = Vec::with_capacity(group.rows.len());
                 let (mut dragged, mut dropped) = (None, false);
                 for row in &group.rows {
-                    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click_and_drag());
+                    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::click_and_drag());
                     let chosen = self.chosen.contains(&at);
                     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, row.name));
                     rows.push(rect);
@@ -94,9 +94,9 @@ impl HeadedList<'_> {
                         ui.scroll_to_rect(rect, None);
                     }
                     let ink = if row.off { look.quiet } else { look.text };
-                    let picture = Rect::from_min_size(pos2(rect.left() + gap::S, rect.top()), vec2(THUMB, ROW));
+                    let picture = Rect::from_min_size(pos2(rect.left() + gap::s(), rect.top()), vec2(THUMB, size::row(ROW)));
                     (self.picture)(ui, at, picture, row.off);
-                    let words = Rect::from_min_max(pos2(picture.right() + gap::S, rect.top()), rect.max);
+                    let words = Rect::from_min_max(pos2(picture.right() + gap::s(), rect.top()), rect.max);
                     words_in(ui, words, row.name, FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
                     if response.clicked() {
                         keys.take(ui, false);

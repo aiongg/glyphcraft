@@ -255,7 +255,7 @@ impl Export {
         if let Some(page) = page_tabs(ui, &PAGES, self.page) {
             self.page = page;
         }
-        ui.add_space(gap::L);
+        ui.add_space(gap::l());
         let mut checked = Checked::default();
         let count;
         match self.page {
@@ -264,7 +264,7 @@ impl Export {
                 count = self.count(&checked, styles, variable);
                 self.fonts_page(ui, cx, &checked, styles, variable);
                 self.problems(ui, cx, &checked);
-                ui.add_space(gap::L);
+                ui.add_space(gap::l());
                 self.place(ui, cx, true);
             }
             IMAGES => {
@@ -277,7 +277,7 @@ impl Export {
                 self.metrics_page(ui, cx);
             }
         }
-        ui.add_space(gap::L + gap::XS);
+        ui.add_space(gap::l() + gap::xs());
         let install = self.page == FONTS && self.install;
         let folder = self.choices.folder.clone();
         let there = install || (!folder.is_empty() && self.there.is(ui, &folder));

@@ -13,7 +13,9 @@ use glyphcraft_widgets::side_list::{self, Did, Item};
 /// The width of the list of instances.
 const LIST: f32 = 280.0;
 /// The room of the sentences and the buttons at the foot.
-const FOOT: f32 = 2.0 * size::CONTROL + 2.0 * gap::M;
+fn foot_high() -> f32 {
+    2.0 * size::control() + 2.0 * gap::m()
+}
 
 #[derive(Default)]
 struct View {
@@ -128,7 +130,7 @@ impl Part for ExportProject {
             self.none(ui, cx);
             return;
         };
-        let height = (ui.available_height() - FOOT).max(0.0);
+        let height = (ui.available_height() - foot_high()).max(0.0);
         ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| {
             ui.set_min_height(height);
             self.body(ui, cx, &told);
@@ -141,7 +143,7 @@ impl ExportProject {
     fn none(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let look = Look::of(ui);
         ui.label(egui::RichText::new("No export project is open.").size(size::WORDS).color(look.quiet));
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         ui.horizontal(|ui| {
             if button(ui, "New Project") {
                 let font = cx.doc().and_then(|doc| doc.path.clone());
@@ -191,14 +193,14 @@ impl ExportProject {
                 ui.add(egui::Label::new(egui::RichText::new(value.as_deref().unwrap_or("None")).size(size::WORDS)).truncate());
             });
         }
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
         let height = ui.available_height().max(0.0);
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(vec2(LIST, height), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(LIST);
                 self.list(ui, cx, told);
             });
-            let (rule, _) = ui.allocate_exact_size(vec2(gap::L, height), Sense::hover());
+            let (rule, _) = ui.allocate_exact_size(vec2(gap::l(), height), Sense::hover());
             ui.painter().vline(rule.center().x, rule.y_range(), Look::of(ui).rule());
             ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| self.fields(ui, cx, told));
         });
@@ -321,7 +323,7 @@ impl ExportProject {
             ui.label(egui::RichText::new(why).size(size::WORDS).color(Look::of(ui).warn));
         }
         self.words(ui);
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         let mut outlines = self.outlines.unwrap_or([true, false]);
         ui.horizontal(|ui| {
             if button(ui, "Open…") {
@@ -333,7 +335,7 @@ impl ExportProject {
             if button_if(ui, "Close Project", !modified) {
                 act(cx, &self.view, "project.close", json!({}), Some(Vec::new()));
             }
-            ui.add_space(gap::M);
+            ui.add_space(gap::m());
             for (at, name) in [(0, "TTF"), (1, "OTF")] {
                 if let Some(slot) = outlines.get_mut(at)
                     && let Some(on) = check(ui, name, *slot)

@@ -73,7 +73,7 @@ pub enum Said {
 }
 
 fn columns(width: f32) -> usize {
-    (((width - 2.0 * gap::M) / CELL[0]) as usize).max(1)
+    (((width - 2.0 * gap::m()) / CELL[0]) as usize).max(1)
 }
 
 impl Spread {
@@ -84,12 +84,12 @@ impl Spread {
 
     fn grid_height(&self, covered: &Covered<'_>, width: f32) -> f32 {
         let rows = covered.count().div_ceil(columns(width));
-        let most = if self.picked.is_some() { GRID - STRIP } else { GRID };
-        (rows as f32 * CELL[1] + gap::S).min(most)
+        let most = if self.picked.is_some() { GRID - size::row(STRIP) } else { GRID };
+        (rows as f32 * CELL[1] + gap::s()).min(most)
     }
 
     pub fn height(&self, covered: &Covered<'_>, width: f32) -> f32 {
-        self.grid_height(covered, width) + BAR + if self.picked.is_some() { STRIP } else { 0.0 }
+        self.grid_height(covered, width) + size::row(BAR) + if self.picked.is_some() { size::row(STRIP) } else { 0.0 }
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, index: &KernIndex, covered: &Covered<'_>, row: &Row<'_>) -> Option<Said> {
@@ -100,18 +100,18 @@ impl Spread {
         ui.painter().rect_filled(rect, 0.0, look.frame);
         let mut said = None;
         let area = rect.with_max_y(rect.top() + grid);
-        ui.scope_builder(UiBuilder::new().max_rect(area.shrink2(vec2(gap::M, 0.0))), |ui| self.grid(ui, cx, index, covered, row, area));
+        ui.scope_builder(UiBuilder::new().max_rect(area.shrink2(vec2(gap::m(), 0.0))), |ui| self.grid(ui, cx, index, covered, row, area));
         let mut below = area.bottom();
         if let Some((left, right)) = self.picked.clone() {
-            let strip = Rect::from_min_size(pos2(rect.left(), below), vec2(width, STRIP));
+            let strip = Rect::from_min_size(pos2(rect.left(), below), vec2(width, size::row(STRIP)));
             self.strip(ui, cx, index, row, strip, (&left, &right));
             below = strip.bottom();
         }
-        let bar = Rect::from_min_size(pos2(rect.left(), below), vec2(width, BAR)).shrink2(vec2(gap::M, 0.0));
+        let bar = Rect::from_min_size(pos2(rect.left(), below), vec2(width, size::row(BAR))).shrink2(vec2(gap::m(), 0.0));
         ui.painter().hline(rect.x_range(), below, Stroke::new(1.0, look.line));
         words_in(ui, bar, &grouped(covered.count() as u64), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
-        let button = bar.with_min_x(bar.right() - size::CONTROL);
-        ui.scope_builder(UiBuilder::new().max_rect(button.shrink2(vec2(0.0, (BAR - size::CONTROL) / 2.0))), |ui| {
+        let button = bar.with_min_x(bar.right() - size::control());
+        ui.scope_builder(UiBuilder::new().max_rect(button.shrink2(vec2(0.0, (size::row(BAR) - size::control()) / 2.0))), |ui| {
             if icon_button(ui, "line-add", "Show All Glyphs", true) && fresh(ui) {
                 said = Some(Said::AllInALine);
             }
@@ -172,7 +172,7 @@ impl Spread {
         let own = locks.first == Lock::Open || locks.second == Lock::Open;
         let look = Look::of(ui);
         ui.painter().rect_filled(strip, 0.0, look.shade);
-        let inner = strip.shrink2(vec2(gap::S, 8.0));
+        let inner = strip.shrink2(vec2(gap::s(), 8.0));
 
         let shown = inner.with_max_x(inner.left() + 26.0);
         let ink = if own { look.bad } else { look.ink };
@@ -180,7 +180,7 @@ impl Spread {
         picture(ui, cx, doc, row.master, shown.expand2(vec2(0.0, 6.0)), 22.0, &letters);
 
         let arrow = inner.with_min_x(inner.right() - 24.0);
-        let field = Rect::from_min_max(pos2(arrow.left() - gap::XS - 46.0, inner.top()), pos2(arrow.left() - gap::XS, inner.bottom()));
+        let field = Rect::from_min_max(pos2(arrow.left() - gap::xs() - 46.0, inner.top()), pos2(arrow.left() - gap::xs(), inner.bottom()));
         let sides = [(left, "left", locks.first, Position::First), (right, "right", locks.second, Position::Second)];
         let group_of = |name: &str, lock: Lock, position| index.group(name, facing(row.direction, position)).filter(|_| lock != Lock::Ungrouped);
         let font = FontId::proportional(size::SMALL);
@@ -190,13 +190,13 @@ impl Spread {
             Some(group) => wide(format!("@{group}")) + wide(name.to_owned()),
             None => wide(name.to_owned()),
         });
-        let room = (field.left() - shown.right() - 3.0 * gap::XS).max(0.0);
+        let room = (field.left() - shown.right() - 3.0 * gap::xs()).max(0.0);
         let share = (room / (needs[0] + needs[1]).max(1.0)).min(1.25);
         let params = json!({"left": left, "right": right, "master": row.master, "direction": row.direction.name()});
-        let mut from = shown.right() + gap::XS;
+        let mut from = shown.right() + gap::xs();
         for ((name, side, lock, position), need) in sides.into_iter().zip(needs) {
             let place = Rect::from_min_size(pos2(from, inner.top()), vec2(need * share, inner.height()));
-            from = place.right() + gap::XS;
+            from = place.right() + gap::xs();
             let Some(group) = group_of(name, lock, position) else {
                 words_in(ui, place, name, font.clone(), look.text, Align2::CENTER_CENTER);
                 continue;
@@ -253,7 +253,7 @@ impl Spread {
                 let response = ui.interact(field, ui.scope_id().with("value"), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Value of the Pair"));
                 ui.painter().rect(field, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-                words_in(ui, field.shrink2(vec2(gap::S, 0.0)), &number(value), FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
+                words_in(ui, field.shrink2(vec2(gap::s(), 0.0)), &number(value), FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
                 if response.clicked() && fresh(ui) && !row.follows {
                     self.typed = Some(trimmed(value, 1));
                 }

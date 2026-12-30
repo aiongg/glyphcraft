@@ -134,10 +134,10 @@ impl Letters {
     fn one(&mut self, ui: &mut Ui, place: Rect, state: &State, name: &str, room: &mut usize) -> Option<Option<usize>> {
         let look = Look::of(ui);
         let count = state.examples.get(name).map_or(0, Vec::len);
-        let left = place.left() + gap::L - 2.0;
-        let letter = Rect::from_min_size(pos2(left, place.top() + 20.0), vec2(CELLS - gap::L, 22.0));
+        let left = place.left() + gap::l() - 2.0;
+        let letter = Rect::from_min_size(pos2(left, place.top() + 20.0), vec2(CELLS - gap::l(), 22.0));
         words_in(ui, letter, name, FontId::proportional(18.0), look.text, Align2::LEFT_CENTER);
-        let below = Rect::from_min_size(pos2(left, letter.bottom()), vec2(CELLS - gap::L, 16.0));
+        let below = Rect::from_min_size(pos2(left, letter.bottom()), vec2(CELLS - gap::l(), 16.0));
         words_in(ui, below, &count.to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         let Some(row) = self.rows.row(name).map(std::sync::Arc::clone) else {
             turning(ui, pos2(place.left() + CELLS + CELL / 2.0, place.center().y));
@@ -146,7 +146,7 @@ impl Letters {
         let taken = self.rows.taken(name).cloned().unwrap_or_default();
         let several = taken.count() > 1;
         let start = if row.average.is_some() { STEP + APART } else { 0.0 };
-        let wide = start + STEP * row.order.len() as f32 + gap::S;
+        let wide = start + STEP * row.order.len() as f32 + gap::s();
         let room_for_cells = place.with_min_x(place.left() + CELLS);
         let mut clicked = None;
         ui.scope_builder(UiBuilder::new().max_rect(room_for_cells).id_salt(("cells", name)), |ui| {
@@ -248,7 +248,7 @@ impl Letters {
         let (mut x, mut y) = (124.0, 0.0);
         let mut places = Vec::with_capacity(self.absent.len());
         for _ in &self.absent {
-            if x + 22.0 > width - gap::L {
+            if x + 22.0 > width - gap::l() {
                 (x, y) = (124.0, y + ABSENT_LINE);
             }
             places.push((x, y));
@@ -266,7 +266,7 @@ impl Letters {
             return;
         }
         let look = Look::of(ui);
-        let words = Rect::from_min_size(at + vec2(gap::L - 2.0, 0.0), vec2(110.0, ABSENT));
+        let words = Rect::from_min_size(at + vec2(gap::l() - 2.0, 0.0), vec2(110.0, ABSENT));
         words_in(ui, words, "Not on the page", FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
         for (name, (x, y)) in self.absent.iter().zip(self.absent_places(width).0) {
             let middle = at + vec2(x + 8.0, y + ABSENT / 2.0);

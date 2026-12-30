@@ -31,7 +31,7 @@ impl Proof {
         let look = Look::of(ui);
         ui.painter().rect_filled(rect, 0.0, look.pane);
         ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
-        let low = (rect.bottom() - FOOT).max(rect.top());
+        let low = (rect.bottom() - size::row(FOOT)).max(rect.top());
         let above = Rect::from_min_max(rect.min, pos2(rect.right() - 1.0, low));
         let mut scrolled = ui.new_child(UiBuilder::new().max_rect(above).id_salt("choices"));
         ScrollArea::vertical().auto_shrink(false).max_height(above.height()).show(&mut scrolled, |ui| {
@@ -40,19 +40,19 @@ impl Proof {
             ui.painter().hline(line.x_range(), line.center().y, look.rule());
             ui.add_space(14.0);
             ui.horizontal_top(|ui| {
-                ui.add_space(gap::L);
-                let width = rect.width() - 2.0 * gap::L;
+                ui.add_space(gap::l());
+                let width = rect.width() - 2.0 * gap::l();
                 ui.vertical(|ui| {
                     ui.set_width(width);
                     ui.spacing_mut().item_spacing.y = 10.0;
                     self.options(ui, cx, styles, width);
                 });
             });
-            ui.add_space(gap::M);
+            ui.add_space(gap::m());
         });
 
         ui.painter().hline(rect.x_range(), low, look.rule());
-        let foot = Rect::from_min_max(pos2(rect.left() + gap::L, low), pos2(rect.right() - gap::L, rect.bottom()));
+        let foot = Rect::from_min_max(pos2(rect.left() + gap::l(), low), pos2(rect.right() - gap::l(), rect.bottom()));
         let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).id_salt("foot").layout(Layout::right_to_left(Align::Center)));
         foot.spacing_mut().item_spacing.x = 10.0;
         let can = ready.is_some();
@@ -140,16 +140,16 @@ impl Proof {
             }
         }
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap::XS;
+            ui.spacing_mut().item_spacing.x = gap::xs();
             let papers: Vec<String> = PAPERS.iter().map(|one| one.0.to_owned()).collect();
-            let field = width - 2.0 * (size::CONTROL + gap::XS) - gap::XS;
+            let field = width - 2.0 * (size::control() + gap::xs()) - gap::xs();
             if let Some(at) = pick(ui, "Paper", self.paper, &papers, field) {
                 self.paper = at;
                 if let Some(paper) = PAPERS.get(at) {
                     keep(cx, json!({ "paper": paper.1 }));
                 }
             }
-            ui.add_space(gap::XS);
+            ui.add_space(gap::xs());
             if icon_toggle(ui, "page-upright", "Upright", !self.landscape) {
                 self.landscape = false;
             }
@@ -162,7 +162,7 @@ impl Proof {
             && let Some(sizes) = self.sizes.as_mut()
         {
             let field = TextField::new("Sizes".to_owned(), Bind::bound(sizes)).sizing(Sizing::FillWidth).limit(400).id_salt("proof sizes");
-            ui.allocate_ui_with_layout(vec2(width, size::CONTROL), Layout::left_to_right(Align::Min), |ui| {
+            ui.allocate_ui_with_layout(vec2(width, size::control()), Layout::left_to_right(Align::Min), |ui| {
                 ui.set_width(width);
                 field.show(ui);
             });
@@ -194,7 +194,7 @@ impl Proof {
         }
         let on = self.color(cx);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap::XS;
+            ui.spacing_mut().item_spacing.x = gap::xs();
             if sheet == SELECTED {
                 let parts = &mut self.parts;
                 for (icon, tip, on) in [
@@ -281,7 +281,7 @@ impl Proof {
             }
         });
         if let Some(Some(letter)) = letters.get(now) {
-            let origin = pos2(at.x + gap::S, at.y + size::CONTROL - 7.0);
+            let origin = pos2(at.x + gap::s(), at.y + size::control() - 7.0);
             fill(ui.painter(), letter, origin, 19.0 / em, Look::of(ui).text);
         }
         if let Some(taken) = taken {

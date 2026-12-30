@@ -133,7 +133,7 @@ impl Asking {
 
 pub(crate) fn paragraph(ui: &mut Ui, words: &str) {
     ui.label(RichText::new(words).size(size::WORDS).color(Look::of(ui).text));
-    ui.add_space(gap::XS);
+    ui.add_space(gap::xs());
 }
 
 impl App {

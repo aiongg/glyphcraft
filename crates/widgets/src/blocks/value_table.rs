@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words, words_as, words_in};
-use glyphcraft_kit::dialog::ROWS;
+use glyphcraft_kit::dialog::rows_apart;
 use glyphcraft_kit::{Look, gap, size};
 
 use super::busy::turning;
@@ -59,13 +59,13 @@ impl<'a> ValueTable<'a> {
 
     pub fn show(self, ui: &mut Ui) {
         let look = Look::of(ui);
-        let names = self.rows.iter().map(|(name, _)| wide(ui, name, Face::Plain, size::WORDS)).fold(0.0, f32::max) + gap::XL;
+        let names = self.rows.iter().map(|(name, _)| wide(ui, name, Face::Plain, size::WORDS)).fold(0.0, f32::max) + gap::xl();
         let each = (ui.available_width() - names).max(0.0) / self.columns.len().max(1) as f32;
         let cell = |rect: Rect, at: usize| {
             let left = rect.left() + names + at as f32 * each;
-            Rect::from_min_max(pos2(left, rect.top()), pos2(left + each - gap::S, rect.bottom()))
+            Rect::from_min_max(pos2(left, rect.top()), pos2(left + each - gap::s(), rect.bottom()))
         };
-        let (heads, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        let (heads, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
         for (at, name) in self.columns.iter().enumerate() {
             words(ui, cell(heads, at), name, look.quiet);
         }
@@ -73,7 +73,7 @@ impl<'a> ValueTable<'a> {
         for (name, values) in self.rows {
             let changes = values.iter().flatten().any(|value| !value.stays());
             let (rect, response) =
-                ui.allocate_exact_size(vec2(ui.available_width(), if changes { size::TALL } else { size::CONTROL }), Sense::hover());
+                ui.allocate_exact_size(vec2(ui.available_width(), if changes { size::tall() } else { size::control() }), Sense::hover());
             words(ui, rect.with_max_x(rect.left() + names), name, look.text);
             let mut said = (*name).to_owned();
             for (at, value) in values.iter().enumerate() {
@@ -102,14 +102,14 @@ impl<'a> ValueTable<'a> {
     }
 
     fn crossed_out(&self, ui: &mut Ui) {
-        let row = size::CONTROL;
-        let height = lines_seen(self.gone.len()) * row + ROWS;
-        rows(ui, "removed", height, ROWS / 2.0, row, self.gone.len(), |ui, at, rect| {
+        let row = size::control();
+        let height = lines_seen(self.gone.len()) * row + rows_apart();
+        rows(ui, "removed", height, rows_apart() / 2.0, row, self.gone.len(), |ui, at, rect| {
             let Some((whose, what)) = self.gone.get(at) else { return };
             let look = Look::of(ui);
-            let rect = rect.shrink2(vec2(gap::M, 0.0));
+            let rect = rect.shrink2(vec2(gap::m(), 0.0));
             let (left, right) = rect.split_left_right_at_fraction(0.5);
-            words(ui, left.with_max_x(left.right() - gap::S), whose, look.text);
+            words(ui, left.with_max_x(left.right() - gap::s()), whose, look.text);
             words(ui, right, what, look.quiet);
             let long = wide(ui, what, Face::Plain, size::WORDS).min(right.width());
             ui.painter().hline(right.left()..=right.left() + long, right.center().y, Stroke::new(1.0, look.quiet));

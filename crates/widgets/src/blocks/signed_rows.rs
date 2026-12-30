@@ -45,21 +45,21 @@ pub fn signed_rows(ui: &mut Ui, rows: &[SignedRow], height: f32) {
 pub fn signed_rows_told(ui: &mut Ui, rows: &[SignedRow], told: &[String], height: f32) {
     let look = Look::of(ui);
     let font = FontId::proportional(size::WORDS);
-    let before = gap::M + size::ICON + gap::M;
-    let width = ui.available_width() - before - gap::M;
+    let before = gap::m() + size::ICON + gap::m();
+    let width = ui.available_width() - before - gap::m();
     let laid: Vec<(f32, f32, Arc<Galley>)> = rows
         .iter()
         .map(|row| {
             let note = ui.painter().layout_no_wrap(row.note.clone(), font.clone(), look.quiet).size().x.ceil().min(width * 0.5);
-            let wide = if row.note.is_empty() { width } else { width - note - gap::M };
+            let wide = if row.note.is_empty() { width } else { width - note - gap::m() };
             let words = ui.painter().layout(row.words.clone(), font.clone(), look.text, wide.max(1.0));
-            ((words.size().y + 2.0 * gap::S).max(size::GLYPH_ROW), note, words)
+            ((words.size().y + 2.0 * gap::s()).max(size::glyph_row()), note, words)
         })
         .collect();
-    let total = laid.iter().map(|row| row.0).sum::<f32>() + 2.0 * gap::XS;
-    let paper = Paper { name: "signed", height: total.min(height), total, step: Some(size::GLYPH_ROW), ..Paper::default() };
+    let total = laid.iter().map(|row| row.0).sum::<f32>() + 2.0 * gap::xs();
+    let paper = Paper { name: "signed", height: total.min(height), total, step: Some(size::glyph_row()), ..Paper::default() };
     paper.show(ui, |ui, all, seen| {
-        let mut top = gap::XS;
+        let mut top = gap::xs();
         for (at, (row, (high, note, words))) in rows.iter().zip(&laid).enumerate() {
             let place = Rect::from_min_size(pos2(all.left(), all.top() + top), vec2(all.width(), *high));
             let shown = top + high >= seen.min && top <= seen.max;
@@ -68,11 +68,11 @@ pub fn signed_rows_told(ui: &mut Ui, rows: &[SignedRow], told: &[String], height
                 continue;
             }
             let (icon, said) = row.has.icon();
-            let first = place.top() + size::GLYPH_ROW / 2.0;
-            icons::paint(ui.painter(), pos2(place.left() + gap::M + size::ICON / 2.0, first), icon, size::ICON, look.quiet);
+            let first = place.top() + size::glyph_row() / 2.0;
+            icons::paint(ui.painter(), pos2(place.left() + gap::m() + size::ICON / 2.0, first), icon, size::ICON, look.quiet);
             ui.painter().galley(pos2(place.left() + before, place.center().y - words.size().y / 2.0), Arc::clone(words), look.text);
             if !row.note.is_empty() {
-                let end = Rect::from_min_max(pos2(place.right() - gap::M - note, place.top()), pos2(place.right() - gap::M, place.bottom()));
+                let end = Rect::from_min_max(pos2(place.right() - gap::m() - note, place.top()), pos2(place.right() - gap::m(), place.bottom()));
                 words_in(ui, end, &row.note, font.clone(), look.quiet, Align2::RIGHT_CENTER);
             }
             let read = ui.interact(place, ui.scope_id().with(("signed row", at)), Sense::hover());

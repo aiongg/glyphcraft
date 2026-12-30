@@ -91,7 +91,7 @@ impl Part for About {
             ui.ctx().copy_text(format!("GlyphCraft {VERSION}, {} {}", std::env::consts::OS, std::env::consts::ARCH));
         }
         app_head(ui, "GlyphCraft", VERSION, HEAD);
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
         let rows: Vec<OpenRow<'_>> = self.groups.iter().map(|group| OpenRow { name: group.name, end: &group.end, text: &group.text }).collect();
         open_rows(ui, &rows, &mut self.opened, NOTICES);
     }

@@ -98,15 +98,15 @@ impl Components {
         let one = <[Value; 1]>::try_from(params.clone()).ok();
         // The slider goes by whole numbers where there are enough of them; a typed number stays as it is.
         let whole = |value: f64| if high - low >= 10.0 { value.round() } else { value };
-        let slides = plain_row(ui, size::CONTROL, |ui| {
-            let (place, response) = ui.allocate_exact_size(egui::vec2(AXIS, size::CONTROL), egui::Sense::hover());
+        let slides = plain_row(ui, size::control(), |ui| {
+            let (place, response) = ui.allocate_exact_size(egui::vec2(AXIS, size::control()), egui::Sense::hover());
             let look = Look::of(ui);
             let mut named = place;
             if fault.is_some() {
                 // The sign stands before the name; why the slider is off is said under the pointer.
                 let sign = egui::pos2(place.left() + size::ICON / 2.0, place.center().y);
                 icons::paint(ui.painter(), sign, "warning", size::ICON, look.warn);
-                named = named.with_min_x(sign.x + size::ICON / 2.0 + gap::XS);
+                named = named.with_min_x(sign.x + size::ICON / 2.0 + gap::xs());
             }
             words(ui, named, name, look.text);
             response.on_hover_text(fault.unwrap_or(name));

@@ -84,8 +84,8 @@ impl Values {
         let editor = editor.flatten();
         let mut open = false;
         ui.horizontal(|ui| {
-            let width = (ui.available_width() - EDIT - gap::S).max(1.0);
-            let (place, response) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
+            let width = (ui.available_width() - EDIT - gap::s()).max(1.0);
+            let (place, response) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
             let text = if shown.is_none() { SEVERAL.to_owned() } else { in_words(kind, font, shown.unwrap_or(&Value::Null), editor.as_deref()) };
             let ink = Look::of(ui).text;
             words(ui, place, &text, ink);
@@ -242,13 +242,13 @@ fn table(ui: &mut Ui, editor: &Value) -> Option<Value> {
                             pick(ui, label, at, &choices, 90.0).and_then(|at| choices.get(at).map(|choice| json!(choice)))
                         }
                         "number" => {
-                            let (place, _) = ui.allocate_exact_size(vec2(64.0, size::CONTROL), Sense::hover());
+                            let (place, _) = ui.allocate_exact_size(vec2(64.0, size::control()), Sense::hover());
                             words(ui, place, label, Look::of(ui).quiet);
                             Num::new(label, now.parse().unwrap_or(0.0)).show(ui, NUMBER).map(|number| json!(number.round() as i64))
                         }
                         _ => {
                             let narrow = column.get("narrow").and_then(Value::as_bool) == Some(true);
-                            let width = if narrow { NARROW } else { (ui.available_width() - size::CONTROL - gap::S).max(80.0) };
+                            let width = if narrow { NARROW } else { (ui.available_width() - size::control() - gap::s()).max(80.0) };
                             Line::new(label, Some(&now)).gray(label).show(ui, width).map(|text| json!(text))
                         }
                     };
@@ -325,7 +325,7 @@ fn mapping(ui: &mut Ui, font: &Font, shown: Option<&Value>) -> Option<Change> {
             let (mut gone, mut touched) = (None, false);
             line(ui, "head", &axis.name, |ui| {
                 for name in ["Internal", "External"] {
-                    let (place, _) = ui.allocate_exact_size(vec2(NUMBER, size::CONTROL), Sense::hover());
+                    let (place, _) = ui.allocate_exact_size(vec2(NUMBER, size::control()), Sense::hover());
                     words(ui, place, name, Look::of(ui).quiet);
                 }
                 if icon_button(ui, "plus", "Add a point", true) {
@@ -375,8 +375,8 @@ fn mapping(ui: &mut Ui, font: &Font, shown: Option<&Value>) -> Option<Change> {
 fn line(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, name: &str, add: impl FnOnce(&mut Ui)) {
     ui.push_id(id, |ui| {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
-            let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
+            ui.spacing_mut().item_spacing.x = gap::s();
+            let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::control()), Sense::hover());
             words(ui, place, name, Look::of(ui).quiet);
             add(ui);
         });

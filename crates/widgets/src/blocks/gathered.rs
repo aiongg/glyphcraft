@@ -34,7 +34,7 @@ pub struct Gathered<'a> {
 }
 
 fn width(drawn: Drawn<'_>, name: &str) -> f32 {
-    drawn.letters.drawn_width(drawn.doc, name, drawn.master, size::LETTER_LARGE).max(gap::S) + gap::XS
+    drawn.letters.drawn_width(drawn.doc, name, drawn.master, size::LETTER_LARGE).max(gap::s()) + gap::xs()
 }
 
 /// The letters of a set side by side from the left of `room`, as many as there is room for; gives where they end.
@@ -69,13 +69,13 @@ impl<'a> Gathered<'a> {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::PART_BOX), Sense::hover());
         ui.painter().rect_filled(rect, size::RADIUS, look.paper);
         ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-        let inner = rect.shrink2(vec2(gap::M, 0.0));
+        let inner = rect.shrink2(vec2(gap::m(), 0.0));
         let all = !self.sets.is_empty() && self.sets.iter().all(|set| set.on);
         let mut box_row = ui.new_child(UiBuilder::new().max_rect(inner).id_salt(self.name).layout(Layout::left_to_right(Align::Center)));
         if check(&mut box_row, self.name, all).is_some() && fresh(ui) {
             said = Some(Gathering::All);
         }
-        let after = box_row.min_rect().right() + gap::M;
+        let after = box_row.min_rect().right() + gap::m();
         let more = Rect::from_min_max(pos2(after, rect.top()), rect.max);
         let response = ui.interact(more, ui.scope_id().with((self.name, "open")), Sense::click());
         if response.hovered() {
@@ -87,16 +87,16 @@ impl<'a> Gathered<'a> {
         let turn = if self.open { "chevron-down" } else { "chevron-right" };
         icons::paint(ui.painter(), pos2(inner.right() - size::ICON / 2.0, rect.center().y), turn, size::ICON, look.quiet);
         let count = grouped(self.sets.len() as u64);
-        let end = inner.right() - size::ICON - gap::S;
+        let end = inner.right() - size::ICON - gap::s();
         words_in(ui, inner.with_max_x(end), &count, FontId::proportional(size::WORDS), look.quiet, Align2::RIGHT_CENTER);
-        let end = end - wide(ui, &count, Face::Plain, size::WORDS) - gap::M;
+        let end = end - wide(ui, &count, Face::Plain, size::WORDS) - gap::m();
         let mut x = after;
         for set in self.sets {
             let needed: f32 = drawn.map_or(0.0, |drawn| set.letters.iter().map(|name| width(drawn, name)).sum());
             if x + needed > end {
                 break;
             }
-            x = letters(ui, drawn, &set.letters, Rect::from_x_y_ranges(x..=end, rect.y_range()), look.quiet) + gap::M;
+            x = letters(ui, drawn, &set.letters, Rect::from_x_y_ranges(x..=end, rect.y_range()), look.quiet) + gap::m();
         }
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {count}", self.name)));
         if response.clicked() && fresh(ui) {
@@ -112,7 +112,7 @@ impl<'a> Gathered<'a> {
     }
 
     fn list(&self, ui: &mut Ui, drawn: Option<Drawn<'_>>) -> Option<Gathering> {
-        let (row, count, pad) = (size::GLYPH_ROW, self.sets.len(), gap::XS);
+        let (row, count, pad) = (size::glyph_row(), self.sets.len(), gap::xs());
         let total = count as f32 * row + 2.0 * pad;
         let room = room_for(ui, total);
         let height = whole_rows(room, pad, row);
@@ -149,15 +149,15 @@ impl<'a> Gathered<'a> {
                 } else if response.hovered() {
                     ui.painter().rect_filled(place, size::RADIUS, look.hover);
                 }
-                let rest = place.shrink2(vec2(gap::S, 0.0));
+                let rest = place.shrink2(vec2(gap::s(), 0.0));
                 tick(ui, Rect::from_center_size(pos2(rest.left() + BOX / 2.0, rest.center().y), vec2(BOX, BOX)), set.on, false);
                 let name = rest.with_min_x(rest.right() - size::LABEL);
                 words_in(ui, name, &format!("@{}", set.name), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
-                let mark = Rect::from_x_y_ranges(name.left() - size::CONTROL * 2.0..=name.left(), rest.y_range());
+                let mark = Rect::from_x_y_ranges(name.left() - size::control() * 2.0..=name.left(), rest.y_range());
                 if let Some(second) = set.second {
                     side_mark(ui, mark, second);
                 }
-                letters(ui, drawn, &set.letters, Rect::from_x_y_ranges(rest.left() + BOX + gap::M..=mark.left(), rest.y_range()), look.ink);
+                letters(ui, drawn, &set.letters, Rect::from_x_y_ranges(rest.left() + BOX + gap::m()..=mark.left(), rest.y_range()), look.ink);
                 if response.clicked() && fresh(ui) {
                     hand = at;
                     said = Some(Gathering::One(at));

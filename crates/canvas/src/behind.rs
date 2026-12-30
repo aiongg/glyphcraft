@@ -135,10 +135,10 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
                 let highest = heights.iter().all(|other| other.y <= metric.y);
                 let (at, side) = if highest { (y + 1.0, Align2::LEFT_TOP) } else { (y - 1.0, Align2::LEFT_BOTTOM) };
                 let galley = painter.layout_no_wrap(words, FontId::proportional(size::SMALL), look.quiet);
-                let mut place = side.anchor_size(pos2(*sides.start() + gap::XS, at), galley.size());
+                let mut place = side.anchor_size(pos2(*sides.start() + gap::xs(), at), galley.size());
                 // Where two lines are close, the number moves along its line, past the one that stands there.
                 while let Some(other) = written.iter().find(|other| other.intersects(place)) {
-                    place = place.translate(vec2(other.right() + gap::XS - place.left(), 0.0));
+                    place = place.translate(vec2(other.right() + gap::xs() - place.left(), 0.0));
                 }
                 written.push(place);
                 painter.galley(place.min, galley, look.quiet);
@@ -247,6 +247,6 @@ fn line(painter: &Painter, open: &Open<'_>, guide: &Guide, x: f64, color: Color3
     }
     if let Some(name) = guide.name.as_deref().filter(|name| !name.is_empty()) {
         let name: String = name.chars().take(60).collect();
-        painter.text(at + vec2(gap::S, -2.0), Align2::LEFT_BOTTOM, name, FontId::proportional(size::SMALL), color);
+        painter.text(at + vec2(gap::s(), -2.0), Align2::LEFT_BOTTOM, name, FontId::proportional(size::SMALL), color);
     }
 }

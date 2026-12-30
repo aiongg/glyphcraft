@@ -45,7 +45,7 @@ impl<'a> GlyphStrip<'a> {
 
     /// How high so many lines of large letters are.
     pub fn height(lines: usize) -> f32 {
-        lines as f32 * (size::LETTER_CELL + gap::XS) + 2.0 * gap::XS
+        lines as f32 * (size::LETTER_CELL + gap::xs()) + 2.0 * gap::xs()
     }
 
     /// What stands on the paper of large letters while there are none.
@@ -59,12 +59,12 @@ impl<'a> GlyphStrip<'a> {
         let width = ui.available_width();
         let flows = self.signs.len() <= FLOWING;
         let lines = if flows { self.flow(ui, width) } else { Vec::new() };
-        let cell = size::LETTER + gap::S;
-        let columns = ((width + gap::S) / cell).floor().max(1.0) as usize;
+        let cell = size::LETTER + gap::s();
+        let columns = ((width + gap::s()) / cell).floor().max(1.0) as usize;
         let count = if flows { lines.len() } else { self.signs.len().div_ceil(columns) };
-        ScrollArea::vertical().id_salt("letters").auto_shrink(false).show_rows(ui, size::CONTROL, count, |ui, seen| {
+        ScrollArea::vertical().id_salt("letters").auto_shrink(false).show_rows(ui, size::control(), count, |ui, seen| {
             for line in seen {
-                let (rect, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
                 if flows {
                     for (at, left, wide) in lines.get(line).into_iter().flatten() {
                         self.letter(ui, *at, Rect::from_min_size(pos2(rect.left() + left, rect.top()), vec2(*wide, rect.height())));
@@ -82,22 +82,22 @@ impl<'a> GlyphStrip<'a> {
     /// Large letters on paper of their own, each in a cell, as the font has them: for a question about these glyphs. Three
     /// lines are seen; the rest scrolls.
     pub fn show_large(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) {
-        let step = size::LETTER_CELL + gap::XS;
-        let columns = ((ui.available_width() - 2.0 * gap::S + gap::XS) / step).floor().max(1.0) as usize;
+        let step = size::LETTER_CELL + gap::xs();
+        let columns = ((ui.available_width() - 2.0 * gap::s() + gap::xs()) / step).floor().max(1.0) as usize;
         let count = self.signs.len().div_ceil(columns);
         let high = self.lines.map_or_else(|| lines_seen(count), |lines| lines as f32);
-        let height = high * step + 2.0 * gap::XS;
+        let height = high * step + 2.0 * gap::xs();
         if count == 0 && !self.empty.is_empty() {
             Paper { name: "large letters", height, total: height, step: Some(step), ..Paper::default() }.show(ui, |ui, all, _| {
                 words_in(ui, all, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
             });
             return;
         }
-        rows(ui, "large letters", height, gap::XS, step, count, |ui, line, rect| {
+        rows(ui, "large letters", height, gap::xs(), step, count, |ui, line, rect| {
             for at in of_line(line, columns, self.signs.len()) {
                 let Some(sign) = self.signs.get(at) else { continue };
-                let left = rect.left() + gap::S + (at % columns) as f32 * step;
-                let place = Rect::from_min_size(pos2(left, rect.top() + gap::XS / 2.0), vec2(size::LETTER_CELL, size::LETTER_CELL));
+                let left = rect.left() + gap::s() + (at % columns) as f32 * step;
+                let place = Rect::from_min_size(pos2(left, rect.top() + gap::xs() / 2.0), vec2(size::LETTER_CELL, size::LETTER_CELL));
                 if !sign.there {
                     draw(ui, place, sign, size::LETTER_LARGE);
                 } else if !glyph(ui, place, drawn, &sign.name, &sign.letter, Look::of(ui).ink) {
@@ -125,7 +125,7 @@ impl<'a> GlyphStrip<'a> {
                     sign.name.chars().map(|c| fonts.glyph_width(&small, c)).sum()
                 }
             });
-            let wide = wide.ceil().clamp(gap::XS, room.max(gap::XS));
+            let wide = wide.ceil().clamp(gap::xs(), room.max(gap::xs()));
             if lines.is_empty() || left + wide > room {
                 lines.push(Vec::new());
                 left = 0.0;
@@ -133,7 +133,7 @@ impl<'a> GlyphStrip<'a> {
             if let Some(line) = lines.last_mut() {
                 line.push((at, left, wide));
             }
-            left += wide + gap::S;
+            left += wide + gap::s();
         }
         lines
     }

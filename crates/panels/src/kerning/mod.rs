@@ -41,7 +41,7 @@ impl Part for Kerning {
         if cx.doc().is_none() || cx.master().is_none() {
             return;
         }
-        ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
+        ui.spacing_mut().item_spacing = vec2(gap::xs(), gap::s());
         self.pairs.follow(cx);
         self.head(ui, cx);
         if self.touching {
@@ -59,14 +59,14 @@ impl Kerning {
     /// The search with its buttons.
     fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         ui.horizontal(|ui| {
-            let buttons = 4.0 * (size::CONTROL + gap::XS) + RULE + gap::XS;
-            let width = (ui.available_width() - buttons).max(size::CONTROL);
+            let buttons = 4.0 * (size::control() + gap::xs()) + RULE + gap::xs();
+            let width = (ui.available_width() - buttons).max(size::control());
             search(ui, "Find Pair", &mut self.typed, false, width);
             self.pairs.filter(ui, cx);
             if icon_toggle(ui, "pf-intersect", "Letters That Touch", self.touching) {
                 self.touching = !self.touching;
             }
-            let (rect, _) = ui.allocate_exact_size(vec2(RULE, size::CONTROL), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(RULE, size::control()), Sense::hover());
             ui.painter().vline(rect.center().x, rect.shrink(3.0).y_range(), Stroke::new(1.0, Look::of(ui).line));
             if icon_button(ui, "kern-groups", "Kerning Groups…", true) {
                 let side = if self.pairs.direction(cx) == "vertical" { "bottom" } else { "left" };
@@ -101,13 +101,13 @@ struct Columns {
 
 impl Columns {
     fn of(row: Rect) -> Columns {
-        let row = row.shrink2(vec2(gap::S, 0.0));
+        let row = row.shrink2(vec2(gap::s(), 0.0));
         let picture = row.with_max_x(row.left() + PICTURE);
         let value = row.with_min_x(row.right() - VALUE);
-        let from = picture.right() + gap::XS;
-        let width = ((value.left() - gap::XS - from - gap::XS) / 2.0).max(0.0);
+        let from = picture.right() + gap::xs();
+        let width = ((value.left() - gap::xs() - from - gap::xs()) / 2.0).max(0.0);
         let left = Rect::from_min_size(pos2(from, row.top()), vec2(width, row.height()));
-        let right = left.translate(vec2(width + gap::XS, 0.0));
+        let right = left.translate(vec2(width + gap::xs(), 0.0));
         Columns { picture, left, right, value }
     }
 
@@ -116,7 +116,7 @@ impl Columns {
     fn fit(mut self, needs: [f32; 3]) -> Columns {
         let [left, right, value] = needs;
         self.value.min.x = self.value.right() - value;
-        let both = (self.value.left() - self.left.left() - 2.0 * gap::XS).max(0.0);
+        let both = (self.value.left() - self.left.left() - 2.0 * gap::xs()).max(0.0);
         let width = if left + right <= both || left <= both / 2.0 {
             left
         } else if right <= both / 2.0 {
@@ -125,7 +125,7 @@ impl Columns {
             both / 2.0
         };
         self.left.set_width(width);
-        self.right.min.x = self.left.right() + gap::XS;
+        self.right.min.x = self.left.right() + gap::xs();
         self
     }
 }

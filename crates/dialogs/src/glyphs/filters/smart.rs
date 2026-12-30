@@ -33,7 +33,7 @@ impl Part for Smart {
             return;
         }
         self.named.row(ui);
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         self.rules.show(ui, found_height());
         self.found.show(ui, cx, &self.rules);
     }

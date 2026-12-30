@@ -141,7 +141,7 @@ impl Shaped {
             changed_sign(ui, &words);
         }
         if let Some(words) = compiled.as_ref().and_then(|compiled| compiled.wrong.as_deref()) {
-            let (place, sign) = ui.allocate_exact_size(egui::vec2(size::ICON, size::CONTROL), egui::Sense::hover());
+            let (place, sign) = ui.allocate_exact_size(egui::vec2(size::ICON, size::control()), egui::Sense::hover());
             icons::paint(ui.painter(), place.center(), "warning", size::ICON, Look::of(ui).bad);
             sign.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, words));
             sign.on_hover_text(words);

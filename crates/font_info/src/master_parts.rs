@@ -58,21 +58,25 @@ const NAME: f32 = 108.0;
 const HEIGHT: f32 = 62.0;
 const ZONE: f32 = 52.0;
 const ROW: f32 = 28.0;
-const ROWS: f32 = NAME + HEIGHT + ZONE + 2.0 * gap::S;
+fn rows_wide() -> f32 {
+    NAME + HEIGHT + ZONE + 2.0 * gap::s()
+}
 /// The least height of the drawing of the lines.
 const DRAWING: f32 = 180.0;
 /// The columns of a stem, and its drawing.
 const STEM_NAME: f32 = 140.0;
 const STEM_WIDTH: f32 = 64.0;
-const STEM_ROWS: f32 = size::CONTROL + STEM_NAME + STEM_WIDTH + size::CONTROL + 3.0 * gap::S;
+fn stem_rows_wide() -> f32 {
+    size::control() + STEM_NAME + STEM_WIDTH + size::control() + 3.0 * gap::s()
+}
 const STEM_DRAWN: egui::Vec2 = egui::vec2(150.0, 112.0);
 
 /// A rule across the page and the name of what follows, with `add` at the right.
 pub fn part(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    ui.add_space(gap::S);
+    ui.add_space(gap::s());
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().hline(line.x_range(), line.center().y, Look::of(ui).rule());
-    ui.add_space(gap::XS);
+    ui.add_space(gap::xs());
     page::heading(ui, title, add);
 }
 
@@ -222,27 +226,27 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let from = ui.cursor().min;
     let mut drawn: Vec<Height> = Vec::new();
     let mut draggable = Vec::new();
-    let rows = Rect::from_min_size(from, vec2(ROWS.min(width), DRAWING));
+    let rows = Rect::from_min_size(from, vec2(rows_wide().min(width), DRAWING));
     let mut side = ui.new_child(UiBuilder::new().id_salt("lines").max_rect(rows).layout(Layout::top_down(Align::Min)));
-    side.spacing_mut().item_spacing.y = gap::S;
+    side.spacing_mut().item_spacing.y = gap::s();
     for &(line, position, zone) in &lines {
         let at = line.number("index").unwrap_or(0.0) as usize;
         let label = line.label();
-        let row = page::next_row(&side, ROW);
+        let row = page::next_row(&side, size::row(ROW));
         let taken = page.line_drag.as_ref().is_some_and(|drag| drag.line == at);
         let hot = taken || page.line_drag.is_none() && side.rect_contains_pointer(row);
-        drawn.push(Height { at: position, zone, row: beside.then(|| row.top() + size::CONTROL / 2.0), hot });
+        drawn.push(Height { at: position, zone, row: beside.then(|| row.top() + size::control() / 2.0), hot });
         // The baseline stays at 0, and masters that differ have no one line to move.
         let typed = line.text("kind") != "baseline";
         draggable.push((at, line.number("position").filter(|_| typed), label));
         side.push_id(at, |ui| {
             let own = line.text("kind").is_empty();
             // The buttons at the end of the name take their own clicks.
-            let name = if own { None } else { Some(0.0..NAME - 2.0 * size::CONTROL) };
+            let name = if own { None } else { Some(0.0..NAME - 2.0 * size::control()) };
             page.sheet.markable_as(ui, &[Mark::line(at)], label, name, |_, ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap::S;
-                    let (place, _) = ui.allocate_exact_size(vec2(NAME, size::CONTROL), Sense::hover());
+                    ui.spacing_mut().item_spacing.x = gap::s();
+                    let (place, _) = ui.allocate_exact_size(vec2(NAME, size::control()), Sense::hover());
                     if own {
                         let mut inside = ui.new_child(UiBuilder::new().id_salt("own").max_rect(place));
                         if let Some(name) = Line::new("Name", Some(line.text("name"))).show(&mut inside, NAME) {
@@ -257,7 +261,8 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
                             hand.run(cx, "font.master.setMetric", json!({"masters": of, "metric": at, key: value}));
                         }
                     }
-                    let tools = Rect::from_min_size(pos2(place.right() - 2.0 * size::CONTROL, place.top()), vec2(2.0 * size::CONTROL, size::CONTROL));
+                    let tools =
+                        Rect::from_min_size(pos2(place.right() - 2.0 * size::control(), place.top()), vec2(2.0 * size::control(), size::control()));
                     let mut inside = ui.new_child(UiBuilder::new().id_salt("tools").max_rect(tools).layout(Layout::right_to_left(Align::Center)));
                     inside.spacing_mut().item_spacing.x = 0.0;
                     let now = line.text("scope");
@@ -288,9 +293,9 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let tall = side.min_rect().height();
     let word = set(cx, doc, &first.id, "Hxp");
     let place = if beside {
-        Rect::from_min_size(pos2(from.x + ROWS, from.y - gap::S), vec2(width - ROWS, tall.max(DRAWING)))
+        Rect::from_min_size(pos2(from.x + rows_wide(), from.y - gap::s()), vec2(width - rows_wide(), tall.max(DRAWING)))
     } else {
-        Rect::from_min_size(pos2(from.x, from.y + tall + gap::S), vec2(width, DRAWING))
+        Rect::from_min_size(pos2(from.x, from.y + tall + gap::s()), vec2(width, DRAWING))
     };
     let ink = Look::of(ui).ink;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(place));
@@ -314,22 +319,22 @@ pub fn stems(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: 
                 }
             }
         });
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         propose = button(ui, "Propose…");
     });
     let width = ui.available_width();
-    let beside = width >= STEM_ROWS + STEM_DRAWN.x;
+    let beside = width >= stem_rows_wide() + STEM_DRAWN.x;
     let from = ui.cursor().min;
-    let rows = Rect::from_min_size(from, vec2(STEM_ROWS.min(width), STEM_DRAWN.y));
+    let rows = Rect::from_min_size(from, vec2(stem_rows_wide().min(width), STEM_DRAWN.y));
     let mut side = ui.new_child(UiBuilder::new().id_salt("stems").max_rect(rows).layout(Layout::top_down(Align::Min)));
-    side.spacing_mut().item_spacing.y = gap::S;
+    side.spacing_mut().item_spacing.y = gap::s();
     for stem in &stems {
         let at = stem.number("index").unwrap_or(0.0) as usize;
-        let row = page::next_row(&side, size::CONTROL);
+        let row = page::next_row(&side, size::control());
         side.push_id(at, |ui| {
             page.sheet.markable_as(ui, &[Mark::stem(at)], stem.text("name"), None, |_, ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap::S;
+                    ui.spacing_mut().item_spacing.x = gap::s();
                     let level = stem.is("horizontal");
                     let icon = if level { "stem-horizontal" } else { "stem-vertical" };
                     let tip = if level { "Horizontal" } else { "Vertical" };
@@ -361,11 +366,11 @@ pub fn stems(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: 
     let place = if beside {
         Rect::from_min_size(pos2(from.x + width - drawn.x, from.y), drawn)
     } else {
-        Rect::from_min_size(pos2(from.x, from.y + tall + gap::S), drawn)
+        Rect::from_min_size(pos2(from.x, from.y + tall + gap::s()), drawn)
     };
     if let Some(outline) = letter {
         let measured = |level: bool| stems.iter().any(|stem| stem.is("horizontal") == level);
-        stem_marks(ui, place.shrink(gap::XS), &outline, measured(false), measured(true));
+        stem_marks(ui, place.shrink(gap::xs()), &outline, measured(false), measured(true));
     }
     ui.allocate_rect(Rect::from_min_max(from, pos2(from.x + width, place.bottom().max(from.y + tall))), Sense::hover());
 
@@ -403,7 +408,7 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let beside = width >= ONE_COLUMN;
     let from = ui.cursor().min;
     let rows = ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = gap::S;
+        ui.spacing_mut().item_spacing.y = gap::s();
         field_row(ui, "", size::SMALL, |ui| {
             for name in ["Typo", "Hhea", "Win", "Vhea"] {
                 let (place, _) = ui.allocate_exact_size(vec2(STEM_WIDTH, size::SMALL), Sense::hover());
@@ -414,11 +419,11 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
             let marks: Vec<Mark> = keys.iter().filter_map(|key| entry(key)).map(|entry| Mark::of(*entry)).collect();
             ui.push_id(name, |ui| {
                 page.sheet.markable_as(ui, &marks, name, Some(0.0..NAME), |_, ui| {
-                    field_row(ui, name, size::CONTROL, |ui| {
+                    field_row(ui, name, size::control(), |ui| {
                         for key in keys {
                             // A column without a number here keeps its room.
                             if key.is_empty() {
-                                ui.allocate_exact_size(vec2(STEM_WIDTH, size::CONTROL), Sense::hover());
+                                ui.allocate_exact_size(vec2(STEM_WIDTH, size::control()), Sense::hover());
                                 continue;
                             }
                             let now = entry(key);
@@ -474,7 +479,7 @@ pub fn parameters(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answ
     let own: Vec<Row<'_>> = Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())).collect();
     let wide = name_width(ui, own.iter().copied().map(Row::label));
     for entry in own {
-        let name = size::CONTROL + gap::S;
+        let name = size::control() + gap::s();
         sheet.markable_as(ui, &[Mark::of(entry)], entry.label(), Some(name..name + wide - 20.0), |sheet, ui| {
             entry_line(sheet, ui, cx, hand, answer, entry, wide);
         });

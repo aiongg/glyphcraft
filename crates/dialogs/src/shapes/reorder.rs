@@ -231,9 +231,9 @@ impl Part for Reorder {
         };
         let look = Look::of(ui);
         let clicked = ui
-            .allocate_ui_with_layout(egui::vec2(180.0, size::CONTROL), Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = gap::S;
-                let (sign, _) = ui.allocate_exact_size(egui::vec2(size::ICON, size::CONTROL), egui::Sense::hover());
+            .allocate_ui_with_layout(egui::vec2(180.0, size::control()), Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = gap::s();
+                let (sign, _) = ui.allocate_exact_size(egui::vec2(size::ICON, size::control()), egui::Sense::hover());
                 icons::paint(ui.painter(), sign.center(), "warning", size::ICON, look.warn);
                 ui.add(egui::Label::new(egui::RichText::new(&words).color(look.warn)).sense(egui::Sense::click()).selectable(false)).clicked()
             })

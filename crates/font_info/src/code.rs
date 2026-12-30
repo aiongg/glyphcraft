@@ -320,7 +320,7 @@ impl Code {
             }
             return;
         };
-        let place = |at: usize| galley.pos_from_cursor(CCursor::new(at)).translate(pos.to_vec2()).expand2(vec2(0.0, size::CONTROL));
+        let place = |at: usize| galley.pos_from_cursor(CCursor::new(at)).translate(pos.to_vec2()).expand2(vec2(0.0, size::control()));
         if let Some(mut go) = self.go.take() {
             let (from, to) = (letters_before(text, go.bytes.start), letters_before(text, go.bytes.end));
             field.select(ui.ctx(), TextSelection::new(from, to));
@@ -369,7 +369,7 @@ impl Code {
             if top > clip.bottom() {
                 break;
             }
-            ui.painter().text(pos2(margin.right() - gap::S, top), Align2::RIGHT_TOP, row.line, font.clone(), look.quiet);
+            ui.painter().text(pos2(margin.right() - gap::s(), top), Align2::RIGHT_TOP, row.line, font.clone(), look.quiet);
             let here: Vec<&Fault> = faults.iter().filter(|fault| fault.line == row.line).copied().collect();
             let Some(worst) = here.iter().find(|fault| fault.error).or(here.first()) else { continue };
             let ink = if worst.error { look.bad } else { look.warn };
@@ -381,9 +381,12 @@ impl Code {
             let below = text_of_line(&galley, row.line.saturating_add(1)).is_empty();
             let high = bottom - top;
             let room = if below {
-                Rect::from_min_max(pos2(pos.x, bottom + 2.0), pos2(field.rect.right() - gap::S, bottom + high + 6.0))
+                Rect::from_min_max(pos2(pos.x, bottom + 2.0), pos2(field.rect.right() - gap::s(), bottom + high + 6.0))
             } else {
-                Rect::from_min_max(pos2((pos.x + row.end + gap::L).min(field.rect.right() - gap::S), top), pos2(field.rect.right() - gap::S, bottom))
+                Rect::from_min_max(
+                    pos2((pos.x + row.end + gap::l()).min(field.rect.right() - gap::s()), top),
+                    pos2(field.rect.right() - gap::s(), bottom),
+                )
             };
             if room.width() <= 40.0 {
                 continue;
@@ -391,7 +394,7 @@ impl Code {
             ui.painter().rect_filled(room, size::RADIUS, ink.gamma_multiply(0.1));
             let told = ui.interact(room, field.id.with(("said", row.line)), Sense::hover());
             told.on_hover_text(all.join("\n"));
-            let mut inside = room.shrink2(vec2(gap::S, 0.0));
+            let mut inside = room.shrink2(vec2(gap::s(), 0.0));
             if let Some(repair) = here.iter().find(|fault| fault.fix.is_some()) {
                 let title = repair.fix.clone().unwrap_or_default().replace('`', "");
                 let mut words = ui.painter().layout_no_wrap(title.clone(), small.clone(), look.hold);
@@ -399,7 +402,7 @@ impl Code {
                     words = ui.painter().layout_no_wrap("Fix".to_owned(), small.clone(), look.hold);
                 }
                 let place = Rect::from_min_max(
-                    pos2(inside.right() - words.size().x - 2.0 * gap::S, room.top() + 1.0),
+                    pos2(inside.right() - words.size().x - 2.0 * gap::s(), room.top() + 1.0),
                     pos2(inside.right(), room.bottom() - 1.0),
                 );
                 self.repairs.push(place);
@@ -416,7 +419,7 @@ impl Code {
                 if button.on_hover_text(title).clicked() {
                     wanted = Some((*repair).clone());
                 }
-                inside.max.x = place.left() - gap::S;
+                inside.max.x = place.left() - gap::s();
             }
             glyphcraft_kit::controls::words_in(ui, inside, &worst.words, small.clone(), ink, Align2::LEFT_CENTER);
         }
@@ -485,7 +488,7 @@ fn text_of_line(galley: &Galley, line: u64) -> &str {
 fn numbers_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
     let lines = text.bytes().filter(|byte| *byte == b'\n').count().saturating_add(1);
     let digits = lines.to_string().len().max(2);
-    size::ICON + gap::S + ui.ctx().fonts_mut(|fonts| fonts.glyph_width(font, '0')) * digits as f32 + gap::S
+    size::ICON + gap::s() + ui.ctx().fonts_mut(|fonts| fonts.glyph_width(font, '0')) * digits as f32 + gap::s()
 }
 
 /// Where the selection `at` of `before` is in `after`, which differs in one place or more.

@@ -507,7 +507,7 @@ impl Part for InCode {
         if kept == 0 {
             return;
         }
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         headline(ui, "Stays in the code", &Count::Number(kept as u64));
         let part = |rule: &Value, key: &str| rule.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let rules = list(found, "kept").map(|rule| part(rule, "rule").split_whitespace().collect::<Vec<_>>().join(" "));

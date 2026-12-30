@@ -140,7 +140,7 @@ impl Stems {
         let look = &page.look;
         let escape = fresh(ui) && field_escape(ui);
         let enter = fresh(ui) && ui.input(|input| input.key_pressed(Key::Enter));
-        let rect = Rect::from_center_size(rect.center(), vec2(52.0, size::CONTROL));
+        let rect = Rect::from_center_size(rect.center(), vec2(52.0, size::control()));
         let field = egui::TextEdit::singleline(&mut typed.text)
             .id(egui::Id::unique("canvas.stem"))
             .font(FontId::proportional(size::WORDS))

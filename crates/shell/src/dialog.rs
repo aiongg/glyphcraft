@@ -20,8 +20,8 @@ use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowSpec;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Align2, Context, Event, Frame, Key, Margin, Rect, ScrollArea, Style, Ui, UiBuilder, ViewportCommand, pos2, vec2};
-use glyphcraft_kit::dialog::{Button, Dialog, GROUPS, Given, Labels, ROWS, Role, passed_on};
-use glyphcraft_kit::{Room, handbook};
+use glyphcraft_kit::dialog::{Button, Dialog, Given, Labels, Role, groups_apart, passed_on, rows_apart};
+use glyphcraft_kit::{Room, handbook, size};
 
 use crate::fit;
 
@@ -148,8 +148,8 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
     };
 
     let title_bar = Env::of(ui).tokens.tokens().size.bar.title;
-    let highest = if dialog.question { ctx.content_rect().height() - title_bar - GROUPS } else { screen(&ctx) };
-    let room = highest - if dialog.question { AROUND + ASKED } else { AROUND };
+    let highest = if dialog.question { ctx.content_rect().height() - title_bar - groups_apart() } else { screen(&ctx) };
+    let room = highest - if dialog.question { AROUND + size::row(ASKED) } else { AROUND };
     let (width, most) = match dialog.room {
         Room::Size([width, height]) => (width, height.min(room)),
         Room::Wide(width) => (width, room),
@@ -187,7 +187,7 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
         // A filter changes the letters while it is open: its window opens beside them, and again where it was left.
         let shown = if dialog.key == FILTER {
             let here = ctx.content_rect();
-            let beside = pos2(here.right() - GROUPS, here.top() + BARS);
+            let beside = pos2(here.right() - groups_apart(), here.top() + BARS);
             shown.remember(SaveKey::named("glyphcraft.window_filter")).first_place(beside, Align2::RIGHT_TOP)
         } else {
             shown
@@ -228,18 +228,18 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
             fit::on_screen(ui.ctx());
             // The frame knows a "first place" only for what hangs in a window: its own window is moved there.
             if state.looks > 0 {
-                state.looks = if fit::beside(ui.ctx(), opener, GROUPS, BARS) { 0 } else { state.looks - 1 };
+                state.looks = if fit::beside(ui.ctx(), opener, groups_apart(), BARS) { 0 } else { state.looks - 1 };
                 ui.ctx().request_repaint_after(LOOK);
             }
         }
         if apart && !measuring && ui.ctx().cumulative_pass_nr() < TOLD {
             ui.ctx().send_viewport_cmd(ViewportCommand::EnableButtons { close: true, minimized: false, maximize: false });
         }
-        let under = GROUPS - Env::of(ui).tokens.tokens().space.gap.section;
+        let under = groups_apart() - Env::of(ui).tokens.tokens().space.gap.section;
         // craft puts the content right under the bold line of a question.
-        let over = if dialog.question { ROWS } else { 0.0 };
+        let over = if dialog.question { rows_apart() } else { 0.0 };
         Frame::new().inner_margin(Margin { top: over as i8, bottom: under.max(0.0) as i8, ..Margin::ZERO }).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = ROWS;
+            ui.spacing_mut().item_spacing.y = rows_apart();
             if measuring {
                 ui.set_width(width);
                 if matches!(dialog.room, Room::Size(_)) {

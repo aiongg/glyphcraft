@@ -14,7 +14,9 @@ use crate::sheet::{Hand, Mark, Row, Sheet, batch, caution, main_text, tell};
 
 /// The room at the right of the names, for the other languages and for −.
 const SLOT: f32 = 40.0;
-const MINUS: f32 = size::CONTROL;
+fn minus() -> f32 {
+    size::control()
+}
 const FAMILY: f32 = 48.0;
 /// The em of the family name in the font itself, in points.
 const LARGE: f32 = 32.0;
@@ -41,14 +43,14 @@ impl Font {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let Some(answer) = self.sheet.answer(ui, cx, None) else { return };
         let settings = self.settings.get(ui, cx, "font.settings.get", &json!({}));
-        ui.spacing_mut().item_spacing.y = gap::S;
+        ui.spacing_mut().item_spacing.y = gap::s();
         self.family(ui, cx, hand, &answer);
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
         self.names(ui, cx, hand, &answer);
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
         let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
         ui.painter().hline(line.x_range(), line.center().y, Look::of(ui).rule());
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
         if ui.available_width() < TWO_COLUMNS {
             version(ui, cx, hand, &answer);
             size_of(ui, cx, hand, &answer, settings.as_deref());
@@ -70,11 +72,11 @@ impl Font {
         let text = main_text(field).unwrap_or_default();
         let more = Row::find(answer, "general", FAMILY_NAMES);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
-            let width = (ui.available_width() - SLOT - MINUS - gap::S).max(1.0);
+            ui.spacing_mut().item_spacing.x = gap::s();
+            let width = (ui.available_width() - SLOT - minus() - gap::s()).max(1.0);
             let (place, _) = ui.allocate_exact_size(vec2(width, FAMILY), Sense::hover());
             if self.naming.is_open() {
-                let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(place.shrink2(vec2(0.0, (FAMILY - size::CONTROL) / 2.0))));
+                let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(place.shrink2(vec2(0.0, (FAMILY - size::control()) / 2.0))));
                 self.sheet.name_line(&mut inside, cx, hand, answer, field, width, 1, None, Some("Family Name"));
                 self.naming.after(ui, place, &text);
             } else {
@@ -85,9 +87,9 @@ impl Font {
                 let edge = if response.has_focus() { Stroke::new(2.0, look.hold) } else { Stroke::new(1.0, look.edge) };
                 ui.painter().rect_stroke(place, size::RADIUS, edge, StrokeKind::Inside);
                 if text.is_empty() {
-                    words(ui, place.shrink2(vec2(gap::M, 0.0)), "Family Name", look.quiet);
+                    words(ui, place.shrink2(vec2(gap::m(), 0.0)), "Family Name", look.quiet);
                 } else {
-                    drawn_name(ui, cx, place.shrink2(vec2(gap::M, 0.0)), &text);
+                    drawn_name(ui, cx, place.shrink2(vec2(gap::m(), 0.0)), &text);
                 }
                 if response.on_hover_cursor(egui::CursorIcon::Text).on_hover_text("Family Name").clicked() {
                     self.naming.open();
@@ -107,7 +109,7 @@ impl Font {
     fn globe(&mut self, ui: &mut Ui, answer: &Answer, (key, label): (&str, &str), more: Option<Row<'_>>, text: &str) {
         let languages = more.map(Row::languages).unwrap_or_default();
         let count = languages.iter().filter(|(tag, _)| *tag != "dflt").count();
-        let (place, _) = ui.allocate_exact_size(vec2(SLOT, size::CONTROL), Sense::hover());
+        let (place, _) = ui.allocate_exact_size(vec2(SLOT, size::control()), Sense::hover());
         let response = ui.interact(place, ui.scope_id().with(("globe", key)), Sense::click());
         let tip = if count == 0 { "Add a language" } else { "Other languages" };
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{tip}: {label}")));
@@ -116,7 +118,7 @@ impl Font {
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
         }
         let ink = if count == 0 { look.quiet } else { look.hold };
-        let at = pos2(place.left() + gap::XS + size::ICON / 2.0, place.center().y);
+        let at = pos2(place.left() + gap::xs() + size::ICON / 2.0, place.center().y);
         glyphcraft_kit::icons::paint(ui.painter(), at, "language", size::ICON, ink);
         if count > 0 {
             words(ui, place.with_min_x(at.x + size::ICON / 2.0 + 2.0), &count.to_string(), ink);
@@ -164,17 +166,17 @@ impl Font {
 
     fn name_row(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, name: Row<'_>, url: Option<Row<'_>>) {
         let text = main_text(name);
-        let room = (ui.available_width() - NAME - SLOT - MINUS - 2.0 * gap::S).max(80.0);
+        let room = (ui.available_width() - NAME - SLOT - minus() - 2.0 * gap::s()).max(80.0);
         let is_address = name.key().ends_with("URL");
         let width = match name.key() {
             "vendorID" => 70.0,
-            _ if url.is_some() => (room - gap::S) / 2.0,
+            _ if url.is_some() => (room - gap::s()) / 2.0,
             _ => room,
         };
         let long = |text: &str| {
             text.contains('\n')
                 || ui.painter().layout_no_wrap(text.to_owned(), egui::FontId::proportional(size::WORDS), egui::Color32::BLACK).size().x
-                    > width - 2.0 * gap::M
+                    > width - 2.0 * gap::m()
         };
         let lines = match name.key() {
             "descriptions" | "sampleTexts" => 2,
@@ -186,7 +188,7 @@ impl Font {
         let shown = page::in_hand(ui, page::next_row(ui, height));
         let mut remove: Vec<Row<'_>> = Vec::new();
         ui.push_id(name.key(), |ui| {
-            self.sheet.markable_as(ui, &marks, name.label(), Some(0.0..NAME - gap::S), |sheet, ui| {
+            self.sheet.markable_as(ui, &marks, name.label(), Some(0.0..NAME - gap::s()), |sheet, ui| {
                 field_row(ui, name.label(), height, |ui| {
                     sheet.name_line(ui, cx, hand, answer, name, width, lines, is_address.then_some("link"), None);
                     if let Some(url) = url {
@@ -196,15 +198,15 @@ impl Font {
             });
             // The fields come first; what stands after them is placed on their line.
             let top = ui.min_rect().bottom() - height;
-            let left = ui.min_rect().left() + NAME + room + gap::S;
-            let place = egui::Rect::from_min_size(pos2(left, top), vec2(SLOT + MINUS + gap::S, size::CONTROL));
+            let left = ui.min_rect().left() + NAME + room + gap::s();
+            let place = egui::Rect::from_min_size(pos2(left, top), vec2(SLOT + minus() + gap::s(), size::control()));
             let mut end =
                 ui.new_child(egui::UiBuilder::new().id_salt("end").max_rect(place).layout(egui::Layout::left_to_right(egui::Align::Center)));
-            end.spacing_mut().item_spacing.x = gap::S;
+            end.spacing_mut().item_spacing.x = gap::s();
             if name.editor_kind() == "languages" {
                 self.globe(&mut end, answer, (name.key(), name.label()), Some(name), text.as_deref().unwrap_or_default());
             } else {
-                end.allocate_exact_size(vec2(SLOT, size::CONTROL), Sense::hover());
+                end.allocate_exact_size(vec2(SLOT, size::control()), Sense::hover());
             }
             let removable: Vec<Row<'_>> = [Some(name), url].into_iter().flatten().filter(|row| row.is("removable")).collect();
             match removable.as_slice() {
@@ -279,16 +281,16 @@ fn set(cx: &Cx<'_>, hand: &Hand, key: &str, value: Value) {
 fn version(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer) {
     let field = |key: &str| Row::find(answer, "general", key);
     let fixed = field("versionString").and_then(Row::value).and_then(Value::as_str).is_some_and(|text| !text.is_empty() && !text.contains('%'));
-    field_row(ui, "Version", size::CONTROL, |ui| {
+    field_row(ui, "Version", size::control(), |ui| {
         if let Some(major) = Num::new("Version, before the point", number(answer, "versionMajor")).plain().show(ui, 44.0) {
             set(cx, hand, "versionMajor", json!(major.round() as i64));
         }
-        let (place, _) = ui.allocate_exact_size(vec2(4.0, size::CONTROL), Sense::hover());
+        let (place, _) = ui.allocate_exact_size(vec2(4.0, size::control()), Sense::hover());
         words(ui, place, ".", Look::of(ui).text);
         if let Some(minor) = Num::new("Version, after the point", number(answer, "versionMinor")).plain().digits(3).show(ui, 54.0) {
             set(cx, hand, "versionMinor", json!(minor.round() as i64));
         }
-        let (both, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+        let (both, _) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
         let (upper, lower) = both.split_top_bottom_at_y(both.center().y);
         for (place, icon, tip, delta) in [(upper, "chevron-up", "Raise by one", 1), (lower, "chevron-down", "Lower by one", -1)] {
             if delta > 0 || number(answer, "versionMinor") > 0.0 {
@@ -308,7 +310,7 @@ fn version(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer) {
             sign(ui, "Apps show the Version String above. It doesn’t follow this number.");
         }
     });
-    field_row(ui, "Created", size::CONTROL, |ui| {
+    field_row(ui, "Created", size::control(), |ui| {
         let stored = field("date").and_then(Row::value).and_then(Value::as_str).unwrap_or_default();
         if let Some(text) = Line::new("Creation Date", Some(&short_date(stored))).gray("No date").tip("In UTC").show(ui, 150.0) {
             match long_date(&text) {
@@ -323,7 +325,7 @@ fn version(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer) {
 }
 
 fn size_of(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, settings: Option<&Value>) {
-    field_row(ui, "Units per Em", size::CONTROL, |ui| {
+    field_row(ui, "Units per Em", size::control(), |ui| {
         if let Some(units) = Num::new("Units per Em", number(answer, "unitsPerEm")).show(ui, 70.0) {
             set(cx, hand, "unitsPerEm", json!(units.round() as i64));
         }
@@ -332,21 +334,21 @@ fn size_of(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, settings: Opt
         }
     });
     tell(ui, Row::find(answer, "general", "unitsPerEm").into_iter().flat_map(Row::sentences));
-    field_row(ui, "Grid", size::CONTROL, |ui| {
+    field_row(ui, "Grid", size::control(), |ui| {
         let grid = settings.and_then(|all| all.get("gridSpacing")).and_then(Value::as_f64);
         if let Some(grid) = Num::new("Grid", grid.unwrap_or(1.0)).enabled(grid.is_some()).show(ui, 70.0) {
             hand.run(cx, "font.settings.set", json!({"gridSpacing": grid}));
         }
         if grid == Some(0.0) {
-            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
             words(ui, place, "No rounding", Look::of(ui).quiet);
         }
     });
-    field_row(ui, "Arrow Keys", size::CONTROL, |ui| {
+    field_row(ui, "Arrow Keys", size::control(), |ui| {
         let (held, wide) = if cfg!(target_os = "macos") { (["⇧", "⌘"], size::ICON) } else { (["Shift", "Ctrl"], 30.0) };
         let keys = [("keyboardIncrementShift", 10.0), ("keyboardIncrementCmd", 100.0)];
         for (held, (key, usual)) in held.into_iter().zip(keys) {
-            let (place, _) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::hover());
+            let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
             words(ui, place, held, Look::of(ui).quiet);
             let step = settings.and_then(|all| all.get(key)).and_then(Value::as_f64);
             if let Some(step) = Num::new(&format!("Arrow key step with {held}"), step.unwrap_or(usual)).enabled(step.is_some()).show(ui, 54.0) {

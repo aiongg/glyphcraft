@@ -136,7 +136,7 @@ impl Editor {
     /// Shows the fields; `Some(true)` once what they hold is wanted, `Some(false)` when it is given up.
     pub(super) fn show(&mut self, ui: &mut Ui, here: &Here<'_>) -> Option<bool> {
         let new = self.is_new();
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
         words_as(ui, rect, self.title(), Face::Bold, Look::of(ui).text);
         match self {
             Editor::Name { .. } => return None,
@@ -155,7 +155,7 @@ impl Editor {
                         if let Some(entered) = number_or_empty(ui, &format!("{} from", axis.tag), *from, true, NUMBER) {
                             *from = entered;
                         }
-                        ui.add_space(gap::XS);
+                        ui.add_space(gap::xs());
                         if let Some(entered) = number_or_empty(ui, &format!("{} to", axis.tag), *to, true, NUMBER) {
                             *to = entered;
                         }
@@ -181,7 +181,7 @@ impl Editor {
                     if let Some(entered) = number(ui, "Axis from", Some(*min), true, NUMBER) {
                         *min = entered;
                     }
-                    ui.add_space(gap::XS);
+                    ui.add_space(gap::xs());
                     if let Some(entered) = number(ui, "Axis to", Some(*max), true, NUMBER) {
                         *max = entered;
                     }

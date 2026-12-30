@@ -34,10 +34,10 @@ impl<'a> BuiltFrom<'a> {
             row(ui, 0, rect, one, before, after, true);
             return;
         }
-        let height = lines_seen(self.glyphs.len()) * ROW + 2.0 * gap::XS;
-        rows(ui, "built from", height, gap::XS, ROW, self.glyphs.len(), |ui, at, rect| {
+        let height = lines_seen(self.glyphs.len()) * ROW + 2.0 * gap::xs();
+        rows(ui, "built from", height, gap::xs(), ROW, self.glyphs.len(), |ui, at, rect| {
             let Some(one) = self.glyphs.get(at) else { return };
-            row(ui, at, rect.shrink2(vec2(gap::S, 0.0)), one, before, after, false);
+            row(ui, at, rect.shrink2(vec2(gap::s(), 0.0)), one, before, after, false);
         });
     }
 }
@@ -66,20 +66,20 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &Built, before: Option<Drawn<'_>>, a
     if one.parts.is_empty() {
         return;
     }
-    let mut left = own.right() + gap::L;
+    let mut left = own.right() + gap::l();
     icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, rect.center().y), "becomes", size::ICON, look.quiet);
-    left += size::ICON + gap::L;
+    left += size::ICON + gap::l();
     for (nth, part) in one.parts.iter().enumerate() {
         let drawing = after.filter(|after| after.has(part));
         let inner = if drawing.is_some() { width(drawing, part) } else { wide(ui, part, Face::Plain, size::SMALL) };
         let place = Rect::from_min_size(
             pos2(left, rect.center().y - size::PART_BOX / 2.0),
-            vec2((inner + 2.0 * gap::S).max(size::LETTER_CELL), size::PART_BOX),
+            vec2((inner + 2.0 * gap::s()).max(size::LETTER_CELL), size::PART_BOX),
         );
         if place.right() > rect.right() {
             words_in(
                 ui,
-                rect.with_min_x(left.min(rect.right() - gap::L)),
+                rect.with_min_x(left.min(rect.right() - gap::l())),
                 "…",
                 FontId::proportional(size::WORDS),
                 look.quiet,
@@ -91,9 +91,9 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &Built, before: Option<Drawn<'_>>, a
         ui.painter().rect_stroke(place, size::RADIUS, Stroke::new(1.0, look.quiet), StrokeKind::Inside);
         match drawing {
             Some(drawn) => drawn.letters.paint_middle(ui.painter(), drawn.doc, part, drawn.master, place, size::LETTER_ASKED, look.ink),
-            None => words_in(ui, place.shrink(gap::XS), part, FontId::proportional(size::SMALL), look.text, egui::Align2::CENTER_CENTER),
+            None => words_in(ui, place.shrink(gap::xs()), part, FontId::proportional(size::SMALL), look.text, egui::Align2::CENTER_CENTER),
         }
         ui.interact(place, id.with(nth), Sense::HOVER).on_hover_text(part);
-        left = place.right() + gap::S;
+        left = place.right() + gap::s();
     }
 }

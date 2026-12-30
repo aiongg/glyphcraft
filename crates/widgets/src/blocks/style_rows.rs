@@ -65,7 +65,7 @@ impl<'a> StyleRows<'a> {
         let look = Look::of(ui);
         let count = self.rows.len();
         let shown = if count > self.seen { self.seen as f32 + CUT } else { count as f32 };
-        let high = (shown * ROW).ceil() + 2.0;
+        let high = (shown * size::row(ROW)).ceil() + 2.0;
         let under = if self.letters.is_empty() { 0.0 } else { LETTERS };
         let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), high + under), Sense::hover());
         ui.painter().rect_filled(whole, size::RADIUS, look.paper);
@@ -73,25 +73,28 @@ impl<'a> StyleRows<'a> {
         let place = whole.with_max_y(whole.top() + high);
         let mut inner = ui.new_child(UiBuilder::new().max_rect(place).id_salt(self.name));
         inner.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        let total = count as f32 * ROW;
-        Paper { name: self.name, height: high, total, step: Some(ROW), bare: true, ..Paper::default() }.show(&mut inner, |ui, all, seen| {
-            let first = (seen.min / ROW).floor().max(0.0) as usize;
-            let last = ((seen.max / ROW).ceil().max(0.0) as usize).min(count);
-            for at in first..last {
-                let Some(one) = self.rows.get(at) else { continue };
-                let rect = Rect::from_min_size(pos2(all.left(), all.top() + at as f32 * ROW), vec2(all.width(), ROW));
-                if row(ui, at, rect, one, self.inked) {
-                    clicked = Some(at);
+        let total = count as f32 * size::row(ROW);
+        Paper { name: self.name, height: high, total, step: Some(size::row(ROW)), bare: true, ..Paper::default() }.show(
+            &mut inner,
+            |ui, all, seen| {
+                let first = (seen.min / size::row(ROW)).floor().max(0.0) as usize;
+                let last = ((seen.max / size::row(ROW)).ceil().max(0.0) as usize).min(count);
+                for at in first..last {
+                    let Some(one) = self.rows.get(at) else { continue };
+                    let rect = Rect::from_min_size(pos2(all.left(), all.top() + at as f32 * size::row(ROW)), vec2(all.width(), size::row(ROW)));
+                    if row(ui, at, rect, one, self.inked) {
+                        clicked = Some(at);
+                    }
+                    if at + 1 < count {
+                        ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
+                    }
                 }
-                if at + 1 < count {
-                    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
-                }
-            }
-        });
+            },
+        );
         if under > 0.0 {
             let place = whole.with_min_y(place.bottom());
             ui.painter().hline(place.x_range().shrink(1.0), place.top(), look.rule());
-            letters(ui, place.shrink2(vec2(gap::M, 0.0)), self.letters, look.text);
+            letters(ui, place.shrink2(vec2(gap::m(), 0.0)), self.letters, look.text);
         }
         edge(ui, whole, false);
         clicked
@@ -100,17 +103,17 @@ impl<'a> StyleRows<'a> {
 
 fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>, inked: bool) -> bool {
     let look = Look::of(ui);
-    let inner = rect.shrink2(vec2(gap::M, 0.0));
+    let inner = rect.shrink2(vec2(gap::m(), 0.0));
     let mut left = inner.left();
     let mut clicked = false;
     if let Some(on) = one.on {
-        let place = Rect::from_min_size(inner.min, vec2(size::ICON + gap::XS, inner.height()));
+        let place = Rect::from_min_size(inner.min, vec2(size::ICON + gap::xs(), inner.height()));
         let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("box", at)).layout(Layout::left_to_right(Align::Center)));
         clicked = check_box(&mut cell, &one.name, on).is_some() && fresh(ui);
-        left = place.right() + gap::S - 2.0;
+        left = place.right() + gap::s() - 2.0;
     }
-    let right = inner.right() - one.ends.len() as f32 * END - one.ends.len().saturating_sub(1) as f32 * gap::L;
-    let name = Rect::from_min_max(pos2(left, inner.top()), pos2((right - gap::S).max(left), inner.bottom()));
+    let right = inner.right() - one.ends.len() as f32 * END - one.ends.len().saturating_sub(1) as f32 * gap::l();
+    let name = Rect::from_min_max(pos2(left, inner.top()), pos2((right - gap::s()).max(left), inner.bottom()));
     let ink = if one.on == Some(false) && !inked { look.pale } else { look.ink };
     match one.word.filter(|word| word.width > 0.0 && word.em > 0.0) {
         Some(word) => set(ui, name, word, NAME, ink),
@@ -126,7 +129,7 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>, inked: bool) -> b
         let place = Rect::from_min_size(pos2(from, inner.top()), vec2(END, inner.height()));
         words_as_in(ui, place, what, Face::Plain, size::WORDS, look.quiet, Align2::LEFT_CENTER);
         words_as_in(ui, place, value, Face::Plain, size::WORDS, look.quiet, Align2::RIGHT_CENTER);
-        from += END + gap::L;
+        from += END + gap::l();
     }
     clicked
 }

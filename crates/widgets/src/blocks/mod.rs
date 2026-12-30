@@ -66,7 +66,7 @@ mod whole;
 
 pub use app_head::app_head;
 pub use arrangement::{Arranged, PictureColumn, arrangement};
-pub use axis::{AxisMap, MAP_ROWS, MapHand, MapPoint, MapRows, Mapped, axis_line};
+pub use axis::{AxisMap, MapHand, MapPoint, MapRows, Mapped, axis_line, map_rows_wide};
 pub use axis_places::{AxisPlace, axis_places};
 pub use built_from::{Built, BuiltFrom};
 pub use busy::{ring_part, turning};
@@ -77,7 +77,7 @@ pub use default_map::{DefaultMaster, default_map};
 pub use drawn_word::{drawn_word, drawn_word_width};
 pub use find_here::FindHere;
 pub use folder_path::folder_path;
-pub use four_places::{FOUR_PLACES, FamilyPlace, four_places};
+pub use four_places::{FamilyPlace, four_places, four_places_wide};
 pub use from_to::from_to;
 pub use gathered::{Gathered, Gathering, LetterSet};
 pub use glyph_line::GlyphLine;
@@ -200,7 +200,7 @@ fn before_after(ui: &Ui, place: Rect, was: Option<f64>, then: f64) {
     let was = was.map(number).filter(|was| *was != then);
     words_in(ui, place, &then, font.clone(), look.text, Align2::RIGHT_CENTER);
     if let Some(was) = was {
-        let rest = place.with_max_x(place.right() - wide(ui, &then, Face::Plain, size::WORDS) - gap::XS);
+        let rest = place.with_max_x(place.right() - wide(ui, &then, Face::Plain, size::WORDS) - gap::xs());
         words_in(ui, rest, &format!("{was} →"), font, look.quiet, Align2::RIGHT_CENTER);
     }
 }
@@ -208,7 +208,7 @@ fn before_after(ui: &Ui, place: Rect, was: Option<f64>, then: f64) {
 /// The name of what a dialog is about, and how much of it there is at the end of the line, or ✓ when nothing is missing.
 pub fn headline(ui: &mut Ui, name: &str, count: &Count) {
     let look = Look::of(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let mut right = rect.right();
     if count.is_complete() {
         icons::paint(ui.painter(), pos2(right - size::ICON / 2.0, rect.center().y), "check", size::ICON, look.quiet);
@@ -219,7 +219,7 @@ pub fn headline(ui: &mut Ui, name: &str, count: &Count) {
         right -= wide;
         words_in(ui, rect.with_min_x(right), &words, font, look.quiet, Align2::RIGHT_CENTER);
     }
-    words_as_in(ui, rect.with_max_x(right - gap::S), name, Face::Bold, size::WORDS, look.text, Align2::LEFT_CENTER);
+    words_as_in(ui, rect.with_max_x(right - gap::s()), name, Face::Bold, size::WORDS, look.text, Align2::LEFT_CENTER);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name} {}", count.words())));
 }
 
@@ -227,7 +227,7 @@ pub fn headline(ui: &mut Ui, name: &str, count: &Count) {
 pub fn headline_quiet(ui: &mut Ui, words: &str) {
     let look = Look::of(ui);
     let width = wide(ui, words, Face::Plain, size::WORDS);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
     words_in(ui, rect, words, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
 }
@@ -400,7 +400,7 @@ fn whole_rows(height: f32, pad: f32, row: f32) -> f32 {
 
 /// The yellow sign of something that is not as it should be; what that is stands under the pointer.
 pub fn warning(ui: &mut Ui, what: &str) {
-    let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
     warning_at(ui, rect, ui.scope_id().with(("warning", what)), what);
 }
 
@@ -413,7 +413,7 @@ fn warning_at(ui: &Ui, rect: Rect, id: Id, what: &str) {
 
 /// A small round dial beside the field of an angle: its hand points `degrees` counterclockwise from the right.
 pub fn dial(ui: &mut Ui, degrees: f64) {
-    let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
     let look = Look::of(ui);
     let (centre, radius) = (rect.center(), size::ICON / 2.0 - 1.0);
     let stroke = Stroke::new(1.5, look.text);
@@ -435,7 +435,7 @@ pub fn ringed<R>(ui: &mut Ui, bad: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// A line across, between two groups of a dialog.
 pub fn line(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::S), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::s()), Sense::hover());
     ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, Look::of(ui).line));
 }
 

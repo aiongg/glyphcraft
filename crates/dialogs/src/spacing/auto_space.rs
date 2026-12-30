@@ -115,7 +115,7 @@ impl Part for AutoSpace {
             None => (&[][..], Vec::new()),
         };
         masters_row(ui, cx, &mut self.every_master, &said);
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         let empty = if seen.is_some() { "Nothing changes" } else { "" };
         let waiting = if seen.is_some() { 1 } else { Some(chosen.len()).filter(|count| *count > 0).unwrap_or(ROWS) };
         MetricRows::new(rows, &COLUMNS).empty(empty).waiting(waiting).show(ui, drawn);

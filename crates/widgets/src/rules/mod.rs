@@ -27,7 +27,9 @@ use lines::{About, Reads, about};
 pub use lines::{Line, Lines, What};
 
 /// The height of a rule, and how far the rules of a group stand in from it.
-const RULE: f32 = size::CONTROL + gap::XS;
+fn rule_high() -> f32 {
+    size::control() + gap::xs()
+}
 /// A dialog has room for as many rules, so that the menus of the first one have room too.
 const LEAST: usize = 4;
 const INDENT: f32 = 20.0;
@@ -202,7 +204,7 @@ impl Rules {
         let mut change = form::row(ui, if matching { "Match" } else { "Rules" }, |ui| {
             let room = ui.available_rect_before_wrap();
             let mut end = ui.new_child(UiBuilder::new().max_rect(room).layout(Layout::right_to_left(Align::Center)));
-            end.spacing_mut().item_spacing.x = gap::XS;
+            end.spacing_mut().item_spacing.x = gap::xs();
             let added = adders(&mut end, None, takes_rule, takes_group);
             let rest = end.available_rect_before_wrap();
             if self.lines.lines.is_empty() {
@@ -221,7 +223,7 @@ impl Rules {
             ui.advance_cursor_after_rect(room);
             added
         });
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
         change = self.list(ui, foot).or(change);
         self.check();
         if let Some(change) = change.filter(|_| fresh(ui)) {
@@ -266,10 +268,10 @@ impl Rules {
         let mut change = None;
         ui.spacing_mut().item_spacing.y = 0.0;
         let (mut list, height, room) = if self.fitted {
-            let room = form::room_above(ui, foot, count as f32 * RULE);
-            (egui::ScrollArea::vertical().auto_shrink(false).max_height(room).min_scrolled_height(0.0), RULE, room)
+            let room = form::room_above(ui, foot, count as f32 * rule_high());
+            (egui::ScrollArea::vertical().auto_shrink(false).max_height(room).min_scrolled_height(0.0), rule_high(), room)
         } else {
-            let (list, height) = form::listing_above(ui, foot, RULE, count.max(LEAST));
+            let (list, height) = form::listing_above(ui, foot, rule_high(), count.max(LEAST));
             (list, height, form::listing_room(ui, foot))
         };
         // There is no room yet while craft measures the dialog.
@@ -296,7 +298,7 @@ impl Rules {
                 }
                 let own = Rect::from_min_max(pos2(rect.left() + level as f32 * INDENT, rect.top()), rect.max);
                 let mut row = ui.new_child(UiBuilder::new().max_rect(own).layout(Layout::right_to_left(Align::Center)).id_salt(line.id));
-                row.spacing_mut().item_spacing.x = gap::XS;
+                row.spacing_mut().item_spacing.x = gap::xs();
                 match &mut line.what {
                     What::Rule(rule) => {
                         if matching && icon_button(&mut row, "plus", "Add Rule", takes_rule) {
@@ -307,7 +309,7 @@ impl Rules {
                         }
                         let room = row.available_rect_before_wrap();
                         let mut row = row.new_child(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)));
-                        row.spacing_mut().item_spacing.x = gap::XS;
+                        row.spacing_mut().item_spacing.x = gap::xs();
                         rule_row(&mut row, offered, rule, &choices, widths);
                     }
                     What::Group(kind) => {
@@ -330,7 +332,7 @@ impl Rules {
 
 /// How the rules of a group are joined.
 fn join(ui: &mut Ui, kind: &mut GroupKind) {
-    ui.spacing_mut().item_spacing.x = gap::S;
+    ui.spacing_mut().item_spacing.x = gap::s();
     let now = JOINS.iter().position(|one| one == kind).unwrap_or(0);
     let names = ["All", "Any", "None"].map(str::to_owned);
     if let Some(join) = menu(ui, "Join", now, &names, JOIN).and_then(|at| JOINS.get(at)) {

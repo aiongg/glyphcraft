@@ -47,7 +47,7 @@ pub fn nothing(ui: &Ui, rect: Rect) {
     let look = Look::of(ui);
     let middle = rect.center();
     icons::paint(ui.painter(), middle - vec2(0.0, 16.0), "check", 44.0, look.good);
-    let words = Rect::from_center_size(middle + vec2(0.0, 24.0), vec2(rect.width(), size::CONTROL));
+    let words = Rect::from_center_size(middle + vec2(0.0, 24.0), vec2(rect.width(), size::control()));
     words_in(ui, words, "No Problems", FontId::proportional(size::TITLE), look.text, Align2::CENTER_CENTER);
 }
 
@@ -117,23 +117,23 @@ pub fn show(
 ) {
     let Some(doc) = cx.doc() else { return };
     let look = Look::of(ui);
-    head(ui, rect.with_max_y(rect.top() + HEAD), kind, shown, deeds);
+    head(ui, rect.with_max_y(rect.top() + size::row(HEAD)), kind, shown, deeds);
 
     let of =
         |is: fn(&Shows) -> bool| shown.iter().copied().filter(|at| kind.units.get(*at).is_some_and(|unit| is(&unit.shows))).collect::<Vec<usize>>();
     let room = (rect.width() - 2.0 * SIDE).max(1.0);
-    let cards = Grid::new(of(|shows| matches!(shows, Shows::Glyph(_))), CARD, room, gap::XS);
+    let cards = Grid::new(of(|shows| matches!(shows, Shows::Glyph(_))), CARD, room, gap::xs());
     let pairs = Grid::new(of(|shows| matches!(shows, Shows::Pair { .. })), PAIR, room, cards.top + cards.height());
     let styles = values::rows(kind, shown);
     let styles_top = pairs.top + pairs.height();
     let told = of(|shows| matches!(shows, Shows::Words { .. }));
-    let told_top = styles_top + styles.len() as f32 * values::ROW;
+    let told_top = styles_top + styles.len() as f32 * size::row(values::ROW);
     let total = told_top + told.len() as f32 * WORDS + GAP;
     // What a range of chosen units goes through.
     let order: Rc<Vec<usize>> = Rc::new(cards.units.iter().chain(&pairs.units).chain(&told).copied().collect());
     let chosen = Chosen { kind, marks, shown };
 
-    let area = rect.with_min_y(rect.top() + HEAD);
+    let area = rect.with_min_y(rect.top() + size::row(HEAD));
     let mut ui = ui.new_child(UiBuilder::new().max_rect(area).id_salt(("places", &kind.check)));
     // The arrows go through the pictures, or the pairs where there are none, and the letter in the main window follows.
     let hand = if cards.units.is_empty() { &pairs } else { &cards };
@@ -197,7 +197,7 @@ pub fn show(
                 }
                 let mut clicked = response.clicked();
                 if let Some(glyph) = unit.glyph().filter(|_| unit.ignored.is_none() && response.contains_pointer()) {
-                    let eye = Rect::from_min_size(pos2(rect.right() - 27.0, rect.top() + 3.0), vec2(size::CONTROL, size::CONTROL));
+                    let eye = Rect::from_min_size(pos2(rect.right() - 27.0, rect.top() + 3.0), vec2(size::control(), size::control()));
                     let over = ui.interact(eye, ui.scope_id().with(("eye", index)), Sense::click());
                     over.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Ignore {glyph}")));
                     let ink = if over.hovered() { look.text } else { look.quiet };
@@ -216,10 +216,10 @@ pub fn show(
             }
         }
         let row_at = |top: f32, high: f32, at: usize| Rect::from_min_size(start + vec2(0.0, top + at as f32 * high), vec2(room, high));
-        for at in seen(styles_top, values::ROW, styles.len(), from, until) {
+        for at in seen(styles_top, size::row(values::ROW), styles.len(), from, until) {
             let Some(row) = styles.get(at) else { continue };
             let pale = row.unit.and_then(|at| kind.units.get(at)).is_some_and(|unit| unit.ignored.is_some());
-            values.row(ui, cx, row_at(styles_top, values::ROW, at), kind, row, pale, deeds);
+            values.row(ui, cx, row_at(styles_top, size::row(values::ROW), at), kind, row, pale, deeds);
         }
         for at in seen(told_top, WORDS, told.len(), from, until) {
             let Some((index, unit)) = told.get(at).and_then(|at| Some((*at, kind.units.get(*at)?))) else { continue };
@@ -351,7 +351,7 @@ fn head(ui: &mut Ui, rect: Rect, kind: &Kind, shown: &[usize], deeds: &mut Vec<D
     let unsolved = shown.iter().filter_map(|at| kind.units.get(*at)).filter(|unit| unit.ignored.is_none()).count();
     let open = unsolved > 0;
     let mut row = ui.new_child(UiBuilder::new().max_rect(inner).id_salt("head").layout(Layout::right_to_left(Align::Center)));
-    row.spacing_mut().item_spacing.x = gap::S;
+    row.spacing_mut().item_spacing.x = gap::s();
     if icon_button(&mut row, "eye-off", "Ignore…", open) {
         deeds.push(ignore(kind, Vec::new()));
     }
@@ -365,10 +365,10 @@ fn head(ui: &mut Ui, rect: Rect, kind: &Kind, shown: &[usize], deeds: &mut Vec<D
     let count = if open { unsolved } else { shown.len() }.to_string();
     let wide = |words: &str, font: FontId| ui.painter().layout_no_wrap(words.to_owned(), font, look.text).size().x.ceil();
     let counted = wide(&count, FontId::proportional(size::WORDS));
-    let left = inner.left() + size::ICON + gap::M;
-    let end = (left + wide(&kind.label, font) + 1.0).min(row.min_rect().left() - 2.0 * gap::M - counted).max(left);
+    let left = inner.left() + size::ICON + gap::m();
+    let end = (left + wide(&kind.label, font) + 1.0).min(row.min_rect().left() - 2.0 * gap::m() - counted).max(left);
     words_as_in(ui, inner.with_min_x(left).with_max_x(end), &kind.label, Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
-    words(ui, inner.with_min_x(end + gap::M), &count, look.quiet);
+    words(ui, inner.with_min_x(end + gap::m()), &count, look.quiet);
 }
 
 impl Card<'_, '_> {
@@ -471,15 +471,15 @@ impl Card<'_, '_> {
         let Shows::Pair { sides, letters, masters } = &unit.shows else { return };
         let drawing = rect.with_max_y(rect.top() + PAIR_DRAWN);
         let wide = |letter: &Option<String>| if letter.is_some() { LETTER } else { MISSING.x };
-        let all: f32 = letters.iter().map(wide).sum::<f32>() + gap::XS;
+        let all: f32 = letters.iter().map(wide).sum::<f32>() + gap::xs();
         let mut left = rect.center().x - all / 2.0;
         for letter in letters {
             let place = Rect::from_min_size(pos2(left, drawing.top()), vec2(wide(letter), drawing.height()));
-            left = place.right() + gap::XS;
+            left = place.right() + gap::xs();
             match letter {
                 Some(glyph) => {
                     if let Some(layer) = self.layer(None, masters) {
-                        self.letter(ui.painter(), place, glyph, layer, gap::XS, self.faint(unit, self.look.icon));
+                        self.letter(ui.painter(), place, glyph, layer, gap::xs(), self.faint(unit, self.look.icon));
                     }
                 }
                 None => {
@@ -503,16 +503,16 @@ impl Card<'_, '_> {
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name} {told}").trim_start()));
         let marked = chosen.marks.units.contains(&index);
         if marked || response.hovered() {
-            ui.painter().rect_filled(rect.expand2(vec2(gap::S, 0.0)), size::RADIUS, if marked { self.look.chosen } else { self.look.hover });
+            ui.painter().rect_filled(rect.expand2(vec2(gap::s(), 0.0)), size::RADIUS, if marked { self.look.chosen } else { self.look.hover });
         }
         if response.has_focus() {
-            ring(ui, rect.expand2(vec2(gap::S, 0.0)));
+            ring(ui, rect.expand2(vec2(gap::s(), 0.0)));
         }
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, self.look.rule());
         let mut from = rect.left();
         if !name.is_empty() {
             let wide = NAME.min(rect.width() * NAME_PART);
-            words(ui, rect.with_max_x(from + wide - gap::S), &name, self.ink(unit, self.look.text));
+            words(ui, rect.with_max_x(from + wide - gap::s()), &name, self.ink(unit, self.look.text));
             from += wide;
         }
         let ink = if name.is_empty() { self.look.text } else { self.look.quiet };

@@ -8,10 +8,16 @@ use glyphcraft_kit::controls::icon_control;
 use glyphcraft_kit::{Look, Ui, gap, size};
 
 /// Between two columns, and between the rows.
-const GAP: f32 = gap::M;
-const BETWEEN: f32 = gap::XS;
+fn apart() -> f32 {
+    gap::m()
+}
+fn between() -> f32 {
+    gap::xs()
+}
 /// Both rows together, and the line between two groups.
-const HEIGHT: f32 = 2.0 * size::CONTROL + BETWEEN;
+fn height() -> f32 {
+    2.0 * size::control() + between()
+}
 const LINE: f32 = 50.0;
 
 /// What stands in a column.
@@ -69,12 +75,12 @@ pub fn show<F: Copy>(ui: &mut Ui, groups: &[&Group<F>], fit: Fit, more: &mut boo
         .iter()
         .map(|group| {
             let own: f32 = group.iter().map(|column| column.wide(fit.extra)).sum();
-            end += own + GAP * group.len().saturating_sub(1) as f32 + if end > 0.0 { 2.0 * GAP + 1.0 } else { 0.0 };
+            end += own + apart() * group.len().saturating_sub(1) as f32 + if end > 0.0 { 2.0 * apart() + 1.0 } else { 0.0 };
             end
         })
         .collect();
     let all = ends.last().is_none_or(|end| *end <= room);
-    let fits = if all { groups.len() } else { ends.iter().take_while(|end| **end + GAP + size::CONTROL <= room).count() };
+    let fits = if all { groups.len() } else { ends.iter().take_while(|end| **end + apart() + size::control() <= room).count() };
     let (shown, hidden) = groups.split_at(fits.min(groups.len()));
     ui.spacing_mut().item_spacing.x = 0.0;
     row(ui, shown, 0, fit, &mut draw);
@@ -82,7 +88,7 @@ pub fn show<F: Copy>(ui: &mut Ui, groups: &[&Group<F>], fit: Fit, more: &mut boo
         *more = false;
         return;
     }
-    ui.add_space(GAP);
+    ui.add_space(apart());
     let button = icon_control(ui, "chevrons-right", "More Fields", true);
     if button.clicked() {
         *more = !*more;
@@ -104,10 +110,10 @@ fn row<F: Copy>(ui: &mut Ui, groups: &[&Group<F>], first: usize, fit: Fit, draw:
         for (at, column) in group.iter().enumerate() {
             let salt = (first.saturating_add(place), at);
             if at > 0 {
-                ui.add_space(GAP);
+                ui.add_space(apart());
             }
-            let one = vec2(column.wide(fit.extra), size::CONTROL);
-            let (rect, _) = ui.allocate_exact_size(vec2(one.x, HEIGHT), Sense::hover());
+            let one = vec2(column.wide(fit.extra), size::control());
+            let (rect, _) = ui.allocate_exact_size(vec2(one.x, height()), Sense::hover());
             match column.cells {
                 Cells::Two(top, bottom) => {
                     cell(ui, Rect::from_min_size(rect.min, one), (salt, 0), top, draw);
@@ -128,8 +134,8 @@ fn cell<F>(ui: &mut Ui, rect: Rect, salt: ((usize, usize), u8), field: F, draw: 
 
 /// The line between two groups.
 pub fn line(ui: &mut Ui) {
-    ui.add_space(GAP);
+    ui.add_space(apart());
     let (rect, _) = ui.allocate_exact_size(vec2(1.0, LINE), Sense::hover());
     ui.painter().vline(rect.center().x, rect.y_range(), Look::of(ui).rule());
-    ui.add_space(GAP);
+    ui.add_space(apart());
 }

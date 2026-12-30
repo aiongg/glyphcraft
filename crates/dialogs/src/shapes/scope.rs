@@ -72,14 +72,14 @@ impl Part for Scope {
         }
         // In a scope: the window measures the dialog with the spacing its place has afterwards.
         ui.scope(|ui| {
-            self.rules.show(ui, gap::S + GuidedLetters::LEAST + GuidedLetters::COUNT);
+            self.rules.show(ui, gap::s() + GuidedLetters::least() + GuidedLetters::count_high());
             let wrong = self.found.find(ui, cx, &self.rules);
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.add_space(gap::S);
-            let height = form::room_for_above(ui, GuidedLetters::COUNT, GuidedLetters::HEIGHT).max(GuidedLetters::LEAST);
+            ui.add_space(gap::s());
+            let height = form::room_for_above(ui, GuidedLetters::count_high(), GuidedLetters::height()).max(GuidedLetters::least());
             let signs = if wrong.is_some() { &[][..] } else { &self.found.signs };
             GuidedLetters::new(signs, &guides).show(ui, height, Drawn::of(cx));
-            ui.add_space(gap::XS);
+            ui.add_space(gap::xs());
             match (wrong, self.found.number) {
                 (Some(problem), _) => form::refusal(ui, &problem),
                 (None, Some(1)) => headline_quiet(ui, "1 glyph"),

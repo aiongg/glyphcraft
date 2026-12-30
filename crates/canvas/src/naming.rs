@@ -117,13 +117,13 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
     // The row Return takes: the chosen one, else the first of what was typed, and for a new anchor the first of all.
     let lit = naming.row.or_else(|| (!rows.is_empty() && !bad && (!untouched || naming.was.is_none())).then_some(0));
     let at = open.at(naming.at.x, naming.at.y);
-    let head = FIELD + gap::XS + if bad { ROW } else { 0.0 };
-    let fitting = ((page.room.height() - head - 2.0 * gap::XS) / ROW).floor().max(1.0);
+    let head = FIELD + gap::xs() + if bad { ROW } else { 0.0 };
+    let fitting = ((page.room.height() - head - 2.0 * gap::xs()) / ROW).floor().max(1.0);
     let list = ROW * (rows.len().min(SHOWN) as f32).min(fitting);
-    let height = head + list + 2.0 * gap::XS;
+    let height = head + list + 2.0 * gap::xs();
     // Beside the anchor, and always whole inside the page.
     let left = (at.x + 14.0).clamp(page.room.left(), (page.room.right() - WIDTH).max(page.room.left()));
-    let top = (at.y - size::CONTROL).clamp(page.room.top(), (page.room.bottom() - height).max(page.room.top()));
+    let top = (at.y - size::control()).clamp(page.room.top(), (page.room.bottom() - height).max(page.room.top()));
     let sheet = Rect::from_min_size(pos2(left, top), vec2(WIDTH, height));
     // A new anchor shows at its place while it is named.
     if naming.was.is_none() {
@@ -136,7 +136,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
     let shown = area.show(ui.ctx(), |ui| {
         ui.allocate_rect(sheet, Sense::click_and_drag());
         ui.painter().rect(sheet, 8.0, look.paper, look.rule(), egui::StrokeKind::Inside);
-        let place = Rect::from_min_size(sheet.min + vec2(gap::XS, gap::XS), vec2(WIDTH - 2.0 * gap::XS, FIELD));
+        let place = Rect::from_min_size(sheet.min + vec2(gap::xs(), gap::xs()), vec2(WIDTH - 2.0 * gap::xs(), FIELD));
         let field = egui::TextEdit::singleline(&mut naming.text)
             .id(egui::Id::unique("canvas.anchor-name.field"))
             .font(FontId::proportional(size::WORDS))
@@ -150,7 +150,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
         ui.visuals_mut().selection.stroke.color = look.text;
         let field = ui.put(place, field);
         ui.painter().rect_stroke(place, 5.0, egui::Stroke::new(1.0, look.hold), egui::StrokeKind::Inside);
-        let mut y = place.bottom() + gap::XS;
+        let mut y = place.bottom() + gap::xs();
         if bad {
             let words = format!("Already has an anchor {}", naming.text.trim());
             let painter = ui.painter().with_clip_rect(sheet);
@@ -172,7 +172,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
                 } else if response.hovered() {
                     ui.painter().rect_filled(rect, 5.0, look.hover.gamma_multiply(0.5));
                 }
-                let square = Rect::from_center_size(pos2(rect.left() + gap::XS + PICTURE / 2.0, rect.center().y), vec2(PICTURE, PICTURE));
+                let square = Rect::from_center_size(pos2(rect.left() + gap::xs() + PICTURE / 2.0, rect.center().y), vec2(PICTURE, PICTURE));
                 small_letter(
                     ui,
                     page,
@@ -181,7 +181,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
                     &open.master.id,
                     (*from_left, *from_top),
                 );
-                let start = pos2(square.right() + gap::S, rect.center().y);
+                let start = pos2(square.right() + gap::s(), rect.center().y);
                 ui.painter().text(start, Align2::LEFT_CENTER, *name, FontId::proportional(size::WORDS), look.text);
                 if response.clicked() {
                     taken_name = Some((*name).to_owned());

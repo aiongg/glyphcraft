@@ -160,7 +160,7 @@ fn signs<'a>(cx: &Cx<'_>, names: impl Iterator<Item = &'a str>) -> Vec<Sign> {
 
 /// The height of the letters of [`Found`] with the distance to what stands above them.
 pub fn found_height() -> f32 {
-    gap::L + GlyphStrip::height(1)
+    gap::l() + GlyphStrip::height(1)
 }
 
 /// The glyphs that rules find, and how many those are.
@@ -219,7 +219,7 @@ impl Found {
 
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, rules: &Rules) {
         let wrong = self.find(ui, cx, rules);
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         match wrong {
             Some(problem) => form::refusal(ui, &problem),
             None => GlyphStrip::new(&self.signs).lines(1).show_large(ui, Drawn::of(cx)),

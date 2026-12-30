@@ -46,7 +46,7 @@ impl Tone {
 
 /// What a row or a window has to explain: a small sign, with the words under the pointer. It takes the room of a control.
 pub fn sign(ui: &mut Ui, words: &str) {
-    let (place, response) = ui.allocate_exact_size(egui::Vec2::splat(size::CONTROL), Sense::hover());
+    let (place, response) = ui.allocate_exact_size(egui::Vec2::splat(size::control()), Sense::hover());
     sign_at(ui, place, response, words);
 }
 
@@ -84,20 +84,20 @@ fn words_of(ui: &Ui, words: &str, room: f32) -> std::sync::Arc<egui::Galley> {
 
 /// The width a button with this label takes.
 fn button_width(ui: &Ui, label: &str) -> f32 {
-    words_of(ui, label, f32::INFINITY).size().x + 2.0 * gap::M
+    words_of(ui, label, f32::INFINITY).size().x + 2.0 * gap::m()
 }
 
 /// 23.8.1: a sentence at a letter or at a spot of it, with a button if the app can help; `true` when that was pressed. It
 /// stands under `spot`, or over it where there is no room below, and inside `within`.
 pub fn at(ui: &mut Ui, spot: Rect, within: Rect, tone: Tone, words: &str, help: Option<&str>) -> bool {
     let look = Look::of(ui);
-    let beside = size::ICON + gap::S;
-    let galley = words_of(ui, words, CARD.min(within.width() - 2.0 * gap::M) - 2.0 * gap::S - beside);
+    let beside = size::ICON + gap::s();
+    let galley = words_of(ui, words, CARD.min(within.width() - 2.0 * gap::m()) - 2.0 * gap::s() - beside);
     let wide = help.map_or(0.0, |label| button_width(ui, label)).max(galley.size().x);
-    let tall = galley.size().y.max(size::ICON) + help.map_or(0.0, |_| gap::S + size::CONTROL);
-    let own = vec2(wide + beside, tall) + egui::Vec2::splat(2.0 * gap::S);
-    let below = spot.bottom() + gap::S;
-    let top = if below + own.y <= within.bottom() { below } else { spot.top() - gap::S - own.y };
+    let tall = galley.size().y.max(size::ICON) + help.map_or(0.0, |_| gap::s() + size::control());
+    let own = vec2(wide + beside, tall) + egui::Vec2::splat(2.0 * gap::s());
+    let below = spot.bottom() + gap::s();
+    let top = if below + own.y <= within.bottom() { below } else { spot.top() - gap::s() - own.y };
     let left = (spot.center().x - own.x / 2.0).min(within.right() - own.x).max(within.left());
     let card = Rect::from_min_size(pos2(left, top.max(within.top())), own);
     card_shown(ui.ctx());
@@ -105,11 +105,11 @@ pub fn at(ui: &mut Ui, spot: Rect, within: Rect, tone: Tone, words: &str, help: 
     let id = ui.scope_id().with(("message", words));
     ui.interact(card, id, Sense::click_and_drag()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
     ui.painter().rect(card, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-    let inner = card.shrink(gap::S);
+    let inner = card.shrink(gap::s());
     icons::paint(ui.painter(), inner.min + egui::Vec2::splat(size::ICON / 2.0), tone.icon(), size::ICON, tone.color(&look));
     ui.painter().galley(inner.min + vec2(beside, 0.0), galley, look.text);
     let Some(label) = help else { return false };
-    let place = Rect::from_min_max(pos2(inner.left() + beside, inner.bottom() - size::CONTROL), inner.max);
+    let place = Rect::from_min_max(pos2(inner.left() + beside, inner.bottom() - size::control()), inner.max);
     button(&mut ui.new_child(UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Center)).id_salt(id)), label)
 }
 
@@ -146,13 +146,13 @@ pub fn card_under(ui: &Ui, id: egui::Id, place: Rect, tone: Tone, said: &str) {
     let look = Look::of(ui);
     card_shown(ui.ctx());
     // Over the tip of the field, which comes at the same place.
-    egui::Area::new(id).order(egui::Order::Debug).interactable(false).fixed_pos(place.left_bottom() + vec2(0.0, gap::XS)).show(ui.ctx(), |ui| {
+    egui::Area::new(id).order(egui::Order::Debug).interactable(false).fixed_pos(place.left_bottom() + vec2(0.0, gap::xs())).show(ui.ctx(), |ui| {
         let words = words_of(ui, &crate::cx::quoted(said), CARD);
-        let beside = size::ICON + gap::S;
-        let (card, response) = ui.allocate_exact_size(words.size() + vec2(beside, 0.0) + egui::Vec2::splat(2.0 * gap::S), Sense::hover());
+        let beside = size::ICON + gap::s();
+        let (card, response) = ui.allocate_exact_size(words.size() + vec2(beside, 0.0) + egui::Vec2::splat(2.0 * gap::s()), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
         ui.painter().rect(card, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-        let inner = card.shrink(gap::S);
+        let inner = card.shrink(gap::s());
         icons::paint(ui.painter(), inner.min + egui::Vec2::splat(size::ICON / 2.0), tone.icon(), size::ICON, tone.color(&look));
         ui.painter().galley(inner.min + vec2(beside, 0.0), words, look.text);
     });
@@ -224,15 +224,15 @@ pub fn after(answer: &Value, font: Option<&Font>) -> Option<String> {
 pub fn strip(ui: &mut Ui, tone: Tone, words: &str, help: Option<&str>) -> bool {
     let look = Look::of(ui);
     let color = tone.color(&look);
-    let beside = size::ICON + gap::S;
-    let end = help.map_or(0.0, |label| button_width(ui, label) + gap::S);
+    let beside = size::ICON + gap::s();
+    let end = help.map_or(0.0, |label| button_width(ui, label) + gap::s());
     let width = ui.available_width();
-    let galley = words_of(ui, words, width - 2.0 * gap::S - beside - end);
-    let row = galley.size().y.max(if help.is_some() { size::CONTROL } else { size::ICON });
-    let (rect, response) = ui.allocate_exact_size(vec2(width, row + 2.0 * gap::XS), Sense::hover());
+    let galley = words_of(ui, words, width - 2.0 * gap::s() - beside - end);
+    let row = galley.size().y.max(if help.is_some() { size::control() } else { size::ICON });
+    let (rect, response) = ui.allocate_exact_size(vec2(width, row + 2.0 * gap::xs()), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
     ui.painter().rect_filled(rect, size::RADIUS, color.gamma_multiply(0.12));
-    let inner = rect.shrink2(vec2(gap::S, gap::XS));
+    let inner = rect.shrink2(vec2(gap::s(), gap::xs()));
     let first = inner.top() + (row - galley.size().y) / 2.0;
     let line = galley.rows.first().map_or(size::ICON, |row| row.height());
     icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, first + line / 2.0), tone.icon(), size::ICON, color);

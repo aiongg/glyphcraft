@@ -354,7 +354,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             let given = dialog(ui, &Dialog::new("newWorkspace", "New Workspace", NEW, buttons), |ui| {
                 ui.horizontal(|ui| {
                     arrangement(ui, "The arrangement now", &arranged, letters);
-                    ui.add_space(gap::M);
+                    ui.add_space(gap::m());
                     // The sentence stands under the field, beside the picture: the window has the room for it there.
                     ui.vertical(|ui| {
                         let field = TextField::new("Name".to_owned(), Bind::bound(&mut name))

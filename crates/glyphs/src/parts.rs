@@ -127,13 +127,13 @@ pub(crate) fn choose(ui: &Ui, cx: &Cx<'_>, kind: &str, chosen: bool) {
 
 /// The row of one component. A click shows its kind and selects it there.
 pub(crate) fn row(ui: &mut Ui, cx: &Cx<'_>, kind: &str, part: &Part) {
-    let room = egui::vec2(ui.available_width(), size::CONTROL);
+    let room = egui::vec2(ui.available_width(), size::control());
     // A font can have thousands of them.
     if !ui.is_rect_visible(egui::Rect::from_min_size(ui.cursor().min, room)) {
         ui.allocate_space(room);
         return;
     }
-    let (rect, response) = list_row(ui, ("component", &part.name), cx.stand.picked.contains(&part.name), size::CONTROL);
+    let (rect, response) = list_row(ui, ("component", &part.name), cx.stand.picked.contains(&part.name), size::control());
     name_and_count(ui, rect, rect.left() + INDENT, &part.name, &part.needed.to_string());
     let needed = match part.needed {
         0 => "no glyph needs it".to_owned(),

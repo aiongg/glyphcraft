@@ -14,8 +14,8 @@ const LEFT_OUT: &str = "…";
 pub fn folder_path(ui: &mut Ui, folders: &[String], told: &str, wrong: bool, width: f32) {
     let look = Look::of(ui);
     let long = |words: &str| wide(ui, words, Face::Plain, size::WORDS);
-    let step = long(BETWEEN) + 2.0 * gap::XS + 2.0;
-    let before = size::ICON + gap::S;
+    let step = long(BETWEEN) + 2.0 * gap::xs() + 2.0;
+    let before = size::ICON + gap::s();
     let room = width - before;
     // From the inner one on, as many as fit, with room for the sign that some are left out.
     let mut shown: Vec<(&str, f32)> = Vec::new();
@@ -31,7 +31,7 @@ pub fn folder_path(ui: &mut Ui, folders: &[String], told: &str, wrong: bool, wid
         taken += own + if at > 0 { step } else { 0.0 };
         shown.push((folder, own));
     }
-    let (rect, response) = ui.allocate_exact_size(vec2((before + taken).min(width).max(before), size::CONTROL), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2((before + taken).min(width).max(before), size::control()), Sense::hover());
     let (icon, ink) = if wrong { ("error", look.bad) } else { ("folder", look.quiet) };
     icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, ink);
     let mut left = rect.left() + before;

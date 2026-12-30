@@ -139,13 +139,13 @@ impl Keyed {
         if self.mixed {
             field = field.placeholder(SEVERAL_SHORT.to_owned());
         }
-        let (mark, frame, edit) = room(ui, width, size::CONTROL, |ui| {
+        let (mark, frame, edit) = room(ui, width, size::control(), |ui| {
             let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
             let mark = self.icon.map(|icon| scrub::mark(ui, Some(icon), None, enabled && holds));
             ui.spacing_mut().item_spacing.x = spacing;
             let width = width - mark.map_or(0.0, |mark| mark.width());
-            let frame = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width.max(1.0), size::CONTROL));
-            (mark, frame, room(ui, width, size::CONTROL, |ui| field.show(ui)))
+            let frame = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width.max(1.0), size::control()));
+            (mark, frame, room(ui, width, size::control(), |ui| field.show(ui)))
         });
         rest.keep(ui, &edit.response);
         if enabled && holds {

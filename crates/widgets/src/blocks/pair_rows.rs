@@ -109,8 +109,8 @@ impl<'a> PairRows<'a> {
     }
 
     pub fn show(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) -> Option<Turned> {
-        let (row, count) = (size::GLYPH_ROW, self.pairs.len());
-        let pad = if self.bare { 0.0 } else { gap::XS };
+        let (row, count) = (size::glyph_row(), self.pairs.len());
+        let pad = if self.bare { 0.0 } else { gap::xs() };
         let kept = if count == 0 { self.waiting } else { count };
         let rows = if self.bare { lines_seen(kept) } else { kept.clamp(1, SEEN) as f32 };
         let room = room_for(ui, rows * row + 2.0 * pad);
@@ -220,10 +220,10 @@ fn said(pair: &PairRow) -> String {
 /// One row; `true` when a name had to be cut.
 fn draw(ui: &Ui, place: Rect, pair: &PairRow, columns: &Columns, ticked: Option<bool>, drawn: Option<Drawn<'_>>) -> bool {
     let look = Look::of(ui);
-    let mut rest = place.shrink2(vec2(gap::S, 0.0));
+    let mut rest = place.shrink2(vec2(gap::s(), 0.0));
     if let Some(on) = ticked.filter(|_| columns.ticks) {
         tick(ui, Rect::from_center_size(pos2(rest.left() + BOX / 2.0, rest.center().y), vec2(BOX, BOX)), on, false);
-        rest.min.x += BOX + gap::M;
+        rest.min.x += BOX + gap::m();
     }
     let (was, then) = match pair.kern {
         Kern::At(value) => (None, value),
@@ -237,13 +237,13 @@ fn draw(ui: &Ui, place: Rect, pair: &PairRow, columns: &Columns, ticked: Option<
             words(ui, room, &names(pair), look.text);
         }
     }
-    rest.min.x += size::PAIR + gap::M;
+    rest.min.x += size::PAIR + gap::m();
     before_after(ui, rest.with_min_x(rest.right() - columns.value), was, then);
-    rest.max.x -= columns.value + gap::S;
+    rest.max.x -= columns.value + gap::s();
     let mut cut = false;
     if columns.note > 0.0 {
         let own = rest.with_min_x(rest.right() - columns.note);
-        rest.max.x = own.left() - gap::S;
+        rest.max.x = own.left() - gap::s();
         if pair.same_as.is_empty() {
             words_in(ui, own, &pair.note, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
             cut |= wide(ui, &pair.note, Face::Plain, size::SMALL) > own.width();
@@ -257,9 +257,9 @@ fn draw(ui: &Ui, place: Rect, pair: &PairRow, columns: &Columns, ticked: Option<
     if !columns.named {
         return cut;
     }
-    let half = ((rest.width() - gap::S) / 2.0).max(0.0);
+    let half = ((rest.width() - gap::s()) / 2.0).max(0.0);
     for (at, side) in pair.sides.iter().enumerate() {
-        let own = Rect::from_min_size(pos2(rest.left() + at as f32 * (half + gap::S), rest.top()), vec2(half, rest.height()));
+        let own = Rect::from_min_size(pos2(rest.left() + at as f32 * (half + gap::s()), rest.top()), vec2(half, rest.height()));
         let long = wide(ui, &side.name, Face::Plain, size::WORDS);
         if side.gone {
             words(ui, own, &side.name, look.bad);
@@ -280,7 +280,7 @@ fn picture(ui: &Ui, room: Rect, pair: &PairRow, value: f64, drawn: Drawn<'_>) ->
     let (Some(one), Some(other)) = (advance(drawn, left), advance(drawn, right)) else { return false };
     let upm = f32::from(drawn.doc.font.units_per_em.max(1));
     let em = size::LETTER_ROW.min(room.width() * upm / (one + value + other).max(1.0) as f32);
-    let painter = ui.painter().with_clip_rect(room.expand2(vec2(gap::XS, 0.0)).intersect(ui.clip_rect()));
+    let painter = ui.painter().with_clip_rect(room.expand2(vec2(gap::xs(), 0.0)).intersect(ui.clip_rect()));
     let foot = room.top() + room.height() * FOOT;
     letter_at(&painter, drawn, left, pos2(room.left(), foot), em, Look::of(ui).ink);
     letter_at(&painter, drawn, right, pos2(room.left() + (one + value) as f32 * em / upm, foot), em, Look::of(ui).ink);

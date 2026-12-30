@@ -39,7 +39,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>) {
         .map(|&height| {
             let y = open.at(0.0, height).y;
             let top = if height >= highest { y } else { y - NUMBER.y };
-            Rect::from_min_size(pos2(left, top), vec2(gap::XS + NUMBER.x, NUMBER.y))
+            Rect::from_min_size(pos2(left, top), vec2(gap::xs() + NUMBER.x, NUMBER.y))
         })
         .collect();
     let drawn = &page.look.drawn;
@@ -60,7 +60,8 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>) {
     for (&height, place) in heights.iter().zip(&written) {
         let number = format!("{}", height.round());
         let wide = ui.painter().layout_no_wrap(number, FontId::proportional(size::SMALL), page.look.quiet).size().x;
-        let patch = Rect::from_min_max(pos2(place.left() + 2.0, place.top() + 1.0), pos2(place.left() + gap::XS + wide + 1.0, place.bottom() - 1.0));
+        let patch =
+            Rect::from_min_max(pos2(place.left() + 2.0, place.top() + 1.0), pos2(place.left() + gap::xs() + wide + 1.0, place.bottom() - 1.0));
         ui.painter().rect_filled(patch, 0.0, page.look.paper);
     }
 }

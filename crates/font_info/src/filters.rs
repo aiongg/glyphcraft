@@ -75,8 +75,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answe
                     if entry.key() == PRE_FILTER {
                         name.push_str(" (before components become outlines)");
                     }
-                    let room = (ui.available_width() - 2.0 * (size::CONTROL + gap::S)).max(1.0);
-                    let (place, _) = ui.allocate_exact_size(vec2(room, size::CONTROL), Sense::hover());
+                    let room = (ui.available_width() - 2.0 * (size::control() + gap::s())).max(1.0);
+                    let (place, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
                     words(ui, place, &name, if on { Look::of(ui).text } else { Look::of(ui).quiet });
                     if icon_button(ui, "minus", "Remove this filter", true) {
                         edit(json!({"kind": "remove"}));
@@ -90,7 +90,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answe
                     edit(json!({"kind": "value", "value": text}));
                 }
                 tell(ui, entry.sentences());
-                ui.add_space(gap::S);
+                ui.add_space(gap::s());
             });
         }
         moved = grips.end(ui);
@@ -151,7 +151,7 @@ fn values(ui: &mut Ui, read: &FilterString, narrow: &mut Narrow, id: &str) -> Op
     } else if !read.items.is_empty() {
         let items: Vec<String> = read.items.iter().map(ToString::to_string).collect();
         let entered = row(ui, "Values", |ui| {
-            let width = ui.available_width() - 2.0 * (size::CONTROL + gap::S);
+            let width = ui.available_width() - 2.0 * (size::control() + gap::s());
             Line::new("Values", Some(&items.join("; "))).mono().show(ui, width)
         });
         written = entered.map(|text| {
@@ -176,7 +176,7 @@ fn values(ui: &mut Ui, read: &FilterString, narrow: &mut Narrow, id: &str) -> Op
 /// The text of a filter that can't be read, or that differs between the exports.
 fn whole(ui: &mut Ui, text: Option<&str>) -> Option<String> {
     row(ui, "Values", |ui| {
-        let width = ui.available_width() - 2.0 * (size::CONTROL + gap::S);
+        let width = ui.available_width() - 2.0 * (size::control() + gap::s());
         Line::new("Values", text).mono().show(ui, width)
     })
 }

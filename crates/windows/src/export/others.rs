@@ -16,11 +16,11 @@ const MASTER: f32 = 210.0;
 fn row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(NAMES, size::CONTROL), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(NAMES, size::control()), Sense::hover());
         words(ui, rect, name, Look::of(ui).text);
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::top_down(Align::Min), add);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::top_down(Align::Min), add);
     });
-    ui.add_space(gap::M);
+    ui.add_space(gap::m());
 }
 
 fn selected(cx: &Cx<'_>) -> Vec<String> {
@@ -116,13 +116,13 @@ impl Export {
         row(ui, "", |ui| self.place(ui, cx, false));
         if let Some(replaced) = counted.map(|counted| counted.1).filter(|replaced| *replaced > 0) {
             row(ui, "", |ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
                 let s = if replaced == 1 { "" } else { "s" };
                 words(ui, rect, &format!("Replaces {replaced} file{s} in this folder"), Look::of(ui).text);
             });
         }
         // The distance to the buttons is that of every page.
-        ui.add_space(-gap::M);
+        ui.add_space(-gap::m());
     }
 
     pub(super) fn metrics(&self, cx: &Cx<'_>) -> Value {
@@ -143,6 +143,6 @@ impl Export {
         });
         row(ui, "", |ui| self.place(ui, cx, false));
         // The distance to the buttons is that of every page.
-        ui.add_space(-gap::M);
+        ui.add_space(-gap::m());
     }
 }

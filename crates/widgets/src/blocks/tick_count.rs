@@ -30,10 +30,10 @@ impl<'a> TickCount<'a> {
 
     /// The new state after a click. `after` adds what stands after the name, such as a field.
     pub fn show(self, ui: &mut Ui, after: impl FnOnce(&mut Ui)) -> Option<bool> {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
         let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(self.name).layout(Layout::left_to_right(Align::Center)));
         let turned = check(&mut row, self.name, self.on).filter(|_| fresh(ui));
-        row.add_space(gap::S);
+        row.add_space(gap::s());
         after(&mut row);
         if let Some(count) = self.count {
             let look = Look::of(ui);

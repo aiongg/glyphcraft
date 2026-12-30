@@ -428,13 +428,13 @@ impl Front {
         if !ui.input(|input| input.pointer.any_down()) {
             self.widthless = told.as_ref().is_some_and(Told::thin);
         }
-        egui::Frame::NONE.inner_margin(gap::M).show(ui, |ui| {
-            ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
+        egui::Frame::NONE.inner_margin(gap::m()).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(gap::s(), gap::s());
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap::M;
+                ui.spacing_mut().item_spacing.x = gap::m();
                 self.pair(ui, cx, selection, palette, why);
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
+                    ui.spacing_mut().item_spacing = vec2(gap::xs(), gap::s());
                     self.kinds(ui, cx, selection, palette, why);
                     let Some((on, told)) = selection else { return };
                     if !self.stroke && told.fill() == Some(Kind::Gradient) {
@@ -702,7 +702,7 @@ impl Front {
             None => name,
         };
         let words = |ui: &mut Ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
             words_in(ui, rect, &name, egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
         };
         let opacity = |ui: &mut Ui| {
@@ -792,7 +792,7 @@ impl Front {
         };
         let run = |new: Vec<Value>| cx.run("attributes.setGradientStops", on.on(json!({"stops": new})));
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap::XS;
+            ui.spacing_mut().item_spacing.x = gap::xs();
             let (rect, response) = ui.allocate_exact_size(vec2(STOP, STOP), Sense::click());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Color of the Gradient"));
             paint_swatch(ui, rect, if self.open == Open::Stop(at) { self.picker.painted(color) } else { color });
@@ -815,7 +815,7 @@ impl Front {
                     self.open = Open::None;
                 }
             }
-            ui.add_space(gap::XS);
+            ui.add_space(gap::xs());
             // Up to its neighbors: beyond them it would be another color of the list.
             let near = |at: Option<usize>, end: f64| {
                 at.and_then(|at| stops.get(at)).and_then(|stop| stop["offset"].as_f64()).map_or(end, |offset| (offset * 100.0).round())
@@ -974,7 +974,7 @@ fn segments(ui: &mut Ui, names: &[&str], now: Option<usize>, why: Option<&str>, 
 
 /// An icon before a field, and its place.
 fn sign(ui: &mut Ui, icon: &str) -> Rect {
-    let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
     icons::paint(ui.painter(), rect.center(), icon, size::ICON, Look::of(ui).icon);
     rect
 }

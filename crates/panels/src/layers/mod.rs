@@ -148,9 +148,9 @@ impl Part for Layers {
             self.touched.clear();
         }
         ui.spacing_mut().item_spacing.y = 0.0;
-        let foot = self.foot.max(size::FOOT);
-        let room = (ui.available_height() - foot).max(rows::ROW);
-        ScrollArea::vertical().auto_shrink(false).max_height(room).min_scrolled_height(rows::ROW).show(ui, |ui| match &here {
+        let foot = self.foot.max(size::foot());
+        let room = (ui.available_height() - foot).max(size::row(rows::ROW));
+        ScrollArea::vertical().auto_shrink(false).max_height(room).min_scrolled_height(size::row(rows::ROW)).show(ui, |ui| match &here {
             Some(here) => rows::show(self, ui, cx, here),
             None => rows::masters_only(ui, cx),
         });

@@ -127,20 +127,20 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
 
     let chevron = |ui: &Ui, x: &mut f32| {
         icons::paint(ui.painter(), pos2(*x + 4.0, rect.center().y), "chevron-right", 10.0, quiet);
-        *x += 8.0 + gap::S;
+        *x += 8.0 + gap::s();
     };
     let plain = |ui: &Ui, x: &mut f32, words: &str, color: Color32| {
         let at = ui.painter().text(pos2(*x, rect.center().y), Align2::LEFT_CENTER, short(words), FontId::proportional(size::WORDS + 1.0), color);
-        *x = at.right() + gap::S;
+        *x = at.right() + gap::s();
     };
-    let mut x = rect.left() + gap::M;
+    let mut x = rect.left() + gap::m();
     let inside = tab.inside();
     if !isolated {
-        let done = button(ui, "Done", pos2(rect.right() - gap::M, rect.center().y), Align2::RIGHT_CENTER, (ink, look.paper));
+        let done = button(ui, "Done", pos2(rect.right() - gap::m(), rect.center().y), Align2::RIGHT_CENTER, (ink, look.paper));
         if done.clone().on_hover_text("Back to the master").clicked() {
             cx.change_tab(|tab| tab.open_drawing(Drawing::default()));
         }
-        x += gap::XS;
+        x += gap::xs();
         let Some((name, range)) = version else { return };
         // A kept version can't be changed, so only the other drawings are being edited.
         let drawn = cx.layer().zip(cx.font()).zip(cx.tab().and_then(|tab| tab.open_letter()));
@@ -151,14 +151,14 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
         let font = FontId::proportional(size::WORDS + 1.0);
         let wide = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), ink).size().x;
         // The name gives way to the range, which stays whole.
-        let after = range.as_deref().map_or(0.0, |range| wide(range) + gap::M);
-        let room = (done.rect.left() - gap::M - after - x).max(0.0);
+        let after = range.as_deref().map_or(0.0, |range| wide(range) + gap::m());
+        let room = (done.rect.left() - gap::m() - after - x).max(0.0);
         let place = Rect::from_min_size(pos2(x, rect.top()), vec2(wide(&name).min(room), rect.height()));
         name_in(ui, place, &name, font.clone(), ink, Align2::LEFT_CENTER);
         if wide(&name) > room {
             ui.interact(place, Id::unique("editing name"), Sense::hover()).on_hover_text(&name);
         }
-        x = place.right() + gap::M;
+        x = place.right() + gap::m();
         if let Some(range) = range {
             plain(ui, &mut x, &range, quiet);
         }
@@ -176,7 +176,7 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
             tab.go_out();
         });
     }
-    x = back.right() + gap::S;
+    x = back.right() + gap::s();
 
     let alone = tab.alone().map(|alone| alone.name.clone());
     // The names of the components that are open, the innermost last; each but the last is a way back.
@@ -203,7 +203,7 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
     let uses = tab.shown.uses.as_ref().filter(|(name, _)| alone.is_none() && inside.last().is_some_and(|part| part.glyph == *name));
     if let Some((name, many)) = uses {
         let words = if *many == 1 { "Component, used in 1 glyph".to_owned() } else { format!("Component, used in {many} glyphs") };
-        x += gap::XS;
+        x += gap::xs();
         if word(ui, &words, &mut x, rect, (quiet, ink)) {
             let name = name.clone();
             cx.desk(move |_, stand| {
@@ -223,7 +223,7 @@ fn short(words: &str) -> String {
 /// A button at `at`, in its own fill and color of words.
 fn button(ui: &Ui, words: &str, at: Pos2, side: Align2, (fill, color): (Color32, Color32)) -> Response {
     let galley = ui.painter().layout_no_wrap(words.to_owned(), FontId::proportional(size::WORDS), color);
-    let rect = side.anchor_size(at, vec2(galley.size().x + 2.0 * gap::M, BUTTON));
+    let rect = side.anchor_size(at, vec2(galley.size().x + 2.0 * gap::m(), BUTTON));
     let response = ui.interact(rect, Id::unique(("editing", words.to_owned())), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
     ui.painter().rect_filled(rect, size::RADIUS, fill);
@@ -238,7 +238,7 @@ fn button(ui: &Ui, words: &str, at: Pos2, side: Align2, (fill, color): (Color32,
 fn word(ui: &Ui, name: &str, x: &mut f32, bar: Rect, (color, over): (Color32, Color32)) -> bool {
     let galley = ui.painter().layout_no_wrap(short(name), FontId::proportional(size::WORDS + 1.0), Color32::PLACEHOLDER);
     let rect = Rect::from_min_size(pos2(*x, bar.top()), vec2(galley.size().x, bar.height()));
-    *x = rect.right() + gap::S;
+    *x = rect.right() + gap::s();
     let response = ui.interact(rect, Id::unique(("editing level", name.to_owned(), rect.left() as i64)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     let color = if response.hovered() { over } else { color };

@@ -14,15 +14,15 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&H
     let top = ui.cursor().top();
     ui.painter().hline(ui.max_rect().x_range(), top + 0.5, look.rule());
     if let Some(reason) = &panel.reason {
-        ui.add_space(gap::XS);
-        message::under(ui, gap::S, reason, look.text);
+        ui.add_space(gap::xs());
+        message::under(ui, gap::s(), reason, look.text);
     }
     if let Some(here) = here {
         fields(panel, ui, cx, here);
-        message::refused(ui, cx, &editor::field_of(here), gap::S);
+        message::refused(ui, cx, &editor::field_of(here), gap::s());
     }
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::FOOT), Layout::right_to_left(Align::Center), |ui| {
-        ui.add_space(gap::XS);
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::foot()), Layout::right_to_left(Align::Center), |ui| {
+        ui.add_space(gap::xs());
         let deletes = here.is_some_and(|here| act::deletion(panel, cx, here).is_some());
         let tip = here.filter(|_| !deletes).map_or("Delete", |here| act::why_not(panel, here));
         if icon_button(ui, "minus", tip, deletes)
@@ -61,11 +61,11 @@ fn fields(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
     }
     let Some(editor) = panel.editor.as_mut().filter(|editor| editor.at_foot()) else { return };
     let mut done = None;
-    ui.add_space(gap::XS);
+    ui.add_space(gap::xs());
     ui.horizontal_top(|ui| {
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = gap::XS;
+            ui.spacing_mut().item_spacing.y = gap::xs();
             done = editor.show(ui, here);
         });
     });

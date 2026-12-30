@@ -48,14 +48,14 @@ impl<'a> MetricRows<'a> {
     }
 
     pub fn show(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) {
-        let (row, count, head) = (size::GLYPH_ROW, self.glyphs.len(), size::CONTROL + gap::XS);
+        let (row, count, head) = (size::glyph_row(), self.glyphs.len(), size::control() + gap::xs());
         let rows = if count == 0 { self.waiting } else { count }.clamp(1, SEEN) as f32;
-        let room = room_for(ui, head + rows * row + gap::XS);
+        let room = room_for(ui, head + rows * row + gap::xs());
         // The rows stand right under the head, with the usual distance under the last one.
-        let height = head + whole_rows(room - head + gap::XS, gap::XS, row) - gap::XS;
+        let height = head + whole_rows(room - head + gap::xs(), gap::xs(), row) - gap::xs();
         let top = ui.cursor().min;
         let noted = self.glyphs.iter().any(|glyph| !glyph.note.is_empty());
-        let total = count as f32 * row + gap::XS;
+        let total = count as f32 * row + gap::xs();
         let paper = Paper { name: "numbers", height, total, step: Some(row), head, ..Paper::default() };
         paper.show(ui, |ui, all, seen| {
             if count == 0 {
@@ -73,7 +73,7 @@ impl<'a> MetricRows<'a> {
         if count == 0 {
             return;
         }
-        let line = Rect::from_min_size(top, vec2(ui.min_rect().right() - top.x, head)).with_min_y(top.y + gap::XS);
+        let line = Rect::from_min_size(top, vec2(ui.min_rect().right() - top.x, head)).with_min_y(top.y + gap::xs());
         for (at, (icon, name)) in self.columns.iter().enumerate() {
             let place = self.column(line, at);
             let sign = Rect::from_center_size(pos2(place.right() - size::ICON / 2.0, place.center().y), vec2(size::ICON, size::ICON));
@@ -86,20 +86,20 @@ impl<'a> MetricRows<'a> {
 
     fn column(&self, row: Rect, at: usize) -> Rect {
         let after = self.columns.len().saturating_sub(at + 1) as f32;
-        let right = row.right() - gap::M - after * (size::NUMBERS + gap::S);
+        let right = row.right() - gap::m() - after * (size::NUMBERS + gap::s());
         Rect::from_min_max(pos2(right - size::NUMBERS, row.top()), pos2(right, row.bottom()))
     }
 
     fn row(&self, ui: &Ui, at: usize, rect: Rect, one: &MetricRow, noted: bool, drawn: Option<Drawn<'_>>) {
         let look = Look::of(ui);
-        let picture = Rect::from_min_size(pos2(rect.left() + gap::S, rect.top()), vec2(size::GLYPH_ROW, rect.height()));
+        let picture = Rect::from_min_size(pos2(rect.left() + gap::s(), rect.top()), vec2(size::glyph_row(), rect.height()));
         let own = drawn.map(|drawn| Drawn { master: if one.master.is_empty() { drawn.master } else { &one.master }, ..drawn });
         glyph(ui, picture, own, &one.name, &one.character.map(String::from).unwrap_or_default(), look.ink);
-        let mut name = rect.with_min_x(picture.right() + gap::S).with_max_x(self.column(rect, 0).left() - gap::S);
+        let mut name = rect.with_min_x(picture.right() + gap::s()).with_max_x(self.column(rect, 0).left() - gap::s());
         if noted {
             let note = name.with_min_x((name.right() - size::LABEL).max(name.left()));
             words_in(ui, note, &one.note, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
-            name.max.x = note.left() - gap::S;
+            name.max.x = note.left() - gap::s();
         }
         words(ui, name, &one.name, look.text);
         let mut said = format!("{} {}", one.name, one.note);

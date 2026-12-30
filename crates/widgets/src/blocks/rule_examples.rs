@@ -72,7 +72,7 @@ impl RuleExamples<'_> {
     }
 
     fn width(&self, example: &Example) -> f32 {
-        2.0 * SIDE + self.side(&example.from, APART * EM) + ARROW + 2.0 * gap::S + self.side(&example.to, 0.0)
+        2.0 * SIDE + self.side(&example.from, APART * EM) + ARROW + 2.0 * gap::s() + self.side(&example.to, 0.0)
     }
 
     pub fn show(&self, ui: &mut Ui) -> Looked {
@@ -82,14 +82,14 @@ impl RuleExamples<'_> {
         }
         let room = ui.available_width();
         let widths: Vec<f32> = self.examples.iter().map(|example| self.width(example)).collect();
-        let all: f32 = widths.iter().sum::<f32>() + gap::S * widths.len().saturating_sub(1) as f32;
+        let all: f32 = widths.iter().sum::<f32>() + gap::s() * widths.len().saturating_sub(1) as f32;
         let fitting = |order: &[usize]| {
             if all <= room {
                 return order.len();
             }
             let mut used = MORE;
             let inside = order.iter().take_while(|at| {
-                used += widths.get(**at).copied().unwrap_or_default() + gap::S;
+                used += widths.get(**at).copied().unwrap_or_default() + gap::s();
                 used <= room
             });
             inside.count()
@@ -105,7 +105,7 @@ impl RuleExamples<'_> {
         let more = self.examples.len().saturating_sub(fits);
         if !self.open || more == 0 {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap::S;
+                ui.spacing_mut().item_spacing.x = gap::s();
                 for &at in order.iter().take(fits) {
                     if let Some((example, wide)) = self.examples.get(at).zip(widths.get(at))
                         && self.card(ui, at, example, *wide)
@@ -119,9 +119,9 @@ impl RuleExamples<'_> {
             });
             return out;
         }
-        ScrollArea::vertical().id_salt("examples").max_height(ROWS * (HIGH + gap::S)).show(ui, |ui| {
+        ScrollArea::vertical().id_salt("examples").max_height(ROWS * (HIGH + gap::s())).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
+                ui.spacing_mut().item_spacing = vec2(gap::s(), gap::s());
                 for (at, (example, wide)) in self.examples.iter().zip(&widths).enumerate() {
                     if self.card(ui, at, example, *wide) {
                         out.chosen = Some(at);
@@ -150,9 +150,9 @@ impl RuleExamples<'_> {
         let foot = rect.center().y + 0.27 * EM;
         let mut x = rect.left() + SIDE;
         x = self.letters(ui, &example.from, APART * EM, pos2(x, foot));
-        let arrow = Rect::from_center_size(pos2(x + gap::S + ARROW / 2.0, rect.center().y + 3.0), vec2(ARROW, ARROW));
+        let arrow = Rect::from_center_size(pos2(x + gap::s() + ARROW / 2.0, rect.center().y + 3.0), vec2(ARROW, ARROW));
         icons::paint(ui.painter(), arrow.center(), "becomes", ARROW, look.quiet);
-        self.letters(ui, &example.to, 0.0, pos2(arrow.right() + gap::S, foot));
+        self.letters(ui, &example.to, 0.0, pos2(arrow.right() + gap::s(), foot));
         response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&example.told).clicked()
     }
 

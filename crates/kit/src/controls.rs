@@ -214,7 +214,7 @@ pub fn icon_control(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> Button
 
 /// As [`icon_control`]; `on` is for a button that shows which of several is on.
 pub(crate) fn icon_placed(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, on: Option<bool>) -> ButtonOutput {
-    let (place, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+    let (place, _) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
     let drawing = icons::on_pixels(place.center(), size::ICON, ui.ctx().pixels_per_point());
     let place = place.translate(drawing.center() - place.center());
     let button = IconButton::new(icons::id(icon)).tooltip(tip.to_owned()).enabled(enabled).glyphs(GlyphRole::Tool).id_salt(tip.to_owned());
@@ -236,7 +236,7 @@ pub fn choice(ui: &mut Ui, icon: &str, name: &str, on: bool) -> bool {
 
 /// As [`choice`]; `why` it can't be used now, which grays it and shows under the pointer.
 pub fn choice_if(ui: &mut Ui, icon: &str, name: &str, on: bool, why: Option<&str>) -> bool {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, why.is_none(), on, name));
     let look = Look::of(ui);
     let ground = match on {
@@ -249,9 +249,9 @@ pub fn choice_if(ui: &mut Ui, icon: &str, name: &str, on: bool, why: Option<&str
         None => (look.text, if on { look.text } else { look.icon }),
     };
     ui.painter().rect_filled(rect, size::RADIUS, ground);
-    let at = egui::pos2(rect.left() + gap::XS + size::ICON / 2.0, rect.center().y);
+    let at = egui::pos2(rect.left() + gap::xs() + size::ICON / 2.0, rect.center().y);
     crate::icons::paint(ui.painter(), at, icon, size::ICON, drawing);
-    let room = Rect::from_min_max(egui::pos2(at.x + size::ICON / 2.0 + gap::XS, rect.top()), rect.max);
+    let room = Rect::from_min_max(egui::pos2(at.x + size::ICON / 2.0 + gap::xs(), rect.top()), rect.max);
     words(ui, room, name, word);
     let response = match why {
         Some(why) => response.on_hover_text(why),
@@ -262,7 +262,7 @@ pub fn choice_if(ui: &mut Ui, icon: &str, name: &str, on: bool, why: Option<&str
 
 /// Room of `width` for a field that fills it.
 fn wide<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.allocate_ui_with_layout(vec2(width, size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(width, size::control()), Layout::left_to_right(Align::Center), |ui| {
         ui.set_width(width);
         add(ui)
     })
@@ -283,7 +283,7 @@ pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: boo
     let (held, stepped) = scrub::moved(ui, id, steps);
     let (mut response, mut entered) = (None, None);
     let frame = wide(ui, width, |ui| {
-        let frame = Rect::from_min_size(ui.max_rect().min, vec2(width, size::CONTROL));
+        let frame = Rect::from_min_size(ui.max_rect().min, vec2(width, size::control()));
         wheel_over(ui, frame, |ui| {
             roomy(ui, name, enabled, |ui| {
                 let field = NumberField::new(name.to_owned(), Bind::given(held.or(value))).enabled(enabled).sizing(Sizing::FillWidth);
@@ -343,7 +343,7 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
         Some(value) => (Mixed::Same(value), Mixed::Same(Some(value))),
         None => (Mixed::Mixed, Mixed::Mixed),
     };
-    let length = (ui.available_width() - SLIDER_NUMBER - ui.spacing().item_spacing.x).max(size::CONTROL);
+    let length = (ui.available_width() - SLIDER_NUMBER - ui.spacing().item_spacing.x).max(size::control());
     let slider = Slider::new(Bind::given(value), range.clone()).sizing(Sizing::FillWidth).enabled(enabled);
     let slid = wide(ui, length, |ui| slider.tooltip(label.to_owned()).id_salt(label.to_owned()).show(ui));
     // Different numbers have no number to step: the field then only takes one for all of them.
@@ -361,7 +361,7 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
     } else {
         let (mut response, mut entered) = (None, None);
         let frame = wide(ui, SLIDER_NUMBER, |ui| {
-            let frame = Rect::from_min_size(ui.max_rect().min, vec2(SLIDER_NUMBER, size::CONTROL));
+            let frame = Rect::from_min_size(ui.max_rect().min, vec2(SLIDER_NUMBER, size::control()));
             wheel_over(ui, frame, |ui| {
                 roomy(ui, label, enabled, |ui| {
                     let field = NumberField::new(label.to_owned(), Bind::given(number.clone())).range(range.clone()).enabled(enabled);
@@ -413,11 +413,11 @@ pub fn bare_slider(ui: &mut Ui, name: &str, value: f64, range: std::ops::RangeIn
 
 /// The round **?** at the lower left of a window or dialog with a page in the handbook; `true` when it was pressed.
 pub fn help_button(ui: &mut Ui) -> bool {
-    let (rect, button) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::click());
+    let (rect, button) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Help"));
     let look = Look::of(ui);
     let ground = if button.hovered() { look.hover } else { look.paper };
-    ui.painter().circle(rect.center(), size::CONTROL / 2.0 - 1.0, ground, egui::Stroke::new(1.0, look.edge));
+    ui.painter().circle(rect.center(), size::control() / 2.0 - 1.0, ground, egui::Stroke::new(1.0, look.edge));
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", egui::FontId::proportional(size::WORDS), look.text);
     button.on_hover_text("Help").clicked()
 }
@@ -495,7 +495,7 @@ pub fn field_in_place(ui: &mut Ui, rect: Rect, name: &str, words: &mut String) -
         return None;
     }
     let field = craft::ui::text::rename_field(Bind::bound(words), name).submits().tab_reports().id_salt(name.to_owned());
-    let field = if rect.height() < size::CONTROL - 2.0 { field.compact() } else { field };
+    let field = if rect.height() < size::control() - 2.0 { field.compact() } else { field };
     let out = field.show_at(ui, rect);
     // Whether the field had the focus when it was drawn last, one frame ago. The first frame it is there it asks for it.
     let (key, frame) = (out.response.id.with("in place"), ui.ctx().cumulative_frame_nr());
@@ -609,7 +609,7 @@ impl<'a> Heading<'a> {
                 let font = FontId::proportional(size::WORDS);
                 let color = Look::of(ui).quiet;
                 let title = painter.layout_no_wrap(name.to_owned(), font.clone(), color).size().x * Self::BOLD;
-                painter.text(egui::pos2(left + Self::TITLE + title + gap::S, middle), Align2::LEFT_CENTER, count, font, color);
+                painter.text(egui::pos2(left + Self::TITLE + title + gap::s(), middle), Align2::LEFT_CENTER, count, font, color);
             });
         }
         let _ = section.show(ui, |ui, _| add(ui));
@@ -619,8 +619,8 @@ impl<'a> Heading<'a> {
 
 /// A row of a panel: its name at the left, the field after it.
 pub fn field_row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(size::LABEL, size::CONTROL), Sense::hover());
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(size::LABEL, size::control()), Sense::hover());
         words(ui, rect, name, Look::of(ui).quiet);
         add(ui)
     })
@@ -629,7 +629,7 @@ pub fn field_row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> R) -> 
 
 /// A short name before a field of a bar.
 pub fn caption(ui: &mut Ui, name: &str) {
-    ui.add_space(gap::XS);
+    ui.add_space(gap::xs());
     ui.label(egui::RichText::new(name).font(FontId::proportional(size::SMALL)).color(Look::of(ui).quiet));
 }
 
@@ -643,7 +643,7 @@ pub fn list_row(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, chosen:
     } else if response.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
     }
-    (rect.shrink2(vec2(gap::S, 0.0)), response)
+    (rect.shrink2(vec2(gap::s(), 0.0)), response)
 }
 
 /// One line of words at the left of `rect`, cut with … where it doesn't fit.

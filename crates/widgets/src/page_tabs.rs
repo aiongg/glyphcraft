@@ -15,19 +15,19 @@ pub fn page_tabs_but(ui: &mut Ui, names: &[&str], now: usize, off: &[(usize, &st
     let look = Look::of(ui);
     let font = FontId::proportional(size::WORDS);
     let mut widths: Vec<f32> =
-        names.iter().map(|name| ui.painter().layout_no_wrap((*name).to_owned(), font.clone(), look.text).size().x.ceil() + 2.0 * gap::M).collect();
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-    let whole = |widths: &[f32]| widths.iter().sum::<f32>() + gap::XS * widths.len().saturating_sub(1) as f32;
+        names.iter().map(|name| ui.painter().layout_no_wrap((*name).to_owned(), font.clone(), look.text).size().x.ceil() + 2.0 * gap::m()).collect();
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
+    let whole = |widths: &[f32]| widths.iter().sum::<f32>() + gap::xs() * widths.len().saturating_sub(1) as f32;
     if whole(&widths) > row.width() {
         // A narrow panel.
-        widths.iter_mut().for_each(|width| *width -= 2.0 * (gap::M - gap::S));
+        widths.iter_mut().for_each(|width| *width -= 2.0 * (gap::m() - gap::s()));
     }
     let all = whole(&widths);
     let mut left = (row.center().x - all / 2.0).round();
     let mut pressed = None;
     for (at, (name, width)) in names.iter().zip(widths).enumerate() {
-        let place = egui::Rect::from_min_size(egui::pos2(left, row.top()), vec2(width, size::CONTROL));
-        left += width + gap::XS;
+        let place = egui::Rect::from_min_size(egui::pos2(left, row.top()), vec2(width, size::control()));
+        left += width + gap::xs();
         let why = off.iter().find(|(gray, _)| *gray == at).map(|(_, why)| *why);
         let tab = ui.interact(place, ui.scope_id().with(("page", at)), if why.is_some() { Sense::hover() } else { Sense::click() });
         tab.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, why.is_none(), at == now, *name));

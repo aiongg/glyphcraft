@@ -189,7 +189,7 @@ impl Lone {
         let Some((_, answer)) = &self.ruler else { return };
         let ends = [at(from.x, from.y), at(to.x, to.y)];
         let along = (ends[1] - ends[0]).normalized();
-        measure::numbers(ui, (&at, look), answer, along, Some((ends[1] + along * gap::L, measure::length(from, to))));
+        measure::numbers(ui, (&at, look), answer, along, Some((ends[1] + along * gap::l(), measure::length(from, to))));
     }
 }
 

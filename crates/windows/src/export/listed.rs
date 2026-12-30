@@ -102,15 +102,15 @@ impl Listed {
 impl Export {
     /// The list; gives whether it stays.
     pub(super) fn list(&self, ui: &mut Ui, cx: &Cx<'_>, listed: &Listed) -> bool {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
         words_as(ui, Rect::from_min_max(rect.min, rect.max), &listed.title, Face::Bold, Look::of(ui).text);
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
         if let Some(ProblemHit::Open(at)) = ProblemRows::new(&listed.rows).seen(SEEN).show(ui, Drawn::of(cx))
             && let Some(name) = listed.rows.get(at).and_then(|row| row.glyph.as_deref())
         {
             self.opened.glyph(cx, name);
         }
-        ui.add_space(gap::L);
+        ui.add_space(gap::l());
         let picked = FooterBar::buttons([FooterButton::new("Back", DialogRole::Accept)]).show_footer(ui).picked;
         or_return(ui, picked, Some(0)).is_none()
     }

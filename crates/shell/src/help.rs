@@ -133,7 +133,7 @@ fn pages(words: &str) -> Vec<(&'static str, &'static str, &'static str)> {
 fn heading(ui: &mut Ui, words: &str) {
     let quiet = Look::of(ui).quiet;
     ui.horizontal(|ui| {
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
         ui.label(egui::RichText::new(words).color(quiet));
     });
 }

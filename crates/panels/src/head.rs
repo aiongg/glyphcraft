@@ -9,7 +9,9 @@ use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
 pub const HIGH: f32 = 34.0;
 /// The distance between the controls of a row, and the column of the icons before them.
 pub const GAP: f32 = 6.0;
-pub const SIGN: f32 = size::ICON + gap::S;
+pub fn sign_wide() -> f32 {
+    size::ICON + gap::s()
+}
 /// A field for a number.
 pub const NUMBER: f32 = 62.0;
 
@@ -32,12 +34,12 @@ impl<'a> Head<'a> {
     pub fn show(self, ui: &mut Ui, paint: impl FnOnce(&Ui, Rect)) -> bool {
         let look = Look::of(ui);
         ui.allocate_ui_with_layout(vec2(ui.available_width(), HIGH), Layout::left_to_right(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
+            ui.spacing_mut().item_spacing.x = gap::s();
             let (paper, _) = ui.allocate_exact_size(vec2(self.wide.max(HIGH), HIGH), Sense::hover());
             ui.painter().rect(paper, size::RADIUS, look.paper, egui::Stroke::new(1.0, look.edge), StrokeKind::Inside);
             paint(ui, paper.shrink(2.0));
-            let button = if self.finds.is_some() { size::CONTROL + gap::S } else { 0.0 };
-            let (place, response) = ui.allocate_exact_size(vec2((ui.available_width() - button).max(1.0), size::CONTROL), Sense::hover());
+            let button = if self.finds.is_some() { size::control() + gap::s() } else { 0.0 };
+            let (place, response) = ui.allocate_exact_size(vec2((ui.available_width() - button).max(1.0), size::control()), Sense::hover());
             let (face, color) = if self.apart { (Face::Italic, look.apart) } else { (Face::Plain, look.text) };
             words_as(ui, place, self.name, face, color);
             response.on_hover_text(self.name);
@@ -71,13 +73,13 @@ impl<'a> Letters<'a> {
 
     /// How wide the paper has to be.
     pub fn paper(&self) -> f32 {
-        (self.wide() + 2.0 * gap::S).min(WIDEST)
+        (self.wide() + 2.0 * gap::s()).min(WIDEST)
     }
 
     /// What is wider than the paper is drawn smaller.
     pub fn paint(&self, ui: &Ui, cx: &Cx<'_>, paper: Rect, ink: egui::Color32) {
         let Some(doc) = cx.doc() else { return };
-        let part = ((paper.width() - gap::XS) / self.wide()).min(1.0);
+        let part = ((paper.width() - gap::xs()) / self.wide()).min(1.0);
         let mut left = paper.center().x - self.wide() * part / 2.0;
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(paper));
         for (name, width) in &self.shown {
@@ -90,14 +92,14 @@ impl<'a> Letters<'a> {
 
 /// A row one control high with `icon` before it; `name` is the icon's tip. Where `add` begins, `ui.min_rect()` is the icon.
 pub fn row<R>(ui: &mut Ui, icon: &str, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    tall_row(ui, icon, name, size::CONTROL, add)
+    tall_row(ui, icon, name, size::control(), add)
 }
 
 /// A row `height` high; its icon stands beside the first line.
 pub fn tall_row<R>(ui: &mut Ui, icon: &str, name: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     plain_row(ui, height, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        sign(ui, icon, name, SIGN);
+        sign(ui, icon, name, sign_wide());
         ui.spacing_mut().item_spacing.x = GAP;
         add(ui)
     })
@@ -105,7 +107,7 @@ pub fn tall_row<R>(ui: &mut Ui, icon: &str, name: &str, height: f32, add: impl F
 
 /// A row without an icon before it.
 pub fn plain_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let align = if height > size::CONTROL { Align::Min } else { Align::Center };
+    let align = if height > size::control() { Align::Min } else { Align::Center };
     ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(align), |ui| {
         ui.set_min_height(height);
         ui.spacing_mut().item_spacing.x = GAP;
@@ -116,7 +118,7 @@ pub fn plain_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) ->
 
 /// An icon that stands for a name, at the left of `wide` points, and its place.
 pub fn sign(ui: &mut Ui, icon: &str, name: &str, wide: f32) -> Rect {
-    let (place, response) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::hover());
+    let (place, response) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
     icons::paint(ui.painter(), pos2(place.left() + size::ICON / 2.0, place.center().y), icon, size::ICON, Look::of(ui).icon);
     response.on_hover_text(name);
     place

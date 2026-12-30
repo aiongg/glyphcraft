@@ -243,7 +243,7 @@ impl Part for Proof {
             self.style = Some(styles.iter().position(|style| style.get("default").and_then(Value::as_bool) == Some(true)).unwrap_or(0));
         }
 
-        let all = ui.available_rect_before_wrap().expand(gap::M);
+        let all = ui.available_rect_before_wrap().expand(gap::m());
         let left = Rect::from_min_size(all.min, vec2(LEFT.min(all.width()), all.height()));
         let right = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
 

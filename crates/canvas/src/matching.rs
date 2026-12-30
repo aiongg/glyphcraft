@@ -55,7 +55,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked) {
                 glyphcraft_kit::letters::fill(painter, &outline, open.origin, open.scale as f32, look.ink.gamma_multiply(0.12));
             }
             if let (Some(title), Some(at)) = (layer.get("title").and_then(Value::as_str), at((offset.0, offset.1 + behind::top(&open)))) {
-                painter.text(at - vec2(0.0, gap::S), Align2::LEFT_BOTTOM, title, small.clone(), look.quiet);
+                painter.text(at - vec2(0.0, gap::s()), Align2::LEFT_BOTTOM, title, small.clone(), look.quiet);
             }
         }
         for segment in list(layer, "segments") {
@@ -86,7 +86,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked) {
         painter.extend(ends.iter().map(|end| Shape::circle_filled(*end, 2.5, line.color)));
         for wrong in list(link, "mismatches") {
             if let (Some(name), Some(at)) = (wrong.get("name").and_then(Value::as_str), pair(wrong.get("at")).and_then(at)) {
-                painter.text(at + vec2(gap::S, 0.0), Align2::LEFT_CENTER, name, small.clone(), look.bad);
+                painter.text(at + vec2(gap::s(), 0.0), Align2::LEFT_CENTER, name, small.clone(), look.bad);
             }
         }
     }
@@ -95,7 +95,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked) {
     for shape in own.map(|own| list(own, "shapes")).unwrap_or_default() {
         let slot = shape.get("slot").and_then(Value::as_u64).unwrap_or(0).saturating_add(1);
         if let Some(at) = pair(shape.get("label")).and_then(at) {
-            let at = at - vec2(gap::M, gap::M);
+            let at = at - vec2(gap::m(), gap::m());
             painter.circle_filled(at, 8.0, look.hand);
             painter.text(at, Align2::CENTER_CENTER, slot, small.clone(), look.paper);
         }

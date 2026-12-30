@@ -12,17 +12,17 @@ pub const LABEL: f32 = 136.0;
 
 /// A row one control high.
 pub fn row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    tall_row(ui, name, size::CONTROL, add)
+    tall_row(ui, name, size::control(), add)
 }
 
 /// A row whose name has a picture before it.
 pub fn signed_row<R>(ui: &mut Ui, icon: &str, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     let place = ui.cursor().left_top();
-    let before = size::ICON + gap::S;
+    let before = size::ICON + gap::s();
     // The column has room for the picture too before the row is laid out.
     column(ui, ui.available_width(), before + named(ui, name));
-    let out = tall_row(ui, "", size::CONTROL, add);
-    let row = Rect::from_min_size(place, vec2(indent(ui) - gap::S, size::CONTROL));
+    let out = tall_row(ui, "", size::control(), add);
+    let row = Rect::from_min_size(place, vec2(indent(ui) - gap::s(), size::control()));
     let look = Look::of(ui);
     icons::paint(ui.painter(), pos2(row.left() + size::ICON / 2.0, row.center().y), icon, size::ICON, look.quiet);
     words(ui, row.with_min_x(row.left() + before), name, ink(ui));
@@ -32,13 +32,13 @@ pub fn signed_row<R>(ui: &mut Ui, icon: &str, name: &str, add: impl FnOnce(&mut 
 /// A row `height` high; its name stands beside the first line.
 pub fn tall_row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let width = ui.available_width();
-    let align = if height > size::CONTROL { Align::Min } else { Align::Center };
+    let align = if height > size::control() { Align::Min } else { Align::Center };
     ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(align), |ui| {
         ui.set_min_height(height);
-        ui.spacing_mut().item_spacing.x = gap::S;
+        ui.spacing_mut().item_spacing.x = gap::s();
         let column = column(ui, width, named(ui, name));
         if column > 0.0 {
-            let (rect, response) = ui.allocate_exact_size(vec2(column, size::CONTROL), Sense::hover());
+            let (rect, response) = ui.allocate_exact_size(vec2(column, size::control()), Sense::hover());
             words(ui, rect, name, ink(ui));
             response.on_hover_text(name);
         }
@@ -126,7 +126,7 @@ pub fn refused(ui: &mut Ui, cx: &Cx<'_>, field: &str) {
 /// Where the fields of the rows begin.
 fn indent(ui: &Ui) -> f32 {
     let column = column(ui, ui.available_width(), 0.0);
-    if column > 0.0 { column + gap::S } else { 0.0 }
+    if column > 0.0 { column + gap::s() } else { 0.0 }
 }
 
 /// How wide a name is.
@@ -139,7 +139,7 @@ fn named(ui: &Ui, name: &str) -> f32 {
 fn column(ui: &Ui, width: f32, wide: f32) -> f32 {
     let Some(labels) = Labels::of(ui.ctx()) else { return LABEL.min(width * 0.4) };
     let widest = labels.with(wide);
-    if widest > 0.0 { (widest + gap::L - gap::S).min(width * 0.5) } else { 0.0 }
+    if widest > 0.0 { (widest + gap::l() - gap::s()).min(width * 0.5) } else { 0.0 }
 }
 
 /// The color of the names: those of a dialog are read first, those of a window beside many others.

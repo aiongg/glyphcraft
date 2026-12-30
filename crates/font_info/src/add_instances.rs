@@ -118,7 +118,7 @@ impl Part for AddInstances {
                 }
             });
         }
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         let all = self.places(font);
         NameGrid::new("Instances", &all.names).columns(all.columns).show(ui);
         if (self.adds, self.more) != (all.new.len(), all.more) {

@@ -261,7 +261,7 @@ impl Table {
             }
             let sorted = self.sort.filter(|(by, _)| *by == column.id);
             let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-            let mut words = own.shrink2(vec2(gap::XS, 0.0));
+            let mut words = own.shrink2(vec2(gap::xs(), 0.0));
             if let Some((_, ascending)) = sorted {
                 let at = pos2(own.right() - 7.0, own.center().y);
                 icons::paint(inner.painter(), at, if ascending { "chevron-up" } else { "chevron-down" }, 9.0, look.text);
@@ -311,28 +311,28 @@ impl Glyphs {
         let Some(doc) = cx.doc() else { return };
         let Some(master) = cx.master() else { return };
         self.table.follow_tab();
-        let (head, body) = page.split_top_bottom_at_y(page.top() + size::CONTROL);
+        let (head, body) = page.split_top_bottom_at_y(page.top() + size::control());
         let width: f32 = self.table.shown().map(|column| column.width).sum();
-        self.page_rows = ((body.height() / ROW).floor() as usize).max(1);
+        self.page_rows = ((body.height() / size::row(ROW)).floor() as usize).max(1);
 
         let mut area = ScrollArea::both().auto_shrink(false);
         if let Some(place) = self.place_to_reveal(cx, list) {
-            let top = place as f32 * ROW;
+            let top = place as f32 * size::row(ROW);
             if top < self.offset {
                 area = area.vertical_scroll_offset(top);
-            } else if top + ROW > self.offset + body.height() {
-                area = area.vertical_scroll_offset((top + ROW - body.height()).max(0.0));
+            } else if top + size::row(ROW) > self.offset + body.height() {
+                area = area.vertical_scroll_offset((top + size::row(ROW) - body.height()).max(0.0));
             }
         }
         let mut inner = ui.new_child(UiBuilder::new().max_rect(body).id_salt("table"));
         inner.spacing_mut().item_spacing = egui::Vec2::ZERO;
-        let output = area.show_rows(&mut inner, ROW, list.len(), |ui, seen| {
+        let output = area.show_rows(&mut inner, size::row(ROW), list.len(), |ui, seen| {
             let names: Vec<&str> =
                 list.names.iter().skip(seen.start).take(seen.len()).map(String::as_str).filter(|name| doc.font.glyph(name).is_some()).collect();
             let lines = self.table.lines(ui, cx, &names, master);
             let marks = self.marks.of(ui, cx, &names, master);
             for name in list.names.iter().skip(seen.start).take(seen.len()) {
-                let (line, _) = ui.allocate_exact_size(vec2(width.max(ui.available_width()), ROW), Sense::hover());
+                let (line, _) = ui.allocate_exact_size(vec2(width.max(ui.available_width()), size::row(ROW)), Sense::hover());
                 let to_review = marks.get(name.as_str()).is_some_and(review::is_to_review);
                 self.line(ui, line, cx, list, name, lines.get(name.as_str()), to_review, master);
             }
@@ -398,7 +398,7 @@ impl Glyphs {
             let derived = line.derived.iter().any(|id| id == column.id);
             let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
             let color = if derived { look.quiet } else { look.text };
-            words_in(ui, own.shrink2(vec2(gap::XS, 0.0)), &text, FontId::proportional(size::WORDS), color, align);
+            words_in(ui, own.shrink2(vec2(gap::xs(), 0.0)), &text, FontId::proportional(size::WORDS), color, align);
         }
         let response = if on_ring { response.on_hover_text(TO_REVIEW) } else { response };
         if response.double_clicked() && pointer.is_some_and(|at| picture.contains(at)) {

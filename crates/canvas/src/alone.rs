@@ -23,7 +23,7 @@ impl Part for Alone {
             self.strip.styled.begin_with(choices);
         }
         let all = ui.max_rect();
-        let (room, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
+        let (room, foot) = all.split_top_bottom_at_y(all.bottom() - size::foot());
         let look = Look::of(ui);
         let (ground, _) = self.strip.styled.colors(look.paper, look.ink);
         ui.painter().rect_filled(room, 0.0, ground);
@@ -47,7 +47,7 @@ impl Part for Alone {
             let look = Look::of(ui);
             ui.painter().rect_filled(foot, 0.0, look.frame);
             ui.painter().hline(foot.x_range(), foot.top() + 0.5, look.rule());
-            let inner = foot.shrink2(vec2(gap::S, 0.0));
+            let inner = foot.shrink2(vec2(gap::s(), 0.0));
             let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
             foot::preview_controls(&mut row, cx, doc, &mut self.strip.styled, 1.0);
         });

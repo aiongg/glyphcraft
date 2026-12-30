@@ -97,7 +97,7 @@ impl Rows {
         // It is there only while it is on: the bar over an open component turns it on, a click here off.
         if let Some(name) = &cx.stand.overview.uses {
             let count = self.users.read(cx, name).len();
-            let (rect, response) = list_row(ui, ("own filter", "uses"), true, size::CONTROL);
+            let (rect, response) = list_row(ui, ("own filter", "uses"), true, size::control());
             name_and_count(ui, rect, rect.left() + 14.0, &format!("Uses {name}"), &count.to_string());
             if response.clicked() || cx.font().is_some_and(|font| font.glyph(name).is_none()) {
                 cx.desk(|_, stand| stand.overview.uses = None);
@@ -109,7 +109,7 @@ impl Rows {
 /// A filter with how many glyphs it leaves. A click shows them alone; with ⌘ the filter narrows what is shown, as a tag does.
 fn row(ui: &mut Ui, cx: &Cx<'_>, label: &str, count: usize, of: fn(&mut Overview) -> &mut bool) {
     let chosen = *of(&mut cx.stand.overview.clone());
-    let (rect, response) = list_row(ui, ("own filter", label), chosen, size::CONTROL);
+    let (rect, response) = list_row(ui, ("own filter", label), chosen, size::control());
     name_and_count(ui, rect, rect.left() + 14.0, label, &count.to_string());
     if response.clicked() {
         let add = ui.input(|input| input.modifiers.command);

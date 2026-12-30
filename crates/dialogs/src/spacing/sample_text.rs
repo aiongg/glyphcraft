@@ -276,7 +276,7 @@ impl SampleText {
         ScrollArea::vertical().id_salt("lists").auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
             for (at, (name, _)) in self.lists.iter().enumerate() {
                 let chosen = at == self.list;
-                let (rect, response) = list_row(ui, ("list", at), chosen, size::CONTROL);
+                let (rect, response) = list_row(ui, ("list", at), chosen, size::control());
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
                 let look = Look::of(ui);
                 words(ui, rect, name, look.text);
@@ -304,15 +304,15 @@ impl SampleText {
         let now = cx.tab().and_then(|tab| tab.open_letter()).map(str::to_owned);
         ui.spacing_mut().item_spacing.y = 0.0;
         let scroll = ScrollArea::vertical().id_salt(("texts", self.list)).auto_shrink(false).max_height(height).min_scrolled_height(height);
-        scroll.show_rows(ui, ROW, texts.len(), |ui, seen| {
+        scroll.show_rows(ui, size::row(ROW), texts.len(), |ui, seen| {
             // The chosen one can lie outside those drawn, so its place is counted from the first of them.
             if let Some(at) = reveal {
-                let top = ui.cursor().top() + (at as f32 - seen.start as f32) * ROW;
-                ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + ROW), None);
+                let top = ui.cursor().top() + (at as f32 - seen.start as f32) * size::row(ROW);
+                ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + size::row(ROW)), None);
             }
             for (at, text) in texts.iter().enumerate().skip(seen.start).take(seen.len()) {
                 let chosen = at == self.text;
-                let (rect, response) = list_row(ui, ("text", at), chosen, ROW);
+                let (rect, response) = list_row(ui, ("text", at), chosen, size::row(ROW));
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, text));
                 let look = Look::of(ui);
                 match drawn(cx, text, now.as_deref()) {
@@ -398,7 +398,7 @@ impl Part for SampleText {
                 ui.set_width(LISTS);
                 self.lists(ui, height);
             });
-            ui.add_space(gap::M);
+            ui.add_space(gap::m());
             let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
             let look = Look::of(ui);
             ui.painter().rect(room, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);

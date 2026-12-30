@@ -29,7 +29,7 @@ pub(super) const FLOWING: usize = 2_000;
 
 /// How wide a letter of `em` stands in a column.
 pub(super) fn column(em: f32) -> f32 {
-    em * 1.2 + gap::S
+    em * 1.2 + gap::s()
 }
 
 /// The em for a letter in a column: `em`, or less where its drawing is wider than `wide`, or higher than an ordinary letter.
@@ -340,15 +340,15 @@ fn lay(at: usize, card: &OverlayCard, from: f32, width: f32, columns: bool, draw
     // Tall and wide letters make the row's smaller: nothing is cut off.
     let mut large = size::OVERLAID;
     if top > bottom {
-        large = large.min((row - gap::S) * upm / (top - bottom));
+        large = large.min((row - gap::s()) * upm / (top - bottom));
     }
     if widest > 0.0 {
-        large = large.min((size::OVERLAID_ROOM - INSET - gap::XS) * upm / widest);
+        large = large.min((size::OVERLAID_ROOM - INSET - gap::xs()) * upm / widest);
     }
     let small = large * size::OVERLAID_LETTER / size::OVERLAID;
-    let foot = (row * FOOT).min(row - gap::XS + bottom * large / upm).max(gap::XS + top * large / upm);
+    let foot = (row * FOOT).min(row - gap::xs() + bottom * large / upm).max(gap::xs() + top * large / upm);
     let own = |ink: Option<&f32>| match ink.filter(|_| !columns) {
-        Some(ink) => (ink * small / upm + gap::S + 2.0).max(size::CONTROL * 0.75),
+        Some(ink) => (ink * small / upm + gap::s() + 2.0).max(size::control() * 0.75),
         None => column(small),
     };
     let mut chips = Vec::with_capacity(card.there.len() + card.letters.len());
@@ -395,9 +395,9 @@ impl<'a> LetterOverlay<'a> {
         let pixels = ui.ctx().pixels_per_point();
         let room = ui.available_width() - 2.0;
         let name = named(ui, self.cards);
-        let laid_from = gap::M + BOX + gap::M + name + gap::S;
-        let from = laid_from + size::OVERLAID_ROOM + gap::L;
-        let width = (room - from - gap::M).max(size::CODE);
+        let laid_from = gap::m() + BOX + gap::m() + name + gap::s();
+        let from = laid_from + size::OVERLAID_ROOM + gap::l();
+        let width = (room - from - gap::m()).max(size::CODE);
         // The rows of the two lists, in the order they are seen, each with its top; a heading stands over each list.
         let mut rows: Vec<(f32, Laid)> = Vec::new();
         let mut lists: Vec<(bool, f32, f32)> = Vec::new();
@@ -411,9 +411,9 @@ impl<'a> LetterOverlay<'a> {
                 let mut heading = None;
                 for (at, card) in self.cards.iter().enumerate().filter(|(_, card)| card.left == left) {
                     if heading.is_none() {
-                        total += if lists.is_empty() { 0.0 } else { gap::M };
+                        total += if lists.is_empty() { 0.0 } else { gap::m() };
                         heading = Some(total);
-                        total += size::CONTROL;
+                        total += size::control();
                     }
                     let laid = lay(at, card, from, width, columns, drawn, &mut shapes);
                     let height = laid.height;
@@ -447,8 +447,8 @@ impl<'a> LetterOverlay<'a> {
             if let Some((top, row)) = rows.get(hand) {
                 if hand != before {
                     // The first row of a list comes with its heading.
-                    let first = lists.iter().any(|(_, heading, _)| *heading + size::CONTROL == *top);
-                    paper.reveal = Some(Rangef::new(if first { top - size::CONTROL } else { *top }, top + row.height));
+                    let first = lists.iter().any(|(_, heading, _)| *heading + size::control() == *top);
+                    paper.reveal = Some(Rangef::new(if first { top - size::control() } else { *top }, top + row.height));
                 }
                 said = space.then_some(Overlaid::Card(row.card));
                 if let Some(((typed, card), drawn)) = typed.zip(self.cards.get(row.card)).zip(drawn) {
@@ -466,9 +466,9 @@ impl<'a> LetterOverlay<'a> {
                 if *end < seen.min || *heading > seen.max {
                     continue;
                 }
-                let mark = Rect::from_min_size(pos2(all.left() + gap::XS, all.top() + heading), vec2(all.width(), size::CONTROL));
+                let mark = Rect::from_min_size(pos2(all.left() + gap::xs(), all.top() + heading), vec2(all.width(), size::control()));
                 side_mark(ui, mark, !left);
-                let list = Rect::from_min_max(pos2(all.left(), all.top() + heading + size::CONTROL), pos2(all.right(), all.top() + end));
+                let list = Rect::from_min_max(pos2(all.left(), all.top() + heading + size::control()), pos2(all.right(), all.top() + end));
                 ui.painter().rect_filled(list, size::RADIUS_MENU, look.paper);
                 edge(ui, list, false);
             }
@@ -478,7 +478,7 @@ impl<'a> LetterOverlay<'a> {
                 }
                 let Some(card) = self.cards.get(row.card) else { continue };
                 let place = Rect::from_min_size(pos2(all.left(), all.top() + top), vec2(all.width(), row.height));
-                if !lists.iter().any(|(_, heading, _)| *heading + size::CONTROL == *top) {
+                if !lists.iter().any(|(_, heading, _)| *heading + size::control() == *top) {
                     ui.painter().hline(place.shrink2(vec2(1.0, 0.0)).x_range(), place.top(), Stroke::new(1.0, look.line));
                 }
                 let view = Row { place, id: id.with(row.card), card, laid: row, columns, name, laid_from };
@@ -524,9 +524,9 @@ impl Row<'_> {
             ui.painter().rect_stroke(place.shrink(2.0), size::RADIUS, Stroke::new(2.0, look.hold), StrokeKind::Inside);
         }
         let first = Rect::from_min_size(place.min, vec2(place.width(), size::OVERLAY_ROW));
-        let box_at = pos2(first.left() + gap::M + BOX / 2.0, first.center().y);
+        let box_at = pos2(first.left() + gap::m() + BOX / 2.0, first.center().y);
         tick(ui, Rect::from_center_size(box_at, vec2(BOX, BOX)), card.on, false);
-        let words = Rect::from_min_size(pos2(first.left() + gap::M + BOX + gap::M, first.top()), vec2(name, first.height()));
+        let words = Rect::from_min_size(pos2(first.left() + gap::m() + BOX + gap::m(), first.top()), vec2(name, first.height()));
         words_in(ui, words, &format!("@{}", card.name), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
 
         let right = card.left;
@@ -539,7 +539,7 @@ impl Row<'_> {
             let letter = if chip.new { card.letters.get(chip.nth) } else { card.there.get(chip.nth) };
             let Some(letter) = letter else { continue };
             let top = first.top() + chip.line as f32 * LINE;
-            let room = Rect::from_min_size(pos2(place.left() + chip.x, top + gap::S), vec2(chip.wide, size::OVERLAY_ROW - 2.0 * gap::S));
+            let room = Rect::from_min_size(pos2(place.left() + chip.x, top + gap::s()), vec2(chip.wide, size::OVERLAY_ROW - 2.0 * gap::s()));
             if !ui.is_rect_visible(room) {
                 continue;
             }
@@ -569,7 +569,7 @@ impl Row<'_> {
                 letter_with_edge(&painter, &mut shapes, drawn, letter, edge, em, room.center().x, top + laid.foot, fill, strip);
             }
             if out {
-                let cross = room.shrink2(vec2(2.0, gap::M));
+                let cross = room.shrink2(vec2(2.0, gap::m()));
                 painter.line_segment([cross.left_bottom(), cross.right_top()], Stroke::new(1.5, look.bad));
             }
             if chip.new && response.clicked() && fresh(ui) {

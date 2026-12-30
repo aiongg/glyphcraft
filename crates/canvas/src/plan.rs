@@ -8,7 +8,7 @@ use std::sync::Arc;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::metric;
 use glyphcraft_kit::state::{Camera, Features, Line, Mode, Tab, TabId};
-use glyphcraft_kit::{Direction as Way, Place, gap, size};
+use glyphcraft_kit::{Direction as Way, Place};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::layout::{KerningMode, Layout, Line as Laid, Options, layout};
 use glyphcraft_textlayout::shaping::Tag;
@@ -28,7 +28,7 @@ const LONG: f64 = 14.0;
 /// The space between a line and the next, in em.
 const BETWEEN: f64 = 0.15;
 /// The room over a line for its master and its size, in points at actual size.
-pub const HEADING: f64 = (size::CONTROL + 2.0 * gap::XS) as f64;
+pub const HEADING: f64 = 32.0;
 /// The same in em of the smaller of two lines, for large ones: they are mostly seen smaller than their size.
 const HEADING_EM: f64 = 0.35;
 /// How far a glyph pushes the lines apart at most, in em above the ascender and below the foot of its row. A broken glyph

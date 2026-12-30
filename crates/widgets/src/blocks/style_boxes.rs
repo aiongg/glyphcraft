@@ -24,20 +24,20 @@ pub fn style_boxes(ui: &mut Ui, boxes: &[StyleBox<'_>], height: f32) -> Option<u
     let mut clicked = None;
     let rows = boxes.len().div_ceil(2);
     ui.spacing_mut().item_spacing.y = 0.0;
-    ScrollArea::vertical().id_salt("styles").auto_shrink([false, true]).max_height(height).show_rows(ui, ROW, rows, |ui, seen| {
+    ScrollArea::vertical().id_salt("styles").auto_shrink([false, true]).max_height(height).show_rows(ui, size::row(ROW), rows, |ui, seen| {
         for row in seen {
-            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
-            let wide = (line.width() - gap::L) / 2.0;
+            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::hover());
+            let wide = (line.width() - gap::l()) / 2.0;
             for (column, (at, one)) in boxes.iter().enumerate().skip(row.saturating_mul(2)).take(2).enumerate() {
-                let rect = Rect::from_min_size(pos2(line.left() + column as f32 * (wide + gap::L), line.top()), vec2(wide, ROW));
-                let place = Rect::from_min_size(rect.min, vec2(size::ICON + gap::XS, ROW));
+                let rect = Rect::from_min_size(pos2(line.left() + column as f32 * (wide + gap::l()), line.top()), vec2(wide, size::row(ROW)));
+                let place = Rect::from_min_size(rect.min, vec2(size::ICON + gap::xs(), size::row(ROW)));
                 let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("box", at)).layout(Layout::left_to_right(Align::Center)));
                 cell.add_enabled_ui(one.on.is_some(), |ui| {
                     if check_box(ui, one.name, one.on == Some(true)).is_some() && fresh(ui) {
                         clicked = Some(at);
                     }
                 });
-                let name = rect.with_min_x(place.right() + gap::XS);
+                let name = rect.with_min_x(place.right() + gap::xs());
                 let ink = if one.on.is_some() { look.ink } else { look.pale };
                 match one.word.filter(|word| word.width > 0.0 && word.em > 0.0) {
                     Some(word) => set(ui, name, word, NAME, ink),

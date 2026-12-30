@@ -38,7 +38,7 @@ fn pair(ui: &Ui, rect: Rect, second: bool) {
 /// A switch for kerning groups, as wide as a button that is only an icon; `name` names it.
 pub fn groups_toggle(ui: &mut Ui, name: &str, on: bool) -> bool {
     let look = Look::of(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, name));
     if on || response.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS, if on { look.chosen } else { look.hover });
@@ -70,9 +70,9 @@ pub fn side_switch(ui: &mut Ui, now: usize, columns: bool) -> Option<usize> {
     let names = ["Left glyph of a pair", "Right glyph of a pair", "Top glyph of a pair", "Bottom glyph of a pair"];
     for (own, name) in names.into_iter().enumerate().take(if columns { 4 } else { 2 }) {
         if own == 2 {
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
         }
-        let (rect, response) = ui.allocate_exact_size(vec2(if own < 2 { 44.0 } else { 30.0 }, size::CONTROL + gap::XS), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(if own < 2 { 44.0 } else { 30.0 }, size::control() + gap::xs()), Sense::click());
         let on = own == now;
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
         if on || response.hovered() {

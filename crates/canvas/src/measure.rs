@@ -44,7 +44,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked, overlays: &[Overlay
     let Some(answer) = asked.get(ui, page.cx, "measure.ruler", &question) else { return };
     let ends = [open.at(from.x, from.y), open.at(to.x, to.y)];
     let along = (ends[1] - ends[0]).normalized();
-    let stretches = numbers(ui, (&|x, y| open.at(x, y), &page.look), &answer, along, Some((ends[1] + along * gap::L, length(from, to))));
+    let stretches = numbers(ui, (&|x, y| open.at(x, y), &page.look), &answer, along, Some((ends[1] + along * gap::l(), length(from, to))));
     crate::dimensions::add_buttons(ui, page, &stretches);
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn numbers(
         let galley = painter.layout_no_wrap(words, FontId::proportional(size::SMALL), ink);
         let half = galley.size() / 2.0 + vec2(3.0, 1.0);
         // As far from the line as the words reach towards it.
-        let mut center = at + aside * (gap::S + half.x * aside.x.abs() + half.y * aside.y.abs());
+        let mut center = at + aside * (gap::s() + half.x * aside.x.abs() + half.y * aside.y.abs());
         let mut place = Rect::from_center_size(center, half * 2.0);
         for _ in 0..TRIES {
             if !taken.iter().any(|other| other.intersects(place)) {

@@ -73,8 +73,8 @@ impl Part for Color {
         let held = front::Palette { colors: &self.held, names: &palettes.names, master: own };
         let used = self.front.show(ui, cx, &goes, &held);
         rule(ui);
-        let foot = size::FOOT + 1.0;
-        let room = (ui.available_height() - foot).max(size::CONTROL * 3.0);
+        let foot = size::foot() + 1.0;
+        let room = (ui.available_height() - foot).max(size::control() * 3.0);
         let chosen = self.list.show(ui, cx, &palettes, (goes.selected(), used), room);
         if let Some(at) = chosen.used {
             match &goes {
@@ -97,9 +97,9 @@ impl Color {
     /// List or grid, a new color, and the chosen one away.
     fn foot(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, used: Option<usize>, selected: Option<&Selected>) {
         rule(ui);
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::FOOT), Layout::right_to_left(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::foot()), Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            ui.add_space(gap::XS);
+            ui.add_space(gap::xs());
             let row = used.or(self.list.chosen).filter(|at| *at < self.held.len());
             if icon_button(ui, "trash", "Remove Color", row.is_some())
                 && let Some(row) = row
@@ -119,7 +119,7 @@ impl Color {
                 }
                 self.list.add(palettes.at, self.held.len());
             }
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
             if icon_toggle(ui, "view-grid", "Grid", self.list.grid) {
                 self.list.grid = true;
             }

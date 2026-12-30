@@ -24,7 +24,7 @@ use crate::{NUMBERS, Page, behind};
 const APART: f32 = 5.0;
 /// Below the numbers under every letter, while those show.
 const BELOW_NUMBERS: f32 = 41.0;
-const HIGH: f32 = size::CONTROL;
+const HIGH: f32 = 24.0;
 const ICON: f32 = 14.0;
 /// The room of a name of a master.
 const NAME: f32 = 16.0;
@@ -439,7 +439,7 @@ impl Gaps {
             // On the way from the letters down to the numbers these stay, also where other gaps are nearer.
             let shown = own.unwrap_or(tab.caret());
             let along =
-                |room: Rect| if columns { room.y_range().expand(gap::S).contains(at.y) } else { room.x_range().expand(gap::S).contains(at.x) };
+                |room: Rect| if columns { room.y_range().expand(gap::s()).contains(at.y) } else { room.x_range().expand(gap::s()).contains(at.x) };
             let near = self.room.is_some_and(along);
             if near && page.plan.caret(shown.line, shown.at).is_some_and(|(_, own)| std::ptr::eq(own, row)) {
                 return Some(shown);
@@ -529,7 +529,7 @@ impl Gaps {
                 let icon = if matches!(cell.hold, Hold::Set(..)) { 0.0 } else { ICON };
                 let mut width = 2.0 * INSET + icon;
                 if typed == Some(cell.part) {
-                    width += gap::XS + FIELD - INSET / 2.0;
+                    width += gap::xs() + FIELD - INSET / 2.0;
                 } else if !text.is_empty() {
                     width += wide(&text, if holds.is_some() { &strong } else { &words }) + if icon > 0.0 { 3.0 } else { 0.0 };
                 }
@@ -547,14 +547,14 @@ impl Gaps {
                 let whole: f32 = drawn.iter().map(|drawn| drawn.width).sum();
                 // Inside the page, and beside the master and the size of the line below, which stand over it at the left.
                 let heading = crate::letters::heading_end(ui, page, pill.foot, pill.top + HIGH).unwrap_or(page.room.left());
-                let least = heading.min(page.room.right() - whole - gap::XS) + gap::XS;
-                let left = (pill.middle - whole / 2.0).min(page.room.right() - whole - gap::XS).max(least).round();
+                let least = heading.min(page.room.right() - whole - gap::xs()) + gap::xs();
+                let left = (pill.middle - whole / 2.0).min(page.room.right() - whole - gap::xs()).max(least).round();
                 Rect::from_min_size(pos2(left, pill.top.round()), vec2(whole, HIGH))
             }
             Some(rightward) => {
                 let left = if rightward { pill.top } else { pill.top - widest };
-                let left = left.min(page.room.right() - widest - gap::XS).max(page.room.left() + gap::XS).round();
-                let top = (pill.middle - high / 2.0).min(page.room.bottom() - high - gap::XS).max(page.room.top() + gap::XS).round();
+                let left = left.min(page.room.right() - widest - gap::xs()).max(page.room.left() + gap::xs()).round();
+                let top = (pill.middle - high / 2.0).min(page.room.bottom() - high - gap::xs()).max(page.room.top() + gap::xs()).round();
                 Rect::from_min_size(pos2(left, top), vec2(widest, high))
             }
         };
@@ -642,7 +642,7 @@ impl Gaps {
         let [left, right] = pill.gap;
         // At the foot of the row where the letters leave room, else beside the numbers.
         if pill.beside.is_some() {
-            let at = [numbers.center_top() - vec2(0.0, gap::XS), numbers.center_bottom() + vec2(0.0, gap::XS)];
+            let at = [numbers.center_top() - vec2(0.0, gap::xs()), numbers.center_bottom() + vec2(0.0, gap::xs())];
             for ((name, at), align) in names.iter().zip(at).zip([Align2::CENTER_BOTTOM, Align2::CENTER_TOP]) {
                 let (words, color) = named(page, name);
                 ui.painter().text(at, align, words, font.clone(), color);
@@ -650,9 +650,9 @@ impl Gaps {
             return;
         }
         let at = if pill.foot - pill.baseline >= 24.0 && pill.top > pill.foot {
-            [pos2(left - gap::S, pill.foot - gap::M), pos2(right + gap::S, pill.foot - gap::M)]
+            [pos2(left - gap::s(), pill.foot - gap::m()), pos2(right + gap::s(), pill.foot - gap::m())]
         } else {
-            [pos2(numbers.left() - gap::S, numbers.center().y), pos2(numbers.right() + gap::S, numbers.center().y)]
+            [pos2(numbers.left() - gap::s(), numbers.center().y), pos2(numbers.right() + gap::s(), numbers.center().y)]
         };
         for ((name, at), align) in names.iter().zip(at).zip([Align2::RIGHT_CENTER, Align2::LEFT_CENTER]) {
             let (words, color) = named(page, name);
@@ -758,7 +758,7 @@ impl Gaps {
             return;
         };
         icons::paint(ui.painter(), pos2(place.left() + INSET + ICON / 2.0, place.center().y), cell.icon, ICON, page.look.icon);
-        let room = Rect::from_min_size(pos2(place.left() + INSET + ICON + gap::XS, place.top()), vec2(FIELD, HIGH));
+        let room = Rect::from_min_size(pos2(place.left() + INSET + ICON + gap::xs(), place.top()), vec2(FIELD, HIGH));
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("gap number"));
         let name = cell.name.clone();
         let field = Num::maybe(&name, cell.value).plain().rest(1).of(&name).cursor(Some(typing.cursor.clone())).hands_back();
@@ -880,7 +880,7 @@ fn placed(page: &Page<'_>, caret: Caret, cells: Vec<Cell>, several: bool) -> Opt
                 return None;
             }
             // Under a line that is higher than the page they stand at its foot.
-            let top = (foot.y + begins(page.cx)).min(room.bottom() - HIGH - gap::XS);
+            let top = (foot.y + begins(page.cx)).min(room.bottom() - HIGH - gap::xs());
             Pill { caret, cells, right_to_left, middle, top, beside: None, foot: foot.y, baseline: baseline.y, gap, several }
         }
         Flow::Columns { rightward } => {

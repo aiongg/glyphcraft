@@ -124,12 +124,12 @@ impl Parameters {
         }
         for &(key, name, what) in SWITCHES.iter().filter(|(key, ..)| on(key)) {
             ui.push_id(key, |ui| {
-                line(ui, size::CONTROL, |ui| {
+                line(ui, size::control(), |ui| {
                     let mut off = check_box(ui, name, true) == Some(false);
-                    let (place, response) = ui.allocate_exact_size(vec2(NAME, size::CONTROL), Sense::hover());
+                    let (place, response) = ui.allocate_exact_size(vec2(NAME, size::control()), Sense::hover());
                     words(ui, place, name, Look::of(ui).text);
                     response.on_hover_text(what);
-                    ui.add_space((ui.available_width() - size::CONTROL).max(0.0));
+                    ui.add_space((ui.available_width() - size::control()).max(0.0));
                     off |= remove(ui);
                     if off {
                         hand.run(cx, "font.settings.set", json!({key: false}));
@@ -150,18 +150,18 @@ impl Parameters {
         let on = rows.iter().all(|(_, row)| row.is("enabled"));
         let mut all: Vec<(Row<'_>, Value)> = Vec::new();
         ui.push_id(name, |ui| {
-            line(ui, size::CONTROL, |ui| {
+            line(ui, size::control(), |ui| {
                 if let Some(now) = check_box(ui, &format!("Use {name}"), on) {
                     all = rows.iter().map(|(_, row)| (*row, json!({"kind": "enabled", "value": now}))).collect();
                 }
-                let (place, _) = ui.allocate_exact_size(vec2(NAME, size::CONTROL), Sense::hover());
+                let (place, _) = ui.allocate_exact_size(vec2(NAME, size::control()), Sense::hover());
                 words(ui, place, name, if on { Look::of(ui).text } else { Look::of(ui).quiet });
                 for (word, row) in &rows {
                     // Four numbers need their words; two are a position and a thickness, which the letters show.
                     if rows.len() > 2 {
                         let font = egui::FontId::proportional(size::WORDS);
                         let wide = ui.painter().layout_no_wrap((*word).to_owned(), font, Look::of(ui).text).size().x.ceil();
-                        let (place, _) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::hover());
+                        let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
                         words(ui, place, word, Look::of(ui).text);
                     }
                     let field = format!("{name} {word}");
@@ -173,10 +173,10 @@ impl Parameters {
                     }
                 }
                 if ui.available_width() > 90.0 {
-                    let (place, _) = ui.allocate_exact_size(vec2(80.0, size::CONTROL), Sense::hover());
+                    let (place, _) = ui.allocate_exact_size(vec2(80.0, size::control()), Sense::hover());
                     picture(ui, cx, name, &|key| entries.iter().find(|row| row.key() == key).and_then(|row| row.value().and_then(as_number)), place);
                 }
-                ui.add_space((ui.available_width() - size::CONTROL).max(0.0));
+                ui.add_space((ui.available_width() - size::control()).max(0.0));
                 if remove(ui) {
                     all = rows.iter().map(|(_, row)| (*row, json!({"kind": "remove"}))).collect();
                 }
@@ -254,14 +254,14 @@ impl Parameters {
 
 /// A row with a line under it.
 fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
-    ui.add_space((ROW - height) / 2.0);
+    ui.add_space((size::row(ROW) - height) / 2.0);
     ui.allocate_ui_with_layout(vec2(ui.available_width(), height), egui::Layout::left_to_right(egui::Align::Min), |ui| {
         ui.set_min_height(height);
-        ui.spacing_mut().item_spacing.x = gap::S;
+        ui.spacing_mut().item_spacing.x = gap::s();
         add(ui);
     });
-    let bottom = ui.min_rect().bottom() + (ROW - height) / 2.0;
-    ui.add_space((ROW - height) / 2.0);
+    let bottom = ui.min_rect().bottom() + (size::row(ROW) - height) / 2.0;
+    ui.add_space((size::row(ROW) - height) / 2.0);
     ui.painter().hline(ui.max_rect().x_range(), bottom, Look::of(ui).rule());
 }
 
@@ -310,7 +310,7 @@ fn picture(ui: &Ui, cx: &Cx<'_>, group: &str, number: &dyn Fn(&str) -> Option<f6
     let scale = em / upm as f32;
     let ink = Look::of(ui).text;
     let base = pos2(place.left(), place.center().y + em * 0.28);
-    let painter = ui.painter().with_clip_rect(ui.painter().clip_rect().intersect(place.expand2(vec2(0.0, gap::S))));
+    let painter = ui.painter().with_clip_rect(ui.painter().clip_rect().intersect(place.expand2(vec2(0.0, gap::s()))));
     if matches!(group, "Underline" | "Strikeout") {
         let word = Word::set(&doc.font, master, "Hamburg");
         word.paint(&painter, cx, doc, master, base, scale, ink);
@@ -332,7 +332,7 @@ fn picture(ui: &Ui, cx: &Cx<'_>, group: &str, number: &dyn Fn(&str) -> Option<f6
 pub fn name_width<'a>(ui: &Ui, names: impl Iterator<Item = &'a str>) -> f32 {
     let font = egui::FontId::proportional(size::WORDS);
     let wide = names.map(|name| ui.painter().layout_no_wrap(name.to_owned(), font.clone(), Look::of(ui).text).size().x.ceil());
-    let longest = wide.fold(0.0_f32, f32::max) + size::CONTROL;
+    let longest = wide.fold(0.0_f32, f32::max) + size::control();
     longest.clamp(NAME, (ui.available_width() * 0.48).max(NAME))
 }
 
@@ -341,25 +341,25 @@ pub fn entry_line(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answ
     let on = entry.is("enabled");
     let mut edits: Vec<Value> = Vec::new();
     ui.push_id((entry.key(), entry.occurrence()), |ui| {
-        line(ui, size::CONTROL, |ui| {
+        line(ui, size::control(), |ui| {
             if let Some(now) = check_box(ui, &format!("Use {}", entry.label()), on) {
                 edits.push(json!({"kind": "enabled", "value": now}));
             }
-            let (place, response) = ui.allocate_exact_size(vec2(name, size::CONTROL), Sense::hover());
+            let (place, response) = ui.allocate_exact_size(vec2(name, size::control()), Sense::hover());
             let known = !entry.is("unknown");
             let mut named = place;
             if !known {
                 let sign;
-                (named, sign) = place.split_left_right_at_x(place.right() - size::CONTROL);
+                (named, sign) = place.split_left_right_at_x(place.right() - size::control());
                 let under = ui.interact(sign, ui.scope_id().with("unknown"), Sense::hover());
                 sign_at(ui, sign, under, "This entry is unknown. It is kept in the file and changes nothing in the export.");
             }
             words(ui, named, entry.label(), if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
             response.on_hover_text(entry.label());
-            let width = (ui.available_width() - size::CONTROL - gap::S).max(1.0);
-            ui.allocate_ui_with_layout(vec2(width, size::CONTROL), egui::Layout::top_down(egui::Align::Min), |ui| {
+            let width = (ui.available_width() - size::control() - gap::s()).max(1.0);
+            ui.allocate_ui_with_layout(vec2(width, size::control()), egui::Layout::top_down(egui::Align::Min), |ui| {
                 ui.set_width(width);
-                ui.spacing_mut().item_spacing.y = gap::XS;
+                ui.spacing_mut().item_spacing.y = gap::xs();
                 if !virtual_master(ui, cx, entry, &mut edits) {
                     edits.extend(sheet.value_of(ui, cx, hand, answer, entry));
                 }

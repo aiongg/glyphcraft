@@ -120,7 +120,7 @@ impl Rows {
         self.rows.clear();
         let columns = if looked.two { 2 } else { 1 };
         let names = names_room(full);
-        let room = (full - names - gap::S * columns as f32) / columns as f32;
+        let room = (full - names - gap::s() * columns as f32) / columns as f32;
         let mut top = 0.0;
         for item in items(looked.got) {
             let (mut chips, mut after) = (Vec::new(), Vec::new());
@@ -128,19 +128,19 @@ impl Rows {
             for (side, name) in SIDES.into_iter().enumerate().take(columns) {
                 let Some(cell) = item.get(name) else { continue };
                 let upm = looked.upm(side);
-                let left = names + side as f32 * (room + gap::S);
+                let left = names + side as f32 * (room + gap::s());
                 let (mut x, mut y) = (0.0, 0.0);
                 for (nth, pic) in pics(cell).iter().enumerate() {
                     let wide = chip_width(pic, upm).min(room);
                     if x + wide > room && x > 0.0 {
-                        (x, y) = (0.0, y + CHIP + gap::S);
+                        (x, y) = (0.0, y + CHIP + gap::s());
                     }
                     chips.push(Chip { at: vec2(left + x, y), wide, side, nth });
-                    x += wide + gap::S;
+                    x += wide + gap::s();
                 }
                 let colors: Vec<Color32> = cell.get("colors").and_then(Value::as_array).into_iter().flatten().filter_map(color).collect();
                 if !text(cell, "text").is_empty() && x > 0.0 && x + SAID.min(room / 2.0) > room {
-                    (x, y) = (0.0, y + CHIP + gap::S);
+                    (x, y) = (0.0, y + CHIP + gap::s());
                 }
                 high = high.max(y + CHIP).max(y + colors.len().div_ceil(across(room - x)) as f32 * COLOR);
                 after.push(After { at: vec2(left + x, y), side, colors, right: left + room });
@@ -266,7 +266,7 @@ fn across(room: f32) -> usize {
 /// The name of a row with its tag, beside its first line, and the line under the row.
 fn name(ui: &Ui, look: &Look, place: Rect, item: &Value) {
     ui.painter().hline(place.x_range(), place.bottom(), look.rule());
-    let label = Rect::from_min_size(place.min + vec2(0.0, AROUND), vec2(names_room(place.width()) - gap::S, CHIP));
+    let label = Rect::from_min_size(place.min + vec2(0.0, AROUND), vec2(names_room(place.width()) - gap::s(), CHIP));
     let painter = ui.painter().with_clip_rect(label.intersect(ui.clip_rect()));
     let galley = painter.layout(text(item, "label").to_owned(), FontId::proportional(size::WORDS), look.text, label.width());
     let tag = text(item, "tag");

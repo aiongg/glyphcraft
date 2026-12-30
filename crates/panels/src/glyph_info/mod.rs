@@ -14,7 +14,7 @@ use glyphcraft_widgets::blocks::{Tabs, line};
 use glyphcraft_widgets::fields::{Combo, Cursor, Line, SEVERAL, SEVERAL_SHORT, page_height};
 use glyphcraft_widgets::{Asked, Entered, Keyed, acting};
 
-use crate::head::{self, GAP, Head, Letters, SIGN, row, tall_row};
+use crate::head::{self, GAP, Head, Letters, row, sign_wide, tall_row};
 
 const ID: &str = "20.1.10";
 /// The lines a note grows to.
@@ -122,7 +122,7 @@ impl Here<'_, '_> {
     }
 
     fn refused(&self, ui: &mut Ui, command: &str) {
-        message::refused(ui, self.cx, &self.field(command), SIGN);
+        message::refused(ui, self.cx, &self.field(command), sign_wide());
     }
 }
 
@@ -203,7 +203,7 @@ impl GlyphInfo {
             name(ui, &here, "export", "Export Name", "productionName", "glyph.setProductionName");
             name(ui, &here, "sort", "Sort Name", "sortName", "glyph.setSortName");
         }
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
     }
 
     /// Where the baseline of a column hangs, under the height: a number of the drawing one works in.
@@ -253,7 +253,7 @@ impl GlyphInfo {
         let written = known.text.split_whitespace().collect::<Vec<_>>().join(", ");
         let first = known.text.split_whitespace().next().map(str::to_owned);
         row(ui, "unicode", "Unicode", |ui| {
-            let width = (ui.available_width() - size::CONTROL - GAP).max(size::CONTROL);
+            let width = (ui.available_width() - size::control() - GAP).max(size::control());
             let field = Line::new("Unicode", (!known.mixed).then_some(written.as_str())).gray("Unicode").of(here.of).cursor(self.cursor.clone());
             if let Some(words) = field.show(ui, width) {
                 self.refused = None;
@@ -268,7 +268,7 @@ impl GlyphInfo {
         });
         let look = Look::of(ui);
         if let Some((_, why)) = self.refused.as_ref().filter(|(of, _)| of == here.of) {
-            message::under(ui, SIGN, why, look.warn);
+            message::under(ui, sign_wide(), why, look.warn);
         }
         here.refused(ui, SET);
         let Some(code) = first.filter(|_| self.named) else { return };
@@ -277,7 +277,7 @@ impl GlyphInfo {
             let words = |key: &str| answer[key]["value"].as_str();
             let parts: Vec<&str> = ["description", "category", "subCategory"].into_iter().filter_map(words).collect();
             let text = if parts.is_empty() { "No name known".to_owned() } else { parts.join(" · ") };
-            message::under(ui, SIGN, &text, look.quiet);
+            message::under(ui, sign_wide(), &text, look.quiet);
         }
     }
 }
@@ -318,9 +318,9 @@ fn head(ui: &mut Ui, cx: &Cx<'_>, names: &[String], finds: Option<bool>) -> bool
 /// One line that grows with its text, then scrolls.
 fn note(ui: &mut Ui, here: &Here<'_, '_>) {
     let known = here.known("note");
-    let width = (ui.available_width() - SIGN).max(1.0);
+    let width = (ui.available_width() - sign_wide()).max(1.0);
     let font = FontId::proportional(size::WORDS);
-    let rows = ui.painter().layout(known.text.clone(), font, Look::of(ui).text, (width - 2.0 * gap::S - GAP).max(1.0)).rows.len();
+    let rows = ui.painter().layout(known.text.clone(), font, Look::of(ui).text, (width - 2.0 * gap::s() - GAP).max(1.0)).rows.len();
     let lines = rows.clamp(1, NOTE_LINES);
     let field = Line::new("Note", (!known.mixed).then_some(known.text.as_str())).gray("Note").of(here.of);
     // A text of one line stays a field of several once it has more, so that it can be read and written on.
@@ -359,7 +359,7 @@ fn takes_back(ui: &mut Ui, name: &str, own: bool) -> bool {
 
 /// The room the arrow needs.
 fn arrow(own: bool) -> f32 {
-    if own { size::CONTROL + GAP } else { 0.0 }
+    if own { size::control() + GAP } else { 0.0 }
 }
 
 fn script(ui: &mut Ui, here: &Here<'_, '_>) {
@@ -412,9 +412,9 @@ fn case_and_direction(ui: &mut Ui, here: &Here<'_, '_>) {
         false if known.text.is_empty() => empty,
         false => values.iter().position(|value| *value == known.text),
     };
-    head::plain_row(ui, size::CONTROL, |ui| {
+    head::plain_row(ui, size::control(), |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let arrows = [case.own, direction.own].into_iter().filter(|own| *own).count() as f32 * size::CONTROL;
+        let arrows = [case.own, direction.own].into_iter().filter(|own| *own).count() as f32 * size::control();
         let room = ui.available_width();
         // Each track is 4 points wider than its segments.
         let each = ((room - arrows - GAP - 8.0) / (CASES.len() + DIRECTIONS.len()) as f32).floor().clamp(size::ICON, SEGMENT);
@@ -425,7 +425,7 @@ fn case_and_direction(ui: &mut Ui, here: &Here<'_, '_>) {
         if takes_back(ui, "case", case.own) {
             here.set("glyph.setCase", json!({"case": null}));
         }
-        let rest = each * DIRECTIONS.len() as f32 + 4.0 + if direction.own { size::CONTROL } else { 0.0 };
+        let rest = each * DIRECTIONS.len() as f32 + 4.0 + if direction.own { size::control() } else { 0.0 };
         ui.add_space((ui.available_width() - rest).max(0.0));
         let tabs = Tabs::new("Direction", &DIRECTION_NAMES, place(&DIRECTIONS, &direction, None)).icons(&DIRECTION_ICONS);
         if let Some(value) = tabs.each(each).derived(!direction.own).show(ui).and_then(|at| DIRECTIONS.get(at)) {

@@ -50,8 +50,8 @@ impl Sift {
     pub fn show(&mut self, ui: &mut Ui, all: &Arc<Entries>) {
         ui.horizontal(|ui| {
             // What is searched matters only while something is.
-            let button = if self.typed.is_empty() { 0.0 } else { size::CONTROL + gap::S };
-            search(ui, "Find", &mut self.typed, false, (ui.available_width() - button).max(size::CONTROL));
+            let button = if self.typed.is_empty() { 0.0 } else { size::control() + gap::s() };
+            search(ui, "Find", &mut self.typed, false, (ui.available_width() - button).max(size::control()));
             if button == 0.0 {
                 return;
             }

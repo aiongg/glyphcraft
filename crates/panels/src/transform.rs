@@ -213,9 +213,9 @@ impl Part for Transform {
         };
         self.placed(cx, settings.point);
         ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing = vec2(1.0, gap::S);
+            ui.spacing_mut().item_spacing = vec2(1.0, gap::s());
             let wide = (ui.available_width() - 2.0 * EDGE).max(0.0);
-            ui.add_space(EDGE - gap::S);
+            ui.add_space(EDGE - gap::s());
             line(ui, NINE, |ui| {
                 self.nine_points(ui, cx, &origin);
                 ui.add_space(EDGE);
@@ -224,7 +224,7 @@ impl Part for Transform {
                     self.above(ui, cx, &origin, settings.point, on);
                 });
             });
-            line(ui, 1.0 + gap::S, |ui| {
+            line(ui, 1.0 + gap::s(), |ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(wide, 1.0), Sense::hover());
                 ui.painter().rect_filled(rect, 0.0, Look::of(ui).edge);
             });
@@ -270,10 +270,10 @@ impl Transform {
 
     /// Right of the nine points: the menu of what stays in place, the two flips and the button for all masters.
     fn above(&mut self, ui: &mut Ui, cx: &Cx<'_>, origin: &Value, point: Option<[f64; 2]>, on: bool) {
-        ui.spacing_mut().item_spacing = vec2(gap::XS, gap::XS);
+        ui.spacing_mut().item_spacing = vec2(gap::xs(), gap::xs());
         let clickable = cx.tab().is_some_and(|tab| tab.open_letter().is_some());
         let again = clickable && (self.placing.is_some() || origin["mode"] == CLICKED);
-        let beside = ui.available_width() >= MENU + size::CONTROL;
+        let beside = ui.available_width() >= MENU + size::control();
         ui.horizontal(|ui| {
             self.center_menu(ui, cx, origin, point, again && beside);
             if again && beside {
@@ -342,7 +342,7 @@ impl Transform {
                 }
             };
             if two {
-                line(ui, size::CONTROL, |ui| {
+                line(ui, size::control(), |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     field(ui, one);
                     ui.add_space(BESIDE);
@@ -357,27 +357,27 @@ impl Transform {
                 });
             } else {
                 for at in fields.into_iter().flatten() {
-                    line(ui, size::CONTROL, |ui| field(ui, at));
+                    line(ui, size::control(), |ui| field(ui, at));
                 }
             }
         };
         row(self, ui, ACROSS, Some(UP), None);
         row(self, ui, SLANT, Some(RISE), None);
         row(self, ui, TURN, None, None);
-        line(ui, 1.0 + gap::S, |ui| {
+        line(ui, 1.0 + gap::s(), |ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(wide, 1.0), Sense::hover());
             ui.painter().rect_filled(rect, 0.0, Look::of(ui).edge);
         });
         row(self, ui, WIDE, Some(HIGH), Some(0));
         if matches!(target, Some(Target::Glyphs { .. })) {
-            line(ui, size::CONTROL, |ui| {
+            line(ui, size::control(), |ui| {
                 if let Some(wider) = check(ui, "Width too", self.wider) {
                     self.wider = wider;
                 }
             });
         }
         let mut picked = None;
-        line(ui, size::CONTROL, |ui| picked = self.method_menu(ui, cx, target, wide));
+        line(ui, size::control(), |ui| picked = self.method_menu(ui, cx, target, wide));
         row(self, ui, UPRIGHT, Some(LEVEL), Some(1));
         row(self, ui, LENGTH, Some(THICKNESS), Some(2));
 
@@ -643,7 +643,7 @@ impl Transform {
         let locked = linked.get(pair).copied().unwrap_or(false);
         let tip = if locked { "Unlink" } else { "Link" };
         let (icon, name) = (if locked { "link" } else { "link-broken" }, ["Size", "Strokes", "Serifs"].get(pair).copied().unwrap_or(""));
-        let (rect, response) = ui.allocate_exact_size(vec2(LOCK, size::CONTROL), if on { Sense::click() } else { Sense::hover() });
+        let (rect, response) = ui.allocate_exact_size(vec2(LOCK, size::control()), if on { Sense::click() } else { Sense::hover() });
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, format!("{tip}: {name}")));
         let look = Look::of(ui);
         if on && response.hovered() {
@@ -724,7 +724,7 @@ impl Transform {
             None if mode == CLICKED => CLICKED_NAME,
             None => SELECTION,
         };
-        let width = ui.available_width() - if room { size::CONTROL + gap::XS } else { 0.0 };
+        let width = ui.available_width() - if room { size::control() + gap::xs() } else { 0.0 };
         let master = cx.font().zip(cx.master()).and_then(|(font, id)| Some((font, font.masters.iter().find(|m| m.id == id)?)));
         let picked = Cell::new(None);
         menu_words(ui, "Center", shown, width.max(FIELD), |ui| {

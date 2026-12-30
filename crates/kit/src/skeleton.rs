@@ -8,6 +8,6 @@ use crate::look::{Look, size};
 /// Says that the part isn't built yet. What it will have stands in the list, under its number.
 pub fn show(ui: &mut Ui) {
     // A row has its height from the start: craft measures a section before it shows it.
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     words(ui, rect, "Not built yet", Look::of(ui).quiet);
 }

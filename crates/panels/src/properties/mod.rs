@@ -80,7 +80,7 @@ impl Part for Properties {
         let out = ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             if self.high > room {
                 // The scroll bar lies over the right edge.
-                ui.set_max_width((ui.available_width() - gap::S).max(size::CONTROL));
+                ui.set_max_width((ui.available_width() - gap::s()).max(size::control()));
             }
             ui.spacing_mut().item_spacing.y = GAP;
             self.about(ui, cx, &about);
@@ -295,6 +295,6 @@ fn choice(ui: &mut Ui, name: &str, now: Option<usize>, names: &[&str]) -> Option
         entries.push(SEVERAL.to_owned());
         names.len()
     });
-    let width = ui.available_width().max(size::CONTROL);
+    let width = ui.available_width().max(size::control());
     pick(ui, name, shown, &entries, width).filter(|at| *at < names.len() && Some(*at) != now)
 }

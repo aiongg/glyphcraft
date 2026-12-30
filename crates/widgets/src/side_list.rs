@@ -32,7 +32,7 @@ pub type Thumb<'a> = &'a dyn Fn(&Ui, usize, Rect);
 /// Shows the list in the room there is, with the buttons of `foot` under it. Without `thumb` there is no room for a small letter.
 pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], thumb: Option<Thumb<'_>>, foot: impl FnOnce(&mut Ui)) -> Option<Did> {
     let mut did = None;
-    let height = (ui.available_height() - size::CONTROL - gap::S).max(ROW);
+    let height = (ui.available_height() - size::control() - gap::s()).max(size::row(ROW));
     ScrollArea::vertical().id_salt(id).auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let look = Look::of(ui);
@@ -40,14 +40,14 @@ pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], thumb: 
         let mut dragged = None;
         let mut dropped = false;
         for (at, item) in items.iter().enumerate() {
-            let (rect, response) = list_row(ui, (id, at), chosen.contains(&at), ROW);
+            let (rect, response) = list_row(ui, (id, at), chosen.contains(&at), size::row(ROW));
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen.contains(&at), item.name));
             rows.push(response.rect);
             let ink = if item.off { look.quiet } else { look.text };
             let mut left = rect.left();
             if let Some(thumb) = thumb {
                 thumb(ui, at, Rect::from_min_size(pos2(left, rect.top()), vec2(THUMB, rect.height())));
-                left += THUMB + gap::S;
+                left += THUMB + gap::s();
             }
             let words = Rect::from_min_max(pos2(left, rect.top()), rect.max);
             words_in(ui, words, item.name, FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
@@ -76,7 +76,7 @@ pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], thumb: 
         // The empty room under the rows takes a click, so that it doesn't fall through.
         let _ = ui.allocate_response(ui.available_size().max(vec2(0.0, 0.0)), Sense::click());
     });
-    ui.add_space(gap::XS);
+    ui.add_space(gap::xs());
     ui.horizontal(foot);
     // ⌘ on a row that is counted twice would choose it and leave it again.
     did.filter(|_| fresh(ui))

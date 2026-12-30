@@ -22,7 +22,7 @@ impl PageMenu<'_> {
         let width = ui.available_width();
         let named = width >= NAMED;
         let top = ui.cursor().top();
-        let height = ROW * self.pages.len() as f32;
+        let height = size::row(ROW) * self.pages.len() as f32;
         let (whole, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let keys = stop(ui, ui.scope_id().with("pages"), whole);
         let look = Look::of(ui);
@@ -40,7 +40,7 @@ impl PageMenu<'_> {
             }
         }
         for (at, (name, icon)) in self.pages.iter().enumerate() {
-            let place = Rect::from_min_size(pos2(whole.left(), top + ROW * at as f32), vec2(width, ROW));
+            let place = Rect::from_min_size(pos2(whole.left(), top + size::row(ROW) * at as f32), vec2(width, size::row(ROW)));
             let page = ui.interact(place, ui.scope_id().with(("page", at)), Sense::CLICK);
             page.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, at == now, *name));
             if at == now {
@@ -52,10 +52,10 @@ impl PageMenu<'_> {
                 ui.painter().rect_stroke(place, size::RADIUS, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Inside);
             }
             let ink = if at == now { look.text } else { look.quiet };
-            let middle = if named { place.left() + gap::S + size::ICON / 2.0 } else { place.center().x };
+            let middle = if named { place.left() + gap::s() + size::ICON / 2.0 } else { place.center().x };
             icons::paint(ui.painter(), pos2(middle, place.center().y), icon, size::ICON, ink);
             if named {
-                let room = place.with_min_x(middle + size::ICON / 2.0 + gap::S);
+                let room = place.with_min_x(middle + size::ICON / 2.0 + gap::s());
                 words_in(ui, room, name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
             }
             if page.clicked() {

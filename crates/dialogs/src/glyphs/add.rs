@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use glyphcraft_kit::cx::{plain, quoted};
-use glyphcraft_kit::dialog::{GROUPS, ROWS};
+use glyphcraft_kit::dialog::{groups_apart, rows_apart};
 use glyphcraft_kit::engine::model::Shape;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::{DocState, Session};
@@ -238,7 +238,7 @@ impl Part for Add {
         fields::typing_lines(ui, "Name field", &mut self.text, EXAMPLES, 2, &self.cursor, ui.available_width());
         self.found.follow(ui, cx, &self.text);
         self.look(ui, cx);
-        ui.add_space(GROUPS - ROWS);
+        ui.add_space(groups_apart() - rows_apart());
         if let Some(text) = self.list(ui, cx) {
             self.text = text;
         }

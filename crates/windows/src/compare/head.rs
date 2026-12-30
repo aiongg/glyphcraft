@@ -24,7 +24,8 @@ pub fn list(ui: &mut Ui, rect: Rect, compare: &Compare, made: Option<&Made>, dee
     ui.painter().rect_filled(rect, 0.0, look.band);
     ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
     for (at, (name, icon)) in SECTIONS.into_iter().enumerate() {
-        let row = Rect::from_min_size(rect.min + vec2(gap::S, 10.0 + at as f32 * ROW), vec2(rect.width() - 2.0 * gap::S, ROW));
+        let row =
+            Rect::from_min_size(rect.min + vec2(gap::s(), 10.0 + at as f32 * size::row(ROW)), vec2(rect.width() - 2.0 * gap::s(), size::row(ROW)));
         let response = ui.interact(row, ui.scope_id().with(("section", at)), Sense::click());
         let on = compare.section == at;
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
@@ -134,10 +135,10 @@ fn font_field(ui: &mut Ui, rect: Rect, compare: &Compare, at: usize, dot: Option
     let mut inner = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("font", at)).layout(Layout::left_to_right(Align::Center)));
     menu_words(&mut inner, &tip, "", rect.width(), |ui| fonts_menu(ui, compare, Some(side), Some(at), deeds));
     let look = Look::of(ui);
-    let mut left = rect.left() + gap::S;
+    let mut left = rect.left() + gap::s();
     if let Some(dot) = dot {
         ui.painter().circle_filled(pos2(left + 4.0, rect.center().y), 4.5, dot);
-        left += 9.0 + gap::S;
+        left += 9.0 + gap::s();
     }
     let room = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - 24.0, rect.bottom()));
     let font = FontId::proportional(size::WORDS);
@@ -164,24 +165,24 @@ fn font_field(ui: &mut Ui, rect: Rect, compare: &Compare, at: usize, dot: Option
         }
     }
     words_in(ui, room, &name, font, look.text, Align2::LEFT_CENTER);
-    if dot.is_some() && wide + gap::S < room.width() {
-        let after = room.with_min_x(room.left() + wide + gap::S);
+    if dot.is_some() && wide + gap::s() < room.width() {
+        let after = room.with_min_x(room.left() + wide + gap::s());
         words_in(ui, after, &detail, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
     }
 }
 
 /// The menus at the top of the right part; gives where it ends.
 pub fn fonts(ui: &mut Ui, main: Rect, compare: &Compare, deeds: &mut Vec<Deed>) -> f32 {
-    let row = Rect::from_min_size(main.min + vec2(SIDE, gap::M), vec2((main.width() - 2.0 * SIDE).max(0.0), ROW));
-    let button = |x: f32| Rect::from_center_size(pos2(x, row.center().y), vec2(size::CONTROL, size::CONTROL));
+    let row = Rect::from_min_size(main.min + vec2(SIDE, gap::m()), vec2((main.width() - 2.0 * SIDE).max(0.0), size::row(ROW)));
+    let button = |x: f32| Rect::from_center_size(pos2(x, row.center().y), vec2(size::control(), size::control()));
     let child = |ui: &mut Ui, rect: Rect, salt: &str| ui.new_child(UiBuilder::new().max_rect(rect).id_salt(salt));
     if compare.sides.len() == 2 {
-        let plus = button(row.right() - size::CONTROL / 2.0);
-        let room = plus.left() - gap::S - row.left();
-        let swap_room = size::CONTROL + 2.0 * gap::S;
+        let plus = button(row.right() - size::control() / 2.0);
+        let room = plus.left() - gap::s() - row.left();
+        let swap_room = size::control() + 2.0 * gap::s();
         let wide = ((room - swap_room) / 2.0).max(0.0);
-        let first = Rect::from_min_size(row.min, vec2(wide, ROW));
-        let second = Rect::from_min_size(pos2(first.right() + swap_room, row.top()), vec2(wide, ROW));
+        let first = Rect::from_min_size(row.min, vec2(wide, size::row(ROW)));
+        let second = Rect::from_min_size(pos2(first.right() + swap_room, row.top()), vec2(wide, size::row(ROW)));
         font_field(ui, first, compare, 0, Some(BLUE), deeds);
         font_field(ui, second, compare, 1, Some(ORANGE), deeds);
         let mut swap = child(ui, button(first.right() + swap_room / 2.0), "swap");
@@ -196,10 +197,10 @@ pub fn fonts(ui: &mut Ui, main: Rect, compare: &Compare, deeds: &mut Vec<Deed>) 
         menu_button(&mut add, "plus", "Add Font", compare.sides.len() < super::MOST_COLUMNS, |ui| fonts_menu(ui, compare, None, None, deeds));
         let wide = (row.width() - label).max(0.0) / compare.sides.len().max(1) as f32;
         for at in 0..compare.sides.len() {
-            let field = Rect::from_min_size(pos2(row.left() + label + at as f32 * wide, row.top()), vec2((wide - gap::S).max(0.0), ROW));
+            let field = Rect::from_min_size(pos2(row.left() + label + at as f32 * wide, row.top()), vec2((wide - gap::s()).max(0.0), size::row(ROW)));
             font_field(ui, field, compare, at, None, deeds);
             if ui.rect_contains_pointer(field) {
-                let place = Rect::from_min_size(pos2(field.right() - 48.0, field.top() + 3.0), vec2(size::CONTROL, size::CONTROL));
+                let place = Rect::from_min_size(pos2(field.right() - 48.0, field.top() + 3.0), vec2(size::control(), size::control()));
                 ui.painter().rect_filled(place, size::RADIUS, Look::of(ui).paper);
                 let mut remove = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("remove", at)));
                 if icon_button(&mut remove, "minus", "Remove Column", true) {
@@ -208,5 +209,5 @@ pub fn fonts(ui: &mut Ui, main: Rect, compare: &Compare, deeds: &mut Vec<Deed>) 
             }
         }
     }
-    main.top() + HEAD
+    main.top() + size::row(HEAD)
 }

@@ -286,13 +286,16 @@ pub(crate) fn changed(ui: &Ui, page: &Page<'_>) {
             None => return,
         },
     };
-    let (spot, align) =
-        if page.plan.flow.columns() { page.under(x, row, gap::L) } else { (page.screen(x, letter.baseline) + vec2(0.0, gap::L), Align2::CENTER_TOP) };
+    let (spot, align) = if page.plan.flow.columns() {
+        page.under(x, row, gap::l())
+    } else {
+        (page.screen(x, letter.baseline) + vec2(0.0, gap::l()), Align2::CENTER_TOP)
+    };
     let painter = ui.painter().with_clip_rect(page.room);
     let galley = painter.layout_no_wrap(words, FontId::proportional(size::WORDS), page.look.paper);
-    let pill = align.anchor_size(spot, galley.size()).expand2(vec2(gap::S, gap::XS));
+    let pill = align.anchor_size(spot, galley.size()).expand2(vec2(gap::s(), gap::xs()));
     painter.rect_filled(pill, size::RADIUS, page.look.hand);
-    painter.galley(pill.min + vec2(gap::S, gap::XS), galley, page.look.paper);
+    painter.galley(pill.min + vec2(gap::s(), gap::xs()), galley, page.look.paper);
     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
 }
 

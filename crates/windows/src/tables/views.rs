@@ -111,12 +111,12 @@ fn tiles(ui: &mut Ui, looked: &Looked<'_>, total: usize) -> usize {
         TILE.x
     };
     let room = ui.available_width() - 10.0;
-    let across = (((room + gap::S) / (least + gap::S)).floor() as usize).max(1);
-    let wide = (room - gap::S * (across - 1) as f32) / across as f32;
+    let across = (((room + gap::s()) / (least + gap::s())).floor() as usize).max(1);
+    let wide = (room - gap::s() * (across - 1) as f32) / across as f32;
     let first = got.params.get("from").and_then(Value::as_u64).unwrap_or(0) as usize;
     let had = items(got);
     let mut needed = first;
-    ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
+    ui.spacing_mut().item_spacing = vec2(gap::s(), gap::s());
     let lines = total.div_ceil(across);
     ScrollArea::vertical().id_salt(("tiles", looked.table)).auto_shrink(false).show_rows(ui, TILE.y, lines, |ui, seen| {
         // The page is that of the first tile seen; it reaches a page further than that.
@@ -195,7 +195,7 @@ fn fields(ui: &mut Ui, looked: &Looked<'_>) {
             let full = ui.available_width() - 10.0;
             let names = (full * 0.28).clamp(110.0, 200.0);
             let columns: &[(usize, &str)] = if looked.two { &[(0, "a"), (1, "b")] } else { &[(0, "a")] };
-            let room = (full - names) / columns.len() as f32 - gap::S;
+            let room = (full - names) / columns.len() as f32 - gap::s();
             let differs = item.get("differs").and_then(Value::as_bool) == Some(true);
             let galleys: Vec<_> = columns
                 .iter()
@@ -213,10 +213,10 @@ fn fields(ui: &mut Ui, looked: &Looked<'_>) {
             ui.painter().hline(rect.x_range(), rect.bottom(), look.rule());
             let tag = text(item, "tag");
             let label = if tag.is_empty() { text(item, "label").to_owned() } else { format!("{}, {tag}", text(item, "label")) };
-            let named = Rect::from_min_size(rect.min, vec2(names - gap::S, 30.0));
+            let named = Rect::from_min_size(rect.min, vec2(names - gap::s(), 30.0));
             words_in(ui, named, &label, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
             for (at, galley) in galleys.into_iter().enumerate() {
-                let corner = pos2(rect.left() + names + at as f32 * (room + gap::S), rect.top() + (30.0 - 15.0) / 2.0);
+                let corner = pos2(rect.left() + names + at as f32 * (room + gap::s()), rect.top() + (30.0 - 15.0) / 2.0);
                 ui.painter().galley(corner, galley, look.text);
             }
         }
@@ -237,10 +237,10 @@ fn chart(ui: &mut Ui, looked: &Looked<'_>) {
             let columns: &[(usize, &str)] = if looked.two { &[(0, "a"), (1, "b")] } else { &[(0, "a")] };
             // Where two charts beside each other would leave the letters no room, one stands over the other.
             let stacked = looked.two && full < 600.0;
-            let wide = if stacked { full } else { (full - gap::S * (columns.len() - 1) as f32) / columns.len() as f32 };
+            let wide = if stacked { full } else { (full - gap::s() * (columns.len() - 1) as f32) / columns.len() as f32 };
             let layout = if stacked { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Min) };
             ui.with_layout(layout, |ui| {
-                ui.spacing_mut().item_spacing.x = gap::S;
+                ui.spacing_mut().item_spacing.x = gap::s();
                 for &(side, name) in columns {
                     let (rect, _) = ui.allocate_exact_size(vec2(wide, CHART), Sense::hover());
                     let upm = number(answer.get("upm").and_then(|upm| upm.get(side))).max(1.0);
@@ -249,15 +249,15 @@ fn chart(ui: &mut Ui, looked: &Looked<'_>) {
                     }
                 }
             });
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
         }
         let across = match (looked.two, full < 560.0) {
             (true, true) => 1,
             (false, false) => 4,
             _ => 2,
         };
-        let each = (full - gap::XL * (across - 1) as f32) / across as f32;
-        ui.spacing_mut().item_spacing = vec2(gap::XL, 0.0);
+        let each = (full - gap::xl() * (across - 1) as f32) / across as f32;
+        ui.spacing_mut().item_spacing = vec2(gap::xl(), 0.0);
         for line in values.chunks(across) {
             ui.horizontal(|ui| {
                 for item in line {
@@ -270,7 +270,7 @@ fn chart(ui: &mut Ui, looked: &Looked<'_>) {
                     let differs = item.get("differs").and_then(Value::as_bool) == Some(true);
                     if looked.two {
                         let second = Rect::from_min_max(pos2(rect.right() - rect.width() * 0.22, rect.top()), rect.max);
-                        let first = second.translate(vec2(-second.width() - gap::S, 0.0));
+                        let first = second.translate(vec2(-second.width() - gap::s(), 0.0));
                         words_in(ui, first, value("a"), font.clone(), look.text, Align2::RIGHT_CENTER);
                         words_in(ui, second, value("b"), font, if differs { look.bad } else { look.text }, Align2::RIGHT_CENTER);
                     } else {

@@ -15,15 +15,17 @@ pub struct FamilyPlace {
 }
 
 /// How wide the four places are.
-pub const FOUR_PLACES: f32 = 2.0 * TILE.x + gap::S;
+pub fn four_places_wide() -> f32 {
+    2.0 * TILE.x + gap::s()
+}
 
 /// `letter` draws the letter of a filled place. Gives the filled place that was clicked.
 pub fn four_places(ui: &mut Ui, places: [FamilyPlace; 4], letter: &dyn Fn(&Painter, usize, Rect, Color32)) -> Option<usize> {
-    let (whole, _) = ui.allocate_exact_size(vec2(FOUR_PLACES, 2.0 * TILE.y + gap::S), Sense::hover());
+    let (whole, _) = ui.allocate_exact_size(vec2(four_places_wide(), 2.0 * TILE.y + gap::s()), Sense::hover());
     let look = Look::of(ui);
     let mut clicked = None;
     for (at, (place, name)) in places.iter().zip(NAMES).enumerate() {
-        let corner = whole.min + vec2((TILE.x + gap::S) * (at % 2) as f32, (TILE.y + gap::S) * (at / 2) as f32);
+        let corner = whole.min + vec2((TILE.x + gap::s()) * (at % 2) as f32, (TILE.y + gap::s()) * (at / 2) as f32);
         let tile = Rect::from_min_size(corner, TILE);
         let response = ui.interact(tile, ui.scope_id().with(("family", at)), if place.filled { Sense::click() } else { Sense::hover() });
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, place.filled, place.chosen, name));

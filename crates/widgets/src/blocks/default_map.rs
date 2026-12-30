@@ -20,12 +20,12 @@ pub fn default_map(ui: &mut Ui, masters: &[DefaultMaster<'_>], letter: &dyn Fn(&
     let columns = masters.iter().map(|master| master.column).max()?.saturating_add(1);
     let rows = masters.iter().map(|master| master.row).max()?.saturating_add(1);
     let inside = vec2(CELL.x * columns as f32, CELL.y * rows as f32);
-    let (whole, _) = ui.allocate_exact_size(inside + vec2(2.0 * gap::S, 2.0 * gap::S), Sense::hover());
+    let (whole, _) = ui.allocate_exact_size(inside + vec2(2.0 * gap::s(), 2.0 * gap::s()), Sense::hover());
     let look = Look::of(ui);
     ui.painter().rect(whole, size::RADIUS_MENU, look.paper, look.rule(), egui::StrokeKind::Inside);
     let mut clicked = None;
     for (at, master) in masters.iter().enumerate() {
-        let corner = whole.min + vec2(gap::S, gap::S) + vec2(CELL.x * master.column as f32, CELL.y * master.row as f32);
+        let corner = whole.min + vec2(gap::s(), gap::s()) + vec2(CELL.x * master.column as f32, CELL.y * master.row as f32);
         let place = Rect::from_min_size(pos2(corner.x, corner.y), CELL).shrink(1.0);
         let sense = if master.default { Sense::hover() } else { Sense::click() };
         let response = ui.interact(place, ui.scope_id().with(("default map", at)), sense);

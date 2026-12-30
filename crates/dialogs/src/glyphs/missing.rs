@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::dialog::ROWS;
+use glyphcraft_kit::dialog::rows_apart;
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::message::{self, Tone};
@@ -119,7 +119,7 @@ impl Missing {
 
 impl Part for Missing {
     fn room(&self) -> Room {
-        Room::Size([520.0, size::CONTROL + ROWS + size::LISTED])
+        Room::Size([520.0, size::control() + rows_apart() + size::LISTED])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -150,7 +150,7 @@ impl Part for Missing {
                 cells.show(ui, shapes);
             } else {
                 // The list leaves room under it for what has to be drawn: the heading To Draw with two rows of cells.
-                let to_draw = 32.0 + 2.0 * (size::CELL + gap::XS) + 3.0 * gap::S;
+                let to_draw = 32.0 + 2.0 * (size::CELL + gap::xs()) + 3.0 * gap::s();
                 let height = form::room_for_above(ui, to_draw, size::LISTED);
                 ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| cells.show(ui, shapes));
             }

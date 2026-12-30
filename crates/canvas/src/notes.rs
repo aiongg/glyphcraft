@@ -6,7 +6,7 @@ use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::{field_escape, fresh};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Annotation, LayerSide, MAX_ANNOTATIONS};
-use glyphcraft_kit::{Cx, Look, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Look, json, plain, size};
 use glyphcraft_tools::annotate::{Kind, MARK_RADIUS, arrow_tail, diameter, handle, text_box};
 use glyphcraft_tools::{Selection, View, side_view};
 
@@ -17,7 +17,7 @@ use crate::{NOTES, Page, has_keys, sided};
 const LINE: f32 = 1.5;
 const HEAD: f32 = 9.0;
 /// Around the words of a text.
-const AROUND: f32 = gap::XS;
+const AROUND: f32 = 4.0;
 /// The most characters of a text; the font takes a few more.
 const MOST: usize = 16_000;
 
@@ -201,7 +201,7 @@ pub(crate) fn write(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
         .desired_rows(1)
         .desired_width(width);
     let ground = ui.painter().add(Shape::Noop);
-    let room = Rect::from_min_size(own.min + vec2(AROUND, AROUND), vec2(width, size::CONTROL));
+    let room = Rect::from_min_size(own.min + vec2(AROUND, AROUND), vec2(width, size::control()));
     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("note"));
     inner.visuals_mut().selection.bg_fill = look.soft;
     let field = inner.add(field);

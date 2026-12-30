@@ -71,14 +71,14 @@ impl Similar {
         let [left, right] = &found.sides;
         tall_row(ui, "side-left", "Left Side", HIGH, |ui| letters(ui, cx, left, 0.0));
         tall_row(ui, "side-right", "Right Side", HIGH, |ui| {
-            letters(ui, cx, right, size::CONTROL);
+            letters(ui, cx, right, size::control());
             let mut all = vec![found.glyph.clone()];
             for name in found.sides.iter().flatten() {
                 if !all.contains(name) {
                     all.push(name.clone());
                 }
             }
-            ui.add_space((ui.available_width() - size::CONTROL).max(0.0));
+            ui.add_space((ui.available_width() - size::control()).max(0.0));
             if icon_button(ui, "filter", "Make List Filter", all.len() > 1) {
                 // In the font, as every filter a person makes.
                 cx.run("fontView.addListFilter", json!({"name": format!("Similar to {}", found.glyph), "glyphs": all, "folder": "fontFilters"}));
@@ -96,7 +96,7 @@ fn letters(ui: &mut Ui, cx: &Cx<'_>, names: &[String], rest: f32) {
     ui.spacing_mut().item_spacing.x = 0.0;
     if names.is_empty() {
         let (place, _) = ui.allocate_exact_size(vec2(BETWEEN * 8.0, HIGH), Sense::hover());
-        glyphcraft_kit::controls::words(ui, place.with_max_y(place.top() + size::CONTROL), "None", look.quiet);
+        glyphcraft_kit::controls::words(ui, place.with_max_y(place.top() + size::control()), "None", look.quiet);
     }
     for name in names {
         let wide = cx.letters.drawn_width(doc, name, master, EM) + BETWEEN;

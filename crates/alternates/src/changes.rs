@@ -63,7 +63,7 @@ impl Changes {
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, changes: &[(String, Option<String>)], rtl: bool, pen: Pen<'_>) -> Option<Did> {
         self.chosen.retain(|at| *at < changes.len());
         let mut did = None;
-        let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
+        let head = Rect::from_min_size(rect.min, vec2(rect.width(), size::row(HEAD)));
         let (add, remove) = Column::head(ui, head, "Changes", changes.len(), !self.chosen.is_empty());
         if add {
             did = Some(Did::Add);
@@ -83,21 +83,21 @@ impl Changes {
         let columns = if waiting { 1 } else { ((body.width() / PAIR).floor() as usize).max(1) };
         let wide = body.width() / columns as f32;
         let rows = changes.len().div_ceil(columns);
-        let height = ROW + if waiting { NAME } else { 0.0 };
+        let height = size::row(ROW) + if waiting { NAME } else { 0.0 };
         let mut clicked = None;
         let mut menu = false;
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ScrollArea::vertical().id_salt("changes").auto_shrink(false).show_viewport(ui, |ui, seen| {
-                let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), rows as f32 * height + gap::M), Sense::hover());
+                let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), rows as f32 * height + gap::m()), Sense::hover());
                 for (at, (from, to)) in changes.iter().enumerate() {
                     let (line, column) = (at / columns, at % columns);
-                    let top = line as f32 * height + gap::S;
+                    let top = line as f32 * height + gap::s();
                     if top + height < seen.min.y || top > seen.max.y {
                         continue;
                     }
                     let column = if rtl { columns - 1 - column } else { column };
                     let place = Rect::from_min_size(pos2(all.left() + column as f32 * wide, all.top() + top), vec2(wide, height));
-                    let response = ui.interact(place.shrink2(vec2(gap::S, 2.0)), id.with(at), Sense::click());
+                    let response = ui.interact(place.shrink2(vec2(gap::s(), 2.0)), id.with(at), Sense::click());
                     if self.chosen.contains(&at) {
                         ui.painter().rect_filled(response.rect, size::RADIUS, look.chosen);
                     }
@@ -138,14 +138,14 @@ impl Changes {
         let offered = if to.is_none() { others.len().min(3) } else { 0 };
         // The glyph, the arrow, then what it becomes or what it could become, then the button.
         let step = if to.is_none() { APART } else { CELL };
-        let width = CELL + offered.max(1) as f32 * step + 28.0 + size::CONTROL;
+        let width = CELL + offered.max(1) as f32 * step + 28.0 + size::control();
         let left = place.center().x - width / 2.0;
         let cell = |x: f32| {
             let x = if rtl { 2.0 * place.center().x - x - CELL } else { x };
-            Rect::from_min_size(pos2(x, place.top() + (ROW - CELL) / 2.0), vec2(CELL, CELL))
+            Rect::from_min_size(pos2(x, place.top() + (size::row(ROW) - CELL) / 2.0), vec2(CELL, CELL))
         };
         pen.glyph(ui, cell(left), from, EM, look.ink);
-        let arrow = Rect::from_min_size(pos2(left + CELL, place.top()), vec2(28.0, ROW));
+        let arrow = Rect::from_min_size(pos2(left + CELL, place.top()), vec2(28.0, size::row(ROW)));
         let arrow = if rtl { Rect::from_center_size(pos2(2.0 * place.center().x - arrow.center().x, arrow.center().y), arrow.size()) } else { arrow };
         words_in(ui, arrow, if rtl { "←" } else { "→" }, FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
         let mut did = None;
@@ -197,7 +197,7 @@ impl Changes {
         }
         let mut open = true;
         let mut done = false;
-        let under_it = anchor.rect.left_bottom() + vec2(0.0, gap::XS);
+        let under_it = anchor.rect.left_bottom() + vec2(0.0, gap::xs());
         let popover = Popover::new("Alternates".to_owned(), Bind::bound(&mut open)).at_point(under_it).id_salt(("alternates", at));
         let _ = popover.show(ui, |ui, _| {
             let naming = self.naming.as_ref().is_some_and(|(row, _)| *row == at);
