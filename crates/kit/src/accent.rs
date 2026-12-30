@@ -20,13 +20,13 @@ const WORDS_HIGH: f64 = 7.0;
 /// The least contrast of a button in the accent with the dark panel it lies on.
 const APART: f64 = 2.0;
 
-fn contrast(a: Color32, b: Color32) -> f64 {
+pub(crate) fn contrast(a: Color32, b: Color32) -> f64 {
     let color = |c: Color32| Rgba([c.r(), c.g(), c.b(), u8::MAX]);
     contrast_ratio(color(a), color(b))
 }
 
 /// `part` of `over`, the rest `under`.
-fn mix(under: Color32, over: Color32, part: f32) -> Color32 {
+pub(crate) fn mix(under: Color32, over: Color32, part: f32) -> Color32 {
     let channel = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * part).round() as u8;
     rgb(channel(under.r(), over.r()), channel(under.g(), over.g()), channel(under.b(), over.b()))
 }
