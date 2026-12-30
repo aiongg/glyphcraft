@@ -1074,11 +1074,8 @@ it does not decode.
 `cmap`, `GDEF`, `GSUB` and `GPOS` may name glyph ids past the glyph count; those stay as they are, as in
 reorderGlyphs.
 
-A font with one of these tables is refused, since they name glyphs and are not rewritten: `bloc`, `bdat`, `morx`, `mort`,
+A font with one of these tables is refused, and nothing is written, since they name glyphs and are not rewritten: `bloc`, `bdat`, `morx`, `mort`,
 `kerx`, `prop`, `lcar`, `opbd`, `bsln`, `just`, `ankr`, `Zapf`, `gcid`, `TSI0`, `TSI1`, `TSI5`, `Silf`, `Glat`, `Gloc`, `acnt`.
-
-A font with `morx`, `mort`, `kerx`, `just`, `Zapf`, `bloc`, `TSI0`, `TSI1` or another table known to index
-glyphs is refused, and nothing is written.
 
 ### `metrics`
 
