@@ -77,6 +77,27 @@ pub fn radios_below(ui: &mut Ui, name: &str, now: usize, choices: &[&str], gray:
     })
 }
 
+/// [`radios_below`] where the choice at `gray.0` can't be taken now, with why as its hint.
+pub fn radios_gray(ui: &mut Ui, name: &str, now: usize, choices: &[&str], gray: Option<(usize, &str)>) -> Option<usize> {
+    group(ui, name, now, |ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (at, choice) in choices.iter().enumerate() {
+                let line = egui::vec2(ui.available_width(), size::control());
+                ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_min_height(size::control());
+                    let why = gray.filter(|(place, _)| *place == at);
+                    let taken = why.iter().map(|(place, _)| *place).collect::<Vec<_>>();
+                    let shown = ui.scope(|ui| radio(ui, at, choice, &taken)).response;
+                    if let Some((_, why)) = why {
+                        shown.interact(Sense::hover()).on_hover_text(why);
+                    }
+                });
+            }
+        });
+    })
+}
+
 fn group(ui: &mut Ui, name: &str, now: usize, mut add: impl FnMut(&mut Ui)) -> Option<usize> {
     let group = RadioGroup::new(name.to_owned(), Bind::given(now)).show(ui, |ui, _| add(ui));
     group.output.value().copied().filter(|at| *at != now)

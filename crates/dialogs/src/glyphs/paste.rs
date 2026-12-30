@@ -16,12 +16,14 @@ use glyphcraft_kit::part::Room;
 use glyphcraft_kit::{Cx, Front, Part, Ui, Value, gap, json, plain};
 use glyphcraft_widgets::acting::{sentence, targets};
 use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, Tabs, warning};
-use glyphcraft_widgets::choose::{radios_signed, symbol};
+use glyphcraft_widgets::choose::{radios_gray, radios_signed, symbol};
 use glyphcraft_widgets::{copied_glyphs, form};
 
 use super::{names, sign};
 
 const COMMAND: &str = "edit.pasteSpecial";
+/// A copied color drawing is pasted by its own command.
+const DRAWING: &str = "edit.pasteColorDrawing";
 /// The clipboard has answered after so many frames, or it is empty.
 const FRAMES: u32 = 10;
 /// Where dialogs are no windows of their own, they stay in the font's window after so many frames.
@@ -45,6 +47,8 @@ struct Wish {
     /// Which of [`PARTS`].
     parts: [bool; PARTS.len()],
     components: bool,
+    /// Of a color drawing: Colors Only.
+    colors: bool,
 }
 
 /// What a preview is of: the font, its state, what is chosen and the selected glyphs.
@@ -66,6 +70,10 @@ struct Preview {
 
 pub struct Paste {
     wish: Wish,
+    /// The clipboard holds a color drawing, not glyphs.
+    drawing: bool,
+    /// Why that drawing has no Colors Only; unset until it is asked.
+    several: Rc<RefCell<Option<String>>>,
     /// The copied glyphs, as the clipboard has them.
     copied: Option<Rc<str>>,
     /// The clipboard was asked, and the frames since the dialog opened.
@@ -79,16 +87,16 @@ impl Default for Paste {
     fn default() -> Paste {
         let mut parts = [false; PARTS.len()];
         parts[0] = true;
-        let wish = Wish { selected: false, parts, components: false };
-        Paste { wish, copied: None, asked: false, waited: 0, of: None, preview: Rc::default() }
+        let wish = Wish { selected: false, parts, components: false, colors: false };
+        Paste { wish, drawing: false, several: Rc::default(), copied: None, asked: false, waited: 0, of: None, preview: Rc::default() }
     }
 }
 
 impl Preview {
-    fn of(session: &Session, params: &Value) -> Preview {
+    fn of(session: &Session, command: &str, params: &Value) -> Preview {
         let worked = session.detached().and_then(|copy| {
             let mut copy = Session::from(copy.session());
-            let answer = copy.execute(COMMAND, params)?;
+            let answer = copy.execute(command, params)?;
             Ok((copy, answer))
         });
         let (copy, answer) = match worked {
@@ -143,14 +151,33 @@ impl Paste {
         let targets = targets(cx);
         // Copied glyphs that are not among the selected ones are meant for these.
         self.wish.selected = self.wish.components || (!targets.is_empty() && !targets.iter().any(|target| names.contains(target)));
-        self.copied = (!names.is_empty()).then(|| text.into());
+        self.drawing = names.is_empty() && text.contains("\"colorDrawing\"");
+        self.copied = (!names.is_empty() || self.drawing).then(|| text.as_str().into());
         self.of = None;
+        *self.several.borrow_mut() = None;
+        if self.drawing
+            && let Some(first) = targets.first()
+        {
+            let params = json!({"json": text, "glyphs": [first], "colorsOnly": true});
+            let several = Rc::clone(&self.several);
+            cx.work(move |session, _, _| {
+                let tried = session.detached().and_then(|copy| Session::from(copy.session()).execute(DRAWING, &params));
+                *several.borrow_mut() = tried.err().map(|e| plain(&e));
+                None
+            });
+        }
     }
 
     /// What the command gets, or why there is nothing to do.
     fn params(&self, cx: &Cx<'_>, targets: &[String]) -> Result<Value, &'static str> {
         let Some(copied) = &self.copied else { return Err("") };
-        let Wish { selected, parts, components } = self.wish;
+        let Wish { selected, parts, components, colors } = self.wish;
+        if self.drawing {
+            if targets.is_empty() {
+                return Err("No glyph selected");
+            }
+            return Ok(json!({"json": &**copied, "glyphs": targets, "colorsOnly": colors}));
+        }
         if selected && targets.is_empty() {
             return Err("No glyph selected");
         }
@@ -188,16 +215,30 @@ impl Paste {
             return;
         }
         let params = self.params(cx, &key.3);
+        let command = self.command();
         self.of = Some(key);
         let preview = Rc::clone(&self.preview);
         match params {
             Ok(params) => cx.work(move |session, _, _| {
-                *preview.borrow_mut() = Preview::of(session, &params);
+                *preview.borrow_mut() = Preview::of(session, command, &params);
                 None
             }),
             Err(why) => *preview.borrow_mut() = Preview { problem: Some(why.to_owned()), ..Preview::default() },
         }
         ui.ctx().request_repaint();
+    }
+
+    fn command(&self) -> &'static str {
+        if self.drawing { DRAWING } else { COMMAND }
+    }
+
+    /// *Drawing* or *Colors Only*.
+    fn of_drawing(&mut self, ui: &mut Ui) {
+        let several = self.several.borrow().clone();
+        let gray = several.as_deref().map(|why| (1, why));
+        if let Some(at) = radios_gray(ui, "Paste", usize::from(self.wish.colors), &["Drawing", "Colors Only"], gray) {
+            self.wish.colors = at == 1;
+        }
     }
 
     /// *Everything*, *Components* or *Parts*.
@@ -257,17 +298,21 @@ impl Part for Paste {
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         self.read(ui, cx);
-        form::row(ui, "To", |ui| {
-            let now = usize::from(self.wish.selected);
-            if let Some(at) = Tabs::new("To", &["Same names", "Selection"], now).fitted().show(ui) {
-                self.wish.selected = at == 1;
-                // A glyph can't be a component of itself.
-                self.wish.components &= self.wish.selected;
-            }
-        });
-        ui.add_space(gap::s());
-        form::tall_row(ui, "Paste", 3.0 * glyphcraft_kit::size::control(), |ui| self.what(ui));
-        form::tall_row(ui, "", 4.0 * glyphcraft_kit::size::control(), |ui| self.ticks(ui));
+        if self.drawing {
+            form::tall_row(ui, "Paste", 2.0 * glyphcraft_kit::size::control(), |ui| self.of_drawing(ui));
+        } else {
+            form::row(ui, "To", |ui| {
+                let now = usize::from(self.wish.selected);
+                if let Some(at) = Tabs::new("To", &["Same names", "Selection"], now).fitted().show(ui) {
+                    self.wish.selected = at == 1;
+                    // A glyph can't be a component of itself.
+                    self.wish.components &= self.wish.selected;
+                }
+            });
+            ui.add_space(gap::s());
+            form::tall_row(ui, "Paste", 3.0 * glyphcraft_kit::size::control(), |ui| self.what(ui));
+            form::tall_row(ui, "", 4.0 * glyphcraft_kit::size::control(), |ui| self.ticks(ui));
+        }
         ui.add_space(gap::l());
         if self.copied.is_none() {
             // Nothing is said while the clipboard may still answer.
@@ -310,13 +355,16 @@ impl Part for Paste {
             return true;
         }
         let Ok(params) = self.params(cx, &targets(cx)) else { return false };
+        let command = self.command();
         cx.work(move |session, desk, stand| {
-            let answer = match session.execute(COMMAND, &params) {
+            let answer = match session.execute(command, &params) {
                 Ok(answer) => answer,
                 Err(e) => return Some(plain(&e)),
             };
             match stand.front {
                 // What was pasted is selected.
+                // The glyphs that got a color drawing stay selected.
+                Front::Glyphs if command == DRAWING => {}
                 Front::Glyphs => stand.picked = names(&answer, "glyphs").into_iter().chain(names(&answer, "added")).collect(),
                 Front::Tab(id) => {
                     if let Some(tab) = desk.tab_mut(id) {

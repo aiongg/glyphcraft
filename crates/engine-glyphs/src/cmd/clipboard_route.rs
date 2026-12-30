@@ -285,6 +285,22 @@ fn paste_target(s: &mut Session, v: &Value) -> Result<Value> {
         }
         return Ok(run("edit.pasteAttributes", with_text(m)));
     }
+    // A color drawing with glyphs chosen in Font View goes into each of them; Paste Special asks what of it.
+    if font_view
+        && chosen
+        && flavour == "drawing"
+        && let Some(text) = text
+        && super::clipboard_color::holds(text)
+    {
+        let mut m = Map::new();
+        m.insert("glyphs".into(), Value::Array(glyphs));
+        if special {
+            m.insert("text".into(), json!(text));
+            return Ok(json!({"dialog": "dialog.pasteSpecial", "params": m}));
+        }
+        m.insert("json".into(), json!(text));
+        return Ok(run("edit.pasteColorDrawing", m));
+    }
     if special {
         if flavour != "glyphs" {
             return Ok(refused("Paste Special: the clipboard holds no copied glyphs"));

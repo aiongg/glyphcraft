@@ -2,6 +2,7 @@
 
 pub mod appearance;
 pub mod clipboard;
+mod clipboard_color;
 pub mod clipboard_hints;
 pub mod clipboard_masters;
 pub mod clipboard_route;
