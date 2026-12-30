@@ -467,7 +467,8 @@ Only when at least one axis has a range (`compile.variableOnlyTables`).
 - A master a glyph has no layer for counts as one whose drawing is left out: the static font at that master and the
   variable font both draw the glyph from its other masters, and a warning names the glyph, the master and what is drawn
   there (`crates/compile/src/not_drawn.rs`). A font made of the master itself (`mastersAsInstances`) follows the same rule, for
-  a missing layer and for a drawing left out. A master that is a layer of a UFO holds few glyphs on purpose; there a
+  a missing layer and for a drawing left out. The font that shapes the lines of the window at a master
+  has the master's own drawings, also those left out. A master that is a layer of a UFO holds few glyphs on purpose; there a
   layer counts as missing only beyond the glyph's last drawing on an axis along which it changes. Marks on a composite
   drawn this way go with its components, which have their own drawings at the master.
 - gvar: per-glyph deltas with phantom points, IUP at 0.5 units, shared tuples

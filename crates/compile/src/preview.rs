@@ -157,7 +157,7 @@ pub(crate) struct Stages {
 }
 
 /// The glyphs of `font` (its source filters applied) at `target` as the export has them before their
-/// final order, with the font they come from.
+/// final order, with the font they come from. At a master itself they are its own drawings, also those that are left out.
 pub(crate) struct Prepared<'a> {
     pub source: Cow<'a, Font>,
     pub resolved: Resolved,
@@ -168,7 +168,12 @@ pub(crate) struct Prepared<'a> {
 
 impl<'a> Prepared<'a> {
     pub fn new(font: &'a Font, target: &Target, options: &Options, warnings: &mut Vec<String>) -> Result<Self, CompileError> {
-        let (source, prepared) = crate::sources_at(font, target, options, warnings)?;
+        let (source, prepared) = match target {
+            // Beside the letters as the master has them: a drawing that is left out counts, with its width and its anchors,
+            // and one that is missing is not made up. An exported font has a style's instead ([`crate::not_drawn`]).
+            Target::Master(_) => (Cow::Borrowed(font), crate::prepare_drawn(font, warnings)),
+            Target::Instance(_) => crate::sources_at(font, target, options, warnings)?,
+        };
         let mut resolved = crate::drawing::resolve(&prepared, target)?;
         let options = crate::with_instance_feature_axes(options, font, target).into_owned();
         crate::fill_glyph_data(&mut resolved, &options, warnings);
