@@ -251,7 +251,7 @@ impl List {
         context_menu(ui, response, "Palette", |ui| self.menu(ui, cx, palettes, at));
     }
 
-    fn menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, at: usize) {
+    pub(super) fn menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, at: usize) {
         let count = palettes.all.len();
         let Some(palette) = palettes.all.get(at) else { return };
         let moved =

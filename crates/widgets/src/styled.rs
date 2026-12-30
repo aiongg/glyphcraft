@@ -124,6 +124,10 @@ pub struct Styled {
     palette: usize,
     palettes: Asked,
     colors: ColorLetters,
+    /// The palette chosen in Color when it was last looked at.
+    followed: usize,
+    /// The palette shown is made for dark backgrounds only.
+    dark: bool,
 }
 
 /// The instances a preview offers, by their place in the font.
@@ -171,6 +175,18 @@ impl Styled {
         if let Some((shows, _)) = pick_parted(ui, "Preview Shows", now.unwrap_or(0), &names, &lines, width).and_then(|at| choices.get(at)) {
             self.shows = *shows;
         }
+    }
+
+    /// Takes the palette chosen in Color, and notes whether it is one for dark backgrounds.
+    pub fn follow_palette(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        if cx.stand.color_palette != self.followed {
+            (self.palette, self.followed) = (cx.stand.color_palette, cx.stand.color_palette);
+        }
+        let Some(master) = cx.master() else { return };
+        let Some(answer) = self.palettes.get(ui, cx, "colorPalette.list", &json!({ "master": master })) else { return };
+        let info = answer["info"].as_array().and_then(|all| all.get(self.palette.min(all.len().saturating_sub(1))));
+        let flag = |key: &str| info.is_some_and(|info| info[key].as_bool() == Some(true));
+        self.dark = flag("dark") && !flag("light");
     }
 
     /// Which palette the color letters take their colors from, in a font with several. Letters between the masters are in one
@@ -338,7 +354,9 @@ impl Styled {
 
     /// The colors of the ground and of the letters.
     pub fn colors(&self, paper: Color32, ink: Color32) -> (Color32, Color32) {
-        if self.swapped { (ink, paper) } else { (paper, ink) }
+        // A dark palette stands on the darker of the two.
+        let turned = self.dark && egui::Rgba::from(paper).intensity() > egui::Rgba::from(ink).intensity();
+        if self.swapped != turned { (ink, paper) } else { (paper, ink) }
     }
 
     /// Paints a letter whose origin is at `at`; `master` for one the window keeps.

@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use egui::{Align, Layout, vec2};
 use glyphcraft_kit::controls::{icon_button, icon_toggle};
+use glyphcraft_kit::menu::menu_button;
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Rgba, hex, parse};
@@ -150,6 +151,8 @@ impl Color {
         ui.allocate_ui_with_layout(vec2(ui.available_width(), size::foot()), Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_space(gap::xs());
+            // Rename, order, and the light and dark background of the palette that shows.
+            menu_button(ui, "more", "Palette Menu", !palettes.all.is_empty(), |ui| self.list.menu(ui, cx, palettes, palettes.at));
             let row = used.or(self.list.chosen).filter(|at| *at < self.held.len());
             if icon_button(ui, "trash", "Remove Color", row.is_some())
                 && let Some(row) = row
