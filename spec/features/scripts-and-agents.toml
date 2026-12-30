@@ -143,7 +143,7 @@ when = "v1"
 ref = "AFDKO"
 details = [
   "For your own scripts, in any language: `run` opens a font, runs commands on it, and saves or exports the result.",
-  "**Make fonts:** `compile` build from sources, `instance` single styles from a variable font, `convert` other format, `woff` web files, `collection` several fonts in one.",
+  "**Make fonts:** `compile` build from sources, `instance` single instances from a variable font, `convert` other format, `woff` web files, `collection` several fonts in one.",
   "**Change fonts:** `subset` fewer glyphs, `merge` join fonts, `transform` scale, slant or new units per em, `optimize` smaller files.",
   "**Glyphs and shapes:** `glyphs` list, rename, reorder; `outlines` overlaps, direction, extremes, rounding, curve type, components.",
   "**Hinting:** `autohint` add hints, `stems` list stem widths, `dehint` remove hints.",

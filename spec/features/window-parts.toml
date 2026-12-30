@@ -152,7 +152,7 @@ rows = [
   { label = "Master or instance", serves = ["11.6", "9.2.2"] },
   { label = "This Master", level = 1, serves = ["11.6"] },
   { label = "Instances", level = 1, serves = ["9.2.2", "11.6"], note = "one row each" },
-  { label = "All Styles", level = 1, serves = ["9.2.2", "11.6"], note = "the current letter in every instance, side by side" },
+  { label = "All Instances", level = 1, serves = ["9.2.2", "11.6"], note = "the current letter in every instance, side by side" },
   { label = "Axis sliders", serves = ["9.2.2", "11.6"], note = "one for each axis; none without an axis" },
   { label = "Black and White Swapped", serves = ["11.6"] },
   { label = "Upside Down", serves = ["11.6"] },

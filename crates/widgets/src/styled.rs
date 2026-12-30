@@ -158,7 +158,7 @@ impl Styled {
             lines.push(choices.len());
         }
         if all && choices.len() > 2 {
-            choices.push((Shows::All, "All Styles".to_owned()));
+            choices.push((Shows::All, "All Instances".to_owned()));
         }
         if !doc.font.axes.is_empty() {
             choices.push((Shows::Sliders, "Axis Sliders".to_owned()));

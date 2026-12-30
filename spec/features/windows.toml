@@ -132,32 +132,32 @@ rows = [
 [[group.f]]
 id = "22.1.3"
 name = "Exports"
-what = "A style or a variable font each."
+what = "An instance or a variable font each."
 how = "*Font Info › Exports*"
 when = "v1"
 ref = "Glyphs"
 serves = ["8.7", "9.1.4"]
 details = [
-  "The list at the left in two groups, *Styles* and *Variable*, with a small n for each style; rows are dragged to another place; a style that goes into no font is gray and is not offered in the Export window.",
+  "The list at the left in two groups, *Instances* and *Variable*, with a small n for each instance; rows are dragged to another place; an instance that goes into no font is gray and is not offered in the Export window.",
 ]
 rows = [
   { label = "+", serves = ["9.1.4"] },
-  { label = "New Style", level = 1, serves = ["9.1.4"] },
+  { label = "New Instance", level = 1, serves = ["9.1.4"] },
   { label = "One for Each Master", level = 1, serves = ["9.1.4"] },
-  { label = "Several Styles…", level = 1, serves = ["9.1.4"], note = "evenly spaced" },
+  { label = "Several Instances…", level = 1, serves = ["9.1.4"], note = "evenly spaced" },
   { label = "Add Name Particles…", level = 1, serves = ["9.1.8"], note = "opens the dialog" },
   { label = "Add Static Font Setting", level = 1, serves = ["14.2.7"], note = "settings shared by all static fonts", when = "later" },
   { label = "Variable Font", level = 1, serves = ["14.2.2"] },
   { label = "−", serves = ["9.1.4"] },
   { label = "Export This Font", serves = ["14.2.2"], note = "of a variable font" },
-  { label = "In the static fonts", serves = ["9.1.4", "14.2.1"], note = "for each style; on at the start" },
-  { label = "In the variable font", serves = ["9.1.4", "14.2.2"], note = "for each style; on at the start" },
+  { label = "In the static fonts", serves = ["9.1.4", "14.2.1"], note = "for each instance; on at the start" },
+  { label = "In the variable font", serves = ["9.1.4", "14.2.2"], note = "for each instance; on at the start" },
   { label = "Style Name", serves = ["9.1.4", "9.1.8", "8.3"], note = "large, in the letters of the style" },
   { label = "Weight Class", serves = ["9.1.4"], note = "a list, such as *700 Bold*; a number from 1 to 1000 can be typed" },
   { label = "Width Class", serves = ["9.1.4"], note = "a list, such as *3 Condensed*" },
-  { label = "Position", serves = ["9.1.4"], note = "a line for each axis with the masters and the other styles, dragged in whole numbers; *Internal* and *External* beside it" },
+  { label = "Position", serves = ["9.1.4"], note = "a line for each axis with the masters and the other instances, dragged in whole numbers; *Internal* and *External* beside it" },
   { label = "Linked As", serves = ["14.2.6"], note = "*Bold*, *Italic*" },
-  { label = "Of", serves = ["14.2.6", "9.2.8"], note = "beside it the four places of the small family; a click on one goes to its style" },
+  { label = "Of", serves = ["14.2.6", "9.2.8"], note = "beside it the four places of the small family; a click on one goes to its instance" },
   { label = "Link by Names", serves = ["14.2.6"], note = "for all instances" },
   { label = "Glyphs", serves = ["10.3.2", "14.2.7"], note = "all, or a choice for this export" },
   { label = "Filters", serves = ["2.5.3"], note = "in order; each can be changed, switched off, limited to some glyphs" },
@@ -171,7 +171,7 @@ rows = [
   { label = "File Name", serves = ["14.2.2"], note = "of a variable font" },
   { label = "Default", serves = ["14.2.2"], note = "the master of a variable font that apps without variable fonts show" },
   { label = "Masters", serves = ["14.2.2"], note = "a map of the masters, a click leaves one out; the range of each axis follows" },
-  { label = "Styles", serves = ["14.2.2"], note = "a box for each style the variable font names" },
+  { label = "Instances", serves = ["14.2.2"], note = "a box for each instance the variable font names" },
 ]
 
 [[group.f]]
@@ -232,7 +232,7 @@ rows = [
   { heading = "Fonts", serves = ["14.2.1", "14.2.2"], note = "the page it opens on, or the last one used; one export writes both parts" },
   { label = "Marks without a place", serves = ["14.2.1"], note = "only letters of the font's languages; a row that opens their list, a click opens the letter" },
   { label = "Static", serves = ["14.2.1"], note = "a box takes the whole part out; it keeps its choices" },
-  { label = "Styles", level = 1, serves = ["14.2.1", "9.1.4"], note = "each name in its own weight, to tick" },
+  { label = "Instances", level = 1, serves = ["14.2.1", "9.1.4"], note = "each name in its own weight, to tick" },
   { label = "Edit…", level = 1, serves = ["9.1.4"], note = "opens *Font Info › Exports*" },
   { label = "Formats", level = 1, serves = ["14.2.1"], note = "*OTF*, *TTF*, and for the web *WOFF2*, *WOFF*" },
   { label = "Remove Overlap", level = 1, serves = ["14.2.1", "2.1.1"], note = "on at the start" },
@@ -241,11 +241,11 @@ rows = [
   { label = "Web Page", level = 2, serves = ["13.3.3"], note = "off at the start; the page holds the whole font" },
   { label = "List of Names and Codes", level = 2, serves = ["16.2.2"], note = "for an icon set" },
   { label = "Typing an Icon’s Name Gives the Icon", level = 2, serves = ["16.2.1"], note = "for an icon set" },
-  { label = "Font Collection", level = 2, serves = ["14.2.8"], note = "one file for all styles, without web formats" },
+  { label = "Font Collection", level = 2, serves = ["14.2.8"], note = "one file for all instances, without web formats" },
   { label = "Color", level = 2, serves = ["16.1.4", "16.1.3"], note = "only if the font has color" },
   { label = "One Font for Each Palette", level = 2, serves = ["16.1.4"], note = "off at the start; with two or more palettes and *Color* ticked" },
   { label = "Variable", serves = ["14.2.2"], note = "the same box; not there with one master" },
-  { label = "Files", level = 1, serves = ["14.2.2"], note = "the file name, and the letter a at the weights of the styles; with several variable rows, each to tick" },
+  { label = "Files", level = 1, serves = ["14.2.2"], note = "the file name, and the letter a at the weights of the instances; with several variable rows, each to tick" },
   { label = "Formats", level = 1, serves = ["14.2.2"], note = "*TTF*, *WOFF2*, *WOFF*" },
   { label = "Curves", level = 1, serves = ["14.2.2"], note = "*TrueType* or *PostScript*" },
   { label = "More", level = 1, serves = ["15.1", "13.3.3", "16.1.4"], note = "*Autohint*, *Web Page*, and *Color* if the font has color; below it *One Font for Each Palette*, as for *Static*" },
@@ -341,7 +341,7 @@ rows = [
   { label = "Counts", serves = ["13.1.1", "13.1.4"], note = "*Errors*, *Warnings*, *Hints* and *Ignored*, each a switch; the last two are off at the start" },
   { label = "Problems", serves = ["13.1.1", "13.1.3"], note = "at the left a row for each kind, errors first" },
   { label = "Places", serves = ["13.1.3"], note = "at the right a picture of each place with a ring around it; a click chooses one, Shift and Cmd choose several, a double click opens the letter in its master, always in the same tab, and the arrow keys go from one to the next" },
-  { label = "Values", serves = ["13.1.3"], note = "for what a style sets: a word in each style with its value, which can be typed in" },
+  { label = "Values", serves = ["13.1.3"], note = "for what an instance sets: a word in each instance with its value, which can be typed in" },
   { label = "Repair…", serves = ["13.1.3"], note = "for a kind the app can repair; shows first what changes" },
   { label = "Ignore…", serves = ["13.1.4"], note = "the whole kind, or one glyph on its picture; what is ignored shows its reason and date under the pointer" },
   { label = "Repair All…", serves = ["13.1.3"], note = "leaves out what changes the design" },
@@ -537,7 +537,7 @@ serves = ["14.2.1", "14.2.2", "14.2.3"]
 buttons = "Close · **Show in Finder**"
 rows = [
   { label = "Result", serves = ["14.2.1"], note = "how many files were written, and the folder; after an error, that no file was changed, and why" },
-  { label = "Style", serves = ["14.2.1", "14.2.2"], note = "in its own weight, with its formats and sizes" },
+  { label = "Instance", serves = ["14.2.1", "14.2.2"], note = "in its own weight, with its formats and sizes" },
   { label = "Left out", serves = ["14.2.3"], note = "sign, glyph and a few words; also what was said while writing" },
   { label = "Show in Finder", serves = ["14.2.1"], note = "*Show in Folder* on Windows and Linux" },
   { label = "Back", serves = ["14.2.3"], note = "after an error: to the choices" },

@@ -45,10 +45,10 @@ const WHAT: &[(&str, &str)] = &[
     ("styleNames", "The style name in several languages."),
     ("styleMapFamilyNames", "The family name for apps that only know Regular, Bold, Italic and Bold Italic."),
     ("styleMapStyleNames", "The style name for apps that only know Regular, Bold, Italic and Bold Italic."),
-    ("preferredFamilyNames", "The family name for apps that show all styles in one family."),
-    ("preferredSubfamilyNames", "The style name for apps that show all styles in one family."),
+    ("preferredFamilyNames", "The family name for apps that show all instances in one family."),
+    ("preferredSubfamilyNames", "The style name for apps that show all instances in one family."),
     ("variableStyleNames", "The style name of this instance inside the variable font."),
-    ("familyNames", "The family name of this style, when it differs from the font’s."),
+    ("familyNames", "The family name of this instance, when it differs from the font’s."),
 ];
 
 const SQUARE_GRID: &str = "CJK Grid";

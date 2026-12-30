@@ -228,7 +228,7 @@ impl Exports {
         }
         let named = styles.iter().filter(|at| font.instances.get(**at).is_some_and(|one| one.is_named_in_variable_fonts())).count();
         rule(ui);
-        page::heading(ui, "Styles", |ui| {
+        page::heading(ui, "Instances", |ui| {
             let (place, _) = ui.allocate_exact_size(vec2(32.0, size::control()), Sense::hover());
             words_in(ui, place, &named.to_string(), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::RIGHT_CENTER);
         });

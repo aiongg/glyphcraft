@@ -241,7 +241,7 @@ impl Proof {
         let (Some(font), Some(doc)) = (cx.font(), cx.doc()) else { return };
         let Some(n) = font.encoded_glyph(u32::from('n')).map(|glyph| glyph.name.to_string()) else {
             let names: Vec<String> = styles.iter().filter_map(|one| one.get("label").and_then(Value::as_str).map(str::to_owned)).collect();
-            if let Some(at) = pick(ui, "Style", self.style.unwrap_or(0), &names, width) {
+            if let Some(at) = pick(ui, "Instance", self.style.unwrap_or(0), &names, width) {
                 self.style = Some(at);
             }
             return;
@@ -273,7 +273,7 @@ impl Proof {
         let at = ui.cursor().min;
         let mut taken = None;
         // The room before the name is for the letter.
-        menu_words(ui, "Style", &format!("      {shown}"), width, |ui| {
+        menu_words(ui, "Instance", &format!("      {shown}"), width, |ui| {
             for (place, (style, letter)) in styles.iter().zip(&letters).enumerate() {
                 if menu_letter(ui, &label(style), place == now, letter.clone(), em) {
                     taken = Some(place);

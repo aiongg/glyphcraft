@@ -15,7 +15,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "Fields: family, designer, manufacturer, their web addresses, copyright, license and its address, trademark, description, sample text, vendor ID.",
-  "The family name gives the exported files their names and groups the styles in font menus.",
+  "The family name gives the exported files their names and groups the instances in font menus.",
   "A sign outside A–Z, figures and spaces in the family name: a warning. Other scripts go under other languages.",
   "A family name over 31 characters: a warning, since some old menus can’t take it.",
   "An empty field isn’t written into the font.",
@@ -130,7 +130,7 @@ details = [
   "*Sync* shows old and new values first.",
   "The line height stays as on the Mac now. The line gap moves into the ascender and becomes 0.",
   "`winAscent` and `winDescent` reach the highest and lowest point of any glyph, so Windows cuts nothing off.",
-  "All masters get the same values, so every style has the same line spacing.",
+  "All masters get the same values, so every instance has the same line spacing.",
   "Different values of single exports are removed, and listed before you agree.",
   "Each value can also be typed. Empty ones are worked out from ascender and descender.",
   "Vertical text has its own three: `vheaVertAscender`, `vheaVertDescender`, `vheaVertLineGap`. *Sync* leaves them.",
