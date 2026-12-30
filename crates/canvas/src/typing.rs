@@ -7,6 +7,7 @@ use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::{Line, Mode, Tab};
 use glyphcraft_kit::{Caret, Cx, Front, Place, clip, gap, json, plain, size};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
+use glyphcraft_widgets::copied_glyphs;
 use glyphcraft_widgets::pair_context::PairContext;
 
 use crate::plan::Flow;
@@ -51,6 +52,7 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let mut missing = String::new();
     let (mut pasted, mut ends) = (false, false);
     let (mut words, mut refused) = (None, None);
+    let mut lacking = String::new();
     let flow = page.plan.flow;
     ui.input(|input| {
         for event in &input.events {
@@ -63,6 +65,12 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                     }
                 }
                 Event::Paste(text) => {
+                    // Glyphs copied in Glyphs stand in the line as letters.
+                    let glyphs = glyphs_as_text(font, text);
+                    let text = glyphs.as_ref().map_or(text, |(slashed, lacks)| {
+                        lacking.clone_from(lacks);
+                        slashed
+                    });
                     refused = clip::no_words(text);
                     if refused.is_some() {
                         continue;
@@ -105,6 +113,9 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     });
     if let Some(why) = refused {
         page.cx.say(why);
+    }
+    if !lacking.is_empty() {
+        page.cx.say(format!("Not in the font yet: {lacking}"));
     }
     if !missing.is_empty() {
         page.cx.say(format!("Not in the font yet: {missing}. Double-click it with Select to add it"));
@@ -405,6 +416,16 @@ pub(crate) fn names(font: &Font, text: &str, named: bool, missing: &mut String) 
     let mut typed = Vec::new();
     letters(font, text, named, &mut typed, missing);
     typed.into_iter().filter_map(|(one, _)| if let Typed::Letters(row) = one { Some(row) } else { None }).flatten().collect()
+}
+
+/// Copied glyphs as a text of `/name`s, and the names the font has no glyph for; `None` for any other text.
+pub(crate) fn glyphs_as_text(font: &Font, text: &str) -> Option<(String, String)> {
+    let names = copied_glyphs::names(text);
+    if names.is_empty() {
+        return None;
+    }
+    let (there, lacks): (Vec<String>, Vec<String>) = names.into_iter().take(MOST).partition(|name| font.glyph(name).is_some());
+    Some((there.iter().map(|name| format!("/{name} ")).collect(), lacks.join(", ")))
 }
 
 /// The glyphs of a text, and the characters the font has none for. `named`: `/a.sc` means the glyph of that name.
