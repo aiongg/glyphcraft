@@ -937,6 +937,20 @@ mod tests {
         );
     }
 
+    /// A thin bowl that runs into a stem beside its foot, as in an a, stays joined to it, and the stem takes the whole offset.
+    #[test]
+    fn keep_compatible_keeps_a_thin_bowl_joined_to_its_stem() {
+        let bowl = [(10.0, 0.0), (30.0, 0.0), (108.0, 269.0), (100.0, 263.0), (104.0, 0.0)];
+        let stem = [(180.0, 0.0), (180.0, 700.0), (100.0, 700.0), (100.0, 300.0), (93.0, 230.0)];
+        let a = [poly(true, &[bowl, stem].concat())];
+        let out = places(&offset_curve(&a, &OffsetOptions { compatible: true, ..options(-11.0, -5.0) }, 1.0).unwrap()[0]);
+        // The outer side of the bowl at the height of the node on its inner side.
+        let (from, to, inner) = (out[1], out[2], out[9]);
+        let outer = from.0 + (to.0 - from.0) * (inner.1 - from.1) / (to.1 - from.1);
+        assert!(outer > inner.0 + 1.0, "{outer} beside {inner:?}");
+        assert!(out[7].0 == out[8].0 && out[7].0 >= 110.0, "{out:?}");
+    }
+
     /// A tail that ends inside a stem ends there in each master and between them, whatever is taken off.
     #[test]
     fn keep_compatible_keeps_the_end_of_a_tail_in_the_stem() {

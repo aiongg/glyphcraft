@@ -7,7 +7,8 @@
 //! - The width at a place is the distance to the edge that faces it across the ink. An edge that turns away counts for less
 //!   ([`FACING`]).
 //! - A round end has no edge that faces its tip: there it is the radius of the end that counts.
-//! - Along the outline the share changes gradually ([`STEEPEST`]), and along a line evenly.
+//! - Along the outline the share changes gradually ([`STEEPEST`]): along a line evenly, along a curve so that one curve can follow it
+//!   ([`bowed`]).
 
 use std::collections::HashSet;
 
@@ -20,6 +21,8 @@ use crate::stroker::{reach, unit};
 
 /// The part of the width of a stroke that is left at least.
 const KEPT: f64 = 0.2;
+/// The part of it that the side inside other ink leaves: there it may go outward, and the stroke stays joined to that ink.
+const KEPT_INSIDE: f64 = 0.5;
 /// Edges face each other fully up to the first angle between them, in degrees, and not at all from the second on. The two edges at
 /// one node meet there in any case: they face each other only where they are nearly parallel.
 const FACING: (f64, f64) = (35.0, 70.0);
@@ -28,6 +31,8 @@ const FACING_AT_NODE: (f64, f64) = (10.0, 25.0);
 const TAKEN_OFF: f64 = 0.45;
 /// The most by which the distance an edge moves changes along the outline, per unit of its length.
 const STEEPEST: f64 = 0.3;
+/// One side of a stroke turns by less at a node, in degrees.
+const GOES_ON: f64 = 30.0;
 /// How far the outline turns from the tip of a round end to its sides, in degrees.
 const ROUND_END: f64 = 75.0;
 /// Most segments of a layer whose widths are measured: the work grows with their square.
@@ -37,6 +42,13 @@ const SMOOTH_DEGREES: f64 = 6.0;
 /// How far beside an edge the ink is looked at.
 pub(super) const NEAR: f64 = 0.05;
 const STEPS: usize = 10;
+/// A line that is upright or level moves by one share, so that it stays so; one that leans by this angle, in degrees, or more has a share for
+/// each end.
+const LEANS: f64 = 3.0;
+/// How often the shares of lines and of their neighbours are brought together.
+const ROUNDS: usize = 8;
+/// A share that changes by less no longer counts.
+const SETTLED: f64 = 1e-4;
 
 /// The shares along one segment, at even steps of its parameter.
 pub(super) type Share = [f64; STEPS + 1];
@@ -69,6 +81,7 @@ fn ramp(x: f64, from: f64, to: f64) -> f64 {
 pub(super) struct Ink {
     paths: Vec<(BezPath, Rect, f64)>,
     edges: Vec<Edge>,
+    holes: HashSet<usize>,
 }
 
 struct Edge {
@@ -95,10 +108,13 @@ pub(super) struct Hit {
 impl Ink {
     /// The closed ones of `rings`; `sides` says on which side of each the fill is.
     pub fn of(rings: &[Ring], sides: &[f64]) -> Ink {
-        let mut ink = Ink { paths: Vec::new(), edges: Vec::new() };
+        let mut ink = Ink { paths: Vec::new(), edges: Vec::new(), holes: HashSet::new() };
         for (at, (ring, side)) in rings.iter().zip(sides).enumerate().filter(|(_, (r, s))| r.closed && **s != 0.0) {
             let path = ring.to_bez();
             let bounds = path.bounding_box();
+            if path.area() * side < 0.0 {
+                ink.holes.insert(at);
+            }
             ink.paths.push((path, bounds, *side));
             for segment in ring.segment_ends() {
                 let pieces = ring.seg(segment).map(|s| s.measured()).unwrap_or_default();
@@ -114,6 +130,11 @@ impl Ink {
         ink
     }
 
+    /// Whether a ring goes round a place without ink.
+    fn is_hole(&self, ring: usize) -> bool {
+        self.holes.contains(&ring)
+    }
+
     /// How often the point is covered.
     pub fn depth(&self, p: Point) -> f64 {
         self.paths.iter().filter(|(_, b, _)| b.contains(p)).map(|(path, _, side)| f64::from(path.winding(p)) * side).sum()
@@ -121,6 +142,11 @@ impl Ink {
 
     /// Where the ray from `p` along the unit vector `n` first gets to a place covered `most` times or less, no farther than `far`.
     pub fn leaves(&self, p: Point, n: Vec2, far: f64, most: f64) -> Option<Hit> {
+        self.leaves_past(p, n, far, most, |_| false)
+    }
+
+    /// [`Ink::leaves`], as if the edges that `past` names were not there.
+    fn leaves_past(&self, p: Point, n: Vec2, far: f64, most: f64, past: impl Fn(&Hit) -> bool) -> Option<Hit> {
         let ray = Line::new(p, p + n * far);
         let reach = Rect::from_points(ray.p0, ray.p1).inflate(1e-6, 1e-6);
         let mut hits: Vec<(f64, Hit)> = Vec::new();
@@ -137,7 +163,10 @@ impl Ink {
         hits.sort_by(|a, b| a.1.distance.total_cmp(&b.1.distance));
         let mut depth = self.depth(p);
         hits.into_iter()
-            .find(|(step, _)| {
+            .find(|(step, hit)| {
+                if past(hit) {
+                    return false;
+                }
                 depth += step;
                 depth <= most
             })
@@ -177,31 +206,58 @@ pub(super) fn shares(rings: &[Ring], sides: &[f64], covered: &[Vec<bool>], pen: 
     for (at, ((ring, side), out)) in rings.iter().zip(sides).zip(&mut out).enumerate().filter(|(_, ((r, s), _))| r.closed && **s != 0.0) {
         let is_covered = |j: usize| covered.get(at).and_then(|c| c.get(j)).copied().unwrap_or(false);
         // Inside other ink, edges that cross are not the two sides of one stroke: they belong to two that overlap, as in the notch
-        // of a W.
+        // of a W. The other side of the stroke lies beyond them, beyond the covered end of a bar, and beyond another
+        // shape.
         let apart = |p: &&SegmentCrossing| ring.next(p.a) != Some(p.b) && ring.next(p.b) != Some(p.a);
         let crossing: HashSet<(usize, usize)> = segment_crossing_pairs_within(&measured(ring), work)
-            .map(|pairs| pairs.iter().filter(apart).flat_map(|p| [(p.a, p.b), (p.b, p.a)]).collect())
+            .map(|pairs| {
+                // A side can have a node there, and only the part before or after it crosses.
+                let sides = |j: usize| [Some(j), goes_on(ring, j), ring.prev(j).filter(|i| goes_on(ring, *i).is_some())].into_iter().flatten();
+                let all = pairs.iter().filter(apart).flat_map(|p| sides(p.a).flat_map(move |a| sides(p.b).map(move |b| (a, b))));
+                all.filter(|(a, b)| a != b).flat_map(|(a, b)| [(a, b), (b, a)]).collect()
+            })
             .unwrap_or_default();
         let mut segments: Vec<Vec<Place>> = (0..ring.len()).map(|j| places(ring, j, pen, -side, is_covered)).collect();
-        for (j, place) in segments.iter_mut().enumerate().flat_map(|(j, places)| places.iter_mut().map(move |place| (j, place))) {
-            place.share = by_width(
-                place,
-                &ink,
-                pen,
-                most,
-                |hit| hit.ring == at && crossing.contains(&(j, hit.segment)),
-                |hit| hit.ring == at && (ring.next(j) == Some(hit.segment) || ring.next(hit.segment) == Some(j)),
-            );
+        let mut hidden: Vec<(usize, usize, Facing)> = Vec::new();
+        for (j, places) in segments.iter_mut().enumerate() {
+            for (i, place) in places.iter_mut().enumerate() {
+                let other = |hit: &Hit| {
+                    let covered = covered.get(hit.ring).and_then(|c| c.get(hit.segment)).copied().unwrap_or(false);
+                    covered || if hit.ring == at { crossing.contains(&(j, hit.segment)) } else { ink.is_hole(hit.ring) == ink.is_hole(at) }
+                };
+                let at_node = |hit: &Hit| hit.ring == at && (ring.next(j) == Some(hit.segment) || ring.next(hit.segment) == Some(j));
+                let Some(facing) = faces(place, &ink, pen, most, other, at_node) else { continue };
+                place.share = facing.limit(place, KEPT, facing.nearer * (1.0 - KEPT) * facing.width / (place.takes + facing.nearer).max(NEAR));
+                if facing.inside && facing.hit.ring == at {
+                    hidden.push((j, i, facing));
+                }
+            }
+        }
+        // The side of a stroke that lies in other ink makes way for the side that shows: that one moves as the whole ink there allows.
+        let others: Vec<f64> = hidden
+            .iter()
+            .map(|(_, _, facing)| {
+                let share = segments.get(facing.hit.segment).map(|places| share_of(places, facing.hit.t)).unwrap_or(1.0);
+                facing.nearer * share
+            })
+            .collect();
+        for ((j, i, facing), other) in hidden.iter().zip(others) {
+            if let Some(place) = segments.get_mut(*j).and_then(|places| places.get_mut(*i)) {
+                place.share = place.share.min(facing.limit(place, KEPT_INSIDE, other)).max(-1.0);
+            }
         }
         by_round_ends(ring, &mut segments, *side, most);
         let lines: Vec<bool> = (0..ring.len()).map(|j| ring.seg(j).is_some_and(|s| !s.is_curve())).collect();
-        for _ in 0..3 {
+        for _ in 0..ROUNDS {
+            let before: Vec<f64> = segments.iter().flatten().map(|p| p.share).collect();
             gradual(ring, &mut segments, most);
-            for (places, _) in segments.iter_mut().zip(&lines).filter(|(_, line)| **line) {
-                even(places);
+            for (places, line) in segments.iter_mut().zip(&lines) {
+                if *line { even(places) } else { bowed(places) }
+            }
+            if segments.iter().flatten().zip(&before).all(|(place, before)| (place.share - before).abs() < SETTLED) {
+                break;
             }
         }
-        gradual(ring, &mut segments, most);
         for (out, places) in out.iter_mut().zip(&segments) {
             for (to, place) in out.iter_mut().zip(places) {
                 *to = place.share;
@@ -209,6 +265,12 @@ pub(super) fn shares(rings: &[Ring], sides: &[f64], covered: &[Vec<bool>], pen: 
         }
     }
     out
+}
+
+/// The segment after node `j`, where the outline goes on there in about the same direction.
+fn goes_on(ring: &Ring, j: usize) -> Option<usize> {
+    let (a, b) = ring.tangent_in(j).zip(ring.tangent_out(j))?;
+    ring.next(j).filter(|_| turn(a, b).abs() < GOES_ON)
 }
 
 /// How much the edge at the other side of node `j` takes off the edge that arrives there in the direction `a` and goes on in `b`: that
@@ -244,20 +306,48 @@ fn places(ring: &Ring, j: usize, pen: Vec2, k: f64, covered: impl Fn(usize) -> b
     steps.map(place).collect()
 }
 
-/// The share for which the ink is wide enough at a place; `crosses` and `at_node` say whether an edge crosses
-/// that of the place, and whether it meets it in a node.
-fn by_width(place: &Place, ink: &Ink, pen: Vec2, most: f64, crosses: impl Fn(&Hit) -> bool, at_node: impl Fn(&Hit) -> bool) -> f64 {
+/// The other side of the stroke at a place.
+struct Facing {
+    hit: Hit,
+    width: f64,
+    /// How far it comes nearer with the whole offset.
+    nearer: f64,
+    /// From 0, turned away, to 1.
+    faces: f64,
+    /// Whether the place lies in other ink.
+    inside: bool,
+}
+
+impl Facing {
+    /// The share of the place when the other side comes nearer by `other` and `kept` of the width stays. Below 0 it goes outward.
+    fn limit(&self, place: &Place, kept: f64, other: f64) -> f64 {
+        1.0 - self.faces * (1.0 - (((1.0 - kept) * self.width - other) / place.takes).min(1.0))
+    }
+}
+
+/// The share at the parameter `t` of a segment.
+fn share_of(places: &[Place], t: f64) -> f64 {
+    let mut share = ALL;
+    for (to, place) in share.iter_mut().zip(places) {
+        *to = place.share;
+    }
+    share_at(&share, t).0
+}
+
+/// What faces a place across the ink; `other` says of an edge inside that ink whether it belongs to another stroke, `at_node` whether it
+/// meets that of the place in a node.
+fn faces(place: &Place, ink: &Ink, pen: Vec2, most: f64, other: impl Fn(&Hit) -> bool, at_node: impl Fn(&Hit) -> bool) -> Option<Facing> {
     if place.takes <= 0.0 {
-        return 1.0;
+        return None;
     }
     // Inside other ink it is the stroke itself that counts.
     let outside = ink.depth(place.p + place.out * NEAR).max(0.0);
     let far = 2.0 * most / (1.0 - KEPT) / 0.7;
-    let Some(hit) = ink.leaves(place.p - place.out * NEAR, -place.out, far, outside).filter(|hit| outside < 1.0 || !crosses(hit)) else { return 1.0 };
-    let both = place.takes + comes_nearer(&hit, -place.out, pen, 1.0).max(0.0);
+    let hit = ink.leaves_past(place.p - place.out * NEAR, -place.out, far, outside, |hit| outside >= 1.0 && other(hit))?;
+    let nearer = comes_nearer(&hit, -place.out, pen, 1.0).max(0.0);
     let (from, to) = if at_node(&hit) { FACING_AT_NODE } else { FACING };
-    let facing = 1.0 - ramp(turn(reach(hit.along, Vec2::new(1.0, 1.0), hit.k), -place.out).abs(), from, to);
-    1.0 - facing * (1.0 - ((1.0 - KEPT) * (hit.distance + NEAR) / both).min(1.0))
+    let faces = 1.0 - ramp(turn(reach(hit.along, Vec2::new(1.0, 1.0), hit.k), -place.out).abs(), from, to);
+    Some(Facing { width: hit.distance + NEAR, nearer, faces, inside: outside >= 1.0, hit })
 }
 
 /// Lowers the shares at the tips of round ends: the outline turns there, on both sides without a corner, by [`ROUND_END`].
@@ -348,7 +438,89 @@ fn gradual(ring: &Ring, segments: &mut [Vec<Place>], most: f64) {
     }
 }
 
-/// Makes the share change evenly along a line, as large as it can be without being too large anywhere.
+/// How many parts the change of the share along a curve has: even, leaning and bowed.
+const PARTS: usize = 3;
+/// How much more the shares at the ends of a curve count than those along it: the edges beside it go with them.
+const ENDS: f64 = 25.0;
+
+/// Makes the share change along a curve in a way that one curve can follow: like a parabola, the one that lies nearest below the shares.
+fn bowed(places: &mut [Place]) {
+    const PASSES: usize = 150;
+    if places.iter().all(|p| p.share >= 1.0) {
+        return;
+    }
+    // Legendre polynomials, so that the parts hardly depend on each other.
+    let last = places.len().saturating_sub(1).max(1);
+    let rows: Vec<[f64; PARTS]> = (0..=last)
+        .map(|i| {
+            let x = 2.0 * i as f64 / last as f64 - 1.0;
+            [1.0, x, 1.5 * x * x - 0.5]
+        })
+        .collect();
+    let dot = |a: &[f64; PARTS], b: &[f64; PARTS]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    let mut gram = [[0.0; PARTS]; PARTS];
+    let mut right = [0.0; PARTS];
+    for (i, (row, place)) in rows.iter().zip(places.iter()).enumerate() {
+        let weight = if i == 0 || i == last { ENDS } else { 1.0 };
+        for ((line, to), a) in gram.iter_mut().zip(&mut right).zip(row) {
+            *to += weight * a * place.share;
+            for (cell, b) in line.iter_mut().zip(row) {
+                *cell += weight * a * b;
+            }
+        }
+    }
+    // The nearest without a limit, then pushed below each share in turn (Hildreth's method for least squares under inequalities).
+    let Some(mut parts) = solved(gram, right) else { return };
+    let mut pushes: Vec<(f64, [f64; PARTS], f64)> = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let Some(way) = solved(gram, *row) else { return };
+        pushes.push((0.0, way, dot(row, &way).max(1e-9)));
+    }
+    for _ in 0..PASSES {
+        let mut moved: f64 = 0.0;
+        for ((row, place), (push, way, size)) in rows.iter().zip(places.iter()).zip(&mut pushes) {
+            let more = ((dot(row, &parts) - place.share) / *size).max(-*push);
+            *push += more;
+            moved = moved.max((more * *size).abs());
+            for (part, way) in parts.iter_mut().zip(way.iter()) {
+                *part -= more * way;
+            }
+        }
+        if moved < SETTLED {
+            break;
+        }
+    }
+    let over = rows.iter().zip(places.iter()).map(|(row, place)| dot(row, &parts) - place.share).fold(0.0, f64::max);
+    for (place, row) in places.iter_mut().zip(&rows) {
+        place.share = (dot(row, &parts) - over).clamp(-1.0, 1.0);
+    }
+}
+
+/// The solution of a symmetric, positive system of equations.
+fn solved(mut m: [[f64; PARTS]; PARTS], mut v: [f64; PARTS]) -> Option<[f64; PARTS]> {
+    for i in 0..PARTS {
+        let (line, value) = (*m.get(i)?, *v.get(i)?);
+        let pivot = *line.get(i)?;
+        if pivot.abs() < 1e-9 {
+            return None;
+        }
+        for (_, (other, to)) in m.iter_mut().zip(&mut v).enumerate().filter(|(j, _)| *j != i) {
+            let by = *other.get(i)? / pivot;
+            for (cell, from) in other.iter_mut().zip(line) {
+                *cell -= by * from;
+            }
+            *to -= by * value;
+        }
+    }
+    let mut out = [0.0; PARTS];
+    for (i, (to, value)) in out.iter_mut().zip(v).enumerate() {
+        *to = value / *m.get(i)?.get(i)?;
+    }
+    Some(out)
+}
+
+/// Makes the share change evenly along a line, as large as it can be without being too large anywhere, and not at all along an upright or
+/// level one ([`LEANS`]).
 fn even(places: &mut [Place]) {
     let last = places.len().saturating_sub(1).max(1) as f64;
     if places.iter().all(|p| p.share >= 1.0) {
@@ -365,7 +537,10 @@ fn even(places: &mut [Place]) {
     }
     let d = (low + high) / 2.0;
     let from = start(d);
+    let one = places.iter().map(|p| p.share).fold(1.0, f64::min);
+    let along = places.first().map_or(Vec2::ZERO, |p| p.along);
+    let leans = ramp(along.x.abs().min(along.y.abs()).clamp(0.0, 1.0).asin().to_degrees(), 0.0, LEANS);
     for (i, place) in places.iter_mut().enumerate() {
-        place.share = (from + d * i as f64 / last).clamp(0.0, 1.0);
+        place.share = (one + (from + d * i as f64 / last - one) * leans).clamp(-1.0, 1.0);
     }
 }

@@ -193,10 +193,13 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
   - A negative offset moves an edge by all of it where the stroke is wide enough, and by less where it
     is not: a fifth of the width stays. The share follows the width along the stroke without a jump, so
     no stroke turns inside out and the drawings between two masters come out as well as the masters.
+    Upright and level lines take one share from end to end and stay upright and level; along a curve the
+    share changes no faster than one curve can follow. A side of a stroke that is hidden in other ink
+    makes way for the side that shows, so a bowl stays joined to its stem.
     A stroke end keeps its place along the stroke but for the offset itself.
   - An edge that lies inside another path, such as the end of a bar in a stem, goes with its two ends,
     which move square to the visible edges beside them. The end goes back along its stroke as far as it
-    must to stay inside. An edge counts as inside only if it is in every master of the glyph that matches,
+    must to stay inside; the end of a notch between two strokes stays at its height. An edge counts as inside only if it is in every master of the glyph that matches,
     also when the filter runs on one of them.
   - A piece that the offset swallows (the moved edges on both sides of it cross) shrinks, with its
     nodes and handles, onto the point where they cross.

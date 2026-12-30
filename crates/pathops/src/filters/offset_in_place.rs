@@ -5,8 +5,8 @@
 //!   not count for the fit.
 //! - Where a stroke is too thin for a negative offset, its edges move by less ([`super::offset_shares`]).
 //! - An edge inside the ink of another path, such as the end of a bar in a stem, is no edge of the letter: it goes with its ends,
-//!   and those go square to the visible edge beside them. The end as a whole goes back where the ink around it, which gets
-//!   thinner, would no longer cover it ([`carry`]).
+//!   and those go square to the visible edge beside them. The end of a stroke goes back as a whole where the ink around it, which
+//!   gets thinner, would no longer cover it ([`carry`]).
 //! - Where the moved edges on both sides of a piece cross, the piece is swallowed: a loop of the outline that lies nearer to the
 //!   drawing than the pen reaches. Its nodes and handles go onto the crossing ([`swallow`]). This is how offset curves are
 //!   trimmed elsewhere, but for the nodes that stay.
@@ -33,12 +33,14 @@ const CROSSING_WORK: usize = 5_000_000;
 const DISTANCE_WORK: usize = 5_000_000;
 /// Most loops of one contour that are swallowed one after the other.
 const MOST_LOOPS: usize = 256;
-/// A loop is swallowed when most of it lies nearer to the drawing than this share of the pen's reach, and none of it farther than
-/// [`SWALLOWED_MOST`]. The edges of a counter or a gap that closes lie at the full reach, but for the error of the fit, which a
+/// A loop is swallowed when most of it lies nearer to the drawing than this part of the way its edges moved, and none of it farther
+/// than [`SWALLOWED_MOST`]. The edges of a counter or a gap that closes lie at the full reach, but for the error of the fit, which a
 /// long loop must be clear of ([`CLEARLY`]).
 const SWALLOWED: f64 = 0.97;
 const CLEARLY: f64 = 0.9;
 const SWALLOWED_MOST: f64 = 1.03;
+/// How far the fit of a curve can be off where the stroke is thin and the share changes.
+const UNEVEN: f64 = 0.3;
 /// How much of a loop has to lie that near.
 const MOST: f64 = 0.8;
 /// A loop this small, in reaches of the pen, is swallowed too: the fit of the curves is no better.
@@ -159,7 +161,7 @@ fn moved_by(ring: &Ring, pen: Vec2, k: f64, shares: &[Share], covered: &[bool], 
         })
         .collect();
     if ring.closed {
-        carry(ring, &mut places, covered, ends);
+        carry(ring, &mut places, covered, ends, k);
     }
     let by = |j: Option<usize>| j.and_then(|j| Some(*places.get(j)? - ring.nodes.get(j)?.node.point)).unwrap_or(Vec2::ZERO);
     let moves: Vec<Move> =
@@ -332,8 +334,8 @@ struct Ends<'a> {
 }
 
 /// Moves the nodes inside each run of covered edges with the two ends of the run, and the run as a whole where the ink around it
-/// would no longer cover it.
-fn carry(ring: &Ring, places: &mut [Point], covered: &[bool], ends: Option<&Ends<'_>>) {
+/// would no longer cover it. The outward side is `k`.
+fn carry(ring: &Ring, places: &mut [Point], covered: &[bool], ends: Option<&Ends<'_>>, k: f64) {
     let count = ring.len();
     let is = |j: usize| covered.get(j % count.max(1)).copied().unwrap_or(false);
     let point = |j: usize| ring.nodes.get(j % count).map(|r| r.node.point).unwrap_or_default();
@@ -352,7 +354,9 @@ fn carry(ring: &Ring, places: &mut [Point], covered: &[bool], ends: Option<&Ends
         let mut moves: Vec<Vec2> = ways.iter().map(|way| from.lerp(to, way / whole)).collect();
         if let (Some(ends), Some(a), Some(b)) = (ends, ring.tangent_in(first), ring.tangent_out(last % count)) {
             let along = |j: usize| (first + 1..=last).contains(&j).then(|| ring.seg(j % count)).flatten();
-            if let Some((u, back)) = unit(a - b).filter(|_| a.dot(b) < 0.0).and_then(|u| Some((u, ends.back(along, first + 1..=last, u, &moves)?))) {
+            // The end of a notch stays where it is: between edges that nearly follow it, it would go far.
+            let is_end = a.dot(b) < 0.0 && a.cross(b) * k <= 0.0;
+            if let Some((u, back)) = unit(a - b).filter(|_| is_end).and_then(|u| Some((u, ends.back(along, first + 1..=last, u, &moves)?))) {
                 for (step, by) in moves.iter_mut().enumerate() {
                     // The ends go along the edges they lie on.
                     let way = if step == 0 {
@@ -478,7 +482,7 @@ fn swallow(ring: &mut Ring, drawn: &Ring, pen: Vec2, (k, moves): (f64, &[Move]),
             let inner = Loop { first: pair.a, from: pair.ta, last: pair.b, to: pair.tb, nodes: pair.b - pair.a };
             let outer = Loop { first: pair.b, from: pair.tb, last: pair.a, to: pair.ta, nodes: count - inner.nodes };
             for one in [Some(inner), ring.closed.then_some(outer)].into_iter().flatten() {
-                if one.nodes < count && found.is_none_or(|f| f.nodes < one.nodes) && is_swallowed(&one, &segments, &zone, distances) {
+                if one.nodes < count && found.is_none_or(|f| f.nodes < one.nodes) && is_swallowed(&one, &segments, moves, &zone, distances) {
                     found = Some(one);
                 }
             }
@@ -513,23 +517,27 @@ fn was_there(pair: &SegmentCrossing, before: &[SegmentCrossing], count: usize, c
     before.iter().any(|b| apart(b.a, b.b) && ((near(pair.a, b.a) && near(pair.b, b.b)) || (near(pair.a, b.b) && near(pair.b, b.a))))
 }
 
-fn is_swallowed(one: &Loop, segments: &[Vec<Measured>], zone: &Reach, work: &mut usize) -> bool {
+fn is_swallowed(one: &Loop, segments: &[Vec<Measured>], moves: &[Move], zone: &Reach, work: &mut usize) -> bool {
     const POINTS: usize = 6;
     let count = segments.len().max(1);
-    let mut near: Vec<f64> = Vec::new();
+    // The distance of each place from the drawing, and the one it has by its share.
+    let mut near: Vec<(f64, f64)> = Vec::new();
     let mut bounds: Option<Rect> = None;
     let mut length = 0.0;
     for step in 0..=one.nodes {
-        let Some(segment) = segments.get((one.first + step) % count) else { continue };
+        let j = (one.first + step) % count;
+        let (Some(segment), Some(how)) = (segments.get(j), moves.get(j)) else { continue };
         let (from, to) = (if step == 0 { one.from } else { 0.0 }, if step == one.nodes { one.to } else { 1.0 });
         length += length_of(segment) * (to - from).max(0.0);
         for i in 0..POINTS {
-            let Some(p) = place(segment, from + (to - from) * (i as f64 + 0.5) / POINTS as f64) else { continue };
+            let t = from + (to - from) * (i as f64 + 0.5) / POINTS as f64;
+            let Some(p) = place(segment, t) else { continue };
             let Some(distance) = zone.distance(p, 2.0, work) else { return false };
-            if distance > SWALLOWED_MOST {
+            let share = how.share(t).abs();
+            if distance > SWALLOWED_MOST * share + UNEVEN * (1.0 - share) {
                 return false;
             }
-            near.push(distance);
+            near.push((distance, share));
             let p = zone.to * p;
             let own = Rect::from_points(p, p);
             bounds = Some(bounds.map_or(own, |b| b.union(own)));
@@ -541,7 +549,7 @@ fn is_swallowed(one: &Loop, segments: &[Vec<Measured>], zone: &Reach, work: &mut
     }
     let size = bounds.map_or(0.0, |b| b.width().max(b.height()));
     let limit = if size > LONG { CLEARLY } else { SWALLOWED };
-    size < TINY || near.iter().filter(|d| **d < limit).count() as f64 >= MOST * near.len() as f64
+    size < TINY || near.iter().filter(|(d, share)| *d < limit * share).count() as f64 >= MOST * near.len() as f64
 }
 
 /// About how long a segment is.
