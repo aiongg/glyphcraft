@@ -23,7 +23,6 @@ use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, p
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Masters, Sign, StepList, Tabs, dial, headline_quiet, line, ringed, step_choices};
-use glyphcraft_widgets::code_place::show_master;
 use glyphcraft_widgets::fields::{Cursor, Num, typing};
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::shape_menu::open as open_letters;
@@ -163,10 +162,6 @@ pub struct FilterWindow {
     measured: Rc<Cell<Option<f64>>>,
     /// The window was left through its menu; it is about to close.
     left: bool,
-    /// Another window has the font; the letters follow again when this one is in front again.
-    away: bool,
-    /// The other window was in front since.
-    behind: bool,
     /// The change that was asked for last.
     asked: Option<Value>,
     shown: Rc<RefCell<Shown>>,
@@ -232,13 +227,30 @@ impl FilterWindow {
         }
     }
 
-    /// Takes the change that is shown away while the font is worked on in another window: what is written there must not
-    /// become a part of the change, which Cancel takes back.
-    fn step_aside(&mut self, cx: &Cx<'_>) {
-        (self.away, self.behind) = (true, false);
+    /// Adds the stems the font has no line for, with the widths in the drawings of `masters`, as a step of its own that
+    /// Cancel leaves in the font.
+    fn measure_stems(&mut self, cx: &Cx<'_>, masters: &[String]) {
+        let Some(font) = cx.font() else { return };
+        let mut steps = Vec::new();
+        let mut fields = Vec::new();
+        for (horizontal, name, way, field) in
+            [(false, "Vertical", "vertical", "verticalStems"), (true, "Horizontal", "horizontal", "horizontalStems")]
+        {
+            if !font.stems.iter().any(|stem| stem.horizontal == horizontal) {
+                let taken = |name: &str| font.stems.iter().any(|stem| stem.name == name);
+                let params = if taken(name) { json!({"orientation": way}) } else { json!({"orientation": way, "name": name}) };
+                steps.push(json!({"command": "font.stems.add", "params": params}));
+                fields.push(field);
+            }
+        }
+        steps.push(json!({"command": "font.recalculateMeasurements", "params": {"masters": masters, "fields": fields}}));
         self.asked = None;
         *self.shown.borrow_mut() = Shown::default();
-        cx.work(|session, _, _| session.interaction().is_some().then(|| session.cancel().err().map(|e| plain(&e))).flatten());
+        cx.work(move |session, _, _| {
+            let ended = if session.interaction().is_some() { session.cancel() } else { Ok(()) };
+            let change = json!({"label": "Stem Widths", "steps": steps});
+            ended.and_then(|()| session.execute("command.batch", &change)).err().map(|e| reason(&plain(&e)))
+        });
     }
 
     /// The command for the first `most` letters.
@@ -253,9 +265,6 @@ impl FilterWindow {
     /// Shows the change in the font, without keeping it.
     fn follow(&mut self, cx: &Cx<'_>) {
         let (Some(about), Some(doc)) = (&self.about, cx.doc()) else { return };
-        if self.away {
-            return;
-        }
         // The places of the selection are those from before the change.
         let before = Arc::clone(self.shown.borrow_mut().before.get_or_insert_with(|| Arc::clone(&doc.font)));
         let change = self.change(about, &before, FOLLOWING);
@@ -600,9 +609,12 @@ fn change(steps: &[Step], about: &About, font: &Font, most: usize, all: bool) ->
     }
     // Slanter goes by the stems of each master; those that are missing are measured in the drawing first.
     let cursivy = steps.iter().any(|step| step.kind == Kind::Slanter && step.kind.flag(&step.values, "cursivy"));
-    if cursivy && !font.stems.is_empty() {
+    if cursivy {
         let masters = if all { &*about.masters } else { std::slice::from_ref(&about.master) };
         for (horizontal, field) in [(false, "verticalStems"), (true, "horizontalStems")] {
+            if !font.stems.iter().any(|stem| stem.horizontal == horizontal) {
+                continue;
+            }
             let lacks = |id: &&String| font.master(id).is_ok_and(|master| font.first_stem(master, horizontal).is_none());
             let lacking: Vec<&String> = masters.iter().filter(lacks).collect();
             if !lacking.is_empty() {
@@ -854,11 +866,6 @@ impl Part for FilterWindow {
         }
     }
 
-    /// The font is being worked on in another window, which this one opened.
-    fn stands_aside(&self) -> bool {
-        self.away
-    }
-
     fn room(&self) -> Room {
         // As high as its content, and higher when steps are added: the frame grows a window of this kind.
         Room::Size([352.0, size::FILTER_TALL])
@@ -879,13 +886,6 @@ impl Part for FilterWindow {
         if self.settling > 0 {
             self.settling -= 1;
             ui.ctx().request_repaint();
-        }
-        if self.away {
-            // Once the other window is closed, or after a click into this one.
-            let here = ui.input(|input| input.viewport().focused);
-            self.behind |= here == Some(false);
-            let pressed = ui.input(|input| input.pointer.any_pressed()) && ui.rect_contains_pointer(ui.max_rect());
-            self.away = !(pressed || self.behind && here == Some(true));
         }
         self.list(ui);
         if self.listed_rows(ui, cx) {
@@ -968,13 +968,13 @@ impl Part for FilterWindow {
                 return;
             }
         }
-        // A font without a list of stems can't have them measured: they are added on its page.
+        // What a stem of the list lacks in a master is measured with the change; one the list lacks is added here.
         let slanting = self.steps.iter().any(|step| step.kind == Kind::Slanter);
-        let stems = refused && slanting && cx.font().is_some_and(|font| font.stems.is_empty());
-        if stems && form::row(ui, "", |ui| button(ui, "Stem Widths…")) {
-            let master = about.master.clone();
-            self.step_aside(cx);
-            show_master(ui, cx, &master);
+        let listed = |font: &Font, way: bool| font.stems.iter().any(|stem| stem.horizontal == way);
+        let lacking = cx.font().is_some_and(|font| !(listed(font, false) && listed(font, true)));
+        if refused && slanting && lacking && form::row(ui, "", |ui| button(ui, "Measure Stems")) {
+            let masters = if self.all { about.masters.to_vec() } else { vec![about.master.clone()] };
+            self.measure_stems(cx, &masters);
             return;
         }
         if !others.is_empty() {
