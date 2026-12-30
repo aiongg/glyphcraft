@@ -75,6 +75,7 @@ use glyphcraft_engine_features::cmd::features_rules;
 use glyphcraft_engine_features::cmd::features_rules_edit;
 pub use glyphcraft_engine_features::cmd::features_targets;
 pub use glyphcraft_engine_features::cmd::kern_from_code;
+pub use glyphcraft_engine_features::cmd::turns as alternates_in_turn;
 use glyphcraft_engine_glyphs::cmd::edit_view_input;
 use glyphcraft_engine_glyphs::cmd::edit_view_text;
 use glyphcraft_engine_spacing::cmd::edit_view_layout;
@@ -219,12 +220,12 @@ use glyphcraft_engine_audit::cmd::audit_reports;
 pub use glyphcraft_engine_audit::cmd::audit_services;
 use glyphcraft_engine_automation::cmd::actions_plan;
 use glyphcraft_engine_drawing::cmd::add_shape;
-use glyphcraft_engine_drawing::cmd::add_traced;
 use glyphcraft_engine_drawing::cmd::attach_cap;
 use glyphcraft_engine_drawing::cmd::attach_segment;
 use glyphcraft_engine_drawing::cmd::attachment_match;
 use glyphcraft_engine_drawing::cmd::attributes_clipboard;
 use glyphcraft_engine_drawing::cmd::autotrace;
+use glyphcraft_engine_drawing::cmd::{add_traced, trace_pages};
 pub use glyphcraft_engine_export::cmd::file_io;
 use glyphcraft_engine_export::cmd::instance;
 use glyphcraft_engine_export::cmd::merge_masters;
@@ -513,6 +514,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     anchor_context::specs,
     anchor::specs,
     features_io::specs,
+    alternates_in_turn::specs,
+    trace_pages::specs,
     kern_from_code::specs,
     features_rules::specs,
     features_rules_edit::specs,

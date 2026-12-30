@@ -203,6 +203,11 @@ pub(crate) struct Shape {
     pub made: bool,
 }
 
+/// The name inside this module of the small capital that `a` is the small letter of.
+pub(crate) fn small_capital(name: &str) -> String {
+    format!("{}{SMALL}", name.to_uppercase())
+}
+
 /// Forms that few fonts have as characters of their own, made from those they have: capitals and
 /// figures of the height of small letters, which is also how a line in capitals alone is measured,
 /// and old-style figures that hang below the line.

@@ -214,7 +214,8 @@ impl Reading {
         self.kind
     }
 
-    /// Letters of a font to compare the pages with, each with the characters it stands for.
+    /// Letters of a font to compare the pages with, each with the characters it stands for, or as [`crate::forms`] names a
+    /// small capital and an old-style figure.
     /// `x_height` is the height of [`crate::scripts::Script::measure`] in the units of the paths.
     /// Fonts are added before the first page. Returns how many letters were taken.
     pub fn compare_with<'a>(&mut self, font: u16, x_height: f64, letters: impl IntoIterator<Item = (&'a str, Vec<BezPath>)>) -> usize {
@@ -224,8 +225,16 @@ impl Reading {
             if shapes.len() >= MOST_SHAPES {
                 break;
             }
-            let name = names::plain(name);
-            let small = names::small_forms(&name, &paths, x_height);
+            let (text, form) = crate::forms::parted(name);
+            let name = names::plain(text);
+            if form == crate::forms::SMALL_CAPITAL {
+                if let Some((look, width)) = names::drawn(&paths, x_height) {
+                    let name = names::small_capital(&name);
+                    shapes.push(Shape { name: self.names.number(&name), font, look, width, made: false });
+                }
+                continue;
+            }
+            let small = if form.is_empty() { names::small_forms(&name, &paths, x_height) } else { Vec::new() };
             for (i, (name, paths)) in std::iter::once((name, paths)).chain(small).enumerate() {
                 if let Some((look, width)) = names::drawn(&paths, x_height) {
                     shapes.push(Shape { name: self.names.number(&name), font, look, width, made: i > 0 });

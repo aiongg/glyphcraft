@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use base64::Engine as _;
+use glyphcraft_features::turns::{self, Turning};
 use glyphcraft_geom::{BezPath, Point, Rect, Shape as _, Vec2, round_to_grid};
 use glyphcraft_model::glyphdata::{GlyphData, code_point_name};
 use glyphcraft_model::{
@@ -54,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Add Traced Letters",
         [],
         None,
-        "{drawings: [{name: string (the letter as the page has it: \"a\", \"fi\"; \"a.sc\" a small capital, \"1.osf\" an old-style figure, \"T.initial\" an initial), outline: SVG path data (y up, in units, (0, 0) = the letter's anchor on the baseline), picture?: {png: base64, anchor: [x, y] (in pixels from the bottom left), unitsPerPixel: number}, left?, right?: number (sidebearings; default: 5 % of the em), leftCut?, rightCut?: [x, y] (where joined writing was cut from its neighbours, in units from the anchor: the anchors `entry` and `exit`)}], master?: id (default: the first), existing?: \"keep\" | \"replace\" | \"background\" (default: keep; what happens to glyphs that are drawn in this master), space?: number (width of the space, where the font has none)} put finished drawings into the font as one step of Undo. The first drawing of a name is the glyph, the next ones its alternates a.ss01, a.ss02… Each picture lies on a locked background layer exactly behind its outline. With `background` outline and picture go behind the glyph and it stays as it is. Only `master` is drawn in; locked glyphs are kept → {added: [names], replaced: [names], background: [names], kept: [names], count, folder?: path of the pictures}",
+        "{drawings: [{name: string (the letter as the page has it: \"a\", \"fi\"; \"a.sc\" a small capital, \"1.osf\" an old-style figure, \"T.initial\" an initial), outline: SVG path data (y up, in units, (0, 0) = the letter's anchor on the baseline), picture?: {png: base64, anchor: [x, y] (in pixels from the bottom left), unitsPerPixel: number}, left?, right?: number (sidebearings; default: 5 % of the em), leftCut?, rightCut?: [x, y] (where joined writing was cut from its neighbours, in units from the anchor: the anchors `entry` and `exit`)}], master?: id (default: the first), existing?: \"keep\" | \"replace\" | \"background\" (default: keep; what happens to glyphs that are drawn in this master), alternatesInTurn?: bool (default: false; rules in `calt` give a letter with several drawings another one each time it comes again), space?: number (width of the space, where the font has none)} put finished drawings into the font as one step of Undo. The first drawing of a name is the glyph, the next ones its alternates a.ss01, a.ss02… Each picture lies on a locked background layer exactly behind its outline. With `background` outline and picture go behind the glyph and it stays as it is. Only `master` is drawn in; locked glyphs are kept → {added: [names], replaced: [names], background: [names], kept: [names], count, folder?: path of the pictures}",
         has_doc,
         add_traced
     )]
@@ -108,6 +109,8 @@ pub struct Options {
     pub master: Option<String>,
     pub existing: Existing,
     pub space: Option<f64>,
+    /// The letters with several drawings take turns ([`glyphcraft_features::turns`]).
+    pub in_turn: bool,
 }
 
 /// Ink on paper as a gray PNG file. The paper is white: black ink alone would not be seen on a dark canvas.
@@ -129,7 +132,12 @@ fn add_traced(s: &mut Session, v: &Value) -> Result<Value> {
         let drawing = read(one, &mut bytes).map_err(|why| p.bad(format!("drawing {}: {why}", n + 1)))?;
         drawings.push(drawing);
     }
-    let options = Options { master: p.opt_str("master")?.map(str::to_owned), existing: Existing::read(&p)?, space: p.opt_f64("space")? };
+    let options = Options {
+        master: p.opt_str("master")?.map(str::to_owned),
+        existing: Existing::read(&p)?,
+        space: p.opt_f64("space")?,
+        in_turn: p.bool_or("alternatesInTurn", false)?,
+    };
     add(s, &p, drawings, &options)
 }
 
@@ -378,6 +386,7 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
         paths
     };
 
+    let letters: HashSet<String> = jobs.iter().filter(|job| job.fate != Fate::Behind).map(|job| job.glyph.clone()).collect();
     let mut names: HashMap<Fate, Vec<String>> = HashMap::new();
     let count = jobs.iter().map(|job| job.glyph.as_str()).collect::<HashSet<_>>().len() + usize::from(space.is_some());
     s.edit("Add Traced Letters", |font| {
@@ -417,6 +426,9 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
         if in_ufo {
             crate::image_carry::settle(font, &store);
         }
+        if options.in_turn {
+            turn(font, &letters);
+        }
         Ok(())
     })?;
     let mut list = |fate: Fate| names.remove(&fate).unwrap_or_default();
@@ -427,6 +439,15 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
         reply.insert("folder".into(), json!(folder));
     }
     Ok(reply)
+}
+
+/// Those of `letters` that have alternates take turns, beside the glyphs that do already.
+fn turn(font: &mut Font, letters: &HashSet<String>) {
+    let mut turns = turns::read(&font.features).unwrap_or_default();
+    let own: Vec<Turning> = turns::found(font).into_iter().filter(|one| letters.contains(&one.glyph)).collect();
+    turns.letters.retain(|there| own.iter().all(|one| one.glyph != there.glyph));
+    turns.letters.extend(own);
+    font.features = Arc::new(turns::write(&font.features, &turns, font));
 }
 
 /// Puts the drawing on the master's layer, or behind it, and its picture behind.
