@@ -4514,12 +4514,15 @@ dependencies = [
 name = "glyphcraft-trace-pages"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "base64 0.22.1",
  "craft",
  "egui",
+ "glyphcraft-canvas",
  "glyphcraft-geom",
  "glyphcraft-imagery",
  "glyphcraft-io-pdf",
  "glyphcraft-kit",
+ "glyphcraft-pathops",
  "glyphcraft-scan",
  "glyphcraft-widgets",
  "log",

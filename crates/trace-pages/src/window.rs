@@ -1,28 +1,33 @@
-//! The window: the parts Page and Letters, the list of pages, the settings of a page, and the foot.
+//! The window: the parts Page, Letters and Outlines, the list of pages, the settings of a page, and the foot.
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use craft::theme::Variant;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Align2, Event, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{ask_paste, button, clip_free, fresh, icon_button, pick, words_in};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, gap, icons, size};
+use glyphcraft_kit::{Cx, FilePick, Front, Look, Part, gap, icons, size};
 use glyphcraft_scan::Kind;
 use glyphcraft_scan::scripts::Script;
 use glyphcraft_widgets::blocks::{Tabs, turning};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::files_in::{self, SCANS};
-use glyphcraft_widgets::page_tabs::page_tabs_but;
+use glyphcraft_widgets::page_tabs::page_tabs;
 
+use crate::add;
 use crate::fonts::Fonts;
 use crate::letters::{Letters, PLACE};
+use crate::numbers::{Key, Outlines};
+use crate::outlines::{self, Change};
 use crate::page::{Page, count_doubtful};
 use crate::past::{Held, Past};
 use crate::read::Source;
-use crate::rows::Picks;
+use crate::rows::{Picks, THREADS};
 use crate::work::{Job, Sheet, State, Work};
 
 const PARTS: [&str; 3] = ["Page", "Letters", "Outlines"];
-const NOT_YET: &str = "Not built yet";
 const SIDE: f32 = 20.0;
 const TOP: f32 = 52.0;
 const FOOT: f32 = 54.0;
@@ -39,6 +44,7 @@ enum Shown {
     #[default]
     Page,
     Letters,
+    Outlines,
 }
 
 type Settings = (glyphcraft_scan::page::Settings, glyphcraft_scan::ink::Settings);
@@ -49,17 +55,23 @@ pub struct TracePages {
     shown: Shown,
     state: State,
     picks: Picks,
+    outlines: Outlines,
     sheet: Option<u64>,
     work: Work,
     past: Past,
     page: Page,
     letters: Letters,
+    drawn: outlines::Part,
     small: Vec<(u64, TextureHandle)>,
     /// Settings that are still being changed, of a page, and since when.
     wanted: Option<(u64, Settings, f64)>,
     /// What went wrong, and in which group of jobs. It goes with the next thing that succeeds.
     fault: Option<(u64, String)>,
     pastes: bool,
+    /// The glyphs go into the font once all are traced.
+    adds: bool,
+    /// What came of adding them.
+    added: Rc<RefCell<Option<Result<(), String>>>>,
 }
 
 fn at(ui: &mut Ui, rect: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
@@ -68,7 +80,7 @@ fn at(ui: &mut Ui, rect: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
 
 impl TracePages {
     fn held(&self) -> Held {
-        Held { state: self.state.clone(), picks: self.picks.clone(), sheet: self.sheet }
+        Held { state: self.state.clone(), picks: self.picks.clone(), outlines: self.outlines.clone(), sheet: self.sheet }
     }
 
     fn add(&mut self, ui: &Ui, cx: &Cx<'_>, files: Vec<std::path::PathBuf>) {
@@ -282,7 +294,8 @@ impl TracePages {
 
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
         let look = Look::of(ui);
-        if self.shown == Shown::Page && self.work.is_idle() {
+        if self.shown == Shown::Outlines || self.adds {
+        } else if self.shown == Shown::Page && self.work.is_idle() {
             self.letters.rows.go_ahead(ui, &self.state, &self.picks);
         } else {
             self.letters.rows.count_up(&self.state, &self.picks);
@@ -295,18 +308,71 @@ impl TracePages {
                 1 => "Add 1 Glyph".to_owned(),
                 count => format!("Add {count} Glyphs"),
             };
-            let from = ui.cursor().right();
-            let _ = Button::new(words).variant(Variant::PRIMARY).enabled(false).show(ui);
-            let over = Rect::from_x_y_ranges(ui.cursor().right()..=from, rect.y_range());
-            ui.interact(over, ui.scope_id().with("add"), Sense::hover()).on_hover_text(NOT_YET);
+            if Button::new(words).variant(Variant::PRIMARY).enabled(count > 0 && !self.adds && self.work.is_idle()).show(ui).clicked() && fresh(ui) {
+                (self.adds, self.fault) = (true, None);
+                ui.ctx().request_repaint();
+            }
             if button(ui, "Cancel") {
-                cx.close(crate::WINDOW);
+                if self.adds {
+                    self.adds = false;
+                } else {
+                    cx.close(crate::WINDOW);
+                }
+            }
+            if self.adds {
+                let (place, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+                turning(ui, place.center());
+                let words = format!("{} of {count}", self.drawn.drawings.done(&self.outlines));
+                ui.label(egui::RichText::new(words).size(size::WORDS).color(look.quiet));
             }
         });
         if let Some((_, fault)) = &self.fault {
             let place = rect.with_max_x(rect.right() - 280.0);
             icons::paint(ui.painter(), pos2(place.left() + 8.0, place.center().y), "warning", size::ICON, look.warn);
             words_in(ui, place.with_min_x(place.left() + 23.0), fault, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+        }
+    }
+
+    /// Goes on with the outlines while they are shown or go into the font, and adds them when all are there.
+    fn trace(&mut self, ui: &Ui, cx: &Cx<'_>) {
+        if let Some(added) = self.added.borrow_mut().take() {
+            self.adds = false;
+            match added {
+                Ok(()) => {
+                    self.work.stop_all();
+                    self.drawn.drawings.stop();
+                    // Nothing is left to ask about: the window closes at once.
+                    (self.state, self.past) = (State::default(), Past::default());
+                    cx.close(crate::WINDOW);
+                    return;
+                }
+                Err(why) => self.fault = Some((0, why)),
+            }
+        }
+        if self.shown != Shown::Outlines && !self.adds {
+            return;
+        }
+        let sight: Vec<Key> = if self.shown == Shown::Outlines { self.drawn.board.sight().to_vec() } else { Vec::new() };
+        let mut first: Vec<&str> = sight.iter().map(|key| key.name.as_str()).collect();
+        first.dedup();
+        self.letters.rows.go_on(ui, &self.state, &self.picks, &first, THREADS);
+        let height = outlines::x_height(cx, &self.outlines);
+        self.drawn.drawings.go_on(ui, &self.state, &self.letters.rows, &self.outlines, height, &sight);
+        if self.adds && self.work.is_idle() && self.drawn.drawings.is_ready(&self.state, &self.letters.rows, &self.outlines) {
+            self.adds = false;
+            let params = add::params(&self.state, &self.drawn.drawings, &self.outlines, outlines::master(cx, &self.outlines), height);
+            let (added, ctx) = (Rc::clone(&self.added), ui.ctx().clone());
+            cx.work(move |session, _, stand| {
+                let result = add::run(session, &params).map(|names| {
+                    stand.picked = names.into_iter().collect();
+                    stand.front = Front::Glyphs;
+                    // A filter that hides them is let go of.
+                    stand.overview.wish = Some("view.show-in-glyphs-view");
+                });
+                *added.borrow_mut() = Some(result);
+                ctx.request_repaint();
+                None
+            });
         }
     }
 
@@ -384,11 +450,15 @@ impl Part for TracePages {
         let tabs = Rect::from_min_size(rect.min + vec2(SIDE, 14.0), vec2(rect.width() - 2.0 * SIDE, size::CONTROL));
         let mut pressed = None;
         ui.scope_builder(UiBuilder::new().max_rect(tabs).id_salt("parts"), |ui| {
-            pressed = page_tabs_but(ui, &PARTS, usize::from(self.shown == Shown::Letters), &[(2, NOT_YET)]);
+            pressed = page_tabs(ui, &PARTS, self.shown as usize);
         });
         match pressed {
             Some(0) => self.shown = Shown::Page,
             Some(1) => self.shown = Shown::Letters,
+            Some(2) if self.shown != Shown::Outlines => {
+                self.shown = Shown::Outlines;
+                self.drawn.board.go_to(self.sheet);
+            }
             _ => {}
         }
 
@@ -419,7 +489,17 @@ impl Part for TracePages {
                 ui.painter().hline(right.x_range(), right.top() + 41.0, look.rule());
                 self.letters.show_place(ui, Rect::from_min_size(right.min + vec2(0.0, 56.0), vec2(RIGHT, PLACE)), &self.state);
             }
+            Shown::Outlines => {
+                if let Some(Change { outlines, more }) = self.drawn.show(ui, cx, middle, right, &self.state, &self.outlines) {
+                    let group = if more { self.past.last_group() } else { None }.unwrap_or_else(|| self.work.group());
+                    self.past.note(self.held(), group, false);
+                    self.outlines = outlines;
+                    self.fault = None;
+                    ui.ctx().request_repaint();
+                }
+            }
         }
+        self.trace(ui, cx);
         self.foot(ui, cx, Rect::from_min_max(pos2(body.left(), body.bottom() + 14.0), pos2(body.right(), body.bottom() + 14.0 + size::CONTROL)));
         // What was just asked for starts now.
         self.arrive(ui);
@@ -431,7 +511,12 @@ impl Part for TracePages {
     }
 
     fn step(&mut self, back: bool, _cx: &Cx<'_>) {
-        (self.wanted, self.fault) = (None, None);
+        (self.wanted, self.fault, self.adds) = (None, None, false);
+        // A path that isn't finished goes first.
+        if back && self.shown == Shown::Outlines && self.drawn.board.is_busy() {
+            self.drawn.board.forget();
+            return;
+        }
         if back {
             if let Some(group) = self.work.take_back() {
                 self.page.forget();
@@ -444,10 +529,10 @@ impl Part for TracePages {
             return;
         }
         let now = self.held();
-        if let Some(Held { state, picks, sheet }) = self.past.go(back, now) {
+        if let Some(Held { state, picks, outlines, sheet }) = self.past.go(back, now) {
             // The page that changed, on the side where it is there.
             let still = self.sheet.filter(|own| state.place(*own).is_some());
-            (self.state, self.picks) = (state, picks);
+            (self.state, self.picks, self.outlines) = (state, picks, outlines);
             self.sheet = sheet.or(still);
             self.page.forget();
         }
@@ -464,5 +549,6 @@ impl Part for TracePages {
 
     fn closed(&mut self, _cx: &Cx<'_>) {
         self.work.stop_all();
+        self.drawn.drawings.stop();
     }
 }

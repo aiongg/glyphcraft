@@ -152,7 +152,7 @@ impl Under {
 pub(crate) type Held = Rc<RefCell<Hand>>;
 
 /// One thing the person did.
-enum Did {
+pub(crate) enum Did {
     Pointer(PointerEvent),
     Key(Key, Modifiers),
     /// Space went down or up while the button is down.
@@ -165,7 +165,7 @@ enum Did {
 }
 
 /// The tool of the session behind a button; `None` for those that don't draw in the open letter.
-fn id_of(tool: Tool, note: NoteKind) -> Option<&'static str> {
+pub(crate) fn id_of(tool: Tool, note: NoteKind) -> Option<&'static str> {
     Some(match tool {
         Tool::Select => "select",
         Tool::Lasso => "lasso",
@@ -373,7 +373,7 @@ fn cut_across(session: &Session, (glyph, layer, side): (&str, &str, LayerSide), 
 }
 
 /// What a tool says, as a person reads it: without the name of the command that refused.
-fn in_words(said: &str) -> String {
+pub(crate) fn in_words(said: &str) -> String {
     let mut own = said;
     while let Some((_, rest)) = own.split_once(": ").filter(|(command, _)| command.contains('.') && !command.contains(' ')) {
         own = rest;
@@ -770,7 +770,7 @@ impl Hand {
 
 /// What the pointer did in this frame, in units of the letter. `before` are the keys held in the last frame; the ones held
 /// now are returned.
-fn pointer(ui: &Ui, response: &Response, view: View, doubles: bool, before: Modifiers, did: &mut Vec<Did>) -> Modifiers {
+pub(crate) fn pointer(ui: &Ui, response: &Response, view: View, doubles: bool, before: Modifiers, did: &mut Vec<Did>) -> Modifiers {
     let place = |at: Pos2| view.to_font(Point::new(f64::from(at.x), f64::from(at.y)));
     let (mods, pressed, released, down, latest, moved) = ui.input(|input| {
         let pointer = &input.pointer;
@@ -829,7 +829,7 @@ fn mods(m: egui::Modifiers) -> Modifiers {
 }
 
 /// The keys of the tools: arrows move, Delete takes out, Tab goes to the next node. Esc is the tool's while it draws.
-fn keys(ui: &Ui, busy: bool, did: &mut Vec<Did>) {
+pub(crate) fn keys(ui: &Ui, busy: bool, did: &mut Vec<Did>) {
     if busy && escape(ui) {
         did.push(Did::Key(Key::Escape, Modifiers::NONE));
     }

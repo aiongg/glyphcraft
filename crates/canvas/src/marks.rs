@@ -3,16 +3,14 @@
 
 use egui::{Align2, FontId, Pos2, Shape, Stroke, Ui, vec2};
 use glyphcraft_geom::Point;
-use glyphcraft_kit::{gap, size};
+use glyphcraft_kit::{Look, gap, size};
 use glyphcraft_tools::{Overlay, OverlayKind, Sign};
-
-use crate::Page;
 
 /// Farther away egui's triangles go wrong.
 const FAR: f32 = 1e6;
 
-pub(crate) fn paint(ui: &Ui, page: &Page<'_>, overlays: &[Overlay], at: &dyn Fn(f64, f64) -> Pos2) {
-    let (painter, look) = (ui.painter(), &page.look);
+pub(crate) fn paint(ui: &Ui, look: &Look, overlays: &[Overlay], at: &dyn Fn(f64, f64) -> Pos2) {
+    let painter = ui.painter();
     let place = |point: &Point| at(point.x, point.y);
     let near = |at: &Pos2| at.x.abs() < FAR && at.y.abs() < FAR;
     let thin = Stroke::new(1.0, look.hand);

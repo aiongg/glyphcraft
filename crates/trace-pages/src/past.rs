@@ -1,5 +1,6 @@
 //! The steps of Undo in the window. A step holds the whole state; what did not change is shared with the others.
 
+use crate::numbers::Outlines;
 use crate::rows::Picks;
 use crate::work::State;
 
@@ -11,6 +12,7 @@ const MOST_HEAVY: usize = 12;
 pub struct Held {
     pub state: State,
     pub picks: Picks,
+    pub outlines: Outlines,
     /// The page shown.
     pub sheet: Option<u64>,
 }

@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use egui::{Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2};
 use glyphcraft_components::undrawn::layer_or_stand_in;
-use glyphcraft_kit::Tool;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::cmd::layer_display::canvas_outline;
 use glyphcraft_kit::engine::model::{self, Glyph, Layer, LayerSide, Master};
 use glyphcraft_kit::letters::{BezPath, fill, flatten};
 use glyphcraft_kit::pointed::{self, Pointed};
+use glyphcraft_kit::{Look, Tool};
 use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
 use glyphcraft_tools::handles::{gradient_knobs, selected_paths};
 use glyphcraft_tools::{Scene, Selection, ShapeId, side_view};
@@ -243,7 +243,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked, was: &
         widths::paint(painter, &open, hand.width_point(tab));
     }
     notes::paint(ui, &open, &tab.selection, hand.writing.as_ref());
-    marks::paint(ui, page, &gripped.overlays, &at);
+    marks::paint(ui, look, &gripped.overlays, &at);
 }
 
 /// The handles of the gradients of the selected shapes, joined by lines; the Select tool drags them.
@@ -316,17 +316,27 @@ pub(crate) fn selected_place(page: &Page<'_>) -> Option<Rect> {
 
 /// The box around several selected things with its eight handles, where the Select tool finds them.
 fn selection_box(open: &Open<'_>, tab: &glyphcraft_kit::state::Tab) -> Vec<Shape> {
-    if tab.selection.len() < 2 && tab.selection.shapes.is_empty() {
+    let drawing = (&*open.doc.font, &**open.glyph, &*open.layer, open.side);
+    box_around(drawing, &tab.selection, open.scale, &|x, y| open.at(x, y), &open.page.look)
+}
+
+/// The same for a letter that stands in no tab.
+pub(crate) fn box_around(
+    (font, glyph, layer, side): (&model::Font, &Glyph, &Layer, LayerSide),
+    selection: &Selection,
+    scale: f64,
+    at: &dyn Fn(f64, f64) -> Pos2,
+    look: &Look,
+) -> Vec<Shape> {
+    if selection.len() < 2 && selection.shapes.is_empty() {
         return Vec::new();
     }
-    let units = 1.0 / open.scale;
-    let scene = Scene::from_font_side(&open.doc.font, None, &open.glyph.name, Some(&open.layer.id), open.side);
-    let Some(frame) = scene.and_then(|scene| shown_box(&scene, &tab.selection)).filter(|_| units.is_finite()) else { return Vec::new() };
-    let look = &open.page.look;
+    let units = 1.0 / scale;
+    let scene = Scene::from_font_side(font, None, &glyph.name, Some(&layer.id), side);
+    let Some(frame) = scene.and_then(|scene| shown_box(&scene, selection)).filter(|_| units.is_finite()) else { return Vec::new() };
     let drawn = drawn_box(frame, units);
-    let corners = Rect::from_two_pos(open.at(drawn.x0, drawn.y0), open.at(drawn.x1, drawn.y1));
-    let component = |shape: &usize| matches!(open.layer.shapes.get(*shape), Some(model::Shape::Component(_)));
-    let selection = &tab.selection;
+    let corners = Rect::from_two_pos(at(drawn.x0, drawn.y0), at(drawn.x1, drawn.y1));
+    let component = |shape: &usize| matches!(layer.shapes.get(*shape), Some(model::Shape::Component(_)));
     // A component is moved as a whole, which its dashed box says. A box far larger than the window would have too many dashes.
     let dashed = selection.len() == selection.shapes.len() && selection.shapes.iter().all(component) && corners.width() + corners.height() < 20_000.0;
     let mut out = if dashed {
@@ -335,9 +345,9 @@ fn selection_box(open: &Open<'_>, tab: &glyphcraft_kit::state::Tab) -> Vec<Shape
     } else {
         vec![Shape::rect_stroke(corners, 0.0, Stroke::new(1.0, look.dot), egui::StrokeKind::Middle)]
     };
-    if !open.glyph.info.locked {
+    if !glyph.info.locked {
         out.extend(knob_points(frame, units).into_iter().map(|(_, knob)| {
-            let square = Rect::from_center_size(open.at(knob.x, knob.y), Vec2::splat(2.0 * KNOB));
+            let square = Rect::from_center_size(at(knob.x, knob.y), Vec2::splat(2.0 * KNOB));
             Shape::Rect(egui::epaint::RectShape::new(square, 0.0, look.paper, Stroke::new(1.0, look.between), egui::StrokeKind::Middle))
         }));
     }

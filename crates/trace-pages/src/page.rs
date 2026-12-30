@@ -20,6 +20,8 @@ const EDGE: f32 = 10.0;
 /// The names under a line, and the field in their place.
 const NAMES: f32 = 24.0;
 const FIELD: f32 = 22.0;
+/// The field for the name of one letter.
+const NAME: f32 = 64.0;
 /// How near to a side of a box the pointer takes it.
 const NEAR: f32 = 4.0;
 
@@ -29,6 +31,9 @@ type Box64 = glyphcraft_geom::Rect;
 pub struct Page {
     sheet: Option<u64>,
     field: Option<Field>,
+    /// The box that gets a name, and its field.
+    naming: Option<Field>,
+    named: usize,
     drag: Option<Drag>,
     /// The box with the menu: its line and a point of the page in it.
     marked: Option<(usize, usize)>,
@@ -113,9 +118,9 @@ fn middle_of(mut numbers: Vec<f64>) -> f64 {
     numbers.get(numbers.len() / 2).copied().unwrap_or(0.0)
 }
 
-/// The lines of one column of the page after the other, as parts of the page from the top of the window on; gives also how high
-/// they are together.
-fn strips(sheet: &Sheet, page: (u32, u32), left: f32, width: f32) -> (Vec<Strip>, f32) {
+/// The lines of one column of the page after the other, each with its part of the page; `aside` is what is shown beside its
+/// text, in x-heights. Gives also the usual x-height.
+pub fn parts(sheet: &Sheet, page: (u32, u32), aside: f64) -> (Vec<(usize, Part)>, f64) {
     let lines: Vec<(usize, Box64, &Line)> = sheet.lines.iter().enumerate().filter_map(|(at, line)| Some((at, extent(line)?, line))).collect();
     let x_height = middle_of(lines.iter().map(|(_, _, line)| line.x_height).collect()).max(1.0);
     // A column ends where the next line stands higher than the one before.
@@ -143,7 +148,7 @@ fn strips(sheet: &Sheet, page: (u32, u32), left: f32, width: f32) -> (Vec<Strip>
     for (column, body) in columns.iter().zip(&bodies) {
         for (line, own, text) in column.iter().filter_map(|at| lines.get(*at)) {
             let wide = own.union(*body);
-            let (mut x0, mut x1) = (wide.x0.min(own.x0) - BESIDE * x_height, wide.x1.max(own.x1) + BESIDE * x_height);
+            let (mut x0, mut x1) = (wide.x0.min(own.x0) - aside * x_height, wide.x1.max(own.x1) + aside * x_height);
             for other in &bodies {
                 if other.x0 >= own.x1 {
                     x1 = x1.min((own.x1 + other.x0) / 2.0).max(own.x1);
@@ -161,6 +166,12 @@ fn strips(sheet: &Sheet, page: (u32, u32), left: f32, width: f32) -> (Vec<Strip>
             parts.push((*line, Part { left, top, right, bottom }));
         }
     }
+    (parts, x_height)
+}
+
+/// The parts one below the other from the top of the window on; gives also how high they are together.
+fn strips(sheet: &Sheet, page: (u32, u32), left: f32, width: f32) -> (Vec<Strip>, f32) {
+    let (parts, x_height) = parts(sheet, page, BESIDE);
     let widest = parts.iter().map(|(_, part)| part.right - part.left).max().unwrap_or(1);
     let scale = (f64::from(width.max(1.0)) / f64::from(widest.max(1))).min(X_HEIGHT / x_height);
     let mut top = EDGE;
@@ -228,11 +239,11 @@ impl Page {
 
     /// Forgets what it held of lines, which are others now.
     pub fn forget(&mut self) {
-        (self.field, self.drag, self.marked, self.doubt) = (None, None, None, None);
+        (self.field, self.naming, self.drag, self.marked, self.doubt) = (None, None, None, None, None);
     }
 
     pub fn is_typing(&self) -> bool {
-        self.field.is_some()
+        self.field.is_some() || self.naming.is_some()
     }
 
     /// Goes to the next doubtful letter, or to the one before.
@@ -287,6 +298,7 @@ impl Page {
                 } else {
                     names(ui, *strip, line, waiting.flatten());
                 }
+                self.name_in(ui, *strip, line, &|at| page.to_scan(at), sheet.id, work);
             }
             if let Some(drag) = self.drag {
                 let shown = drag.shown();
@@ -391,7 +403,7 @@ impl Page {
             }
         }
         if own.clicked() {
-            self.marked = None;
+            (self.marked, self.naming) = (None, None);
             self.open(strip.line, line, work, sheet);
         }
         if own.secondary_clicked() {
@@ -401,8 +413,9 @@ impl Page {
         if let Some((_, at)) = self.marked.filter(|(of, _)| *of == strip.line)
             && let Some(letter) = line.letters.get(at)
         {
-            let mut asked = None;
+            let (mut asked, mut names) = (None, false);
             context_menu(ui, &own, "Letter", |ui| {
+                names = menu_row(ui, "Name…", true);
                 for (label, enabled, change) in [
                     ("Split", true, Change::Split(None)),
                     ("Join with Next", at + 1 < line.letters.len(), Change::JoinNext),
@@ -413,13 +426,33 @@ impl Page {
                     }
                 }
             });
-            if let Some(change) = asked {
+            if names {
+                (self.field, self.named) = (None, at);
+                self.naming = Some(Field { line: strip.line, before: letter.name.clone(), words: letter.name.clone() });
+            } else if let Some(change) = asked {
                 work.ask(Job::Repair(sheet, Repair { at: to_scan(letter.bounds.center()), change }));
                 (self.marked, self.doubt) = (None, None);
             } else if ui.input(|input| input.pointer.primary_clicked() || input.key_pressed(Key::Escape)) {
                 self.marked = None;
             }
         }
+    }
+
+    /// The field for the name of one letter, under its box.
+    fn name_in(&mut self, ui: &mut Ui, strip: Strip, line: &Line, to_scan: &dyn Fn(Point) -> Point, sheet: u64, work: &mut Work) {
+        let Some(field) = self.naming.as_mut().filter(|field| field.line == strip.line) else { return };
+        let Some(letter) = line.letters.get(self.named) else {
+            self.naming = None;
+            return;
+        };
+        let middle = strip.place(letter.bounds).center().x;
+        let place = Rect::from_min_size(pos2(middle - NAME / 2.0, strip.rect.bottom() + 1.0), vec2(NAME, FIELD));
+        let Some(typed) = field_in_place(ui, place, "Name", &mut field.words) else { return };
+        let name = field.words.trim().to_owned();
+        if typed != Typed::Left && !name.is_empty() && name != field.before {
+            work.ask(Job::Repair(sheet, Repair { at: to_scan(letter.bounds.center()), change: Change::Name(name) }));
+        }
+        (self.naming, self.marked, self.doubt) = (None, None, None);
     }
 
     fn open(&mut self, at: usize, line: &Line, work: &Work, sheet: u64) {
