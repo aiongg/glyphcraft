@@ -170,7 +170,7 @@ impl<'r> Track<'r> {
     }
 
     /// The degrees by which the path turns towards the ink at node `j`; below 0 it turns away, and the white has the corner.
-    fn turn(&self, j: usize, outward: f64) -> Option<f64> {
+    pub fn turn(&self, j: usize, outward: f64) -> Option<f64> {
         let (a, b) = (self.ring.tangent_in(j)?, self.ring.tangent_out(j)?);
         Some((a.cross(b) * outward).atan2(a.dot(b)).to_degrees())
     }
@@ -884,12 +884,34 @@ fn tracks(rings: &[Option<Ring>]) -> Vec<Option<Track<'_>>> {
 struct Bit {
     ring: usize,
     at: usize,
+    segment: usize,
     line: Line,
 }
 
-/// Where rings cross themselves, each time with the area that the loop there has against the direction of the ring; and
-/// the pairs of rings that cross.
-type Crossings = (Vec<(usize, Point, f64)>, BTreeSet<(usize, usize)>);
+/// A place where a ring crosses itself.
+struct Loop {
+    ring: usize,
+    at: Point,
+    /// The area that the loop there has against the direction of the ring.
+    area: f64,
+    /// The two segments that cross there, in the order of the ring, and whether the second one crosses the first to the left.
+    segments: (usize, usize),
+    left: bool,
+}
+
+impl Loop {
+    /// Whether this is the crossing `was` in a ring of `n` nodes that were moved: of the same segments or the ones next to
+    /// them, the same way.
+    fn goes_on(&self, was: &Self, n: usize) -> bool {
+        let near = |a: usize, b: usize| a.abs_diff(b) <= 1 || a.abs_diff(b) + 1 >= n;
+        let ((a, b), (c, d)) = (self.segments, was.segments);
+        // Where the ring begins, a crossing that slides on changes the order of its two segments.
+        near(a, c) && near(b, d) && self.left == was.left || near(a, d) && near(b, c) && self.left != was.left
+    }
+}
+
+/// Where rings cross themselves, and the pairs of rings that cross.
+type Crossings = (Vec<Loop>, BTreeSet<(usize, usize)>);
 
 /// The crossings of a drawing; `None` when `work` ran out.
 fn crossings(tracks: &[Option<Track<'_>>], work: &mut usize) -> Option<Crossings> {
@@ -899,9 +921,9 @@ fn crossings(tracks: &[Option<Track<'_>>], work: &mut usize) -> Option<Crossings
     for (ring, track) in tracks.iter().enumerate() {
         let lines = track.as_ref().map(Track::lines).unwrap_or_default();
         let mut sum = vec![0.0];
-        for (at, (_, line)) in lines.into_iter().enumerate() {
+        for (at, (segment, line)) in lines.into_iter().enumerate() {
             sum.push(sum.last().copied().unwrap_or(0.0) + line.p0.to_vec2().cross(line.p1.to_vec2()) / 2.0);
-            bits.push(Bit { ring, at, line });
+            bits.push(Bit { ring, at, segment, line });
         }
         sums.push(sum);
     }
@@ -925,7 +947,13 @@ fn crossings(tracks: &[Option<Track<'_>>], work: &mut usize) -> Option<Crossings
             let x = at.to_vec2();
             let one = x.cross(first.line.p1.to_vec2()) / 2.0 + up_to(last.at) - up_to(first.at + 1) + last.line.p0.to_vec2().cross(x) / 2.0;
             let small = if one.abs() <= (whole - one).abs() { one } else { whole - one };
-            loops.push((a.ring, at, if small * whole < 0.0 { small.abs() } else { 0.0 }));
+            loops.push(Loop {
+                ring: a.ring,
+                at,
+                area: if small * whole < 0.0 { small.abs() } else { 0.0 },
+                segments: (first.segment, last.segment),
+                left: (first.line.p1 - first.line.p0).cross(last.line.p1 - last.line.p0) > 0.0,
+            });
         }
         if !spend(work, seen / BOXES + 1) {
             return None;
@@ -1017,6 +1045,12 @@ fn encloses(lines: &[Line], p: Point) -> bool {
 /// out, and there is nothing to compare when the nodes are not the same. When `work` runs out it is left at 0, and the
 /// list says nothing.
 pub fn flaws(before: &[Contour], after: &[Contour], em: f64, work: &mut usize) -> Result<Vec<Flaw>, PathOpError> {
+    flaws_but(before, after, em, false, work)
+}
+
+/// [`flaws`]; with `crossings_stay` a place where strokes of `before` cross is none in `after` either, whatever the area of
+/// the loop there. That loop may go round a counter and through ink, and then its area says little.
+pub(crate) fn flaws_but(before: &[Contour], after: &[Contour], em: f64, crossings_stay: bool, work: &mut usize) -> Result<Vec<Flaw>, PathOpError> {
     if !alike(before, after) {
         return Ok(Vec::new());
     }
@@ -1030,8 +1064,10 @@ pub fn flaws(before: &[Contour], after: &[Contour], em: f64, work: &mut usize) -
         let (Some(a), Some(b)) = pair else { continue };
         let nodes = || a.ring.nodes.iter().zip(&b.ring.nodes).map(|(a, b)| (a.node.point, b.node.point));
         let far = nodes().map(|(a, b)| a.distance(b)).fold(0.0, f64::max) * 3.0 + 0.02 * em;
-        let known = |at: Point, area: f64| had.iter().any(|(ring, was, size)| *ring == c && was.distance(at) <= far && area <= 2.0 * size + least);
-        if has.iter().any(|(ring, at, area)| *ring == c && *area > least && !known(*at, *area)) {
+        let n = a.ring.len();
+        let same = |is: &Loop, was: &Loop| is.area <= 2.0 * was.area + least || crossings_stay && is.goes_on(was, n);
+        let known = |is: &Loop| had.iter().any(|was| was.ring == c && was.at.distance(is.at) <= far && same(is, was));
+        if has.iter().any(|is| is.ring == c && is.area > least && !known(is)) {
             out.push(Flaw::Crosses(c));
         }
         let (was, is) = (a.area(), b.area());

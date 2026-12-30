@@ -8,7 +8,8 @@
 //! |---|---|
 //! | A straight edge | The middle one of its ribs, the same at both ends, so that it keeps its direction. Straight edges that go on in one another, and upright or level ones on one coordinate that are nearly alike, share one |
 //! | A curve | At each end the rib nearest to it. At a smooth node a straight edge decides, else the two curves meet halfway |
-//! | An edge that nothing faces: the end of a stroke or of a serif, a stem where an arch comes out of it | Between those of the edges before and after it, by the way along the outline |
+//! | A curve at the end of a stroke | There at most as much as the short edge is long that ends the stroke |
+//! | An edge that nothing faces: the end of a stroke or of a serif, a stem where an arch comes out of it | Between those of the edges before and after it, by the way along the outline; straight ones in a row share one |
 //! | A path without any rib | The smaller side of its box, at most the thick stroke |
 
 use std::collections::BTreeMap;
@@ -19,7 +20,7 @@ use crate::PathOpError;
 use crate::contour::{Contour, Ring, dist_to_segment};
 use crate::weight::{Gain, SMOOTH_DEGREES, Track, spend};
 
-/// Thick and Thin this close, as a part of Thick, are one: all strokes change by the share of the thick ones.
+/// Thick and Thin this close, as a part of Thick, are one: strokes up to there change by the share of the thick ones.
 const ALIKE: f64 = 0.06;
 /// The least and the most a stroke is asked to be, in font units.
 pub const THICKNESS: (f64, f64) = (1.0, 2_000.0);
@@ -45,6 +46,8 @@ const END: f64 = 0.38;
 const SAME: f64 = 0.1;
 /// Straight edges that turn by less than this at a node are one, in degrees.
 const GOES_ON_DEGREES: f64 = 1.5;
+/// How far the outline turns at least at both corners of a stroke's end, in degrees.
+const END_DEGREES: f64 = 45.0;
 /// How often the edges of a ring are brought together.
 const ROUNDS: usize = 4;
 /// An edge runs level when its direction has at least this much of the level one.
@@ -74,17 +77,18 @@ impl Strokes {
         (self.thick.0 - self.thin.0).abs() <= ALIKE * self.thick.0
     }
 
-    /// How thick a stroke becomes that is `now` thick: in proportion up to the thin strokes and from the thick ones on, and
-    /// on the straight line between the two otherwise.
+    /// How thick a stroke becomes that is `now` thick: in proportion up to the thin strokes, on the straight line between
+    /// the two from there to the thick ones, and what is thicker still, as a dot, gains as many units as the thick ones.
     pub fn becomes(&self, now: f64) -> f64 {
         if self.alike() {
-            return now * self.thick.1 / self.thick.0;
+            let (thick, wanted) = self.thick;
+            return if now > thick { now + wanted - thick } else { now * wanted / thick };
         }
         let ((low, low_to), (high, high_to)) = if self.thin.0 < self.thick.0 { (self.thin, self.thick) } else { (self.thick, self.thin) };
         if now <= low {
             now * low_to / low
         } else if now >= high {
-            now * high_to / high
+            now + high_to - high
         } else {
             low_to + (now - low) * (high_to - low_to) / (high - low)
         }
@@ -305,9 +309,55 @@ impl Along {
     }
 }
 
-/// The thickness at both ends of each segment of a ring, from the `ribs` of its segments; `None` without any.
-fn thickness(track: &Track<'_>, ribs: &[Vec<Rib>], widths: &[Option<f64>]) -> Option<Along> {
+/// For each segment, its length where it is a straight edge that ends a stroke: nothing faces it, and the ink has a corner
+/// at both its ends.
+fn stroke_ends(track: &Track<'_>, ribs: &[Vec<Rib>], outward: f64, reach: f64) -> Vec<Option<f64>> {
+    let is_corner = |j: usize| track.turn(j, outward).is_some_and(|turn| turn >= END_DEGREES);
+    let length = |j: usize| {
+        let ends = track.straight(j) && ribs.get(j).is_some_and(Vec::is_empty) && is_corner(j) && track.ring.prev(j).is_some_and(is_corner);
+        ends.then(|| track.length(j)).filter(|length| (SHORTEST..=reach).contains(length))
+    };
+    (0..track.ring.len()).map(length).collect()
+}
+
+/// `widths` of the straight edges, with those of the edges that nothing faces but that go on smoothly from one with a width: the
+/// side of a stem above the arch or the flag that comes out on the other side.
+fn gone_on(track: &Track<'_>, widths: &[Option<f64>]) -> Vec<Option<f64>> {
+    let of = |j: Option<usize>| j.and_then(|j| widths.get(j)).copied().flatten();
+    let before = |j: usize| of(track.ring.prev(j).filter(|i| track.meets_smoothly(*i)));
+    let after = |j: usize| of(track.ring.next(j).filter(|_| track.meets_smoothly(j)));
+    let one = |j: usize| of(Some(j)).or_else(|| if track.straight(j) { before(j).or_else(|| after(j)) } else { None });
+    (0..track.ring.len()).map(one).collect()
+}
+
+/// Gives straight edges in a row that nothing faces, as the slanted and the level one at the top of a stem, one thickness: a
+/// short one between two that went different ways would turn round.
+fn alike_where_nothing_faces(track: &Track<'_>, widths: &[Option<f64>], along: &mut Along) {
     let n = track.ring.len();
+    let alone = |j: usize| track.straight(j) && widths.get(j).copied().flatten().is_none();
+    for start in (0..n).filter(|j| alone(*j) && !track.ring.prev(*j).is_some_and(alone)) {
+        let next = |j: &usize| track.ring.next(*j).filter(|j| alone(*j));
+        let row: Vec<usize> = std::iter::successors(Some(start), next).take(n).collect();
+        let (mut sum, mut length) = (0.0, 0.0);
+        for j in &row {
+            if let (Some(a), Some(b)) = (along.get(*j, false), along.get(*j, true)) {
+                sum += (a + b) / 2.0 * track.length(*j);
+                length += track.length(*j);
+            }
+        }
+        if length > 0.0 {
+            row.into_iter().for_each(|j| along.set_both(j, Some(sum / length)));
+        }
+    }
+}
+
+/// The thickness at both ends of each segment of a ring, from the `ribs` of its segments; `None` without any.
+/// `outward`: 1 where the ink lies left of the ring's direction, else -1. `reach`: the longest rib.
+fn thickness(track: &Track<'_>, ribs: &[Vec<Rib>], widths: &[Option<f64>], outward: f64, reach: f64) -> Option<Along> {
+    let n = track.ring.len();
+    let widths = &gone_on(track, widths);
+    let ends = stroke_ends(track, ribs, outward, reach);
+    let end = |j: Option<usize>| j.and_then(|j| ends.get(j)).copied().flatten();
     let mut along = Along::new(track);
     for (j, list) in ribs.iter().enumerate() {
         if track.straight(j) {
@@ -315,8 +365,10 @@ fn thickness(track: &Track<'_>, ribs: &[Vec<Rib>], widths: &[Option<f64>]) -> Op
             continue;
         }
         let near = |end: f64| list.iter().filter(|r| (r.at - end).abs() <= END).min_by(|a, b| (a.at - end).abs().total_cmp(&(b.at - end).abs()));
-        along.set(j, false, near(0.0).map(|r| r.width));
-        along.set(j, true, near(1.0).map(|r| r.width));
+        // Beside the end of a stroke the nearest rib may lie far inside, where the stroke is thicker, or there is none.
+        let at_most = |width: Option<f64>, end: Option<f64>| width.zip(end).map(|(a, b)| a.min(b)).or(width).or(end);
+        along.set(j, false, at_most(near(0.0).map(|r| r.width), end(track.ring.prev(j))));
+        along.set(j, true, at_most(near(1.0).map(|r| r.width), end(track.ring.next(j))));
     }
     if along.values.iter().all(Option::is_none) {
         return None;
@@ -339,6 +391,7 @@ fn thickness(track: &Track<'_>, ribs: &[Vec<Rib>], widths: &[Option<f64>]) -> Op
     };
     meet(&mut along);
     along.fill();
+    alike_where_nothing_faces(track, widths, &mut along);
     for _ in 0..ROUNDS {
         for j in (0..n).filter(|j| track.straight(*j)) {
             if let (Some(a), Some(b)) = (along.get(j, false), along.get(j, true)) {
@@ -429,7 +482,7 @@ pub(crate) fn gains(rings: &[Option<Ring>], whole: &[Option<Ring>], ink_left: &[
     }
     let widths = of_lines(&tracks, &ribs);
     let (mut each, mut thick, mut level) = (Vec::with_capacity(tracks.len()), Vec::with_capacity(tracks.len()), Vec::with_capacity(tracks.len()));
-    for ((track, ribs), widths) in tracks.iter().zip(&ribs).zip(&widths) {
+    for (c, ((track, ribs), widths)) in tracks.iter().zip(&ribs).zip(&widths).enumerate() {
         let Some(track) = track else {
             each.push(Vec::new());
             thick.push(Vec::new());
@@ -441,7 +494,8 @@ pub(crate) fn gains(rings: &[Option<Ring>], whole: &[Option<Ring>], ink_left: &[
             let small = track.ring.bounds().map_or(strokes.thick.0, |b| b.width().min(b.height()));
             small.min(strokes.thick.0)
         };
-        let along = thickness(track, ribs, widths);
+        let outward = if ink_left.get(c).copied().unwrap_or(true) { 1.0 } else { -1.0 };
+        let along = thickness(track, ribs, widths, outward, reach);
         let width = |j: usize, end: bool| along.as_ref().and_then(|a| a.get(j, end)).unwrap_or_else(alone);
         let own: Vec<[f64; 2]> = (0..n).map(|j| [width(j, false), width(j, true)]).collect();
         let halves: Vec<[f64; 2]> = own.iter().map(|ends| ends.map(|now| strokes.half(now))).collect();
@@ -504,12 +558,14 @@ mod tests {
     #[test]
     fn a_stroke_becomes_what_its_thickness_says() {
         let strokes = Strokes { thick: (156.0, 280.0), thin: (96.0, 118.0) };
-        // The numbers named; the bowl of a U; the bar of an A, under the thin strokes; a dot, over the thick ones.
-        for (now, wanted) in [(156.0, 280.0), (96.0, 118.0), (122.0, 188.2), (91.0, 111.9), (200.0, 359.0), (0.0, 0.0)] {
+        // The numbers named; the bowl of a U; the bar of an A, under the thin strokes; a dot, which
+        // gains what the thick ones gain.
+        for (now, wanted) in [(156.0, 280.0), (96.0, 118.0), (122.0, 188.2), (91.0, 111.9), (200.0, 324.0), (0.0, 0.0)] {
             assert!((strokes.becomes(now) - wanted).abs() < 0.05, "{now}: {}", strokes.becomes(now));
         }
-        // As good as one: the share of the thick ones for all, whatever is named for the thin ones.
+        // As good as one: the share of the thick ones, whatever is named for the thin ones; a dot as above.
         let alike = Strokes { thick: (100.0, 160.0), thin: (95.0, 100.0) };
         assert!((alike.becomes(95.0) - 152.0).abs() < 1e-9 && (alike.becomes(20.0) - 32.0).abs() < 1e-9);
+        assert!((alike.becomes(130.0) - 190.0).abs() < 1e-9);
     }
 }

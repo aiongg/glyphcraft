@@ -3,7 +3,7 @@
 //!
 //! | Number | Where it comes from |
 //! |---|---|
-//! | Thick | The master's first upright stem; without one the usual upright straight stroke of its small letters, else of all its letters |
+//! | Thick | The usual upright straight stroke of the master's small letters, else of all its letters; the master's first upright stem where the two are nearly alike, or where there is no such stroke |
 //! | Thin | The usual one of the straight upright and steep strokes well under Thick, as in M, U, A and v; without such strokes, and in Han, Hangul and kana, of the level strokes |
 //!
 //! The letters are A to Z and a to z, or some of those the font has where it has none of these; for Han, Hangul and kana
@@ -43,6 +43,9 @@ const STEEP_DEGREES: f64 = 40.0;
 const THIN: f64 = 0.75;
 /// The part of all strokes that are not level which the thin ones make up at least.
 const LEAST_THIN: f64 = 0.03;
+/// The stem that a master states counts when it differs from the drawn ones by at most this part of them: a change of weight
+/// leaves it as it was.
+const STATED: f64 = 0.15;
 /// What is wider than this many thick strokes is no stroke.
 const WIDEST: f64 = 1.7;
 /// A letter has contrast when its level strokes are under this part of the thick ones.
@@ -58,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Thickness of Thick and Thin Strokes",
         [],
         None,
-        "{glyph?: name (a Han, Hangul or kana glyph is told by the strokes of such glyphs; default: by the letters A to Z), masters?: [ids] (default all), thick?: units (a wanted thickness of the thick strokes) | addThick?: units (added to each master's own)} how thick the thick and the thin strokes of each master are, in whole units, as `filter.changeWeight` takes them when `thickNow` and `thinNow` are left out: `thick` is the master's first upright stem, else measured; `thin` is measured on thin upright and steep strokes, else on level ones. `light` and `bold`: the usual numbers of a Light and a Bold, only for a master that is a Regular (weight 350 to 450). `thinFor`: with `thick` or `addThick`, the thin strokes that go with it. `alike`: the two are within 6%, so `filter.changeWeight` changes all strokes by the share of the thick ones. While a preview runs, the numbers are those from before it → {masters: [{master: id, name, weight, thick: units | null (nothing to measure), thin: units | null, contrast: bool, alike: bool, light: {thick, thin} | null, bold: {thick, thin} | null, thinFor?: units}]}",
+        "{glyph?: name (a Han, Hangul or kana glyph is told by the strokes of such glyphs; default: by the letters A to Z), masters?: [ids] (default all), thick?: units (a wanted thickness of the thick strokes) | addThick?: units (added to each master's own)} how thick the thick and the thin strokes of each master are, in whole units, as `filter.changeWeight` takes them when `thickNow` and `thinNow` are left out: `thick` is measured on the upright stems of its letters, and is the master's first upright stem where that is within 15% of them; `thin` is measured on thin upright and steep strokes, else on level ones. `light` and `bold`: the usual numbers of a Light and a Bold, only for a master that is a Regular (weight 350 to 450). `thinFor`: with `thick` or `addThick`, the thin strokes that go with it. `alike`: the two are within 6%, so `filter.changeWeight` changes all strokes by the share of the thick ones. While a preview runs, the numbers are those from before it → {masters: [{master: id, name, weight, thick: units | null (nothing to measure), thin: units | null, contrast: bool, alike: bool, light: {thick, thin} | null, bold: {thick, thin} | null, thinFor?: units}]}",
         has_doc,
         stroke_thickness
     )]
@@ -260,7 +263,9 @@ fn told_by(small: &[Measured], all: &[Measured], stem: Option<f64>, level_first:
     let is_upright = |m: &Measured| m.run.x.abs() < part(STRAIGHT_DEGREES);
     let usual = |list: &[Measured], fits: &dyn Fn(&Measured) -> bool| middle(list.iter().filter(|m| fits(m)).map(|m| (m.width, m.length)));
     let stems = |list: &[Measured]| usual(list, &|m| m.straight && is_upright(m)).or_else(|| usual(list, &is_upright));
-    let thick = stem.or_else(|| stems(small)).or_else(|| stems(all)).or_else(|| usual(all, &|_| true)).map(whole)?;
+    let drawn = stems(small).or_else(|| stems(all));
+    let stated = stem.filter(|stem| drawn.is_none_or(|drawn| (stem - drawn).abs() <= STATED * drawn));
+    let thick = stated.or(drawn).or_else(|| usual(all, &|_| true)).map(whole)?;
 
     let stroke = |m: &Measured| m.width < WIDEST * thick;
     let level = usual(all, &|m| is_level(m) && stroke(m));

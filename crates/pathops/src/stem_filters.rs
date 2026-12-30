@@ -684,7 +684,7 @@ pub fn change_weight_within(
             }
         };
         let out: Vec<Contour> = contours.iter().zip(&loaded.rings).zip(&places).map(one).collect();
-        if !weight::flaws(contours, &out, o.em.max(1.0), work)?.is_empty() {
+        if !weight::flaws_but(contours, &out, o.em.max(1.0), o.strokes.is_some(), work)?.is_empty() {
             continue;
         }
         let width_change = start(extents.len().saturating_sub(1), share);
