@@ -402,6 +402,14 @@ fn sidebar_entries_combine_by_section() {
 fn a_renamed_glyph_is_missing_by_name_and_present_by_code_point() {
     let (mut font, data) = (drawn(font()), data());
     font.glyph_mut("A").unwrap().name = "Alpha".into();
+    // B is made of the letter, under its new name.
+    for layer in &mut font.glyph_mut("B").unwrap().layers {
+        for shape in &mut layer.shapes {
+            if let Shape::Component(part) = shape {
+                part.glyph = "Alpha".into();
+            }
+        }
+    }
     let items = filters();
     let languages = vec![LanguageSet { id: "xx".into(), name: "Test".into(), script: "latin".into(), characters: vec![0x41, 0x42] }];
     let names = |by_name: bool| {
@@ -802,7 +810,8 @@ fn master_compatible_and_special_layer_rules_and_the_incompatible_masters_filter
 
 #[test]
 fn a_filter_file_lists_its_entries_and_keeps_unreadable_ones() {
-    let (font, data) = (font(), data());
+    // Outlines in both masters for A, which B is made of, and for C.
+    let (font, data) = (drawn(font()), data());
     let text = r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><array>
 <dict><key>name</key><string>Exported</string><key>predicate</key><string>export == 1 AND script == "cyrillic"</string></dict>

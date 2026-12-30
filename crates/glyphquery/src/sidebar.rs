@@ -469,10 +469,9 @@ impl Named {
     }
 }
 
-/// What a catalog's font has of one expected character: whether a glyph has its name or code
-/// point, the glyphs that do, and whether one of them is drawn.
+/// What a catalog's font has of one expected character: the glyphs that have its name or code
+/// point, and whether one of them is drawn.
 struct Hit {
-    present: bool,
     drawn: bool,
     glyphs: Vec<usize>,
 }
@@ -633,13 +632,12 @@ impl<'a> Catalog<'a> {
             {
                 glyphs.push(i);
             }
-            let present = if self.missing_by_name { self.env.font.glyphs.position(name).is_some() } else { !glyphs.is_empty() };
             let drawn = if self.missing_by_name {
                 self.is_drawn(name)
             } else {
                 glyphs.iter().any(|&i| self.env.font.glyphs.as_arcs().get(i).is_some_and(|g| self.is_drawn(&g.name)))
             };
-            Hit { present, drawn, glyphs }
+            Hit { drawn, glyphs }
         }))
     }
 
