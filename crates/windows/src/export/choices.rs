@@ -240,12 +240,12 @@ mod tests {
     #[test]
     fn an_opened_font_starts_with_its_own_format_and_keeps_its_hinting() {
         for (truetype, formats) in [(true, [false, true, false, false]), (false, [true, false, false, false])] {
-            let mut font = Font::default();
+            let mut font = Font::new("Test");
             (font.source.format, font.source.truetype_outlines) = (SourceFormat::Binary, truetype);
             let made = Choices::new(Some(&font));
             assert_eq!((made.formats, made.remove_overlap, made.autohint), (formats, false, false));
         }
-        let drawn = Choices::new(Some(&Font::default()));
+        let drawn = Choices::new(Some(&Font::new("Test")));
         assert_eq!((drawn.formats, drawn.remove_overlap, drawn.autohint), ([true, false, false, false], true, true));
     }
 }

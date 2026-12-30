@@ -90,13 +90,25 @@ fn same_parts(a: &Layer, b: &Layer, outlines: bool) -> bool {
         })
 }
 
+/// Whether `layer` is drawn by a glyph of the font: one unmoved component of `<base>.color<i>`, as a UFO's font-wide
+/// color layer list opens.
+fn drawn_by_glyph(base: &str, layer: &Layer) -> bool {
+    let [Shape::Component(c)] = layer.shapes.as_slice() else { return false };
+    let number = c.glyph.strip_prefix(base).and_then(|rest| rest.strip_prefix(".color"));
+    c.transform.is_identity() && number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Whether the color drawings of `glyph` can vary from `origin` to `master`: the master has
 /// none of the glyph at all, or a drawing of the same kind and points for each of the origin's.
+/// A drawing by a glyph of the font does not count: that glyph varies by itself.
 pub fn varies_between(glyph: &Glyph, origin: &str, master: &str) -> bool {
     if glyph.layer(master).is_none() {
         return true;
     }
-    let (from, to) = (drawings(glyph, origin), drawings(glyph, master));
+    let own = |master: &str| -> Vec<usize> {
+        drawings(glyph, master).into_iter().filter(|&i| glyph.layers.get(i).is_some_and(|l| !drawn_by_glyph(&glyph.name, l))).collect()
+    };
+    let (from, to) = (own(origin), own(master));
     from.len() == to.len()
         && from.iter().zip(&to).all(|(&a, &b)| match (glyph.layers.get(a), glyph.layers.get(b)) {
             (Some(a), Some(b)) => std::mem::discriminant(&export_kind(a)) == std::mem::discriminant(&export_kind(b)) && same_parts(a, b, true),
@@ -241,18 +253,18 @@ pub fn apply(glyph: &mut Glyph, changes: &[(usize, usize, ShapeAttrs)]) {
 mod tests {
     use super::*;
     use crate::layers::with_kind;
-    use glyphcraft_model::{Color, LayerAttrs, Master, PathShape};
+    use glyphcraft_model::{Color, LayerAttrs, Master, Path};
 
     #[test]
     fn colors_follow_the_parts_across_masters_and_a_drawing_with_other_parts_is_left_out() {
-        let mut font = Font::default();
+        let mut font = Font::new("Test");
         font.masters = std::sync::Arc::new(vec![Master { id: "l".into(), ..Master::default() }, Master { id: "b".into(), ..Master::default() }]);
         let red = Some(Color::Rgba([1.0, 0.0, 0.0, 1.0]));
         let drawing = |id: &str, master: &str, shapes: usize| {
             let mut l = Layer::new(master, 500.0);
             l.id = id.into();
             l.info.attrs = with_kind(&LayerAttrs::default(), Some(ColorLayerKind::FullColor));
-            l.shapes = (0..shapes).map(|_| Shape::Path(PathShape::default())).collect();
+            l.shapes = (0..shapes).map(|_| Shape::Path(Path::new(true, Vec::new()))).collect();
             l
         };
         let mut glyph = Glyph::new("A");
@@ -276,7 +288,7 @@ mod tests {
         assert_eq!(fill(&settled(&font, &glyph).glyph, 3), red);
 
         if let Some(l) = glyph.layers.get_mut(3) {
-            l.shapes.push(Shape::Path(PathShape::default()));
+            l.shapes.push(Shape::Path(Path::new(true, Vec::new())));
         }
         let out = settled(&font, &glyph);
         assert_eq!(out.lost, vec![("b".to_string(), "l".to_string())]);

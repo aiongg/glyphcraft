@@ -219,9 +219,9 @@ fn glyphs(count: usize) -> String {
     format!("{count} glyph{}", if count == 1 { "" } else { "s" })
 }
 
-/// One row about several glyphs that leads to their list.
-fn several(font: &Font, bad: bool, words: &str, names: Vec<String>) -> Problem {
-    let count = glyphs(names.len());
+/// One row about several glyphs that leads to their list; `kind` stands before "glyphs" and ends in a space, or is empty.
+fn several(font: &Font, bad: bool, kind: &str, words: &str, names: Vec<String>) -> Problem {
+    let count = glyphs(names.len()).replacen(' ', &format!(" {kind}"), 1);
     let row = ProblemRow { leads: true, ..row(font, bad, None, &count, words, "") };
     Problem { leads: Leads::Glyphs(format!("{count}: {words}"), names), row, settles: Settles::Nothing }
 }
@@ -258,7 +258,7 @@ fn grouped(font: &Font, problems: Vec<Problem>) -> Vec<Problem> {
         let mut seen = BTreeSet::new();
         names.retain(|name| seen.insert(name.clone()));
         let Some(first) = rows.first() else { continue };
-        let mut one = several(font, first.row.bad, &first.row.words, names.clone());
+        let mut one = several(font, first.row.bad, "", &first.row.words, names.clone());
         one.row.button = first.row.button;
         one.settles = match first.settles {
             Settles::LeavingOut(_) => Settles::LeavingOut(names),
@@ -409,7 +409,10 @@ impl Export {
         // What the fonts do to the hinting stands right under what stops them: it is seen before the export.
         if let Some(Ok(found)) = answer.as_deref() {
             let mut at = out.problems.iter().take_while(|one| one.row.bad).count();
-            for (key, one, many) in [("lost", "Loses its hinting", "Lose their hinting"), ("replaced", "Gets other hinting", "Get other hinting")] {
+            // With Autohint on, every hinted glyph gets new hinting, changed or not.
+            for (key, noun, one, many) in
+                [("lost", "", "Loses its hinting", "Lose their hinting"), ("replaced", "hinted ", "Gets new hinting", "All get new hinting")]
+            {
                 let names: Vec<String> = found
                     .get("hinting")
                     .into_iter()
@@ -417,7 +420,8 @@ impl Export {
                     .filter_map(|name| name.as_str().map(str::to_owned))
                     .collect();
                 if !names.is_empty() {
-                    out.problems.insert(at, several(font, false, if names.len() == 1 { one } else { many }, names));
+                    let words = if names.len() == 1 { one } else { many };
+                    out.problems.insert(at, several(font, false, noun, words, names));
                     at += 1;
                 }
             }
