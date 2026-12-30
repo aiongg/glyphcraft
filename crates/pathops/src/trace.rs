@@ -109,6 +109,11 @@ impl Bitmap {
         Ok(Self { width, height, darkness })
     }
 
+    /// One darkness byte per pixel, rows top to bottom.
+    pub fn darkness(&self) -> &[u8] {
+        &self.darkness
+    }
+
     /// Straight (not premultiplied) RGBA pixels, rows top to bottom, laid on white paper: a
     /// pixel's darkness is its alpha times one minus its luminance.
     pub fn from_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Self, TraceError> {

@@ -24,6 +24,7 @@ glyphcraft-interp.workspace = true
 glyphcraft-io-glyphs.workspace = true
 glyphcraft-model.workspace = true
 glyphcraft-pathops.workspace = true
+glyphcraft-scan.workspace = true
 glyphcraft-spacing.workspace = true
 glyphcraft-tools.workspace = true
 serde.workspace = true
