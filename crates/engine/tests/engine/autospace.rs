@@ -549,11 +549,16 @@ fn spacing_auto_space_keeps_figures_of_one_width_in_each_master_on_its_own() {
     controls(&mut s);
     let figures = [("zero", 200.0), ("one", 80.0), ("two", 160.0)];
     for (glyph, wide) in figures {
+        run(&mut s, "glyph.newGlyph", json!({"name": glyph}));
         draw(&mut s, glyph, rect(100.0, 0.0, 100.0 + wide, 700.0), 500.0);
     }
     run(&mut s, "font.master.add", json!({"name": "Bold"}));
-    // In the second master they are not of one width.
+    // In the second master, drawn as the first, they are not of one width.
     s.edit("widths", |f| {
+        for glyph in ["n", "o", "v", "zero", "one", "two"] {
+            let layers = &mut f.glyph_mut(glyph).unwrap().layers;
+            (layers[1].shapes, layers[1].width) = (layers[0].shapes.clone(), layers[0].width);
+        }
         f.glyph_mut("one").unwrap().layers[1].width = 420.0;
         Ok(())
     })
