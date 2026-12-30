@@ -4397,6 +4397,8 @@ name = "glyphcraft-shell"
 version = "0.1.0-alpha.1"
 dependencies = [
  "arboard",
+ "base64 0.22.1",
+ "clipboard-win",
  "craft",
  "craft-atomic",
  "craft-automation",
@@ -4412,6 +4414,8 @@ dependencies = [
  "glyphcraft-widgets",
  "kurbo",
  "log",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "serde",
  "serde_json",
 ]
