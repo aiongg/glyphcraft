@@ -179,8 +179,18 @@ pub fn matched_knots(paths: &[&Path], labels: &[&str]) -> Result<Vec<Knots>, Str
         let counts: Vec<String> = labels.iter().zip(&unmatched.counts).map(|(label, n)| format!("{label}: {n}")).collect();
         format!("the numbers of width points on the segment that ends at node {} differ ({})", unmatched.end, counts.join(", "))
     })?;
-    let paths: Vec<&Path> = made.as_ref().map_or_else(|| paths.to_vec(), |made| made.iter().collect());
     let mut runs: Vec<Vec<Run>> = paths.iter().map(|p| width_points::runs(p)).collect();
+    // A source without points on a segment is cut where the others have theirs and keeps its own stroke: points stored there
+    // would start the smooth change anew at each.
+    let paths: Vec<&Path> = made.as_ref().map_or_else(|| paths.to_vec(), |made| made.iter().collect());
+    for (runs, path) in runs.iter_mut().zip(&paths) {
+        for (run, filled) in runs.iter_mut().zip(width_points::runs(path)) {
+            if run.points.is_empty() {
+                let points = filled.points.iter().map(|p| run.unchanging(p.at)).collect();
+                run.points = points;
+            }
+        }
+    }
     cut_alike(&paths, &mut runs);
     paths.iter().zip(runs).map(|(path, runs)| knots_of(path, runs)).collect()
 }
@@ -343,12 +353,16 @@ mod tests {
     #[test]
     fn widths_follow_the_on_curve_order_of_the_path() {
         let mut path = Path::rect(0.0, 0.0, 100.0, 100.0);
+        path.info.attrs.stroke_width = Some(Dimension::Number(20.0));
+        node_width::set(&mut path.nodes[1], Some([3.0, 4.0])).unwrap();
         node_width::set(&mut path.nodes[2], Some([5.0, 6.0])).unwrap();
         let Knots { bez, widths: knots, .. } = knots(&path).unwrap();
         assert_eq!(bez, path.to_bez().unwrap());
         let on_curves = bez.elements().iter().filter(|e| !matches!(e, PathEl::ClosePath)).count();
         assert_eq!(knots.len(), on_curves);
-        assert_eq!(knots.iter().flatten().count(), 1);
+        // Round a closed path the width goes on from node 2 to node 1, over the nodes without their own.
+        assert_eq!(knots.iter().flatten().count(), on_curves);
+        assert_eq!(knots.get(1).copied().flatten(), Some([3.0, 4.0]));
         assert_eq!(knots.get(2).copied().flatten(), Some([5.0, 6.0]));
     }
 
@@ -362,7 +376,10 @@ mod tests {
         let Knots { bez, widths, .. } = knots(&path).unwrap();
         let ends = |bez: &BezPath| -> Vec<(f64, f64)> { bez.elements().iter().filter_map(PathEl::end_point).map(|p| (p.x, p.y)).collect() };
         assert_eq!(ends(&bez), [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0), (0.0, 75.0), (0.0, 50.0)]);
-        assert_eq!(widths, [None, None, None, None, Some([5.0, 10.0]), Some([7.0, 14.0])]);
+        assert_eq!(widths.get(4..), Some([Some([5.0, 10.0]), Some([7.0, 14.0])].as_slice()));
+        // The nodes have no widths of their own: from the second point round to the first the width goes back over them.
+        let nodes: Vec<f64> = widths.iter().take(4).map(|w| w.unwrap()[0]).collect();
+        assert!(nodes.iter().all(|w| *w > 5.0 && *w < 7.0) && nodes.iter().zip(nodes.iter().skip(1)).all(|(a, b)| a > b), "{nodes:?}");
 
         // Two quadratic curves of one segment, with a point in each; then one on the implied node between them.
         let node = |x, y, kind| Node::new(x, y, kind);
@@ -411,26 +428,29 @@ mod tests {
             assert_eq!(widths.len(), want.len() + 2, "{widths:?}");
             assert!(widths.iter().flatten().zip(want).all(|(w, want)| (w[0] - want).abs() < 1e-9), "{widths:?} against {want:?}");
         };
+        // The width `u` of the way from `a` to `b`.
+        let mix = |a: f64, b: f64, u: f64| a + (b - a) * glyphcraft_geom::width_law::eased(u, [1.0, 1.0]);
         // On the node between the curves in one source.
         let knots = sources(&[(0.5, 30.0)], &[(0.4, 50.0)]);
-        near(&knots[0].widths, &[26.0, 30.0]);
-        near(&knots[1].widths, &[50.0, 50.0 - 40.0 / 6.0]);
+        near(&knots[0].widths, &[mix(10.0, 30.0, 0.8), 30.0]);
+        near(&knots[1].widths, &[50.0, mix(50.0, 10.0, 0.1 / 0.6)]);
         // On different curves.
         let knots = sources(&[(0.4, 50.0)], &[(0.6, 30.0)]);
-        near(&knots[0].widths, &[50.0, 50.0 - 40.0 / 6.0, 50.0 - 80.0 / 6.0]);
-        near(&knots[1].widths, &[10.0 + 20.0 * 0.4 / 0.6, 10.0 + 20.0 * 0.5 / 0.6, 30.0]);
+        near(&knots[0].widths, &[50.0, mix(50.0, 10.0, 0.1 / 0.6), mix(50.0, 10.0, 0.2 / 0.6)]);
+        near(&knots[1].widths, &[mix(10.0, 30.0, 0.4 / 0.6), mix(10.0, 30.0, 0.5 / 0.6), 30.0]);
         for Knots { bez, .. } in &knots {
             assert_eq!(bez.elements().iter().filter_map(PathEl::end_point).nth(2), Some(Point::new(100.0, 100.0)));
         }
         // On the same curve they go with each other, each at its own place.
         let knots = sources(&[(0.2, 50.0)], &[(0.3, 30.0)]);
-        near(&knots[0].widths, &[50.0, 50.0 - 40.0 * 0.3 / 0.8]);
-        near(&knots[1].widths, &[30.0, 30.0 - 20.0 * 0.2 / 0.7]);
+        near(&knots[0].widths, &[50.0, mix(50.0, 10.0, 0.3 / 0.8)]);
+        near(&knots[1].widths, &[30.0, mix(30.0, 10.0, 0.2 / 0.7)]);
     }
 
     #[test]
     fn a_path_with_node_widths_is_stroked_by_them() {
         let mut path = Path::new(false, vec![Node::new(0.0, 0.0, NodeKind::Line), Node::new(100.0, 0.0, NodeKind::Line)]);
+        path.info.attrs.stroke_width = Some(Dimension::Number(20.0));
         let style = StrokeStyle::new(20.0);
         let (plain, kept) = path_shape(&path, Some(style)).unwrap();
         assert_eq!((plain.len(), kept), (1, Some(style)), "without node widths the stroke is applied later, as before");

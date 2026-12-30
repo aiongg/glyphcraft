@@ -532,7 +532,14 @@ mod tests {
         node_width::set(&mut thin.nodes[1], Some([30.0, 10.0])).unwrap();
         set(&mut bold.nodes[1], &[point(0.5, 40.0, 40.0)]).unwrap();
         let out = matched(&[&thin, &bold]).unwrap().unwrap();
-        assert_eq!(get(&out[0].nodes[1]), [point(0.5, 20.0, 10.0)]);
+        // Half way from the start, which has the stroke's 10 on each side, to the node's own widths.
+        let near = |got: &[WidthPoint], want: &[WidthPoint]| {
+            assert_eq!(got.len(), want.len(), "{got:?}");
+            for (a, b) in got.iter().zip(want) {
+                assert!(a.at == b.at && a.sides.iter().zip(b.sides).all(|(a, b)| (a - b).abs() < 1e-6), "{got:?} against {want:?}");
+            }
+        };
+        near(&get(&out[0].nodes[1]), &[point(0.5, 20.0, 10.0)]);
         assert_eq!(out[1], bold);
         set(&mut thin.nodes[1], &[point(0.2, 1.0, 1.0), point(0.4, 1.0, 1.0)]).unwrap();
         assert_eq!(matched(&[&thin, &bold]), Err(Unmatched { end: 1, counts: vec![2, 1] }));
@@ -580,8 +587,11 @@ mod tests {
         let one = with(&[point(0.5, 30.0, 30.0)]);
         let two = with(&[point(0.5, 5.0, 5.0), point(0.75, 7.0, 7.0)]);
         let out = evened(&[&one, &two]).unwrap();
-        // Half way from the point to the node, whose sides are 10.
-        assert_eq!(get(&out[0].nodes[1]), [point(0.5, 30.0, 30.0), point(0.75, 20.0, 20.0)]);
+        // From the point to the end of the path, whose sides are 10, the width changes over the node between.
+        let there = 30.0 - 20.0 * glyphcraft_geom::width_law::eased(0.25, [1.0, 1.0]);
+        let got = get(&out[0].nodes[1]);
+        assert_eq!(got.iter().map(|p| p.at).collect::<Vec<_>>(), [0.5, 0.75]);
+        assert!(got.iter().zip([30.0, there]).all(|(p, want)| p.sides.iter().all(|w| (w - want).abs() < 1e-6)), "{got:?}");
         assert_eq!(out[1], two);
         assert_eq!(evened(&[&out[0], &two]), None);
         assert!(matched(&[&out[0], &two]).is_ok());
