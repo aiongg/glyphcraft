@@ -2,7 +2,8 @@
 //! last drawing it uses.
 
 use glyphcraft_interp::sources::set_inactive;
-use glyphcraft_model::{Anchor, AxisRule, Target};
+use glyphcraft_model::corner::CornerHint;
+use glyphcraft_model::{Anchor, AxisRule, Family, Target};
 
 use super::*;
 use crate::var::interpolatable::{compile_masters, master_sources};
@@ -187,4 +188,207 @@ fn interpolatable_masters_and_anchors_go_on_too() {
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(&f, &space, &options).unwrap().unwrap();
     let top = drawn.glyph("a").unwrap().layer("Black").unwrap().anchors[0].x;
     assert!((top - 130.0).abs() < 1e-6, "{top}");
+}
+
+/// The warnings about drawings that are missing or not in use: of the variable font, and of a static font at `place`.
+fn said(f: &Font, place: &[f64]) -> [Vec<String>; 2] {
+    let mut with_style = f.clone();
+    with_style.instances = Arc::new(vec![Instance { name: "Here".into(), location: PerAxis::as_read(place.to_vec()), ..Instance::default() }]);
+    let variable = build(f, None).compiled.warnings;
+    let single = crate::compile(&with_style, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap().warnings;
+    [variable, single].map(|all| all.into_iter().filter(|w| w.contains("for master") || w.contains("origin master")).collect())
+}
+
+/// Without a drawing at a master, both kinds of font draw the same there and halfway to the others, and neither goes back to the
+/// default in silence.
+#[test]
+fn a_glyph_without_a_drawing_at_a_master_is_drawn_alike_and_named() {
+    let one: [Drawn; 3] = [("Light", &[100.0], 100.0), ("Medium", &[400.0], 200.0), ("Bold", &[700.0], 500.0)];
+    let two: [Drawn; 6] = [
+        ("Light", &[100.0, 100.0], 100.0),
+        ("Medium", &[400.0, 100.0], 200.0),
+        ("Bold", &[700.0, 100.0], 500.0),
+        ("Light Cond", &[100.0, 50.0], 60.0),
+        ("Medium Cond", &[400.0, 50.0], 130.0),
+        ("Bold Cond", &[700.0, 50.0], 300.0),
+    ];
+    let corners = [two[0], two[2], two[3], two[5]];
+    let led = |master: &str| format!("1 glyph has no layer for master `{master}` and is drawn from its other masters: a");
+    let as_light =
+        |why: &str| format!("1 glyph has no {why} for master `Bold` and is drawn there as in `Light`, since no other drawing leads there: a");
+    let (gone, not_used) = (Some(as_light("layer")), Some(as_light("drawing in use")));
+    // What is said of a missing layer and of a drawing left out.
+    let rows: [(&str, &[Drawn], &str, Option<String>, Option<String>); 9] = [
+        ("one axis, end", &one, "Bold", Some(led("Bold")), None),
+        ("one axis, middle", &one, "Medium", Some(led("Medium")), None),
+        ("one axis, default", &one, "Light", None, None),
+        ("two masters, end", &[one[0], one[2]], "Bold", gone.clone(), not_used.clone()),
+        ("two axes, end, Bold Cond leads elsewhere", &two, "Bold", gone.clone(), not_used.clone()),
+        ("two axes, corners only", &corners, "Bold", gone, not_used),
+        ("two axes, far corner", &corners, "Bold Cond", Some(led("Bold Cond")), None),
+        ("two axes, middle", &two, "Medium", Some(led("Medium")), None),
+        ("two axes, default", &two, "Light", None, None),
+    ];
+    for (what, masters, master, of_missing, of_left_out) in rows {
+        let axes = masters[0].1.len();
+        let tags = &["wght", "wdth"][..axes];
+        let place = masters.iter().find(|m| m.0 == master).unwrap().1;
+        // Each master, and halfway between each two of them.
+        let mut halfway: Vec<Vec<f64>> =
+            masters.iter().flat_map(|a| masters.iter().map(|b| a.1.iter().zip(b.1).map(|(a, b)| f64::midpoint(*a, *b)).collect())).collect();
+        halfway.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        halfway.dedup();
+        let places: Vec<&[f64]> = halfway.iter().map(Vec::as_slice).collect();
+
+        let whole = font(tags, masters);
+        assert_eq!(said(&whole, place), [vec![], vec![]], "{what}: nothing is missing");
+
+        let mut f = whole.clone();
+        leave_out(&mut f, &[master]);
+        assert_as_static(&f, &places, &ALL, &format!("{what}, left out"));
+        let expected: Vec<String> = of_left_out.into_iter().collect();
+        assert_eq!(said(&f, place), [expected.clone(), expected], "{what}, left out");
+
+        let mut f = whole;
+        f.glyph_mut("a").unwrap().layers.retain(|l| l.id != master);
+        if let Some(expected) = of_missing {
+            assert_as_static(&f, &places, &ALL, &format!("{what}, missing"));
+            assert_eq!(said(&f, place), [vec![expected.clone()], vec![expected]], "{what}, missing");
+        } else {
+            // Nothing can be interpolated without the default: the glyph is empty there, and both fonts say so.
+            f.glyphs.remove("c");
+            f.glyphs.remove("d");
+            for warnings in said(&f, place) {
+                assert!(warnings.iter().any(|w| w.contains("written empty, without a layer for master `Light`: a")), "{what}: {warnings:?}");
+            }
+        }
+    }
+
+    // A style on the way to Bold goes back too, and says so.
+    let mut f = font(&["wght", "wdth"], &two);
+    leave_out(&mut f, &["Bold"]);
+    let back = "1 glyph has no drawing in use for master `Bold` and goes back towards the default, `Light`, since no other drawing leads there: a";
+    assert_eq!(said(&f, &[550.0, 100.0])[1], [back]);
+    assert!(said(&f, &[250.0, 100.0])[1].is_empty(), "before Medium nothing does");
+}
+
+/// A master that is a layer of a UFO has only the glyphs that need one: none is missing between two others. At the end of the
+/// axis both kinds of font draw the glyph from its other masters. A glyph with one drawing does not change, as it was meant.
+#[test]
+fn a_sparse_master_at_the_end_of_an_axis_counts_as_any_other() {
+    let masters: [Drawn; 3] = [("Light", &[100.0], 100.0), ("Medium", &[400.0], 200.0), ("Bold", &[700.0], 500.0)];
+    let without = |masters: &[Drawn], master: &str| {
+        let mut f = font(&["wght"], masters);
+        for m in Arc::make_mut(&mut f.masters).iter_mut().filter(|m| m.id == master) {
+            m.extra.insert(Family::Designspace, "layer", glyphcraft_model::plist::Value::String("extra".into()));
+        }
+        f.glyph_mut("a").unwrap().layers.retain(|l| l.id != master);
+        f.glyphs.remove("c");
+        f.glyphs.remove("d");
+        assert_as_static(&f, &[&[250.0], &[400.0], &[550.0], &[700.0]], &[("a", "a")], master);
+        said(&f, &[700.0])
+    };
+    assert_eq!(without(&masters, "Medium"), [Vec::<String>::new(), Vec::new()]);
+    let led = "1 glyph has no layer for master `Bold` and is drawn from its other masters: a".to_string();
+    assert_eq!(without(&masters, "Bold"), [vec![led.clone()], vec![led]]);
+    assert_eq!(without(&[masters[0], masters[2]], "Bold"), [Vec::<String>::new(), Vec::new()]);
+}
+
+/// Each master of a discrete axis is looked at among those that interpolate with it: that the upright goes on to Bold
+/// says nothing about the italic.
+#[test]
+fn a_sparse_master_is_past_the_drawings_of_its_own_slope() {
+    let masters: [Drawn; 5] = [
+        ("Light", &[100.0, 0.0], 100.0),
+        ("Bold", &[700.0, 0.0], 500.0),
+        ("Light Italic", &[100.0, 1.0], 120.0),
+        ("Medium Italic", &[400.0, 1.0], 220.0),
+        ("Bold Italic", &[700.0, 1.0], 520.0),
+    ];
+    let mut f = font(&["wght", "ital"], &masters);
+    let axes = [("wght", vec![]), ("ital", vec![0.0, 1.0])];
+    f.axes = axes.into_iter().map(|(t, values)| Axis { name: t.into(), tag: t.into(), values, ..Axis::default() }).collect::<Vec<_>>().into();
+    for m in Arc::make_mut(&mut f.masters).iter_mut().filter(|m| m.id == "Bold Italic") {
+        m.extra.insert(Family::Designspace, "layer", glyphcraft_model::plist::Value::String("extra".into()));
+    }
+    f.glyph_mut("a").unwrap().layers.retain(|l| l.id != "Bold Italic");
+    let led = "1 glyph has no layer for master `Bold Italic` and is drawn from its other masters: a".to_string();
+    assert_eq!(said(&f, &[700.0, 1.0])[1], [led]);
+}
+
+#[derive(Default)]
+struct Points(Vec<(f32, f32)>);
+
+impl OutlinePen for Points {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+    fn quad_to(&mut self, _: f32, _: f32, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+    fn close(&mut self) {}
+}
+
+/// A corner is fitted into every master before a style is interpolated, so one without a drawing at Bold is drawn there first:
+/// otherwise the static fonts lose it at every weight, and the variable font has it.
+#[test]
+fn a_corner_without_a_drawing_at_a_master_is_in_both_kinds_of_font() {
+    let masters: [Drawn; 3] = [("Light", &[100.0], 300.0), ("Medium", &[400.0], 400.0), ("Bold", &[700.0], 700.0)];
+    let mut whole = font(&["wght"], &masters);
+    whole.glyphs.remove("c");
+    whole.glyphs.remove("d");
+    for l in &mut whole.glyph_mut("a").unwrap().layers {
+        l.info.hints.push(CornerHint::new("_corner.cut", 0, 1).to_hint());
+    }
+    let cut = |(master, size): (&str, f64)| {
+        let nodes = [(0.0, size), (-size, size), (-size, 0.0), (25.0, 0.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        layer(master, 100.0, vec![Shape::Path(Path::new(false, nodes.to_vec()))])
+    };
+    let mut corner = Glyph::new("_corner.cut");
+    corner.export = false;
+    corner.layers = [("Light", 50.0), ("Medium", 60.0), ("Bold", 110.0)].map(cut).to_vec();
+    whole.glyphs.push(corner);
+
+    let points = |compiled: &crate::Compiled, coords: &[(&str, f32)]| -> Vec<(f32, f32)> {
+        let font = FontRef::new(&compiled.bytes).unwrap();
+        let gid = GlyphId::new(compiled.glyph_order.iter().position(|g| g == "a").unwrap() as u32);
+        let location = font.axes().location(coords.iter().copied());
+        let mut pen = Points::default();
+        font.outline_glyphs().get(gid).unwrap().draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut pen).unwrap();
+        pen.0
+    };
+    let assert_alike = |f: &Font, what: &str| {
+        let mut f = f.clone();
+        let places = [100.0, 250.0, 400.0, 550.0, 700.0];
+        let style = |at: f64| Instance { name: format!("At {at}"), location: PerAxis::as_read(vec![at]), ..Instance::default() };
+        f.instances = Arc::new(places.map(style).to_vec());
+        let variable = build(&f, None).compiled;
+        for (i, at) in places.into_iter().enumerate() {
+            let single = points(&crate::compile(&f, &Target::Instance(i), Flavour::TrueType, &Options::default()).unwrap(), &[]);
+            let varied = points(&variable, &[("wght", at as f32)]);
+            let all_in =
+                |a: &[(f32, f32)], b: &[(f32, f32)]| a.iter().all(|p| b.iter().any(|q| (p.0 - q.0).abs() <= 1.5 && (p.1 - q.1).abs() <= 1.5));
+            assert!(single.len() > 5, "{what}: the corner is in the static font at {at}: {single:?}");
+            assert!(all_in(&single, &varied) && all_in(&varied, &single), "{what} at {at}: static {single:?}, variable {varied:?}");
+        }
+    };
+    assert_alike(&whole, "whole");
+
+    let mut f = whole.clone();
+    f.glyph_mut("_corner.cut").unwrap().layers.retain(|l| l.id != "Bold");
+    assert_alike(&f, "missing");
+    let led = "1 glyph has no layer for master `Bold` and is drawn from its other masters: _corner.cut".to_string();
+    assert_eq!(said(&f, &[700.0]), [vec![led.clone()], vec![led]]);
+
+    let mut f = whole;
+    for l in f.glyph_mut("_corner.cut").unwrap().layers.iter_mut().filter(|l| l.id == "Bold") {
+        set_inactive(l, true);
+    }
+    assert_alike(&f, "left out");
 }

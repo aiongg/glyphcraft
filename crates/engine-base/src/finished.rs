@@ -3,7 +3,7 @@
 //! Row: `glyph.setSourceActive`.
 //!
 //! A drawing that is left out of the interpolation is not in a style that stands at its place: that has what the other
-//! drawings give there. The document keeps the drawing, and whoever draws in it sees it. A view that stands for the finished
+//! drawings give there. So has a glyph without a layer for a master. The document keeps the drawing, and whoever draws in it sees it. A view that stands for the finished
 //! font reads [`finished`] at a master instead, for the outline, the width and the anchors alike. Between the masters it asks
 //! the document as ever ([`crate::interp_cache::InterpCache::location_drawings`]), which leaves these drawings out itself.
 
@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use glyphcraft_components::propagate::{needs_layers, pass_part_anchors};
 use glyphcraft_interp::Designspace;
-use glyphcraft_interp::sources::{has_inactive, set_inactive, source_use};
+use glyphcraft_interp::sources::{set_inactive, source_use};
 use glyphcraft_model::alternates::normal_layer;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::sources::is_inactive;
@@ -28,9 +28,9 @@ pub struct Finished {
     font: Option<Arc<Font>>,
 }
 
-/// `font` with every master drawing that is left out as a style at that place has it, with its anchors and those it takes from
-/// smart and pinned components. The layers keep their ids and stay left out, so nothing is interpolated from them. A drawing
-/// stays as it is where the others do not blend, and color layers always do. A rule of the designspace swaps no glyph for
+/// `font` with every master drawing that is left out or missing as a style at that place has it, with its anchors and those it
+/// takes from smart and pinned components. The layers keep their ids, one that was missing has its master's, and all are left
+/// out, so nothing is interpolated from them. A glyph stays as it is where the others do not blend, and color layers always do. A rule of the designspace swaps no glyph for
 /// another one here. `None` when that changes nothing.
 pub fn finished(font: &Arc<Font>, data: Option<&Arc<GlyphData>>) -> Option<Arc<Font>> {
     Finished::of(font, data, None).font
@@ -40,17 +40,20 @@ impl Finished {
     /// [`finished`] of `font`. A glyph that is still as it was in the font of `before`, with all it is made of, is taken from there.
     pub fn of(font: &Arc<Font>, data: Option<&Arc<GlyphData>>, before: Option<&Finished>) -> Finished {
         let itself = Finished { from: Arc::clone(font), data: data.cloned(), font: None };
-        if font.axes.is_empty() || !has_inactive(font) {
+        let masters: Vec<&Master> = font.masters.iter().filter(|m| m.own_layer().is_none() && !font.gives_only_glyphs(m)).collect();
+        let lacks = |glyph: &Glyph, master: &Master| normal_layer(glyph, &master.id).is_none();
+        let incomplete = |glyph: &Glyph| glyph.layers.iter().any(is_inactive) || masters.iter().any(|master| lacks(glyph, master));
+        if font.axes.is_empty() || !font.glyphs.iter().any(|glyph| incomplete(glyph)) {
             return itself;
         }
         let Ok(space) = Designspace::new(font) else { return itself };
         let before = before.filter(|before| before.goes_for(font, data));
         let mut glyphs: Vec<Arc<Glyph>> = font.glyphs.iter().cloned().collect();
         let mut changed = false;
-        // The place of each glyph to draw, and the layers of it that are left out.
+        // The place of each glyph to draw where a drawing is left out or missing, and the layers of it that are left out.
         let mut open: Vec<(usize, Vec<&str>)> = Vec::new();
         for (nth, (glyph, slot)) in font.glyphs.iter().zip(&mut glyphs).enumerate() {
-            if !glyph.layers.iter().any(is_inactive) {
+            if !incomplete(glyph) {
                 continue;
             }
             if let Some(kept) = before.and_then(|before| before.kept(font, glyph)) {
@@ -66,13 +69,28 @@ impl Finished {
         for master in font.masters.iter() {
             for (nth, layers) in &open {
                 let Some(glyph) = font.glyphs.as_arcs().get(*nth) else { continue };
-                let Some(id) = normal_layer(glyph, &master.id).map(|layer| layer.id.as_str()).filter(|id| layers.contains(id)) else { continue };
-                let Some(new) = drawn_at(&mut blends, &from, master, &glyph.name) else { continue };
-                let own = glyphs.get_mut(*nth).map(Arc::make_mut);
-                if let Some(layer) = own.and_then(|own| own.layers.iter_mut().find(|layer| layer.id == id)) {
-                    redraw(layer, new);
-                    changed = true;
+                let own = normal_layer(glyph, &master.id).map(|layer| layer.id.as_str());
+                let to_draw = match own {
+                    Some(id) => layers.contains(&id),
+                    None => masters.iter().any(|m| m.id == master.id),
+                };
+                if !to_draw {
+                    continue;
                 }
+                let Some(new) = drawn_at(&mut blends, &from, master, &glyph.name) else { continue };
+                let Some(drawn) = glyphs.get_mut(*nth).map(Arc::make_mut) else { continue };
+                match own {
+                    Some(id) => {
+                        let Some(layer) = drawn.layers.iter_mut().find(|layer| layer.id == id) else { continue };
+                        redraw(layer, new);
+                    }
+                    None => {
+                        let mut layer = Layer { id: master.id.clone(), master: master.id.clone(), ..new };
+                        set_inactive(&mut layer, true);
+                        drawn.layers.push(layer);
+                    }
+                }
+                changed = true;
             }
         }
         if !changed {
@@ -121,7 +139,7 @@ impl Finished {
 /// `font` with the anchors of smart and pinned components stored in the glyphs of `open`: a drawing between the masters has
 /// such a component as paths.
 fn with_passed_anchors(font: &Arc<Font>, data: Option<&Arc<GlyphData>>, open: &[(usize, Vec<&str>)]) -> Arc<Font> {
-    let glyphs = open.iter().filter(|(_, layers)| !layers.is_empty()).filter_map(|(nth, _)| font.glyphs.as_arcs().get(*nth));
+    let glyphs = open.iter().filter_map(|(nth, _)| font.glyphs.as_arcs().get(*nth));
     let hosts: Vec<String> = glyphs.filter(|glyph| needs_layers(font, glyph)).map(|glyph| glyph.name.clone()).collect();
     if hosts.is_empty() {
         return Arc::clone(font);
@@ -189,6 +207,18 @@ mod tests {
         let black = made.glyph("e").unwrap().layer("black").unwrap();
         assert_eq!((black.width, black.anchors[0].x), (580.0, 290.0));
         assert!(Arc::ptr_eq(made.glyph("eacute").unwrap(), font.glyph("eacute").unwrap()));
+        assert!(finished(&made, None).is_some_and(|again| again.glyph("e") == made.glyph("e")), "a finished font stays as it is");
+    }
+
+    /// A style at Black draws a glyph without a layer there from the others, so the page does too.
+    #[test]
+    fn a_glyph_without_a_layer_at_a_master_is_drawn_from_the_others() {
+        let mut font = font();
+        font.glyph_mut("e").unwrap().layers.retain(|layer| layer.id != "black");
+        let font = Arc::new(font);
+        let made = finished(&font, None).unwrap();
+        let black = made.glyph("e").unwrap().layer("black").unwrap();
+        assert_eq!((black.width, black.anchors[0].x, is_inactive(black)), (580.0, 290.0, true));
         assert!(finished(&made, None).is_some_and(|again| again.glyph("e") == made.glyph("e")), "a finished font stays as it is");
     }
 

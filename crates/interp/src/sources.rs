@@ -182,20 +182,38 @@ pub fn has_inactive(font: &Font) -> bool {
     font.glyphs.iter().any(|g| g.layers.iter().any(is_inactive))
 }
 
-/// `font` with the inactive drawings a variable font needs drawn from the glyph's other sources ([`crate::left_out`]);
-/// `None` when that changes nothing. A master layer inside the places those reach stays marked and shows the
+/// `font` with the inactive and missing drawings a variable font needs drawn from the glyph's other sources
+/// ([`crate::left_out`]); `None` when that changes nothing. A master layer inside the places those reach stays marked and shows the
 /// interpolation there, for what uses the glyph at that master (a decomposed component, the mark positions). Beyond
 /// them the drawings of a static style there are sources. A layer whose glyph cannot be interpolated keeps its drawing.
 pub fn with_inactive_interpolated(font: &Font, designspace: &Designspace, options: &InterpOptions) -> Result<Option<Font>, InterpError> {
-    if !has_inactive(font) {
+    with_these_interpolated(font, designspace, options, |_| true)
+}
+
+/// [`with_inactive_interpolated`] for the glyphs whose names `these` holds for; the others stay as they are.
+pub fn with_these_interpolated(
+    font: &Font,
+    designspace: &Designspace,
+    options: &InterpOptions,
+    these: impl Fn(&str) -> bool,
+) -> Result<Option<Font>, InterpError> {
+    let sparse: Vec<bool> = designspace.masters().iter().map(|m| crate::left_out::is_sparse(font, &m.id)).collect();
+    let incomplete =
+        |g: &Glyph| (g.layers.iter().any(is_inactive) || designspace.masters().iter().any(|m| g.layer(&m.id).is_none())) && these(&g.name);
+    if !font.glyphs.iter().any(|g| incomplete(g)) {
         return Ok(None);
     }
     let mut changed = false;
     let mut glyphs = Vec::with_capacity(font.glyphs.len());
     for g in font.glyphs.iter() {
-        let sources = g.layers.iter().any(is_inactive).then(|| GlyphSources::of(font, designspace, &g.name).ok()).flatten();
+        let sources = incomplete(g).then(|| GlyphSources::of(font, designspace, &g.name).ok()).flatten();
         let new = match &sources {
-            Some(sources) => crate::left_out::redrawn(font, designspace, g, sources, options)?,
+            Some(sources) => {
+                let missing = crate::left_out::missing(designspace, &sparse, g, sources);
+                // A master that holds few glyphs on purpose leaves nothing to draw.
+                let any = !missing.is_empty() || g.layers.iter().any(is_inactive);
+                if any { crate::left_out::redrawn(font, designspace, g, sources, &missing, options)? } else { None }
+            }
             None => None,
         };
         changed |= new.is_some();

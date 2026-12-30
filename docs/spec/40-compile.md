@@ -464,6 +464,10 @@ Only when at least one axis has a range (`compile.variableOnlyTables`).
   glyphs with a layer there, the composites that take them in and the glyphs those are built from
   (`intermediateLayer.sparseInExport`). A designspace's own rules swap no glyphs there; the font's
   feature variations do.
+- A master a glyph has no layer for counts as one whose drawing is left out: the static font at that master and the
+  variable font both draw the glyph from its other masters, and a warning names the glyph, the master and what is drawn
+  there (`crates/compile/src/not_drawn.rs`). A master that is a layer of a UFO holds few glyphs on purpose; there a
+  layer counts as missing only beyond the glyph's last drawing on an axis along which it changes.
 - gvar: per-glyph deltas with phantom points, IUP at 0.5 units, shared tuples
   (`compile.gvarEveryGlyph`, `compile.gvarPhantomPoints`, `compile.gvarIupOptimisation`,
   `compile.gvarSharedTuples`).

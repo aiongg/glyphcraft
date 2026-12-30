@@ -73,6 +73,7 @@ mod marks;
 mod marks_located;
 pub mod math;
 pub mod names;
+pub mod not_drawn;
 pub mod order;
 pub mod outline;
 pub mod overlapping;
@@ -522,9 +523,17 @@ fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Opti
 /// cap, segment or brush that cannot be fitted is left out on every master, and a
 /// smart component that cannot be drawn stays as it is, with a warning. A corner, cap, segment or
 /// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
-/// is borrowed, not copied. Callers of [`compile_resolved_from`] run [`source_filters::apply`] first,
+/// is borrowed, not copied. A glyph drawn into others that lacks a master's drawing, or has it left out, gets one from its
+/// other masters first ([`not_drawn`]). Callers of [`compile_resolved_from`] run [`source_filters::apply`] first,
 /// resolve its result prepared, and pass its result.
 pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
+    let Some(whole) = not_drawn::with_parts_drawn(font) else { return prepare_drawn(font, warnings) };
+    let drawn = if let Cow::Owned(drawn) = prepare_drawn(&whole, warnings) { Some(drawn) } else { None };
+    Cow::Owned(drawn.unwrap_or(whole))
+}
+
+/// [`prepare_source`] of a font whose missing drawings are drawn.
+pub(crate) fn prepare_drawn<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
     missing_attachment_glyphs(font, warnings);
     let (out, done) = glyphcraft_model::smart_stuff::draw_smart_stuff(font);
     warnings.extend(done.attachments.failed.into_iter().map(|e| format!("a corner, cap, segment component or brush was not fitted: {e}")));
@@ -572,7 +581,8 @@ fn missing_attachment_glyphs(font: &Font, warnings: &mut Vec<String>) {
 /// are the font [`glyphcraft_interp::instance::instance_font`] makes at the instance, which
 /// resolves at `target` like any instance at a master. The prepared font is interpolated after
 /// corners and smart components are drawn into every master. A glyph that cannot be interpolated
-/// refuses the instance only when the export with `options` needs it ([`left_out`]).
+/// refuses the instance only when the export with `options` needs it ([`left_out`]). At a master, a
+/// glyph without a layer for it is interpolated alone ([`not_drawn`]).
 pub fn sources_at<'a>(
     font: &'a Font,
     target: &Target,
@@ -590,13 +600,22 @@ pub(crate) fn sources_with<'a>(
     asked: Option<&str>,
     warnings: &mut Vec<String>,
 ) -> Result<(Cow<'a, Font>, Cow<'a, Font>), CompileError> {
+    let Some(index) = needs_instance_font(font, target) else {
+        return Ok(match not_drawn::with_missing_drawn(font, target, options, warnings)? {
+            Some(filled) => {
+                let drawn = prepare_source(&filled, warnings).into_owned();
+                (Cow::Owned(filled), Cow::Owned(drawn))
+            }
+            None => (Cow::Borrowed(font), prepare_source(font, warnings)),
+        });
+    };
     let prepared = prepare_source(font, warnings);
-    let Some(index) = needs_instance_font(font, target) else { return Ok((Cow::Borrowed(font), prepared)) };
     let own = match &prepared {
         Cow::Borrowed(_) => None,
         Cow::Owned(p) => Some(p),
     };
     let (source, drawn) = left_out::instance_pair(font, own, index, options, asked, warnings)?;
+    not_drawn::warn_static(font, &source, index, options, warnings);
     let drawn = drawn.unwrap_or_else(|| source.clone());
     Ok((Cow::Owned(source), Cow::Owned(drawn)))
 }

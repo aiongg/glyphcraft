@@ -10,7 +10,6 @@ use std::sync::Arc;
 
 use glyphcraft_features::evaluate::script_tags;
 use glyphcraft_interp::InterpError;
-use glyphcraft_interp::sources::has_inactive;
 use glyphcraft_model::alternates::switches_at;
 use glyphcraft_model::{Font, Glyph, GlyphTable};
 use glyphcraft_textlayout::shaping::{FeatureSetting, Tag};
@@ -235,7 +234,7 @@ impl<'a> Shape<'a> {
     /// What takes another form at the master of the ask than the master has it, among the glyphs `lines` show: those a
     /// feature put there too. A window draws a glyph by the same rule ([`switches_at`]): made at the location, and as the
     /// master has it when it, or a part of it, cannot be made. For the finished font that goes for one whose drawing is left
-    /// out as well.
+    /// out or missing as well.
     fn forms(&self, s: &mut Session, lines: &[StringLine]) -> Result<Option<Forms>> {
         let Place::Master(id) = &self.ask.place else { return Ok(None) };
         let Ok(master) = self.font.master(id) else { return Ok(None) };
@@ -244,8 +243,7 @@ impl<'a> Shape<'a> {
         }
         let location: Vec<f64> = (0..self.font.axes.len()).map(|i| master.location.design(&self.font.axes, i)).collect();
         let names: BTreeSet<Arc<str>> = names_of(lines).into_iter().flatten().collect();
-        let finished = self.ask.finished && has_inactive(&self.font);
-        let other_form = |glyph: &Glyph| switches_at(&self.font, glyph, &location) || (finished && is_left_out_at(&self.font, glyph, id));
+        let other_form = |glyph: &Glyph| switches_at(&self.font, glyph, &location) || (self.ask.finished && is_left_out_at(&self.font, glyph, id));
         let switches = |name: &&Arc<str>| self.font.glyph(name).is_some_and(|glyph| other_form(glyph));
         let other: Vec<&Arc<str>> = names.iter().filter(switches).collect();
         if other.is_empty() {

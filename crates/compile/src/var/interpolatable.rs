@@ -159,7 +159,8 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     notes.extend(designspace.warnings().iter().cloned().chain(designspace.origin_gap()));
     notes.extend(designspace.past_masters(font).into_iter().map(|(_, warning)| warning));
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
-    // As in the variable compile: an inactive master layer is drawn as its glyph interpolates
+    crate::not_drawn::warn_variable(font, &designspace, options, &mut notes);
+    // As in the variable compile: an inactive or missing master layer is drawn as its glyph interpolates
     // there, also where another glyph uses it as a component.
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear)?;
@@ -183,7 +184,7 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     let font: &Font = colored.as_ref().unwrap_or(font);
     let switches = glyphcraft_color::export::read_switches(font, &Target::Master(origin.id.clone())).unwrap_or_default();
     let split = crate::color::variable::split_layer_glyphs(font, &designspace, &switches, &options, &mut notes)?;
-    let prepared = crate::prepare_source(split.as_ref().unwrap_or(font), &mut notes);
+    let prepared = crate::prepare_drawn(split.as_ref().unwrap_or(font), &mut notes);
     let prepared: &Font = &prepared;
     let mut glyph_sources: HashMap<String, GlyphSources> = HashMap::new();
     for g in prepared.glyphs.iter() {

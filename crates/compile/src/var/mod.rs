@@ -43,7 +43,7 @@ pub mod mvar;
 pub mod names;
 pub(crate) mod reduce;
 pub mod stat;
-mod strokes;
+pub(crate) mod strokes;
 
 use std::collections::{HashMap, HashSet};
 
@@ -679,6 +679,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     // Layers left out of interpolation are no sources of their glyph; where another glyph draws
     // it at that master, its interpolated drawing stands in.
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
+    crate::not_drawn::warn_variable(font, &designspace, options, &mut notes);
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear)?;
     let font: &Font = drawn.as_ref().unwrap_or(font);
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
@@ -725,7 +726,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     // Colour layer glyphs become glyphs of the font here, so they vary as any glyph does.
     let switches = glyphcraft_color::export::read_switches(font, &Target::Master(origin.id.clone())).unwrap_or_default();
     let split = crate::color::variable::split_layer_glyphs(font, &designspace, &switches, &options, &mut notes)?;
-    let prepared = crate::prepare_source(split.as_ref().unwrap_or(font), &mut notes);
+    let prepared = crate::prepare_drawn(split.as_ref().unwrap_or(font), &mut notes);
     let prepared: &Font = &prepared;
     let mut glyph_sources: HashMap<String, glyphcraft_interp::GlyphSources> = HashMap::new();
     for g in prepared.glyphs.iter() {
