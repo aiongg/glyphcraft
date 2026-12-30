@@ -17,7 +17,7 @@ fix = "In Glyphs, all lines in a tab have the same size."
 details = [
   "Return starts a new line, with the same size and master.",
   "*Edit › New Line* starts one from anywhere.",
-  "Set size and master for the line the cursor is in.",
+  "Set size and master for the line the cursor is in. With lines selected, both go to all of them; of a line selected in part, the master goes to the selected letters.",
   "Both stand over the line and can always be read: a line with high accents has more room above, one with deep letters more below. *(ours)*",
   "Cursor keys, selection, cut, copy and paste work as in any text. ⌥ arrows jump by word on a Mac.",
   "A pasted `/a.sc` becomes that glyph. Copying a glyph without Unicode gives `/name`.",

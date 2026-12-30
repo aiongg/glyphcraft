@@ -124,6 +124,39 @@ fn a_whole_layer_of_several_glyphs_is_one_undo_step() {
     assert_eq!(font(&s), before);
 }
 
+/// What *All Masters* does in the Glyphs view: every master of every glyph, matching or not, as one step of Undo.
+#[test]
+fn all_masters_of_several_glyphs_change_in_one_undo_step() {
+    let mut s = Session::with_document();
+    for g in ["A", "B"] {
+        run(&mut s, "path.addPath", json!({"glyph": g, "nodes": rect(100.0, 0.0, 300.0, 700.0)}));
+    }
+    let second = run(&mut s, "font.master.add", json!({"name": "Bold"}))["master"]["id"].as_str().unwrap().to_owned();
+    // The drawings of the second master do not match those of the first.
+    for g in ["A", "B"] {
+        run(&mut s, "path.addPath", json!({"glyph": g, "layer": second, "nodes": rect(0.0, 0.0, 50.0, 50.0)}));
+    }
+    let before = font(&s);
+
+    let v = run(&mut s, "transform.mirrorHorizontal", json!({"glyphs": ["A", "B"], "origin": "baseline", "matchLayers": true}));
+    assert_eq!(v["layers"], json!(4));
+    let drawn = |s: &Session, glyph: &str| {
+        let glyph = s.font().unwrap().glyph(glyph).unwrap();
+        glyph.layers.iter().map(|layer| serde_json::to_value(&layer.shapes).unwrap()).collect::<Vec<_>>()
+    };
+    let old: Value = before.clone();
+    for name in ["A", "B"] {
+        let was: glyphcraft_engine::model::Font = serde_json::from_value(old.clone()).unwrap();
+        let was = was.glyph(name).unwrap();
+        for (now, then) in drawn(&s, name).iter().zip(&was.layers) {
+            assert_ne!(*now, serde_json::to_value(&then.shapes).unwrap(), "{name} {}", then.id);
+        }
+    }
+
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font(&s), before);
+}
+
 #[test]
 fn scale_and_reverse_scale_undo_each_other() {
     let mut s = Session::with_document();
