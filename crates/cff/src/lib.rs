@@ -57,7 +57,7 @@ pub use charset::predefined_charset_sid;
 pub use error::Error;
 pub use hints::{BOTTOM_GHOST, CharstringHints, MAX_COUNTER_MASKS, MAX_STEM_HINTS, Mask, StemHint, TOP_GHOST, writable_stems};
 pub use number::{Number, encode_dict_number};
-pub use strings::{STANDARD_STRING_COUNT, standard_string};
+pub use strings::{MAX_OWN_STRINGS, STANDARD_STRING_COUNT, is_standard_string, standard_string};
 
 use charset::Charset;
 use dict::{Pointers, TopSids};

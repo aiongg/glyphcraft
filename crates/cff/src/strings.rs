@@ -22,6 +22,14 @@ pub(crate) const ISO_ADOBE_COUNT: usize = 229;
 /// Highest SID a font can use: SIDs are 16-bit.
 const MAX_SID: usize = 65_535;
 
+/// Most strings of its own a font can have: names of glyphs that are not standard strings, and texts of its dict.
+pub const MAX_OWN_STRINGS: usize = MAX_SID + 1 - STANDARD_COUNT;
+
+/// Whether `name` is a standard string, which takes none of the [`MAX_OWN_STRINGS`].
+pub fn is_standard_string(name: &str) -> bool {
+    STANDARD_STRINGS.contains(&name)
+}
+
 /// SID allocation for one font, in the order the strings are first asked for.
 pub(crate) struct Strings {
     standard: HashMap<&'static [u8], u16>,

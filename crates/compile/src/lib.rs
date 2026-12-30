@@ -92,7 +92,7 @@ pub mod var;
 pub mod woff_metadata;
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -168,6 +168,11 @@ pub enum CompileError {
         "the font would have {0} glyphs, `.notdef` included; a font holds at most 65,535: leave some out with the Remove Glyphs parameter, or divide them over two instances"
     )]
     TooManyGlyphs(usize),
+    #[error(
+        "the font would have {0} glyph names of its own; an OpenType font with PostScript outlines holds at most {max}: set the ROS parameter, which makes a CID-keyed font without glyph names, or export with TrueType outlines",
+        max = glyphcraft_cff::MAX_OWN_STRINGS
+    )]
+    TooManyNames(usize),
     #[error("cannot build the `{table}` table: {message}")]
     Table { table: &'static str, message: String },
     #[error("{0} outlines are not written yet")]
@@ -368,7 +373,7 @@ pub struct CffOptions {
     pub warn_unhinted: bool,
     /// Glyphs whose contours keep their line back to the start: interpolatable masters name the
     /// glyphs where one master's line has no length and another's does.
-    pub keep_closing: std::collections::HashSet<String>,
+    pub keep_closing: HashSet<String>,
 }
 
 impl Default for CffOptions {
@@ -379,7 +384,7 @@ impl Default for CffOptions {
             max_subrs: glyphcraft_cff::subr::DEFAULT_MAX_SUBRS,
             optimize_widths: false,
             warn_unhinted: false,
-            keep_closing: std::collections::HashSet::new(),
+            keep_closing: HashSet::new(),
         }
     }
 }
@@ -530,6 +535,17 @@ pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a,
     let Some(whole) = not_drawn::with_parts_drawn(font) else { return prepare_drawn(font, warnings) };
     let drawn = if let Cow::Owned(drawn) = prepare_drawn(&whole, warnings) { Some(drawn) } else { None };
     Cow::Owned(drawn.unwrap_or(whole))
+}
+
+/// Refuses more glyph names than a name-keyed `CFF ` table holds, before anything is drawn.
+fn check_name_count(font: &Resolved, glyphs: &[ResolvedGlyph]) -> Result<(), CompileError> {
+    if glyphs.len() <= glyphcraft_cff::MAX_OWN_STRINGS {
+        return Ok(());
+    }
+    // The build of the names says what there is to say about them.
+    let names: HashSet<String> = names::final_names(font, glyphs, &mut Vec::new()).into_iter().collect();
+    let own = names.iter().filter(|n| !glyphcraft_cff::is_standard_string(n)).count();
+    if own > glyphcraft_cff::MAX_OWN_STRINGS { Err(CompileError::TooManyNames(own)) } else { Ok(()) }
 }
 
 /// [`prepare_source`] of a font whose missing drawings are drawn.
@@ -887,6 +903,9 @@ pub(crate) fn compile_stages_with(
         plan.without_mac();
     }
     preflight::check_cmap(&glyphs)?;
+    if flavour == Flavour::Cff && var.is_none() && cid_plan.is_none() {
+        check_name_count(&resolved, &glyphs)?;
+    }
     let glyph_data = font.and_then(|_| compile_glyph_data(options));
     // A variable compile has drawn them out before it made glyphs of the layers.
     let colored = if var.is_some() { None } else { color::drawn_out(font, &glyphs, &mut warnings) };
