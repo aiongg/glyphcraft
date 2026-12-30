@@ -384,7 +384,7 @@ impl<'a> Source<'a> {
                 Op::Move(x, y) => ops.push(Op::Move(x + dx, y + dy)),
                 Op::Line(x, y) => ops.push(Op::Line(x + dx, y + dy)),
                 Op::Curve([a, b, c, d, e, f]) => ops.push(Op::Curve([a + dx, b + dy, c + dx, d + dy, e + dx, f + dy])),
-                Op::HStem(..) | Op::VStem(..) | Op::Mask(_) => {}
+                Op::HStem(..) | Op::VStem(..) | Op::Mask(_) | Op::Counter(_) => {}
             }
         }
         Ok(render(&ops, width, hints))
@@ -448,6 +448,8 @@ pub(super) enum Op {
     HStem(f64, f64),
     VStem(f64, f64),
     Mask(Vec<u8>),
+    /// The stems of a counter group.
+    Counter(Vec<u8>),
     Move(f64, f64),
     Line(f64, f64),
     Curve([f64; 6]),
@@ -489,12 +491,34 @@ impl CommandSink for Recorder {
     fn hint_mask(&mut self, mask: &[u8]) {
         self.add(Op::Mask(mask.to_vec()));
     }
+    fn counter_mask(&mut self, mask: &[u8]) {
+        self.add(Op::Counter(mask.to_vec()));
+    }
+}
+
+/// The CIDCount of a `CFF ` table that states none.
+const DEFAULT_CID_COUNT: f64 = 8720.0;
+
+/// How [`stem`] prints a stem.
+#[derive(Clone, Copy, PartialEq)]
+enum As {
+    Stem,
+    /// One of the three of a glyph's only counter group.
+    Stem3,
+    /// One of a counter group.
+    Counter,
 }
 
 /// One stem as `tx` prints it. `a` and `b` are the two edges the evaluator reports (the second
 /// is the first plus the stored width).
-fn stem(vertical: bool, a: f64, b: f64) -> String {
+fn stem(vertical: bool, a: f64, b: f64, kind: As) -> String {
     let w = b - a;
+    let direction = if vertical { 'v' } else { 'h' };
+    match kind {
+        As::Stem3 => return format!("{} {} {direction}stem3", num(a), num(b)),
+        As::Counter => return format!("{} {} {direction}cntr", num(a), num(b)),
+        As::Stem => {}
+    }
     match (vertical, w) {
         (false, -21.0) => format!("{} bottomedge", num(b)),
         (false, -20.0) => format!("{} topedge", num(a)),
@@ -514,21 +538,31 @@ pub(super) fn render(ops: &[Op], width: f64, hints: bool) -> Vec<String> {
             _ => None,
         })
         .collect();
+    let has = |mask: &[u8], i: usize| mask.get(i / 8).is_some_and(|b| b & (0x80 >> (i % 8)) != 0);
+    let counters: Vec<&[u8]> = ops.iter().filter_map(|op| if let Op::Counter(mask) = op { Some(mask.as_slice()) } else { None }).collect();
+    // A glyph's only counter group prints as hstem3 and vstem3 where it has three stems in a direction, or none.
+    let stem3 = match counters.as_slice() {
+        [mask] => {
+            let of = |vertical: bool| stems.iter().enumerate().filter(|(i, s)| s.0 == vertical && has(mask, *i)).count();
+            [of(false), of(true)].iter().all(|n| matches!(n, 0 | 3)).then_some(*mask)
+        }
+        _ => None,
+    };
+    let kind = |i: usize| if stem3.is_some_and(|mask| has(mask, i)) { As::Stem3 } else { As::Stem };
     let selected = |mask: &[u8]| -> Vec<String> {
-        stems
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| mask.get(i / 8).is_some_and(|b| b & (0x80 >> (i % 8)) != 0))
-            .map(|(_, (v, a, b))| stem(*v, *a, *b))
-            .collect()
+        stems.iter().enumerate().filter(|(i, _)| has(mask, *i)).map(|(i, (v, a, b))| stem(*v, *a, *b, kind(i))).collect()
     };
     let mut tokens = vec![format!("{} width", num(width))];
     let first_path = ops.iter().position(|op| matches!(op, Op::Move(..) | Op::Line(..) | Op::Curve(..))).unwrap_or(ops.len());
     let first_mask = ops.iter().take(first_path).position(|op| matches!(op, Op::Mask(_)));
     if hints {
+        for mask in counters.iter().filter(|_| stem3.is_none()) {
+            tokens.push("newgroup".into());
+            tokens.extend(stems.iter().enumerate().filter(|(i, _)| has(mask, *i)).map(|(_, (v, a, b))| stem(*v, *a, *b, As::Counter)));
+        }
         match first_mask.and_then(|i| ops.get(i)) {
             Some(Op::Mask(m)) => tokens.extend(selected(m)),
-            _ => tokens.extend(stems.iter().map(|(v, a, b)| stem(*v, *a, *b))),
+            _ => tokens.extend(stems.iter().enumerate().map(|(i, (v, a, b))| stem(*v, *a, *b, kind(i)))),
         }
     }
     for (i, op) in ops.iter().enumerate() {
@@ -1047,6 +1081,8 @@ fn cff_dicts(font: &SfntFont, data: &[u8], cff2: bool, out: &mut Out) -> Result<
         if let Some(v) = first(&ops, 1231).and_then(|v| v.first()) {
             key(out, "cid.CIDFontVersion", &dict_num(v.0))?;
         }
+        let count = first(&ops, 1234).and_then(|v| v.first()).map_or(DEFAULT_CID_COUNT, |v| v.0);
+        key(out, "cid.CIDCount", &dict_num(count))?;
     }
     // Font DICTs: the FDArray of a CID-keyed or CFF2 font, else the Top DICT itself.
     let fd_dicts: Vec<&[u8]> = match first(&ops, 1236).and_then(|v| v.first()) {
