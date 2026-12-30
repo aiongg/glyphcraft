@@ -1130,6 +1130,9 @@ fn axis_info(
     let lowest = |v: &[f64]| v.iter().copied().fold(f64::INFINITY, f64::min);
     let highest = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let still = same(lowest(&oriented), highest(&oriented));
+    // An end of the table or of the stated range that no master reaches is cut to the masters.
+    let span = (designs.iter().copied().fold(origin, f64::min), designs.iter().copied().fold(origin, f64::max));
+    let explicit_ends = explicit_ends.map(|(umin, umax)| (axes::covered_end(&map, span, umin), axes::covered_end(&map, span, umax)));
     if let Some((umin, umax)) = explicit_ends {
         oriented.push(sign * map.to_design(umin));
         oriented.push(sign * map.to_design(umax));

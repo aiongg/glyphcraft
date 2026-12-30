@@ -287,6 +287,7 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     out.insert("warnings".into(), json!(warnings));
     out.insert("files".into(), json!(files));
     out.insert("empty".into(), json!(empty_glyphs(&doc.font, &exported)));
+    out.insert("marksWithoutPlace".into(), json!(mark_places::missing(&doc.font, &*s.glyph_data()?, &exported)));
     let color = glyphcraft_color::export::has_color_layers(&doc.font);
     out.insert("color".into(), json!(color));
     out.insert("palettes".into(), json!(export_palettes::count(&doc.font)));

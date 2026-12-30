@@ -1,7 +1,7 @@
 //! 1.3.9 and 12.1.7: the step Undo and Redo come to here ([`Whose`]). The engine keeps the one history and says what comes next.
 
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::{Cx, Front, Value, Whose, json};
+use glyphcraft_kit::{Cx, Front, Tool, Value, Whose, json};
 
 use crate::app::{App, Split};
 use crate::rows::{REDO, UNDO};
@@ -27,8 +27,9 @@ enum Way {
 struct Next {
     step: u64,
     way: Way,
-    /// The step's name, where it was made in a component opened from the open letter: the menu says which glyph changes.
-    elsewhere: Option<String>,
+    /// The step's name, where the menu says it: with no letter open, or where it was made in a component opened from the
+    /// open letter and another glyph changes.
+    named: Option<String>,
 }
 
 /// What Undo and Redo come to in a window, and what that was about: the font, the count of changes, and whose steps.
@@ -46,9 +47,9 @@ impl Steps {
         if row == UNDO { self.back.as_ref() } else { self.forth.as_ref() }
     }
 
-    /// What `row` takes back or does again, where that is a change of a component opened from the open letter.
-    pub fn elsewhere(&self, row: &str) -> Option<&str> {
-        self.of(row).and_then(|next| next.elsewhere.as_deref())
+    /// The name of what `row` takes back or does again, where the menu says it.
+    pub fn named(&self, row: &str) -> Option<&str> {
+        self.of(row).and_then(|next| next.named.as_deref())
     }
 
     /// The number of the font's step that `row` comes to.
@@ -62,7 +63,16 @@ fn newest(doc: &DocState) -> u64 {
 }
 
 impl App {
+    /// Whose steps Undo and Redo come to. With the Text tool no letter is open: whatever was done last comes first.
     fn whose_steps(&self) -> Whose {
+        match self.whose_work() {
+            Whose::Letter(_) if self.window.stand.tool == Tool::Text => Whose::All,
+            whose => whose,
+        }
+    }
+
+    /// Whose work a change made now is: a letter's, also where one types beside it.
+    fn whose_work(&self) -> Whose {
         let part = self.window.at_work.or(self.window.part_in_front);
         if part.is_some_and(of_font_info) {
             return Whose::FontInfo;
@@ -76,7 +86,7 @@ impl App {
 
     /// Tells the engine the letter a change of the whole font, such as a kerning value, is made in.
     pub(crate) fn work_in_letter(&mut self) {
-        let letter = match self.whose_steps() {
+        let letter = match self.whose_work() {
             Whose::Letter(letter) => Some(letter),
             Whose::FontInfo | Whose::All => None,
         };
@@ -113,9 +123,11 @@ impl App {
             log::error!("what Undo comes to: {e}");
             Value::Null
         });
+        let all = about.2 == Whose::All;
         let own = |step: &Value| {
-            let elsewhere = step.get("in").and_then(Value::as_str).and(step.get("label").and_then(Value::as_str)).map(str::to_owned);
-            Some(Next { step: step.get("step")?.as_u64()?, way: Way::Own, elsewhere })
+            let shown = all || step.get("in").and_then(Value::as_str).is_some();
+            let named = step.get("label").and_then(Value::as_str).filter(|_| shown).map(str::to_owned);
+            Some(Next { step: step.get("step")?.as_u64()?, way: Way::Own, named })
         };
         let mut back = answer.get("next").and_then(|next| {
             let mut back = own(next)?;
@@ -134,7 +146,10 @@ impl App {
         {
             back.way = Way::Font;
         }
-        let font_redo = about.2.font_redo(doc).first().map(|entry| Next { step: entry.step, way: Way::Font, elsewhere: None });
+        let font_redo = about.2.font_redo(doc).first().map(|entry| {
+            let label = entry.label.strip_prefix("Undo ").unwrap_or(&entry.label);
+            Next { step: entry.step, way: Way::Font, named: all.then(|| label.to_owned()) }
+        });
         let forth = font_redo.or_else(|| answer.get("redo").and_then(|redo| own(redo.get(0)?)));
         let newest = answer.get("newest").map_or_else(|| newest(doc), |step| step.as_u64().unwrap_or(0));
         self.window.steps = Steps { about: Some(about), back, forth, newest };
