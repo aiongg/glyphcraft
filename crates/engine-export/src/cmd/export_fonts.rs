@@ -41,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Export of Fonts",
             [],
             None,
-            "{static?: […], variable?: {…}, destination?: folder, testInstall?: bool} what would stop file.exportFonts with these parameters, without writing anything → {errors: [as in file.exportCheck, each once for all runs; kind \"file\" with file: two fonts get this file name], skipped, warnings: [text], files: how many font files it would write, color: whether the font has color, palettes: how many color palettes it has, empty: [names of the glyphs that are exported and have a character, but no drawing in any layer; not space and others that are empty by nature], installedElsewhere?: as in file.exportCheck}",
+            "{static?: […], variable?: {…}, destination?: folder, testInstall?: bool} what would stop file.exportFonts with these parameters, without writing anything → {errors: [as in file.exportCheck, each once for all runs; kind \"file\" with file: two fonts get this file name], skipped, warnings: [text], files: how many font files it would write, color: whether the font has color, palettes: how many color palettes it has, empty: [names of the glyphs that are exported and have a character, but no drawing in any layer; not space and others that are empty by nature], marksWithoutPlace: [{glyph, mark, anchor, on: names of the letter and of the mark; the anchor that is missing and which of the two lacks it, for the letters with a mark that a language of the font writes, in any master; at most 500}], installedElsewhere?: as in file.exportCheck}",
             has_doc,
             check
         )
@@ -287,6 +287,7 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     out.insert("warnings".into(), json!(warnings));
     out.insert("files".into(), json!(files));
     out.insert("empty".into(), json!(empty_glyphs(&doc.font, &exported)));
+    out.insert("marksWithoutPlace".into(), json!(mark_places::missing(&doc.font, &*s.glyph_data()?, &exported)));
     let color = glyphcraft_color::export::has_color_layers(&doc.font);
     out.insert("color".into(), json!(color));
     out.insert("palettes".into(), json!(export_palettes::count(&doc.font)));

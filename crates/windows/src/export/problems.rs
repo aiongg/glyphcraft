@@ -10,7 +10,7 @@ use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows};
 use glyphcraft_widgets::code_place::show_code;
 
 use super::Export;
-use super::listed::{Listed, Lost, empty_words};
+use super::listed::{Listed, Lost, empty_words, marks_words};
 
 /// The problems that are listed at most.
 const MOST: usize = 200;
@@ -31,6 +31,8 @@ pub struct Checked {
     pub elsewhere: Vec<String>,
     /// The glyphs that are exported and have a character but no drawing.
     pub empty: Vec<String>,
+    /// The letters with a mark that has no place.
+    marks: Vec<Value>,
     problems: Vec<Problem>,
 }
 
@@ -47,6 +49,8 @@ enum Leads {
     Code(Value),
     /// The list of the empty glyphs.
     Empty,
+    /// The list of the marks without a place.
+    Marks,
     /// The list of the kerning pairs left out, of all these warnings.
     Kerning(Vec<String>),
 }
@@ -274,6 +278,7 @@ impl Export {
                 out.color = found.get("color").and_then(Value::as_bool).unwrap_or(false);
                 out.palettes = found.get("palettes").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
                 out.empty = list(found, "empty").filter_map(|name| name.as_str().map(str::to_owned)).collect();
+                out.marks = list(found, "marksWithoutPlace").cloned().collect();
                 out.elsewhere = list(found, "installedElsewhere").filter_map(|path| path.as_str().map(str::to_owned)).collect();
                 out.problems.extend(list(found, "errors").take(MOST).map(|one| error(font, &self.without, one)));
                 out.stops = !out.problems.is_empty();
@@ -306,6 +311,10 @@ impl Export {
             if !out.empty.is_empty() {
                 let row = empty_row(font, out.empty.len());
                 out.problems.push(Problem { row, leads: Leads::Empty, settles: Settles::Nothing });
+            }
+            if !out.marks.is_empty() {
+                let row = ProblemRow { leads: true, ..row(font, false, None, "", &marks_words(out.marks.len()), "") };
+                out.problems.push(Problem { row, leads: Leads::Marks, settles: Settles::Nothing });
             }
             let (pairs, mut warnings): (Vec<&str>, Vec<&str>) =
                 list(found, "warnings").filter_map(Value::as_str).partition(|warning| tells_pairs_left_out(warning));
@@ -348,6 +357,7 @@ impl Export {
                 Some(Leads::Glyph(name)) => self.opened.glyph(cx, name),
                 Some(Leads::Code(error)) => show_code(ui, cx, error),
                 Some(Leads::Empty) => *self.listed.borrow_mut() = cx.font().map(|font| Listed::empty(font, &checked.empty)),
+                Some(Leads::Marks) => *self.listed.borrow_mut() = cx.font().map(|font| Listed::marks(font, &checked.marks)),
                 Some(Leads::Kerning(warnings)) => {
                     let lost = Lost::of(warnings.iter().map(String::as_str));
                     *self.listed.borrow_mut() = cx.font().zip(lost).map(|(font, lost)| Listed::kerning(font, &lost));

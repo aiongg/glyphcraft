@@ -757,6 +757,24 @@ pub fn design_spans(font: &Font) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// `user`, an end of an axis's range, cut to what the drawings cover: where `map` leads it beyond `span`, the design values of
+/// the outermost masters, the user value of that master. An export never states a range that no drawing reaches, whatever an
+/// `Axis Mappings` table says. A span of one place cuts nothing: rules and alternate layers use such an axis.
+pub fn covered_end(map: &Mapping, span: (f64, f64), user: f64) -> f64 {
+    let (low, high) = span;
+    if high - low <= SAME_PLACE {
+        return user;
+    }
+    let design = map.to_design(user);
+    if design < low - SAME_PLACE {
+        map.to_user(low)
+    } else if design > high + SAME_PLACE {
+        map.to_user(high)
+    } else {
+        user
+    }
+}
+
 /// The stated range `r` of axis `i`, its default moved to the default source ([`default_source`])
 /// where that is not the one the document was read with.
 fn with_default(font: &Font, i: usize, r: AxisRange) -> AxisRange {

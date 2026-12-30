@@ -230,7 +230,9 @@ pub(super) fn model_map_and_range(font: &Font, i: usize) -> (Vec<(f64, f64)>, Ax
         Some(_) => (rules::mapping_parameter(font, &axis.tag).unwrap_or_default(), glyphcraft_model::axes::range(font, i)),
         None => {
             let m = rules::mapping(font, i);
-            let range = AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() };
+            let span = rules::drawn_span(font, i).unwrap_or_default();
+            let end = |user: f64| rules::covered_end(&m, span, user);
+            let range = AxisRange { minimum: end(m.minimum()).min(m.default), default: m.default, maximum: end(m.maximum()).max(m.default) };
             let range = reaching_default(font, i, &m, range);
             (m.into_pairs(), range)
         }
