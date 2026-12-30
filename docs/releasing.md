@@ -148,7 +148,10 @@ stops when one is missing. The commits are in:
   a test in `packaging/licenses` fails when they differ
 
 A package made by hand has neither unless `CRAFT_FONTS_DIR` and `CRAFT_I18N_DIR` name the checkouts. It then
-is written in craft's own face, leaves every script but Latin, Greek and Cyrillic to the system's fonts and shows the shared texts in English.
+is written in craft's own face and shows the shared texts in English.
+The fonts for every script are taken along only when `GLYPHCRAFT_FONTS` names the folder `cargo fonts` made
+([`development.md`](development.md#fonts-for-every-script)); the release workflow doesn't set it yet. Without them the app leaves every
+script but Latin, Greek and Cyrillic to the system's fonts.
 `CRAFT_FONTS_REQUIRED=1` and `CRAFT_I18N_REQUIRED=1` make a missing checkout an error. Every build needs a C++
 compiler, which cuts the faces and leaves nothing in the program.
 

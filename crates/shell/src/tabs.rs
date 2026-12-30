@@ -213,7 +213,10 @@ fn letters_title(ui: &Ui, rect: Rect, letters: &[Piece<'_>], front: bool, cx: &C
         at += match words {
             Some((words, own)) => {
                 let font = own.as_ref().unwrap_or(&font).clone();
-                painter.text(pos2(at, rect.center().y), egui::Align2::LEFT_CENTER, words, font, color).width()
+                let galley = painter.layout_no_wrap(words.clone(), font, color);
+                let wide = galley.size().x;
+                painter.galley(controls::in_line(ui, rect.with_min_x(at), &galley, egui::Align2::LEFT_CENTER), galley, color);
+                wide
             }
             None => {
                 let place = Rect::from_min_size(pos2(at, rect.center().y - size::WORDS * 0.75), vec2(size::WORDS, size::WORDS * 1.5));
