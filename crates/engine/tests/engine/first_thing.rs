@@ -4,7 +4,6 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Path, Shape};
-use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -23,7 +22,7 @@ fn the_first_thing_makes_the_layer_and_one_undo_takes_both() {
     .unwrap();
     let copied = run(&mut s, "edit.copy", json!({"glyph": "A", "shapes": [0]}))["json"].clone();
     let nodes = json!([{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 50, "y": 200}]);
-    let before = snapshot(&s);
+    let before = s.font().unwrap().clone();
     let first = [
         ("path.addPath", json!({"nodes": nodes})),
         ("edit.paste", json!({"json": copied})),
@@ -39,6 +38,6 @@ fn the_first_thing_makes_the_layer_and_one_undo_takes_both() {
         let made = s.font().unwrap().glyph("B").unwrap().layers.iter().map(|layer| (layer.id.clone(), layer.width)).collect::<Vec<_>>();
         assert_eq!(made, [("m01".to_owned(), 600.0)], "{command}");
         run(&mut s, "edit.undo", json!({}));
-        assert_eq!(snapshot(&s), before, "{command}");
+        assert!(*s.font().unwrap() == before, "{command}");
     }
 }

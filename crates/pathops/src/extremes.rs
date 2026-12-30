@@ -506,6 +506,34 @@ mod tests {
         contours_from_bez(&path).remove(0)
     }
 
+    /// The drawings of a glyph in its masters keep as many nodes each, also where only one of them has the extreme.
+    #[test]
+    fn an_extreme_in_one_drawing_gives_every_drawing_a_node() {
+        let drawing = |first: (f64, f64), second: (f64, f64), end: f64| {
+            let mut path = BezPath::new();
+            path.move_to((0.0, 0.0));
+            path.curve_to(first, second, (200.0, end));
+            path.line_to((200.0, 300.0));
+            path.line_to((0.0, 300.0));
+            path.close_path();
+            contours_from_bez(&path).remove(0)
+        };
+        let bowed = drawing((60.0, -80.0), (140.0, -80.0), 0.0);
+        let rising = drawing((60.0, 20.0), (140.0, 50.0), 80.0);
+        let options = ExtremesOptions { force: false, grid: 1.0, min_segment: None };
+        assert_eq!(add_extremes(&rising, None, options).unwrap(), rising, "it has no extreme of its own");
+        let kinds = |contour: &Contour| contour.nodes.iter().map(|node| node.kind).collect::<Vec<_>>();
+        for drawings in [[&bowed, &rising], [&rising, &bowed]] {
+            let out = add_extremes_together(&drawings, None, options).unwrap();
+            assert_eq!(out[0].nodes.len(), bowed.nodes.len() + 3, "a node and its two handles");
+            assert_eq!(kinds(&out[0]), kinds(&out[1]));
+            for (before, after) in drawings.iter().zip(&out) {
+                let d = coverage_difference(&[before.to_bez().unwrap()], &[after.to_bez().unwrap()]).unwrap();
+                assert!(d.within(1.0, 0.01), "the curve keeps its shape: {d:?}");
+            }
+        }
+    }
+
     #[test]
     fn a_circle_without_extremes_gets_four() {
         let circle = rotated_circle();
