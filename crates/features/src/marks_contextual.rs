@@ -543,7 +543,7 @@ fn context_lines(text: &str, values: Option<&dyn TargetValues>) -> Result<Vec<St
         text.to_string()
     };
     if let Some(c) = expanded.chars().find(|c| REFUSED.contains(c) || (c.is_control() && *c != '\n' && *c != '\r' && *c != '\t')) {
-        return Err(format!("its context holds {c:?}, which a context may not hold"));
+        return Err(format!("its context holds {}, which a context may not hold", glyphcraft_model::glyphdata::said(c)));
     }
     let lines: Vec<String> = expanded.split(['\n', '\r']).map(|l| l.trim().trim_end_matches(';').to_string()).filter(|l| !l.is_empty()).collect();
     if lines.is_empty() {

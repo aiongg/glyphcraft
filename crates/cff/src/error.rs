@@ -55,7 +55,7 @@ impl fmt::Display for Error {
             Error::TooManyStrings => write!(f, "more distinct names and strings than a CFF table can hold"),
             Error::BadStringLength { what, len } => write!(f, "{what}: a length of {len} bytes is not allowed"),
             Error::BadCharacter { what, character } => {
-                write!(f, "{what}: the character {character:?} cannot be stored in a CFF string")
+                write!(f, "{what}: the character U+{:04X} cannot be stored in a CFF string", u32::from(*character))
             }
             Error::NotFinite { what } => write!(f, "{what}: the number is not finite"),
             Error::OutOfRange { what, value } => write!(f, "{what}: {value} is out of range"),

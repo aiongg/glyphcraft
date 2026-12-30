@@ -43,11 +43,21 @@ fn strings(v: &Value) -> Vec<String> {
 fn add_glyphs_takes_every_item_kind() {
     let mut s = Session::with_document();
     let r = run(&mut s, "glyph.addGlyphs", json!({"text": "Ccedilla ä\tuni00E4\ndotlessi uni0218:uni021B myGlyph x+acutecomb=xacute 1abc 1xyz"}));
-    let added =
-        ["Ccedilla", "adieresis", "idotless", "Scommaaccent", "scommaaccent", "Tcommaaccent", "tcommaaccent", "myGlyph", "doubleparentabovecomb"];
+    let added = [
+        "Ccedilla",
+        "adieresis",
+        "idotless",
+        "Scommaaccent",
+        "scommaaccent",
+        "Tcommaaccent",
+        "tcommaaccent",
+        "myGlyph",
+        "doubleparentabovecomb",
+        "xacute",
+    ];
     assert_eq!(strings(&r["added"]), added);
     let skipped: Vec<&str> = r["skipped"].as_array().unwrap().iter().map(|k| k["item"].as_str().unwrap()).collect();
-    assert_eq!(skipped, ["1xyz", "x+acutecomb=xacute"], "the name is invalid; the font has no acutecomb for the recipe");
+    assert_eq!(skipped, ["1xyz"], "the name is invalid");
     // Code points come from the glyph data; a name it does not know gets none.
     assert_eq!(glyph(&s, "Ccedilla").unicodes, [0xC7]);
     assert_eq!(glyph(&s, "idotless").unicodes, [0x131]);

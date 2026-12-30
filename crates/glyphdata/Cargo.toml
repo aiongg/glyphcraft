@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 # zlib for the built-in tables (MIT OR Zlib OR Apache-2.0); pure Rust, builds for wasm32.
 miniz_oxide = "0.8"
+unicode-normalization.workspace = true
 
 [features]
 # The table builder, for `cargo xtask glyphdata --generate`.

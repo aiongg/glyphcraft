@@ -237,7 +237,7 @@ fn check_folder(text: &str) -> std::result::Result<String, String> {
             return Err(format!("\"{trimmed}\" holds `{segment}`: a profile's folder stays inside the export destination"));
         }
         if let Some(c) = segment.chars().find(|c| c.is_control() || matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
-            return Err(format!("the folder name \"{segment}\" holds {c:?}, which folder names cannot hold"));
+            return Err(format!("the folder name \"{segment}\" holds {}, which folder names cannot hold", glyphcraft_model::glyphdata::said(c)));
         }
         if segment.ends_with(' ') || segment.ends_with('.') {
             return Err(format!("the folder name \"{segment}\" ends in a space or a dot, which some systems drop"));

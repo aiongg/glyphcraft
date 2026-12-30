@@ -52,7 +52,7 @@ use std::fmt;
 pub use blank::is_blank;
 pub use blocks::{BLOCKS, Block, block_named, block_of};
 pub use data::{Found, GlyphData, Info, MAX_CODE_POINTS, MAX_CUSTOM_FILES, MAX_DECOMPOSITION_DEPTH, MAX_NAME_BYTES, Source, Sourced, Via};
-pub use names::{NameError, NameProblem, code_point_name, parse_code_point_name, typed_code_point, validate};
+pub use names::{NameError, NameProblem, code_point_name, parse_code_point_name, said, typed_code_point, validate};
 pub use order::SortKey;
 pub use record::{FIELDS, Record};
 pub use search::{MAX_QUERY_BYTES, MAX_RESULTS, SortBy};
