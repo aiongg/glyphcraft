@@ -17,6 +17,7 @@
 //! | [`first_places`] | UI.41 | default anchors for the parts of a letter that is built, and for a part once it is drawn |
 //! | [`describe`] | H.comp.1 | what the Info box and the Smart Component controls show for components and attachments |
 //! | [`construction`] | M13.17 | construction rules: a rules file read, and the glyphs it builds |
+//! | [`undrawn`] | CANVAS.2 | the empty layer that stands in where a master lacks one, the nearest master with a drawing, the width of new layers |
 //! | [`placed`] | CANVAS.2 | where a copy of a glyph stands in a layer, and whether its original opens in place |
 //! | [`auto_layer`], [`expressions`] | M13.16 | automatic layers, anchor expressions, the engine hook [`expressions::follow_changes`] |
 //!

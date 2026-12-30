@@ -4,6 +4,7 @@
 //! [`crate::layout()`] places by: a glyph without a vertical width advances by the ascender minus
 //! the descender, and one without a vertical origin hangs from the ascender.
 
+use glyphcraft_components::undrawn::stand_in;
 use glyphcraft_model::{Font, Layer, metric};
 use glyphcraft_shaping::VerticalMetrics;
 use glyphcraft_spacing::metrics_source;
@@ -40,8 +41,11 @@ impl<'a> Live<'a> {
 
     /// The glyph's width.
     pub(crate) fn advance(&self, gid: u16) -> Option<i32> {
-        let layer = self.layer(gid)?;
-        layer.width.is_finite().then(|| layer.width.round() as i32)
+        let width = match self.layer(gid) {
+            Some(layer) => layer.width,
+            None => stand_in(self.font, None, self.font.glyph(self.shaper.glyph_name(gid)?)?, self.master)?.width,
+        };
+        width.is_finite().then(|| width.round() as i32)
     }
 
     /// The glyph's vertical width and the height of its vertical origin.

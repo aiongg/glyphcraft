@@ -110,19 +110,32 @@ pub fn active_layer<'f>(font: &'f Font, target: &EditTarget) -> Option<&'f Layer
     glyph.layer(&current_master(font, target)?.id)
 }
 
+/// The id of the active layer, also where the glyph has none in that master yet: the first thing drawn there makes it.
+fn active_layer_id<'f>(font: &'f Font, target: &EditTarget) -> Option<&'f str> {
+    let master = target.layer.as_deref().and_then(|id| font.masters.iter().find(|m| m.id == id));
+    let glyph = font.glyph(edited_glyph(font, target)?)?;
+    let open = master.filter(|master| !glyph.layers.iter().any(|l| l.id == master.id));
+    match (open, active_layer(font, target)) {
+        (None, Some(layer)) => Some(layer.id.as_str()),
+        (Some(master), _) => Some(master.id.as_str()),
+        (None, None) => current_master(font, target).map(|master| master.id.as_str()),
+    }
+}
+
 /// The active layer's master, else the current master: its metric lines, zones and curve tension apply.
 pub fn active_master<'f>(font: &'f Font, target: &EditTarget) -> Option<&'f Master> {
-    match active_layer(font, target) {
-        Some(layer) => font.masters.iter().find(|m| m.id == layer.master).or_else(|| current_master(font, target)),
-        None => current_master(font, target),
-    }
+    let glyph = edited_glyph(font, target).and_then(|name| font.glyph(name));
+    let id = active_layer_id(font, target);
+    let layer = glyph.zip(id).and_then(|(glyph, id)| glyph.layers.iter().find(|l| l.id == id));
+    let master = layer.map(|layer| layer.master.as_str()).or(id);
+    font.masters.iter().find(|m| Some(m.id.as_str()) == master).or_else(|| current_master(font, target))
 }
 
 /// What `target` edits in `font`: the edited glyph's active layer, on the edited side.
 pub fn resolve(font: &Font, target: &EditTarget) -> Option<Target> {
     let glyph = edited_glyph(font, target)?;
-    let layer = active_layer(font, target)?;
-    Some(Target { document: None, glyph: glyph.to_string(), layer: layer.id.clone(), side: target.side })
+    let layer = active_layer_id(font, target)?;
+    Some(Target { document: None, glyph: glyph.to_string(), layer: layer.to_string(), side: target.side })
 }
 
 /// What `target` edits in the active document of `session`. What is selected, picked or dragged is kept with this one, so that
@@ -143,8 +156,7 @@ pub fn shown_scene<'s>(session: &'s Session, target: &EditTarget, options: Scene
 /// `data` is the session's glyph data, so the snapped metric lines are the drawn ones.
 pub fn scene<'f>(font: &'f Font, data: Option<&GlyphData>, target: &EditTarget, options: SceneOptions) -> Option<Scene<'f>> {
     let glyph = edited_glyph(font, target)?;
-    let layer = active_layer(font, target)?;
-    let mut scene = Scene::from_font_side(font, data, glyph, Some(&layer.id), target.side)?;
+    let mut scene = Scene::from_font_side(font, data, glyph, active_layer_id(font, target), target.side)?;
     scene.focus = target.focus.clone();
     scene.background_shown = options.background;
     scene.guides_shown = options.guides;
@@ -153,7 +165,7 @@ pub fn scene<'f>(font: &'f Font, data: Option<&GlyphData>, target: &EditTarget, 
     scene.annotations_shown = options.annotations;
     if options.guides
         && let (Some(data), Some(glyph)) = (data, font.glyph(glyph))
-        && let Ok(master) = font.master(&layer.master)
+        && let Some(master) = active_master(font, target)
     {
         scene.hidden_global_guides = glyphcraft_engine::cmd::guide::out_of_scope(font, data, glyph, master);
     }

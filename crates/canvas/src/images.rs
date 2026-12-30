@@ -73,7 +73,7 @@ impl Images {
     pub fn paint(&mut self, ui: &Ui, page: &Page<'_>, selected: bool) {
         self.take_in(ui);
         let Some(open) = Open::of(page) else { return };
-        let Some(own) = open.glyph.layers.iter().find(|layer| layer.id == open.layer.id) else { return };
+        let own = open.glyph.layers.iter().find(|layer| layer.id == open.layer.id).unwrap_or(&open.layer);
         let seen = |layer: &&Layer| layer.id != own.id && layer.info.visible && layer.lies_behind(&open.master.id);
         for behind in open.glyph.layers.iter().filter(seen).filter(|_| page.cx.is_on(IMAGE)) {
             if let Some(image) = &behind.info.image {

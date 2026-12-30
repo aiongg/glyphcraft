@@ -47,6 +47,7 @@ pub mod feature_state;
 pub mod file_access;
 pub mod filter_steps;
 pub mod finished;
+mod first_thing;
 pub mod folder_save;
 pub mod font_changes;
 pub mod font_record;
@@ -1867,7 +1868,7 @@ impl Session {
         }
         let proposing = self.proposing;
         self.proposing |= proposals::proposes(spec.id);
-        let out = cmd::off_grid::run(spec.id, params, || (spec.run)(self, params));
+        let out = cmd::off_grid::run(spec.id, params, || first_thing::run(self, spec, params));
         self.proposing = proposing;
         (self.path_rule, self.path_reach) = (outer.0, outer.1);
         let held = std::mem::replace(&mut self.held_glyphs, outer.2);

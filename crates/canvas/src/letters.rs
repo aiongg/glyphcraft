@@ -2,8 +2,9 @@
 //! text cursor.
 
 use egui::{Align2, FontId, Rect, Stroke, Ui, pos2, vec2};
+use glyphcraft_components::undrawn::{layer_or_stand_in, nearest_drawn};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::engine::model::{Glyph, Layer};
+use glyphcraft_kit::engine::model::{Glyph, Layer, LayerSide, Shape};
 use glyphcraft_kit::{DraggedLine, gap, icons, size};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::{color_letters, color_paint};
@@ -46,8 +47,12 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     if let Some(open) = Open::of(page).filter(|_| !bare) {
         behind::ground(painter, &open);
     }
-    if let Some(open) = Open::of(page).filter(|open| open.layer.shapes.is_empty() && !bare) {
-        pale(ui, page, doc, (open.glyph, &open.master.id), open.origin, open.scale as f32);
+    if let Some(open) = Open::of(page).filter(|open| !bare && is_begun(&open.layer)) {
+        // Behind an empty background stands the letter itself.
+        let letter = (open.glyph.as_ref(), open.master.id.as_str());
+        if open.side == LayerSide::Foreground || !is_drawn(page, doc, letter) {
+            sample(ui, page, doc, letter, open.origin, open.scale as f32);
+        }
     }
     let alone = !bare && matching::is_on(page);
     for row in &page.plan.rows {
@@ -197,10 +202,26 @@ pub(crate) fn heading(ui: &mut Ui, page: &Page<'_>) {
     }
 }
 
-/// A letter nobody drew yet: its character in the window's own font.
-fn pale(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str), at: egui::Pos2, scale: f32) -> bool {
-    if page.cx.letters.outline(doc, &glyph.name, master).is_some_and(|path| !path.elements().is_empty()) {
-        return false;
+/// Whether there is nothing but paths that are still being drawn: what one draws after stands behind them until one is closed.
+fn is_begun(layer: &Layer) -> bool {
+    layer.shapes.iter().all(|shape| matches!(shape, Shape::Path(path) if !path.closed && path.info.attrs.is_empty()))
+}
+
+fn is_drawn(page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str)) -> bool {
+    page.cx.letters.outline(doc, &glyph.name, master).is_some_and(|path| !path.elements().is_empty())
+}
+
+/// A letter without a drawing in its master: a [`sample`]. `false` for one that has a drawing.
+fn pale(ui: &Ui, page: &Page<'_>, doc: &DocState, letter: (&Glyph, &str), at: egui::Pos2, scale: f32) -> bool {
+    !is_drawn(page, doc, letter) && sample(ui, page, doc, letter, at, scale)
+}
+
+/// What a letter without a drawing is to look like, pale: its drawing in the nearest master, else its character in the window's
+/// own font.
+fn sample(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str), at: egui::Pos2, scale: f32) -> bool {
+    if let Some(near) = nearest_drawn(&doc.font, glyph, master).filter(|near| is_drawn(page, doc, (glyph, &near.id))) {
+        page.cx.letters.paint(ui.painter(), doc, &glyph.name, &near.id, at, scale, page.look.pale);
+        return true;
     }
     let character = glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
     let code = glyph.unicodes.first().copied();
@@ -213,8 +234,8 @@ fn pale(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str
     };
     let units = f64::from(doc.font.units_per_em);
     let em = scale * units as f32;
-    let layer = glyph.layer(master);
-    if let Some(mark) = layer.and_then(|layer| Mark::of(layer, units)) {
+    let layer = layer_or_stand_in(&doc.font, behind::data(), glyph, master);
+    if let Some(mark) = layer.as_deref().and_then(|layer| Mark::of(layer, units)) {
         return in_window_font(ui, page, &format!("{ALONE}{character}"), at, em, Stands::At(mark, scale));
     }
     let width = layer.map_or(0.0, |layer| layer.width as f32 * scale);
