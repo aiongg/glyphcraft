@@ -8,7 +8,7 @@ use glyphcraft_kit::{Cx, Look, Tool, gap, icons, size};
 use glyphcraft_scan::Kind;
 use glyphcraft_widgets::fields::Num;
 
-use crate::board::{Board, frame};
+use crate::board::{Board, corner, frame};
 use crate::drawings::Drawings;
 use crate::numbers::{Existing, Field, Key, Outlines};
 use crate::work::State;
@@ -103,6 +103,7 @@ impl Part {
         let mut next = outlines.clone();
         let mut what = None;
         let done = self.board.show(ui, room, state, &mut self.drawings, height, self.originals);
+        corner(ui, rect, &look);
         if let Some((key, shapes)) = done.by_hand {
             next.draw_by_hand(key, shapes, height);
             what = Some("by hand");
@@ -215,6 +216,8 @@ impl Part {
                 Shared::One(one) => Num::maybe(name, Some(one)),
                 Shared::Range(..) => Num::shared(name, None).range(&range),
             };
+            // A letter without a straight stem has nothing to set.
+            let enabled = enabled && !matches!(now, Shared::None);
             let num = num.icon(icon).decimals(1).between(least, most).enabled(enabled).of(&whose);
             let num = if what == Field::Corners { num.unit("°") } else { num };
             ui.scope_builder(UiBuilder::new().max_rect(field(top)).id_salt(name).layout(Layout::left_to_right(Align::Center)), |ui| {

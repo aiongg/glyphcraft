@@ -715,6 +715,9 @@ impl<'a> Num<'a> {
         if let Some(of) = self.of {
             field = field.edit_target(of);
         }
+        if !self.plain {
+            field = field.prefix(scrub::ROOM_WORDS.to_owned());
+        }
         let out = field.show(ui);
         if self.enabled {
             field::kept(ui, &out.response, Holds::Number);

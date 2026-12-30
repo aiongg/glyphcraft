@@ -2,12 +2,15 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use craft::theme::Variant;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Align2, Event, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{ask_paste, button, clip_free, fresh, icon_button, pick, words_in};
+use glyphcraft_kit::engine::cmd::add_traced::glyph_of;
+use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::{Cx, FilePick, Front, Look, Part, gap, icons, size};
 use glyphcraft_scan::Kind;
 use glyphcraft_scan::scripts::Script;
@@ -19,7 +22,7 @@ use glyphcraft_widgets::page_tabs::page_tabs;
 use crate::add;
 use crate::fonts::Fonts;
 use crate::letters::{Letters, PLACE};
-use crate::numbers::{Key, Outlines};
+use crate::numbers::{Existing, Key, Outlines};
 use crate::outlines::{self, Change};
 use crate::page::{Page, count_doubtful};
 use crate::past::{Held, Past};
@@ -47,6 +50,11 @@ enum Shown {
     Outlines,
 }
 
+fn glyph_data() -> Option<&'static GlyphData> {
+    static DATA: OnceLock<Option<GlyphData>> = OnceLock::new();
+    DATA.get_or_init(|| GlyphData::new().ok()).as_ref()
+}
+
 type Settings = (glyphcraft_scan::page::Settings, glyphcraft_scan::ink::Settings);
 
 #[derive(Default)]
@@ -72,7 +80,12 @@ pub struct TracePages {
     adds: bool,
     /// What came of adding them.
     added: Rc<RefCell<Option<Result<(), String>>>>,
+    /// How many of the glyphs will be added, and what that was counted for.
+    comes: Option<(Counted, usize)>,
 }
+
+/// The font with its revision, what is taken, the master, and what happens to the glyphs there are.
+type Counted = (u64, u64, u64, Option<String>, Existing);
 
 fn at(ui: &mut Ui, rect: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
     ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)), add);
@@ -292,6 +305,28 @@ impl TracePages {
         });
     }
 
+    /// How many glyphs will be added: a letter the font has is none of them while it keeps its own.
+    fn comes(&mut self, cx: &Cx<'_>) -> usize {
+        if self.state.sheets.is_empty() {
+            return 0;
+        }
+        let rows = &self.letters.rows;
+        let Some(doc) = cx.doc().filter(|_| self.outlines.existing == Existing::Keep) else { return rows.count() };
+        let master = outlines::master(cx, &self.outlines);
+        let of = (doc.id, doc.revision, rows.turn(), master.map(str::to_owned), self.outlines.existing);
+        if let Some((_, count)) = self.comes.as_ref().filter(|(own, _)| *own == of) {
+            return *count;
+        }
+        let kept = |name: &str| {
+            let (Some(data), Some(master)) = (glyph_data(), master) else { return false };
+            let (glyph, _) = glyph_of(&doc.font, data, name);
+            doc.font.glyph(&glyph).and_then(|glyph| glyph.layer(master)).is_some_and(|layer| !layer.shapes.is_empty())
+        };
+        let count = rows.count_of(|name| !kept(name));
+        self.comes = Some((of, count));
+        count
+    }
+
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
         let look = Look::of(ui);
         if self.shown == Shown::Outlines || self.adds {
@@ -300,7 +335,7 @@ impl TracePages {
         } else {
             self.letters.rows.count_up(&self.state, &self.picks);
         }
-        let count = self.letters.rows.count();
+        let count = self.comes(cx);
         ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("foot").layout(Layout::right_to_left(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = gap::S;
             let words = match count {
@@ -322,7 +357,7 @@ impl TracePages {
             if self.adds {
                 let (place, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
                 turning(ui, place.center());
-                let words = format!("{} of {count}", self.drawn.drawings.done(&self.outlines));
+                let words = format!("{} of {}", self.drawn.drawings.done(&self.outlines), self.letters.rows.count());
                 ui.label(egui::RichText::new(words).size(size::WORDS).color(look.quiet));
             }
         });

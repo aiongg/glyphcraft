@@ -7,7 +7,7 @@ use glyphcraft_imagery::{Rgba8, to_png};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Shape;
 use glyphcraft_kit::{Value, json, plain};
-use glyphcraft_scan::{Kind, Picture};
+use glyphcraft_scan::{Kind, Picture, drawn};
 
 use crate::drawings::Drawings;
 use crate::numbers::Outlines;
@@ -24,6 +24,7 @@ fn png(picture: &Picture) -> Option<String> {
 
 pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: Option<&str>, x_height: f64) -> Value {
     let hand = state.reading.kind() == Kind::Handwriting;
+    let joined = hand && drawn::joined(&state.reading);
     let rooms = drawings.rooms(state);
     let mut all = Vec::new();
     for drawing in &drawings.list {
@@ -48,7 +49,7 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: O
             }
             let drawn = &pictures.drawn;
             for (key, cut) in [("leftCut", drawn.left_cut), ("rightCut", drawn.right_cut)] {
-                if let Some(cut) = cut.filter(|_| hand).map(|cut| drawn.cut_in_units(cut, x_height)) {
+                if let Some(cut) = cut.filter(|_| joined).map(|cut| drawn.cut_in_units(cut, x_height)) {
                     say(key, json!([cut.x, cut.y]));
                 }
             }
