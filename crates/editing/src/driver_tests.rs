@@ -195,19 +195,21 @@ fn the_select_tool_selects_and_a_key_acts_on_the_selection() {
 }
 
 #[test]
-fn a_double_click_on_a_guide_opens_its_properties_as_a_dialog_the_caller_goes_on_with() {
+fn a_double_click_on_a_guide_selects_it_and_leaves_nothing_open() {
     let (mut s, mut tools) = session();
     run(&mut s, "guide.add", json!({"glyph": "H", "x": 50, "y": 0, "angle": 90}));
+    let master = s.font().unwrap().masters[0].id.clone();
+    run(&mut s, "guide.addGlobal", json!({"master": master, "x": 0, "y": 433, "angle": 0}));
     let before = Arc::clone(&s.active().unwrap().font);
     call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
-    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("doubleclick", 50.0, 400.0)]));
-    assert_eq!((&reply["errors"], &reply["dialog"]["id"]), (&json!([]), &json!("dialog.guideProperties")), "{reply}");
-    let session = reply["dialog"]["session"].clone();
-    let set = run(&mut s, "dialog.set", json!({"session": session, "key": "x", "value": 80}));
-    assert_eq!(set["errors"], json!([]), "{set}");
-    assert_eq!(s.font().unwrap().glyph("H").unwrap().layers[0].info.guides[0].x, 80.0);
-    run(&mut s, "dialog.cancel", json!({"session": session}));
-    assert!(Arc::ptr_eq(&before, &s.active().unwrap().font));
+    for (scope, x, y) in [("local", 50.0, 400.0), ("global", 300.0, 433.0)] {
+        let twice = [("down", x, y), ("up", x, y), ("down", x, y), ("up", x, y), ("doubleclick", x, y)];
+        let reply = call(&mut tools, &mut s, "edit.pointer", events(&twice));
+        assert_eq!((&reply["errors"], &reply["dialog"]), (&json!([]), &Value::Null), "{reply}");
+        assert_eq!(reply["selection"], json!({"guides": [{"scope": scope, "index": 0}]}), "{reply}");
+        assert!(s.dialog_state().is_none() && s.interaction().is_none(), "{scope}: something is left open");
+        assert!(Arc::ptr_eq(&before, &s.active().unwrap().font), "{scope}: the font changed");
+    }
 }
 
 /// The first path of H: whether it is closed, and its nodes' places.

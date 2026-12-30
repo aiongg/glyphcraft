@@ -30,6 +30,8 @@ const CARRY: &str = "";
 #[derive(Default)]
 pub struct Dialogs {
     pub open: Option<OpenDialog>,
+    /// The host draws no dialog the session keeps ([`Session::open_no_dialogs`]).
+    none: bool,
     /// Counts the dialogs opened: the number of the newest.
     opened: u64,
     /// The values of each filter dialog's last OK, by dialog id: it opens with them again.
@@ -129,7 +131,13 @@ impl Session {
 
     /// What an interaction or an editing command waits for while a dialog is open.
     pub(crate) fn dialog_in_the_way(&self) -> Option<String> {
-        self.open_dialog().map(|d| format!("the dialog `{}` is open (session {}): confirm or cancel it first", d.built.title, d.number))
+        self.open_dialog().map(|d| format!("the dialog `{}` is open: confirm or cancel it first", d.built.title))
+    }
+
+    /// For a window that draws no dialog the session keeps: none opens from now on. One that nobody sees can't be confirmed
+    /// or cancelled, and would refuse every edit and every save until the app ends.
+    pub fn open_no_dialogs(&mut self) {
+        self.slot_mut::<Dialogs>().none = true;
     }
 
     /// Forgets the open dialog. True when it was one whose document is still open.
@@ -236,6 +244,9 @@ impl Session {
     /// `dialog.open` → the `dialog.describe` reply with `session`, `errors` and `preview`. A dialog that cannot open
     /// changes nothing.
     pub fn open_dialog_session(&mut self, id: &str, opening: Opening) -> Result<Value> {
+        if self.slot::<Dialogs>().is_some_and(|d| d.none) {
+            return Err(EngineError::Interaction(format!("`{}` can't be opened in this window", opening.spec.title)));
+        }
         if let Some(why) = self.dialog_in_the_way() {
             return Err(EngineError::Interaction(why));
         }

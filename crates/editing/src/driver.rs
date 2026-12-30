@@ -60,9 +60,6 @@ const SET_ORIGIN: &str = "transform.setOrigin";
 const TEXT_TOOL: &str = "text";
 /// The tools' dialog on a Primitives click; a headless session has no dialog.
 const PRIMITIVE_DIALOG: &str = "dialog.primitiveMeasurements";
-
-/// The command a tool opens a dialog with (Guide Properties, on a double-click).
-const OPEN_DIALOG: &str = "dialog.open";
 /// Largest view width or height a request may give, in screen points.
 const MAX_VIEW_SIZE: f64 = 1e6;
 /// The size the Primitives dialog's fields open with, in font units: the window's value.
@@ -118,8 +115,7 @@ pub struct Report {
     /// What the window would show in its status bar after the request (Lock Outline refusing an edit, the layers the
     /// Select All Layers tool left alone).
     pub status: Option<String>,
-    /// A dialog a tool opened, as `dialog.open` answers it, or one it asked for: `{id, command, params, defaults}`; the
-    /// caller asks for the values and runs `command`
+    /// A dialog a tool asked for: `{id, command, params, defaults}`; the caller asks for the values and runs `command`
     /// with `params` and them. Or `{window, params}`: a command of [`WINDOW_COMMANDS`] for the caller to carry out.
     pub dialog: Option<Value>,
     pub errors: Vec<String>,
@@ -772,10 +768,6 @@ impl ToolSession {
         self.kept.follow(session, &mut self.edit);
         let reply = session.execute(&invocation.id, &params).map_err(|e| format!("{}: {e}", invocation.id))?;
         self.note_skipped(&reply);
-        if invocation.id == OPEN_DIALOG {
-            self.dialog = Some(reply);
-            return Ok(());
-        }
         self.adopt(session, &reply);
         Ok(())
     }

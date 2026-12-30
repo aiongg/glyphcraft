@@ -192,6 +192,7 @@ impl App {
         windows.order.push(first.id);
         let mut session = Session::new();
         session.report_font_changes();
+        session.open_no_dialogs();
         let (services, problem) = Services::open(&mut session, folder.as_deref(), ctx);
         let agents_folder = folder.clone();
         session.always_keep_versions();

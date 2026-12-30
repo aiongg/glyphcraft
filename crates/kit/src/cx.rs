@@ -89,18 +89,25 @@ type WorkAsk = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<Str
 pub fn plain(error: &glyphcraft_engine::EngineError) -> String {
     let (command, words) = match error {
         glyphcraft_engine::EngineError::BadParams { command, message } => (command.clone(), message.clone()),
+        glyphcraft_engine::EngineError::Disabled(command, why) => (command.clone(), why.clone()),
         other => (String::new(), other.to_string()),
     };
     // A step of several is refused as "step 0 (`its.command`) failed: its.command: why".
     let step = words.strip_prefix("step ").and_then(|rest| rest.split_once(" (`")?.1.split_once("`) failed: "));
     let command = step.map_or(&*command, |(command, _)| command);
     let own = step.map_or(&*words, |(command, why)| why.strip_prefix(command).and_then(|why| why.strip_prefix(": ")).unwrap_or(why));
-    let own = own
+    let own = why_not(own)
         .strip_prefix('`')
         .and_then(|rest| rest.split_once("`: "))
         .filter(|(name, _)| !name.contains(' ') || name.contains("` in glyph `"))
-        .map_or(own, |(_, own)| own);
+        .map_or(why_not(own), |(_, own)| own);
     sentence(&as_in_window(command, own))
+}
+
+/// The reason alone of "`its.command` is not available: why".
+pub fn why_not(words: &str) -> &str {
+    let refused = words.strip_prefix('`').and_then(|rest| rest.split_once("` is not available: "));
+    refused.filter(|(command, _)| command.contains('.') && !command.contains(' ')).map_or(words, |(_, why)| why)
 }
 
 /// The one place where the engine's names of parameters become the names the window has for their fields.

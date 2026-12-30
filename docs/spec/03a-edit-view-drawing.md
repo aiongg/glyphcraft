@@ -1074,7 +1074,7 @@ How GlyphCraft edits guides on the canvas (Select tool; documented, not yet obse
 | drag the guide elsewhere | `guide.setProperties` with a new `angle`: the guide turns about its knob, and the side that was pressed follows the pointer |
 | the same on an angle-locked guide | the guide moves, as a knob drag moves it |
 | double-click the knob | the angle grows by 90°; an angle-locked guide does not turn |
-| double-click the guide elsewhere | Guide Properties (`dialog.guideProperties`, our addition): position, angle, angle lock, sidebearing reference, measurement, name and colour over `guide.setProperties`, with a live preview |
+| double-click the guide elsewhere | as a click: the guide is selected, and its numbers are in the control bar and Properties |
 | `Alt`+drag | a copy (`selection.move` with `duplicate`) |
 | knob drag with other objects selected | everything selected moves (`selection.move`) |
 | right-click off a guide | Add Guide through the click, or through the two selected nodes; `Alt` held: Add Global Guide. The new guide is selected |
