@@ -132,6 +132,9 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "⌘D duplicates what is selected in the letter. The whole glyph: *Glyph › Duplicate*.",
+  "A shape pasted onto glyphs selected in *Glyphs* goes into each, in the master in view. One Undo.",
+  "Glyphs copied in *Glyphs* and pasted into an open letter add their shapes side by side. *(ours)*",
+  "⌘C with nothing selected copies the whole letter and says so. *(ours)*",
   "The copy of a path called *mark* is called *mark copy*, then *mark copy 2*. *(ours)*",
   "⌘V puts it at the same place, added to what is there.",
   "Only the master you see. The width stays, the sidebearings follow.",

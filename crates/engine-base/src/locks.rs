@@ -207,6 +207,18 @@ pub fn changed_held(next: &Font, before: &Font) -> Vec<(String, String)> {
     changed
 }
 
+/// Why a command leaves a kept version alone: it can be looked at and copied from.
+pub const KEPT_VERSION: &str = "a kept version can't be changed";
+
+/// Whether the kept version `id` of a glyph is another in `next` than in `before`.
+pub fn changes_version(next: &Font, before: &Font, id: &str) -> bool {
+    next.glyphs.as_arcs().iter().any(|now| {
+        let Some(was) = before.glyph(&now.name).filter(|was| !Arc::ptr_eq(was, now)) else { return false };
+        let kept = |glyph: &Glyph| glyph.layers.iter().find(|layer| layer.id == id && layer.is_version()).cloned();
+        kept(was).is_some_and(|was| kept(now).is_some_and(|now| now != was))
+    })
+}
+
 fn same_drawing(a: &Layer, b: &Layer) -> bool {
     a.width == b.width
         && a.anchors.len() == b.anchors.len()
