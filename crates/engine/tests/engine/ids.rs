@@ -539,9 +539,10 @@ fn a_save_into_another_layer_leaves_the_places_in_the_file_and_in_the_saved_stat
     };
     let expected = on_disk(&path);
     #[allow(clippy::type_complexity)]
+    // After the revert: an axis that was removed is there again, and the new one that had its tag is not that one.
     let changes: [(&[(&str, Value)], [Option<usize>; 2]); 2] = [
         (&[("font.axes.reorder", json!({"order": [1, 0]}))], [Some(1), Some(0)]),
-        (&[("font.axes.remove", json!({"axis": 1})), ("font.axes.add", json!({"tag": "wdth", "value": 0}))], [Some(0), Some(1)]),
+        (&[("font.axes.remove", json!({"axis": 1})), ("font.axes.add", json!({"tag": "wdth", "value": 0}))], [Some(0), None]),
     ];
     for (steps, stand) in changes {
         let mut s = read(&path);

@@ -712,8 +712,8 @@ fn a_height_a_master_leaves_out_keeps_its_value_in_every_version() {
         let mut font = Font::new("R");
         font.source.set_glyphs_version(version);
         font.source.glyphs_kept_version = None;
-        font.metrics.edit().push(glyphcraft_model::MetricDef::new(glyphcraft_model::metric::ASCENDER));
-        font.metrics.edit().push(glyphcraft_model::MetricDef::new(glyphcraft_model::metric::X_HEIGHT));
+        let kinds = [glyphcraft_model::metric::ASCENDER, glyphcraft_model::metric::X_HEIGHT];
+        font.metrics = kinds.iter().map(|kind| glyphcraft_model::MetricDef::new(kind)).collect();
         let bold = glyphcraft_model::Master { id: "bold".into(), name: "Bold".into(), ..font.masters[0].clone() };
         let (asc, x) = (font.metrics[0].id, font.metrics[1].id);
         let masters = std::sync::Arc::make_mut(&mut font.masters);

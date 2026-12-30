@@ -3774,10 +3774,11 @@ mod tests {
         font.version_major = 3;
         let family = "family name in `Duo-Bold.ufo`: `Duo Bold`, its own when opened, replaced by `Trio`";
         let major = "major version number in `Duo-Bold.ufo`: `2`, its own when opened, replaced by `3`";
-        // The minor number was not edited: the bold UFO keeps its own.
-        assert_eq!(replaced(&font), [family, major]);
+        // The two numbers are one version: with one of them edited, the bold UFO gets both.
+        let minor = "minor version number in `Duo-Bold.ufo`: `10`, its own when opened, replaced by `5`";
+        assert_eq!(replaced(&font), [family, major, minor]);
         let bold = String::from_utf8(write(&font).unwrap().ufos["Duo-Bold.ufo"]["fontinfo.plist"].clone()).unwrap();
-        assert!(["<string>Trio</string>", "<integer>3</integer>", "<integer>10</integer>"].iter().all(|v| bold.contains(v)), "{bold}");
+        assert!(["<string>Trio</string>", "<integer>3</integer>", "<integer>5</integer>"].iter().all(|v| bold.contains(v)), "{bold}");
 
         font.version_minor = 7;
         let minor = "minor version number in `Duo-Bold.ufo`: `10`, its own when opened, replaced by `7`";

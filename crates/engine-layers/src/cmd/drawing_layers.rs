@@ -482,18 +482,24 @@ mod tests {
     /// Backgrounds, versions and the backgrounds these hold themselves, called by each of [`MEANINGFUL`], twice where it counts.
     fn with_meaningful_names(s: &mut Session, glyph: &str, master: &str) {
         let mut x = 1000;
-        let mut draw = |s: &mut Session, layer: &str, side: &str| {
-            x += 10;
-            let nodes = json!([{"x": x, "y": 0}, {"x": x + 9, "y": 0}, {"x": x, "y": 9}]);
-            run(s, "path.addPath", json!({"glyph": glyph, "layer": layer, "side": side, "nodes": nodes}));
-        };
         for name in MEANINGFUL {
             let further = text(&run(s, "layers.addDrawingLayer", json!({"glyph": glyph, "master": master, "name": name})), "layer");
-            draw(s, &further, "foreground");
+            x += 10;
+            let nodes = json!([{"x": x, "y": 0}, {"x": x + 9, "y": 0}, {"x": x, "y": 9}]);
+            run(s, "path.addPath", json!({"glyph": glyph, "layer": further, "nodes": nodes}));
             let version = run(s, "layers.addBackupLayer", json!({"glyphs": [glyph], "master": master, "name": name}))["layer"].clone();
             let version = version.as_str().unwrap();
-            draw(s, version, "foreground");
-            draw(s, version, "background");
+            // No command changes a kept version, and each has to differ from the others here.
+            x += 20;
+            let drawn = |x: i32| glyphcraft_model::Shape::Path(glyphcraft_model::Path::rect(x.into(), 0.0, (x + 9).into(), 9.0));
+            s.edit("Draw", |font| {
+                let mut glyph = font.glyph_mut(glyph)?;
+                let layer = glyph.layers.iter_mut().find(|l| l.id == version).ok_or_else(|| crate::EngineError::Internal("no layer".into()))?;
+                layer.shapes.push(drawn(x - 10));
+                layer.info.background.get_or_insert_default().shapes.push(drawn(x));
+                Ok(())
+            })
+            .unwrap();
             run(s, "layers.rename", json!({"glyph": glyph, "layer": version, "side": "background", "name": name}));
         }
     }

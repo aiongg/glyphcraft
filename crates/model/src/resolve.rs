@@ -907,8 +907,9 @@ mod tests {
         let mut f = Font::new("R");
         f.source.format = SourceFormat::Ufo;
         f.units_per_em = 2000;
-        f.metrics.edit().push(MetricDef::new(metric::X_HEIGHT));
+        f.metrics = [metric::X_HEIGHT].iter().map(|kind| MetricDef::new(kind)).collect();
         let id = f.metrics[0].id;
+        Arc::make_mut(&mut f.masters)[0].metric_values = Default::default();
         Arc::make_mut(&mut f.masters)[0].metric_values.set(id, MetricValue { pos: 900.0, over: 0.0 });
         assert!(!f.state_left_out_heights(true), "the only one the font has is stated");
         assert!(f.state_left_out_heights(false));

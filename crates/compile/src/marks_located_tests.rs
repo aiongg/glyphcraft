@@ -198,8 +198,10 @@ fn an_intermediate_layer_without_anchors_leaves_the_layout_tables_as_they_are() 
     assert_ne!(tables(&font()), tables(&masters_only));
 }
 
+/// The composite is drawn at the master all the same, with the component where the default master has it. The `e` in it changes
+/// with the weight, so the mark goes where the `e` has its anchor.
 #[test]
-fn a_composite_without_a_layer_for_a_master_keeps_its_own_sources() {
+fn a_composite_without_a_layer_for_a_master_goes_with_its_component() {
     let mut f = font();
     edit(&mut f, "eogonek", |g| {
         g.layers.truncate(1);
@@ -208,5 +210,6 @@ fn a_composite_without_a_layer_for_a_master_keeps_its_own_sources() {
         g.layers.truncate(1);
     });
     let v = build(&f);
-    assert_eq!(along(&v, "eogonek", "acutecomb"), [(200.0, 500.0); 3]);
+    assert_eq!(along(&v, "eogonek", "acutecomb"), along(&v, "e", "acutecomb"));
+    assert_eq!(along(&v, "eogonek", "acutecomb"), [(200.0, 500.0), (260.0, 560.0), (300.0, 540.0)]);
 }
