@@ -19,7 +19,10 @@ use crate::work::{State, beside, doubtful};
 /// Of handwriting, one example is taken at the start and one more for each of so many, up to a limit.
 const ONE_MORE_IN: usize = 10;
 const MOST_AT_START: usize = 5;
-const THREADS: usize = 6;
+pub const THREADS: usize = 6;
+/// While the part Page is shown, rows are made with fewer threads, once nothing has changed for so many seconds.
+const THREADS_AHEAD: usize = 3;
+const STILL: f64 = 2.0;
 
 /// The examples a person took of one letter.
 #[derive(Clone, Default, PartialEq)]
@@ -75,6 +78,8 @@ pub struct Rows {
     taken: HashMap<String, Taken>,
     /// What `taken` was worked out for.
     taken_for: Option<(u64, Picks)>,
+    /// The state that was there last, and since when.
+    still: Option<(u64, f64)>,
 }
 
 fn letter<'a>(state: &'a State, (scan, line, letter): Place) -> Option<&'a Letter> {
@@ -99,8 +104,21 @@ fn key(state: &State, places: &[Place]) -> u64 {
 }
 
 impl Rows {
+    /// Makes the rows while another part is shown, so that they are there when Letters is opened.
+    pub fn go_ahead(&mut self, ui: &Ui, state: &State, picks: &Picks) {
+        let now = ui.input(|input| input.time);
+        let since = self.still.filter(|(version, _)| *version == state.version).map_or(now, |(_, since)| since);
+        self.still = Some((state.version, since));
+        if now - since >= STILL {
+            self.go_on(ui, state, picks, &[], THREADS_AHEAD);
+        } else {
+            ui.ctx().request_repaint_after_secs((STILL - now + since) as f32);
+            self.count_up(state, picks);
+        }
+    }
+
     /// Takes what is made in, and starts what is missing, the letters `first` before the others.
-    pub fn go_on(&mut self, ui: &Ui, state: &State, picks: &Picks, first: &[&str]) {
+    pub fn go_on(&mut self, ui: &Ui, state: &State, picks: &Picks, first: &[&str], threads: usize) {
         let ready = std::mem::take(&mut *self.ready.lock().unwrap_or_else(PoisonError::into_inner));
         let mut news = !ready.is_empty();
         for (name, key, row) in ready {
@@ -128,7 +146,7 @@ impl Rows {
             let key = self.keys.get(name).copied()?;
             (self.made.get(name).is_none_or(|row| row.key != key) && !self.making.contains_key(name)).then_some(key)
         };
-        let room = THREADS.saturating_sub(self.making.len());
+        let room = threads.saturating_sub(self.making.len());
         let next: Vec<(String, u64)> = if room == 0 {
             Vec::new()
         } else {

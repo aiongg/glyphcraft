@@ -13,7 +13,7 @@ use glyphcraft_scan::scripts::Script;
 use glyphcraft_widgets::blocks::turning;
 
 use crate::pictures::{Kept, Part, alpha, part};
-use crate::rows::{Picks, Row, Rows};
+use crate::rows::{Picks, Row, Rows, THREADS};
 use crate::work::State;
 
 const ROW: f32 = 80.0;
@@ -113,7 +113,7 @@ impl Letters {
             let last = ((view.bottom() / ROW).ceil().max(0.0) as usize).min(self.names.len());
             let seen: Vec<String> = self.names.get(first..last).unwrap_or_default().to_vec();
             let names: Vec<&str> = seen.iter().map(String::as_str).collect();
-            self.rows.go_on(ui, state, picks, &names);
+            self.rows.go_on(ui, state, picks, &names, THREADS);
             let mut room = IN_A_FRAME;
             for (at, name) in seen.iter().enumerate() {
                 let place = Rect::from_min_size(pos2(rect.left(), top + ROW * (first + at) as f32), vec2(rect.width(), ROW));
