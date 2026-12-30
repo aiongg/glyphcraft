@@ -20,7 +20,7 @@ use glyphcraft_widgets::kern_pairs::{self, pairs_of};
 
 use super::line;
 use super::spread::{Covered, Row, Said, Spread};
-use super::{Columns, Dragged, Letters, ROW, Shown, number, picture};
+use super::{Columns, Dragged, Letters, PICTURE, ROW, Shown, VALUE, number, picture};
 
 /// The height of the headings of the columns.
 const HEAD: f32 = 20.0;
@@ -53,6 +53,15 @@ impl Pair {
     fn sides(&self) -> Sides {
         (self.left.clone(), self.right.clone())
     }
+}
+
+/// How many columns of pairs fit `width`: each with its picture, its number, and two names as long as those listed, a long
+/// one cut.
+fn across(width: f32, needs: [f32; 3]) -> usize {
+    let [left, right, value] = needs;
+    let side = |need: f32| need.clamp(44.0, 90.0);
+    let column = PICTURE + side(left) + side(right) + value.max(VALUE) + 3.0 * gap::xs() + 4.0 * gap::s();
+    ((width / column).floor() as usize).max(1)
 }
 
 /// What is being typed into a row.
@@ -96,6 +105,8 @@ pub struct Pairs {
     /// The longest name of each side in the list and the longest number, and the room they need, measured in each frame.
     longest: [String; 3],
     needs: [f32; 3],
+    /// How many columns of pairs stand side by side: as many as fit the width.
+    across: usize,
     /// All pairs of the master, also those the search leaves out.
     total: usize,
     /// The name of the master whose kerning this one follows.
@@ -148,6 +159,7 @@ impl Pairs {
             let word = if upright { UPRIGHT.get(at).copied().unwrap_or(head.0) } else { head.0 };
             *need = wide(ui, name, size::WORDS).max(wide(ui, word, size::SMALL) + arrow) + 2.0;
         }
+        self.across = across(ui.available_width(), self.needs).min(self.rows.len().max(1));
         self.headings(ui, upright);
 
         let keys = ui.scope_id().with("pair keys");
@@ -222,30 +234,45 @@ impl Pairs {
         };
         let open = open.filter(|_| covered.is_some());
         let block = covered.as_ref().map_or(0.0, |covered| self.spread.height(covered, ui.available_width()));
+        let across = self.across.max(1);
         let count = self.rows.len();
-        let total = count as f32 * size::row(ROW) + block;
-        // Where a row starts, the open block lying under its row.
-        let top = |at: usize| at as f32 * size::row(ROW) + if open.is_some_and(|open| open < at) { block } else { 0.0 };
+        // Lines of `across` pairs; the open block lies under the line of its pair.
+        let lines = count.div_ceil(across);
+        let open_line = open.map(|open| open / across);
+        let total = lines as f32 * size::row(ROW) + block;
+        let top = |line: usize| line as f32 * size::row(ROW) + if open_line.is_some_and(|open| open < line) { block } else { 0.0 };
         let reveal = self.reveal.take();
         let scroll = ScrollArea::vertical().id_salt("pairs").auto_shrink(false).max_height(room).min_scrolled_height(size::row(ROW));
         let out = scroll.show_viewport(ui, |ui, view| {
-            // The row at a height: those under the block start later.
-            let row_at = |y: f32| {
-                let under = open.map_or(f32::MAX, |open| (open + 1) as f32 * size::row(ROW));
+            // The line at a height: those under the block start later.
+            let line_at = |y: f32| {
+                let under = open_line.map_or(f32::MAX, |open| (open + 1) as f32 * size::row(ROW));
                 let y = if y < under { y } else { (y - block).max(under - size::row(ROW)) };
                 (y.max(0.0) / size::row(ROW)) as usize
             };
-            let first = row_at(view.min.y).min(count);
-            let last = row_at(view.max.y).saturating_add(1).min(count);
+            let first = line_at(view.min.y).min(lines);
+            let last = line_at(view.max.y).saturating_add(1).min(lines);
             // The row may lie outside those drawn, so its place is counted from the top of the list.
             if let Some(row) = reveal {
-                let at = ui.cursor().top() + top(row);
+                let at = ui.cursor().top() + top(row / across);
                 ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), at..=at + size::row(ROW)), None);
             }
             ui.add_space(top(first));
-            for at in first..last {
-                self.row(ui, cx, at, acts);
-                if open == Some(at)
+            for line in first..last {
+                let from = line.saturating_mul(across);
+                let to = from.saturating_add(across).min(count);
+                if across == 1 {
+                    self.row(ui, cx, from, acts);
+                } else {
+                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::hover());
+                    let wide = rect.width() / across as f32;
+                    for at in from..to {
+                        let place = Rect::from_min_size(pos2(rect.left() + (at - from) as f32 * wide, rect.top()), vec2(wide, rect.height()));
+                        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(place).id_salt(("pair cell", at)));
+                        self.row(&mut cell, cx, at, acts);
+                    }
+                }
+                if let Some(at) = open.filter(|at| (from..to).contains(at))
                     && let (Some(index), Some(covered), Some((left, right)), Some(master)) = (&index, &covered, &sides, cx.master())
                 {
                     let row = Row { sides: (left, right), master, direction, follows: self.follows.is_some() };
@@ -346,12 +373,25 @@ impl Pairs {
 
     fn headings(&mut self, ui: &mut Ui, upright: bool) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(HEAD)), Sense::hover());
-        let columns = Columns::of(rect).fit(self.needs);
         let look = Look::of(ui);
         ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, look.line));
+        let across = self.across.max(1);
+        let wide = rect.width() / across as f32;
+        for nth in 0..across {
+            let own = Rect::from_min_size(pos2(rect.left() + nth as f32 * wide, rect.top()), vec2(wide, rect.height()));
+            // The sides of a row stand in from its ground.
+            let own = if across == 1 { own } else { own.shrink2(vec2(gap::s(), 0.0)) };
+            self.headings_over(ui, own, nth, upright);
+        }
+    }
+
+    /// The headings over the column `nth` of pairs.
+    fn headings_over(&mut self, ui: &mut Ui, rect: Rect, nth: usize, upright: bool) {
+        let columns = Columns::of(rect).fit(self.needs);
+        let look = Look::of(ui);
         for (at, cell) in [columns.left, columns.right, columns.value].into_iter().enumerate() {
             let Some(name) = HEADS.get(at).map(|head| if upright { UPRIGHT.get(at).unwrap_or(&head.0) } else { &head.0 }) else { continue };
-            let response = ui.interact(cell, ui.scope_id().with(("head", at)), Sense::click());
+            let response = ui.interact(cell, ui.scope_id().with(("head", nth, at)), Sense::click());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
             let sorted = self.sort.filter(|sort| sort.0 == at).map(|sort| sort.1);
             let colour = if sorted.is_some() || response.hovered() { look.text } else { look.quiet };
@@ -689,9 +729,16 @@ impl Pairs {
         let events = ui.input(|input| input.events.clone());
         for event in events {
             match event {
-                Event::Key { key: key @ (Key::ArrowUp | Key::ArrowDown), pressed: true, .. } => {
+                Event::Key { key: key @ (Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight), pressed: true, .. } => {
                     let last = self.rows.len().saturating_sub(1);
-                    let to = if key == Key::ArrowUp { self.current.saturating_sub(1) } else { self.current.saturating_add(1).min(last) };
+                    let across = self.across.max(1);
+                    let to = match key {
+                        Key::ArrowUp => self.current.checked_sub(across).unwrap_or(self.current),
+                        Key::ArrowDown => self.current.saturating_add(across).min(last),
+                        Key::ArrowLeft if across > 1 => self.current.saturating_sub(1),
+                        Key::ArrowRight if across > 1 => self.current.saturating_add(1).min(last),
+                        _ => continue,
+                    };
                     self.choose(cx, to);
                     self.reveal = Some(to);
                 }
