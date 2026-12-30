@@ -412,7 +412,7 @@ fn an_anchor_takes_one_position_in_all_masters_and_undo_takes_it_back() {
     s.edit("second master", |f| {
         let mut master = f.masters[0].clone();
         master.id = "m02".into();
-        f.masters.push(master);
+        std::sync::Arc::make_mut(&mut f.masters).push(master);
         let mut g = f.glyph_mut("A")?;
         let mut layer = g.layers[0].clone();
         layer.id = "m02".into();
