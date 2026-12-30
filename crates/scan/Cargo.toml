@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 glyphcraft-geom.workspace = true
+unicode-normalization.workspace = true

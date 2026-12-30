@@ -7,6 +7,7 @@
 
 use glyphcraft_geom::{Point, Vec2};
 
+pub use crate::Kind;
 use crate::raster::{Field, parts};
 use crate::{Error, Picture};
 
@@ -44,13 +45,6 @@ pub struct Example<'a> {
     pub anchor: Point,
     /// The letter was cut off from its neighbour.
     pub cut: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// The same sort of type printed again and again.
-    Print,
-    Handwriting,
 }
 
 pub struct Average {
