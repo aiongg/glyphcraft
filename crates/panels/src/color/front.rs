@@ -51,6 +51,8 @@ pub(super) struct Selected {
     /// The paths among them: a component has no stroke of its own.
     paths: Vec<usize>,
     colors: Colors,
+    /// Nothing is selected: these are all the shapes.
+    pub(super) whole: bool,
 }
 
 /// Where the colors of the components among some shapes come from.
@@ -157,7 +159,7 @@ impl Goes {
         }
         let paths = shapes.iter().copied().filter(|at| matches!(layer.shapes.get(*at), Some(Shape::Path(_)))).collect();
         let colors = Colors::of(font, layer, &layer.master, &shapes, true);
-        Goes::To(Selected { glyph: glyph.name.clone(), layer: id.to_owned(), shapes, paths, colors })
+        Goes::To(Selected { glyph: glyph.name.clone(), layer: id.to_owned(), shapes, paths, colors, whole })
     }
 
     pub(super) fn selected(&self) -> Option<&Selected> {
@@ -435,6 +437,8 @@ impl Front {
                 self.pair(ui, cx, selection, palette, why);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing = vec2(gap::xs(), gap::s());
+                    // The same height whatever the color says, so the list below stays where it is.
+                    ui.set_min_height(SEGMENT.y + 4.0 + 2.0 * (size::control() + gap::s()));
                     self.kinds(ui, cx, selection, palette, why);
                     let Some((on, told)) = selection else { return };
                     if !self.stroke && told.fill() == Some(Kind::Gradient) {

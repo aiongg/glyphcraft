@@ -5,6 +5,9 @@ mod front;
 pub(crate) use front::{paint_none, paint_ramp};
 mod list;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
 use egui::{Align, Layout, vec2};
 use glyphcraft_kit::controls::{icon_button, icon_toggle};
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
@@ -21,6 +24,44 @@ pub struct Color {
     list: List,
     /// The palette as it was when the pointer went down.
     held: Vec<Rgba>,
+    /// The undo step the last click on a color made.
+    painted: FirstClick,
+}
+
+/// The newest undo step before a click and after it.
+#[derive(Clone, Default)]
+struct FirstClick(Arc<[AtomicU64; 2]>);
+
+impl FirstClick {
+    /// Notes the newest step, before (0) or after (1) what the click runs.
+    fn note(&self, cx: &Cx<'_>, at: usize) {
+        let steps = self.0.clone();
+        cx.work(move |session, _, _| {
+            let newest = session.doc().ok().and_then(|doc| doc.history.undo.last()).map_or(0, |step| step.step);
+            if let Some(slot) = steps.get(at) {
+                slot.store(newest, Relaxed);
+            }
+            None
+        });
+    }
+
+    /// Takes back what the click did, leaving nothing to undo or redo.
+    fn take_back(&self, cx: &Cx<'_>) {
+        let steps = self.0.clone();
+        cx.work(move |session, _, _| {
+            let [before, after] = [0, 1].map(|at| steps.get(at).map_or(0, |step| step.swap(0, Relaxed)));
+            let newest = session.doc().ok().and_then(|doc| doc.history.undo.last()).map(|step| step.step);
+            if after != before && newest == Some(after) {
+                if let Err(error) = session.execute("edit.undo", &json!({})) {
+                    return Some(glyphcraft_kit::plain(&error));
+                }
+                if let Ok(doc) = session.doc_mut() {
+                    doc.history.redo.pop();
+                }
+            }
+            None
+        });
+    }
 }
 
 /// One palette of the answer.
@@ -75,13 +116,22 @@ impl Part for Color {
         rule(ui);
         let foot = size::foot() + 1.0;
         let room = (ui.available_height() - foot).max(size::control() * 3.0);
-        let chosen = self.list.show(ui, cx, &palettes, (goes.selected(), used), room);
+        // With nothing selected a click in the list only chooses the color.
+        let painted = goes.selected().filter(|selected| !selected.whole);
+        let used = used.filter(|_| painted.is_some());
+        let chosen = self.list.show(ui, cx, &palettes, (painted, used), room);
         if let Some(at) = chosen.used {
+            self.painted.note(cx, 0);
             match &goes {
-                Goes::To(selected) => self.front.use_color(cx, selected, at, None),
+                Goes::To(selected) if !selected.whole => self.front.use_color(cx, selected, at, None),
+                Goes::To(_) => {}
                 Goes::Lacks(lacking) => lacking.fill(cx, at),
                 Goes::No(why) => cx.say(why.as_str()),
             }
+            self.painted.note(cx, 1);
+        }
+        if chosen.opened {
+            self.painted.take_back(cx);
         }
         if let Some((pointer, row)) = chosen.dropped
             && let Some(selected) = goes.selected()
@@ -89,7 +139,7 @@ impl Part for Color {
         {
             self.front.drop_color(cx, selected, offset, row);
         }
-        self.foot(ui, cx, &palettes, used, goes.selected());
+        self.foot(ui, cx, &palettes, used, painted);
     }
 }
 
