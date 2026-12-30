@@ -62,6 +62,10 @@ commands:
                   target/i18n-report), what each language lacks in i18n/locales and in the shared
                   catalogs of a craft-i18n checkout (--dir or CRAFT_I18N_DIR), and write a catalog in a test language for the app's --language-file;
                   always succeeds
+  trace-bench [--out DIR] [--folder DIR] [--fonts DIR]
+                  trace letters drawn from the craft fonts, measure the outlines against the true ones and
+                  write sheets into DIR (default target/trace-bench); --folder also traces the PNG scans
+                  in DIR; a package of its own, so that it builds without the engine
   wasm            cargo check --target wasm32-unknown-unknown for every crate that must run in the browser
   corpus [--fetch]
                   list the pinned real-file test corpora; --fetch downloads them into corpus/ (git-ignored)
@@ -108,6 +112,17 @@ commands:
                   as .glyphs files with a README (default DIR: plan/local/testfonts/)
 ";
 
+/// `cargo xtask trace-bench`: the bench is a package of its own.
+fn trace_bench(args: &[&str]) -> Result<(), String> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let status = Command::new(cargo).args(["run", "--quiet", "--package", "glyphcraft-trace-bench", "--"]).args(args).current_dir(root()).status();
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(format!("trace-bench ended with {s}")),
+        Err(e) => Err(format!("trace-bench did not start: {e}")),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
@@ -136,6 +151,7 @@ fn main() -> ExitCode {
         Some("pathops-noop") => pathops_noop::run(&root(), &rest),
         Some("perf") => perf::run(&root(), &rest),
         Some("ico") => ico::run(&rest),
+        Some("trace-bench") => trace_bench(&rest),
         Some("testfonts") => testfonts::run(&root(), &rest),
         Some("-h" | "--help" | "help") | None => {
             print!("{USAGE}");

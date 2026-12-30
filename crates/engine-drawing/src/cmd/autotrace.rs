@@ -1,4 +1,4 @@
-//! Autotrace: a layer's placed image traced into outlines ([`glyphcraft_pathops::trace`]).
+//! Autotrace: a layer's placed image traced into outlines ([`glyphcraft_scan::outline`]).
 //! Rows: `glyph.autotraceImage`, and `image.getTracedOutline`, which gives the outline and changes nothing.
 //!
 //! The image file is read through the session's asset store and decoded within the trace's
@@ -10,9 +10,11 @@
 
 use glyphcraft_color::{AssetError, AssetStore};
 use glyphcraft_geom::{Affine, BezPath, Point, Vec2, round_point};
-use glyphcraft_model::{Image, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Font, Image, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Metrics, Node, NodeKind, Path, Shape, metric};
 use glyphcraft_pathops::trace::{self, Bitmap, TraceOptions};
 use glyphcraft_pathops::{Contour, contours_from_bez};
+use glyphcraft_scan::Picture;
+use glyphcraft_scan::outline::{self, Scale, Settings};
 use serde_json::{Value, json};
 
 use super::common::grid;
@@ -24,6 +26,9 @@ use crate::params::{Params, TargetKind};
 const SMOOTH_DEGREES: f64 = 3.0;
 /// Most skipped glyphs quoted when nothing could be traced.
 const MAX_LISTED: usize = 5;
+/// The type of an image is taken to be at most this many times its height: an image drawn small in the glyph is traced
+/// by its own size.
+const MOST_TYPE_PER_HEIGHT: f64 = 1.5;
 /// What a trace goes by that is not told.
 pub const TRACE_THRESHOLD: f64 = trace::DEFAULT_THRESHOLD;
 pub const TRACE_SMOOTHNESS: f64 = trace::DEFAULT_SMOOTHNESS;
@@ -74,7 +79,7 @@ fn traced_outline(s: &mut Session, value: &Value) -> Result<Value> {
     let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("no glyph `{name}`")))?;
     let layer = glyph.layers.iter().find(|l| l.id == layer_id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer_id}`")))?;
     let Some(picture) = glyph.picture_layer(layer) else { return Err(p.bad("the layer has no image")) };
-    let traced = trace_layer(s.assets().as_ref(), picture, &options, grid(font));
+    let traced = trace_layer(s.assets().as_ref(), picture, &options, (grid(font), cap_height(font, &picture.master)));
     crate::work::check()?;
     let paths = match traced {
         Ok(paths) => paths,
@@ -151,7 +156,7 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
             Err("the glyph is locked".to_string())
         } else if let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) {
             let picture = glyph.picture_layer(layer).unwrap_or(layer);
-            trace_layer(store.as_ref(), picture, &options, step).map_err(Untraced::message)
+            trace_layer(store.as_ref(), picture, &options, (step, cap_height(font, &picture.master))).map_err(Untraced::message)
         } else {
             Err("the glyph has no such layer".to_string())
         };
@@ -190,10 +195,36 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
     Ok(json!({"traced": traced, "skipped": skipped}))
 }
 
+/// The height of the capitals of a master, which is the size of the type an image is traced as.
+fn cap_height(font: &Font, master: &str) -> f64 {
+    let value = font.masters.iter().find(|m| m.id == master).and_then(|m| {
+        let definition = font.metrics.iter().find(|d| d.is_plain(metric::CAP_HEIGHT))?;
+        m.metric_values.on(definition.id).map(|v| v.pos)
+    });
+    value.unwrap_or_else(|| Metrics::defaults(font.source.format, font.units_per_em).cap_height)
+}
+
+/// The outline of the bitmap in its own pixels, y up; `type_px` is the height of the type in them.
+fn outline_of(bitmap: &Bitmap, type_px: f64, options: &TraceOptions) -> std::result::Result<Vec<BezPath>, glyphcraft_scan::Error> {
+    let picture = Picture::new(bitmap.width(), bitmap.height(), bitmap.darkness().to_vec())?;
+    let type_px = type_px.min(MOST_TYPE_PER_HEIGHT * f64::from(bitmap.height())).clamp(2.0, 1e5);
+    // Smoothness 0.25, the default, is the outline tracing's own tolerance and corner angle.
+    let loose = 0.5 + 2.0 * options.smoothness;
+    let settings = Settings {
+        tolerance: (options.smoothness != trace::DEFAULT_SMOOTHNESS).then(|| (outline::TOLERANCE_SHARE * type_px).max(0.45) * loose),
+        corners: outline::DEFAULT_CORNERS + 40.0 * (options.smoothness - trace::DEFAULT_SMOOTHNESS),
+        threshold: options.threshold,
+        speck: Some(options.speck),
+        ..Settings::default()
+    };
+    let scale = Scale { type_px, type_units: type_px, origin: Point::ZERO };
+    Ok(outline::trace(&picture, &scale, &settings, &|| crate::work::check().is_err())?.paths)
+}
+
 /// The traced paths of `layer`'s image, or why there are none.
-fn trace_layer(store: &dyn AssetStore, layer: &Layer, options: &TraceOptions, step: f64) -> std::result::Result<Vec<Path>, Untraced> {
+fn trace_layer(store: &dyn AssetStore, layer: &Layer, options: &TraceOptions, (step, cap): (f64, f64)) -> std::result::Result<Vec<Path>, Untraced> {
     let image = layer.info.image.as_ref().ok_or_else(|| Untraced::Unreadable("the layer has no image".into()))?;
-    let paths = trace_image(store, (image, &layer.master), options, step)?;
+    let paths = trace_image(store, (image, &layer.master), options, (step, cap))?;
     if paths.is_empty() {
         return Err(Untraced::Empty);
     }
@@ -217,7 +248,7 @@ fn trace_image(
     store: &dyn AssetStore,
     (image, master): (&Image, &str),
     options: &TraceOptions,
-    step: f64,
+    (step, cap): (f64, f64),
 ) -> std::result::Result<Vec<Path>, Untraced> {
     let unreadable = Untraced::Unreadable;
     let detailed = Untraced::TooDetailed;
@@ -242,7 +273,9 @@ fn trace_image(
     }
     // Reading a large picture takes a while, and tracing it a while more.
     crate::work::check().map_err(|e| unreadable(e.to_string()))?;
-    let traced = trace::trace(&bitmap, options).map_err(|e| detailed(e.to_string()))?;
+    let per_pixel = place.determinant().abs().sqrt();
+    let type_px = if per_pixel > 0.0 { cap.abs() / per_pixel } else { f64::from(bitmap.height()) };
+    let traced = outline_of(&bitmap, type_px, options).map_err(|e| detailed(e.to_string()))?;
     // A mirroring transform turns every contour round; turn them back.
     let mirrored = place.determinant() < 0.0;
     let mut out = Vec::new();
