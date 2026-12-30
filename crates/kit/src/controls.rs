@@ -60,6 +60,30 @@ pub fn idle_keys(ui: &Ui, id: Id) {
     }
 }
 
+/// As [`keys_free`] for Cut, Copy and Paste of a list: the tab or menu of the pages, which has the keys of a window that was
+/// just opened and does nothing with the clipboard, doesn't take them away.
+pub fn clip_free(ui: &Ui) -> bool {
+    let idle = ui.data(|data| data.get_temp::<Id>(idle_key(ui)));
+    fresh(ui) && ui.ctx().memory(|memory| memory.focused()).is_none_or(|focused| Some(focused) == idle) && !under_another(ui.ctx())
+}
+
+fn without_cut(at: ViewportId) -> Id {
+    Id::unique(("glyphcraft.no-cut", at))
+}
+
+/// Says in each frame that the rows that have the clipboard here are copied and pasted, not cut.
+pub fn no_cut(ui: &Ui) {
+    let ctx = ui.ctx();
+    let (at, now) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
+    ctx.data_mut(|data| data.insert_temp(without_cut(at), now));
+}
+
+/// Whether [`no_cut`] was said when the window `at` was drawn last.
+pub fn cut_left_out(ctx: &Context, at: ViewportId) -> bool {
+    let now = ctx.cumulative_pass_nr_for(at);
+    ctx.data(|data| data.get_temp::<u64>(without_cut(at))).is_some_and(|said| said.saturating_add(1) >= now)
+}
+
 /// What the footer of a window `picked`, else its `main` button after a Return that nothing took. craft's footer hears Return
 /// only while the keyboard is somewhere in it, or in a dialog, so a window that was just opened would not. Call it in each
 /// frame, after the footer: a button or field that had the keys a frame ago took this Return itself.

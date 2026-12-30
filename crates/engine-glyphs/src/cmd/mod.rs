@@ -65,7 +65,7 @@ pub mod view_export;
 
 pub use glyphcraft_engine_base::cmd::*;
 
-pub use self::clipboard_route::{flavour_of, over_another};
+pub use self::clipboard_route::{KERNING_GROUP_FORMAT, PDF_FORMAT, flavour_of, over_another};
 pub use self::glyph_set::copied_names;
 
 use serde_json::Value;

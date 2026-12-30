@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Kerning Pairs",
             [],
             None,
-            "{pairs?: [{left: name|\"@group\", right: name|\"@group\"}] (default: every pair), query?: {term?, match?, kind?, side?, glyphs?} (the pairs kerning.listPairs lists for it, in place of pairs), master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default ltr)} the pairs with their values as kerning-text (tab-separated `left right value` lines after a header, master and direction line), for the clipboard. Every named pair must exist → {text, count, master, direction}",
+            "{pairs?: [{left: name|\"@group\", right: name|\"@group\"}] (default: every pair), query?: {term?, match?, kind?, side?, glyphs?} (the pairs kerning.listPairs lists for it, in place of pairs), master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default ltr)} the pairs with their values as kerning-text (tab-separated `left right value` lines after a header, master, unitsPerEm and direction line), for the clipboard. Every named pair must exist → {text, count, master, direction}",
             has_doc,
             copy_pairs
         ),
@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Kerning Pairs",
             [],
             None,
-            "{text?: kerning-text, pairs?: [{left, right, value}] (exactly one of the two), master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default: the text's direction line, else ltr), onConflict?: \"ask\"|\"overwrite\"|\"keepExisting\" (default ask)} adds the pairs to the master. A pair the master has with another value is a conflict: overwrite replaces it, keepExisting leaves it, ask changes nothing when there is one and lists them. Values are rounded half up to whole units and must be from -32767 to 32767. Glyphs and groups the font lacks are pasted and listed. A text with the pairs of several directions is refused (file.importMetrics reads it). At most 500000 pairs → {master, direction, asked, added, overwritten, kept, unchanged, conflictCount, conflicts: [{left, right, value, existing}], unknownGlyphs, unknownGroups}",
+            "{text?: kerning-text, pairs?: [{left, right, value}] (exactly one of the two), master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default: the text's direction line, else ltr), onConflict?: \"ask\"|\"overwrite\"|\"keepExisting\" (default ask)} adds the pairs to the master. A pair the master has with another value is a conflict: overwrite replaces it, keepExisting leaves it, ask changes nothing when there is one and lists them. Values are rounded half up to whole units and must be from -32767 to 32767. Glyphs and groups the font lacks are pasted and listed. The values of a text that names other units per em than the font has are scaled to the font's before rounding. A text with the pairs of several directions is refused (file.importMetrics reads it). At most 500000 pairs → {master, direction, asked, added, overwritten, kept, unchanged, conflictCount, conflicts: [{left, right, value, existing}], unknownGlyphs, unknownGroups}",
             has_doc,
             paste_pairs
         ),
@@ -339,7 +339,8 @@ fn copy_pairs(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let name = font.master(&master)?.name.clone();
     let count = chosen.len();
-    let doc = KerningText { master: Some(name), direction: Some(direction), pairs: chosen, ..Default::default() };
+    let doc =
+        KerningText { master: Some(name), units_per_em: Some(font.units_per_em), direction: Some(direction), pairs: chosen, ..Default::default() };
     let text = kerning_text::write(&doc).map_err(|e| p.bad(e.to_string()))?;
     Ok(json!({ "text": text, "count": count, "master": master, "direction": direction.name() }))
 }
@@ -376,8 +377,10 @@ fn paste_pairs(s: &mut Session, p: &Value) -> Result<Value> {
             if !doc.more.is_empty() {
                 return Err(p.bad("`text` holds the pairs of several directions; import it with file.importMetrics"));
             }
+            // Values of a font with other units per em are scaled, as shapes are.
+            let scale = doc.units_per_em.map_or(1.0, |from| f64::from(font.units_per_em) / f64::from(from));
             for pair in &mut doc.pairs {
-                pair.value = pasted_value(pair.value).ok_or_else(|| {
+                pair.value = pasted_value(pair.value * scale).ok_or_else(|| {
                     p.bad(format!(
                         "`text`: the pair {} {} has the value {}; pasted values must be from -{MAX_KERN_VALUE} to {MAX_KERN_VALUE}",
                         pair.left.command(),
