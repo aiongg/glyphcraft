@@ -292,13 +292,15 @@ impl Export {
             None => "Export".to_owned(),
         };
         let buttons = [FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new(label, DialogRole::Accept).enabled(job.is_some())];
-        let (picked, left) = fit::foot(ui, |ui| {
-            let footer = FooterBar::buttons(buttons).show_footer(ui);
-            (footer.picked, footer.responses.iter().map(|button| button.rect.left_center()).min_by(|a, b| a.x.total_cmp(&b.x)))
+        let fonts = self.page == FONTS;
+        let picked = fit::foot(ui, |ui| {
+            let footer = FooterBar::buttons(buttons.clone()).show_footer_leading(ui, |ui, _| {
+                if fonts {
+                    self.sign(ui, cx, &checked);
+                }
+            });
+            footer.0.picked
         });
-        if let Some(left) = left.filter(|_| self.page == FONTS) {
-            self.sign(ui, cx, &checked, left);
-        }
         match or_return(ui, picked, job.is_some().then_some(1)) {
             Some(0) => cx.close(ID),
             Some(_) => {

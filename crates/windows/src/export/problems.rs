@@ -2,7 +2,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use egui::{Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, vec2};
+use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::lost_kerning::tells_pairs_left_out;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, sentence, size};
@@ -233,24 +234,26 @@ fn grouped(font: &Font, problems: Vec<Problem>) -> Vec<Problem> {
         *counts.entry(found).or_default() += 1;
     }
     let mut at: HashMap<_, usize> = HashMap::new();
-    let mut groups: Vec<(Vec<String>, Vec<Problem>)> = Vec::new();
+    // Each with the place its first row had.
+    let mut groups: Vec<(usize, Vec<String>, Vec<Problem>)> = Vec::new();
     let mut out = Vec::new();
     for problem in problems {
         match key(&problem).filter(|key| counts.get(key).is_some_and(|count| *count > 1)) {
             None => out.push(problem),
             Some(key) => {
                 let group = *at.entry(key).or_insert_with(|| {
-                    groups.push((Vec::new(), Vec::new()));
+                    groups.push((out.len(), Vec::new(), Vec::new()));
                     groups.len() - 1
                 });
-                if let Some((names, rows)) = groups.get_mut(group) {
+                if let Some((_, names, rows)) = groups.get_mut(group) {
                     names.extend(problem.row.glyph.clone());
                     rows.push(problem);
                 }
             }
         }
     }
-    for (mut names, rows) in groups {
+    // From the last, so that the places of those before stay.
+    for (place, mut names, rows) in groups.into_iter().rev() {
         // A glyph can have the same said of it more than once.
         let mut seen = BTreeSet::new();
         names.retain(|name| seen.insert(name.clone()));
@@ -262,7 +265,7 @@ fn grouped(font: &Font, problems: Vec<Problem>) -> Vec<Problem> {
             Settles::PuttingBack(_) => Settles::PuttingBack(names),
             _ => Settles::Nothing,
         };
-        out.push(one);
+        out.insert(place.min(out.len()), one);
     }
     out
 }
@@ -376,17 +379,6 @@ impl Export {
                 let row = ProblemRow { leads: true, ..row(font, false, None, "", &marks_words(out.marks.len()), "") };
                 out.problems.push(Problem { row, leads: Leads::Marks, settles: Settles::Nothing });
             }
-            for (key, one, many) in [("lost", "Loses its hinting", "Lose their hinting"), ("replaced", "Gets other hinting", "Get other hinting")] {
-                let names: Vec<String> = found
-                    .get("hinting")
-                    .into_iter()
-                    .flat_map(|hinting| list(hinting, key))
-                    .filter_map(|name| name.as_str().map(str::to_owned))
-                    .collect();
-                if !names.is_empty() {
-                    out.problems.push(several(font, false, if names.len() == 1 { one } else { many }, names));
-                }
-            }
             let (pairs, mut warnings): (Vec<&str>, Vec<&str>) =
                 list(found, "warnings").filter_map(Value::as_str).partition(|warning| tells_pairs_left_out(warning));
             if let Some(lost) = Lost::of(pairs.iter().copied()) {
@@ -414,6 +406,22 @@ impl Export {
         }
         out.problems = grouped(font, out.problems);
         out.problems.sort_by_key(|one| (!one.row.bad, place(&one.row.full)));
+        // What the fonts do to the hinting stands right under what stops them: it is seen before the export.
+        if let Some(Ok(found)) = answer.as_deref() {
+            let mut at = out.problems.iter().take_while(|one| one.row.bad).count();
+            for (key, one, many) in [("lost", "Loses its hinting", "Lose their hinting"), ("replaced", "Gets other hinting", "Get other hinting")] {
+                let names: Vec<String> = found
+                    .get("hinting")
+                    .into_iter()
+                    .flat_map(|hinting| list(hinting, key))
+                    .filter_map(|name| name.as_str().map(str::to_owned))
+                    .collect();
+                if !names.is_empty() {
+                    out.problems.insert(at, several(font, false, if names.len() == 1 { one } else { many }, names));
+                    at += 1;
+                }
+            }
+        }
         out
     }
 
@@ -457,18 +465,19 @@ impl Export {
         *self.listed.borrow_mut() = listed;
     }
 
-    /// Left of the buttons: a turning sign while the export is looked at, a red one while something stops it, which leads to
-    /// the reason.
-    pub(super) fn sign(&mut self, ui: &mut Ui, cx: &Cx<'_>, checked: &Checked, left: egui::Pos2) {
-        let place = Rect::from_center_size(pos2(left.x - gap::m() - size::ICON / 2.0, left.y), vec2(size::ICON, size::ICON));
+    /// At the start of the row of the buttons: a turning sign as long as the export is looked at, a red one when something
+    /// stops it, which leads to the reason.
+    pub(super) fn sign(&mut self, ui: &mut Ui, cx: &Cx<'_>, checked: &Checked) {
+        let (place, response) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
+        let place = Rect::from_center_size(place.center(), vec2(size::ICON, size::ICON));
         if checked.checking {
             egui::Spinner::new().paint_at(ui, place);
         } else if checked.stops {
-            let response = ui.interact(place, ui.scope_id().with("stops"), Sense::click());
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Show what stops the export"));
             icons::paint(ui.painter(), place.center(), "error", size::ICON, Look::of(ui).bad);
             if let Some(at) = checked.problems.iter().position(|one| one.row.bad)
                 && response.clicked()
+                && fresh(ui)
             {
                 self.go_to(ui, cx, checked, at);
             }

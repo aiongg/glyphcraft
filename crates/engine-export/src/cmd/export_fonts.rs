@@ -205,7 +205,20 @@ fn shared_in_run(warning: &str) -> Option<&str> {
 const MAX_PARTLY: usize = 100;
 
 fn check(s: &mut Session, v: &Value) -> Result<Value> {
-    let s: &Session = s;
+    let (mut out, unanchored) = looked_at(s, v)?;
+    // Shaping needs the finished font, which is built and kept in the session.
+    let mut without = Vec::new();
+    for one in unanchored {
+        if !placed(s, &one.master, &one.text)? {
+            without.push(one.entry);
+        }
+    }
+    out.insert("marksWithoutPlace".into(), Value::Array(without));
+    Ok(Value::Object(out))
+}
+
+/// Everything the check says but the marks, and the marks the anchors give no place.
+fn looked_at(s: &Session, v: &Value) -> Result<(Map<String, Value>, Vec<mark_places::Unanchored>)> {
     let p = Params::new("file.exportFontsCheck", v)?;
     let Runs { list, .. } = read_runs(&p)?;
     let doc = s.doc()?;
@@ -314,14 +327,7 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     {
         out.insert("installedElsewhere".into(), json!(found));
     }
-    let mut without = Vec::new();
-    for one in unanchored {
-        if !placed(s, &one.master, &one.text)? {
-            without.push(one.entry);
-        }
-    }
-    out.insert("marksWithoutPlace".into(), Value::Array(without));
-    Ok(Value::Object(out))
+    Ok((out, unanchored))
 }
 
 /// Whether the finished font at `master` places the mark that ends `text`.
