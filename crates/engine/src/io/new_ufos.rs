@@ -13,9 +13,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use glyphcraft_io_ufo::designspace;
-use glyphcraft_model::{Font, Master};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Family, Font, Master};
 
 use super::{Place, SaveFormat, named_ufos, occupied, places, safe_join_relative, write_allowed};
 use crate::{EngineError, Result};
@@ -44,6 +46,16 @@ pub(crate) struct NewUfos {
     names: BTreeMap<String, String>,
     /// The names that are taken, in lower case: many disks take upper and lower case for the same.
     taken: BTreeSet<String>,
+}
+
+/// States the name of its UFO, of `files`, for each master that has none yet. The others keep theirs as they are spelled.
+fn name_nameless(font: &mut Font, files: &[String]) {
+    let nameless = |m: &Master| m.extra.get(Family::Designspace, "filename").is_none();
+    if font.masters.iter().any(nameless) {
+        for (m, file) in Arc::make_mut(&mut font.masters).iter_mut().zip(files).filter(|(m, _)| nameless(m)) {
+            m.extra.insert(Family::Designspace, "filename", Value::String(file.as_str().into()));
+        }
+    }
 }
 
 fn places_of(ufos: &[PathBuf]) -> BTreeSet<Place> {
@@ -75,7 +87,8 @@ impl NewUfos {
         Self::new(path, false, original, known, own)
     }
 
-    /// Gives the UFOs of `font`, the one the save writes, their names. Masters that share a UFO and came to differ get
+    /// Gives the UFOs of `font`, the one the save writes, their names, which its masters keep: with another family name later
+    /// the font still is in the same files. Masters that share a UFO and came to differ get
     /// one each here, as the save would give them.
     pub(crate) fn rename_written(&mut self, font: &mut Font) -> Result<()> {
         let mut first = BTreeMap::new();
@@ -115,6 +128,7 @@ impl NewUfos {
     fn apply(&mut self, font: &mut Font, files: &[String]) -> Result<bool> {
         // A save under the same name leaves the names as they are spelled.
         if !self.copy && files.iter().all(|file| self.is_free(file)) {
+            name_nameless(font, files);
             return Ok(false);
         }
         self.taken.extend(files.iter().map(|f| designspace::place_text(f).to_lowercase()));
@@ -123,6 +137,8 @@ impl NewUfos {
         if renamed {
             // All of them: a name the writer makes depends on those the other masters have.
             designspace::give_ufos(font, &new);
+        } else {
+            name_nameless(font, files);
         }
         Ok(renamed)
     }

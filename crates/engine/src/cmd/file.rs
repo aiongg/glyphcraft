@@ -622,7 +622,7 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
     }
     // It becomes the saved state of the document.
     let mut ids = doc.ids;
-    font = ids.of_document(&font, &[&doc.font, &doc.saved]).into_owned();
+    font = ids.of_document(&font, &[&doc.saved, &doc.font]).into_owned();
     if name == "default" {
         return Err(p.bad("`layer` names a layer other than the default one, which a save writes anyway"));
     }
@@ -798,6 +798,7 @@ pub(super) fn prepare(
     let kept = doc.ext::<crate::io::ParkedFiles>();
     let (mut losses, parked) = crate::io::place_files(font, format, kept);
     crate::io::keep_advances(font, format);
+    crate::io::keep_heights(font, format);
     crate::io::keep_sequences(font, format);
     crate::io::keep_anchors(font, format);
     crate::io::keep_lists(font, format);
