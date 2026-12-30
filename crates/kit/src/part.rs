@@ -194,6 +194,8 @@ pub struct Registry {
     /// Run after every frame that is drawn, for what the window does by itself after a change, such as taking it to other
     /// glyphs. It gives what the window says, if anything.
     pub follow: Option<Follow>,
+    /// Run in the window of a font with every frame, whatever it shows, for work on the font beside the window.
+    pub beside: Vec<fn(&Ui, &Cx<'_>)>,
     /// Run once when the app starts, after the settings are read. A menu row's state can't ask for them.
     pub begin: Vec<fn(&Session)>,
     /// Looks for something in the background when the app starts, after the settings are read. What it sends is the number

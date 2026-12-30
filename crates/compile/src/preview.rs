@@ -185,7 +185,7 @@ impl<'a> Prepared<'a> {
 }
 
 impl Stages {
-    fn run(font: &Font, target: &Target, options: &Options, gpos: bool) -> Result<Self, CompileError> {
+    pub(crate) fn run(font: &Font, target: &Target, options: &Options, gpos: bool) -> Result<Self, CompileError> {
         Self::run_with(font, target, options, LayoutOptions { gpos, debug_lookups: gpos, ..Default::default() })
     }
 

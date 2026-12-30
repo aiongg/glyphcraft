@@ -31,7 +31,7 @@ use super::*;
 use crate::interp_cache::MAX_VIEW_GLYPHS;
 use crate::params::Params;
 use crate::prelude::*;
-use crate::preview_shapers::{PreviewPlace, full_shaper};
+use crate::preview_shapers::{PreviewPlace, text_shaper};
 
 /// Font sizes, in points.
 pub(super) const SIZE_RANGE: std::ops::RangeInclusive<f64> = 4.0..=1_000.0;
@@ -248,15 +248,25 @@ pub(super) type Finder<'a> = &'a mut dyn FnMut(&PreviewShaper) -> Vec<u16>;
 /// `finder` the shaper holds the positions of the glyphs it finds, else those of every glyph.
 pub(super) fn at(s: &mut Session, p: &Params, place: &Place, names: &[String], color: bool, finder: Option<Finder<'_>>) -> Result<At> {
     let (view, master) = super::preview_line::view_at(s, p, place, names, color)?;
-    let (shaper, message) = match (finder, place) {
-        (Some(finder), _) => split(crate::live_lines::shaper(s, place, finder)?),
-        (None, Place::Master(m)) => split(full_shaper(s, &PreviewPlace::Master(m.clone()))?),
-        (None, Place::Instance(i)) => split(full_shaper(s, &PreviewPlace::Instance(*i))?),
+    let made = finder.map(|finder| crate::live_lines::shaper(s, place, finder)).transpose()?;
+    let (shaper, message) = match (made, place) {
+        (Some(Ok(shaper)), _) => (Some(shaper), None),
+        (Some(Err(why)), Place::Location(_)) => split(Err(why)),
+        (_, Place::Master(m)) => as_far_as_right(s, &PreviewPlace::Master(m.clone()))?,
+        (_, Place::Instance(i)) => as_far_as_right(s, &PreviewPlace::Instance(*i))?,
         (None, Place::Location(_)) => {
             (None, Some("This text is laid out by code point at a location: no preview font is compiled there".to_string()))
         }
     };
     Ok(At { view, master, shaper, message })
+}
+
+/// The shaper at `place`; while the feature code has an error, one of what is right in it, with a sentence that says so.
+pub(super) fn as_far_as_right(s: &mut Session, place: &PreviewPlace) -> Result<(Option<Arc<PreviewShaper>>, Option<String>)> {
+    Ok(match text_shaper(s, place)? {
+        Ok(made) => (Some(made.shaper), made.wrong.map(|why| format!("The text is shaped as far as the feature code is right: {why}"))),
+        Err(why) => split(Err(why)),
+    })
 }
 
 fn split(made: std::result::Result<Arc<PreviewShaper>, String>) -> (Option<Arc<PreviewShaper>>, Option<String>) {

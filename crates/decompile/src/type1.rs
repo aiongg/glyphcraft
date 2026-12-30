@@ -2155,7 +2155,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
     };
     crate::cid::import(ps, &mut font, &mut warnings);
     font.check()?;
-    Ok(Decompiled { font, warnings, assets: Default::default() })
+    Ok(Decompiled { font, warnings, assets: Default::default(), layout: None })
 }
 
 /// The highest or lowest on-curve or off-curve point of a glyph's paths.

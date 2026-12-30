@@ -445,7 +445,7 @@ struct Set<'a> {
 impl<'a> Set<'a> {
     /// The names of the accents, which stand on the letter before them.
     fn marks(&self) -> Option<&'a HashSet<String>> {
-        self.compiled.map(|compiled| &compiled.marks)
+        self.compiled.map(|compiled| &*compiled.marks)
     }
 
     fn shaping(&self, master: &str) -> Option<Shaping<'a>> {

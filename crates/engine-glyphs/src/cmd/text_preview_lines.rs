@@ -25,6 +25,7 @@ use crate::finished::is_left_out_at;
 use crate::interp_cache::{SessionInterpExt as _, unblended};
 use crate::live_lines::Wanted;
 use crate::params::Params;
+use crate::preview_shapers::PreviewPlace;
 
 /// Most lines of one call.
 pub const MAX_LINES: usize = 2_000;
@@ -281,9 +282,15 @@ impl<'a> Shape<'a> {
     /// The lines as `made` shapes them, or side by side when there is no shaper; `widths` go before those of the shaper.
     fn finish(&self, s: &mut Session, made: crate::live_lines::Made, widths: &HashMap<String, i32>) -> Result<Lines> {
         let (ask, units_per_em) = (self.ask, self.units_per_em);
-        let shaper = match made {
-            Ok(shaper) => shaper,
-            Err(why) => {
+        let standin = match (&made, &ask.place) {
+            (Err(_), Place::Master(m)) => super::text_preview::as_far_as_right(s, &PreviewPlace::Master(m.clone()))?,
+            (Err(_), Place::Instance(i)) => super::text_preview::as_far_as_right(s, &PreviewPlace::Instance(*i))?,
+            _ => (None, None),
+        };
+        let (shaper, wrong) = match (made, standin) {
+            (Ok(shaper), _) => (shaper, None),
+            (Err(_), (Some(shaper), wrong)) => (shaper, wrong),
+            (Err(why), _) => {
                 let names = plain_names(s, &self.font, &ask.lines);
                 let dress = Dress::of(s, &ask.place, &names)?;
                 let lines = names.iter().map(|line| plain_line(line, &dress, units_per_em, ask.rtl)).collect();
@@ -295,7 +302,7 @@ impl<'a> Shape<'a> {
         for line in &mut lines {
             strings::hold(line, &|name| dress.anchors(name));
         }
-        let message = lines.iter().find_map(|l| l.error.clone()).or_else(|| self.marks_left_out(&shaper, &lines, &dress));
+        let message = wrong.or_else(|| lines.iter().find_map(|l| l.error.clone())).or_else(|| self.marks_left_out(&shaper, &lines, &dress));
         Ok(Lines { units_per_em, shaped: true, message, passing: false, lines })
     }
 }

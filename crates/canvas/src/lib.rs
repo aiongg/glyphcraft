@@ -53,6 +53,7 @@ pub mod edit;
 mod editing;
 mod faults;
 mod features;
+pub use features::read_features;
 mod foot;
 mod gaps;
 mod grips;
@@ -623,6 +624,9 @@ impl Part for Canvas {
         editing::follow_alone(&page);
         editing::show(ui, &page);
         letters::heading(ui, &page);
+        if let Some(compiled) = &compiled {
+            letters::waiting(ui, &page, compiled);
+        }
         if strip.is_positive() {
             self.strip.show(ui, strip, &page, tab, false);
         }

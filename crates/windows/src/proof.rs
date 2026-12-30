@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use base64::Engine as _;
 use egui::{Rect, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
+use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, text_shaper};
 use glyphcraft_kit::state::Features;
 use glyphcraft_kit::{Cx, Direction as Way, FilePick, Part, Room, Value, gap, json, plain};
 use glyphcraft_textlayout::layout::{LENGTH_RANGE, Options, layout};
@@ -583,9 +583,9 @@ fn build(cx: &Cx<'_>, want: &Want) -> Result<Value, &'static str> {
 /// sheets as they need.
 fn set_line(session: &mut Session, set: &Set, one_sheet: bool) -> Result<Value, &'static str> {
     const UNSET: &str = "The line cannot be set.";
-    // Code with errors leaves the letters as they were typed.
+    // While the code has errors the lines are set with what is right in it.
     let place = PreviewPlace::Master(set.master.clone());
-    let shaper = if set.features.any() { full_shaper(session, &place).ok().and_then(Result::ok) } else { None };
+    let shaper = if set.features.any() { text_shaper(session, &place).ok().and_then(Result::ok).map(|made| made.shaper) } else { None };
     let active: Vec<_> = set.features.on.iter().filter_map(|on| tag(on)).collect();
     let localized = set.features.language.as_ref().and_then(|(script, language)| Some((tag(script)?, tag(language)?)));
     let font = session.font().map_err(|_| UNSET)?;

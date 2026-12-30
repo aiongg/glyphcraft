@@ -79,7 +79,7 @@ const JOINING_SCRIPTS: &[&[u8; 4]] =
 /// A compiled preview font ready for Edit View: the shaping font, the names of its glyphs and its
 /// substitution features. Build it once per preview font and share it.
 pub struct PreviewShaper {
-    font: ShapingFont,
+    font: Arc<ShapingFont>,
     names: Arc<[Arc<str>]>,
     ids: Arc<HashMap<Arc<str>, u16>>,
     private_use: Arc<HashMap<u16, u32>>,
@@ -147,7 +147,7 @@ impl PreviewShaper {
         let marks = Arc::new(font.marks());
         Ok(Self {
             marks,
-            font,
+            font: Arc::new(font),
             names,
             ids: Arc::new(ids),
             private_use: Arc::new(reverse),
@@ -176,7 +176,7 @@ impl PreviewShaper {
     /// Another state of the preview font, with the same glyphs and features: only `bytes` differ.
     pub fn with_bytes(&self, bytes: Arc<[u8]>) -> Result<Self, ShapeError> {
         Ok(Self {
-            font: self.font.with_bytes(bytes)?,
+            font: Arc::new(self.font.with_bytes(bytes)?),
             names: Arc::clone(&self.names),
             ids: Arc::clone(&self.ids),
             private_use: Arc::clone(&self.private_use),
@@ -186,6 +186,32 @@ impl PreviewShaper {
             code: OnceLock::new(),
             shaped: Mutex::default(),
         })
+    }
+
+    /// The same font after some of its glyphs got other names: `(before, after)`.
+    pub fn renamed(&self, names: &HashMap<String, String>) -> Self {
+        let new = |name: &Arc<str>| names.get(&**name).map_or_else(|| Arc::clone(name), |new| Arc::from(new.as_str()));
+        let names: Arc<[Arc<str>]> = self.names.iter().map(new).collect();
+        let mut ids = HashMap::with_capacity(names.len());
+        for (gid, name) in (0u16..=u16::MAX).zip(names.iter()) {
+            ids.entry(Arc::clone(name)).or_insert(gid);
+        }
+        Self {
+            font: Arc::clone(&self.font),
+            names,
+            ids: Arc::new(ids),
+            private_use: Arc::clone(&self.private_use),
+            features: self.features.clone(),
+            marks: Arc::clone(&self.marks),
+            generated: self.generated.clone(),
+            code: OnceLock::new(),
+            shaped: Mutex::default(),
+        }
+    }
+
+    /// The names of the glyphs that are marks.
+    pub fn marks(&self) -> impl Iterator<Item = &Arc<str>> {
+        self.marks.iter().filter_map(|gid| self.glyph_name(*gid))
     }
 
     /// The font's feature tags, each once.
@@ -570,7 +596,7 @@ impl Run {
                 by_character: true,
             };
             let code = shaper.code();
-            let font = code.map_or(&shaper.font, |code| &code.font);
+            let font = code.map_or(&*shaper.font, |code| &code.font);
             let mut glyphs = match glyphcraft_shaping::shape(font, &shape_request) {
                 Ok(g) => g,
                 Err(e) => {

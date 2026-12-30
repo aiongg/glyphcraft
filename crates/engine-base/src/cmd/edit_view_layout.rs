@@ -11,7 +11,7 @@ use super::layer_display::vertical_span;
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;
-use crate::preview_shapers::{PreviewPlace, full_shaper};
+use crate::preview_shapers::{PreviewPlace, TextShaper, text_shaper};
 use crate::text_session::{SessionTextExt, TextSession};
 
 /// The setting that sets where Edit View text wraps, in thousandths of an em.
@@ -143,9 +143,9 @@ pub fn lay_out_tab(s: &mut Session, p: &Params, tab: &str) -> Result<TabLayout> 
     }
     // Edit View shapes only while a feature is on; the shaper is the master's whole preview font, so features that move letters show too.
     let (active, localized) = (session.features.active_tags(), session.features.localized_tags());
-    let made = if session.features.any() { Some(full_shaper(s, &PreviewPlace::Master(master.id.clone()))?) } else { None };
+    let made = if session.features.any() { Some(text_shaper(s, &PreviewPlace::Master(master.id.clone()))?) } else { None };
     let shaping = match &made {
-        Some(Ok(shaper)) => Some(Shaping { shaper: shaper.as_ref(), active: &active, localized }),
+        Some(Ok(made)) => Some(Shaping { shaper: made.shaper.as_ref(), active: &active, localized }),
         _ => None,
     };
     let options = Options {
@@ -159,7 +159,7 @@ pub fn lay_out_tab(s: &mut Session, p: &Params, tab: &str) -> Result<TabLayout> 
         ..Default::default()
     };
     let mut layout = glyphcraft_textlayout::layout(&font, &master.id, &text, &options).map_err(|e| p.bad(e.to_string()))?;
-    if let Some(Err(why)) = &made {
+    if let Some(Err(why) | Ok(TextShaper { wrong: Some(why), .. })) = &made {
         layout.shaping_error.get_or_insert_with(|| why.clone());
     }
     let span = vertical_span(&font, master);

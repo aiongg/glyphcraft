@@ -91,8 +91,8 @@ pub use extra::{Extra, ExtraEntry, Family};
 pub use features::{Features, Group, Snippet};
 pub use font::{
     AlignmentZone, Axis, AxisLabel, AxisRange, EXPORT_AS_STATIC, FileStore, Font, FontInfo, GlyphMut, GlyphTable, Guide, INCLUDE_IN_VARIABLE,
-    Instance, LangName, LocationLabel, MAX_LOCATION_LABELS, Master, MetricDef, MetricValue, NameParts, NumberDef, Settings, Source, SourceFormat,
-    StemDef, StyleClass, StyleMapStated, metric, read_glyphs,
+    Instance, LangName, LayoutTables, LocationLabel, MAX_LOCATION_LABELS, Master, MetricDef, MetricValue, NameParts, NumberDef, OpenedLayout,
+    Settings, Source, SourceFormat, StemDef, StyleClass, StyleMapStated, metric, read_glyphs,
 };
 pub use glyph::{Anchor, Component, Glyph, HELD_KEY, Layer, Node, NodeKind, Path, RawShape, Shape, Transform};
 pub use glyph_info::{ColorLabel, GlyphInfo, GlyphInfoBox, MetricsKeys, PartProperty};

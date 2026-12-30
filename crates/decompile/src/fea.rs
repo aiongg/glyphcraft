@@ -217,6 +217,10 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
         ));
     }
     crate::anchors::apply(&found, &rebuilt.mark_dropped, d);
+    // The pair lookups are either all in the code or all in the kerning.
+    let from_kerning = kerning.known.keys().filter(|_| !d.font.kerning.is_empty()).copied();
+    let given_back: BTreeSet<u16> = from_kerning.chain(rebuilt.mark_dropped.iter().copied()).collect();
+    d.layout = Some(crate::ReadLayout { names: names.clone(), given_back: given_back.into_iter().collect() });
     if let Some(gdef) = crate::anchors::read_gdef(font, names.len()) {
         let given = crate::anchors::apply_gdef(&gdef, layers, d);
         strip_gdef(&mut rebuilt.features, given.classes, given.all);

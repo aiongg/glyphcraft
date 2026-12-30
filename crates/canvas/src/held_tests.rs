@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Anchor, Font, Glyph, GlyphTable, Layer};
@@ -26,7 +27,7 @@ fn a_drag_of_the_anchor_of_an_accent_keeps_the_accent_in_its_place() {
     let mut desk = Desk::default();
     let id = desk.open(&["a".to_owned(), "acutecomb".to_owned()]).unwrap();
     let mut compiled = Compiled::default();
-    compiled.marks = HashSet::from(["acutecomb".to_owned()]);
+    compiled.marks = Arc::new(HashSet::from(["acutecomb".to_owned()]));
     let compiled = Rc::new(compiled);
     let mut kept = Kept::default();
     let mut x = |session: &Session, held: bool| {

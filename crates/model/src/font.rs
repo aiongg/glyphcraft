@@ -3,7 +3,7 @@
 //! [`NameParts::joined`] ports the master name rule of glyphsLib's `GSFontMaster._joinName`
 //! (`glyphsLib/classes.py`, version 6.15.0, Apache-2.0).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, OnceLock};
 
@@ -58,6 +58,35 @@ pub struct Source {
     /// back. Stored only when set.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truetype_outlines: bool,
+    /// The layout tables of the compiled font the document was opened from. Not stored in a file.
+    #[serde(skip)]
+    pub opened_layout: OpenedLayout,
+}
+
+/// What text is shaped with in a font just opened from a compiled one, before its feature code is compiled and when that has
+/// an error: the font's own layout tables. They hold only while the document has the glyphs and the feature code it was
+/// opened with ([`LayoutTables::of`]); after such an edit only a compile tells how text is shaped.
+#[derive(Clone, Debug, Default)]
+pub struct OpenedLayout(pub Option<Arc<LayoutTables>>);
+
+/// Two fonts that differ in nothing else are the same: the tables only stand in for a compile.
+impl PartialEq for OpenedLayout {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// See [`OpenedLayout`].
+#[derive(Debug, Default)]
+pub struct LayoutTables {
+    /// A font of the layout tables and of what a shaper reads beside them: `cmap`, the advances and the counts.
+    pub font: Vec<u8>,
+    /// The names of its glyphs that the document does not have, by glyph id. The others are the document's, in its order.
+    pub gone: BTreeMap<u16, String>,
+    /// The `GPOS` lookups the document's kerning and anchors were read from.
+    pub given_back: Vec<u16>,
+    /// Stands for the glyphs and the feature code of the document as it was opened.
+    pub of: u64,
 }
 
 impl Source {

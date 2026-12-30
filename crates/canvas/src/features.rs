@@ -1,15 +1,27 @@
-//! The features of the font the lines are set with, and their menu at the foot of the tab. The lines are shaped with a compile
-//! of the feature code that is made beside the window: again when the code or the names of the glyphs have changed.
+//! The features of the font the lines are set with, and their menu at the foot of the tab.
+//!
+//! The lines are shaped with a compile of the feature code that is made beside the window: when the font is opened, and again when
+//! the code or the names of the glyphs have changed. The master that shows comes first, the others where the code differs in them
+//! follow one by one, and each counts as soon as it is there. Kerning and anchors are not read from it: the lines take them from
+//! the font as it is. Until a compile is done the lines go on with what they had:
+//!
+//! | when | shaped with |
+//! |---|---|
+//! | a compiled font was just opened | the layout tables of its file |
+//! | any other font was just opened | nothing yet: the turning ring stands beside the line |
+//! | after an edit | the compile before, with new names for renamed glyphs; the ring only when it takes long |
+//! | the code has an error | the compile before, or the tables of the file; without one that knows all glyphs, the code without its faulty parts |
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use egui::Ui;
-use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::engine::model::{Font, GlyphTable};
 use glyphcraft_kit::engine::prelude::SessionFeaturesExt as _;
-use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, code_differs_by_master, full_shaper};
+use glyphcraft_kit::engine::preview_shapers::{FeatureSummary, PreviewPlace, code_differs_by_master, full_shaper, opened, text_shaper, text_state};
 use glyphcraft_kit::engine::{DocState, Session, feature_name, language_name, script_name};
 use glyphcraft_kit::menu::{menu_check, menu_line, menu_row, menu_words};
 use glyphcraft_kit::state::Features;
@@ -23,21 +35,26 @@ use glyphcraft_widgets::{Beside, ChangedGlyphs, changed_sign};
 const MOST: usize = 128;
 /// The features that put accents on letters.
 const MARKS: [&str; 4] = ["mark", "mkmk", "abvm", "blwm"];
-/// The most masters that are compiled for the places of their accents and the distances in the code.
+/// The most names of what is left out of faulty code that the red sign gives.
+const NAMED: usize = 6;
+/// The most masters besides the first that are compiled for the places of their accents and the distances in the code.
 const MOST_MASTERS: usize = 6;
 
-/// What a compile of the feature code gave.
+/// What the lines are shaped with. Before the first compile of a font opened from a compiled one these are its own layout tables.
 #[derive(Clone, Default)]
 pub(crate) struct Compiled {
-    /// The state of the font it read ([`Shaped::state`]).
-    of: u64,
-    /// `None` when the font has no features; that of the compile before while the code has an error.
+    /// The state of the font it read ([`state_of`]); `None` before the first compile.
+    of: Option<u64>,
+    /// `None` when the font has no features, or nothing shapes it yet.
     shaper: Option<Arc<PreviewShaper>>,
-    /// Those of the other masters, where the code itself says where accents stand or how far apart letters are, and says so for
-    /// each master.
+    /// The master of `shaper`.
+    master: String,
+    /// Those of the other masters, where the code can place accents, space or replace letters otherwise in each.
     others: HashMap<String, Arc<PreviewShaper>>,
+    /// The other masters that are still to be compiled.
+    waiting: Vec<String>,
     /// The glyphs that are accents.
-    pub marks: HashSet<String>,
+    pub marks: Arc<HashSet<String>>,
     /// The font as it was compiled, where its code says where accents stand.
     placed: Option<Arc<Font>>,
     /// The features that replace, space or move letters: tag and name.
@@ -46,6 +63,10 @@ pub(crate) struct Compiled {
     languages: Vec<(String, String)>,
     /// What is wrong with the code.
     wrong: Option<String>,
+    /// `shaper` is made of a part of the code, as the rest has errors.
+    partly: bool,
+    /// The font has changed since, or nothing was compiled yet, and that has taken a moment.
+    late: bool,
 }
 
 impl Compiled {
@@ -56,76 +77,191 @@ impl Compiled {
 
     /// The font whose features say where the accents of `master` stand, those its code places among them.
     pub fn placed_in(&self, master: &str) -> Option<&Font> {
-        let first = self.placed.as_deref()?;
-        (self.others.contains_key(master) || first.masters.first().is_some_and(|own| own.id == master)).then_some(first)
+        self.placed.as_deref().filter(|_| self.master == master || self.others.contains_key(master))
+    }
+
+    /// Whether the lines in `master` can still change by themselves, once a compile is done.
+    pub fn waits(&self, master: &str) -> bool {
+        self.late || self.waiting.iter().any(|waiting| waiting == master)
+    }
+
+    /// The same after some glyphs got other names. Their accents stand by the anchors until the next compile.
+    fn renamed(&self, names: &HashMap<String, String>) -> Compiled {
+        let other = |shaper: &Arc<PreviewShaper>| Arc::new(shaper.renamed(names));
+        Compiled {
+            shaper: self.shaper.as_ref().map(other),
+            others: self.others.iter().map(|(master, shaper)| (master.clone(), other(shaper))).collect(),
+            marks: Arc::new(self.marks.iter().map(|name| names.get(name).unwrap_or(name).clone()).collect()),
+            ..self.clone()
+        }
+    }
+
+    /// Whether it knows every glyph of `font`.
+    fn knows(&self, font: &Font) -> bool {
+        self.shaper.as_ref().is_some_and(|shaper| font.glyphs.iter().all(|glyph| !glyph.export || shaper.has_glyph(&glyph.name)))
     }
 }
 
+/// How long lines may stand as the font was before a change until they say that they wait: most compiles are faster.
+const SOON: f64 = 0.5;
+
+/// What the lines of one font are shaped with, in every window that shows it.
+#[derive(Default)]
+struct OfFont {
+    work: Beside<Compiled>,
+    /// The other masters, one after the other.
+    others: Beside<(String, Option<Arc<PreviewShaper>>)>,
+    /// The revision last looked at, and the state it is.
+    seen: Option<(u64, u64)>,
+    glyphs: GlyphTable,
+    font: Weak<Font>,
+    last: Option<Rc<Compiled>>,
+    /// Since when the lines wait for a compile.
+    since: Option<f64>,
+}
+
+thread_local! {
+    static FONTS: RefCell<HashMap<u64, OfFont>> = RefCell::default();
+}
+
+/// Has the font of this window compiled when that is needed: when it is opened, not when its first line is drawn.
+pub fn read_features(ui: &Ui, cx: &Cx<'_>) {
+    let Some(doc) = cx.doc() else { return };
+    FONTS.with_borrow_mut(|fonts| {
+        // What a closed font leaves: only its own compile holds it.
+        fonts.retain(|id, of| *id == doc.id || of.font.strong_count() > usize::from(of.holds_font()));
+        fonts.entry(doc.id).or_default().follow(ui, cx, doc);
+    });
+}
+
+impl OfFont {
+    fn holds_font(&self) -> bool {
+        let placed = self.last.as_ref().and_then(|last| last.placed.as_ref());
+        placed.is_some_and(|placed| std::ptr::eq(Arc::as_ptr(placed), self.font.as_ptr()))
+    }
+
+    /// Takes a finished compile, and has the font compiled when what a compile reads has changed.
+    fn follow(&mut self, ui: &Ui, cx: &Cx<'_>, doc: &DocState) {
+        if self.seen.is_none_or(|(revision, _)| revision != doc.revision) {
+            let names = renamed(&self.glyphs, &doc.font.glyphs);
+            if let Some(last) = self.last.as_ref().filter(|_| !names.is_empty()) {
+                self.last = Some(Rc::new(last.renamed(&names)));
+            }
+            self.glyphs = doc.font.glyphs.clone();
+            self.font = Arc::downgrade(&doc.font);
+            self.seen = Some((doc.revision, state_of(&doc.font)));
+        }
+        let Some((_, state)) = self.seen else { return };
+        let last = Rc::clone(self.last.get_or_insert_with(|| Rc::new(as_opened(&doc.font))));
+        let shown = cx.master().or_else(|| doc.font.masters.first().map(|master| master.id.as_str())).unwrap_or_default().to_owned();
+        if last.of == Some(state) {
+            self.since = None;
+            let next = last.waiting.iter().find(|master| **master == shown).or_else(|| last.waiting.first()).cloned();
+            if let Some(master) = next {
+                self.one_more(ui, cx, &last, state, master);
+            }
+            return;
+        }
+        let now = ui.input(|input| input.time);
+        let late = last.shaper.is_none() || now - *self.since.get_or_insert(now) > SOON;
+        // The tables a font was opened with are right for it as it is.
+        let late = late && !(last.of.is_none() && last.shaper.is_some());
+        if late != last.late {
+            self.last = Some(Rc::new(Compiled { late, ..(*last).clone() }));
+        }
+        let before = (*last).clone();
+        let done = self.work.by(ui, cx, &state.to_string(), move |session| Ok(compiled(session, state, &shown, before)));
+        match done.as_deref() {
+            Some(Ok(compiled)) => {
+                self.last = Some(Rc::new(compiled.clone()));
+                ui.ctx().request_repaint();
+            }
+            Some(Err(e)) => {
+                log::warn!("the features could not be read: {e}");
+                self.last = Some(Rc::new(Compiled { of: Some(state), late: false, ..(*last).clone() }));
+            }
+            None => {}
+        }
+    }
+
+    /// Compiles `master` as well, one of those `last` waits for.
+    fn one_more(&mut self, ui: &Ui, cx: &Cx<'_>, last: &Compiled, state: u64, master: String) {
+        let partly = last.wrong.is_some();
+        let asked = master.clone();
+        let done = self.others.by(ui, cx, &format!("{state} {master}"), move |session| {
+            let place = PreviewPlace::Master(asked.clone());
+            let made = if partly { text_shaper(session, &place).map(|made| made.map(|made| made.shaper)) } else { full_shaper(session, &place) };
+            Ok((asked, made.ok().and_then(Result::ok)))
+        });
+        let Some(done) = done else { return };
+        let mut next = last.clone();
+        next.waiting.retain(|waiting| *waiting != master);
+        match done.as_ref() {
+            Ok((master, Some(shaper))) => {
+                next.others.insert(master.clone(), Arc::clone(shaper));
+            }
+            Ok((_, None)) => {}
+            Err(e) => log::warn!("the features of a master could not be read: {e}"),
+        }
+        self.last = Some(Rc::new(next));
+        ui.ctx().request_repaint();
+    }
+}
+
+/// The glyphs that have another name in `after` than in `before`, where each stands in its old place.
+fn renamed(before: &GlyphTable, after: &GlyphTable) -> HashMap<String, String> {
+    if before.len() != after.len() {
+        return HashMap::new();
+    }
+    let other = before.iter().zip(after.iter()).filter(|(old, new)| old.name != new.name);
+    other.filter(|(_, new)| before.get(&new.name).is_none()).map(|(old, new)| (old.name.clone(), new.name.clone())).collect()
+}
+
+/// A number for what a compile reads: the code, and the names, characters and anchors of the glyphs. Drawing doesn't
+/// change it, nor does moving an anchor.
+fn state_of(font: &Font) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text_state(font).hash(&mut hasher);
+    for glyph in font.glyphs.iter() {
+        for anchor in glyph.layers.first().into_iter().flat_map(|layer| &layer.anchors) {
+            anchor.name.hash(&mut hasher);
+        }
+    }
+    for entry in &font.features.features {
+        for label in &entry.labels {
+            (&label.language, &label.value).hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+/// What shapes the lines before the first compile: the layout tables `font` was opened with, if it was a compiled font.
+fn as_opened(font: &Arc<Font>) -> Compiled {
+    let Some((shaper, features)) = opened(font) else { return Compiled::default() };
+    let marks = Arc::new(shaper.marks().map(|name| name.to_string()).collect());
+    let master = font.masters.first().map(|master| master.id.clone()).unwrap_or_default();
+    let placed = places_accents(font).then(|| Arc::clone(font));
+    let mut made = Compiled { shaper: Some(shaper), master, marks, placed, ..Compiled::default() };
+    made.list(&features, font);
+    made
+}
+
+/// The features of the font the lines are set with, as one window shows them.
 #[derive(Default)]
 pub(crate) struct Shaped {
-    work: Beside<Compiled>,
-    /// The font and revision last looked at, and the state they are.
-    seen: Option<((u64, u64), u64)>,
-    /// The last compile, of the font with this id.
-    last: Option<(u64, Rc<Compiled>)>,
     changed: ChangedGlyphs,
 }
 
 impl Shaped {
-    /// The compile the lines of the tab are shaped with; `None` while no feature is on.
+    /// What the lines of the tab are shaped with; `None` while no feature is on.
     pub fn of_tab(&mut self, ui: &Ui, cx: &Cx<'_>) -> Option<Rc<Compiled>> {
-        self.follow(ui, cx);
+        read_features(ui, cx);
         cx.tab().filter(|tab| tab.features.any()).and_then(|_| self.now(cx))
     }
 
     fn now(&self, cx: &Cx<'_>) -> Option<Rc<Compiled>> {
         let font = cx.doc()?.id;
-        self.last.as_ref().filter(|(id, _)| *id == font).map(|(_, compiled)| Rc::clone(compiled))
-    }
-
-    /// Takes a finished compile, and has the font compiled when what a compile reads has changed.
-    fn follow(&mut self, ui: &Ui, cx: &Cx<'_>) {
-        let Some(doc) = cx.doc() else { return };
-        let state = self.state(doc);
-        let before = self.now(cx);
-        if before.as_ref().is_some_and(|compiled| compiled.of == state) {
-            return;
-        }
-        let earlier = before.as_deref().cloned().unwrap_or_default();
-        self.work.get(ui, cx, &state.to_string(), move |session| Ok(compiled(session, state, earlier)));
-        if let Some(done) = self.work.last(cx) {
-            match done.as_ref() {
-                Ok(compiled) if before.as_ref().is_none_or(|before| before.of != compiled.of) => {
-                    self.last = Some((doc.id, Rc::new(compiled.clone())));
-                    ui.ctx().request_repaint();
-                }
-                Ok(_) => {}
-                Err(e) => log::warn!("the features could not be read: {e}"),
-            }
-        }
-    }
-
-    /// A number for what a compile reads: the code, and the names, characters and anchors of the glyphs. Drawing doesn't
-    /// change it, nor does moving an anchor.
-    fn state(&mut self, doc: &DocState) -> u64 {
-        let now = (doc.id, doc.revision);
-        if let Some((_, state)) = self.seen.filter(|(seen, _)| *seen == now) {
-            return state;
-        }
-        let mut hasher = DefaultHasher::new();
-        for glyph in doc.font.glyphs.iter() {
-            (&*glyph.name, &glyph.unicodes, glyph.export).hash(&mut hasher);
-            for anchor in glyph.layers.first().into_iter().flat_map(|layer| &layer.anchors) {
-                anchor.name.hash(&mut hasher);
-            }
-        }
-        let features = &doc.font.features;
-        for entry in features.prefixes.iter().chain(&features.classes).chain(&features.features) {
-            format!("{entry:?}").hash(&mut hasher);
-        }
-        let state = hasher.finish();
-        self.seen = Some((now, state));
-        state
+        FONTS.with_borrow(|fonts| fonts.get(&font)?.last.clone())
     }
 
     /// *Features* at the foot: what is on, a triangle when glyphs changed since the last update, and a red sign for an error.
@@ -150,7 +286,7 @@ impl Shaped {
 }
 
 fn rows(ui: &mut Ui, cx: &Cx<'_>, on: &Features, compiled: Option<&Compiled>) {
-    let Some(compiled) = compiled else {
+    let Some(compiled) = compiled.filter(|compiled| compiled.of.is_some() || compiled.shaper.is_some()) else {
         menu_row(ui, "Reading the features\u{2026}", false);
         return;
     };
@@ -198,49 +334,76 @@ fn accents(session: &Session) -> HashSet<String> {
     names.filter(|name| glyphcraft_components::compose::is_mark(&doc.font, &data, name)).collect()
 }
 
-/// Compiles the feature code of the session's font.
-fn compiled(session: &mut Session, of: u64, before: Compiled) -> Compiled {
-    let marks = accents(session);
-    let failed = session.execute("font.features.compile", &json!({})).err().map(|e| plain(&e));
+/// Whether the code of `font` itself says where accents stand.
+fn places_accents(font: &Font) -> bool {
+    let says = |line: &str| !line.trim().is_empty() && !line.trim_start().starts_with('#');
+    font.features.features.iter().any(|entry| !entry.disabled && MARKS.contains(&entry.name.as_str()) && entry.code.lines().any(says))
+}
+
+/// Compiles the feature code of the session's font for `master`.
+fn compiled(session: &mut Session, of: u64, master: &str, before: Compiled) -> Compiled {
+    let of = Some(of);
+    let marks = Arc::new(accents(session));
+    let failed = session.execute("font.features.compile", &json!({ "master": master })).err().map(|e| plain(&e));
     let state = session.feature_state();
     let preview = state.as_ref().and_then(|state| state.preview.as_ref());
     let first = state.as_ref().and_then(|state| state.diagnostics.iter().find(|found| found.diagnostic.is_error()));
-    let wrong = failed.or_else(|| first.map(|found| format!("The feature code has an error: {}", found.diagnostic.message)));
-    let Some(preview) = preview else {
+    let mut wrong = failed.or_else(|| first.map(|found| format!("The feature code has an error: {}", found.diagnostic.message)));
+    let Ok(font) = session.doc().map(|doc| Arc::clone(&doc.font)) else { return Compiled { of, marks, wrong, ..Compiled::default() } };
+    let place = PreviewPlace::Master(master.to_owned());
+    let (shaper, features) = match preview {
+        Some(_) => {
+            let features = state.as_ref().map(|state| state.features.clone()).unwrap_or_default();
+            (full_shaper(session, &place).ok().and_then(Result::ok), features)
+        }
+        None if wrong.is_none() => return Compiled { of, marks, ..Compiled::default() },
         // The lines and the menu stay as they are when someone is writing code.
-        return if wrong.is_some() { Compiled { of, marks, wrong, ..before } } else { Compiled { of, marks, ..Compiled::default() } };
+        None if !before.partly && before.knows(&font) => return Compiled { of, marks, wrong, late: false, ..before },
+        None => match text_shaper(session, &place) {
+            Ok(Ok(made)) => {
+                if !made.left_out.is_empty() {
+                    let more = made.left_out.len().saturating_sub(NAMED);
+                    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+                    let names = made.left_out.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
+                    wrong = wrong.map(|wrong| format!("{wrong}\nUntil it is repaired the lines are set without {names}{more}."));
+                }
+                (Some(made.shaper), made.features)
+            }
+            _ => (None, Vec::new()),
+        },
     };
-    let (first, features) = (preview.master.clone(), state.as_ref().map(|state| state.features.clone()).unwrap_or_default());
-    let (own, masters) = session.doc().map(|doc| (doc.font.features.features.clone(), Arc::clone(&doc.font.masters))).unwrap_or_default();
-    let differs = masters.len() > 1 && session.doc().is_ok_and(|doc| code_differs_by_master(&doc.font));
-    let mut shaper_of = |master: String| full_shaper(session, &PreviewPlace::Master(master)).ok().and_then(Result::ok);
-    let shaper = shaper_of(first.clone());
-    let mut others = HashMap::new();
+    let places_accents = places_accents(&font);
+    let mut waiting = Vec::new();
     // Read here, not when the first line is set.
     let has_distances = shaper.as_ref().is_some_and(|shaper| shaper.has_code_distances());
-    let says = |line: &str| !line.trim().is_empty() && !line.trim_start().starts_with('#');
-    let places_accents = own.iter().any(|entry| !entry.disabled && MARKS.contains(&entry.name.as_str()) && entry.code.lines().any(says));
-    if places_accents || has_distances && differs {
-        for master in masters.iter().filter(|master| master.id != first).take(MOST_MASTERS) {
-            others.extend(shaper_of(master.id.clone()).map(|shaper| (master.id.clone(), shaper)));
-        }
+    if shaper.is_some() && font.masters.len() > 1 && (places_accents || has_distances && code_differs_by_master(&font)) {
+        waiting = font.masters.iter().map(|other| other.id.clone()).filter(|id| id != master).take(MOST_MASTERS).collect();
     }
-    let own_name = |tag: &str| own.iter().find(|entry| entry.name == tag).and_then(|entry| entry.labels.first()).map(|label| label.value.clone());
-    let placed = session.doc().ok().filter(|_| places_accents).map(|doc| doc.font.clone());
-    let mut made = Compiled { of, shaper, others, marks, placed, wrong, ..Compiled::default() };
-    for feature in features.iter().filter(|feature| !LIVE.contains(&feature.tag) && !is_by_script(feature.tag)) {
-        let tag = text(feature.tag);
-        if tag == "locl" {
-            for (script, language) in &feature.language_systems {
-                let pair = (text(*script), text(*language));
-                if pair.1 != "dflt" && made.languages.len() < MOST && !made.languages.contains(&pair) {
-                    made.languages.push(pair);
-                }
-            }
-        } else if made.features.len() < MOST && !made.features.iter().any(|(known, _)| *known == tag) {
-            let name = own_name(&tag).or_else(|| feature_name(&tag).map(str::to_owned)).unwrap_or_default();
-            made.features.push((tag, name));
-        }
-    }
+    let placed = places_accents.then(|| Arc::clone(&font));
+    let partly = preview.is_none();
+    let mut made = Compiled { of, shaper, master: master.to_owned(), waiting, marks, placed, wrong, partly, ..Compiled::default() };
+    made.list(&features, &font);
     made
+}
+
+impl Compiled {
+    /// Lists `features` for the menu, those of the code with the names `font` gives them.
+    fn list(&mut self, features: &[FeatureSummary], font: &Font) {
+        let own = &font.features.features;
+        let own_name = |tag: &str| own.iter().find(|entry| entry.name == tag).and_then(|entry| entry.labels.first()).map(|label| label.value.clone());
+        for feature in features.iter().filter(|feature| !LIVE.contains(&feature.tag) && !is_by_script(feature.tag)) {
+            let tag = text(feature.tag);
+            if tag == "locl" {
+                for (script, language) in &feature.language_systems {
+                    let pair = (text(*script), text(*language));
+                    if pair.1 != "dflt" && self.languages.len() < MOST && !self.languages.contains(&pair) {
+                        self.languages.push(pair);
+                    }
+                }
+            } else if self.features.len() < MOST && !self.features.iter().any(|(known, _)| *known == tag) {
+                let name = own_name(&tag).or_else(|| feature_name(&tag).map(str::to_owned)).unwrap_or_default();
+                self.features.push((tag, name));
+            }
+        }
+    }
 }
