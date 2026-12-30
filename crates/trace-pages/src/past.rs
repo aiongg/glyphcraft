@@ -56,3 +56,28 @@ impl Past {
         Some(held)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(sheet: u64) -> Held {
+        Held { sheet: Some(sheet), ..Held::default() }
+    }
+
+    /// Files added together are one step; a new step after Undo ends what could be made again.
+    #[test]
+    fn steps_go_back_and_forward_by_group() {
+        let mut past = Past::default();
+        past.note(at(1), 1, true);
+        past.note(at(2), 1, true);
+        past.note(at(3), 2, false);
+        let sheet = |held: Option<Held>| held.and_then(|held| held.sheet);
+        assert_eq!(sheet(past.go(true, at(4))), Some(3));
+        assert_eq!(sheet(past.go(true, at(3))), Some(1));
+        assert_eq!(sheet(past.go(true, at(1))), None);
+        assert_eq!(sheet(past.go(false, at(1))), Some(3));
+        past.note(at(3), 3, false);
+        assert_eq!(sheet(past.go(false, at(5))), None);
+    }
+}

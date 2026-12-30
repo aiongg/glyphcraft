@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use egui::{Color32, ColorImage};
-use glyphcraft_imagery::{MAX_FILE_BYTES, MAX_PIXELS, Rgba8, decode_rgba};
+use glyphcraft_imagery::{MAX_FILE_BYTES, MAX_PIXELS, Rgba8, decode_rgba, sniff};
 use glyphcraft_io_pdf::{MAX_PDF_BYTES, PdfError, looks_like_pdf, render_pdf_page};
 use glyphcraft_scan::Picture;
 
@@ -46,6 +46,9 @@ pub fn read(source: &Source) -> Result<Option<Scanned>, String> {
             Err(e) => return Err(e.to_string()),
         }
     } else {
+        if !sniff(&bytes).is_ok_and(|info| info.format.decodable()) {
+            return Err("this is no PNG, JPEG, TIFF, PSD or PDF".to_owned());
+        }
         decode_rgba(&bytes, MAX_PIXELS).map_err(|e| e.to_string())?
     };
     let picture = ink(&image).map_err(|e| e.to_string())?;
