@@ -58,7 +58,8 @@ impl Steps {
     }
 }
 
-fn newest(doc: &DocState) -> u64 {
+/// The number of the font's newest step that is not taken back, 0 for none.
+pub(crate) fn newest(doc: &DocState) -> u64 {
     doc.history.undo.iter().rev().find(|entry| entry.takes_back.is_none()).map_or(0, |entry| entry.step)
 }
 

@@ -7,11 +7,15 @@ use std::collections::{BTreeSet, HashMap};
 use craft::keymap::Mods;
 use craft::ui::menu::Alternate;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Front, Value, json, plain};
 use glyphcraft_tools::Selection;
 
 use crate::app::App;
+use crate::rows::{REDO, UNDO};
+use crate::undo::newest;
+use crate::window::Help;
 
 /// What the id of a row has at its end while Option is held.
 const HELD: &str = ".option";
@@ -77,6 +81,9 @@ const NOTHING_DRAWN: &str = "Nothing is drawn yet";
 const TOGETHER: [&str; 4] = ["path.convertToCubic", "path.convertToQuadratic", "path.addExtremes", "path.forceExtremes"];
 /// Those of them that change what is selected, if anything is.
 const SELECTED_TOGETHER: [&str; 2] = ["path.addExtremes", "path.forceExtremes"];
+
+/// What the button does that stands beside "The masters no longer match", for commands that can do the same in all masters.
+const IN_ALL_MASTERS: [(&str, &str); 1] = [("path.tidyUpPaths", "Tidy Up All Masters")];
 
 /// What is chosen, in the words of the engine's queries.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -301,8 +308,10 @@ impl App {
         let run = found.get("run").ok_or("The command could not be run")?;
         let (id, empty) = (run.get("command").and_then(Value::as_str).unwrap_or(command), json!({}));
         let together = chosen.together(id, run.get("params"));
-        let reply = self.execute(id, together.as_ref().or(run.get("params")).unwrap_or(&empty))?;
+        let params = together.as_ref().or(run.get("params")).unwrap_or(&empty);
+        let reply = self.execute(id, params)?;
         self.say_after(&reply);
+        self.offer_all_masters(id, params, &reply);
         // Nodes and shapes have other places after many commands: the reply says where the selected ones are.
         if let Front::Tab(tab) = self.window.stand.front
             && let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok())
@@ -312,5 +321,42 @@ impl App {
         }
         self.ctx.request_repaint();
         Ok(())
+    }
+
+    /// A button beside what the foot says when `command` changed one master so that the masters no longer match: it takes the
+    /// step back and does the same in all masters, which decides about them together.
+    fn offer_all_masters(&mut self, command: &str, params: &Value, reply: &Value) {
+        let Some((command, label)) = IN_ALL_MASTERS.iter().copied().find(|(one, _)| *one == command) else { return };
+        let unlike = reply.get("incompatible").and_then(Value::as_array).is_some_and(|names| !names.is_empty());
+        let mut params = params.clone();
+        let (true, Some(map), Ok(doc)) = (unlike, params.as_object_mut(), self.session.doc()) else { return };
+        map.insert("allMasters".to_owned(), json!(true));
+        let made = newest(doc);
+        let then = move |cx: &Cx<'_>| {
+            cx.work(move |session, desk, stand| {
+                if session.doc().map(newest).ok() != Some(made) {
+                    return Some("Other changes came after it".to_owned());
+                }
+                if let Err(e) = session.execute(UNDO, &json!({})) {
+                    return Some(plain(&e));
+                }
+                let reply = match session.execute(command, &params) {
+                    Ok(reply) => reply,
+                    Err(e) => {
+                        // What was there before the click stays.
+                        let back = session.execute(REDO, &json!({}));
+                        return Some(plain(&back.err().unwrap_or(e)));
+                    }
+                };
+                if let Front::Tab(tab) = stand.front
+                    && let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok())
+                    && let Some(tab) = desk.tab_mut(tab)
+                {
+                    tab.selection = selection;
+                }
+                Some(after(&reply, session.font().ok()).unwrap_or_default())
+            });
+        };
+        self.window.help = Some(Help { words: self.window.say.clone(), label: label.to_owned(), then: Box::new(then) });
     }
 }
