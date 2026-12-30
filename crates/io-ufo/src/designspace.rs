@@ -932,6 +932,9 @@ fn mappings_come_back(font: &Font) -> bool {
     };
     let tags = |v: &Value| v.as_dict().map(|d| d.entries.iter().map(|(k, _)| k.as_str().to_string()).collect::<Vec<_>>()).unwrap_or_default();
     let (mut a, mut b) = (tags(model), tags(&back));
+    // The reader lists every axis when one has a map. One the parameter leaves out has none, and neither does one that leads to itself.
+    let has_no_map = |t: &str| !a.iter().any(|own| own == t) && pairs(&back, t).is_none_or(|map| map.iter().all(|(user, design)| user == design));
+    b.retain(|t| !has_no_map(t));
     a.sort();
     b.sort();
     a == b && a.iter().all(|t| pairs(model, t) == pairs(&back, t))

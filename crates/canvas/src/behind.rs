@@ -124,11 +124,12 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
             painter.rect_filled(band, 0.0, look.drawn.zone);
         }
         let mut written: Vec<Rect> = Vec::new();
-        for metric in &heights {
+        for (i, metric) in heights.iter().enumerate() {
             let y = open.at(0.0, metric.y).y;
             painter.hline(sides.clone(), y, Stroke::new(1.0, look.drawn.height));
-            // The numbers of the heights only where there is room for them.
-            if roomy {
+            // The numbers of the heights only where there is room for them, and one for heights that are the same.
+            let same = heights.iter().take(i).any(|other| other.y.round() == metric.y.round());
+            if roomy && !same {
                 let words = format!("{}", metric.y.round());
                 // That of the highest one stands below its line: above it is the place of the bar that says what doesn't match.
                 let highest = heights.iter().all(|other| other.y <= metric.y);

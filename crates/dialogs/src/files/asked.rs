@@ -35,7 +35,7 @@ fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
 
 struct Losses {
     rows: Vec<SignedRow>,
-    /// The engine's own words and the first glyphs, for the pointer.
+    /// The first of what is lost, or the engine's own words and the first glyphs, for the pointer.
     told: Vec<String>,
     /// Whether smart components can be drawn as shapes.
     offers_shapes: bool,
@@ -87,8 +87,14 @@ impl Losses {
                 let all = loss.get("glyphCount").and_then(Value::as_u64).unwrap_or(glyphs.len() as u64);
                 let count = if glyphs.is_empty() { loss.get("entries").and_then(Value::as_u64).unwrap_or_default() } else { all };
                 let named = glyphs.iter().take(NAMED).copied().collect::<Vec<_>>().join(", ");
+                let items: Vec<&str> = list(loss, "items").iter().filter_map(Value::as_str).collect();
                 let told = match all.saturating_sub(NAMED as u64) {
-                    _ if glyphs.is_empty() => capital(what),
+                    _ if glyphs.is_empty() && items.is_empty() => capital(what),
+                    _ if glyphs.is_empty() => {
+                        let mut lines: Vec<String> = items.iter().take(NAMED).map(|item| capital(item)).collect();
+                        lines.extend(items.len().checked_sub(NAMED).filter(|more| *more > 0).map(|more| format!("+{more}")));
+                        lines.join("\n")
+                    }
                     0 => format!("{}\n{named}", capital(what)),
                     more => format!("{}\n{named} +{more}", capital(what)),
                 };

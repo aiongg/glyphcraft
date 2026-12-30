@@ -413,7 +413,8 @@ impl Exports {
         let of = of.to_string();
         let Some((_, mut typed)) = self.typed.take().filter(|(for_these, _)| *for_these == of) else {
             draw(ui, inside);
-            if response.clicked() || std::mem::take(&mut self.renaming) {
+            // The page still shows the entries before for a moment, and a field opened then would be dropped with them.
+            if response.clicked() || !self.sheet.is_late() && std::mem::take(&mut self.renaming) {
                 self.typed = Some((of, text.to_owned()));
             }
             return None;
