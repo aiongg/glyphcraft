@@ -466,15 +466,37 @@ fn stated_list(font: &Resolved, key: &str, warnings: &mut Vec<String>) -> Option
     list
 }
 
+/// The Private DICT of one static font. A zone without height is left out and one stated twice is written once, as
+/// glyphsLib does (`builder/blue_values.py`).
 pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, warnings: &mut Vec<String>) -> PrivateDict {
+    private_dict_with(font, settings, zones_once, warnings)
+}
+
+/// [`private_dict`] of one master of a variable font, with every zone as stated: two zones may meet at one master and
+/// not at another, so [`crate::var::cff2`] drops them for all masters.
+pub(crate) fn master_private_dict(font: &Resolved, settings: Option<&HintSettings>, warnings: &mut Vec<String>) -> PrivateDict {
+    private_dict_with(font, settings, <[AlignmentZone]>::to_vec, warnings)
+}
+
+fn zones_once(zones: &[AlignmentZone]) -> Vec<AlignmentZone> {
+    let mut seen = std::collections::HashSet::new();
+    zones.iter().filter(|z| z.size != 0.0 && seen.insert(((z.pos + 0.0).to_bits(), z.size.to_bits()))).copied().collect()
+}
+
+fn private_dict_with(
+    font: &Resolved,
+    settings: Option<&HintSettings>,
+    written: fn(&[AlignmentZone]) -> Vec<AlignmentZone>,
+    warnings: &mut Vec<String>,
+) -> PrivateDict {
     let params = &font.params;
     let ufo = is_ufo_family(font.format);
-    let (zone_blues, zone_other) = blue_values(&font.zones);
+    let (zone_blues, zone_other) = blue_values(&written(&font.zones));
     let blues = stated_list(font, "postscriptBlueValues", warnings).unwrap_or(zone_blues);
     let other = stated_list(font, "postscriptOtherBlues", warnings).unwrap_or(zone_other);
     let family_zones: Vec<AlignmentZone> =
         settings.map(|s| s.family_zones.iter().map(|z| AlignmentZone { pos: z.position, size: z.size }).collect()).unwrap_or_default();
-    let (zone_family, zone_family_other) = blue_values(&family_zones);
+    let (zone_family, zone_family_other) = blue_values(&written(&family_zones));
     let ufo_list = |key: &str| if ufo { param(params, &[key], numbers) } else { None };
     let (ufo_family, ufo_family_other) = (ufo_list("postscriptFamilyBlues"), ufo_list("postscriptFamilyOtherBlues"));
     family_zones_check(

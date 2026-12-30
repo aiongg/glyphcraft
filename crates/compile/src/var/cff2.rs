@@ -586,7 +586,7 @@ pub(super) fn master_privates(
     // are the hint context's to report; the font-hint checks run on the origin's settings.
     let private = |resolved: &Resolved, warnings: &mut Vec<String>| {
         let settings = crate::cff::hint_settings(prepared, resolved, &mut Vec::new());
-        crate::cff::private_dict(resolved, settings.as_ref(), warnings)
+        crate::cff::master_private_dict(resolved, settings.as_ref(), warnings)
     };
     if let Some(settings) = crate::cff::hint_settings(prepared, origin, &mut Vec::new()) {
         crate::cff::hint_findings(prepared, &settings, warnings);
@@ -714,6 +714,18 @@ fn blend_with(model: &VariationModel, values: &[f64], round: fn(f64) -> f64) -> 
     Ok(Blend { default, deltas: d.iter().skip(1).map(|r| r.first().copied().unwrap_or(0.0)).collect() })
 }
 
+/// `values`, a list of zones as pairs of edges, without the zones that have no height at any location and those that
+/// repeat an earlier one at every location.
+fn zones_once(values: Vec<Blend>) -> Vec<Blend> {
+    let mut out: Vec<Blend> = Vec::with_capacity(values.len());
+    for pair in values.chunks(2) {
+        if !matches!(pair, [a, b] if a == b) && !out.chunks(2).any(|p| p == pair) {
+            out.extend_from_slice(pair);
+        }
+    }
+    out
+}
+
 /// The Private DICT of the font: the origin's values, with the lists and stems that every master
 /// gives in the same shape blended over the masters' model.
 fn private(model: &VariationModel, masters: &[MasterPrivate], warnings: &mut Vec<String>) -> Result<Cff2Private, CompileError> {
@@ -734,10 +746,10 @@ fn private(model: &VariationModel, masters: &[MasterPrivate], warnings: &mut Vec
         }
         (0..len).map(|j| blend_values(model, &lists.iter().map(|l| l.get(j).map_or(0.0, number)).collect::<Vec<_>>())).collect()
     };
-    let blue_values = list("BlueValues", |p| &p.blue_values)?;
-    let other_blues = list("OtherBlues", |p| &p.other_blues)?;
-    let family_blues = list("FamilyBlues", |p| &p.family_blues)?;
-    let family_other_blues = list("FamilyOtherBlues", |p| &p.family_other_blues)?;
+    let blue_values = zones_once(list("BlueValues", |p| &p.blue_values)?);
+    let other_blues = zones_once(list("OtherBlues", |p| &p.other_blues)?);
+    let family_blues = zones_once(list("FamilyBlues", |p| &p.family_blues)?);
+    let family_other_blues = zones_once(list("FamilyOtherBlues", |p| &p.family_other_blues)?);
     let stem_snap_h = list("StemSnapH", |p| &p.stem_snap_h)?;
     let stem_snap_v = list("StemSnapV", |p| &p.stem_snap_v)?;
     let stem = |get: fn(&PrivateDict) -> Option<Number>| -> Result<Option<Blend>, CompileError> {
