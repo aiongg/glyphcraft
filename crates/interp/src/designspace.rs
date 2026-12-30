@@ -1130,8 +1130,13 @@ fn axis_info(
     let lowest = |v: &[f64]| v.iter().copied().fold(f64::INFINITY, f64::min);
     let highest = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let still = same(lowest(&oriented), highest(&oriented));
-    // An end of the table or of the stated range that no master reaches is cut to the masters.
-    let span = (designs.iter().copied().fold(origin, f64::min), designs.iter().copied().fold(origin, f64::max));
+    // An end of the table or of the stated range that goes on beyond the origin where no master stands is cut: every style
+    // there would look like the default. One that goes on past another master stays, and no font is written (`goes_past`).
+    let (low, high) = (designs.iter().copied().fold(origin, f64::min), designs.iter().copied().fold(origin, f64::max));
+    let span = match (same(low, origin), same(high, origin)) {
+        (true, true) => (origin, origin),
+        (below, above) => (if below { origin } else { f64::NEG_INFINITY }, if above { origin } else { f64::INFINITY }),
+    };
     let explicit_ends = explicit_ends.map(|(umin, umax)| (axes::covered_end(&map, span, umin), axes::covered_end(&map, span, umax)));
     if let Some((umin, umax)) = explicit_ends {
         oriented.push(sign * map.to_design(umin));
@@ -1361,23 +1366,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn explicit_axis_mappings_reach_beyond_the_masters() {
-        // AxisMappingsBeyondMasters, as fontmake builds it: the axis spans the whole mapping.
+    fn explicit_axis_mappings_reach_beyond_the_last_master_and_not_beyond_the_origin() {
+        // AxisMappingsBeyondMasters: below the origin, where no master stands, the axis ends at the origin.
         let mut f = font(&[("Weight", "wght")], &[("Regular", &[80.0]), ("Bold", &[200.0])]);
         edit_params(&mut f, |p| params::set_axis_mappings(p, "wght", &[(300.0, 30.0), (400.0, 80.0), (700.0, 200.0), (900.0, 250.0)]).unwrap());
         let inst = |name: &str, w: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![w]), ..Default::default() };
         f.instances = Arc::new(vec![inst("Light", 30.0), inst("Black", 250.0), inst("Beyond", 260.0)]);
         let ds = Designspace::new(&f).unwrap();
-        assert_eq!(range(&ds.axes()[0]), [(30.0, 80.0, 250.0), (300.0, 400.0, 900.0)]);
+        assert_eq!(range(&ds.axes()[0]), [(80.0, 80.0, 250.0), (400.0, 400.0, 900.0)]);
         assert_close(&ds.avar_map(0).unwrap(), &[(-1.0, -1.0), (0.0, 0.0), (0.6, 120.0 / 170.0), (1.0, 1.0)]);
         let bold = &ds.masters()[1].location;
         assert!((ds.to_normalized(bold).unwrap().0[0] - 120.0 / 170.0).abs() < 1e-12);
         assert_eq!(ds.classify(&Location(vec![250.0])), Placement::Inside);
         assert_eq!(ds.classify(&Location(vec![260.0])), Placement::Outside);
         assert_eq!(ds.classify(&Location(vec![250.0, 1.0])), Placement::Outside, "wrong length");
-        assert_eq!(ds.named_instances(&f), vec![0, 1], "an extrapolated instance is not named");
-        // Extrapolation continues the slope of the nearest side.
-        assert!((ds.to_normalized(&Location(vec![-120.0])).unwrap().0[0] + 4.0).abs() < 1e-12);
+        assert_eq!(ds.named_instances(&f), vec![1], "an extrapolated instance is not named");
         assert!(ds.to_normalized(&Location(vec![f64::INFINITY])).is_err());
         assert!(ds.to_normalized(&Location(vec![])).is_err());
     }

@@ -41,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Export of Fonts",
             [],
             None,
-            "{static?: […], variable?: {…}, destination?: folder, testInstall?: bool} what would stop file.exportFonts with these parameters, without writing anything → {errors: [as in file.exportCheck, each once for all runs; kind \"file\" with file: two fonts get this file name], skipped, warnings: [text], files: how many font files it would write, color: whether the font has color, palettes: how many color palettes it has, empty: [names of the glyphs that are exported and have a character, but no drawing in any layer; not space and others that are empty by nature], installedElsewhere?: as in file.exportCheck}",
+            "{static?: […], variable?: {…}, destination?: folder, testInstall?: bool} what would stop file.exportFonts with these parameters, without writing anything → {errors: [as in file.exportCheck, each once for all runs; kind \"file\" with file: two fonts get this file name], skipped, warnings: [text], files: how many font files it would write, color: whether the font has color, palettes: how many color palettes it has, empty: [names of the glyphs that are exported and have a character, but no drawing in any layer; not space and others that are empty by nature], marksWithoutPlace: [{glyph, mark, anchor, on: names of the letter and of the mark; the anchor that is missing and which of the two lacks it, for the letters with a mark that a language of the font writes, in any master; at most 500}], installedElsewhere?: as in file.exportCheck}",
             has_doc,
             check
         )

@@ -1,13 +1,15 @@
 //! The letters with a mark that has no place: a combination a language of the font writes, where no anchor says where the
 //! mark stands. The languages and their combinations are those of `check.layout.languageShaping`: the built-in language data,
 //! every language of which the fonts have nearly all characters, and its letters of several characters. That check shapes a
-//! built font; this one reads the anchors the font is built from, at the default master.
+//! built font; this one reads the anchors the font is built from, in every master. A mark's forms, such as `acutecomb.case`,
+//! count for it: the features put them in its place.
 
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_components::propagate::effective_anchors_with;
 use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData, sets};
 use glyphcraft_model::{Font, Shape};
+use serde_json::json;
 
 use super::*;
 
@@ -22,31 +24,37 @@ const BELOW: u8 = 220;
 /// `{glyph, mark, anchor, on}` of each letter and mark that have no place, once each: `anchor` is missing `on` the letter or
 /// the mark.
 pub(super) fn missing(font: &Font, data: &GlyphData, exported: &HashSet<String>) -> Vec<Value> {
-    let (Ok(sets), Some(master)) = (sets::builtin(), font.default_master()) else { return Vec::new() };
+    let Ok(sets) = sets::builtin() else { return Vec::new() };
     let mut cmap: HashMap<u32, &str> = HashMap::new();
     for glyph in font.glyphs.iter().filter(|glyph| exported.contains(glyph.name.as_str())) {
         for &code in &glyph.unicodes {
             cmap.entry(code).or_insert(glyph.name.as_str());
         }
     }
-    let mut anchors: HashMap<&str, HashSet<String>> = HashMap::new();
-    let mut anchors_of = |name: &str| -> Option<HashSet<String>> {
+    // By glyph and master; `None` where the glyph has no layer for the master.
+    let mut anchors: HashMap<(&str, &str), Option<HashSet<String>>> = HashMap::new();
+    let mut anchors_of = |name: &str, master: &str| -> Option<HashSet<String>> {
         let glyph = font.glyph(name)?;
-        let layer = glyph.layer(&master.id)?;
-        let name = glyph.name.as_str();
-        if let Some(found) = anchors.get(name) {
-            return Some(found.clone());
-        }
-        let own = effective_anchors_with(font, Some(data), name, &layer.id).ok()?;
-        let found: HashSet<String> = own.into_iter().map(|anchor| anchor.name).collect();
-        anchors.insert(name, found.clone());
-        Some(found)
+        let layer = glyph.layer(master)?;
+        let key = (glyph.name.as_str(), layer.master.as_str());
+        let own = || {
+            let own = effective_anchors_with(font, Some(data), glyph.name.as_str(), &layer.id).ok()?;
+            Some(own.into_iter().map(|anchor| anchor.name).collect())
+        };
+        anchors.entry(key).or_insert_with(own).clone()
     };
-    let drawn = |name: &str| {
+    let drawn = |name: &str, master: &str| {
         font.glyph(name)
-            .and_then(|glyph| glyph.layer(&master.id))
-            .is_some_and(|layer| layer.shapes.iter().any(|shape| !matches!(shape, Shape::Guide(_))))
+            .and_then(|glyph| glyph.layer(master))
+            .is_some_and(|layer| layer.shapes.iter().any(|shape| matches!(shape, Shape::Path(_) | Shape::Component(_))))
     };
+    // The forms of each glyph by its name before the first `.`.
+    let mut forms: HashMap<&str, Vec<&str>> = HashMap::new();
+    for glyph in font.glyphs.iter() {
+        if let Some((plain, _)) = glyph.name.split_once('.').filter(|_| exported.contains(glyph.name.as_str())) {
+            forms.entry(plain).or_default().push(glyph.name.as_str());
+        }
+    }
     let is_mark = |c: char| matches!(data.general_category(u32::from(c)), GeneralCategory::Mn | GeneralCategory::Mc | GeneralCategory::Me);
     let mut seen: HashSet<(String, String)> = HashSet::new();
     let mut out = Vec::new();
@@ -80,22 +88,34 @@ pub(super) fn missing(font: &Font, data: &GlyphData, exported: &HashSet<String>)
                 };
                 let Some(&base) = dotless.or_else(|| cmap.get(&u32::from(letter))) else { continue };
                 // A glyph drawn for the two together needs no anchor.
-                if !drawn(base) || font.glyph(&format!("{base}_{mark}")).is_some() {
+                if !font.masters.iter().any(|m| drawn(base, &m.id)) || font.glyph(&format!("{base}_{mark}")).is_some() {
                     continue;
                 }
-                let Some(of_mark) = anchors_of(mark) else { continue };
-                let Some(of_base) = anchors_of(base) else { continue };
-                let wanted: Vec<&str> = of_mark.iter().filter_map(|name| name.strip_prefix('_')).collect();
-                let placed = wanted.iter().any(|name| of_base.contains(*name) || brought.contains(*name));
-                brought.extend(of_mark.iter().filter(|name| !name.starts_with('_')).cloned());
-                if placed || !seen.insert((base.to_owned(), mark.to_owned())) {
+                // The first master where neither an anchor of the letter nor one of a mark before places it.
+                let mut missed: Option<(String, &str)> = None;
+                let mut kept = HashSet::new();
+                for master in font.masters.iter().filter(|master| drawn(base, &master.id)) {
+                    let (Some(mut of_mark), Some(of_base)) = (anchors_of(mark, &master.id), anchors_of(base, &master.id)) else { continue };
+                    let plain = of_mark.iter().filter_map(|name| name.strip_prefix('_')).min().map(str::to_owned);
+                    for form in forms.get(mark).into_iter().flatten() {
+                        of_mark.extend(anchors_of(form, &master.id).into_iter().flatten());
+                    }
+                    let mut wanted = of_mark.iter().filter_map(|name| name.strip_prefix('_'));
+                    let placed = wanted.any(|name| of_base.contains(name) || brought.contains(name));
+                    if !placed && missed.is_none() {
+                        let usual = if class == BELOW { "bottom" } else { "top" };
+                        missed = Some(match plain {
+                            Some(name) => (name, base),
+                            None => (format!("_{usual}"), mark),
+                        });
+                    }
+                    kept.extend(of_mark.iter().filter(|name| !name.starts_with('_')).cloned());
+                }
+                brought.extend(kept);
+                let Some((anchor, on)) = missed else { continue };
+                if !seen.insert((base.to_owned(), mark.to_owned())) {
                     continue;
                 }
-                let usual = if class == BELOW { "bottom" } else { "top" };
-                let (anchor, on) = match wanted.iter().copied().min() {
-                    Some(name) => (name.to_owned(), base),
-                    None => (format!("_{usual}"), mark),
-                };
                 out.push(json!({"glyph": base, "mark": mark, "anchor": anchor, "on": on}));
                 if out.len() >= MOST {
                     return out;

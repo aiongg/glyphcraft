@@ -51,6 +51,7 @@ serves = ["9.1.1", "9.1.6", "9.1.7"]
 details = [
   "Name, tag, an eye (hidden in other apps), *Mapping…*, **−**, and a grip to reorder.",
   "A line with a dot, the letter *n* and the number people see for each place with masters, and small lines for the places of the exports. Optical size is spaced by ratio.",
+  "A mapping the file has for an axis the font lacks is a gray card with its name and range: *Use* makes it the axis, **−** removes the mapping. **+** offers it first. *(ours)*",
 ]
 rows = [
   { label = "+", serves = ["9.1.1"], note = "*Weight*, *Width*, *Optical Size*, *Italic*, *Slant*, *Grade* and your own" },
@@ -229,6 +230,7 @@ ref = "Glyphs"
 serves = ["14.2.1", "14.2.3"]
 rows = [
   { heading = "Fonts", serves = ["14.2.1", "14.2.2"], note = "the page it opens on, or the last one used; one export writes both parts" },
+  { label = "Marks without a place", serves = ["14.2.1"], note = "only letters of the font's languages; a row that opens their list, a click opens the letter" },
   { label = "Static", serves = ["14.2.1"], note = "a box takes the whole part out; it keeps its choices" },
   { label = "Styles", level = 1, serves = ["14.2.1", "9.1.4"], note = "each name in its own weight, to tick" },
   { label = "Edit…", level = 1, serves = ["9.1.4"], note = "opens *Font Info › Exports*" },
