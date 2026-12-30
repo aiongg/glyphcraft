@@ -50,6 +50,7 @@ pub mod placed;
 pub mod propagate;
 pub mod recipe;
 mod row_kerning;
+pub mod undrawn;
 
 pub use align::{PIXEL_GLYPH, ROUND_PIXEL_GLYPH, is_painted_pixel, is_pixel_glyph};
 pub use error::{
