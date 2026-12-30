@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use egui::{CornerRadius, Rect, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::controls::{button, words};
+use glyphcraft_kit::controls::{button, icon_button, words};
 use glyphcraft_kit::{Cx, FilePick, Look, Value, gap, icons, json, size};
 
 use super::{row, set, setting, switch, text};
@@ -21,7 +21,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value]) {
     });
     row(ui, "ttfautohint", size::control(), |ui| {
         let path = setting(all, AUTOHINT).map_or("", |one| text(one, "value")).trim();
-        program(ui, path, (ui.available_width() - CHOOSE).min(PROGRAM));
+        program(ui, path, (ui.available_width() - CHOOSE - size::control()).min(PROGRAM));
         if button(ui, "Choose…") {
             let pick = FilePick { saves: false, title: "ttfautohint".to_owned(), kinds: Vec::new(), name: None };
             cx.pick_files(pick, |cx, paths| {
@@ -29,6 +29,10 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value]) {
                     set(cx, AUTOHINT, json!(path.to_string_lossy()));
                 }
             });
+        }
+        // Back to none, also from a program that is not there.
+        if !path.is_empty() && icon_button(ui, "reset", "Reset ttfautohint", true) {
+            set(cx, AUTOHINT, Value::Null);
         }
     });
 }
