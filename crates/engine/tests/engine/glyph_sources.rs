@@ -9,8 +9,9 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp::instance::{InterpOptions, instance_font};
 use glyphcraft_engine::interp::sources::{is_inactive, left_out, set_inactive};
+use glyphcraft_engine::model::plist::{Dict, Str, Value as Plist};
 use glyphcraft_engine::model::sources::start_at;
-use glyphcraft_engine::model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+use glyphcraft_engine::model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Param, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -88,6 +89,14 @@ fn a_source_does_not_come_back_to_a_place_that_is_taken() {
     let mut s = session();
     run(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace", "active": false}));
     s.edit("another one there", |font| {
+        // What people see as 700 is 500 inside.
+        let mut points = Dict::new();
+        for (seen, inner) in [("100", "100"), ("700", "500"), ("900", "900")] {
+            points.insert(seen, Plist::String(Str::new(inner)));
+        }
+        let mut maps = Dict::new();
+        maps.insert("wght", Plist::Dict(points));
+        Arc::make_mut(&mut font.info).params.0.push(Param::new("Axis Mappings", Plist::Dict(maps)));
         let mut e = font.glyph_mut("e")?;
         let mut other = layer("black", "other", 260.0);
         other.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0), None]);
@@ -96,7 +105,7 @@ fn a_source_does_not_come_back_to_a_place_that_is_taken() {
     })
     .unwrap();
     let why = refused(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace", "active": true}));
-    assert!(why.contains("black {500") && why.contains("stands at the same place and is used"), "{why}");
+    assert!(why.contains("black {700") && why.contains("stands at the same place and is used"), "{why}");
 }
 
 /// Whether a drawing is used belongs to the master: a version that takes its place, or is made of it, brings nothing of it.

@@ -9,7 +9,7 @@
 //! exports skip a marked layer. The layer of a master that interpolation starts from ([`starts`]) always takes part.
 
 use glyphcraft_interp::instance::source_weights;
-use glyphcraft_interp::labels::{layer_title, special_label};
+use glyphcraft_interp::labels::{layer_title_as_seen, special_label};
 use glyphcraft_interp::sources::{is_inactive, set_inactive, starts};
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, Source};
 use glyphcraft_model::{Font, Glyph, Layer};
@@ -23,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "glyph.setSourceActive",
-            "Use Source in Interpolation",
+            "Use Between Masters",
             [],
             None,
             "{glyph: name, source: layer id, active: bool} leave one of the glyph's sources (a master, intermediate or alternate layer) out of interpolation, or include it again, without touching its drawing. Instances, previews and exports skip an inactive source of that glyph; where another glyph draws the glyph at an inactive master layer, its interpolated drawing stands in. The origin master's layer always takes part and is refused, and so is the one that takes its place at each other value of a discrete axis, as is including a source at a location another one already holds → {glyph, source, active, changed: bool}",
@@ -158,7 +158,7 @@ fn already_there(font: &Font, glyph: &Glyph, sources: &GlyphSources, layer: &Lay
         .filter(|s| s.location == own.location)
         .filter_map(|s| of(&s.layer_id))
         .find(|there| there.info.attrs.axis_rules == layer.info.attrs.axis_rules)
-        .map(|there| layer_title(font, there))
+        .map(|there| layer_title_as_seen(font, there))
 }
 
 fn set_source_active(s: &mut Session, value: &Value) -> Result<Value> {
@@ -183,7 +183,7 @@ fn set_source_active(s: &mut Session, value: &Value) -> Result<Value> {
     }
     let before = GlyphSources::of(font, &designspace, &glyph).ok();
     let taken = before.as_ref().and_then(|before| already_there(font, g, before, layer));
-    s.edit(if active { "Use Source in Interpolation" } else { "Leave Source Out of Interpolation" }, |font| {
+    s.edit(if active { "Use Between Masters" } else { "Leave Source Out of Interpolation" }, |font| {
         {
             let mut g = font.glyph_mut(&glyph)?;
             let layer = g.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{id}`")))?;

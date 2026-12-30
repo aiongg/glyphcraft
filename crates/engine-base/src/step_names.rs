@@ -19,7 +19,7 @@ pub fn label(id: &str, params: &Value) -> Option<&'static str> {
         "font.instance.setActive" => way("active", "Include Instance in Export", "Leave Instance Out of Export"),
         "glyph.setAutoLayerRecipe" => way("auto", "Set Auto Layer Recipe", "Remove Auto Layer Recipe"),
         "glyph.setExport" => way("export", "Include Glyph in Export", "Leave Glyph Out of Export"),
-        "glyph.setSourceActive" => way("active", "Use Source in Interpolation", "Leave Source Out of Interpolation"),
+        "glyph.setSourceActive" => way("active", "Use Between Masters", "Leave Source Out of Interpolation"),
         "glyph.reorder" => params.get("glyphs").and_then(Value::as_array).map(|names| {
             // `.notdef` never moves.
             let moved: HashSet<&str> = names.iter().filter_map(Value::as_str).filter(|name| *name != ".notdef").collect();
