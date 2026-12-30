@@ -4793,6 +4793,24 @@ mod tests {
         assert!(info.contains("<integer>-1</integer>") && info.contains("<key>versionMinor</key>\n    <integer>5</integer>"), "{info}");
     }
 
+    /// The two numbers are one version: a source with 2.010 beside a default source with 1.005 gets both of a new 3.005.
+    #[test]
+    fn a_new_version_never_mixes_with_the_one_a_source_had() {
+        let version = |major: i64, minor: i64| {
+            let mut d = Dict::new();
+            patch(&mut d, "versionMajor", Some(Value::Number(Number::int(major))));
+            patch(&mut d, "versionMinor", Some(Value::Number(Number::int(minor))));
+            d
+        };
+        let mut font = Font::new("R");
+        let mut written = |major, minor| {
+            (font.version_major, font.version_minor) = (major, minor);
+            versions_for(&font, &version(2, 10), &version(1, 5), true).map(|v| read_version(v.as_ref()))
+        };
+        assert_eq!(written(3, 5), [3, 5]);
+        assert_eq!(written(1, 5), [2, 10], "nobody changed the font's version");
+    }
+
     /// An unreadable `lib.plist` stays while the font has nothing to save there, and the save says when it goes.
     #[test]
     fn an_unreadable_lib_stays_until_the_font_has_one() {

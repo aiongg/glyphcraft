@@ -568,6 +568,34 @@ fn an_intermediate_layer_on_an_axis_that_goes_is_left_out() {
     }
 }
 
+/// A rule of a designspace stays when a setting leaves out the only master away from the origin on an axis, with a condition
+/// on that axis that holds there. One that does not hold there goes.
+#[test]
+fn a_designspace_rule_stays_when_one_of_its_axes_goes() {
+    let has_rule = |width: &str| {
+        let mut f = with_settings();
+        f.source.format = glyphcraft_model::SourceFormat::Designspace;
+        f.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), ..Axis::default() });
+        let weight = f.axes[0].name.clone();
+        let doc = format!(
+            r#"<designspace format="5.0"><rules><rule name="s"><conditionset><condition name="{weight}" minimum="500" maximum="900"/><condition name="Width" {width}/></conditionset><sub name="a" with="b"/></rule></rules></designspace>"#
+        );
+        Arc::make_mut(&mut f.extra).push(glyphcraft_model::Family::Designspace, "document", glyphcraft_model::plist::Value::String(doc.into()));
+        let masters = Arc::make_mut(&mut f.masters);
+        for (m, weight) in masters.iter_mut().zip([100.0, 400.0, 900.0]) {
+            m.location = PerAxis::as_read(vec![weight, 100.0]);
+        }
+        masters.push(Master { id: "wide".into(), name: "Wide".into(), location: PerAxis::as_read(vec![100.0, 150.0]), ..Master::default() });
+        let setting = Arc::make_mut(&mut f.instances).get_mut(1).unwrap();
+        setting.params = Default::default();
+        setting.params.0.push(Param::new("Disable Masters", glyphcraft_model::plist::Value::String("Wide".into())));
+        let v = build(&f, Some(1));
+        FontRef::new(&v.compiled.bytes).unwrap().table_data(Tag::new(b"GSUB")).is_some()
+    };
+    assert!(has_rule(r#"minimum="75" maximum="125""#));
+    assert!(!has_rule(r#"minimum="125" maximum="150""#));
+}
+
 /// `mixed` is drawn as contours, so it gets a source where its component `b` has an intermediate
 /// layer: its own contour is there what the setting's masters give, not what a disabled one draws.
 #[test]

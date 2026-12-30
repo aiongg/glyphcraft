@@ -992,3 +992,32 @@ fn save_all(
 fn target_paths(_: &Session, _: &Params, _: &std::path::Path, _: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
     Err(EngineError::Unsupported("saving generated documents to a folder in the browser".into()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A master read from another font's UFO is saved with this font's name, version and units per em.
+    #[test]
+    fn a_master_from_another_ufo_states_this_font() {
+        use glyphcraft_model::plist::{Dict, Number, Value};
+        let number = |v: i64| Value::Number(Number::int(v));
+        let mut info = Dict::new();
+        info.insert("familyName", Value::String("Theirs".into()));
+        info.insert("unitsPerEm", number(2048));
+        info.insert("versionMajor", number(7));
+        info.insert("note", Value::String("their note".into()));
+        info.insert("openTypeOS2WeightClass", number(700));
+        let mut master = Master::default();
+        master.extra.insert(Family::Ufo, "fontinfo.plist", Value::Dict(info));
+        let mut font = Font::new("Ours");
+        (font.version_major, font.version_minor) = (1, 5);
+        state_font_wide(&font, &mut master);
+        let Some(Value::Dict(info)) = master.extra.get(Family::Ufo, "fontinfo.plist") else { panic!() };
+        let seen = |key: &str| info.get(key).and_then(Value::as_num).map(|n| n.as_f64());
+        assert_eq!(info.get("familyName").and_then(Value::as_str), Some("Ours"));
+        assert_eq!((seen("unitsPerEm"), seen("versionMajor"), seen("versionMinor")), (Some(1000.0), Some(1.0), Some(5.0)));
+        assert!(info.get("note").is_none());
+        assert_eq!(seen("openTypeOS2WeightClass"), Some(700.0), "what is the master's own stays");
+    }
+}
