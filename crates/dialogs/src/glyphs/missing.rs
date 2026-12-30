@@ -11,13 +11,15 @@ use glyphcraft_kit::dialog::ROWS;
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::message::{self, Tone};
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, size};
+use glyphcraft_kit::{Cx, Part, Room, Ui, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{Cell, CellGrid, Count, Drawn, GlyphState, grouped, headline};
 use glyphcraft_widgets::form;
 
 use super::{bring_in, names, path, shown, sidebar_sets};
 
 const COMMAND: &str = "fontView.generateMissingGlyphs";
+/// The height of the heading To Draw with two rows of cells.
+const TO_DRAW: f32 = 32.0 + 2.0 * (size::CELL + gap::XS) + 3.0 * gap::S;
 /// More than these are not tried on a copy of the font: that would take long, and a block of so many characters is not one of
 /// letters built from others.
 const TRIED: usize = 5_000;
@@ -145,7 +147,14 @@ impl Part for Missing {
         headline(ui, label, &count);
         let doc = copy.as_ref().and_then(|copy| copy.active());
         if !cells.is_empty() {
-            cells.show(ui, doc.zip(cx.master()).map(|(doc, master)| Drawn { letters, doc, master }));
+            let shapes = doc.zip(cx.master()).map(|(doc, master)| Drawn { letters, doc, master });
+            if empty.is_empty() {
+                cells.show(ui, shapes);
+            } else {
+                // The list leaves room under it for what has to be drawn.
+                let height = form::room_for_above(ui, TO_DRAW, size::LISTED);
+                ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| cells.show(ui, shapes));
+            }
         }
         if !empty.is_empty() {
             headline(ui, "To draw", &Count::Number(empty.len() as u64));
