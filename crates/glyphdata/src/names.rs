@@ -21,6 +21,15 @@ pub fn parse_code_point_name(name: &str) -> Option<u32> {
     canonical.then_some(cp)
 }
 
+/// A character as a message names it: `é (U+00E9)`; by its code alone where it cannot be seen by itself, as a combining
+/// mark, a space or a control character.
+pub fn said(c: char) -> String {
+    let code = u32::from(c);
+    // What needs an escape beside these three is a mark or cannot be seen.
+    let seen = !c.is_whitespace() && (c.escape_debug().nth(1).is_none() || matches!(c, '\'' | '"' | '\\'));
+    if seen { format!("{c} (U+{code:04X})") } else { format!("U+{code:04X}") }
+}
+
 /// Why a glyph name is invalid.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NameProblem {
@@ -44,9 +53,9 @@ impl fmt::Display for NameError {
         match (&self.problem, self.character) {
             (NameProblem::Empty, _) => write!(f, "the glyph name is empty"),
             (NameProblem::Character, Some(c)) => {
-                write!(f, "illegal character {c:?} (U+{:04X}) at position {}", u32::from(c), self.position + 1)
+                write!(f, "illegal character {} at position {}", said(c), self.position + 1)
             }
-            (NameProblem::FirstCharacter, Some(c)) => write!(f, "the name starts with {c:?}; it must start with a letter"),
+            (NameProblem::FirstCharacter, Some(c)) => write!(f, "the name starts with {}; it must start with a letter", said(c)),
             _ => write!(f, "illegal glyph name"),
         }
     }

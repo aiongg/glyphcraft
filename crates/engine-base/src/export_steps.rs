@@ -1657,7 +1657,7 @@ fn folder_path(text: &str) -> std::result::Result<Option<PathBuf>, String> {
             return Err(format!("\"{text}\" has an empty folder name between two slashes"));
         }
         if let Some(c) = segment.chars().find(|c| c.is_control() || matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
-            return Err(format!("the folder name \"{segment}\" holds {c:?}, which folder names cannot hold"));
+            return Err(format!("the folder name \"{segment}\" holds {}, which folder names cannot hold", glyphcraft_model::glyphdata::said(c)));
         }
         if segment != "." {
             out.push(segment);

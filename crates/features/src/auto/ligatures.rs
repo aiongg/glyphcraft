@@ -16,7 +16,7 @@
 //!    (akhn, rkrf, cjct); one goes to dlig only with the suffix `.dlig`.
 //!
 //! A dlig ligature with a mark among its components gets no rule: the feature ignores marks, so
-//! the rule would never apply.
+//! the rule would never apply. A letter with its marks is in ccmp (`ccmp`).
 //!
 //! The rules of a feature come after `lookupflag IgnoreMarks;`, longest component sequence
 //! first, then in glyph order, as the reference's stored code has them.
@@ -290,7 +290,7 @@ fn is_conjunct(glyph: &AutoGlyph, categories: &[Option<&str>]) -> bool {
 
 /// The component names a ligature's base name joins, with its script suffix spread to each
 /// part; `None` when the name is not a ligature.
-fn name_parts(base: &str) -> Option<Vec<String>> {
+pub(super) fn name_parts(base: &str) -> Option<Vec<String>> {
     match base {
         "fi" => return Some(vec!["f".to_string(), "i".to_string()]),
         "fl" => return Some(vec!["f".to_string(), "l".to_string()]),

@@ -245,6 +245,15 @@ fn what(data: &GlyphData, name: &str, codes: &[u32]) -> String {
         }
     }
     if base.contains('_') && !base.starts_with('_') {
+        let parts = data.split_ligature(base).unwrap_or_default();
+        let is_mark = |part: &String| data.lookup(part, &[]).category.is_some_and(|c| c.value == Category::Mark);
+        let mut words = parts.iter().map(|part| what(data, part, &[]));
+        // A letter with its marks is described by both: `Small a, combining vertical line above`.
+        if parts.len() > 1 && !parts.first().is_some_and(is_mark) && parts.iter().skip(1).all(is_mark) {
+            let letter = words.next().unwrap_or_default();
+            let marks: Vec<String> = words.map(|mark| mark.to_lowercase()).collect();
+            return format!("{letter}, {}", marks.join(", "));
+        }
         return "Ligature".to_owned();
     }
     if info.script.is_some_and(|script| script.value == "han") && info.category.as_ref().is_some_and(|category| category.value == Category::Letter) {
@@ -475,9 +484,12 @@ impl<'f> Fonts<'f> {
         }
         let parsed = items::parse(word).ok()?;
         let known = match parsed.first()? {
-            items::Item::Character(_) | items::Item::CodePointName(..) | items::Item::Range(..) => true,
+            items::Item::Character(_) | items::Item::Marked(_) | items::Item::CodePointName(..) | items::Item::Range(..) => true,
             items::Item::Name(name) => self.known(name),
-            items::Item::Recipe(_) => false,
+            // One without a name of its own stands for the glyph its parts make.
+            items::Item::Recipe(text) => {
+                items::sum(self.data, text).is_ok_and(|sum| sum.parts.len() > 1 && sum.parts.iter().all(|part| self.known(part)))
+            }
         };
         if !known {
             return None;

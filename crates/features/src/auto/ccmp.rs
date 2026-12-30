@@ -4,6 +4,9 @@
 //!
 //! The Latin ccmp in the form the reference stores it (the corpus's automatic ccmp entries):
 //!
+//! 0. `ccmp_letters_1`, before the others and ours, as the reference writes none: a letter and the marks after it become the
+//!    glyph named after them (`sub a verticallineabovecomb by a_verticallineabovecomb;`), the longest first. It comes before
+//!    the dotless lookup, so that `i` still is `i`. A name with an ending gets no rule: the feature of the ending leads to it.
 //! 1. `ccmp_DFLT_n` with `lookupflag 0;`: ligatures of stacked marks
 //!    (`sub brevecomb acutecomb by brevecomb_acutecomb;`), for every glyph whose name joins mark
 //!    glyphs of the font with underscores, in glyph order.
@@ -24,7 +27,8 @@
 //! A lookup or a class whose name code written by hand in the font uses gets the next free number: the compiler refuses a
 //! second lookup of one name, and a second class of one name would change what the code after it means.
 //!
-//! Scripts other than Latin get no ccmp lookups: no source shows their form.
+//! Scripts other than Latin get no lookups of the reference's form: no source shows it. The letters with marks of the Indic
+//! and the joining scripts are left to the features of those scripts.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -32,7 +36,8 @@ use glyphcraft_model::Features;
 use icu_properties::props::{CanonicalCombiningClass, SoftDotted};
 use icu_properties::{CodePointMapData, CodePointSetData};
 
-use super::{AutoContext, AutoEntry, AutoGlyph, Generator, MAX_GENERATED_BYTES};
+use super::joining::joining_script;
+use super::{AutoContext, AutoEntry, AutoGlyph, Generator, MAX_GENERATED_BYTES, indic};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
 
@@ -172,6 +177,18 @@ fn mark_ligature_parts<'a>(cx: &AutoContext, name: &'a str) -> Option<Vec<&'a st
         return None;
     }
     parts.iter().all(|p| !p.is_empty() && is_mark(cx, p)).then_some(parts)
+}
+
+/// The letter and the marks `glyph` is named after, when all of them are glyphs of the font.
+fn marked_letter_parts(cx: &AutoContext, glyph: &AutoGlyph) -> Option<Vec<String>> {
+    let name = glyph.name.as_str();
+    if name.contains('.') || !name.contains('_') || is_mark(cx, name) || joining_script(glyph).is_some() || indic::parse(name).is_some() {
+        return None;
+    }
+    let parts = super::ligatures::name_parts(name)?;
+    let (letter, marks) = parts.split_first()?;
+    let is_letter = cx.has(letter) && !is_mark(cx, letter);
+    (is_letter && !marks.is_empty() && marks.iter().all(|m| is_mark(cx, m))).then_some(parts)
 }
 
 pub(super) fn is_top_mark(glyph: &AutoGlyph) -> bool {
@@ -333,6 +350,19 @@ fn ccmp_code(cx: &AutoContext) -> Result<String, FeatureError> {
     let mut dflt = 0usize;
     let taken = Taken::of(cx.existing());
 
+    let mut letters: Vec<(&str, Vec<String>)> =
+        cx.glyphs().iter().filter_map(|g| marked_letter_parts(cx, g).map(|parts| (g.name.as_str(), parts))).collect();
+    if !letters.is_empty() {
+        // Stable: equal lengths keep the glyph order.
+        letters.sort_by_key(|(_, parts)| std::cmp::Reverse(parts.len()));
+        let (_, name) = taken.free(1, |n| format!("ccmp_letters_{n}"));
+        code.push(&format!("lookup {name} {{\n\tlookupflag 0;\n"))?;
+        for (glyph, parts) in &letters {
+            code.push(&format!("\tsub {} by {glyph};\n", parts.join(" ")))?;
+        }
+        code.push(&format!("}} {name};\n"))?;
+    }
+
     let ligatures: Vec<(&str, Vec<&str>)> =
         cx.glyphs().iter().filter_map(|g| mark_ligature_parts(cx, &g.name).map(|parts| (g.name.as_str(), parts))).collect();
     if !ligatures.is_empty() {
@@ -443,7 +473,40 @@ mod tests {
             \tsub i' @CombiningTopAccents by idotless;\n\
             \tsub j' @CombiningTopAccents by jdotless;\n\
             } ccmp_DFLT_1;\n";
-        assert_eq!(ccmp(&cx(glyphs)).as_deref(), Some(expected));
+        // Ours stands before it.
+        let letters = "lookup ccmp_letters_1 {\n\tlookupflag 0;\n\tsub n dieresiscomb by n_dieresiscomb;\n} ccmp_letters_1;\n\n";
+        assert_eq!(ccmp(&cx(glyphs)), Some(format!("{letters}{expected}")));
+    }
+
+    /// A glyph named after a letter and its marks is reached: the longest first, and before `i` loses its dot. One with an
+    /// ending, one of an Indic script and one that lacks a part get no rule.
+    #[test]
+    fn ccmp_leads_to_letters_named_after_their_marks() {
+        let mut glyphs: Vec<AutoGlyph> = ["a", "i", "f", "b"].into_iter().map(|n| glyph(n, n.chars().next().map(u32::from), "Letter")).collect();
+        glyphs.push(glyph("idotless", Some(0x131), "Letter"));
+        glyphs.push(glyph("ka-deva", Some(0x915), "Letter"));
+        for name in [
+            "a_verticallineabovecomb",
+            "a_dotbelowcomb_verticallineabovecomb",
+            "i_verticallineabovecomb",
+            "a_verticallineabovecomb.ss01",
+            "f_b",
+            "e_verticallineabovecomb",
+            "ka_nukta-deva",
+        ] {
+            glyphs.push(glyph(name, None, "Letter"));
+        }
+        for (name, cp) in [("verticallineabovecomb", 0x30D), ("dotbelowcomb", 0x323), ("nukta-deva", 0x93C)] {
+            glyphs.push(glyph(name, Some(cp), "Mark"));
+        }
+        let code = ccmp(&cx(glyphs)).unwrap();
+        let expected = "lookup ccmp_letters_1 {\n\
+            \tlookupflag 0;\n\
+            \tsub a dotbelowcomb verticallineabovecomb by a_dotbelowcomb_verticallineabovecomb;\n\
+            \tsub a verticallineabovecomb by a_verticallineabovecomb;\n\
+            \tsub i verticallineabovecomb by i_verticallineabovecomb;\n\
+            } ccmp_letters_1;\n\nlookup ccmp_DFLT_1 {\n";
+        assert!(code.starts_with(expected), "{code}");
     }
 
     /// The corpus's mark-ligature form, and the order of the three lookups when all apply.

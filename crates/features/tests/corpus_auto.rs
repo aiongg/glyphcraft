@@ -174,7 +174,8 @@ fn update_adds_the_kerned_scripts_to_the_stored_language_systems() {
     }
 }
 
-/// The stored ccmp of Markow, whole, with a lookup of ours after it for the letter it leaves out.
+/// The stored ccmp of Markow, whole, with two lookups of ours: before it for the letter named after its mark, which the
+/// stored code leads nowhere, and after it for the letter it leaves with its dot.
 #[test]
 fn update_adds_the_other_soft_dotted_letters_to_the_stored_ccmp() {
     let path = "markow/sources/Markow.glyphs";
@@ -187,7 +188,7 @@ fn update_adds_the_other_soft_dotted_letters_to_the_stored_ccmp() {
     let Outcome::Different(ours, stored) = &ccmp.outcome else { panic!("{:?}", ccmp.outcome) };
     assert!(stored.is_empty(), "{stored:?}");
     let rules: Vec<&String> = ours.iter().filter(|s| s.starts_with("sub ")).collect();
-    assert_eq!(rules, ["sub iogonek' @MarksAbove by idotless ogonekcomb"]);
+    assert_eq!(rules, ["sub n dieresiscomb by n_dieresiscomb", "sub iogonek' @MarksAbove by idotless ogonekcomb"]);
 }
 
 #[test]

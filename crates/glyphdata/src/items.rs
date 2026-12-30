@@ -1,6 +1,12 @@
 //! The text of the Add Glyphs dialog (05-font-view.md § 3.1): items separated by spaces, line
 //! breaks or tabs, each a glyph name, a single character, a code-point name (`uni00E4`,
-//! `u1F600`), a range of two such items joined by a colon, or a glyph recipe.
+//! `u1F600`), a range of two such items joined by a colon, a letter typed with its marks, or a glyph recipe.
+//!
+//! A recipe is a sum of parts, with the name of the new glyph after `=` or without it: `x+acutecomb=xacute`,
+//! `a+acutecomb`, `=a+030D`. Each part is a glyph name, a typed character or a code point (`030D`, `U+030D`). A sum
+//! without a name gets the name of what it adds up to: `aacute` where the letter and its marks have a character of
+//! their own, else the names of the parts joined with underscores (`a_verticallineabovecomb`, `f_b`). A letter typed
+//! with its marks is read as such a sum.
 //!
 //! [`parse`] splits the text into [`Item`]s; [`resolve`] turns them into the glyphs to add, with
 //! their names and code points from the database. The text is untrusted: its size, the number
@@ -8,6 +14,8 @@
 //! going over a cap is an [`Error::TooLarge`], never a long wait.
 
 use std::collections::HashSet;
+
+use unicode_normalization::UnicodeNormalization as _;
 
 use crate::names::{code_point_name, parse_code_point_name, typed_code_point, validate};
 use crate::{Error, GlyphData};
@@ -22,6 +30,8 @@ pub const MAX_RANGE_CODE_POINTS: u32 = 65_536;
 pub const MAX_WANTED: usize = 65_535;
 /// Longest glyph name an item may give, in bytes (the font model's limit).
 pub const MAX_ITEM_NAME_BYTES: usize = 255;
+/// Most parts one recipe, or one letter with its marks, may have.
+pub const MAX_PARTS: usize = 64;
 
 /// One item of the text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,9 +42,11 @@ pub enum Item<'t> {
     CodePointName(&'t str, u32),
     /// A single character typed or pasted as it is.
     Character(char),
+    /// A letter typed or pasted with its combining marks, as it is.
+    Marked(&'t str),
     /// `first:last`, both endpoints included.
     Range(&'t str, &'t str),
-    /// A glyph recipe (`x+acutecomb=xacute`, `Eth=Dtail`).
+    /// A glyph recipe (`x+acutecomb=xacute`, `Eth=Dtail`, `a+030D`).
     Recipe(&'t str),
 }
 
@@ -42,7 +54,7 @@ impl Item<'_> {
     /// The item as it was written.
     pub fn text(&self) -> String {
         match self {
-            Item::Name(t) | Item::CodePointName(t, _) | Item::Recipe(t) => (*t).to_string(),
+            Item::Name(t) | Item::CodePointName(t, _) | Item::Marked(t) | Item::Recipe(t) => (*t).to_string(),
             Item::Character(c) => c.to_string(),
             Item::Range(a, b) => format!("{a}:{b}"),
         }
@@ -60,9 +72,45 @@ pub fn parse(text: &str) -> Result<Vec<Item<'_>>, Error> {
             let count = text.split_whitespace().count();
             return Err(Error::TooLarge { what: "Add Glyphs items", size: count, limit: MAX_ITEMS });
         }
+        if let Some(typed) = typed_letters(word) {
+            for one in typed {
+                if items.len() == MAX_ITEMS {
+                    return Err(Error::TooLarge { what: "Add Glyphs items", size: MAX_ITEMS + 1, limit: MAX_ITEMS });
+                }
+                items.push(one);
+            }
+            continue;
+        }
         items.push(item(word));
     }
     Ok(items)
+}
+
+/// The letters of a word that is text and no glyph name, because it holds a character beyond ASCII, each with its marks:
+/// `la\u{30D}h` is `l`, `a\u{30D}` and `h`. `None` for every other word, and for one with a sign that belongs to a name, a
+/// recipe or a range.
+fn typed_letters(word: &str) -> Option<Vec<Item<'_>>> {
+    if word.is_ascii() || word.contains(['+', '=', ':', '.', '_', '-']) {
+        return None;
+    }
+    Some(clusters(word).map(|one| if one.chars().nth(1).is_some() { Item::Marked(one) } else { item(one) }).collect())
+}
+
+/// Whether `c` goes on the letter before it and makes one glyph with it: the combining marks that belong to no script of
+/// their own, and the two of kana. The marks of Arabic, Hebrew or Devanagari are glyphs of their own in a font.
+fn goes_on_letter(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{3099}' | '\u{309A}' | '\u{FE20}'..='\u{FE2F}')
+}
+
+/// The characters of `text`, each with the marks that go on it.
+fn clusters(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let end = rest.char_indices().skip(1).find(|(_, c)| !goes_on_letter(*c)).map_or(rest.len(), |(at, _)| at);
+        let (one, after) = rest.split_at_checked(end)?;
+        rest = after;
+        (!one.is_empty()).then_some(one)
+    })
 }
 
 fn item(word: &str) -> Item<'_> {
@@ -110,7 +158,7 @@ pub struct Resolved {
 /// another nice name (`dotlessi` → `idotless`, `uni00E4` → `adieresis`); a character and every
 /// code point of a range become the nice name of their code point. With `keep_names` (the
 /// font's Use Custom Naming), typed names are kept as typed and code points become code-point
-/// names. Ranges skip code points Unicode does not assign and surrogates.
+/// names. A recipe with a name of its own is skipped: its parts are glyphs of the font ([`sum`]). Ranges skip code points Unicode does not assign and surrogates.
 pub fn resolve(data: &GlyphData, items: &[Item<'_>], keep_names: bool) -> Result<Resolved, Error> {
     let mut out = Resolved::default();
     let mut seen: HashSet<String> = HashSet::new();
@@ -139,7 +187,18 @@ pub fn resolve(data: &GlyphData, items: &[Item<'_>], keep_names: bool) -> Result
                 Ok(w) => push(&mut out, w)?,
                 Err(reason) => skip(&mut out, reason),
             },
-            Item::Recipe(_) => skip(&mut out, "glyph recipes are not supported yet".into()),
+            Item::Marked(text) => match for_characters(data, text, keep_names) {
+                Ok(w) => push(&mut out, w)?,
+                Err(reason) => skip(&mut out, reason),
+            },
+            Item::Recipe(text) => match sum(data, text) {
+                Ok(Sum { target: Some(target), .. }) => skip(&mut out, format!("`{target}` is built from other glyphs of the font")),
+                Ok(Sum { parts, .. }) => match for_parts(data, &parts, keep_names) {
+                    Ok(w) => push(&mut out, w)?,
+                    Err(reason) => skip(&mut out, reason),
+                },
+                Err(reason) => skip(&mut out, reason),
+            },
             Item::Range(first, last) => {
                 let (a, b) = match (endpoint(data, first), endpoint(data, last)) {
                     (Ok(a), Ok(b)) => (a, b),
@@ -192,6 +251,125 @@ fn for_name(data: &GlyphData, text: &str, keep_names: bool) -> Result<Wanted, St
     validate(&name, true).map_err(|e| format!("`{name}` is not a valid glyph name: {e}"))?;
     let code_points = data.lookup(&name, &[]).unicode.map(|u| u.value).into_iter().collect();
     Ok(Wanted { name, code_points })
+}
+
+/// A recipe taken apart ([`sum`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sum {
+    /// The glyph names of the parts, in the order written.
+    pub parts: Vec<String>,
+    /// The name after `=`; `None` for a sum without one.
+    pub target: Option<String>,
+}
+
+/// Reads a recipe; the module doc has its grammar. The error names the part at fault.
+pub fn sum(data: &GlyphData, text: &str) -> Result<Sum, String> {
+    let (left, right) = match text.split_once('=') {
+        Some(("", right)) => (right, None),
+        Some((left, right)) => (left, Some(right)),
+        None => (text, None),
+    };
+    if right.unwrap_or(left).contains('=') {
+        return Err("a recipe has one `=`".into());
+    }
+    let target = match right {
+        None => None,
+        Some("") => return Err("the name after `=` is missing".into()),
+        Some(name) if name.contains('+') => return Err("the name of the new glyph stands after `=`, its parts before it".into()),
+        Some(name) => Some(name.to_string()),
+    };
+    let mut parts = Vec::new();
+    let mut words = left.split('+').peekable();
+    while let Some(word) = words.next() {
+        // `U+030D` has a plus of its own. Only four digits and more: `u+be` are two letters.
+        let digits = |next: &&str| (4..=6).contains(&next.len()) && next.bytes().all(|b| b.is_ascii_hexdigit());
+        let code = if matches!(word, "U" | "u") { words.next_if(digits) } else { None };
+        match code {
+            Some(digits) => {
+                let code = typed_code_point(&format!("U+{digits}")).ok_or_else(|| format!("U+{digits} is no character"))?;
+                parts.push(data.nice_name(code));
+            }
+            None => part_names(data, word, &mut parts)?,
+        }
+        if parts.len() > MAX_PARTS {
+            return Err(format!("a recipe has at most {MAX_PARTS} parts"));
+        }
+    }
+    Ok(Sum { parts, target })
+}
+
+/// The glyph names one part of a recipe stands for: more than one for a letter typed with its marks.
+fn part_names(data: &GlyphData, word: &str, parts: &mut Vec<String>) -> Result<(), String> {
+    if word.is_empty() {
+        return Err("a part is missing beside `+`".into());
+    }
+    if word.chars().nth(1).is_none() || (!word.is_ascii() && clusters(word).nth(1).is_none()) {
+        parts.extend(without_circle(word).chars().take(MAX_PARTS + 1).map(|c| data.nice_name(u32::from(c))));
+        return Ok(());
+    }
+    if let Some(code) = typed_code_point(word) {
+        parts.push(data.nice_name(code));
+        return Ok(());
+    }
+    if word.len() > MAX_ITEM_NAME_BYTES {
+        return Err(format!("a part's name is longer than {MAX_ITEM_NAME_BYTES} bytes"));
+    }
+    validate(word, false).map_err(|e| format!("the part `{word}` is no glyph name: {e}"))?;
+    parts.push(word.to_string());
+    Ok(())
+}
+
+/// A mark written on a dotted circle, without the circle.
+fn without_circle(text: &str) -> &str {
+    text.strip_prefix('\u{25CC}').filter(|marks| !marks.is_empty()).unwrap_or(text)
+}
+
+/// The glyph for a typed letter with its marks: that of the one character they are, else a glyph named after its parts.
+fn for_characters(data: &GlyphData, text: &str, keep_names: bool) -> Result<Wanted, String> {
+    let composed: Vec<char> = without_circle(text).nfc().take(MAX_PARTS + 1).collect();
+    if composed.len() > MAX_PARTS {
+        return Err(format!("a letter has at most {} marks", MAX_PARTS - 1));
+    }
+    if let [c] = composed.as_slice() {
+        return Ok(for_code_point(data, u32::from(*c), keep_names, true));
+    }
+    let names: Vec<String> = composed.iter().map(|c| for_code_point(data, u32::from(*c), keep_names, false).name).collect();
+    joined(data, &names, keep_names)
+}
+
+/// The glyph a sum without a name adds up to.
+fn for_parts(data: &GlyphData, parts: &[String], keep_names: bool) -> Result<Wanted, String> {
+    let split: Vec<(&str, Option<&str>)> = parts.iter().map(|part| data.split_suffix(part)).collect();
+    let characters: Option<String> = split.iter().map(|(base, _)| data.lookup(base, &[]).unicode.and_then(|u| char::from_u32(u.value))).collect();
+    let is_mark = |at: usize| data.lookup(split.get(at).map_or("", |one| one.0), &[]).category.is_some_and(|c| c.value == crate::Category::Mark);
+    // The ending of the letters goes to the end of the name. A mark may be without it.
+    let ending = split.first().and_then(|one| one.1);
+    if split.iter().enumerate().any(|(at, one)| one.1 != ending && !(one.1.is_none() && is_mark(at))) {
+        return Err(format!("the parts have different endings, so the new glyph needs a name: `{}=…`", parts.join("+")));
+    }
+    if let [_] = parts {
+        return Err("one part alone needs a name for the new glyph after `=`".into());
+    }
+    let marked = !is_mark(0) && (1..parts.len()).all(is_mark);
+    let whole = match characters.filter(|_| marked) {
+        Some(text) => for_characters(data, &text, keep_names)?,
+        None => joined(data, &split.iter().map(|one| one.0.to_string()).collect::<Vec<_>>(), keep_names)?,
+    };
+    let Some(ending) = ending else { return Ok(whole) };
+    let name = format!("{}.{ending}", whole.name);
+    validate(&name, true).map_err(|e| format!("`{name}` is not a valid glyph name: {e}"))?;
+    Ok(Wanted { name, code_points: Vec::new() })
+}
+
+/// A glyph named after its parts, as ligatures are: with underscores, and a script that all of them have once at the end.
+fn joined(data: &GlyphData, parts: &[String], keep_names: bool) -> Result<Wanted, String> {
+    let plain = parts.join("_");
+    if plain.len() > MAX_ITEM_NAME_BYTES {
+        return Err(format!("the name is longer than {MAX_ITEM_NAME_BYTES} bytes"));
+    }
+    let name = if keep_names { plain } else { data.canonical_name(&plain).unwrap_or(plain) };
+    validate(&name, true).map_err(|e| format!("`{name}` is not a valid glyph name: {e}"))?;
+    Ok(Wanted { name, code_points: Vec::new() })
 }
 
 /// The code point a range endpoint stands for.
@@ -258,6 +436,43 @@ mod tests {
         assert_eq!(greek.glyphs.first().map(|w| w.name.as_str()), Some("alpha"));
         assert_eq!(greek.glyphs.last().map(|w| w.name.as_str()), Some("omega"));
         assert_eq!(greek.glyphs.len(), 25, "U+03B1 to U+03C9 with final sigma");
+    }
+
+    #[test]
+    fn letters_typed_with_marks_and_sums_give_one_glyph_each() {
+        let d = data();
+        let glyphs = |text: &str| -> Vec<String> {
+            let r = resolve(&d, &parse(text).unwrap(), false).unwrap();
+            assert!(r.skipped.is_empty(), "{text}: {:?}", r.skipped);
+            r.glyphs.into_iter().map(|w| w.name).collect()
+        };
+        for (text, want) in [
+            ("a\u{30D}", "a_verticallineabovecomb"),
+            // One with a character of its own stays that character, also with a mark more.
+            ("e\u{301}", "eacute"),
+            ("a\u{323}\u{30D}", "adotbelow_verticallineabovecomb"),
+            ("\u{25CC}\u{30D}", "verticallineabovecomb"),
+            ("a+acutecomb", "aacute"),
+            ("a+verticallineabovecomb", "a_verticallineabovecomb"),
+            ("=a+030D", "a_verticallineabovecomb"),
+            ("a+U+030D", "a_verticallineabovecomb"),
+            ("a+\u{30D}", "a_verticallineabovecomb"),
+            ("a.sc+acutecomb", "aacute.sc"),
+            ("f+b", "f_b"),
+            ("lam-ar+meem-ar", "lam_meem-ar"),
+            ("U+1E55", "pacute"),
+        ] {
+            assert_eq!(glyphs(text), [want], "{text}");
+        }
+        assert_eq!(glyphs("la\u{30D}h"), ["l", "a_verticallineabovecomb", "h"]);
+        let named = Sum { parts: vec!["a".into(), "verticallineabovecomb".into()], target: Some("a.poj".into()) };
+        assert_eq!(sum(&d, "a+U+030D=a.poj"), Ok(named.clone()));
+        assert_eq!(sum(&d, "a\u{30D}=a.poj"), Ok(named));
+        let long = vec!["a"; MAX_PARTS + 1].join("+");
+        for bad in ["a+", "+a", "a+b=", "a=b=c", "a=b+c", "a.sc+b", "a+b\u{e9}", "a+U+FFFFFF", "=", long.as_str()] {
+            let r = resolve(&d, &parse(bad).unwrap(), false).unwrap();
+            assert!(r.glyphs.is_empty() && r.skipped.len() == 1 && !r.skipped.iter().any(|s| s.reason.contains("\\u")), "{bad}: {r:?}");
+        }
     }
 
     #[test]

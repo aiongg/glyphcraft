@@ -22,7 +22,8 @@
 //! 2. The name splits into base and suffix (`agrave.sc` → `agrave`, `sc`). A custom record for
 //!    the base, then our table (i and j), then the base's Unicode canonical decomposition, then
 //!    our list of Arabic letters with dots ([`crate::dotted`]: the letter without dots differs by the form the suffix names),
-//!    then the base's ligature parts (`f_f_l` → f, f, l) give the parts without the suffix.
+//!    then the base's ligature parts (`f_f_l` → f, f, l) give the parts without the suffix. A letter and marks among
+//!    those (`i_verticallineabovecomb`) are a decomposition for the rules below.
 //! 3. The Unicode decomposition is expanded fully (U+01FA → A, ringcomb, acutecomb), except that
 //!    a letter with a horn (U+01A0 Ohorn) stays whole when the font has it.
 //! 4. Our exceptions: a name with `commaaccent` takes commaaccentcomb where Unicode has the
@@ -497,7 +498,10 @@ fn raw_slots(font: &Font, data: &GlyphData, name: &str, base: &str, suffix: Opti
         for p in &parts {
             check_name(p)?;
         }
-        return Ok(Some((Kind::Ligature, slots(parts, true))));
+        // A letter and its marks are composed as an accented letter is: the dot of an i gives way, a capital takes the marks
+        // made for capitals.
+        let marked = !is_mark(font, data, parts.first().map_or("", String::as_str)) && parts.iter().skip(1).all(|p| is_mark(font, data, p));
+        return Ok(Some((if marked { Kind::Decomposition } else { Kind::Ligature }, slots(parts, true))));
     }
     Ok(None)
 }
@@ -578,7 +582,9 @@ fn resolve(
         dotted_fallback = Some(first);
     }
     let narrow = kind == Kind::Decomposition && slots.first().and_then(|s| s.names.first()).is_some_and(|n| n == "idotless" || n == "jdotless");
-    let upper = is_capital(font, data, base);
+    // The glyph data gives no case to a name joined from a letter and its marks.
+    let of_letter = || base.contains('_') && slots.first().and_then(|s| s.names.first()).is_some_and(|n| is_capital(font, data, n));
+    let upper = is_capital(font, data, base) || (kind == Kind::Decomposition && of_letter());
     let mark_candidates = |names: &[String]| -> Vec<String> {
         let mut out = Vec::new();
         for n in names {
