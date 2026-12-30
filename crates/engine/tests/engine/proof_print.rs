@@ -229,7 +229,7 @@ fn placed_pages_keep_their_lines_and_refuse_what_they_cannot_hold() {
         (with("size", json!(1e9)), json!({})),
         (with("at", json!([50, 1e9])), json!({})),
         (line.clone(), json!({"placed": {"styles": [], "sheets": vec![json!({}); 501]}})),
-        (line.clone(), json!({"placed": {"styles": vec![json!({"master": master}); 65], "sheets": [{}]}})),
+        (line.clone(), json!({"placed": {"styles": vec![json!({"master": master}); 1_001], "sheets": [{}]}})),
         (line.clone(), json!({"placed": {"sheets": [{"boxes": vec![json!([0, 0, 1, 1]); 250_001]}]}})),
     ] {
         let refused = s.execute("font.proof", &ask(&bad, more));

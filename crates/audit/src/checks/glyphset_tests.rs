@@ -354,9 +354,9 @@ fn binary_checks() -> Vec<&'static crate::CheckSpec> {
 #[test]
 fn the_registry_holds_the_package_checks() {
     let all = select(None, &["check.glyphset.*"], &[]);
-    assert_eq!(all.len(), 24);
+    assert_eq!(all.len(), 25);
     assert!(all.iter().all(|c| c.group == CheckGroup::Glyphset));
-    assert_eq!(all.iter().filter(|c| c.scope == CheckScope::Source).count(), 2);
+    assert_eq!(all.iter().filter(|c| c.scope == CheckScope::Source).count(), 3);
     assert_eq!(find("check.outlines.contourCount").map(|c| c.scope), Some(CheckScope::Binary));
 }
 
