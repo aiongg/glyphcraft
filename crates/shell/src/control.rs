@@ -11,6 +11,7 @@
 //! | `app.run {command, params}` | runs an engine command |
 //! | `app.answer {path, save?}` | answers the next file window with this path, without showing it |
 //! | `app.theme {dark}` | light or dark |
+//! | `app.mac-key {key, how?}` | with `--bare-root`: a key such as `Cmd+V` as the menu bar of a Mac takes it; `how` is `key`, `held` or `click` |
 //! | `app.mac-menus` | the menu bar a Mac would show, as text |
 //! | `app.caption {title, text?, number?, of?}` | with `--watch`: the task, and in one line what comes next |
 //! | `app.watch {speed?}` | with `--watch`: how fast the pointer goes and the letters come, 0.25 to 4; gives the speed |
@@ -221,6 +222,11 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             let several = params.get("paths").and_then(Value::as_array);
             let several = several.map(|paths| paths.iter().filter_map(Value::as_str).map(Into::into).collect());
             app.files.answer(several.map_or_else(|| text("path").map(|path| vec![path.into()]), Ok)?, saves)?;
+        }
+        "app.mac-key" => {
+            let bar = app.stand_in.as_ref().ok_or("start the app with --bare-root")?;
+            bar.press(text("key")?, text("how").unwrap_or("key"))?;
+            app.ctx.request_repaint();
         }
         "app.mac-menus" => return Ok(json!(crate::native::as_text(app, &app.ctx))),
         "app.caption" | "app.watch" => return not_watched(),

@@ -17,14 +17,41 @@ pub fn own(text: &str) -> &str {
     inside().map_or(text, |(_, own)| own)
 }
 
-/// Whether the text is a drawing and no words.
-pub fn is_drawing(text: &str) -> bool {
-    text.trim_start().starts_with("<svg")
+/// What a text from the clipboard is, when it isn't words that can be typed into a line. Every kind that a part of the app
+/// copies for itself has a name of its own in the engine or is JSON, and JSON is never typed, so that what a part copies in
+/// future is not either.
+pub fn no_words(text: &str) -> Option<&'static str> {
+    Some(match glyphcraft_engine::cmd::flavour_of(text) {
+        "text" => return None,
+        // Words can begin with a bracket, too.
+        "glyphsDict" if !(text.contains(" = ") && text.contains(';')) => return None,
+        "glyphs" => "These are glyphs, not text. Paste them in Glyphs",
+        "kerningPairs" => "These are kerning pairs, not text. Paste them in the panel Kerning",
+        "featureEntries" => "These are features, not text. Paste them in Font Info",
+        "infoRows" => "These are rows of Font Info, not text. Paste them there",
+        "attributes" => "These are attributes, not text. Paste them with Select",
+        "json" => "This is data, not text",
+        _ => "This is a drawing, not text. Paste it with a drawing tool",
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{both, own};
+    use super::{both, no_words, own};
+
+    /// What a part of the app copied is never typed into a line, whoever copied it.
+    #[test]
+    fn only_words_are_typed() {
+        let words = ["Hamburg", "{a}", "(n) o", "A\nV", "/a.alt/b"];
+        assert_eq!(words.map(no_words), [None; 5]);
+        let ours = [
+            r#"{"glyphcraftSettings": 1, "rows": null}"#,
+            "kerning-text\t1\nA\tV\t-40",
+            "<svg viewBox=\"0 0 1 1\"><path d=\"M0 0\"/></svg>",
+            &both(r#"{"format":"glyphcraft"}"#, "<svg viewBox=\"0 0 1 1\"></svg>"),
+        ];
+        assert!(ours.iter().all(|text| no_words(text).is_some()));
+    }
 
     #[test]
     fn own_copy_is_found_in_the_drawing() {

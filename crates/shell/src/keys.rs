@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use craft::keymap::Overrides;
-use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandRef, CommandSet as _, EditCommands, ModalRule, Scope};
+use craft::ui::runtime::commands::{
+    AppCatalog, Binding, CommandDef, CommandInput, CommandRef, CommandSet as _, EditCommands, Fired, ModalRule, Scope, take_key_fired,
+};
 use craft::ui::shell::ScreenModeCommands;
 use glyphcraft_kit::Value;
 use glyphcraft_kit::engine::settings::{MAX_RECENT_DOCUMENTS, Reserved};
@@ -265,6 +267,46 @@ fn without_screen_modes() -> Overrides {
 }
 
 impl App {
+    /// Takes a key that runs a menu row out of the input, before the window is drawn: else the page hears it too, and ⌥↓ would
+    /// show the next master and move the selected node. The rows run with the next frame, as all do.
+    pub(crate) fn keep_row_keys(&mut self, ctx: &egui::Context) {
+        let fired = take_key_fired(ctx);
+        let used = |fired: &&Fired| {
+            let row = row(&fired.command.id);
+            // These are the page's and the fields' as well, which know what the key means there.
+            !rows::OF_FIELDS.contains(&row) && !rows::CLIP.contains(&row) && self.row_of_key(row).is_some()
+        };
+        // A dialog or a field that has the keyboard hears every key.
+        let page = self.apart().is_none() && !ctx.egui_wants_keyboard_input();
+        let places: Vec<usize> = fired.iter().filter(|_| page).filter(used).filter_map(|fired| fired.place).collect();
+        if !fired.is_empty() {
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
+        self.key_rows.extend(fired);
+        let down = &mut self.keys_down;
+        if places.is_empty() && down.is_empty() {
+            return;
+        }
+        ctx.input_mut(|input| {
+            for (at, event) in input.events.iter_mut().enumerate() {
+                let egui::Event::Key { key, pressed, repeat, .. } = event else { continue };
+                if !*pressed {
+                    down.retain(|held| held != key);
+                } else if places.contains(&at) {
+                    *pressed = false;
+                    if !down.contains(key) {
+                        down.push(*key);
+                    }
+                } else if *repeat && down.contains(key) {
+                    // A key that is held stays with the row.
+                    *pressed = false;
+                } else {
+                    down.retain(|held| held != key);
+                }
+            }
+        });
+    }
+
     /// The row a pressed key runs, when craft found the row `id` for it. A row whose key works only in one place leaves it
     /// elsewhere to the row that has the same key there; without one the key does nothing.
     pub(crate) fn row_of_key<'r>(&self, id: &'r str) -> Option<&'r str> {

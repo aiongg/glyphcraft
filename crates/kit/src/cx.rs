@@ -251,15 +251,22 @@ impl<'a> Cx<'a> {
         self.tab()?.open_letter().filter(|_| self.selected_letters().len() < 2)
     }
 
+    /// The line one works in: while one types the cursor's, which may have no letter yet, else the open letter's.
+    pub fn line_now(&self) -> Option<usize> {
+        let tab = self.tab()?;
+        Some(if self.types_line() { tab.caret().line } else { tab.line_now() })
+    }
+
     /// The id of the master in hand: that of the line one works in, or that of the Glyphs view; else the font's first.
     pub fn master(&self) -> Option<&'a str> {
         let font = self.font()?;
         let chosen = match self.tab() {
             Some(tab) => {
                 let typed = tab.text_selection().filter(|_| self.tool() == Tool::Text).map(|(from, _)| Place { line: from.line, letter: from.at });
-                match typed.or(tab.open_place()) {
+                let line = self.line_now()?;
+                match typed.or(tab.open_place().filter(|place| place.line == line)) {
                     Some(place) => return self.master_at(place),
-                    None => tab.lines().get(tab.line_now()).and_then(|line| line.master.as_deref()),
+                    None => tab.lines().get(line).and_then(|line| line.master.as_deref()),
                 }
             }
             None => self.stand.master.as_deref(),
@@ -288,7 +295,10 @@ impl<'a> Cx<'a> {
     /// The id of the layer of the open letter that is worked on: the one chosen with [`Tab::open_drawing`] while
     /// the letter has it for the master in hand, else the master's.
     pub fn layer(&self) -> Option<&'a str> {
-        let master = self.master()?;
+        self.layer_in(self.master()?)
+    }
+
+    fn layer_in(&self, master: &'a str) -> Option<&'a str> {
         let chosen = || {
             let tab = self.tab()?;
             let id = tab.drawing()?.layer.as_deref()?;
@@ -305,8 +315,11 @@ impl<'a> Cx<'a> {
 
     /// Whether the drawing that is worked on is a background: the one a drawing holds itself, or a layer of its own.
     pub fn background_open(&self) -> bool {
+        // The open letter's own master, not the one in hand: that one depends on whether the Text tool types into the line,
+        // and so on this.
+        let layer = || self.layer_in(self.master_at(self.tab()?.open_place()?)?);
         self.in_background()
-            || self.layer().zip(self.font()).zip(self.letter()).is_some_and(|((id, font), letter)| {
+            || layer().zip(self.font()).zip(self.letter()).is_some_and(|((id, font), letter)| {
                 font.glyph(letter).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == id)).is_some_and(|layer| layer.is_background_layer())
             })
     }

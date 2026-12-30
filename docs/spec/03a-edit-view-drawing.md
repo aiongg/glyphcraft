@@ -400,6 +400,9 @@ Nodes:
 Handles (`move.handles`, `move.mirrorHandleAcrossSmoothNode`):
 
 - Drag or arrow keys; all selected handles move together.
+- A dragged handle snaps level or upright with its own node, and to nothing else.
+- `Alt`+drag from a corner beside a straight segment pulls a handle out of it, on the side of the drag; the segment becomes a
+  curve in all masters. The Draw tool does the same from every node it would not go on from (`crates/tools/src/pull.rs`).
 - `Alt`: angle preserved, only length changes (`mode: pointsOnly`).
 - `Ctrl+Alt` on a handle of a smooth node: the opposite handle takes the same length and the
   matching angle (`mode: mirror`).

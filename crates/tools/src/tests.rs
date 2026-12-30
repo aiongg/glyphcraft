@@ -469,6 +469,24 @@ fn snapping_prefers_nodes_over_guides() {
     assert_eq!(s.kind, Some(SnapKind::Guide));
 }
 
+/// A handle goes level or upright with its own node and to nothing else: the guide at 300 holds a node, not a handle.
+#[test]
+fn a_handle_snaps_to_its_own_node_only() {
+    let mut h = Harness::new(test_layer());
+    let mut t = SelectTool::default();
+    // The handle at (200,50) of the node at (200,0).
+    h.pointer(&mut t, Down, 200.0, 50.0, NONE);
+    h.pointer(&mut t, Drag, 260.0, 298.0, NONE);
+    assert_eq!(last_offset(&h), (60.0, 248.0));
+    h.pointer(&mut t, Drag, 203.0, 298.0, NONE);
+    assert_eq!(last_offset(&h), (0.0, 248.0));
+    h.pointer(&mut t, Up, 203.0, 298.0, NONE);
+    h.selection.clear();
+    h.pointer(&mut t, Down, 400.0, 0.0, NONE);
+    h.pointer(&mut t, Drag, 460.0, 298.0, NONE);
+    assert_eq!(last_offset(&h), (60.0, 300.0));
+}
+
 /// A `shoulderHeight` is the snap line of the glyphs it is for, in place of the x-height.
 #[test]
 fn drags_snap_to_the_shoulder_height_in_place_of_the_x_height() {
