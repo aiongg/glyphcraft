@@ -33,17 +33,32 @@ pub struct Font {
     naming: Naming,
     /// The names whose other languages are shown.
     spoken: Vec<String>,
+    /// The name field that gets the cursor once the font has answered.
+    wanted: Option<&'static str>,
 }
 
 impl Font {
     pub fn new() -> Font {
-        Font { sheet: Sheet::new("font").without_focus(), settings: Asked::default(), naming: Naming::default(), spoken: Vec::new() }
+        Font { sheet: Sheet::new("font").without_focus(), settings: Asked::default(), naming: Naming::default(), spoken: Vec::new(), wanted: None }
+    }
+
+    /// Puts the cursor in the field of the name `key`, which is added if the font lacks it.
+    pub fn want(&mut self, key: &'static str) {
+        self.wanted = Some(key);
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let Some(answer) = self.sheet.answer(ui, cx, None) else { return };
         let settings = self.settings.get(ui, cx, "font.settings.get", &json!({}));
         ui.spacing_mut().item_spacing.y = gap::s();
+        if let Some(key) = self.wanted.take() {
+            if key == "familyName" {
+                self.naming.open();
+            } else if Row::find(&answer, "general", key).is_none() {
+                hand.run(cx, "font.info.addField", crate::sheet::with(&answer.asked, &[("key", json!(key))]));
+            }
+            self.sheet.focus(key);
+        }
         self.family(ui, cx, hand, &answer);
         ui.add_space(gap::xs());
         self.names(ui, cx, hand, &answer);

@@ -11,12 +11,12 @@ use glyphcraft_widgets::fields::{Combo, Num, SEVERAL};
 use glyphcraft_widgets::form::warn;
 
 use crate::exports::{
-    Exports, STYLE_NAMES, WEIGHTS, WIDTHS, class_of, external, external_off, is_static, pale_letter, places_of, rule, set_external, set_into,
-    weight_of, weight_words,
+    Exports, STYLE_NAMES, WEIGHTS, WIDTHS, class_of, external, external_off, is_static, pale_letter, place_of, places_of, rule, set_external,
+    set_into, weight_of, weight_words,
 };
 use crate::masters::{FIELD, LOCATION, rounded};
 use crate::page;
-use crate::sheet::{Hand, Row, tell};
+use crate::sheet::{Hand, Row, batch, tell};
 
 /// The column of the names of the fields, and how wide the menus are.
 const NAME: f32 = 118.0;
@@ -192,6 +192,29 @@ impl Exports {
                         warning(ui, said);
                     }
                 });
+                // Every chosen instance whose own number is not what its place gives moves to that number.
+                let moves: Vec<(usize, f64, f64)> = at
+                    .iter()
+                    .filter_map(|at| external_off(font, axis, *at).map(|(stated, _)| (*at, stated, place_of(font, axis, *at, stated))))
+                    .collect();
+                if let Some(&(_, first, _)) = moves.first() {
+                    let shared = moves.iter().all(|one| rounded(one.1) == rounded(first));
+                    let words = if shared { format!("Move to {}", rounded(first)) } else { "Move to External".to_owned() };
+                    line(ui, |ui| {
+                        let room = (ui.available_width() - fields).max(0.0);
+                        ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
+                        if button(ui, &words) {
+                            let tag = tag.to_owned();
+                            let moves = moves.clone();
+                            hand.work(cx, move |session| {
+                                let step = |(at, _, to): (usize, f64, f64)| {
+                                    ("font.instance.setAxisLocation", json!({"instances": [at], "location": {tag.clone(): to}}))
+                                };
+                                batch(session, "Edit Font Info", moves.into_iter().map(step).collect())
+                            });
+                        }
+                    });
+                }
             });
         }
         let placed = self.placed.get(ui, cx, "font.instance.placement", &json!({"instances": of}));

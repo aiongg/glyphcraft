@@ -45,7 +45,7 @@ mod variable_page;
 use egui::{Id, Rect, ScrollArea, UiBuilder, pos2, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
 use glyphcraft_widgets::blocks::PageMenu;
-use glyphcraft_widgets::code_place::{take_code_place, take_exports, take_letter, take_master, take_metrics, take_names};
+use glyphcraft_widgets::code_place::{take_code_place, take_exports, take_letter, take_master, take_metrics, take_name, take_names};
 
 use sheet::Hand;
 
@@ -212,6 +212,9 @@ impl Part for FontInfo {
         if take_names(ui, doc.id) {
             self.features.save(cx, &self.hand);
             self.page = FONT;
+        }
+        if let Some(key) = take_name(ui, doc.id) {
+            self.font.want(key);
         }
         if take_exports(ui, doc.id) {
             self.features.save(cx, &self.hand);

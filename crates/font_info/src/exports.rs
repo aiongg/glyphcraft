@@ -629,6 +629,15 @@ pub fn external_off(font: &Font, axis: usize, at: usize) -> Option<(f64, f64)> {
     ((stated - mapped).abs() >= 1.0).then_some((stated, mapped))
 }
 
+/// Where on `axis` the number `user` stands, by what the masters and the other instances state.
+pub fn place_of(font: &Font, axis: usize, at: usize, user: f64) -> f64 {
+    let mut rest = font.clone();
+    if at < rest.instances.len() {
+        std::sync::Arc::make_mut(&mut rest.instances).remove(at);
+    }
+    axes::mapping(&rest, axis).to_design(user)
+}
+
 /// Gives instances a number for users on an axis; those of the other axes are written down with it. An emptied field takes them
 /// away again.
 pub fn set_external(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f64>) {

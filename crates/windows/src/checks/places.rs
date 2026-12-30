@@ -497,7 +497,7 @@ impl Card<'_, '_> {
     /// A row with the master or the style and what the check says; a click leads to it in Font Info.
     #[expect(clippy::too_many_arguments, reason = "the row, what is chosen and where the click goes")]
     fn words(&self, ui: &mut Ui, rect: Rect, index: usize, unit: &Unit, chosen: &Chosen<'_>, order: &Rc<Vec<usize>>, deeds: &mut Vec<Deed>) {
-        let Shows::Words { master, style, metrics, words: told } = &unit.shows else { return };
+        let Shows::Words { master, style, metrics, name: field, words: told } = &unit.shows else { return };
         let name = master.as_ref().map_or_else(|| style.clone(), |id| self.master(id));
         let response = ui.interact(rect, ui.scope_id().with(("told", index)), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name} {told}").trim_start()));
@@ -523,6 +523,7 @@ impl Card<'_, '_> {
         }
         if response.double_clicked() {
             deeds.push(match master {
+                _ if field.is_some() => Deed::Name(field.unwrap_or_default()),
                 _ if *metrics && (master.is_some() || style.is_empty()) => Deed::Metrics(master.clone()),
                 Some(id) => Deed::Master(id.clone()),
                 None if !style.is_empty() => Deed::Exports,

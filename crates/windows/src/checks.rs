@@ -9,7 +9,7 @@ use egui::{Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
 use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, warning};
-use glyphcraft_widgets::code_place::{show_code, show_exports, show_master, show_metrics, show_names};
+use glyphcraft_widgets::code_place::{show_code, show_exports, show_master, show_metrics, show_name, show_names};
 use glyphcraft_widgets::fields::{Cursor, typing_lines};
 
 use crate::opened::{Opened, Spotted};
@@ -43,6 +43,8 @@ struct Plan {
     /// What the repair does and where, one entry for each kind of change.
     steps: Vec<(String, Vec<String>)>,
     skipped: usize,
+    /// What the button says is done.
+    verb: &'static str,
     /// The name of the check, when it is one.
     title: String,
     glyphs: Rc<Vec<Repaired>>,
@@ -139,6 +141,7 @@ enum Deed {
     Metrics(Option<String>),
     Exports,
     FontInfo,
+    Name(&'static str),
     /// A parameter of one instance.
     Value {
         instance: usize,
@@ -462,6 +465,7 @@ impl Checks {
             Deed::Master(id) => show_master(ui, cx, &id),
             Deed::Exports => show_exports(ui, cx),
             Deed::FontInfo => show_names(ui, cx),
+            Deed::Name(key) => show_name(ui, cx, key),
             Deed::Metrics(master) => show_metrics(ui, cx, master.as_deref()),
             Deed::StopIgnoring(check, glyphs) => self.stop_ignoring(cx, check, glyphs),
             Deed::Ignore(check, label, glyphs) => {
@@ -543,7 +547,10 @@ impl Checks {
                         // An empty glyph shows nothing: the first view is of one with a drawing.
                         let seen = |glyph: &Repaired| glyph.drawing.as_ref().is_some_and(|(path, _)| !path.elements().is_empty());
                         let at = glyphs.iter().position(seen).unwrap_or(0);
-                        state.plan = Some(Plan { asked, steps, skipped: list(&reply, "skipped").count(), title, glyphs: Rc::new(glyphs), at });
+                        let mut fixes = list(&reply, "planned").map(|one| word(one, "fix"));
+                        let first = fixes.next().unwrap_or_default();
+                        let verb = if fixes.all(|fix| fix == first) { repair_verb(first) } else { "Repair" };
+                        state.plan = Some(Plan { asked, steps, skipped: list(&reply, "skipped").count(), verb, title, glyphs: Rc::new(glyphs), at });
                     }
                 }
                 Err(e) => state.words = plain(&e),
@@ -556,8 +563,8 @@ impl Checks {
     fn ask_repair(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(plan) = self.state.borrow().plan.clone() else { return };
         let words = match plan.glyphs.len() {
-            0 => "Repair".to_owned(),
-            n => format!("Repair {n}"),
+            0 => plan.verb.to_owned(),
+            n => format!("{} {n}", plan.verb),
         };
         let buttons = vec![Button::cancel(), Button::action(words)];
         let em = cx.font().map_or(1000.0, |font| f64::from(font.units_per_em));
@@ -581,7 +588,7 @@ impl Checks {
             if let Some(shown) = shown {
                 let what: Vec<&str> = plan.steps.iter().filter(|step| step.1.contains(&shown.name)).map(|step| step.0.as_str()).collect();
                 ui.add(egui::Label::new(RichText::new(title).strong().color(look.text)).wrap()).on_hover_text(what.join("\n"));
-                if shown.drawing.is_some() && !shown.same_outline {
+                if shown.drawing.is_some() && (!shown.same_outline || shown.spacing) {
                     marked_pair(ui, &shown.before, &shown.after);
                 }
                 for (now, then) in &shown.values {
@@ -693,6 +700,48 @@ fn quoted(words: &str) -> String {
 }
 
 /// What a repair would change: what is done, and the glyphs it is done in; empty when nothing.
+/// The action of the repair `fix`, as its button says it before the number of glyphs.
+fn repair_verb(fix: &str) -> &'static str {
+    match fix {
+        "removeGlyphs" => "Don't Export",
+        "clearGlyph" => "Clear",
+        "useProductionNames" => "Rename on Export",
+        "setGdefClasses" => "Make Base Glyphs",
+        "updateGlyphInfo" => "Reset Unicode of",
+        "removeCodepoints" => "Remove Unicode of",
+        "addMandatoryGlyphs" | "addAnchors" => "Add",
+        "addDefaultLanguagesystem" | "addScriptLanguagesystem" => "Add Language System",
+        "autohint" => "Autohint",
+        "decomposeComponents" => "Decompose",
+        "flattenComponents" => "Flatten",
+        "removeDuplicateComponents" | "removeDuplicateContours" | "removeDuplicateAnchors" | "deleteTinyContours" => "Delete in",
+        "removeOverlap" => "Remove Overlap in",
+        "tidyPaths" => "Tidy",
+        "correctPathDirection" => "Turn Paths in",
+        "snapToMetric" | "snapHandles" => "Snap",
+        "convertCurveType" => "Convert",
+        "eraseOpenCorners" => "Trim",
+        "addExtremes" => "Add Extremes to",
+        "addInflections" => "Add Inflections to",
+        "closePaths" => "Close Paths in",
+        "roundCoordinates" => "Round",
+        "alignHandles" => "Align Handles in",
+        "setSmooth" => "Make Smooth in",
+        "harmonize" => "Harmonize",
+        "setStartPoint" => "Set Start Points in",
+        "cleanKerning" => "Delete Pairs",
+        "dropTables" | "dropAxis" => "Remove",
+        "updateMetrics" => "Set Metrics of",
+        "sortZones" => "Sort Zones",
+        "realignComponents" => "Realign",
+        "zeroMarkWidths" => "Set Width to 0 in",
+        "reorderFeatures" => "Reorder Features",
+        "matchMasters" | "fixCompatibility" => "Match Masters of",
+        "syncFamilyValues" | "syncStyleLinking" | "syncVersion" | "syncVerticalMetrics" => "Synchronize",
+        _ => "Repair",
+    }
+}
+
 fn planned(reply: &Value, report: Option<&Value>) -> Vec<(String, Vec<String>)> {
     let mut steps: Vec<(String, BTreeSet<String>)> = Vec::new();
     for one in list(reply, "planned") {

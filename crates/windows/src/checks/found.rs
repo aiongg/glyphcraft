@@ -81,6 +81,8 @@ pub enum Shows {
         style: String,
         /// It is about the space between lines of text.
         metrics: bool,
+        /// The field of Font Info › Font a name record comes from.
+        name: Option<&'static str>,
         words: String,
     },
 }
@@ -252,11 +254,16 @@ impl<'a> Styles<'a> {
         }
     }
 
-    /// The letter a side of a kerning pair is shown with.
-    fn letter(&self, side: &str, first: bool) -> Option<String> {
+    /// The letter a side of a kerning pair is shown with. A group with no glyphs on the side that faces the pair has
+    /// none, whatever else bears its name. `direction`: 0 left to right, 1 right to left, 2 vertical.
+    fn letter(&self, side: &str, first: bool, direction: f64) -> Option<String> {
         let Some(group) = group_of(side) else { return self.font.glyph(side).map(|glyph| glyph.name.to_string()) };
-        let order = if first { [0, 1, 2, 3] } else { [1, 0, 3, 2] };
-        order.into_iter().find_map(|at| self.groups.get(&(at, group))).map(|letter| (*letter).to_owned())
+        let slot = match direction as i32 {
+            1 => usize::from(first),
+            2 => 2 + usize::from(!first),
+            _ => usize::from(!first),
+        };
+        self.groups.get(&(slot, group)).map(|letter| (*letter).to_owned())
     }
 
     /// The place of the only instance of this name that makes a font.
@@ -351,7 +358,7 @@ pub fn kinds(report: &Value, labels: &HashMap<&str, &str>, font: &Font, ignored:
                 let masters = entry.get("master").and_then(Value::as_str).map(str::to_owned).into_iter().collect();
                 Shows::Glyph(Spot { glyph: glyph.clone(), masters, ..Spot::default() })
             }
-            None => Shows::Words { master: None, style: String::new(), metrics: false, words: "Whole font".to_owned() },
+            None => Shows::Words { master: None, style: String::new(), metrics: false, name: None, words: "Whole font".to_owned() },
         };
         let why = Why { reason: word(entry, "reason").to_owned(), date: word(entry, "date").to_owned(), glyph: glyph.clone() };
         let at = of_check(&mut kinds, check);
@@ -422,7 +429,8 @@ fn one(result: &Value, styles: &Styles<'_>, told: &str) -> One {
 
     let sides: Vec<&str> = list(place, "pair").filter_map(Value::as_str).collect();
     if let [first, second] = sides.as_slice() {
-        let letters = [styles.letter(first, true), styles.letter(second, false)];
+        let direction = data("direction").unwrap_or(0.0);
+        let letters = [styles.letter(first, true, direction), styles.letter(second, false, direction)];
         let sides = [(*first).to_owned(), (*second).to_owned()];
         return made(sides.join(" "), Shows::Pair { sides, letters, masters: master.into_iter().collect() });
     }
@@ -485,7 +493,28 @@ fn one(result: &Value, styles: &Styles<'_>, told: &str) -> One {
         let field = field.to_ascii_lowercase();
         ["ascen", "descen", "linegap"].iter().any(|part| field.contains(part))
     });
-    made(key, Shows::Words { master, style: style.clone().unwrap_or_default(), metrics, words })
+    let name = place.get("nameId").and_then(Value::as_u64).and_then(name_field);
+    made(key, Shows::Words { master, style: style.clone().unwrap_or_default(), metrics, name, words })
+}
+
+/// The field of Font Info › Font that the name record `id` is made from. The style and full names (2, 4) are those of
+/// an instance.
+fn name_field(id: u64) -> Option<&'static str> {
+    Some(match id {
+        0 => "copyrights",
+        1 => "familyName",
+        6 => "postscriptFontName",
+        7 => "trademarks",
+        8 => "manufacturers",
+        9 => "designers",
+        10 => "descriptions",
+        11 => "manufacturerURL",
+        12 => "designerURL",
+        13 => "licenses",
+        14 => "licenseURL",
+        19 => "sampleTexts",
+        _ => return None,
+    })
 }
 
 /// A message without the engine's ids and the marks around its names: masters by their names, kerning groups as groups.

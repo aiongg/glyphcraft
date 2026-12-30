@@ -404,3 +404,36 @@ fn a_component_pinned_to_another_layer_aligns_by_that_layers_origin_anchor() {
     run(&mut s, "path.alignSelection", json!({"glyph": "A", "shapes": [1], "points": [[0, 2]]}));
     assert_eq!(offset(s.font().unwrap()), (target.0 - 80.0, target.1 - 20.0));
 }
+
+#[test]
+fn an_anchor_takes_one_position_in_all_masters_and_undo_takes_it_back() {
+    let mut s = Session::with_document();
+    run(&mut s, "anchor.add", json!({"glyph": "A", "name": "top", "x": 300, "y": 700}));
+    s.edit("second master", |f| {
+        let mut master = f.masters[0].clone();
+        master.id = "m02".into();
+        f.masters.push(master);
+        let mut g = f.glyph_mut("A")?;
+        let mut layer = g.layers[0].clone();
+        layer.id = "m02".into();
+        layer.master = "m02".into();
+        layer.anchors[0].y = 650.0;
+        g.layers.push(layer);
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "anchor.setPosition", json!({"glyph": "A", "anchor": "top", "x": 320, "allMasters": true}));
+    let f = s.font().unwrap();
+    assert_eq!(anchors(f, "A", "m01"), [("top".to_string(), 320.0, 700.0)]);
+    assert_eq!(anchors(f, "A", "m02"), [("top".to_string(), 320.0, 650.0)], "each master keeps its own y");
+    run(&mut s, "edit.undo", json!({}));
+    let f = s.font().unwrap();
+    assert_eq!((anchors(f, "A", "m01")[0].1, anchors(f, "A", "m02")[0].1), (300.0, 300.0), "one step of Undo");
+
+    s.edit("lock", |f| {
+        f.glyph_mut("A")?.layers[1].anchors[0].info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+    refused(&mut s, "anchor.setPosition", json!({"glyph": "A", "anchor": "top", "x": 320, "allMasters": true}), "locked");
+}

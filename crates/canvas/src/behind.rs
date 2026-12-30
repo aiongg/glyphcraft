@@ -192,6 +192,13 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
             painter.extend(open.lines(&path, Stroke::new(1.0, color)));
         }
     }
+    // And with them the anchors of the names that are selected, where each has them.
+    let selected = cx.tab().map(|tab| &tab.selection.anchors).filter(|_| every);
+    for other in open.glyph.layers.iter().filter(|other| other.id != open.layer.id && font.master(&other.id).is_ok()) {
+        for anchor in other.anchors.iter().filter(|anchor| selected.is_some_and(|names| names.iter().any(|name| *name == anchor.name))) {
+            painter.circle_filled(open.at(anchor.x, anchor.y), DOT, look.drawn.layers);
+        }
+    }
 }
 
 /// The outline of the background of the drawing `id`, without the shapes that are hidden.

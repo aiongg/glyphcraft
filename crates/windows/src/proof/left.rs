@@ -9,12 +9,12 @@ use craft::ui::text::TextField;
 use egui::{Align, FontId, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{button, icon_toggle, pick};
 use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::menu::{menu_letter, menu_words};
+use glyphcraft_kit::menu::{menu_letter, menu_line, menu_words};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::fields::page_height;
 use glyphcraft_widgets::print::Print;
 
-use super::{ALL, BESIDE, LINE, LINE_SIZE, LINE_SIZES, Made, PAPERS, Proof, SELECTED, SHEETS, SIZES, choose, keep, save};
+use super::{ALL, BESIDE, LINE, LINE_SIZE, LINE_SIZES, Made, PAPERS, Proof, SELECTED, SHEETS, SIZES, TEXT, choose, keep, save};
 
 /// A small page and the cell around it.
 const PAGE: egui::Vec2 = egui::vec2(54.0, 70.0);
@@ -114,6 +114,7 @@ impl Proof {
                 response.on_hover_text(why);
             } else if response.clicked() && at != chosen {
                 self.sheet = Some(at);
+                self.family &= at == TEXT;
                 keep(cx, json!({ "sheet": name }));
             }
         }
@@ -239,15 +240,13 @@ impl Proof {
     /// The master or style, with the letter n as it looks there before each name.
     fn style_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, styles: &[Value], width: f32) {
         let (Some(font), Some(doc)) = (cx.font(), cx.doc()) else { return };
-        let Some(n) = font.encoded_glyph(u32::from('n')).map(|glyph| glyph.name.to_string()) else {
-            let names: Vec<String> = styles.iter().filter_map(|one| one.get("label").and_then(Value::as_str).map(str::to_owned)).collect();
-            if let Some(at) = pick(ui, "Instance", self.style.unwrap_or(0), &names, width) {
-                self.style = Some(at);
-            }
-            return;
-        };
+        let n = font.encoded_glyph(u32::from('n')).map(|glyph| glyph.name.to_string());
         let mut letters: Vec<Option<std::sync::Arc<BezPath>>> = Vec::new();
         for style in styles {
+            let Some(n) = n.as_deref() else {
+                letters.push(None);
+                continue;
+            };
             let instance = style.get("index").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
             letters.push(match instance {
                 Some(at) => {
@@ -259,33 +258,53 @@ impl Proof {
                             .map(|axis| axis.tag.clone())
                             .zip(instance.location.in_order(&font.axes).iter().map(|place| json!(place)))
                             .collect();
-                        self.words.ask(ui, cx, font, &key, "n", &Value::Object(location));
+                        self.words.ask(ui, cx, font, &key, n, &Value::Object(location));
                     }
                     self.words.word(&key).and_then(|word| word.letters.first()).map(|letter| letter.1.clone())
                 }
-                None => style.get("id").and_then(Value::as_str).and_then(|id| cx.letters.outline(doc, &n, id)),
+                None => style.get("id").and_then(Value::as_str).and_then(|id| cx.letters.outline(doc, n, id)),
             });
         }
         let now = self.style.unwrap_or(0);
         let label = |style: &Value| style.get("label").and_then(Value::as_str).unwrap_or_default().to_owned();
-        let shown = styles.get(now).map(label).unwrap_or_default();
+        let family = self.family && self.sheet == Some(TEXT);
+        let shown = if family { "All Instances".to_owned() } else { styles.get(now).map(label).unwrap_or_default() };
+        // The masters are what is drawn, the instances what is exported: two parts.
+        let parted = styles.iter().position(|style| style.get("kind").and_then(Value::as_str) == Some("instance"));
         let em = f32::from(font.units_per_em.max(1));
         let at = ui.cursor().min;
         let mut taken = None;
         // The room before the name is for the letter.
+        let mut all = false;
         menu_words(ui, "Instance", &format!("      {shown}"), width, |ui| {
+            let head = |ui: &mut Ui, words: &str| {
+                ui.label(egui::RichText::new(words).color(Look::of(ui).quiet));
+            };
+            head(ui, "Masters");
             for (place, (style, letter)) in styles.iter().zip(&letters).enumerate() {
-                if menu_letter(ui, &label(style), place == now, letter.clone(), em) {
+                if parted == Some(place) {
+                    menu_line(ui);
+                    head(ui, "Instances");
+                }
+                if menu_letter(ui, &label(style), place == now && !family, letter.clone(), em) {
                     taken = Some(place);
                 }
             }
+            if parted.is_some() && menu_letter(ui, "All Instances", family, None, em) {
+                all = true;
+            }
         });
-        if let Some(Some(letter)) = letters.get(now) {
+        if let Some(Some(letter)) = letters.get(now).filter(|_| !family) {
             let origin = pos2(at.x + gap::s(), at.y + size::control() - 7.0);
             fill(ui.painter(), letter, origin, 19.0 / em, Look::of(ui).text);
         }
         if let Some(taken) = taken {
             self.style = Some(taken);
+            self.family = false;
+        }
+        if all {
+            self.family = true;
+            self.sheet = Some(TEXT);
         }
     }
 }

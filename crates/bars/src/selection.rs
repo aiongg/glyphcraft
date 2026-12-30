@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glyphcraft_kit::controls::{choice, choice_if, icon_button, pick};
+use glyphcraft_kit::controls::{choice, choice_if, icon_button, icon_toggle, pick};
 use glyphcraft_kit::engine::model::guide_data::keeps_angle;
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
@@ -42,6 +42,8 @@ enum Field {
     Intersect,
     /// The name of a component's glyph or of an anchor.
     Name,
+    /// The switch All Masters, beside the place of an anchor.
+    Every,
     GuideName,
     /// Which side a guide follows when the width changes.
     Stays,
@@ -59,8 +61,8 @@ enum Field {
     Nothing,
 }
 use Field::{
-    Across, Angle, Distances, FlipH, FlipV, GuideName, H, Intersect, LinkAllNodes, LinkNodes, Lock, LockAngle, Name, Nine, Note, NoteWidth, Nothing,
-    Slant, Stays, Subtract, UnlinkAllNodes, Upright, W, X, Y,
+    Across, Angle, Distances, Every, FlipH, FlipV, GuideName, H, Intersect, LinkAllNodes, LinkNodes, Lock, LockAngle, Name, Nine, Note, NoteWidth,
+    Nothing, Slant, Stays, Subtract, UnlinkAllNodes, Upright, W, X, Y,
 };
 
 const PLACE: &Group<Field> = &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::two(79.0, W, H), Column::tall(24.0, Lock)];
@@ -69,6 +71,12 @@ const FLIP: &Group<Field> = &[Column::two(24.0, FlipH, FlipV)];
 const ALIGN: &Group<Field> = &[Column::two(82.0, Across, Upright)];
 const SHAPES: [&Group<Field>; 5] = [PLACE, TURN, FLIP, ALIGN, &[Column::two(24.0, Subtract, Intersect)]];
 const NAMED: [&Group<Field>; 5] = [PLACE, TURN, FLIP, ALIGN, &[Column::two(140.0, Name, Nothing)]];
+
+/// The same for anchors alone, with the switch All Masters after their place.
+const ANCHOR_PLACE: &Group<Field> =
+    &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::tall(24.0, Every), Column::two(79.0, W, H), Column::tall(24.0, Lock)];
+const ANCHOR: [&Group<Field>; 5] = [ANCHOR_PLACE, TURN, FLIP, ALIGN, &[Column::two(140.0, Name, Nothing)]];
+const ANCHORS: [&Group<Field>; 4] = [ANCHOR_PLACE, TURN, FLIP, ALIGN];
 
 const GUIDE: [&Group<Field>; 4] = [
     PLACE,
@@ -285,8 +293,15 @@ impl Part for Selection {
             open: glyph.is_some_and(|glyph| !glyph.info.locked),
             all: ui.input(|input| input.modifiers.alt),
         };
+        let anchors = shown.anchors();
+        // Their other places are seen for as long as a number here changes them.
+        if !anchors.is_empty() && glyphcraft_kit::all_masters(ui.ctx()) && cx.tool() != Tool::Note {
+            glyphcraft_kit::show_every_master(ui.ctx());
+        }
         let groups: &[&Group<Field>] = match shown.kind {
             _ if cx.tool() == Tool::Note => &NOTE,
+            Kind::Anchor(_) if !anchors.is_empty() => &ANCHOR,
+            Kind::Shapes if !anchors.is_empty() => &ANCHORS,
             Kind::Shapes => &SHAPES,
             Kind::Guide(_) => &GUIDE,
             _ => &NAMED,
@@ -367,6 +382,13 @@ impl Shown<'_> {
             Subtract => self.combine(ui, "pf-subtract", "Subtract", "transform.booleanSubtract"),
             Intersect => self.combine(ui, "pf-intersect", "Intersect", "transform.booleanIntersect"),
             Name => self.name(ui),
+            Every => {
+                let on = glyphcraft_kit::all_masters(ui.ctx());
+                if icon_toggle(ui, "weights", "All Masters", on) {
+                    glyphcraft_kit::set_all_masters(ui.ctx(), !on);
+                    ui.ctx().request_repaint();
+                }
+            }
             GuideName => self.guide_name(ui),
             Stays => self.stays(ui),
             LockAngle => self.guide_choice(ui, "lock", "Lock Angle", "angleLocked", |guide| guide.angle_locked),
@@ -380,6 +402,37 @@ impl Shown<'_> {
         }
     }
 
+    /// The names of the selected anchors, where nothing else is selected.
+    fn anchors(&self) -> Vec<&str> {
+        let target = self.asked;
+        if LISTS.iter().any(|one| *one != "anchors" && !list(target, one).is_empty()) {
+            return Vec::new();
+        }
+        list(target, "anchors").iter().filter_map(Value::as_str).collect()
+    }
+
+    /// Takes a number typed for X or Y to the anchor of each selected name in every master. Several go as far as their
+    /// box does.
+    fn place_everywhere(&self, key: &str, new: f64) {
+        let anchors = self.anchors();
+        let shift = self.read(key).map(|now| new - now);
+        let step = |name: &&str| {
+            let at = self.layer?.anchors.iter().rfind(|anchor| anchor.name == *name)?;
+            let to = match anchors.len() {
+                1 => new,
+                _ => shift? + if key == "x" { at.x } else { at.y },
+            };
+            let mut params = drawing(self.asked);
+            let map = params.as_object_mut()?;
+            map.insert("anchor".to_owned(), json!(name));
+            map.insert(key.to_owned(), json!(to));
+            map.insert("allMasters".to_owned(), json!(true));
+            Some(json!({ "command": "anchor.setPosition", "params": params }))
+        };
+        let steps: Vec<Value> = anchors.iter().filter_map(step).collect();
+        run(self.cx, "command.batch", json!({ "label": "Move Anchor" }), json!({ "steps": steps }));
+    }
+
     fn place(&self, ui: &mut Ui, name: &str, key: &str) {
         if let Some((guide, x)) = self.guide() {
             let now = if key == "x" { x } else { guide.y };
@@ -390,7 +443,11 @@ impl Shown<'_> {
         }
         let now = self.read(key);
         if let Some(new) = self.number(ui, Num::maybe(name, now).sign(name).keeps_fraction(), "", self.open && now.is_some()) {
-            self.change("selection.setPosition", json!({ key: new }));
+            if !self.anchors().is_empty() && glyphcraft_kit::all_masters(ui.ctx()) {
+                self.place_everywhere(key, new);
+            } else {
+                self.change("selection.setPosition", json!({ key: new }));
+            }
         }
     }
 
