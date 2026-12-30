@@ -271,7 +271,7 @@ fn writable(path: &Path, folder: bool) -> bool {
 /// file is opened for writing and closed. One another program holds open counts as writable.
 #[cfg(not(unix))]
 fn writable(path: &Path, folder: bool) -> bool {
-    folder || !std::fs::OpenOptions::new().write(true).open(path).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    folder || file_access::may_open_to_write(path)
 }
 
 /// The path `name`, as an include statement writes it, has from `dir`, a folder with its links followed. A `..` takes the

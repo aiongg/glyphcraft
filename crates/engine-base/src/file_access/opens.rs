@@ -39,11 +39,6 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("engine-export/src/cmd/installed_elsewhere.rs", 2, "the names of installed fonts; a request needs the person's setting for Test Install"),
     ("engine-export/src/cmd/instance/source.rs", 3, STAGED),
     ("engine-export/src/cmd/test_install.rs", 10, "the fonts folder of the computer; a request needs the person's setting for it"),
-    (
-        "engine-features/src/include_files.rs",
-        1,
-        "opens a file that passed check_write for writing and closes it, to learn whether the system lets it",
-    ),
     ("engine-fonttools/src/cmd/convert_file.rs", 8, STAGED),
     ("engine-fonttools/src/cmd/dump.rs", 4, STAGED),
     ("engine-spacing/src/versions.rs", 5, OWN),

@@ -313,6 +313,12 @@ pub(crate) fn may_write(path: &Path) -> std::io::Result<()> {
     check_write(path).map_err(refused)
 }
 
+/// Whether the file at `path` can be opened for writing: it is inside the write root, and the system does not refuse.
+/// Outside the root nothing is opened. The file is closed again and neither it nor its time changes.
+pub fn may_open_to_write(path: &Path) -> bool {
+    check_write(path).is_ok() && !std::fs::OpenOptions::new().write(true).open(path).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
 /// [`std::fs::File::open`], inside the read root.
 pub fn open(path: &Path) -> std::io::Result<std::fs::File> {
     may_read(path)?;

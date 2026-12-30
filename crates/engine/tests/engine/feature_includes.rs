@@ -92,7 +92,7 @@ fn a_rename_changes_the_included_files_with_the_font_and_save_writes_them() {
     assert!(!s.active().unwrap().modified());
     run(&mut s, "edit.redo", json!({}));
     // A copy away from the session, as the checks have it, reads the changed text too.
-    let mut away = s.detached().unwrap().session();
+    let mut away = Session::from(s.detached().unwrap().session());
     assert_eq!(listed(&mut away, "rules.fea")["code"], "sub a.x by b;\n");
     run(&mut s, "file.save", json!({"includedFiles": "write"}));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "sub a.x by b;\r\n");

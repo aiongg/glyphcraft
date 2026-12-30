@@ -120,7 +120,7 @@ fn does_not_apply(reason: &str) -> bool {
         "the source is not ",
         "the project does not set ",
     ];
-    const HOLDS: [&str; 9] = [
+    const HOLDS: [&str; 11] = [
         "network checks are not allowed",
         "only a source keeps",
         "at least two fonts",
@@ -130,6 +130,9 @@ fn does_not_apply(reason: &str) -> bool {
         "not read from",
         "is not set",
         "does not reach 700",
+        // What this app cannot do for any font.
+        "round trip is not available here",
+        "cannot be read again here",
     ];
     !reason.contains("readable") && (STARTS.iter().any(|start| reason.starts_with(start)) || HOLDS.iter().any(|words| reason.contains(words)))
 }
