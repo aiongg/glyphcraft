@@ -509,6 +509,7 @@ impl Font {
             attrs.axis_rules = attrs.axis_rules.listed(&self.axes);
         });
         font.axes = self.axes.iter().map(|axis| Axis { id: AxisId::default(), ..axis.clone() }).collect();
+        font.state_heights_in_gaps();
         by_master::count::<MetricId>(&mut font);
         by_master::count::<StemId>(&mut font);
         by_master::count::<NumberId>(&mut font);

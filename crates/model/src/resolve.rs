@@ -323,6 +323,42 @@ impl Font {
         stated
     }
 
+    /// States each height that a master leaves out while it has a value for a later definition, as the font's format means it. A file
+    /// has the values as a list, where one left out in the middle reads as 0. A UFO names its values, and its writer leaves these out.
+    pub(crate) fn state_heights_in_gaps(&mut self) {
+        if is_ufo_family(self.source.format) {
+            return;
+        }
+        let d = Metrics::defaults(self.source.format, self.units_per_em);
+        let heights =
+            [(metric::ASCENDER, d.ascender), (metric::CAP_HEIGHT, d.cap_height), (metric::X_HEIGHT, d.x_height), (metric::DESCENDER, d.descender)];
+        let places: Vec<(usize, crate::MetricId, f64)> = heights
+            .into_iter()
+            .filter_map(|(kind, pos)| {
+                let place = self.metrics.iter().position(|d| d.is_plain(kind))?;
+                Some((place, self.metrics.get(place)?.id, pos))
+            })
+            .collect();
+        let gaps: Vec<Vec<(crate::MetricId, f64)>> = self
+            .masters
+            .iter()
+            .map(|m| {
+                // Values without a definition stand after all of those.
+                let loose = m.metric_values.keys().any(|key| self.metrics.place(*key).is_none());
+                let end = if loose { self.metrics.len() } else { self.metrics.iter().rposition(|d| m.metric_values.on(d.id).is_some()).unwrap_or(0) };
+                let gives = m.own_layer().is_none() && !self.gives_only_glyphs(m);
+                let left_out = |(place, id, _): &&(usize, crate::MetricId, f64)| gives && *place < end && m.metric_values.on(*id).is_none();
+                places.iter().filter(left_out).map(|(_, id, pos)| (*id, *pos)).collect()
+            })
+            .collect();
+        if gaps.iter().all(Vec::is_empty) {
+            return;
+        }
+        for (m, gaps) in Arc::make_mut(&mut self.masters).iter_mut().zip(gaps) {
+            gaps.into_iter().for_each(|(id, pos)| m.metric_values.set(id, MetricValue { pos, over: 0.0 }));
+        }
+    }
+
     /// A master's alignment zones as the reference reads a format 3 master: the overshoot of
     /// every metric but the italic angle that has one, in the font's metric order, then the
     /// master's other zones (glyphsLib's `GSFontMaster.alignmentZones`).
