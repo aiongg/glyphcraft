@@ -9,7 +9,8 @@
 //!
 //! Then whole pages (see [`pages`]): how many letters are found and named right with nothing typed,
 //! with six lines typed and with all of it. `--pages` adds the scans of a folder, each with its text
-//! in a `.txt` of the same name (`hand…` is handwriting, `…greek…` Greek).
+//! in a `.txt` of the same name (`hand…` is handwriting, `…greek…` Greek). A `.box` of the same name holds
+//! boxes drawn by a person, one a line: `x0 y0 x1 y1 [name]` in pixels of the scan.
 //!
 //! Then what a person changes on a page (see [`changes`]), each with its time, and the outlines of
 //! letters cut out of the scans of `--pages`, `letters-NAME.png`.

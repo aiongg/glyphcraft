@@ -82,6 +82,22 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
     let named = repaired(&r, "named Q", 0, |_| Change::Name("Q".into())).ok_or("no line to repair")?;
     let split = repaired(&named, "then split", 4, |_| Change::Split(None)).ok_or("no line to repair")?;
 
+    // A letter taken away and put back by a box, without a name and with one.
+    let gone = repaired(&split, "no letter", 6, |_| Change::NotALetter).ok_or("no line to repair")?;
+    let (lost, _) = letter(&split, 8, 6).ok_or("no line to repair")?;
+    let corners = lost.bounds.inset(3.0);
+    let mut split = gone;
+    for (title, name) in [("a box", None), ("a box named R", Some("R".to_string()))] {
+        let mut next = split.clone();
+        let begun = Instant::now();
+        let change = Change::Add(at(&next, Point::new(corners.x1, corners.y1)), name.clone());
+        let done = next.repair(0, Repair { at: at(&next, corners.origin()), change });
+        println!("    {title}: {done}, line 9: {}   {:.0} ms", next.lines(0).get(8).map(|l| l.text.clone()).unwrap_or_default(), ms(begun));
+        if name.is_some() {
+            split = next;
+        }
+    }
+
     let (page_was, ink_was) = split.settings(0).ok_or("no page")?;
     for (title, p, i) in [
         ("angle 1 degree", page::Settings { angle: Some(1.0), ..page_was }, ink_was),

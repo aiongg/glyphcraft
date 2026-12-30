@@ -45,8 +45,18 @@ const STRAY: f64 = 0.45;
 const STRAY_SMALL: f64 = 0.3;
 /// Cost for each letter, so that fewer and larger ones win.
 const EACH: f64 = 0.02;
-/// A gap, in x-heights, between words: the limits within which the page decides.
-const WORD_GAP: (f64, f64) = (0.2, 1.1);
+/// Gaps between letters and gaps between words, in x-heights: two groups lie at least this far
+/// apart. Where a page has one group only, a word is this much farther than a letter.
+const GROUPS_APART: f64 = 0.3;
+const WORD_FARTHER: f64 = 0.55;
+/// A line decides by its own gaps if it has at least so many of each group.
+const OWN_GAPS: usize = 2;
+/// A gap wider than this, and than so many times the usual gap of the page, is left out: a speck
+/// beside a line, or a hole in it, would be a group of its own.
+const WIDEST_GAP: f64 = 1.8;
+const WIDEST_USUAL: f64 = 5.0;
+/// Between the usual gap of letters and that of words: larger finds fewer spaces.
+const SPACE_FROM: f64 = 0.53;
 
 /// Typed text: cost of a character of unknown shape, and of its width differing by the factor e.
 const UNKNOWN: f64 = 0.42;
@@ -63,6 +73,8 @@ const LIGATURE_SHARE: f64 = 0.15;
 const SPACE_TIGHT: f64 = 0.35;
 const SPACE_NARROW: f64 = 0.1;
 const GAP_IN_WORD: f64 = 0.25;
+/// Typed text: added where the person named the piece otherwise.
+const NAMED_OTHERWISE: f64 = 0.3;
 /// Most characters of a line.
 pub(crate) const MOST_TYPED: usize = 500;
 
@@ -117,6 +129,12 @@ impl Names {
         self.list.push((name.to_string(), class(name), rarity(name)));
         self.numbers.insert(name.to_string(), n);
         n
+    }
+
+    /// The number of a name as the person typed it; `None` without a character.
+    pub fn given(&mut self, name: &str) -> Option<u32> {
+        let name: String = plain(name.trim()).chars().take(16).collect();
+        (!name.is_empty()).then(|| self.number(&name))
     }
 
     pub fn text(&self, n: u32) -> &str {
@@ -376,20 +394,48 @@ impl Model {
     }
 }
 
-/// The gap, in x-heights, from which on the pages' words part.
-pub(crate) fn word_gap(rows: &[&Row]) -> f64 {
-    let mut gaps: Vec<f32> = Vec::new();
-    for row in rows {
-        let mut right = f64::MIN;
-        for a in &row.atoms {
-            let gap = (a.bits.x as f64 - right) / row.x_height;
-            if (0.0..1.3).contains(&gap) {
-                gaps.push(gap as f32);
+/// The usual gap between letters and the usual gap between words; `None` if the gaps are all alike.
+fn gap_groups(gaps: &[f64], widest: f64, least: usize) -> Option<(f64, f64)> {
+    let level = crate::raster::two_groups(gaps.iter().map(|g| (g / widest) as f32));
+    // The level is counted in steps of 1/255 and belongs to the lower group with all of its step.
+    let (words, letters): (Vec<f64>, Vec<f64>) = gaps.iter().partition(|g| (*g / widest) as f32 * 255.0 >= (level * 255.0).round() as f32 + 1.0);
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+    let (a, b) = (mean(&letters), mean(&words));
+    (letters.len() >= least && words.len() >= least && b - a >= GROUPS_APART).then_some((a, b))
+}
+
+/// For each line the gap, in x-heights, from which on it has a space: by its own two groups of
+/// gaps, or by those of the page where it is too short to have them.
+pub(crate) fn word_gaps(rows: &[&Row]) -> Vec<f64> {
+    // The first piece of a line has no gap on its left.
+    let gaps = |r: &Row| r.gaps.iter().skip(1).map(|g| g.max(0.0)).collect::<Vec<_>>();
+    let usual = median(rows.iter().flat_map(|r| gaps(r)).collect());
+    let widest = WIDEST_GAP.max(WIDEST_USUAL * usual);
+    let own = |r: &Row| gaps(r).into_iter().filter(|g| *g < widest).collect::<Vec<_>>();
+    let all: Vec<f64> = rows.iter().flat_map(|r| own(r)).collect();
+    let page = gap_groups(&all, widest, 1).unwrap_or((usual, usual + WORD_FARTHER));
+    rows.iter()
+        .map(|r| {
+            let (a, b) = gap_groups(&own(r), widest, OWN_GAPS).unwrap_or(page);
+            a + SPACE_FROM * (b - a)
+        })
+        .collect()
+}
+
+/// Whether most letters of a page are of a script that runs to the left, by the fonts.
+pub(crate) fn runs_leftward<'a>(rows: impl Iterator<Item = (&'a Row, &'a [Vec<(u32, f64)>])>, names: &Names) -> bool {
+    let mut votes = (0, 0);
+    for (row, fonts) in rows {
+        for (_, list) in row.candidates.iter().zip(fonts).filter(|(c, _)| c.first == c.last && c.cost == 0.0) {
+            let Some(c) = list.first().and_then(|n| names.text(n.0).chars().next()).filter(|c| c.is_alphabetic()) else { continue };
+            if is_right_to_left(c) {
+                votes.0 += 1;
+            } else {
+                votes.1 += 1;
             }
-            right = right.max((a.bits.x + a.bits.w) as f64);
         }
     }
-    crate::raster::two_groups(gaps.into_iter()).max(0.0).clamp(WORD_GAP.0, WORD_GAP.1)
+    votes.0 > votes.1
 }
 
 /// One letter of a line, by its pieces.
@@ -398,6 +444,8 @@ pub(crate) struct Named {
     pub candidate: usize,
     pub name: u32,
     pub doubt: f64,
+    /// Whether a space was typed on its left; `None` where nothing is typed.
+    pub space: Option<bool>,
 }
 
 fn step(from: Option<Class>, to: Class) -> f64 {
@@ -474,8 +522,7 @@ pub(crate) fn suggest(
         let here = ways.get(at).cloned().unwrap_or_default();
         let Some(atom) = row.atoms.get(at) else { break };
         let small = (atom.bits.w.max(atom.bits.h) as f64) < 0.3 * row.x_height;
-        let left = row.atoms.get(..at).unwrap_or_default().iter().rev().take(4).map(|a| (a.bits.x + a.bits.w) as f64).fold(f64::MIN, f64::max);
-        let new_word = atom.bits.x as f64 - left > word_gap * row.x_height;
+        let new_word = row.gaps.get(at).is_some_and(|g| *g > word_gap);
         for (k, way) in here.iter().enumerate() {
             if !atom.whole {
                 let cost = way.cost + if small { STRAY_SMALL } else { STRAY };
@@ -529,7 +576,7 @@ pub(crate) fn suggest(
             } else {
                 doubt(own_total, next, if learned.contains_key(&name) { 0.0 } else { unlike })
             };
-            out.push(Named { candidate, name, doubt });
+            out.push(Named { candidate, name, doubt, space: None });
         }
         at = way.before;
     }
@@ -744,6 +791,11 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
                         break;
                     }
                     let own = costs.get(&name).and_then(|v| v.get(k)).copied().unwrap_or(1.0);
+                    let own = match row.atoms.get(j).and_then(|a| a.name) {
+                        Some(given) if given == name => 0.0,
+                        Some(_) => own + NAMED_OTHERWISE,
+                        None => own,
+                    };
                     let extra = extra as f64;
                     let cost = here + (own + c.cost + LIGATURE * extra) * (1.0 + LIGATURE_SHARE * extra) + gap;
                     let by = Move::Letter { length: extra as usize + 1, candidate: k, name, own };
@@ -755,6 +807,7 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
     let mut out = Laid::default();
     let (mut i, mut j) = (m, n);
     let mut missing: Vec<usize> = Vec::new();
+    let mut places: Vec<usize> = Vec::new();
     while let Some(&(_, by)) = best.get(i * width + j) {
         match by {
             Move::Start => break,
@@ -767,13 +820,29 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
                 let next = known.learned.iter().filter(|(n, _)| **n != name).filter_map(|(_, m)| row.candidates.get(candidate).map(|c| m.cost(c)));
                 let next = next.fold(f64::MAX, f64::min);
                 let doubt = typed_doubt(own, next);
-                out.letters.push(Named { candidate, name, doubt });
+                out.letters.push(Named { candidate, name, doubt, space: None });
                 i -= length;
+                places.push(i);
                 j = row.candidates.get(candidate).map_or(0, |c| c.first);
             }
         }
     }
     out.letters.reverse();
+    // A space before a character without ink stands before the next one that has some.
+    let mut from = 0;
+    for (letter, &at) in out.letters.iter_mut().zip(places.iter().rev()) {
+        letter.space = Some(text.get(from..=at).is_some_and(|run| run.iter().any(Typed::space)));
+        from = at + 1;
+    }
+    // A letter whose place the person marked stays, whatever the text says.
+    for (k, c) in row.candidates.iter().enumerate().filter(|(_, c)| c.first == c.last) {
+        let Some(atom) = row.atoms.get(c.first).filter(|a| a.marked) else { continue };
+        if !out.letters.iter().any(|l| row.candidates.get(l.candidate).is_some_and(|o| (o.first..=o.last).contains(&c.first))) {
+            let (name, doubt) = atom.name.map_or((u32::MAX, 1.0), |n| (n, 0.0));
+            out.letters.push(Named { candidate: k, name, doubt, space: None });
+        }
+    }
+    out.letters.sort_by_key(|l| row.candidates.get(l.candidate).map(|c| c.first));
     let mut gone: Vec<&Typed> = missing.iter().filter_map(|&i| text.get(i)).collect();
     gone.sort_by_key(|t| t.place);
     out.missing = gone.into_iter().map(|t| t.text.clone()).collect();

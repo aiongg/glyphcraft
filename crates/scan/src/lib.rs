@@ -5,7 +5,8 @@
 //! |---|---|---|
 //! | [`page`] | a scan or photo | a straight page on even paper |
 //! | [`ink`] | the page | what is ink, without dust and stains, and the size of the type |
-//! | `lines` | the ink | the lines of text and their baselines |
+//! | `columns` | the ink | blocks of text in the order of reading |
+//! | `lines` | a block | the lines of text and their baselines |
 //! | `letters` | a line | its pieces, where they may be cut or joined, and what each could be |
 //! | [`names`] | the pieces, letters of fonts, typed text | a name and a doubt for each letter |
 //! | [`reading`] | all of the above for several pages | the letters; a change recalculates what depends on it |
@@ -17,6 +18,7 @@
 //! whether to go on.
 
 pub mod average;
+mod columns;
 pub mod ink;
 mod letters;
 mod lines;
