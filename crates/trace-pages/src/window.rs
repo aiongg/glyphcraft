@@ -280,6 +280,7 @@ impl TracePages {
 
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
         let look = Look::of(ui);
+        self.letters.rows.count_up(&self.state, &self.picks);
         let count = self.letters.rows.count();
         ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("foot").layout(Layout::right_to_left(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = gap::S;

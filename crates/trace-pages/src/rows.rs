@@ -156,8 +156,16 @@ impl Rows {
             let (reading, letters, ready) = (Arc::clone(&state.reading), letters.collect(), Arc::clone(&self.ready));
             start(ui.ctx().clone(), ui.ctx().viewport_id(), name, key, reading, letters, stop, ready);
         }
+        if news {
+            self.taken_for = None;
+        }
+        self.count_up(state, picks);
+    }
+
+    /// Works out what is taken, also of letters whose row isn't made.
+    pub fn count_up(&mut self, state: &State, picks: &Picks) {
         let same = |(version, own): &(u64, Picks)| *version == state.version && Arc::ptr_eq(&own.0, &picks.0);
-        if news || !self.taken_for.as_ref().is_some_and(same) {
+        if !self.taken_for.as_ref().is_some_and(same) {
             self.taken = state.examples.keys().map(|name| (name.clone(), self.work_out(state, picks, name))).collect();
             self.taken_for = Some((state.version, picks.clone()));
         }
@@ -180,17 +188,20 @@ impl Rows {
 
     fn work_out(&self, state: &State, picks: &Picks, name: &str) -> Taken {
         let print = state.reading.kind() == Kind::Print;
-        let Some(row) = self.row(name) else {
-            return Taken { average: print, cells: Vec::new() };
-        };
-        let Some(pick) = picks.0.get(&(print, name.to_owned())) else {
-            let clean = row.pale.iter().take_while(|pale| !**pale).count();
-            let average = print && row.average.is_some();
-            let at_start = if print { 1 } else { (1 + row.order.len() / ONE_MORE_IN).min(MOST_AT_START) };
-            let first = if average { 0 } else { at_start.min(clean).max(1) };
-            return Taken { average, cells: (0..row.order.len()).map(|at| at < first).collect() };
-        };
         let places = state.examples.get(name).map(Vec::as_slice).unwrap_or_default();
+        let row = self.row(name).filter(|_| self.version == Some(state.version));
+        let averaged = print && row.is_none_or(|row| row.average.is_some());
+        // Without a row the cells stand as on the pages: only their number counts then.
+        let order: Vec<usize> = row.map_or_else(|| (0..places.len()).collect(), |row| row.order.clone());
+        let Some(pick) = picks.0.get(&(print, name.to_owned())) else {
+            let clean = match row {
+                Some(row) => row.pale.iter().filter(|pale| !**pale).count(),
+                None => places.iter().filter(|place| letter(state, **place).is_some_and(|letter| !unclean(letter))).count(),
+            };
+            let at_start = if print { 1 } else { (1 + order.len() / ONE_MORE_IN).min(MOST_AT_START) };
+            let first = if averaged { 0 } else { at_start.min(clean).max(1) };
+            return Taken { average: averaged, cells: (0..order.len()).map(|at| at < first).collect() };
+        };
         let taken = |at: &usize| {
             let Some(place) = places.get(*at) else { return false };
             let (Some(sheet), Some(page), Some(letter)) = (state.sheets.get(place.0), state.reading.page(place.0), letter(state, *place)) else {
@@ -198,7 +209,7 @@ impl Rows {
             };
             pick.taken.iter().any(|(of, point)| *of == sheet.id && letter.bounds.contains(page.from_scan(*point)))
         };
-        Taken { average: print && pick.average && row.average.is_some(), cells: row.order.iter().map(taken).collect() }
+        Taken { average: averaged && pick.average, cells: order.iter().map(taken).collect() }
     }
 
     /// Takes a cell or leaves it out; `None` is the average.

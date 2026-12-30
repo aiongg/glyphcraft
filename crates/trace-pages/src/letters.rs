@@ -10,6 +10,8 @@ use glyphcraft_scan::Picture;
 use glyphcraft_scan::reading::Place;
 use glyphcraft_scan::scripts::Script;
 
+use glyphcraft_widgets::blocks::turning;
+
 use crate::pictures::{Kept, Part, alpha, part};
 use crate::rows::{Picks, Row, Rows};
 use crate::work::State;
@@ -137,7 +139,10 @@ impl Letters {
         words_in(ui, letter, name, FontId::proportional(18.0), look.text, Align2::LEFT_CENTER);
         let below = Rect::from_min_size(pos2(left, letter.bottom()), vec2(CELLS - gap::L, 16.0));
         words_in(ui, below, &count.to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
-        let row = std::sync::Arc::clone(self.rows.row(name)?);
+        let Some(row) = self.rows.row(name).map(std::sync::Arc::clone) else {
+            turning(ui, pos2(place.left() + CELLS + CELL / 2.0, place.center().y));
+            return None;
+        };
         let taken = self.rows.taken(name).cloned().unwrap_or_default();
         let several = taken.count() > 1;
         let start = if row.average.is_some() { STEP + APART } else { 0.0 };
@@ -179,7 +184,7 @@ impl Letters {
                         return rect;
                     }
                     if is_taken {
-                        ui.painter().rect(rect, size::RADIUS, look.soft, Stroke::new(1.0, look.hold), StrokeKind::Inside);
+                        ui.painter().rect(rect, size::RADIUS, look.soft.gamma_multiply(0.4), Stroke::new(1.0, look.hold), StrokeKind::Inside);
                     } else if is_under {
                         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
                     }
