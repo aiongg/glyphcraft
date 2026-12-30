@@ -2704,7 +2704,7 @@ mod tests {
             l
         };
         let mut brace = with_origin(layer("thin", "brace", vec![rect(150.0)]), -10.0);
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = glyphcraft_model::PerAxis::as_read(vec![Some(500.0)]);
         let thin = with_origin(layer("thin", "thin", vec![rect(100.0)]), -5.0);
         let black = with_origin(layer("black", "black", vec![rect(300.0)]), -40.0);
         let font = two(&[500.0, 700.0], vec![glyph("v", vec![thin, black, brace])]);

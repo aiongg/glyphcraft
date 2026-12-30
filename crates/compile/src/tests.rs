@@ -1506,7 +1506,7 @@ fn a_cff_font_reads_back_with_its_outlines_widths_and_names() {
 fn a_zone_stated_twice_is_written_once_and_one_without_height_not_at_all() {
     let z = |pos: f64, size: f64| glyphcraft_model::AlignmentZone { pos, size };
     let mut f = sample();
-    Arc::make_mut(&mut f.metrics).clear();
+    f.metrics = Default::default();
     Arc::make_mut(&mut f.masters)[0].zones = vec![z(700.0, 16.0), z(0.0, -16.0), z(0.0, -16.0), z(400.0, 0.0), z(700.0, 12.0)];
     let dicts = dicts(&compile_otf(&f).bytes);
     let zones = dicts.private.iter().find_map(|e| match e {

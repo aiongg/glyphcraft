@@ -241,7 +241,7 @@ fn a_glyph_without_a_drawing_at_a_master_is_drawn_alike_and_named() {
         let places: Vec<&[f64]> = halfway.iter().map(Vec::as_slice).collect();
 
         let whole = font(tags, masters);
-        assert_eq!(said(&whole, place), [vec![], vec![]], "{what}: nothing is missing");
+        assert_eq!(said(&whole, place), [Vec::<String>::new(), Vec::new()], "{what}: nothing is missing");
 
         let mut f = whole.clone();
         leave_out(&mut f, &[master]);
