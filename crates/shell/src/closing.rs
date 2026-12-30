@@ -97,7 +97,7 @@ impl App {
             .or_else(|| self.asking.first().map(|asking| asking.whose.window))
             .or_else(|| self.all().find(|window| window.open.iter().any(asks)).map(|window| window.id))
             .or_else(|| {
-                let here = self.workspaces.asks() || !self.services.recover.is_empty() || self.services.crashed || self.services.changed.is_some();
+                let here = self.workspaces.asks() || self.services.has_question();
                 here.then_some(self.window.id)
             });
         let Some(window) = window else { return false };

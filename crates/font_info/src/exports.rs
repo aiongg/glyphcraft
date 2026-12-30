@@ -98,7 +98,7 @@ enum Want {
     Delete,
 }
 
-/// What **New Style** does: a copy of the chosen style, which gets a free name, else a plain style with a free one.
+/// What **New Instance** does: a copy of the chosen instance, which gets a free name, else a plain instance with a free one.
 fn new_style(font: &Font, chosen: &[usize]) -> (&'static str, Value) {
     let style = chosen.iter().find(|at| font.instances.get(**at).is_some_and(is_static));
     if let Some(at) = style {

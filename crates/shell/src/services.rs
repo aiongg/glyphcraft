@@ -32,6 +32,13 @@ pub struct Services {
     changed: Option<Changed>,
 }
 
+impl Services {
+    /// Whether one of its questions waits for an answer: what to recover, the report of a crash, a file changed outside.
+    pub(crate) fn has_question(&self) -> bool {
+        !self.recover.is_empty() || self.crashed || self.changed.is_some()
+    }
+}
+
 struct Unsaved {
     key: String,
     title: String,
