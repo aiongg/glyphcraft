@@ -328,8 +328,9 @@ and what the app itself computed, which other programs on the computer change fa
 With `--times` the app writes the same for the frames of each drag into its log. Put `times::timed("name", || …)` around what you want to see in it.
 
 With `--watch` beside `--control` a person can follow what an agent does over the channel (`crates/shell/src/watching`): a
-drawn pointer goes to the place of each `ui.` request before its input is sent, rings show clicks, a drag is sent along the way
-the pointer shows, text comes letter by letter, and keys and menu rows are written near the foot of the window. Requests run one
+drawn pointer goes to the place of each `ui.` request, in a slight arc, before its input is sent, rings show clicks, a drag is
+sent along the way the pointer shows, text comes letter by letter, and keys and menu rows are written near the foot of the
+window: held keys, such as Option in a drag, for as long as they are down. Requests run one
 after the other, and each is answered once its input is done. A strip at the foot of every font window has the task from `app.caption
 {title, text?, number?, of?}`, for example `{"title": "Draw an A", "text": "Click the Pen", "number": 12, "of": 100}`, and the
 buttons *Pause* and *Stop*. While the run is paused or the real mouse is over the strip, the next request waits; after 45 s it is
