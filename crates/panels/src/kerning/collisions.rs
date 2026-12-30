@@ -61,7 +61,7 @@ impl Collisions {
             self.found.borrow().as_ref().is_some_and(|found| found.font == doc.id && found.master == master && found.revision != doc.revision);
         let mut again = false;
         ui.horizontal(|ui| {
-            let (rect, mark) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+            let (rect, mark) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
             icons::paint(ui.painter(), rect.center(), "distribute-h", size::ICON, Look::of(ui).icon);
             mark.on_hover_text("Smallest Distance");
             if let Some(threshold) = field(ui, "Smallest Distance", Some(self.threshold), true, 64.0)
@@ -100,27 +100,28 @@ impl Collisions {
             ui.label(egui::RichText::new(text).color(Look::of(ui).quiet));
         }
         let editable = !stale;
-        let room = (ui.available_height() - size::CONTROL - gap::M).max(HIGH);
+        let room = (ui.available_height() - size::control() - gap::m()).max(size::row(HIGH));
         let mut clicked = None;
         let mut repair = None;
         ui.spacing_mut().item_spacing.y = 0.0;
-        ScrollArea::vertical().id_salt("collisions").auto_shrink(false).max_height(room).min_scrolled_height(HIGH).show_rows(
+        ScrollArea::vertical().id_salt("collisions").auto_shrink(false).max_height(room).min_scrolled_height(size::row(HIGH)).show_rows(
             ui,
-            HIGH,
+            size::row(HIGH),
             seen.len(),
             |ui, drawn| {
                 for at in drawn {
                     let Some(pair) = seen.get(at) else { continue };
                     let chosen = self.chosen.as_ref().is_some_and(|chosen| chosen.0 == pair.left && chosen.1 == pair.right);
-                    let (rect, response) = list_row(ui, ("collision", at), chosen, HIGH);
+                    let (rect, response) = list_row(ui, ("collision", at), chosen, size::row(HIGH));
                     let look = Look::of(ui);
                     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
-                    let inner = rect.shrink2(vec2(gap::S, 0.0));
+                    let inner = rect.shrink2(vec2(gap::s(), 0.0));
                     let shown = inner.with_max_x(inner.left() + SHOWN.min(inner.width() * 0.4));
                     touch(ui, cx, doc, master, shown, pair, direction);
                     let wrench =
-                        Rect::from_center_size(pos2(inner.right() - size::CONTROL / 2.0, inner.center().y), vec2(size::CONTROL, size::CONTROL));
-                    let fix = Rect::from_min_max(pos2(wrench.left() - gap::XS - 40.0, inner.top()), pos2(wrench.left() - gap::XS, inner.bottom()));
+                        Rect::from_center_size(pos2(inner.right() - size::control() / 2.0, inner.center().y), vec2(size::control(), size::control()));
+                    let fix =
+                        Rect::from_min_max(pos2(wrench.left() - gap::xs() - 40.0, inner.top()), pos2(wrench.left() - gap::xs(), inner.bottom()));
                     let arrow = pos2(fix.left() - 9.0, inner.center().y);
                     let value = Rect::from_min_max(pos2(shown.right(), inner.top()), pos2(arrow.x - 9.0, inner.bottom()));
                     let font = FontId::proportional(size::WORDS);
@@ -143,13 +144,13 @@ impl Collisions {
             line::show(cx, vec![pair.0.clone(), pair.1.clone()], 1);
             self.chosen = Some(pair);
         }
-        let line = ui.cursor().top() + gap::XS;
+        let line = ui.cursor().top() + gap::xs();
         ui.painter().hline(ui.max_rect().x_range(), line, Stroke::new(1.0, Look::of(ui).line));
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 90.0).max(0.0);
-            let (rect, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
-            words(ui, rect.with_min_x(rect.left() + gap::S), &grouped(found.pairs.len() as u64), Look::of(ui).quiet);
+            let (rect, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
+            words(ui, rect.with_min_x(rect.left() + gap::s()), &grouped(found.pairs.len() as u64), Look::of(ui).quiet);
             if button_if(ui, "Repair All", editable && !found.pairs.is_empty()) && fresh(ui) {
                 repair = Some(found.pairs.iter().map(|pair| json!([pair.left, pair.right])).collect());
             }

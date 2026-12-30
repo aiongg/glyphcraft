@@ -69,11 +69,11 @@ impl ShapeColumns<'_> {
         let room = ui.available_width() - NUMBERS;
         // The bar for the columns that don't fit needs room of its own.
         let bar = if all.x > room { ui.spacing().scroll.bar_width + BETWEEN } else { 0.0 };
-        let cells = (all.y + bar).min((height - HEAD).max(high + bar));
-        let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEAD + cells), Sense::hover());
+        let cells = (all.y + bar).min((height - size::row(HEAD)).max(high + bar));
+        let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(HEAD) + cells), Sense::hover());
         let keys = stop(ui, ui.scope_id().with("shape columns"), whole);
         let mut said = keys.has.then(|| self.keys(ui)).flatten();
-        let place = Rect::from_min_max(whole.min + vec2(NUMBERS, HEAD), whole.max);
+        let place = Rect::from_min_max(whole.min + vec2(NUMBERS, size::row(HEAD)), whole.max);
         let mut inner = ui.new_child(UiBuilder::new().max_rect(place).id_salt("shapes"));
         let mut area = ScrollArea::both().id_salt("shapes").auto_shrink(false).min_scrolled_height(0.0);
         area = area.max_height(cells);
@@ -158,7 +158,7 @@ impl ShapeColumns<'_> {
             .with_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(pos2(place.left(), whole.top()), pos2(whole.right(), place.top()))));
         for (at, column) in self.columns.iter().enumerate() {
             let left = place.left() + at as f32 * step.x - offset.x;
-            let head = Rect::from_min_size(pos2(left, whole.top()), vec2(wide, HEAD - BETWEEN));
+            let head = Rect::from_min_size(pos2(left, whole.top()), vec2(wide, size::row(HEAD) - BETWEEN));
             let ink = if column.odd.contains(&true) { look.warn } else { look.quiet };
             let room = heads.layout_no_wrap(column.title.to_owned(), small.clone(), ink);
             let at_left = head.center().x - room.size().x.min(wide) / 2.0;

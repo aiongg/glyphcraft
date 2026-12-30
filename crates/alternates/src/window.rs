@@ -443,26 +443,30 @@ impl Alternates {
         let look = Look::of(ui);
         let controls = 320.0;
         let two = rect.width() < controls + 190.0;
-        let height = if two { HEADER + size::CONTROL + gap::S } else { HEADER };
+        let height = if two { size::row(HEADER) + size::control() + gap::s() } else { size::row(HEADER) };
         let head = Rect::from_min_size(rect.min, vec2(rect.width(), height));
         ui.painter().rect_filled(head, 0.0, look.pane);
         under(ui, head);
-        let title = Rect::from_min_size(rect.min, vec2(if two { rect.width() } else { rect.width() - controls }, HEADER)).shrink2(vec2(gap::L, 0.0));
+        let title = Rect::from_min_size(rect.min, vec2(if two { rect.width() } else { rect.width() - controls }, size::row(HEADER)))
+            .shrink2(vec2(gap::l(), 0.0));
         words_as(ui, title, &rule.title(&pen.doc.font), Face::Bold, look.text);
         let line = if two {
-            Rect::from_min_size(pos2(rect.left() + gap::M, rect.top() + HEADER - gap::XS), vec2(rect.width() - 2.0 * gap::M, size::CONTROL))
+            Rect::from_min_size(
+                pos2(rect.left() + gap::m(), rect.top() + size::row(HEADER) - gap::xs()),
+                vec2(rect.width() - 2.0 * gap::m(), size::control()),
+            )
         } else {
-            Rect::from_min_max(pos2(rect.right() - controls, rect.top()), pos2(rect.right() - gap::M, rect.top() + HEADER))
+            Rect::from_min_max(pos2(rect.right() - controls, rect.top()), pos2(rect.right() - gap::m(), rect.top() + size::row(HEADER)))
         };
         let (mut form, mut active, mut show) = (None, None, false);
         ui.scope_builder(UiBuilder::new().max_rect(line).layout(Layout::right_to_left(Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = gap::M;
+            ui.spacing_mut().item_spacing.x = gap::m();
             if rule.fits {
                 show = icon_button(ui, "code", "Show in Features", rule.id.is_some()) && fresh(ui);
             }
             // A box takes all the room it is given.
             let words = ui.painter().layout_no_wrap("Active".to_owned(), FontId::proportional(size::WORDS), look.text).size().x.ceil();
-            let room = vec2(words + size::ICON + 2.0 * gap::S, size::CONTROL);
+            let room = vec2(words + size::ICON + 2.0 * gap::s(), size::control());
             active = ui.allocate_ui(room, |ui| check(ui, "Active", rule.active)).inner.filter(|_| fresh(ui));
             if rule.fits {
                 let now = Form::ALL.iter().position(|f| *f == rule.form).unwrap_or(0);
@@ -506,12 +510,12 @@ impl Alternates {
             Some((at + 1, id.clone(), other))
         });
         let Some((number, other, can)) = first else { return };
-        let inner = rect.shrink2(vec2(gap::M, 0.0));
+        let inner = rect.shrink2(vec2(gap::m(), 0.0));
         icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, inner.center().y), "warning", size::ICON, look.bad);
-        let words = inner.with_min_x(inner.left() + size::ICON + gap::S);
+        let words = inner.with_min_x(inner.left() + size::ICON + gap::s());
         words_in(ui, words, &format!("Never used, rule {number} is first"), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
         let Some((key, id)) = self.chosen.clone().zip(rule.id.clone()).filter(|_| can) else { return };
-        let buttons = inner.shrink2(vec2(0.0, (inner.height() - size::CONTROL) / 2.0));
+        let buttons = inner.shrink2(vec2(0.0, (inner.height() - size::control()) / 2.0));
         let mut pressed = false;
         ui.scope_builder(UiBuilder::new().max_rect(buttons).layout(Layout::right_to_left(Align::Center)), |ui| {
             pressed = Button::new(format!("Move Above {number}")).variant(Variant::PRIMARY).show(ui).clicked() && fresh(ui);
@@ -645,7 +649,7 @@ impl Alternates {
     fn one(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, rule: &Rule, found: &[Rule], pen: Pen<'_>) {
         let look = Look::of(ui);
         let mut top = rect.top() + self.header(ui, cx, rect, rule, found, pen);
-        let foot = Rect::from_min_max(pos2(rect.left(), rect.bottom() - words::FOOT), rect.max);
+        let foot = Rect::from_min_max(pos2(rect.left(), rect.bottom() - size::row(words::FOOT)), rect.max);
         let high = if rect.height() < 520.0 { words::HIGH - 20.0 } else { words::HIGH };
         let text = Rect::from_min_max(pos2(rect.left(), foot.top() - high), pos2(rect.right(), foot.top()));
         if rule.fits {
@@ -695,7 +699,7 @@ fn by_hand(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, rule: &Rule, pen: Pen<'_>) {
     let wide = |letters: &[(&str, Color32)]| pen.width(letters.iter().map(|(name, _)| *name), em);
     let (first, second) = (wide(&one), wide(&two));
     let arrow = 56.0;
-    let em = em * ((rect.width() - arrow - 2.0 * gap::L) / (first + second).max(1.0)).min(1.0);
+    let em = em * ((rect.width() - arrow - 2.0 * gap::l()) / (first + second).max(1.0)).min(1.0);
     let scale = em / 44.0;
     let left = picture.center().x - (first * scale + arrow + second * scale) / 2.0;
     let at = |x: f32, width: f32| Rect::from_min_size(pos2(x, picture.top()), vec2(width + 2.0, PICTURE));
@@ -708,18 +712,18 @@ fn by_hand(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, rule: &Rule, pen: Pen<'_>) {
     ui.painter().hline(rect.x_range(), code_at.top(), look.rule());
     ui.painter().hline(rect.x_range(), code_at.bottom(), look.rule());
     let mut job = LayoutJob::default();
-    job.wrap.max_width = code_at.width() - 2.0 * gap::L;
+    job.wrap.max_width = code_at.width() - 2.0 * gap::l();
     job.wrap.max_rows = 3;
     for word in rule.code.split_inclusive(char::is_whitespace) {
         let color = if word.starts_with('@') || word.starts_with("[@") { look.hold } else { look.ink };
         job.append(word, 0.0, TextFormat { font_id: FontId::monospace(size::WORDS), color, ..TextFormat::default() });
     }
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let place = pos2(code_at.left() + gap::L, code_at.center().y - galley.size().y / 2.0);
+    let place = pos2(code_at.left() + gap::l(), code_at.center().y - galley.size().y / 2.0);
     ui.painter().with_clip_rect(code_at).galley(place, galley, look.ink);
     ui.interact(code_at, ui.scope_id().with("code"), Sense::hover()).on_hover_text(&rule.code);
 
-    let buttons = Rect::from_min_size(pos2(rect.left(), code_at.bottom() + gap::S), vec2(rect.width() - gap::M, size::CONTROL));
+    let buttons = Rect::from_min_size(pos2(rect.left(), code_at.bottom() + gap::s()), vec2(rect.width() - gap::m(), size::control()));
     ui.scope_builder(UiBuilder::new().max_rect(buttons).layout(Layout::right_to_left(Align::Center)), |ui| {
         if Button::new("Edit in Features…".to_owned()).show(ui).clicked() && fresh(ui) {
             code(ui, cx, rule);
@@ -754,7 +758,7 @@ impl Part for Alternates {
         let found: &[Rule] = match answer.as_ref() {
             Ok(found) => found,
             Err(problem) => {
-                words_in(ui, rect.shrink(gap::L), problem, FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+                words_in(ui, rect.shrink(gap::l()), problem, FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
                 return;
             }
         };
@@ -804,7 +808,7 @@ impl Part for Alternates {
                 let middle = right.center();
                 let words = Rect::from_center_size(middle - vec2(0.0, 20.0), vec2(right.width(), 20.0));
                 words_in(ui, words, "No Rules", FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
-                let button = Rect::from_center_size(middle + vec2(0.0, 12.0), vec2(100.0, size::CONTROL));
+                let button = Rect::from_center_size(middle + vec2(0.0, 12.0), vec2(100.0, size::control()));
                 ui.scope_builder(UiBuilder::new().max_rect(button).layout(Layout::top_down(Align::Center)), |ui| {
                     if Button::new("New Rule".to_owned()).variant(Variant::PRIMARY).show(ui).clicked() && fresh(ui) {
                         let key = self.draft(Rule::new(), None, None);

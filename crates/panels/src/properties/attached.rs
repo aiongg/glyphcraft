@@ -88,7 +88,7 @@ impl Attached {
 fn name(ui: &mut Ui, icon: &str, part: &Value) {
     rule(ui);
     row(ui, icon, "Shape", |ui| {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::CONTROL), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::control()), egui::Sense::hover());
         words(ui, rect, part["name"].as_str().unwrap_or(SEVERAL), Look::of(ui).text);
     });
 }
@@ -103,7 +103,7 @@ fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, brush: &Value) {
         run_in_masters(cx, all, "brush.setRepeat", params);
     };
     let repeat = brush["repeat"].as_bool();
-    plain_row(ui, size::CONTROL, |ui| {
+    plain_row(ui, size::control(), |ui| {
         if let Some(at) = Tabs::new("Along the Line", &COVERS, repeat.map(usize::from)).fitted().show(ui) {
             set(at == 1, None);
         }
@@ -128,7 +128,7 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
     };
     let fit = part["fit"].as_bool();
     row(ui, "expand", "Scale", |ui| {
-        let flips = 2.0 * size::CONTROL;
+        let flips = 2.0 * size::control();
         let width = ((ui.available_width() - flips - 2.0 * GAP) / 2.0).min(NUMBER);
         for (at, label, key) in [(0, "Width", "scaleX"), (1, "Height", "scaleY")] {
             // With *Fit to Stem* on the stem gives the width.
@@ -140,7 +140,7 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
         }
         ui.add_space((ui.available_width() - flips).max(0.0));
         ui.spacing_mut().item_spacing.x = 0.0;
-        let track = egui::Rect::from_min_size(ui.cursor().left_top(), egui::vec2(flips, size::CONTROL));
+        let track = egui::Rect::from_min_size(ui.cursor().left_top(), egui::vec2(flips, size::control()));
         ui.painter().rect_filled(track, size::RADIUS, Look::of(ui).band);
         if icon_button(ui, "flip-horizontal", "Flip Horizontally", true) {
             set(kind.scale, "flip", json!("horizontal"));
@@ -156,7 +156,7 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
         }
         return;
     }
-    plain_row(ui, size::CONTROL, |ui| {
+    plain_row(ui, size::control(), |ui| {
         if let Some(on) = check(ui, "Fit to Stem", fit == Some(true)) {
             set("capComponent.setFit", "fit", json!(on));
         }

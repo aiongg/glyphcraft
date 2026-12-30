@@ -45,7 +45,7 @@ impl Window {
     pub(crate) fn fit(&mut self, width: f32) {
         let columns = columns(self.workspace.layout().root.as_ref());
         let opens = |column: &Column<PanelId>| !column.iconic || panels(column).any(|panel| self.folded.contains(panel));
-        let taken: f32 = columns.iter().map(|column| if opens(column) { column.width.unwrap_or(size::RIGHT) } else { dock::COLUMN }).sum();
+        let taken: f32 = columns.iter().map(|column| if opens(column) { column.width.unwrap_or(size::right()) } else { dock::COLUMN }).sum();
         let narrow = width - taken < LEAST_PAGE;
         if narrow && self.folded.is_empty() {
             let open: Vec<PanelId> =
@@ -69,7 +69,7 @@ impl Window {
             if column.iconic || !panels(column).any(|panel| was.contains(panel)) {
                 continue;
             }
-            let usable = ((height - column.groups.len() as f32 * TABS) / (USABLE - TABS)).max(1.0) as usize;
+            let usable = ((height - column.groups.len() as f32 * size::row(TABS)) / (USABLE - size::row(TABS))).max(1.0) as usize;
             let open = column.groups.iter().filter(|group| !group.minimized);
             low.extend(open.skip(usable).filter_map(|group| group.panels.first().copied()));
         }

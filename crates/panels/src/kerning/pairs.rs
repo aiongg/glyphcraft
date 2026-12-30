@@ -152,11 +152,11 @@ impl Pairs {
 
         let keys = ui.scope_id().with("pair keys");
         let mut acts = Vec::new();
-        let foot = size::CONTROL + gap::S;
-        let room = (ui.available_height() - foot).max(ROW);
+        let foot = size::control() + gap::s();
+        let room = (ui.available_height() - foot).max(size::row(ROW));
         if self.rows.is_empty() {
             let text = if self.total == 0 { "No kerning pairs" } else { "No pair found" };
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
             ui.label(egui::RichText::new(text).color(Look::of(ui).quiet));
         }
         let out_rect = self.list(ui, cx, room, &mut acts);
@@ -170,9 +170,9 @@ impl Pairs {
         }
         self.keys(ui, cx, keys);
         self.tell(ui, cx);
-        let line = ui.cursor().top() + gap::XS;
+        let line = ui.cursor().top() + gap::xs();
         ui.painter().hline(ui.max_rect().x_range(), line, Stroke::new(1.0, Look::of(ui).line));
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         self.foot(ui, cx);
     }
 
@@ -223,24 +223,24 @@ impl Pairs {
         let open = open.filter(|_| covered.is_some());
         let block = covered.as_ref().map_or(0.0, |covered| self.spread.height(covered, ui.available_width()));
         let count = self.rows.len();
-        let total = count as f32 * ROW + block;
+        let total = count as f32 * size::row(ROW) + block;
         // Where a row starts, the open block lying under its row.
-        let top = |at: usize| at as f32 * ROW + if open.is_some_and(|open| open < at) { block } else { 0.0 };
+        let top = |at: usize| at as f32 * size::row(ROW) + if open.is_some_and(|open| open < at) { block } else { 0.0 };
         let reveal = self.reveal.take();
-        let scroll = ScrollArea::vertical().id_salt("pairs").auto_shrink(false).max_height(room).min_scrolled_height(ROW);
+        let scroll = ScrollArea::vertical().id_salt("pairs").auto_shrink(false).max_height(room).min_scrolled_height(size::row(ROW));
         let out = scroll.show_viewport(ui, |ui, view| {
             // The row at a height: those under the block start later.
             let row_at = |y: f32| {
-                let under = open.map_or(f32::MAX, |open| (open + 1) as f32 * ROW);
-                let y = if y < under { y } else { (y - block).max(under - ROW) };
-                (y.max(0.0) / ROW) as usize
+                let under = open.map_or(f32::MAX, |open| (open + 1) as f32 * size::row(ROW));
+                let y = if y < under { y } else { (y - block).max(under - size::row(ROW)) };
+                (y.max(0.0) / size::row(ROW)) as usize
             };
             let first = row_at(view.min.y).min(count);
             let last = row_at(view.max.y).saturating_add(1).min(count);
             // The row may lie outside those drawn, so its place is counted from the top of the list.
             if let Some(row) = reveal {
                 let at = ui.cursor().top() + top(row);
-                ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), at..=at + ROW), None);
+                ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), at..=at + size::row(ROW)), None);
             }
             ui.add_space(top(first));
             for at in first..last {
@@ -345,7 +345,7 @@ impl Pairs {
     }
 
     fn headings(&mut self, ui: &mut Ui, upright: bool) {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEAD), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(HEAD)), Sense::hover());
         let columns = Columns::of(rect).fit(self.needs);
         let look = Look::of(ui);
         ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, look.line));
@@ -390,7 +390,7 @@ impl Pairs {
         let Some(pair) = self.rows.get(at) else { return };
         let sides = pair.sides();
         let chosen = self.chosen.contains(&sides);
-        let (rect, response) = list_row(ui, ("pair", at), chosen, ROW);
+        let (rect, response) = list_row(ui, ("pair", at), chosen, size::row(ROW));
         let look = Look::of(ui);
         let columns = Columns::of(rect).fit(self.needs);
         let direction = self.direction(cx);
@@ -714,8 +714,8 @@ impl Pairs {
     /// The count and the buttons under the list.
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         ui.horizontal(|ui| {
-            let room = (ui.available_width() - 2.0 * (size::CONTROL + gap::XS)).max(0.0);
-            let (rect, _) = ui.allocate_exact_size(vec2(room, size::CONTROL), Sense::hover());
+            let room = (ui.available_width() - 2.0 * (size::control() + gap::xs())).max(0.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
             let count = if self.chosen.len() > 1 {
                 format!("{} selected", grouped(self.chosen.len() as u64))
             } else if self.rows.len() == self.total {
@@ -723,7 +723,7 @@ impl Pairs {
             } else {
                 format!("{} of {}", grouped(self.rows.len() as u64), grouped(self.total as u64))
             };
-            words(ui, rect.with_min_x(rect.left() + gap::S), &count, Look::of(ui).quiet);
+            words(ui, rect.with_min_x(rect.left() + gap::s()), &count, Look::of(ui).quiet);
             let editable = self.follows.is_none();
             let pair = self.at_cursor(cx);
             if icon_button(ui, "plus", "Add the Pair at the Cursor", editable && pair.is_some())

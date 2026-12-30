@@ -139,9 +139,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     {
         let across = page.area((x, row.top), (x, row.bottom));
         let (at, align) = if page.plan.flow.columns() {
-            (across.center() + vec2(0.0, gap::M), Align2::CENTER_TOP)
+            (across.center() + vec2(0.0, gap::m()), Align2::CENTER_TOP)
         } else {
-            (across.center() + vec2(gap::M, 0.0), Align2::LEFT_CENTER)
+            (across.center() + vec2(gap::m(), 0.0), Align2::LEFT_CENTER)
         };
         painter.text(at, align, "Type, or double-click a glyph at the left", FontId::proportional(size::WORDS), page.look.quiet);
     }
@@ -154,13 +154,13 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
 pub(crate) fn heading_end(ui: &Ui, page: &Page<'_>, top: f32, bottom: f32) -> Option<f32> {
     let (doc, line) = (page.cx.doc()?, page.cx.line_now()?);
     let row = page.plan.rows.iter().find(|row| row.line == line)?;
-    let foot = page.screen(0.0, row.head).y - gap::XS;
-    if page.plan.flow.columns() || page.large() || foot - size::CONTROL >= bottom || foot <= top {
+    let foot = page.screen(0.0, row.head).y - gap::xs();
+    if page.plan.flow.columns() || page.large() || foot - size::control() >= bottom || foot <= top {
         return None;
     }
     let name = doc.font.master(&row.master).map_or("", |master| master.name.as_str());
     let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), FontId::proportional(size::SMALL), page.look.text)).size().x;
-    Some(page.room.left() + gap::M + words + gap::M + size::ICON + gap::XS + SIZE_FIELD)
+    Some(page.room.left() + gap::m() + words + gap::m() + size::ICON + gap::xs() + SIZE_FIELD)
 }
 
 /// Over the line one works in: its master, and its size, which is typed in place or dragged by its sign.
@@ -172,24 +172,24 @@ pub(crate) fn heading(ui: &mut Ui, page: &Page<'_>) {
     let columns = page.plan.flow.columns();
     // Over a line, and over a column.
     let above = page.area((row.start, row.head), (row.start, row.bottom));
-    let bottom = if columns { above.top() } else { page.screen(0.0, row.head).y } - gap::XS;
-    let top = bottom - size::CONTROL;
+    let bottom = if columns { above.top() } else { page.screen(0.0, row.head).y } - gap::xs();
+    let top = bottom - size::control();
     if top < page.room.top() + editing::height(page) || bottom > page.room.bottom() {
         return;
     }
     let font = FontId::proportional(size::SMALL);
     let left = if columns {
         let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), font.clone(), page.look.text)).size().x;
-        let whole = words + gap::M + size::ICON + gap::XS + SIZE_FIELD;
-        above.left().min(page.room.right() - whole - gap::XS).max(page.room.left() + gap::M)
+        let whole = words + gap::m() + size::ICON + gap::xs() + SIZE_FIELD;
+        above.left().min(page.room.right() - whole - gap::xs()).max(page.room.left() + gap::m())
     } else {
-        page.room.left() + gap::M
+        page.room.left() + gap::m()
     };
-    let middle = pos2(left, bottom - size::CONTROL / 2.0);
+    let middle = pos2(left, bottom - size::control() / 2.0);
     let words = ui.painter().text(middle, Align2::LEFT_CENTER, name, font, page.look.text);
-    let sign = Rect::from_min_size(pos2(words.right() + gap::M, top), vec2(size::ICON, size::CONTROL));
+    let sign = Rect::from_min_size(pos2(words.right() + gap::m(), top), vec2(size::ICON, size::control()));
     icons::paint(ui.painter(), sign.center(), "font-size", size::ICON, page.look.icon);
-    let room = Rect::from_min_size(pos2(sign.right() + gap::XS, top), vec2(SIZE_FIELD, size::CONTROL));
+    let room = Rect::from_min_size(pos2(sign.right() + gap::xs(), top), vec2(SIZE_FIELD, size::control()));
     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("line size"));
     let field = Num::new("Line Size", line.size).held(sign).between(*SIZES.start(), *SIZES.end()).unit("pt").tip("Size of the Line").hands_back();
     if let Some(new) = field.show(&mut inner, SIZE_FIELD).filter(|new| new.is_finite()) {
@@ -437,9 +437,9 @@ fn names_beside(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row) {
         let Ok(master) = doc.font.master(&letter.master) else { continue };
         let at = page.screen(letter.x + letter.advance / 2.0, row.top);
         let (at, align) = if page.plan.flow == (Flow::Columns { rightward: true }) {
-            (at - vec2(gap::XS, 0.0), Align2::RIGHT_CENTER)
+            (at - vec2(gap::xs(), 0.0), Align2::RIGHT_CENTER)
         } else {
-            (at + vec2(gap::XS, 0.0), Align2::LEFT_CENTER)
+            (at + vec2(gap::xs(), 0.0), Align2::LEFT_CENTER)
         };
         ui.painter().text(at, align, &master.name, FontId::proportional(size::SMALL), page.look.quiet);
     }

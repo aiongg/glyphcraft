@@ -110,7 +110,7 @@ impl Exports {
         }
         if let Source::Entry { answer, of } = source {
             let on = Row::find(answer, "general", "exports").and_then(Row::value).and_then(Value::as_bool).unwrap_or(false);
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
             if let Some(on) = check(ui, "Export This Font", on) {
                 hand.run(cx, "font.instance.set", json!({"instances": of, "active": on}));
             }
@@ -125,16 +125,16 @@ impl Exports {
         let count = used.iter().filter(|used| **used).count();
         rule(ui);
         page::heading(ui, "Masters", |ui| {
-            let (place, _) = ui.allocate_exact_size(vec2(32.0, size::CONTROL), Sense::hover());
+            let (place, _) = ui.allocate_exact_size(vec2(32.0, size::control()), Sense::hover());
             words_in(ui, place, &count.to_string(), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::RIGHT_CENTER);
         });
         let cells = cells(font);
         let columns = cells.iter().map(|cell| cell.0).max().map_or(1, |most| most.saturating_add(1));
-        let map_wide = 46.0 * columns as f32 + 2.0 * gap::S;
-        let beside = ui.available_width() >= NAME + MENU + map_wide + gap::M;
+        let map_wide = 46.0 * columns as f32 + 2.0 * gap::s();
+        let beside = ui.available_width() >= NAME + MENU + map_wide + gap::m();
         let ranges = |ui: &mut Ui| {
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
-                let (place, _) = ui.allocate_exact_size(vec2(NAME, size::CONTROL), Sense::hover());
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
+                let (place, _) = ui.allocate_exact_size(vec2(NAME, size::control()), Sense::hover());
                 words(ui, place, "Default", Look::of(ui).text);
                 let names: Vec<String> = font.masters.iter().map(|master| font.master_name(master).to_owned()).collect();
                 let now = font.masters.iter().position(|master| master.id == origin.id).unwrap_or(0);
@@ -149,7 +149,7 @@ impl Exports {
                     hand.work(cx, move |session| batch(session, "Default Master", steps));
                 }
             });
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
             for (axis, described) in font.axes.iter().enumerate() {
                 let mapping = axes::mapping(font, axis);
                 let value = |master: &glyphcraft_kit::engine::model::Master| mapping.to_user(master.location.design(&font.axes, axis));
@@ -161,7 +161,7 @@ impl Exports {
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), Layout::left_to_right(Align::Min), |ui| {
                     let (place, _) = ui.allocate_exact_size(vec2(NAME, 22.0), Sense::hover());
                     words(ui, place, &described.name, Look::of(ui).text);
-                    let width = (ui.available_width() - gap::S).max(40.0);
+                    let width = (ui.available_width() - gap::s()).max(40.0);
                     range_line(ui, &described.name, width, low, value(origin), high, described.tag == "opsz");
                 });
             }
@@ -205,7 +205,7 @@ impl Exports {
         };
         if beside {
             ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
-                let left = (ui.available_width() - map_wide - gap::M).max(1.0);
+                let left = (ui.available_width() - map_wide - gap::m()).max(1.0);
                 ui.allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(left);
                     ranges(ui);
@@ -229,7 +229,7 @@ impl Exports {
         let named = styles.iter().filter(|at| font.instances.get(**at).is_some_and(|one| one.is_named_in_variable_fonts())).count();
         rule(ui);
         page::heading(ui, "Styles", |ui| {
-            let (place, _) = ui.allocate_exact_size(vec2(32.0, size::CONTROL), Sense::hover());
+            let (place, _) = ui.allocate_exact_size(vec2(32.0, size::control()), Sense::hover());
             words_in(ui, place, &named.to_string(), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::RIGHT_CENTER);
         });
         let columns = if ui.available_width() >= 420.0 { 3 } else { 2 };
@@ -241,7 +241,7 @@ impl Exports {
                     let Some(one) = font.instances.get(at) else { continue };
                     ui.allocate_ui_with_layout(vec2(wide, STYLE), Layout::left_to_right(Align::Center), |ui| {
                         ui.set_width(wide);
-                        ui.spacing_mut().item_spacing.x = gap::S;
+                        ui.spacing_mut().item_spacing.x = gap::s();
                         if let Some(on) = check_box(ui, &one.name, one.is_named_in_variable_fonts()) {
                             set_into(cx, hand, vec![at], None, Some(on));
                         }

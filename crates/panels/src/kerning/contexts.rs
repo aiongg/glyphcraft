@@ -108,16 +108,16 @@ impl Contexts {
         let mut acts = Vec::new();
         if seen.is_empty() {
             let text = if self.rows.is_empty() { "No pair has a value of its own beside other letters" } else { "No pair found" };
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
             ui.label(egui::RichText::new(text).color(Look::of(ui).quiet));
         }
-        let room = (ui.available_height() - size::CONTROL - gap::S).max(HIGH);
+        let room = (ui.available_height() - size::control() - gap::s()).max(size::row(HIGH));
         let reveal = self.reveal.take();
-        let scroll = ScrollArea::vertical().id_salt("contexts").auto_shrink(false).max_height(room).min_scrolled_height(HIGH);
-        let out = scroll.show_rows(ui, HIGH, seen.len(), |ui, drawn| {
+        let scroll = ScrollArea::vertical().id_salt("contexts").auto_shrink(false).max_height(room).min_scrolled_height(size::row(HIGH));
+        let out = scroll.show_rows(ui, size::row(HIGH), seen.len(), |ui, drawn| {
             if let Some(row) = reveal {
-                let top = ui.cursor().top() + (row as f32 - drawn.start as f32) * HIGH;
-                ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + HIGH), None);
+                let top = ui.cursor().top() + (row as f32 - drawn.start as f32) * size::row(HIGH);
+                ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + size::row(HIGH)), None);
             }
             for at in seen.iter().skip(drawn.start).take(drawn.len()) {
                 self.row(ui, cx, *at, &mut acts);
@@ -145,7 +145,7 @@ impl Contexts {
             ui.memory_mut(|memory| memory.request_focus(keys));
         }
         self.keys(ui, cx, keys, &seen);
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         self.foot(ui, cx, seen.len());
     }
 
@@ -186,7 +186,7 @@ impl Contexts {
     fn row(&mut self, ui: &mut Ui, cx: &Cx<'_>, at: usize, acts: &mut Vec<Act>) {
         let Some(row) = self.rows.get(at) else { return };
         let chosen = self.chosen.as_ref() == Some(&row.context);
-        let (rect, response) = list_row(ui, ("context", at), chosen, HIGH);
+        let (rect, response) = list_row(ui, ("context", at), chosen, size::row(HIGH));
         let look = Look::of(ui);
         let columns = Columns::of(rect);
         if let Some((doc, master)) = cx.doc().zip(cx.master()) {
@@ -202,7 +202,7 @@ impl Contexts {
             let sign = Rect::from_center_size(egui::pos2(beside.left() + size::ICON / 2.0, beside.center().y), egui::Vec2::splat(size::ICON));
             icons::paint(ui.painter(), sign.center(), "warning", size::ICON, look.warn);
             ui.interact(sign, response.id.with("mark"), Sense::hover()).on_hover_text(format!("Kerning skips marks: {mark}"));
-            beside.min.x = sign.right() + gap::XS;
+            beside.min.x = sign.right() + gap::xs();
         }
 
         let editing = self.editing.as_mut().filter(|editing| editing.row == row.context);
@@ -347,14 +347,14 @@ impl Contexts {
 
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, seen: usize) {
         ui.horizontal(|ui| {
-            let room = (ui.available_width() - size::CONTROL - gap::XS).max(0.0);
-            let (rect, _) = ui.allocate_exact_size(vec2(room, size::CONTROL), Sense::hover());
+            let room = (ui.available_width() - size::control() - gap::xs()).max(0.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
             let all = pairs_of(self.rows.len() as u64);
             let mut count = if seen == self.rows.len() { all } else { format!("{seen} of {all}") };
             if self.unread > 0 {
                 count.push_str(&format!(", {} not readable", self.unread));
             }
-            words(ui, rect.with_min_x(rect.left() + gap::S), &count, Look::of(ui).quiet);
+            words(ui, rect.with_min_x(rect.left() + gap::s()), &count, Look::of(ui).quiet);
             if icon_button(ui, "trash", "Delete", self.chosen.is_some() && self.follows.is_none()) {
                 self.delete(cx, ui.input(|input| input.modifiers.alt));
             }

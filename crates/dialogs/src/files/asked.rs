@@ -159,7 +159,7 @@ impl Losses {
 
 impl Asked for Losses {
     fn show(&mut self, ui: &mut Ui, _: &Cx<'_>) {
-        signed_rows_told(ui, &self.rows, &self.told, LOSSES as f32 * glyphcraft_kit::size::GLYPH_ROW);
+        signed_rows_told(ui, &self.rows, &self.told, LOSSES as f32 * glyphcraft_kit::size::glyph_row());
         if self.offers_shapes
             && let Some(on) = check(ui, "Smart components as shapes", self.shapes)
         {

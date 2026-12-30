@@ -319,11 +319,11 @@ impl Dimensions {
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, targets: bool) {
         let look = Look::of(ui);
         ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, look.line));
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         ui.horizontal(|ui| {
             let font = egui::FontId::proportional(size::SMALL);
-            let wide = ui.painter().layout_no_wrap("Target".to_owned(), font.clone(), look.text).size().x + 2.0 * gap::M;
-            let (room, response) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::click());
+            let wide = ui.painter().layout_no_wrap("Target".to_owned(), font.clone(), look.text).size().x + 2.0 * gap::m();
+            let (room, response) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::click());
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, targets, "Target"));
             if targets || response.hovered() {
                 ui.painter().rect_filled(room, size::RADIUS, if targets { look.chosen } else { look.hover });
@@ -364,7 +364,7 @@ fn show_targets(cx: &Cx<'_>, now: bool, on: bool) {
 /// The name of the master shown, at the top of the panel.
 fn heading(ui: &mut Ui, name: &str) {
     let look = Look::of(ui);
-    let (room, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let (room, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let font = font_as(ui, Face::Bold, size::WORDS);
     words_in(ui, room.shrink2(vec2(a::PAD, 0.0)), name, font, look.text, Align2::LEFT_CENTER);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
@@ -578,7 +578,7 @@ impl Part for Dimensions {
         if let Ok(shown) = doc.font.master(master) {
             heading(ui, &shown.name);
         }
-        let foot = size::CONTROL + gap::S + ui.spacing().item_spacing.y * 2.0;
+        let foot = size::control() + gap::s() + ui.spacing().item_spacing.y * 2.0;
         let opened = cx.tab().and_then(|tab| tab.open_letter());
         let mut did = None;
         ScrollArea::vertical().max_height((ui.available_height() - foot).max(a::EM)).auto_shrink([false, true]).show(ui, |ui| {

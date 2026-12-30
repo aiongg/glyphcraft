@@ -125,7 +125,7 @@ impl Level {
                     let Some(space) = space else { return };
                     let inner = x + way * (space * scale) as f32;
                     ui.painter().line_segment([pos2(x, y), pos2(inner, y)], Stroke::new(2.0, look.hand));
-                    ui.painter().text(pos2(x, y) + vec2(way * 2.0, -gap::XS / 2.0), at, trimmed(space, 0), small.clone(), look.hand);
+                    ui.painter().text(pos2(x, y) + vec2(way * 2.0, -gap::xs() / 2.0), at, trimmed(space, 0), small.clone(), look.hand);
                 };
                 say(*before, from, 1.0, Align2::LEFT_BOTTOM);
                 say(*after, to, -1.0, Align2::RIGHT_BOTTOM);

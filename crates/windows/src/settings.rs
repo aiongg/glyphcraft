@@ -80,7 +80,7 @@ impl Part for Settings {
         }
         let room = ui.available_rect_before_wrap();
         ui.allocate_exact_size(room.size(), Sense::hover());
-        let all = room.expand(gap::M);
+        let all = room.expand(gap::m());
         let nav = Rect::from_min_size(all.min, vec2(NAV, all.height()));
         let main = Rect::from_min_max(pos2(nav.right(), all.top()), all.max);
         self.nav(ui, nav);
@@ -129,9 +129,9 @@ impl Settings {
         let look = Look::of(ui);
         ui.painter().rect_filled(rect, 0.0, look.band);
         ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
-        let mut top = rect.top() + gap::M;
+        let mut top = rect.top() + gap::m();
         for (at, (name, icon)) in PAGES.iter().enumerate() {
-            let row = Rect::from_min_size(pos2(rect.left() + gap::S, top), vec2(rect.width() - 2.0 * gap::S, NAV_ROW));
+            let row = Rect::from_min_size(pos2(rect.left() + gap::s(), top), vec2(rect.width() - 2.0 * gap::s(), size::row(NAV_ROW)));
             top = row.bottom() + 2.0;
             let on = at == self.page;
             let response = ui.interact(row, ui.scope_id().with(("settings page", at)), Sense::click());
@@ -141,9 +141,9 @@ impl Settings {
             } else if response.hovered() {
                 ui.painter().rect_filled(row, size::RADIUS, look.hover);
             }
-            let mark = pos2(row.left() + gap::S + size::ICON / 2.0, row.center().y);
+            let mark = pos2(row.left() + gap::s() + size::ICON / 2.0, row.center().y);
             icons::paint(ui.painter(), mark, icon, size::ICON, if on { look.text } else { look.icon });
-            let room = Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::S, row.top()), row.max);
+            let room = Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::s(), row.top()), row.max);
             words(ui, room, name, look.text);
             if response.clicked() && !on {
                 self.page = at;
@@ -177,7 +177,7 @@ fn setting<'a>(all: &'a [Value], id: &str) -> Option<&'a Value> {
 
 /// A line across a page.
 fn line(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::S), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::s()), Sense::hover());
     ui.painter().hline(rect.x_range(), rect.center().y, Look::of(ui).rule());
 }
 

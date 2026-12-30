@@ -43,7 +43,7 @@ impl Notes {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let Some(font) = cx.font() else { return };
         // The field alone, with the room of a page around it.
-        let room = ui.available_rect_before_wrap().shrink(AROUND - gap::M);
+        let room = ui.available_rect_before_wrap().shrink(AROUND - gap::m());
         let ui = &mut ui.new_child(UiBuilder::new().id_salt("notes").max_rect(room));
         let line = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(size::WORDS))).ceil().max(1.0);
         let lines = ((ui.available_height() - EDGE) / line).floor().max(4.0) as usize;

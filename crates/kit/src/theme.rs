@@ -198,7 +198,7 @@ fn filled(worn: &mut ThemeDef) {
 fn sizes() -> Arc<AppSizes> {
     static SIZES: LazyLock<Arc<AppSizes>> = LazyLock::new(|| {
         let mut sizes = serde_json::json!({ "all": {
-            "size.bar.options": size::BAR,
+            "size.bar.options": size::bar(),
             "space.pad.dialog": dialog::PAD,
             "size.dialog.least": dialog::LEAST,
         } });

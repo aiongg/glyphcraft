@@ -115,7 +115,7 @@ fn sign(ui: &Ui, row: Rect, end: f32, icon: &str, say: &str) -> f32 {
     icons::paint(ui.painter(), place.center(), icon, size::ICON, Look::of(ui).icon);
     let id = ui.scope_id().with((icon, row.top().to_bits()));
     ui.interact(place, id, egui::Sense::hover()).on_hover_text(say);
-    end - size::ICON - gap::XS
+    end - size::ICON - gap::xs()
 }
 
 #[derive(Default)]
@@ -138,16 +138,16 @@ impl Part for History {
         }
         self.read(ui, cx);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, self.steps.len() + usize::from(self.dropped > 0), |ui, seen| {
+        ScrollArea::vertical().auto_shrink(false).show_rows(ui, size::row(ROW), self.steps.len() + usize::from(self.dropped > 0), |ui, seen| {
             for at in seen {
                 let Some(step) = self.steps.get(at) else {
                     let say = if self.dropped == 1 { "1 older step dropped".to_owned() } else { format!("{} older steps dropped", self.dropped) };
-                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), egui::Sense::hover());
-                    words(ui, rect.shrink2(vec2(gap::S, 0.0)), &say, Look::of(ui).quiet);
+                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), egui::Sense::hover());
+                    words(ui, rect.shrink2(vec2(gap::s(), 0.0)), &say, Look::of(ui).quiet);
                     continue;
                 };
                 let present = step.of_font + step.of_letter == 0;
-                let (rect, response) = list_row(ui, ("step", at), present, ROW);
+                let (rect, response) = list_row(ui, ("step", at), present, size::row(ROW));
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, present, &step.label));
                 let look = Look::of(ui);
                 let (colour, ink) = if step.taken_back { (look.quiet, look.quiet) } else { (look.text, look.ink) };
@@ -167,7 +167,7 @@ impl Part for History {
                 if step.by_script {
                     end = sign(ui, rect, end, "script", "By a script or an agent");
                 }
-                words(ui, rect.with_min_x(front.right() + gap::S).with_max_x(end), &step.label, colour);
+                words(ui, rect.with_min_x(front.right() + gap::s()).with_max_x(end), &step.label, colour);
                 if response.clicked() && fresh(ui) && !present {
                     let command = if step.taken_back { "edit.redo" } else { "edit.undo" };
                     if step.of_font > 0 {

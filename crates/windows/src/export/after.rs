@@ -39,13 +39,13 @@ fn title(ui: &mut Ui, good: bool, words: &str, folder: &str) {
         |ui| folder_path(ui, &folders(folder), folder, false, ui.available_width() * 0.6),
         |ui| {
             let look = Look::of(ui);
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
             let (icon, ink) = if good { ("check", look.good) } else { ("error", look.bad) };
             icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, ink);
-            words_as(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), words, Face::Bold, look.text);
+            words_as(ui, rect.with_min_x(rect.left() + size::ICON + gap::s()), words, Face::Bold, look.text);
         },
     );
-    ui.add_space(gap::M);
+    ui.add_space(gap::m());
 }
 
 impl Export {
@@ -66,7 +66,7 @@ impl Export {
             StyleRows::new("written", &rows).show(ui);
         }
         if let Some(font) = cx.font().filter(|_| !done.said.is_empty() || !done.empty.is_empty()) {
-            ui.add_space(gap::L);
+            ui.add_space(gap::l());
             let mut said: Vec<ProblemRow> = Vec::new();
             if !done.empty.is_empty() {
                 said.push(empty_row(font, done.empty.len()));
@@ -103,7 +103,7 @@ impl Export {
                 }
             }
         }
-        ui.add_space(gap::L);
+        ui.add_space(gap::l());
         let buttons = [FooterButton::new("Close", DialogRole::Cancel), FooterButton::new(SHOW, DialogRole::Accept)];
         let picked = FooterBar::buttons(buttons).show_footer(ui).picked;
         match or_return(ui, picked, Some(1)) {
@@ -123,7 +123,7 @@ impl Export {
         let whole = !why.contains(NOT_UNDONE);
         title(ui, false, if whole { "No file was changed" } else { "The export failed" }, &self.choices.folder);
         ui.add(egui::Label::new(egui::RichText::new(why).size(size::WORDS).color(Look::of(ui).text)).wrap());
-        ui.add_space(gap::L);
+        ui.add_space(gap::l());
         let buttons = [FooterButton::new("Close", DialogRole::Cancel), FooterButton::new("Back", DialogRole::Accept)];
         let picked = FooterBar::buttons(buttons).show_footer(ui).picked;
         match or_return(ui, picked, Some(1)) {

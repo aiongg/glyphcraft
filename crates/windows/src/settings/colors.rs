@@ -139,11 +139,11 @@ impl Colors {
         ScrollArea::vertical().id_salt("colors").auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             self.canvases(ui, cx, &inks);
-            ui.add_space(gap::M);
-            let between = if ui.available_width() > 560.0 { 40.0 } else { gap::L };
+            ui.add_space(gap::m());
+            let between = if ui.available_width() > 560.0 { 40.0 } else { gap::l() };
             let half = (ui.available_width() - between) / 2.0;
             let rows = stems.len().div_ceil(2);
-            let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0 + ROW * rows as f32), Sense::hover());
+            let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0 + size::row(ROW) * rows as f32), Sense::hover());
             for (side, part) in stems.chunks(rows.max(1)).enumerate() {
                 let min = whole.min + vec2(side as f32 * (half + between), 0.0);
                 let rect = Rect::from_min_size(min, vec2(half, whole.height()));
@@ -152,7 +152,7 @@ impl Colors {
             }
             let changed: Vec<String> =
                 colors.iter().filter(|one| one.get("isSet").and_then(Value::as_bool) == Some(true)).map(|one| text(one, "id").to_owned()).collect();
-            ui.add_space(gap::M);
+            ui.add_space(gap::m());
             ui.horizontal(|ui| {
                 if button_if(ui, "Reset All", !changed.is_empty()) {
                     self.leave();
@@ -166,11 +166,11 @@ impl Colors {
 
     fn canvases(&mut self, ui: &mut Ui, cx: &Cx<'_>, inks: &[Ink; 2]) {
         let look = Look::of(ui);
-        let wide = (ui.available_width() - gap::L) / 2.0;
+        let wide = (ui.available_width() - gap::l()) / 2.0;
         let high = (wide * 0.6).clamp(100.0, 220.0);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0 + high), Sense::hover());
         for (at, (name, ink)) in ["Light", "Dark"].into_iter().zip(inks).enumerate() {
-            let left = rect.left() + at as f32 * (wide + gap::L);
+            let left = rect.left() + at as f32 * (wide + gap::l());
             let title = Rect::from_min_size(pos2(left, rect.top()), vec2(wide, 20.0));
             words_as_in(ui, title, name, Face::Bold, size::WORDS, look.text, Align2::CENTER_CENTER);
             let canvas = Rect::from_min_size(pos2(left, rect.top() + 24.0), vec2(wide, high));
@@ -192,7 +192,7 @@ impl Colors {
         }
         ui.painter().hline(rect.x_range(), rect.top() + 25.5, look.rule());
         for (at, (stem, name)) in stems.iter().enumerate() {
-            let row = Rect::from_min_size(rect.min + vec2(0.0, 26.0 + ROW * at as f32), vec2(rect.width(), ROW));
+            let row = Rect::from_min_size(rect.min + vec2(0.0, 26.0 + size::row(ROW) * at as f32), vec2(rect.width(), size::row(ROW)));
             ui.painter().hline(row.x_range(), row.bottom() - 0.5, look.rule());
             let mut changed = Vec::new();
             for (side, (mode, column)) in [("light", "Light"), ("dark", "Dark")].into_iter().enumerate() {
@@ -201,7 +201,7 @@ impl Colors {
                 if one.get("isSet").and_then(Value::as_bool) == Some(true) {
                     changed.push(id.clone());
                 }
-                let cell = Rect::from_min_size(row.min + vec2(side as f32 * (COLUMN + 6.0), 0.0), vec2(COLUMN, ROW));
+                let cell = Rect::from_min_size(row.min + vec2(side as f32 * (COLUMN + 6.0), 0.0), vec2(COLUMN, size::row(ROW)));
                 let square = Rect::from_center_size(cell.center(), vec2(SWATCH, SWATCH));
                 let response = ui.interact(square.expand(4.0), ui.scope_id().with(&id), Sense::click());
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}, {column}")));
@@ -214,12 +214,12 @@ impl Colors {
                 self.pick_at(ui, cx, &id, text(one, "value"), true, &response);
             }
             let left = row.left() + 2.0 * (COLUMN + 6.0);
-            let label = Rect::from_min_max(pos2(left, row.top()), pos2(row.right() - size::CONTROL, row.bottom()));
+            let label = Rect::from_min_max(pos2(left, row.top()), pos2(row.right() - size::control(), row.bottom()));
             words(ui, label, name, look.text);
             if !changed.is_empty() {
                 let place = Rect::from_min_max(pos2(label.right(), row.top()), row.max);
                 let mut back = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("back", stem)));
-                back.add_space((ROW - size::CONTROL) / 2.0);
+                back.add_space((size::row(ROW) - size::control()) / 2.0);
                 if icon_button(&mut back, "reset", &format!("Reset {name}"), true) {
                     self.leave();
                     for id in changed {

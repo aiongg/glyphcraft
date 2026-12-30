@@ -74,7 +74,7 @@ impl Part for Tables {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         dropped(ui, &self.files);
         let look = Look::of(ui);
-        let all = ui.available_rect_before_wrap().expand(gap::M);
+        let all = ui.available_rect_before_wrap().expand(gap::m());
         let (first, second) = {
             let files = self.files.borrow();
             (files.first.clone(), files.second.clone())
@@ -108,7 +108,7 @@ impl Part for Tables {
         let got = self.view.get(ui, cx, "tables.view", &asked);
         let width = if all.width() < 760.0 { LIST_NARROW } else { LIST };
         let left = Rect::from_min_size(all.min, vec2(width, all.height()));
-        let right = Rect::from_min_max(pos2(left.right() + gap::L, all.top() + gap::M), all.max - vec2(gap::L, 0.0));
+        let right = Rect::from_min_max(pos2(left.right() + gap::l(), all.top() + gap::m()), all.max - vec2(gap::l(), 0.0));
         ui.painter().rect_filled(left, 0.0, look.band);
         ui.painter().vline(left.right(), left.y_range(), look.rule());
 
@@ -118,7 +118,7 @@ impl Part for Tables {
         ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::top_down(Align::Min)), |ui| {
             ui.set_clip_rect(right.expand(2.0).intersect(ui.clip_rect()));
             self.bar(ui, cx, &first, second.as_ref(), got.as_deref());
-            ui.add_space(gap::S);
+            ui.add_space(gap::s());
             let Some(got) = got.as_deref() else { return };
             let answer = match &got.answer {
                 Ok(answer) => answer,
@@ -203,7 +203,7 @@ impl Tables {
             self.choose_table(rows.first().map_or("", |row| row.0));
             ui.ctx().request_repaint();
         }
-        let area = left.shrink2(vec2(gap::S, gap::S));
+        let area = left.shrink2(vec2(gap::s(), gap::s()));
         ui.scope_builder(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)), |ui| {
             ScrollArea::vertical().id_salt("tables").auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -212,12 +212,12 @@ impl Tables {
                     let (rect, response) = list_row(ui, ("table", tag), chosen, 28.0);
                     let name = names::plain(tag);
                     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, if name.is_empty() { tag } else { name }));
-                    let inner = rect.shrink2(vec2(gap::S, 0.0));
+                    let inner = rect.shrink2(vec2(gap::s(), 0.0));
                     // A narrow list leaves the sizes out, for the names to be whole.
                     let sized = rect.width() > LIST_NARROW;
                     let tag_at = inner.right() - if sized { 92.0 } else { 36.0 };
                     let font = FontId::proportional(size::WORDS);
-                    let named = Rect::from_min_max(inner.min, pos2(tag_at - gap::XS, inner.bottom()));
+                    let named = Rect::from_min_max(inner.min, pos2(tag_at - gap::xs(), inner.bottom()));
                     let tagged = Rect::from_min_max(pos2(tag_at, inner.top()), inner.max);
                     let face = if chosen { Face::Bold } else { Face::Plain };
                     if name.is_empty() {
@@ -254,12 +254,12 @@ impl Tables {
         let answer = got.and_then(|got| got.answer.as_ref().ok());
         let two = second.is_some();
         ui.horizontal(|ui| {
-            ui.set_height(size::CONTROL);
+            ui.set_height(size::control());
             let room = ui.available_width();
             let buttons = if two { 2.0 } else { 1.0 };
             let find_width = (room * 0.2).clamp(90.0, 140.0);
             // What the files take after find and the buttons.
-            let rest = room - find_width - (buttons + 1.0) * (size::CONTROL + gap::S) - gap::L;
+            let rest = room - find_width - (buttons + 1.0) * (size::control() + gap::s()) - gap::l();
             let file_width = (rest / if two { 2.0 } else { 1.0 }).clamp(90.0, 290.0);
             self.file(ui, cx, false, first, answer, file_width);
             match second {

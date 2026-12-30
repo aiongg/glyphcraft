@@ -45,7 +45,7 @@ impl<'a> TextPreview<'a> {
         let long = |stand: fn(&Letter) -> Stand| self.letters.iter().map(|letter| stand(letter).width).sum::<f64>();
         let (was, then) = (long(|letter| letter.was), long(|letter| letter.then));
         let upm = f64::from(drawn.doc.font.units_per_em.max(1));
-        let em = size::LETTER_STAGE.min(((f64::from(rect.width() - 2.0 * gap::L)) * upm / was.max(then).max(1.0)) as f32);
+        let em = size::LETTER_STAGE.min(((f64::from(rect.width() - 2.0 * gap::l())) * upm / was.max(then).max(1.0)) as f32);
         let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
         let line = |stand: fn(&Letter) -> Stand, long: f64, ink: Color32| {
             let part = f64::from(em) / upm;

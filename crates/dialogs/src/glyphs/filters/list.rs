@@ -138,7 +138,7 @@ impl Part for List {
         if std::mem::take(&mut read.new) {
             self.signs = signs(cx, read.there.iter().map(String::as_str));
         }
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         match &read.problem {
             Some(problem) => form::refusal(ui, problem),
             None => GlyphStrip::new(&self.signs).show_large(ui, Drawn::of(cx)),

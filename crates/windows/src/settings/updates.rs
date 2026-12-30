@@ -56,26 +56,26 @@ impl Check {
 }
 
 pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], check: &mut Check) {
-    ui.spacing_mut().item_spacing = vec2(10.0, gap::M);
+    ui.spacing_mut().item_spacing = vec2(10.0, gap::m());
     check.follow(ui, cx);
     let tests = setting(all, "updates.testVersions").and_then(|one| one.get("value")).and_then(Value::as_bool) == Some(true);
-    row(ui, "GlyphCraft", size::CONTROL, |ui| {
+    row(ui, "GlyphCraft", size::control(), |ui| {
         let version = env!("CARGO_PKG_VERSION");
         let (font, ink) = (egui::FontId::proportional(size::WORDS), Look::of(ui).text);
         let wide = ui.fonts_mut(|fonts| fonts.layout_no_wrap(version.to_owned(), font, ink).size().x);
-        let (rect, response) = ui.allocate_exact_size(vec2(wide.ceil() + gap::M, size::CONTROL), egui::Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(vec2(wide.ceil() + gap::m(), size::control()), egui::Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, version));
         words(ui, rect, version, Look::of(ui).text);
         if button(ui, "Check Now") && check.waits.is_none() {
             check.start(tests);
         }
         if !check.words.is_empty() {
-            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), egui::Sense::hover());
+            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), egui::Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, check.words.as_str()));
             words(ui, rect, &check.words, Look::of(ui).quiet);
             response.on_hover_text(check.words.as_str());
         }
     });
-    row(ui, "", size::CONTROL, |ui| switch(ui, cx, all, "Check Automatically", "updates.checkAutomatically"));
-    row(ui, "", size::CONTROL, |ui| switch(ui, cx, all, "Include Test Versions", "updates.testVersions"));
+    row(ui, "", size::control(), |ui| switch(ui, cx, all, "Check Automatically", "updates.checkAutomatically"));
+    row(ui, "", size::control(), |ui| switch(ui, cx, all, "Include Test Versions", "updates.testVersions"));
 }

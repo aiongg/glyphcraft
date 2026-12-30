@@ -124,7 +124,7 @@ impl Row {
         if let [one] = self.glyphs.as_slice() {
             picture(ui, place.shrink(2.0), cx.letters, doc, &one.name, master, self.character);
         }
-        let (said, named) = rest.shrink2(vec2(gap::S, 3.0)).split_left_right_at_fraction(0.62);
+        let (said, named) = rest.shrink2(vec2(gap::s(), 3.0)).split_left_right_at_fraction(0.62);
         let (large, small) = (FontId::proportional(size::WORDS), FontId::proportional(size::SMALL));
         let (first, second) = said.split_top_bottom_at_fraction(0.5);
         words_in(ui, if self.when.is_empty() { said } else { first }, &self.what, large.clone(), look.text, Align2::LEFT_CENTER);
@@ -223,7 +223,7 @@ impl NameField {
         let gray = if self.in_font { "Find Glyph" } else { EXAMPLES };
         fields::finding(ui, "Name field", &mut self.typed, gray, &self.cursor, ui.available_width());
         self.read(ui, cx);
-        ui.add_space(gap::L);
+        ui.add_space(gap::l());
         let moved = self.keys(ui);
         let rows: Vec<GlyphRow> = self.rows.iter().map(Row::shown).collect();
         let none = !self.typed.trim().is_empty() && self.of.is_some();
@@ -272,11 +272,11 @@ impl NameField {
             .default_stop()
             .show(ui);
         self.read(ui, cx);
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         let moved = self.keys(ui);
         let (area, _) = ui.allocate_exact_size(POPOVER, Sense::hover());
         let mut inner = ui.new_child(UiBuilder::new().id_salt("list").max_rect(area).layout(Layout::top_down(Align::Min)));
-        let taken = self.has_words(&mut inner) && self.list(&mut inner, cx, ScrollArea::vertical().auto_shrink(false), ROW, moved);
+        let taken = self.has_words(&mut inner) && self.list(&mut inner, cx, ScrollArea::vertical().auto_shrink(false), size::row(ROW), moved);
         (taken || field.submitted) && !self.named().is_empty()
     }
 
@@ -289,8 +289,8 @@ impl NameField {
         } else {
             return !self.rows.is_empty();
         };
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-        words(ui, rect.shrink2(vec2(gap::S, 0.0)), said, Look::of(ui).quiet);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
+        words(ui, rect.shrink2(vec2(gap::s(), 0.0)), said, Look::of(ui).quiet);
         false
     }
 
@@ -391,7 +391,7 @@ impl NameButton {
     pub fn show_as(&mut self, ui: &mut Ui, cx: &Cx<'_>, icon: &str, tip: &str, enabled: bool) -> Option<String> {
         let button = icon_control(ui, icon, tip, enabled);
         if button.clicked() {
-            self.open = Some((button.rect.left_bottom() + vec2(0.0, gap::XS), NameField::in_font()));
+            self.open = Some((button.rect.left_bottom() + vec2(0.0, gap::xs()), NameField::in_font()));
         }
         let (at, field) = self.open.as_mut()?;
         let (mut open, mut taken) = (true, false);

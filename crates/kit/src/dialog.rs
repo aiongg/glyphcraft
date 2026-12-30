@@ -7,14 +7,19 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use egui::{Context, Id, Key, Ui};
 
 use crate::controls::{field_escape, fresh};
+use crate::look::gap;
 use crate::part::Room;
 
 /// The space on all sides.
 pub const PAD: f32 = 20.0;
 /// Between two rows.
-pub const ROWS: f32 = 8.0;
+pub fn rows_apart() -> f32 {
+    gap::s()
+}
 /// Between two groups, and between the content and the buttons.
-pub const GROUPS: f32 = 16.0;
+pub fn groups_apart() -> f32 {
+    gap::l()
+}
 /// The least width of the content.
 pub const LEAST: f32 = 200.0;
 /// The width of the content of a short question.

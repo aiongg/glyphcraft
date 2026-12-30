@@ -29,9 +29,9 @@ impl<'a> CodeText<'a> {
     pub fn show(self, ui: &mut Ui) {
         let count = self.lines.len();
         let seen = if count > SEEN { SEEN as f32 + CUT } else { count.max(1) as f32 };
-        rows(ui, self.name, seen * LINE + 2.0 * gap::S, gap::S, LINE, count, |ui, at, rect| {
+        rows(ui, self.name, seen * LINE + 2.0 * gap::s(), gap::s(), LINE, count, |ui, at, rect| {
             let Some(text) = self.lines.get(at) else { return };
-            let place = rect.shrink2(vec2(gap::M, 0.0));
+            let place = rect.shrink2(vec2(gap::m(), 0.0));
             let font = FontId::monospace(size::WORDS);
             let long = ui.painter().layout_no_wrap(text.clone(), font.clone(), Color32::PLACEHOLDER).size().x;
             words_in(ui, place, text, font, Look::of(ui).ink, Align2::LEFT_CENTER);

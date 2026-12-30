@@ -7,9 +7,9 @@ use glyphcraft_kit::{Look, gap, size};
 pub fn note_rows(ui: &mut Ui, notes: &[String], height: f32) {
     let look = Look::of(ui);
     let frame = Frame::new().fill(look.paper).stroke(Stroke::new(1.0, look.edge)).corner_radius(size::RADIUS);
-    frame.inner_margin(Margin::symmetric(gap::M as i8, gap::S as i8)).show(ui, |ui| {
+    frame.inner_margin(Margin::symmetric(gap::m() as i8, gap::s() as i8)).show(ui, |ui| {
         ScrollArea::vertical().id_salt("notes").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = gap::S;
+            ui.spacing_mut().item_spacing.y = gap::s();
             for (at, note) in notes.iter().enumerate() {
                 if at > 0 {
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());

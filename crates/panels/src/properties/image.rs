@@ -47,7 +47,7 @@ fn shortened(folder: &str) -> String {
 
 /// A line of text that says `all` under the pointer.
 fn line(ui: &mut Ui, text: &str, all: &str, colour: egui::Color32) {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     words(ui, rect, text, colour);
     response.on_hover_text(all);
 }

@@ -16,7 +16,7 @@ impl Glyphs {
         let look = Look::of(ui);
         ui.painter().rect_filled(rect, 0.0, look.frame);
         ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
-        let inner = rect.shrink2(vec2(gap::S, 0.0));
+        let inner = rect.shrink2(vec2(gap::s(), 0.0));
         let total = cx.font().map_or(0, |font| font.glyphs.len());
         let picked = acting::chosen(cx).len();
         let there = list.len().saturating_sub(list.set.missing.len());
@@ -40,7 +40,7 @@ impl Glyphs {
             }
         }
         if self.show != Show::Table {
-            end.add_space(gap::S);
+            end.add_space(gap::s());
             if let Some(side) =
                 bare_slider(&mut end, "Size of the Cells", f64::from(self.side), f64::from(*SIDES.start())..=f64::from(*SIDES.end()), 110.0)
             {

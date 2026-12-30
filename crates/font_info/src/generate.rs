@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use egui::Ui;
-use glyphcraft_kit::dialog::ROWS;
+use glyphcraft_kit::dialog::rows_apart;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Part, Room, Value, json, plain, size};
 use glyphcraft_widgets::blocks::{Count, Drawn, Entry, Fill, GlyphStrip, PickList, Rows, Sample, Sign, headline, headline_quiet, sample};
@@ -91,7 +91,7 @@ impl Part for Generate {
         let answer = self.matching.get(ui, cx, "interpolation.checkCompatibility", &json!({}));
         let empty: Vec<&str> =
             answer.as_ref().and_then(|answer| answer.get("incompatible")?.as_array()).into_iter().flatten().filter_map(Value::as_str).collect();
-        let foot = if empty.is_empty() { 0.0 } else { size::CONTROL + 2.0 * ROWS + GlyphStrip::height(1) };
+        let foot = if empty.is_empty() { 0.0 } else { size::control() + 2.0 * rows_apart() + GlyphStrip::height(1) };
         let shown = self.list.take().unwrap_or_else(|| list(font)).leaving(foot);
         let shown = self.list.insert(shown);
         let words = &self.words;

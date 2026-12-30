@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_glyphquery::Replacement;
 use glyphcraft_kit::controls::check;
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::dialog::{GROUPS, ROWS};
+use glyphcraft_kit::dialog::{groups_apart, rows_apart};
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::{Cx, Part, Room, Ui, gap, json};
 use glyphcraft_widgets::acting::{left_behind, targets};
@@ -139,7 +139,7 @@ impl Part for Rename {
             fields::typing(ui, "Replace", replace, "", MAX_NAME_LEN, None, width);
         });
         form::row(ui, "", |ui| {
-            ui.spacing_mut().item_spacing.x = gap::M;
+            ui.spacing_mut().item_spacing.x = gap::m();
             for (label, on) in [("Case sensitive", case), ("Regex", regex)] {
                 if let Some(now) = check(ui, label, *on) {
                     *on = now;
@@ -150,7 +150,7 @@ impl Part for Rename {
             // The buttons were drawn for the names before.
             ui.ctx().request_repaint();
         }
-        ui.add_space(GROUPS - ROWS);
+        ui.add_space(groups_apart() - rows_apart());
         Changes::new(&self.preview.rows).show(ui);
     }
 

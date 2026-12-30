@@ -80,8 +80,8 @@ impl<'a> GlyphRows<'a> {
     }
 
     fn height(&self, ui: &Ui) -> f32 {
-        let room = room_for(ui, self.seen * size::GLYPH_ROW + 2.0 * gap::XS);
-        whole_rows(room, gap::XS, size::GLYPH_ROW)
+        let room = room_for(ui, self.seen * size::glyph_row() + 2.0 * gap::xs());
+        whole_rows(room, gap::xs(), size::glyph_row())
     }
 
     /// The rows as a list in which one is `chosen`: the keys that move it are those of the field above. With `moved` it is
@@ -89,23 +89,23 @@ impl<'a> GlyphRows<'a> {
     pub fn pick(self, ui: &mut Ui, drawn: Option<Drawn<'_>>, chosen: usize, moved: bool) -> Option<Picked> {
         let height = self.height(ui);
         let after = self.after_code();
-        let pad = gap::XS;
+        let pad = gap::xs();
         // Without rows the paper is all there is, and its words stand in the middle.
-        let total = if self.glyphs.is_empty() { height } else { self.glyphs.len() as f32 * size::GLYPH_ROW + 2.0 * pad };
-        let top = pad + chosen as f32 * size::GLYPH_ROW;
-        let reveal = moved.then(|| Rangef::new(top - pad, top + size::GLYPH_ROW + pad));
+        let total = if self.glyphs.is_empty() { height } else { self.glyphs.len() as f32 * size::glyph_row() + 2.0 * pad };
+        let top = pad + chosen as f32 * size::glyph_row();
+        let reveal = moved.then(|| Rangef::new(top - pad, top + size::glyph_row() + pad));
         let mut taken = None;
         Paper { name: "picked", height, total, step: None, reveal, ..Paper::default() }.show(ui, |ui, all, seen| {
             if self.glyphs.is_empty() {
                 words_in(ui, all, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
                 return;
             }
-            let first = ((seen.min - pad) / size::GLYPH_ROW).floor().max(0.0) as usize;
-            let last = (((seen.max - pad) / size::GLYPH_ROW).ceil().max(0.0) as usize).min(self.glyphs.len());
+            let first = ((seen.min - pad) / size::glyph_row()).floor().max(0.0) as usize;
+            let last = (((seen.max - pad) / size::glyph_row()).ceil().max(0.0) as usize).min(self.glyphs.len());
             for at in first..last {
                 let Some(one) = self.glyphs.get(at) else { continue };
-                let place = pos2(all.left() + gap::XS, all.top() + pad + at as f32 * size::GLYPH_ROW);
-                let rect = Rect::from_min_size(place, vec2(all.width() - 2.0 * gap::XS, size::GLYPH_ROW));
+                let place = pos2(all.left() + gap::xs(), all.top() + pad + at as f32 * size::glyph_row());
+                let rect = Rect::from_min_size(place, vec2(all.width() - 2.0 * gap::xs(), size::glyph_row()));
                 let response = ui.interact(rect, ui.scope_id().with(("pick", at)), Sense::CLICK);
                 response.widget_info(|| WidgetInfo::selected(Role::Button, true, at == chosen, &one.name));
                 if at == chosen {
@@ -134,14 +134,14 @@ impl<'a> GlyphRows<'a> {
         let first = self.glyphs.len();
         let count = first + if self.also.is_empty() { 0 } else { self.also.len() + 1 };
         let mut taken = None;
-        rows(ui, "glyphs", height, gap::XS, size::GLYPH_ROW, count, |ui, at, rect| {
-            let rect = rect.shrink2(vec2(gap::XS, 0.0));
+        rows(ui, "glyphs", height, gap::xs(), size::glyph_row(), count, |ui, at, rect| {
+            let rect = rect.shrink2(vec2(gap::xs(), 0.0));
             if let Some(glyph) = self.glyphs.get(at) {
                 row(ui, at, rect, glyph, drawn, after);
                 return;
             }
             let Some(other) = at.checked_sub(first + 1) else {
-                let low = rect.shrink2(vec2(gap::S, 0.0));
+                let low = rect.shrink2(vec2(gap::s(), 0.0));
                 words_as_in(ui, low, "Also Found", Face::Bold, size::SMALL, Look::of(ui).quiet, Align2::LEFT_CENTER);
                 return;
             };
@@ -166,26 +166,26 @@ impl<'a> GlyphRows<'a> {
 fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>, after_code: f32) {
     let look = Look::of(ui);
     let id = ui.scope_id().with(("glyph", at));
-    let inner = rect.shrink2(vec2(gap::S, 0.0));
+    let inner = rect.shrink2(vec2(gap::s(), 0.0));
     let refused = one.remark.as_ref().is_some_and(|remark| remark.refused);
     let there = one.state == Some(GlyphState::There);
-    let place = Rect::from_min_size(inner.min, vec2(size::GLYPH_ROW, inner.height()));
+    let place = Rect::from_min_size(inner.min, vec2(size::glyph_row(), inner.height()));
     let letter = one.character.map(String::from).unwrap_or_default();
     glyph(ui, place, drawn, &one.name, &letter, if there { look.pale } else { look.ink });
 
     let state = inner.with_min_x(inner.right() - after_code);
-    let code = Rect::from_min_max(pos2(state.left() - size::CODE - gap::S, inner.top()), pos2(state.left() - gap::S, inner.bottom()));
-    let from = if refused { inner.left() + gap::XS } else { place.right() + gap::S };
-    let mut name = Rect::from_min_max(pos2(from, inner.top()), pos2(code.left() - gap::S, inner.bottom()));
+    let code = Rect::from_min_max(pos2(state.left() - size::CODE - gap::s(), inner.top()), pos2(state.left() - gap::s(), inner.bottom()));
+    let from = if refused { inner.left() + gap::xs() } else { place.right() + gap::s() };
+    let mut name = Rect::from_min_max(pos2(from, inner.top()), pos2(code.left() - gap::s(), inner.bottom()));
     let mut end = state;
     if refused {
         // It has no code; the reason gets the room, and all of it where there is no name.
         end = state.with_min_x(if one.name.is_empty() {
             from
         } else {
-            (from + wide(ui, &one.name, Face::Plain, size::WORDS) + gap::M).min(code.left())
+            (from + wide(ui, &one.name, Face::Plain, size::WORDS) + gap::m()).min(code.left())
         });
-        name.max.x = end.left() - gap::S;
+        name.max.x = end.left() - gap::s();
     }
     let ink = if refused {
         look.bad
@@ -196,9 +196,9 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>,
     };
     words(ui, name, &one.name, ink);
     if !one.about.is_empty() {
-        let behind = name.with_min_x(name.left() + wide(ui, &one.name, Face::Plain, size::WORDS) + gap::M);
+        let behind = name.with_min_x(name.left() + wide(ui, &one.name, Face::Plain, size::WORDS) + gap::m());
         // Less room holds no word of it.
-        if behind.width() > size::GLYPH_ROW {
+        if behind.width() > size::glyph_row() {
             words_in(ui, behind, &one.about, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         }
     }
@@ -207,7 +207,7 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>,
     let mut left = end.left();
     if let Some(state) = one.state {
         icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, inner.center().y), state.icon(), size::ICON, look.quiet);
-        left += size::ICON + gap::S;
+        left += size::ICON + gap::s();
     }
     let after = end.with_min_x(left);
     match &one.remark {
@@ -216,7 +216,7 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>,
         }
         Some(remark) => {
             let sign = after.with_min_x(after.right() - size::ICON);
-            parts(ui, after.with_max_x(sign.left() - gap::XS), &one.parts, drawn);
+            parts(ui, after.with_max_x(sign.left() - gap::xs()), &one.parts, drawn);
             warning_at(ui, sign, id.with("warning"), &remark.full);
         }
         None => parts(ui, after, &one.parts, drawn),
@@ -255,7 +255,7 @@ fn parts(ui: &Ui, place: Rect, parts: &[String], drawn: Option<Drawn<'_>>) {
             None => wide(ui, part, Face::Plain, size::SMALL),
         };
         if left + width > place.right() {
-            if shows(ui, place, "…") && left + gap::S <= place.right() {
+            if shows(ui, place, "…") && left + gap::s() <= place.right() {
                 words(ui, place.with_min_x(left), "…", look.quiet);
             }
             return;
@@ -265,6 +265,6 @@ fn parts(ui: &Ui, place: Rect, parts: &[String], drawn: Option<Drawn<'_>>) {
             Some(drawn) => drawn.letters.paint_middle(ui.painter(), drawn.doc, part, drawn.master, own, size::LETTER, look.quiet),
             None => words_in(ui, own.expand2(vec2(1.0, 0.0)), part, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER),
         }
-        left += width + gap::S;
+        left += width + gap::s();
     }
 }

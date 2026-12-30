@@ -89,7 +89,7 @@ pub fn square(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, first: &Master)
         field.entered(ui, FIELD)
     };
     let times = |ui: &mut Ui| {
-        let (place, _) = ui.allocate_exact_size(vec2(gap::M, size::CONTROL), Sense::hover());
+        let (place, _) = ui.allocate_exact_size(vec2(gap::m(), size::control()), Sense::hover());
         words(ui, place, "×", Look::of(ui).quiet);
     };
 
@@ -98,8 +98,8 @@ pub fn square(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, first: &Master)
     let beside = width >= ONE_COLUMN;
     let from = ui.cursor().min;
     let rows = ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = gap::S;
-        field_row(ui, "Size", size::CONTROL, |ui| {
+        ui.spacing_mut().item_spacing.y = gap::s();
+        field_row(ui, "Size", size::control(), |ui| {
             if let Some(number) = field(ui, "Square Width", WIDTH, square.width.unwrap_or(em), None) {
                 set(WIDTH, number.map(|n| json!(n.round())));
             }
@@ -108,7 +108,7 @@ pub fn square(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, first: &Master)
                 set(HEIGHT, number.map(|n| json!(n.round())));
             }
         });
-        field_row(ui, "Face", size::CONTROL, |ui| {
+        field_row(ui, "Face", size::control(), |ui| {
             // The number is written back where it came from.
             let key = if square.face_is_a_side() { SQUARES } else { INSET };
             if let Some(number) = field(ui, "Face", key, square.face(), Some("%")) {
@@ -122,7 +122,7 @@ pub fn square(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, first: &Master)
                 }
             }
         });
-        field_row(ui, "Grid", size::CONTROL, |ui| {
+        field_row(ui, "Grid", size::control(), |ui| {
             if let Some(number) = field(ui, "Grid Columns", COLUMNS, f64::from(square.columns), None) {
                 set(COLUMNS, number.map(|n| json!(n.round().clamp(0.0, 100.0) as u32)));
             }
@@ -137,7 +137,7 @@ pub fn square(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, first: &Master)
     let place = if beside {
         Rect::from_min_size(pos2(from.x + width - PICTURE, from.y), vec2(PICTURE, PICTURE))
     } else {
-        Rect::from_min_size(pos2(from.x, from.y + tall + gap::S), vec2(PICTURE, PICTURE))
+        Rect::from_min_size(pos2(from.x, from.y + tall + gap::s()), vec2(PICTURE, PICTURE))
     };
     let mut side = ui.new_child(UiBuilder::new().id_salt("square").max_rect(place).layout(Layout::top_down(Align::Min)));
     picture(&mut side, cx, doc, first, glyph, &square, (ascender, descender, em), place);

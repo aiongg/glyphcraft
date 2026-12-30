@@ -51,13 +51,14 @@ impl GlyphState {
     fn draw(self, ui: &mut Ui, count: Option<String>) {
         let look = Look::of(ui);
         let font = egui::FontId::proportional(size::SMALL);
-        let wide = count.as_ref().map_or(0.0, |count| gap::XS + ui.painter().layout_no_wrap(count.clone(), font.clone(), look.quiet).size().x.ceil());
-        let (rect, response) = ui.allocate_exact_size(vec2(size::ICON + wide, size::CONTROL), Sense::hover());
+        let wide =
+            count.as_ref().map_or(0.0, |count| gap::xs() + ui.painter().layout_no_wrap(count.clone(), font.clone(), look.quiet).size().x.ceil());
+        let (rect, response) = ui.allocate_exact_size(vec2(size::ICON + wide, size::control()), Sense::hover());
         let (sign, number) = rect.split_left_right_at_x(rect.left() + size::ICON);
         icons::paint(ui.painter(), sign.center(), self.icon(), size::ICON, look.quiet);
         let name = match &count {
             Some(count) => {
-                words_in(ui, number.with_min_x(number.left() + gap::XS), count, font, look.quiet, egui::Align2::LEFT_CENTER);
+                words_in(ui, number.with_min_x(number.left() + gap::xs()), count, font, look.quiet, egui::Align2::LEFT_CENTER);
                 format!("{}: {count}", self.name())
             }
             None => self.name().to_owned(),

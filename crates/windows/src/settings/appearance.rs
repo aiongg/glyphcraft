@@ -24,7 +24,7 @@ const DOT: f32 = 12.0;
 pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
     let value = |id: &str| setting(all, id).map_or("", |one| text(one, "value"));
     ScrollArea::vertical().id_salt("appearance").auto_shrink(false).show(ui, |ui| {
-        ui.spacing_mut().item_spacing = vec2(10.0, gap::M);
+        ui.spacing_mut().item_spacing = vec2(10.0, gap::m());
         row(ui, "Mode", CELL.y, |ui| {
             for (name, key) in [("As the Computer", "system"), ("Light", "light"), ("Dark", "dark")] {
                 if mode(ui, name, key, value(MODE) == key).clicked() {
@@ -32,15 +32,15 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
                 }
             }
         });
-        row(ui, "In dark mode", size::CONTROL, |ui| {
-            ui.spacing_mut().item_spacing.x = gap::XL;
+        row(ui, "In dark mode", size::control(), |ui| {
+            ui.spacing_mut().item_spacing.x = gap::xl();
             switch(ui, cx, all, "White Canvas", "appearance.alwaysLightModeEditView");
             switch(ui, cx, all, "White Glyphs View", "appearance.alwaysLightModeFontView");
         });
         line(ui);
         row(ui, "Accent Color", 34.0, |ui| accents(ui, cx, value(ACCENT), is_set(all, ACCENT), colors));
         row(ui, "Text Size", 34.0, |ui| {
-            ui.spacing_mut().item_spacing.x = gap::XS;
+            ui.spacing_mut().item_spacing.x = gap::xs();
             for (name, key, high) in [("Normal", "normal", 14.0), ("Large", "large", 17.0), ("Larger", "larger", 20.0)] {
                 let (rect, response) = tile(ui, vec2(44.0, 34.0), &format!("Text Size {name}"), name, value(TEXT_SIZE) == key);
                 words_in(ui, rect, "Aa", FontId::proportional(high), Look::of(ui).text, Align2::CENTER_CENTER);
@@ -50,7 +50,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
             }
         });
         row(ui, "Node Size", 34.0, |ui| {
-            ui.spacing_mut().item_spacing.x = gap::XS;
+            ui.spacing_mut().item_spacing.x = gap::xs();
             for (name, key, half) in [("Small", "small", 2.2), ("Regular", "regular", 3.2), ("Large", "large", 4.6)] {
                 let (rect, response) = tile(ui, vec2(44.0, 34.0), &format!("Node Size {name}"), name, value(NODE_SIZE) == key);
                 nodes(ui, rect, half);
@@ -60,8 +60,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
             }
         });
         line(ui);
-        row(ui, "", size::CONTROL, |ui| {
-            ui.spacing_mut().item_spacing.x = gap::XL;
+        row(ui, "", size::control(), |ui| {
+            ui.spacing_mut().item_spacing.x = gap::xl();
             switch(ui, cx, all, "High Contrast", "appearance.highContrast");
             switch(ui, cx, all, "Less Motion", "appearance.lessMotion");
         });

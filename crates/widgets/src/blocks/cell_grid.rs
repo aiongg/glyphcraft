@@ -118,27 +118,27 @@ impl CellGrid {
 
     /// The headings and the lines of cells, and how high all of them are.
     fn lines(&self, columns: usize) -> (Vec<Line>, f32) {
-        let (mut lines, mut top, mut from) = (Vec::new(), gap::XS, 0);
+        let (mut lines, mut top, mut from) = (Vec::new(), gap::xs(), 0);
         for group in self.cells.chunk_by(|one, other| one.state == other.state) {
             let to = from + group.len();
             if let Some(state) = group.first().and_then(|cell| cell.state) {
                 lines.push(Line { top, what: What::Heading(state, from..to) });
-                top += HEADING;
+                top += size::row(HEADING);
             }
             while from < to {
                 let end = from.saturating_add(columns).min(to);
                 lines.push(Line { top, what: What::Cells(from..end) });
-                top += size::CELL + gap::XS;
+                top += size::CELL + gap::xs();
                 from = end;
             }
         }
-        (lines, top + gap::XS)
+        (lines, top + gap::xs())
     }
 
     /// The grid in the room there is. `drawn` has the glyphs as they will be.
     pub fn show(&mut self, ui: &mut Ui, drawn: Option<Drawn<'_>>) {
-        let width = ui.available_width() - 2.0 * gap::S - 2.0;
-        let columns = ((width + gap::XS) / (size::CELL_LEAST + gap::XS)).floor().max(1.0) as usize;
+        let width = ui.available_width() - 2.0 * gap::s() - 2.0;
+        let columns = ((width + gap::xs()) / (size::CELL_LEAST + gap::xs())).floor().max(1.0) as usize;
         let (lines, total) = self.lines(columns);
         let height = room_for(ui, if self.fitted { size::LISTED.min(total + 2.0) } else { size::LISTED });
         let line = lines.iter().position(|line| matches!(&line.what, What::Cells(range) if range.contains(&self.now)));
@@ -146,7 +146,7 @@ impl CellGrid {
             // The first line of a group comes with its heading.
             let heading = at.checked_sub(1).and_then(|before| lines.get(before)).filter(|line| matches!(line.what, What::Heading(..)));
             let line = lines.get(at)?;
-            Some(Rangef::new(heading.unwrap_or(line).top - gap::XS, line.top + size::CELL + gap::XS))
+            Some(Rangef::new(heading.unwrap_or(line).top - gap::xs(), line.top + size::CELL + gap::xs()))
         });
         // While none can be left out, the arrows only scroll.
         let step = self.still.then_some(size::CELL);
@@ -158,13 +158,13 @@ impl CellGrid {
         let ring = ui.memory(|memory| memory.has_focus(id)) && ui.data(|data| data.get_temp::<bool>(id.with("ring"))).unwrap_or(false);
         let (mut clicked, mut turned) = (None, None);
         let keys = paper.show(ui, |ui, all, seen| {
-            let cell = (all.width() - 2.0 * gap::S + gap::XS) / columns as f32 - gap::XS;
+            let cell = (all.width() - 2.0 * gap::s() + gap::xs()) / columns as f32 - gap::xs();
             let first = lines.partition_point(|line| line.top + size::CELL < seen.min);
             for line in lines.iter().skip(first).take_while(|line| line.top < seen.max) {
                 let top = all.top() + line.top;
                 let range = match &line.what {
                     What::Heading(state, range) => {
-                        let place = Rect::from_min_size(pos2(all.left() + gap::S, top), vec2(all.width() - 2.0 * gap::S, HEADING));
+                        let place = Rect::from_min_size(pos2(all.left() + gap::s(), top), vec2(all.width() - 2.0 * gap::s(), size::row(HEADING)));
                         if self.heading(ui, id, place, *state, range) {
                             turned = Some(range.clone());
                         }
@@ -173,7 +173,7 @@ impl CellGrid {
                     What::Cells(range) => range.clone(),
                 };
                 for (column, at) in range.enumerate() {
-                    let left = all.left() + gap::S + column as f32 * (cell + gap::XS);
+                    let left = all.left() + gap::s() + column as f32 * (cell + gap::xs());
                     let place = Rect::from_min_size(pos2(left, top), vec2(cell, size::CELL));
                     if self.cell(ui, id, at, place, drawn, ring && at == self.now) {
                         clicked = Some(at);
@@ -253,7 +253,7 @@ impl CellGrid {
         response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, range.clone().all(|at| !self.out.contains(&at)), &words));
         let ink = if response.hovered() { look.text } else { look.quiet };
         icons::paint(ui.painter(), pos2(place.left() + size::ICON / 2.0 + 1.0, place.center().y), state.icon(), size::ICON, ink);
-        words_as_in(ui, place.with_min_x(place.left() + size::ICON + gap::S), &words, Face::Bold, size::SMALL, ink, Align2::LEFT_CENTER);
+        words_as_in(ui, place.with_min_x(place.left() + size::ICON + gap::s()), &words, Face::Bold, size::SMALL, ink, Align2::LEFT_CENTER);
         response.clicked()
     }
 
@@ -272,11 +272,13 @@ impl CellGrid {
         } else if response.hovered() && !self.still {
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
         }
-        let picture = Rect::from_min_size(pos2(place.left(), place.top() + gap::XS), vec2(place.width(), place.height() * 0.6));
+        let picture = Rect::from_min_size(pos2(place.left(), place.top() + gap::xs()), vec2(place.width(), place.height() * 0.6));
         let drawn = drawn.filter(|_| self.drawn || cell.state == Some(GlyphState::FromComponents));
         glyph(ui, picture, drawn, &cell.name, &cell.letter, look.ink);
-        let name =
-            Rect::from_min_max(pos2(place.left() + gap::XS / 2.0, picture.bottom()), pos2(place.right() - gap::XS / 2.0, place.bottom() - gap::S));
+        let name = Rect::from_min_max(
+            pos2(place.left() + gap::xs() / 2.0, picture.bottom()),
+            pos2(place.right() - gap::xs() / 2.0, place.bottom() - gap::s()),
+        );
         let ink = if on { look.text } else { look.quiet };
         name_in(ui, name, &cell.name, FontId::proportional(size::SMALL), ink, Align2::CENTER_CENTER);
         if ring {

@@ -44,7 +44,7 @@ fn owner(about: &Value) -> Option<Option<String>> {
 impl Palettes {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Value) {
         let Some(master) = owner(about) else {
-            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
             return words(ui, place, "Choose one master to change its palettes", Look::of(ui).quiet);
         };
         let to = |mut params: Value| {
@@ -68,7 +68,7 @@ impl Palettes {
             };
             ui.push_id(at, |ui| {
                 ui.horizontal(|ui| {
-                    let width = (ui.available_width() - MENU - size::CONTROL - 2.0 * gap::S).max(80.0);
+                    let width = (ui.available_width() - MENU - size::control() - 2.0 * gap::s()).max(80.0);
                     if let Some(name) = Line::new("Palette", Some(name)).gray(&format!("Palette {}", at.saturating_add(1))).show(ui, width) {
                         hand.run(cx, "colorPalette.setPalette", to(json!({"palette": at, "name": name.trim()})));
                     }
@@ -106,11 +106,11 @@ impl Palettes {
     ) {
         let look = Look::of(ui);
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(gap::XS, gap::XS);
+            ui.spacing_mut().item_spacing = vec2(gap::xs(), gap::xs());
             for (at, color) in colors.iter().take(SWATCHES).enumerate() {
                 let open = self.picking.as_ref().is_some_and(|(of, in_palette, of_color)| (of, *in_palette, *of_color) == (master, palette, at));
                 let color = if open { self.picker.painted(*color) } else { *color };
-                let (rect, response) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::click());
+                let (rect, response) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
                 paint_swatch(ui, rect, color);
                 ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.0, look.quiet.gamma_multiply(0.5)), StrokeKind::Inside);
                 let mut change = response.double_clicked() && fresh(ui);
@@ -137,7 +137,7 @@ impl Palettes {
                     }
                 }
             }
-            let (rect, response) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::click());
+            let (rect, response) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
             let ground = if response.hovered() { look.hover } else { look.band };
             ui.painter().rect_filled(rect, size::RADIUS, ground);
             words_in(ui, rect, "+", FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);

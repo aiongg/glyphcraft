@@ -49,9 +49,9 @@ pub(crate) fn marks(ui: &Ui, page: &Page<'_>, asked: &Asked) {
         // Above a level stroke, at the right of an upright one.
         let [a, b] = ends;
         let (at, align) = if (b.y - a.y).abs() > (b.x - a.x).abs() {
-            (if a.y < b.y { a } else { b } - vec2(0.0, gap::S), Align2::CENTER_BOTTOM)
+            (if a.y < b.y { a } else { b } - vec2(0.0, gap::s()), Align2::CENTER_BOTTOM)
         } else {
-            (if a.x > b.x { a } else { b } + vec2(gap::S, 0.0), Align2::LEFT_CENTER)
+            (if a.x > b.x { a } else { b } + vec2(gap::s(), 0.0), Align2::LEFT_CENTER)
         };
         let galley = painter.layout_no_wrap(trimmed(thickness.round(), 0), FontId::proportional(size::SMALL), look.text);
         let place = align.anchor_size(at, galley.size());
@@ -129,7 +129,7 @@ pub(crate) fn add_buttons(ui: &Ui, page: &Page<'_>, stretches: &[Stretch]) {
         if !kurbo::Shape::contains(&*outline, kurbo::Point::new(middle.x, middle.y)) {
             continue;
         }
-        let room = Rect::from_min_size(pos2(stretch.place.right() + gap::XS, stretch.place.center().y - ADD / 2.0), vec2(ADD, ADD));
+        let room = Rect::from_min_size(pos2(stretch.place.right() + gap::xs(), stretch.place.center().y - ADD / 2.0), vec2(ADD, ADD));
         // It takes the drag too, else the press would reach Measure below, whose new line takes the button away.
         let response = ui.interact(room, ui.scope_id().with(("add dimension", at)), Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Add Dimension"));

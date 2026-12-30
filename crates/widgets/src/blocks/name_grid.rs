@@ -36,31 +36,31 @@ impl<'a> NameGrid<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) {
-        let room = ui.available_width() - 2.0 * gap::M;
-        let long = |one: &Named| wide(ui, &one.name, Face::Plain, size::WORDS) + if one.there { size::ICON + gap::XS } else { 0.0 };
-        let widest = self.names.iter().map(long).fold(1.0, f32::max) + gap::M;
-        let fit = ((room + gap::M) / widest).floor().max(1.0) as usize;
+        let room = ui.available_width() - 2.0 * gap::m();
+        let long = |one: &Named| wide(ui, &one.name, Face::Plain, size::WORDS) + if one.there { size::ICON + gap::xs() } else { 0.0 };
+        let widest = self.names.iter().map(long).fold(1.0, f32::max) + gap::m();
+        let fit = ((room + gap::m()) / widest).floor().max(1.0) as usize;
         let columns = if (1..=fit).contains(&self.columns) { self.columns } else { fit };
         let lines = self.names.len().div_ceil(columns);
-        let (row, pad) = (size::CONTROL, gap::XS);
+        let (row, pad) = (size::control(), gap::xs());
         let height = whole_rows(room_for(ui, lines.clamp(1, SEEN) as f32 * row + 2.0 * pad), pad, row);
         rows(ui, self.name, height, pad, row, lines, |ui, line, rect| {
             let look = Look::of(ui);
-            let each = (rect.width() - 2.0 * gap::M) / columns as f32;
+            let each = (rect.width() - 2.0 * gap::m()) / columns as f32;
             let first = line.saturating_mul(columns);
             for (at, one) in self.names.iter().enumerate().skip(first).take(columns) {
-                let left = rect.left() + gap::M + (at - first) as f32 * each;
-                let place = egui::Rect::from_min_size(pos2(left, rect.top()), vec2(each - gap::S, row));
+                let left = rect.left() + gap::m() + (at - first) as f32 * each;
+                let place = egui::Rect::from_min_size(pos2(left, rect.top()), vec2(each - gap::s(), row));
                 ui.interact(place, ui.scope_id().with((self.name, at)), Sense::HOVER)
                     .widget_info(|| WidgetInfo::selected(Role::ListItem, true, one.there, &one.name));
                 if !one.there {
                     words(ui, place, &one.name, look.text);
                     continue;
                 }
-                let own = place.with_max_x(place.right() - size::ICON - gap::XS);
+                let own = place.with_max_x(place.right() - size::ICON - gap::xs());
                 words_in(ui, own, &one.name, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
                 let end = own.left() + wide(ui, &one.name, Face::Plain, size::WORDS).min(own.width());
-                icons::paint(ui.painter(), pos2(end + gap::XS + size::ICON / 2.0, place.center().y), "check", size::ICON, look.quiet);
+                icons::paint(ui.painter(), pos2(end + gap::xs() + size::ICON / 2.0, place.center().y), "check", size::ICON, look.quiet);
             }
         });
     }

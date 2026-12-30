@@ -16,11 +16,11 @@ pub const AROUND: f32 = 20.0;
 /// A row `height` high with `name` in the column of names, beside the first line.
 pub fn field_row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let width = ui.available_width();
-    let align = if height > size::CONTROL { Align::Min } else { Align::Center };
+    let align = if height > size::control() { Align::Min } else { Align::Center };
     ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(align), |ui| {
         ui.set_min_height(height);
-        ui.spacing_mut().item_spacing.x = gap::S;
-        let (place, response) = ui.allocate_exact_size(vec2(NAME - gap::S, size::CONTROL), egui::Sense::hover());
+        ui.spacing_mut().item_spacing.x = gap::s();
+        let (place, response) = ui.allocate_exact_size(vec2(NAME - gap::s(), size::control()), egui::Sense::hover());
         words(ui, place, name, Look::of(ui).text);
         if ui.painter().layout_no_wrap(name.to_owned(), egui::FontId::proportional(size::WORDS), Look::of(ui).text).size().x > place.width() {
             response.on_hover_text(name);
@@ -32,17 +32,17 @@ pub fn field_row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut 
 
 /// The name of a page's content, with `add` at the right.
 pub fn heading(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::right_to_left(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::right_to_left(Align::Center), |ui| {
         add(ui);
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             let ink = Look::of(ui).text;
             let font = font_as(ui, Face::Bold, size::TITLE);
             let wide = ui.painter().layout_no_wrap(title.to_owned(), font, ink).size().x.ceil();
-            let (place, _) = ui.allocate_exact_size(vec2(wide, size::CONTROL), egui::Sense::hover());
+            let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), egui::Sense::hover());
             words_as_in(ui, place, title, Face::Bold, size::TITLE, ink, egui::Align2::LEFT_CENTER);
         });
     });
-    ui.add_space(gap::S);
+    ui.add_space(gap::s());
 }
 
 /// Whether the pointer is over `place`, or the keys are in a widget in it: what only then is shown.

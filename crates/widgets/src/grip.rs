@@ -20,7 +20,7 @@ impl Grips {
     /// Draws the grip of the next row.
     pub fn row(&mut self, ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug) {
         let width = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(vec2(GRIP, size::CONTROL), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(GRIP, size::control()), Sense::hover());
         let response = ui.interact(rect, ui.scope_id().with((id, "grip")), Sense::drag()).on_hover_cursor(CursorIcon::Grab);
         let look = Look::of(ui);
         icons::paint(ui.painter(), rect.center(), "grip", GRIP, if response.hovered() { look.text } else { look.quiet });

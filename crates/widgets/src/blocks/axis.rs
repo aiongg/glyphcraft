@@ -29,12 +29,14 @@ const ARROW: f32 = 32.0;
 const BEFORE_MINUS: f32 = 28.0;
 
 /// The width of [`MapRows`].
-pub const MAP_ROWS: f32 = 2.0 * size::FIELD + ARROW + BEFORE_MINUS + size::CONTROL;
+pub fn map_rows_wide() -> f32 {
+    2.0 * size::FIELD + ARROW + BEFORE_MINUS + size::control()
+}
 
 /// A line with a dot at each of `stops`, from 0 at its left end to 1 at the right one, and the numbers at its `ends`.
 pub fn axis_line(ui: &mut Ui, ends: [&str; 2], stops: &[f32]) {
     let look = Look::of(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let [from, to] = ends;
     let end = ends.iter().map(|words| wide(ui, words, Face::Plain, size::WORDS)).fold(END, f32::max);
     let said = |rect: Rect, text: &str| words_in(ui, rect, text, FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
@@ -42,7 +44,7 @@ pub fn axis_line(ui: &mut Ui, ends: [&str; 2], stops: &[f32]) {
     if from != to {
         said(rect.with_min_x(rect.right() - end), to);
     }
-    let line = rect.shrink2(vec2(end + gap::XS + STOP, 0.0)).x_range();
+    let line = rect.shrink2(vec2(end + gap::xs() + STOP, 0.0)).x_range();
     ui.painter().hline(line, rect.center().y, Stroke::new(LINE, look.track));
     for stop in stops.iter().filter(|stop| stop.is_finite()) {
         let at = line.min + line.span().max(0.0) * stop.clamp(0.0, 1.0);
@@ -213,11 +215,11 @@ impl<'a> MapRows<'a> {
 
     pub fn show(self, ui: &mut Ui, hand: &mut MapHand, height: f32) -> Option<Mapped> {
         let mut did = None;
-        ui.allocate_ui_with_layout(vec2(MAP_ROWS, height), Layout::top_down(Align::Min), |ui| {
+        ui.allocate_ui_with_layout(vec2(map_rows_wide(), height), Layout::top_down(Align::Min), |ui| {
             ui.set_max_height(height);
             let look = Look::of(ui);
-            ui.spacing_mut().item_spacing = vec2(0.0, gap::S);
-            let (heads, _) = ui.allocate_exact_size(vec2(MAP_ROWS, size::CONTROL - gap::XS), Sense::hover());
+            ui.spacing_mut().item_spacing = vec2(0.0, gap::s());
+            let (heads, _) = ui.allocate_exact_size(vec2(map_rows_wide(), size::control() - gap::xs()), Sense::hover());
             words(ui, heads.with_max_x(heads.left() + size::FIELD), "Internal", look.quiet);
             words(ui, heads.with_min_x(heads.left() + size::FIELD + ARROW), "External", look.quiet);
             let reveal = hand.chosen.filter(|_| hand.revealed != hand.chosen && !hand.drags());
@@ -239,14 +241,14 @@ impl<'a> MapRows<'a> {
     fn row(&self, ui: &mut Ui, at: usize, seen: f64, inside: f64, chosen: bool) -> Option<Mapped> {
         let look = Look::of(ui);
         if chosen {
-            let behind = Rect::from_min_size(ui.cursor().min, vec2(MAP_ROWS, size::CONTROL));
+            let behind = Rect::from_min_size(ui.cursor().min, vec2(map_rows_wide(), size::control()));
             ui.painter().rect_filled(behind, size::RADIUS, look.chosen);
         }
         let mut did = None;
         if let Some(number) = Num::new("Internal", inside).follows(self.follows).show(ui, size::FIELD) {
             did = Some(Mapped::Moved(at, (seen, number)));
         }
-        let (arrow, _) = ui.allocate_exact_size(vec2(ARROW, size::CONTROL), Sense::hover());
+        let (arrow, _) = ui.allocate_exact_size(vec2(ARROW, size::control()), Sense::hover());
         words_in(ui, arrow, "→", FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
         if let Some(number) = Num::new("External", seen).follows(self.follows).show(ui, size::FIELD) {
             did = Some(Mapped::Moved(at, (number, inside)));

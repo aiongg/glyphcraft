@@ -41,7 +41,7 @@ fn name(value: &Value) -> Option<String> {
 
 /// The triangle, as high as a control; pointing at it shows `words`.
 pub fn changed_sign(ui: &mut Ui, words: &str) {
-    let (place, sign) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
+    let (place, sign) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
     icons::paint(ui.painter(), place.center(), "warning", size::ICON, Look::of(ui).warn);
     sign.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, words));
     sign.on_hover_text(words);

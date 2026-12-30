@@ -1,7 +1,9 @@
 //! Colors, distances and sizes. The colors are those of the app's own theme (`theme`), which craft draws its panels with
 //! too. No part of the window has a color or a distance of its own.
 
-use craft::theme::{ColorToken as T, Rgba, Tokens, over};
+use std::cell::Cell;
+
+use craft::theme::{ColorToken as T, Rgba, Size, Tokens, over};
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Stroke, Ui};
 
@@ -418,28 +420,99 @@ pub(crate) fn off_page(ui: &mut Ui, show: impl FnOnce(&mut Ui)) {
     }
 }
 
-/// The distances: every gap is one of these.
-pub mod gap {
-    pub const XS: f32 = 4.0;
-    pub const S: f32 = 8.0;
-    pub const M: f32 = 12.0;
-    pub const L: f32 = 16.0;
-    pub const XL: f32 = 24.0;
+thread_local! {
+    /// How dense the window is, and how dense what is being drawn: a drawing area is always Compact.
+    static WINDOW: Cell<Size> = const { Cell::new(Size::Compact) };
+    static HERE: Cell<Size> = const { Cell::new(Size::Compact) };
 }
 
-/// The sizes of the window's fixed parts, in points.
+/// Everything is drawn as dense as `density` from now on. The app says it before it draws.
+pub fn set_density(density: Size) {
+    WINDOW.set(density);
+    HERE.set(density);
+}
+
+/// How dense the window is.
+pub(crate) fn window_density() -> Size {
+    WINDOW.get()
+}
+
+/// How dense what is being drawn is.
+pub(crate) fn density() -> Size {
+    HERE.get()
+}
+
+/// Draws a part as dense as `density`.
+pub fn as_dense<R>(density: Size, show: impl FnOnce() -> R) -> R {
+    let before = HERE.replace(density);
+    let shown = show();
+    HERE.set(before);
+    shown
+}
+
+/// `compact` or `comfortable`, as what is being drawn is.
+fn dense(compact: f32, comfortable: f32) -> f32 {
+    if HERE.get() == Size::Comfortable { comfortable } else { compact }
+}
+
+/// The distances: every gap is one of these. They follow the density.
+pub mod gap {
+    use super::dense;
+
+    pub fn xs() -> f32 {
+        dense(4.0, 6.0)
+    }
+    pub fn s() -> f32 {
+        dense(8.0, 10.0)
+    }
+    pub fn m() -> f32 {
+        dense(12.0, 14.0)
+    }
+    pub fn l() -> f32 {
+        dense(16.0, 20.0)
+    }
+    pub fn xl() -> f32 {
+        dense(24.0, 28.0)
+    }
+}
+
+/// The sizes of the window's fixed parts, in points. The functions follow the density.
 pub mod size {
+    use craft::theme::Size;
+
+    use super::dense;
+
+    /// The height of a row or a bar with controls or words in it that is `compact` high in Compact.
+    pub fn row(compact: f32) -> f32 {
+        compact + control() - 24.0
+    }
+
+    /// How high a window or a panel opens whose rows need `compact` in Compact.
+    pub fn opening(compact: f32) -> f32 {
+        dense(compact, (compact * 1.2).round())
+    }
+
     /// The control bar.
-    pub const BAR: f32 = 60.0;
+    pub fn bar() -> f32 {
+        dense(60.0, 76.0)
+    }
     /// The row of tabs, and the widest and narrowest tab.
-    pub const TABS: f32 = 30.0;
+    pub fn tabs() -> f32 {
+        dense(30.0, 34.0)
+    }
     pub const TAB: f32 = 160.0;
     pub const TAB_MIN: f32 = 80.0;
-    /// The foot of a tab and of the Glyphs view.
-    pub const FOOT: f32 = 28.0;
+    /// The foot of a tab and of the Glyphs view. It belongs to the window, also where a drawing area makes room for it.
+    pub fn foot() -> f32 {
+        if super::window_density() == Size::Comfortable { 34.0 } else { 28.0 }
+    }
     /// The panels at the left and at the right.
-    pub const LEFT: f32 = 200.0;
-    pub const RIGHT: f32 = 232.0;
+    pub fn left() -> f32 {
+        dense(200.0, 212.0)
+    }
+    pub fn right() -> f32 {
+        dense(232.0, 248.0)
+    }
     /// The words of the window, and small ones.
     pub const WORDS: f32 = 12.0;
     pub const SMALL: f32 = 11.0;
@@ -448,7 +521,9 @@ pub mod size {
     /// The label before a field in a panel.
     pub const LABEL: f32 = 84.0;
     /// A control.
-    pub const CONTROL: f32 = 24.0;
+    pub fn control() -> f32 {
+        dense(24.0, 30.0)
+    }
     /// The corners of a control, of what is drawn here (a chosen row, a tab), and of menus.
     pub const RADIUS: f32 = 6.0;
     pub const RADIUS_MENU: f32 = 8.0;
@@ -457,9 +532,13 @@ pub mod size {
     pub const PICKED: f32 = 372.0;
     pub const BESIDE: f32 = 268.0;
     /// A row of such a list that shows a word of a font in place of a name.
-    pub const TALL: f32 = 36.0;
+    pub fn tall() -> f32 {
+        dense(36.0, 42.0)
+    }
     /// A row with a large word of a font, and the letters in it.
-    pub const SAMPLE: f32 = 44.0;
+    pub fn sample() -> f32 {
+        dense(44.0, 50.0)
+    }
     pub const SAMPLE_LETTER: f32 = 30.0;
     /// The list of dates with much beside it.
     pub const DATES: f32 = 186.0;
@@ -473,7 +552,9 @@ pub mod size {
     pub const LETTER_ASKED: f32 = 34.0;
     pub const PART_BOX: f32 = 42.0;
     /// A row of a list of glyphs, with the code and what becomes of the glyph at its end.
-    pub const GLYPH_ROW: f32 = 32.0;
+    pub fn glyph_row() -> f32 {
+        dense(32.0, 38.0)
+    }
     /// A row of letters laid over each other and then one by one: its height, the em of the laid ones, the room they have,
     /// and the em of the others.
     pub const OVERLAY_ROW: f32 = 74.0;

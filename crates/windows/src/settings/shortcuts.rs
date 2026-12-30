@@ -22,7 +22,9 @@ const IN_USE: f32 = 440.0;
 /// A row of the list, a keycap, and the room of the two buttons behind the keys.
 const ROW: f32 = 28.0;
 const CAP: f32 = 22.0;
-const BUTTONS: f32 = 2.0 * size::CONTROL + gap::XS;
+fn buttons_wide() -> f32 {
+    2.0 * size::control() + gap::xs()
+}
 
 /// The keys that were pressed belong to another command.
 #[derive(Clone)]
@@ -121,7 +123,7 @@ impl Shortcuts {
         if looked != (self.find.clone(), self.shown) {
             self.told.borrow_mut().words.clear();
         }
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         let told = self.told.borrow().words.clone();
         if !told.is_empty() {
             ui.add(egui::Label::new(egui::RichText::new(told).size(size::WORDS).color(look.warn)).wrap());
@@ -138,7 +140,7 @@ impl Shortcuts {
         }
         let rows = rows.unwrap_or_default();
         ui.spacing_mut().item_spacing.y = 0.0;
-        ScrollArea::vertical().id_salt("shortcuts").auto_shrink(false).show_rows(ui, ROW, rows.len(), |ui, seen| {
+        ScrollArea::vertical().id_salt("shortcuts").auto_shrink(false).show_rows(ui, size::row(ROW), rows.len(), |ui, seen| {
             for one in rows.iter().take(seen.end).skip(seen.start) {
                 self.row(ui, cx, one, clashing.contains(&key_of(one)));
             }
@@ -149,7 +151,7 @@ impl Shortcuts {
     fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>, all: &[Value], clashes: usize) {
         let narrow = ui.available_width() < 600.0;
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
+            ui.spacing_mut().item_spacing.x = gap::s();
             search(ui, "Find command", &mut self.find, false, if narrow { 110.0 } else { 180.0 });
             let count = format!("Clashes  {clashes}");
             let names = ["All", "Changed", count.as_str()];
@@ -157,7 +159,7 @@ impl Shortcuts {
                 self.shown = at;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = gap::XS;
+                ui.spacing_mut().item_spacing.x = gap::xs();
                 if icon_button(ui, "export", "Save Set…", true) {
                     self.pick(cx, true, "Save Shortcuts", "settings.exportShortcuts");
                 }
@@ -186,7 +188,7 @@ impl Shortcuts {
         let fixed = row.get("fixed").and_then(Value::as_bool).unwrap_or(false);
         let recording = !fixed && self.recording.as_ref() == Some(&key);
         let chosen = self.chosen.as_ref() == Some(&key);
-        let (rect, over) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+        let (rect, over) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::click());
         let under = ui.rect_contains_pointer(rect);
         if over.clicked() {
             self.chosen = Some(key.clone());
@@ -205,12 +207,12 @@ impl Shortcuts {
         };
         let shortcut = text(row, "display");
         let caps = caps(shortcut);
-        let keys_right = rect.right() - BUTTONS - gap::S;
-        let at_menu = rect.left() + (rect.width() * 0.55).min(rect.width() - BUTTONS - 190.0);
+        let keys_right = rect.right() - buttons_wide() - gap::s();
+        let at_menu = rect.left() + (rect.width() * 0.55).min(rect.width() - buttons_wide() - 190.0);
         let keys = Rect::from_min_max(pos2((keys_right - 120.0).max(at_menu + 66.0), rect.top()), pos2(keys_right, rect.bottom()));
-        let named = Rect::from_min_max(pos2(rect.left() + gap::S, rect.top()), pos2(at_menu - gap::S, rect.bottom()));
+        let named = Rect::from_min_max(pos2(rect.left() + gap::s(), rect.top()), pos2(at_menu - gap::s(), rect.bottom()));
         words(ui, named, &name, look.text);
-        let menu_room = Rect::from_min_max(pos2(at_menu, rect.top()), pos2(keys.left() - gap::XS, rect.bottom()));
+        let menu_room = Rect::from_min_max(pos2(at_menu, rect.top()), pos2(keys.left() - gap::xs(), rect.bottom()));
         words(ui, menu_room, menu, look.quiet);
 
         let press = if fixed { Sense::hover() } else { Sense::click() };
@@ -240,9 +242,9 @@ impl Shortcuts {
         if fixed || !(under || chosen) {
             return;
         }
-        let place = Rect::from_min_max(pos2(keys.right() + gap::S, rect.top() + (ROW - size::CONTROL) / 2.0), rect.max);
+        let place = Rect::from_min_max(pos2(keys.right() + gap::s(), rect.top() + (size::row(ROW) - size::control()) / 2.0), rect.max);
         let mut buttons = ui.new_child(UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Min)).id_salt(("row", &key)));
-        buttons.spacing_mut().item_spacing.x = gap::XS;
+        buttons.spacing_mut().item_spacing.x = gap::xs();
         let changed = row.get("customized").and_then(Value::as_bool).unwrap_or(false);
         let mut of = json!({ "command": command });
         if !params.is_null() {
@@ -531,6 +533,6 @@ fn keycaps(ui: &Ui, room: Rect, caps: &[String], ink: egui::Color32, bad: bool) 
         painter.rect(rect, 5.0, look.paper, Stroke::new(1.0, edge), StrokeKind::Inside);
         painter.hline(rect.left() + 3.0..=rect.right() - 3.0, rect.bottom() - 1.5, Stroke::new(1.0, edge));
         painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
-        right = rect.left() - gap::XS;
+        right = rect.left() - gap::xs();
     }
 }

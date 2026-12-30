@@ -38,7 +38,7 @@ impl Glyphs {
     pub(crate) fn grid(&mut self, ui: &mut Ui, page: Rect, cx: &Cx<'_>, list: &List) {
         let Some(doc) = cx.doc() else { return };
         let Some(master) = cx.master() else { return };
-        let mut page = page.shrink2(vec2(gap::S, 0.0));
+        let mut page = page.shrink2(vec2(gap::s(), 0.0));
         // The head of a set in the order to draw it: its name, and how far the font is with it.
         let head = list.set.components.as_ref().map(|of| {
             let counts = format!(
@@ -51,10 +51,10 @@ impl Glyphs {
             ("Components, most useful first", counts)
         });
         if let Some((title, counts)) = head.or_else(|| list.set.strokes.map(|(drawn, total)| ("Strokes", format!("{drawn} of {total} drawn")))) {
-            let (head, rest) = page.split_top_bottom_at_y(page.top() + HEAD);
+            let (head, rest) = page.split_top_bottom_at_y(page.top() + size::row(HEAD));
             page = rest;
             let look = Look::of(ui);
-            let head = head.shrink2(vec2(gap::S, 0.0));
+            let head = head.shrink2(vec2(gap::s(), 0.0));
             words_in(ui, head, title, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
             words_in(ui, head, &counts, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         }
@@ -62,9 +62,10 @@ impl Glyphs {
         let details = self.show == Show::Details;
         let named = details || self.side >= NAMED;
         let more = if details { MORE } else { 0 };
-        let columns = ((page.width() - gap::S) / self.side).floor().max(1.0) as usize;
+        let columns = ((page.width() - gap::s()) / self.side).floor().max(1.0) as usize;
         // The cells share what is left of the row, so that the grid ends at the edge.
-        let cell = vec2((page.width() - gap::S) / columns as f32, self.side + GlyphCell::signs_height(named) + GlyphCell::words_height(named, more));
+        let cell =
+            vec2((page.width() - gap::s()) / columns as f32, self.side + GlyphCell::signs_height(named) + GlyphCell::words_height(named, more));
         let flow = Flow::new(list.len(), &list.groups, cell, columns);
         let kept = self.keep(cx, page, &flow, list, pointer);
         self.page_rows = ((page.height() / cell.y).floor() as usize).max(1);
@@ -77,7 +78,7 @@ impl Glyphs {
             if top < from {
                 // With the heading of its group, where it is the first of it.
                 let head = list.groups.iter().any(|(title, first)| !title.is_empty() && (*first..first.saturating_add(columns)).contains(&place));
-                scroll = Some((top - if head { HEAD } else { 0.0 }).max(0.0));
+                scroll = Some((top - if head { size::row(HEAD) } else { 0.0 }).max(0.0));
             } else if top + cell.y > from + page.height() {
                 scroll = Some((top + cell.y - page.height()).max(0.0));
             }
@@ -105,7 +106,7 @@ impl Glyphs {
             for line in seen {
                 let at = all.min + vec2(0.0, line.top);
                 if let Some((title, _)) = line.group.and_then(|group| list.groups.get(group)) {
-                    let head = Rect::from_min_size(at + vec2(gap::XS, 0.0), vec2(all.width(), line.height));
+                    let head = Rect::from_min_size(at + vec2(gap::xs(), 0.0), vec2(all.width(), line.height));
                     words_in(ui, head, title, FontId::proportional(size::WORDS * 1.25), Look::of(ui).text, Align2::LEFT_CENTER);
                 }
                 for (column, name) in list.names.iter().skip(line.first).take(line.count).enumerate() {

@@ -234,7 +234,7 @@ impl Rows {
         let on = on && !curves.is_empty();
         let mut rooms = Vec::new();
         for (row, (_, icon, name)) in SIGNS.iter().enumerate() {
-            let (room, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+            let (room, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::hover());
             let takes = Rect::from_min_max(pos2(track.left - REACH, room.top()), pos2(track.right() + REACH, room.bottom()));
             let response = ui.interact(takes, ui.scope_id().with(("lengths", row)), if on { Sense::click_and_drag() } else { Sense::hover() });
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, on, *name));

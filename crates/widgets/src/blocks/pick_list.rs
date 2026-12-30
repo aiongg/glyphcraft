@@ -340,11 +340,11 @@ impl PickList {
         }
         self.reveal |= self.find != before;
         let row = match self.rows {
-            Rows::Plain => size::CONTROL,
-            Rows::Tall => size::TALL,
-            Rows::Sample => size::SAMPLE,
+            Rows::Plain => size::control(),
+            Rows::Tall => size::tall(),
+            Rows::Sample => size::sample(),
         };
-        let all = rows.len().max(1) as f32 * row + 2.0 * gap::XS;
+        let all = rows.len().max(1) as f32 * row + 2.0 * gap::xs();
         let height = match self.leaving {
             Some(foot) => all.min((room_for(ui, all + foot) - foot).max(row)),
             None => room_for(ui, if fill.beside.is_some() { size::LISTED } else { all }),
@@ -366,14 +366,14 @@ impl PickList {
             Some(_) => whole.left() + (whole.width() * share).round(),
             None => whole.right(),
         };
-        let place = Rect::from_min_max(whole.min, pos2(split, whole.bottom())).shrink(gap::XS);
+        let place = Rect::from_min_max(whole.min, pos2(split, whole.bottom())).shrink(gap::xs());
         let mut list = ui.new_child(UiBuilder::new().max_rect(place).id_salt("rows"));
         self.list(&mut list, &keys, row, picture);
         if let Some(beside) = beside {
             ui.painter().vline(split, whole.y_range(), look.rule());
-            let place = Rect::from_min_max(pos2(split, whole.top()), whole.max).shrink2(vec2(gap::L, gap::M));
+            let place = Rect::from_min_max(pos2(split, whole.top()), whole.max).shrink2(vec2(gap::l(), gap::m()));
             let mut inner = ui.new_child(UiBuilder::new().max_rect(place).id_salt("beside"));
-            inner.set_clip_rect(place.expand2(vec2(gap::M, 0.0)).intersect(ui.clip_rect()));
+            inner.set_clip_rect(place.expand2(vec2(gap::m(), 0.0)).intersect(ui.clip_rect()));
             if let Some(entry) = self.now() {
                 inner.push_id(&entry.id, |ui| beside(ui, entry));
             }
@@ -456,17 +456,17 @@ impl PickList {
         if lines.is_empty() {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
             if !self.entries.is_empty() {
-                words(ui, rect.shrink2(vec2(gap::S, 0.0)), "Nothing found", look.quiet);
+                words(ui, rect.shrink2(vec2(gap::s(), 0.0)), "Nothing found", look.quiet);
             }
             return;
         }
         let out = area.show_rows(ui, high, lines.len(), |ui, seen| {
             for line in lines.get(seen).unwrap_or_default() {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
-                let inner = rect.shrink2(vec2(gap::S, 0.0));
+                let inner = rect.shrink2(vec2(gap::s(), 0.0));
                 let at = match line {
                     Line::Heading(name) => {
-                        let low = inner.with_min_y(inner.top() + gap::XS);
+                        let low = inner.with_min_y(inner.top() + gap::xs());
                         words_as_in(ui, low, name, Face::Bold, size::SMALL, look.quiet, Align2::LEFT_CENTER);
                         continue;
                     }
@@ -488,7 +488,7 @@ impl PickList {
                 let mut left = inner.left();
                 if self.ticks {
                     tick(ui, Rect::from_center_size(pos2(left + BOX / 2.0, rect.center().y), vec2(BOX, BOX)), on, !entry.free());
-                    left += BOX + gap::S;
+                    left += BOX + gap::s();
                     if response.clicked() && (self.row_ticks || response.interact_pointer_pos().is_some_and(|pointer| pointer.x < left)) {
                         ticked = Some(at);
                     }
@@ -497,7 +497,7 @@ impl PickList {
                     taken = Some(at);
                 }
                 let right = end(ui, inner, entry, self.plain_end);
-                let place = Rect::from_min_max(pos2(left, rect.top()), pos2((right - gap::S).max(left), rect.bottom()));
+                let place = Rect::from_min_max(pos2(left, rect.top()), pos2((right - gap::s()).max(left), rect.bottom()));
                 match &mut picture {
                     Some(picture) => {
                         let mut own = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("picture", at)));
@@ -542,14 +542,14 @@ fn name(ui: &Ui, place: Rect, entry: &Entry) -> bool {
     let wide = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), look.text).size().x;
     let own = wide(&entry.name);
     words(ui, place, &entry.name, if entry.lacks.is_empty() { look.text } else { look.pale });
-    let rest = place.with_min_x((place.left() + own + gap::S).min(place.right()));
+    let rest = place.with_min_x((place.left() + own + gap::s()).min(place.right()));
     if entry.note.is_empty() || !shows(ui, rest, &entry.note) {
         return own > place.width();
     }
-    if rest.width() > gap::L {
+    if rest.width() > gap::l() {
         words(ui, rest, &entry.note, look.quiet);
     }
-    own + gap::S + wide(&entry.note) > place.width()
+    own + gap::s() + wide(&entry.note) > place.width()
 }
 
 /// What stands at the end of a row; gives where it begins.
@@ -576,11 +576,11 @@ pub(super) fn tick(ui: &Ui, place: Rect, on: bool, fixed: bool) {
     let look = Look::of(ui);
     if !on {
         let edge = if fixed { look.pale } else { look.quiet };
-        ui.painter().rect_stroke(place, gap::XS, Stroke::new(1.0, edge), StrokeKind::Inside);
+        ui.painter().rect_stroke(place, gap::xs(), Stroke::new(1.0, edge), StrokeKind::Inside);
         return;
     }
     let ground = if fixed { look.pale } else { look.fill };
-    ui.painter().rect_filled(place, gap::XS, ground);
+    ui.painter().rect_filled(place, gap::xs(), ground);
     icons::paint(ui.painter(), place.center(), "check", TICK, look.on_hold);
 }
 
@@ -588,10 +588,10 @@ pub(super) fn tick(ui: &Ui, place: Rect, on: bool, fixed: bool) {
 pub fn head(ui: &mut Ui, name: &str, note: &str) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let look = Look::of(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     words_as_in(ui, rect, name, Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
     response.on_hover_text(name);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::ICON), Sense::hover());
     words(ui, rect, note, look.quiet);
-    ui.add_space(gap::M);
+    ui.add_space(gap::m());
 }

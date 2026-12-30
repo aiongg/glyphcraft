@@ -159,7 +159,7 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, 
     });
     // The share of the stroke to the right of the line, from −100 (all left of it) to 100.
     let position = shared(paths.iter().map(|path| path.info.attrs.stroke_pos.as_ref().and_then(Dimension::number).unwrap_or(0.0) * 100.0));
-    plain_row(ui, size::CONTROL, |ui| {
+    plain_row(ui, size::control(), |ui| {
         let now = position.and_then(|now| SHARES.iter().position(|share| (share - now).abs() < 0.5));
         let tabs = Tabs::new("Position", &POSITIONS, now).icons(&POSITION_ICONS).each(SEGMENT);
         if let Some(share) = tabs.show(ui).and_then(|at| SHARES.get(at)) {
@@ -240,7 +240,7 @@ fn widths(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
 pub(super) fn sides(ui: &mut Ui, now: [Option<f64>; 2]) -> Option<(&'static str, f64)> {
     let mut changed = None;
     // The lock and one more button come after them.
-    let room = ((ui.available_width() - 2.0 * size::CONTROL - 5.0 * GAP) / 2.0 - size::ICON).clamp(size::CONTROL, NUMBER);
+    let room = ((ui.available_width() - 2.0 * size::control() - 5.0 * GAP) / 2.0 - size::ICON).clamp(size::control(), NUMBER);
     for ((icon, name, key), value) in [("stroke-left", "Left Here", "left"), ("stroke-right", "Right Here", "right")].into_iter().zip(now) {
         let sign = sign(ui, icon, name, size::ICON);
         if let Some(new) = Num::shared(name, value).decimals(1).held(sign).between(0.0, f64::MAX).tip(name).show(ui, room) {

@@ -44,7 +44,7 @@ impl Offer {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, room: Rect, typed: &str, search: &Value, nothing: &str) -> Option<Taken> {
         let look = Look::of(ui);
         let typed = typed.trim();
-        let line = |top: f32| Rect::from_min_size(pos2(room.left(), top), vec2(room.width(), size::CONTROL));
+        let line = |top: f32| Rect::from_min_size(pos2(room.left(), top), vec2(room.width(), size::control()));
         let answer = match typed.is_empty() || typed.len() > LONGEST {
             true => None,
             false => self.found.get(ui, cx, "glyph.find", &json!({ "query": typed, "limit": MOST })),
@@ -77,12 +77,12 @@ impl Offer {
         let in_font = |glyph: &Value| glyph.get("inFont").and_then(Value::as_bool) == Some(true);
         let heading = if found.iter().any(in_font) { "Not in this list" } else { "Not in the font" };
         words_in(ui, line(room.top()), heading, FontId::proportional(size::SMALL), look.quiet, egui::Align2::CENTER_CENTER);
-        let mut top = room.top() + size::CONTROL + gap::XS;
+        let mut top = room.top() + size::control() + gap::xs();
         let mut taken = None;
         for (at, glyph) in found.iter().take(MOST).enumerate() {
             let said = |key: &str| glyph.get(key).and_then(Value::as_str).unwrap_or_default();
             let name = said("name");
-            let row = Rect::from_min_size(pos2(room.left(), top), vec2(room.width(), ROW));
+            let row = Rect::from_min_size(pos2(room.left(), top), vec2(room.width(), size::row(ROW)));
             top = row.bottom();
             let response = ui.interact(row, ui.scope_id().with(("offer", at)), Sense::hover());
             if at > 0 {
@@ -90,9 +90,10 @@ impl Offer {
             }
             let character = u32::from_str_radix(said("unicode"), 16).ok().and_then(char::from_u32);
             let character = character.filter(|c| !c.is_control() && !c.is_whitespace());
-            let square = Rect::from_min_size(row.min, vec2(ROW, ROW)).shrink(3.0);
+            let square = Rect::from_min_size(row.min, vec2(size::row(ROW), size::row(ROW))).shrink(3.0);
             picture(ui, square, cx.letters, doc, name, master, character);
-            let words = Rect::from_min_max(pos2(square.right() + gap::S, row.top() + 4.0), pos2(row.right() - BUTTON - gap::XS, row.bottom() - 4.0));
+            let words =
+                Rect::from_min_max(pos2(square.right() + gap::s(), row.top() + 4.0), pos2(row.right() - BUTTON - gap::xs(), row.bottom() - 4.0));
             let (upper, lower) = words.split_top_bottom_at_y(words.center().y);
             name_in(ui, upper, name, FontId::proportional(size::WORDS), look.text, egui::Align2::LEFT_CENTER);
             words_in(ui, lower, said("what"), FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);
@@ -105,13 +106,13 @@ impl Offer {
             }
         }
         if there.len() > found.iter().take(MOST).filter(|glyph| in_font(glyph)).count() {
-            let foot = line(top + gap::S);
+            let foot = line(top + gap::s());
             let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).layout(Layout::top_down(Align::Center)).id_salt("offer.all"));
             return if button(&mut foot, &format!("Show All {}", there.len())) { Some(Taken::All) } else { taken };
         }
         let total = answer.as_ref().and_then(|answer| answer.get("total")).and_then(Value::as_u64).unwrap_or(0);
         if found.len() > MOST || (list("typed").is_none() && total > MOST as u64) {
-            let foot = line(top + gap::S);
+            let foot = line(top + gap::s());
             let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).layout(Layout::top_down(Align::Center)).id_salt("offer.more"));
             if button(&mut foot, "Add Glyphs\u{2026}") {
                 let text = typed.to_owned();

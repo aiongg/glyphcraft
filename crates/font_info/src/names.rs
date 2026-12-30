@@ -54,7 +54,7 @@ impl Names {
         } else {
             return None;
         }
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
         run
     }
 
@@ -97,7 +97,7 @@ impl Names {
         let mut speak = false;
         ui.push_id(label, |ui| {
             row(ui, label, |ui| {
-                let width = ui.available_width() - size::CONTROL - gap::S;
+                let width = ui.available_width() - size::control() - gap::s();
                 if let Some(text) = Line::new(label, Some(main)).cursor(cursor).show(ui, width).filter(|text| text != main) {
                     *run = set(key, what, MAIN, text.trim());
                 }
@@ -108,7 +108,7 @@ impl Names {
             let language = languages::name(tag);
             ui.push_id((label, *tag), |ui| {
                 row(ui, &format!("    {language}"), |ui| {
-                    let width = ui.available_width() - size::CONTROL - gap::S;
+                    let width = ui.available_width() - size::control() - gap::s();
                     let typed = Line::new(language, Some(text)).show(ui, width).filter(|typed| !typed.trim().is_empty());
                     if let Some(typed) = typed {
                         *run = set(key, what, tag, typed.trim());

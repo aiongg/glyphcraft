@@ -291,21 +291,21 @@ fn bar(ui: &mut Ui, open: &Open<'_>, unlike: &Unlike, (color, ink): (Color32, Co
     let (left, right) = crate::behind::sides(open);
     let (left, right) = (open.at(left, 0.0).x, open.at(right, 0.0).x);
     let galley = ui.painter().layout_no_wrap(unlike.words.clone(), FontId::proportional(size::SMALL), ink);
-    let said = open.page.em(open.row) >= ROOMY && galley.size().x + 2.0 * gap::S < room.width();
+    let said = open.page.em(open.row) >= ROOMY && galley.size().x + 2.0 * gap::s() < room.width();
     // The highest of the letter's heights, its drawing and its anchors.
     let drawn = open.outline().map_or(f64::MIN, |path| kurbo::Shape::bounding_box(&*path).y1);
     let anchors = open.layer.anchors.iter().map(|anchor| anchor.y).fold(f64::MIN, f64::max);
     let highest = crate::behind::top(open).max(drawn).max(anchors);
     let above = if drawn.max(anchors) >= crate::behind::top(open) { ANCHOR_ROOM } else { 0.0 };
-    let least = room.top() + BAR + if said { galley.size().y + 2.0 * gap::XS } else { 0.0 };
-    let top = (open.at(0.0, highest).y - above).clamp(least, (room.bottom() - gap::S).max(least));
+    let least = room.top() + BAR + if said { galley.size().y + 2.0 * gap::xs() } else { 0.0 };
+    let top = (open.at(0.0, highest).y - above).clamp(least, (room.bottom() - gap::s()).max(least));
     let painter = ui.painter();
     let bar = Rect::from_x_y_ranges(left.min(right)..=left.max(right), top - BAR..=top);
     painter.rect_filled(bar, 0.0, color);
     if said {
-        let place = Align2::CENTER_BOTTOM.anchor_size(pos2(bar.center().x, bar.top() - gap::XS), galley.size());
+        let place = Align2::CENTER_BOTTOM.anchor_size(pos2(bar.center().x, bar.top() - gap::xs()), galley.size());
         // Whole inside the page, however far the letter is moved to a side.
-        let aside = (room.left() + gap::S - place.left()).max(0.0) - (place.right() - room.right() + gap::S).max(0.0);
+        let aside = (room.left() + gap::s() - place.left()).max(0.0) - (place.right() - room.right() + gap::s()).max(0.0);
         let place = place.translate(vec2(aside, 0.0));
         painter.rect_filled(place.expand(2.0), 2.0, look.paper);
         painter.galley(place.min, galley, ink);

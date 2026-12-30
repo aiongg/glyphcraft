@@ -120,22 +120,22 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection, row: Option
         let galley = painter.layout_no_wrap(own.glyph.chars().take(60).collect(), FontId::proportional(size::SMALL), color);
         // With the link on: its sign, and in how many other glyphs a change is made too.
         let more = linked.map(|count| painter.layout_no_wrap(format!("in {count} more"), FontId::proportional(size::SMALL), color));
-        let sign = more.as_ref().map_or(0.0, |more| more.size().x + size::ICON + gap::S);
+        let sign = more.as_ref().map_or(0.0, |more| more.size().x + size::ICON + gap::s());
         // Above the handles of the box around it, and in sight while the shape is.
         let place = Align2::RIGHT_BOTTOM.anchor_size(corner - vec2(0.0, 12.0), galley.size() + vec2(sign, 0.0));
-        let low = room.top() + gap::S;
+        let low = room.top() + gap::s();
         let place = if place.top() < low { place.translate(vec2(0.0, low - place.top())) } else { place };
         if taken.iter().any(|other| other.intersects(place)) {
             continue;
         }
         taken.push(place);
         painter.rect_filled(place.expand2(vec2(3.0, 1.0)), 3.0, look.paper.gamma_multiply(0.85));
-        let after = place.min + vec2(galley.size().x + gap::XS, 0.0);
+        let after = place.min + vec2(galley.size().x + gap::xs(), 0.0);
         painter.galley(place.min, galley, color);
         if let Some(more) = more {
             let middle = after + vec2(size::ICON / 2.0, place.height() / 2.0);
             glyphcraft_kit::icons::paint(painter, middle, "link", size::ICON, color);
-            painter.galley(after + vec2(size::ICON + gap::XS, 0.0), more, color);
+            painter.galley(after + vec2(size::ICON + gap::xs(), 0.0), more, color);
         }
     }
 }
@@ -276,7 +276,7 @@ pub(crate) fn anchors(ui: &Ui, open: &Open<'_>, selection: &Selection) {
             let name: String = anchor.name.chars().take(60).collect();
             let color = if chosen { look.hand } else { look.quiet };
             let galley = painter.layout_no_wrap(name, FontId::proportional(size::SMALL), color);
-            let away = half + gap::XS;
+            let away = half + gap::xs();
             // Beside its anchor, else further out.
             let around = |away: f32| {
                 [

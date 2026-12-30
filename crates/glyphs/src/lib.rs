@@ -104,7 +104,7 @@ struct Glyphs {
 impl Part for Glyphs {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let room = ui.max_rect();
-        let (page, foot) = room.split_top_bottom_at_y(room.bottom() - size::FOOT);
+        let (page, foot) = room.split_top_bottom_at_y(room.bottom() - size::foot());
         self.lister.with_missing = self.show != Show::Table;
         let mut list = self.lister.list(ui, cx);
         // *Show in Glyphs View* lets go of the filter instead, when it hides what is selected.
@@ -147,7 +147,7 @@ impl Glyphs {
         // An expression, and words of a note, name no glyph.
         let names = self.lister.problem.is_none() && !overview.regex && overview.field != Some("note") && !overview.search.trim().is_empty();
         if !names {
-            let line = Rect::from_center_size(page.center(), egui::vec2(page.width() * 0.8, size::CONTROL));
+            let line = Rect::from_center_size(page.center(), egui::vec2(page.width() * 0.8, size::control()));
             words_in(ui, line, &words, egui::FontId::proportional(size::WORDS), Look::of(ui).quiet, egui::Align2::CENTER_CENTER);
             return;
         }

@@ -10,7 +10,7 @@ use glyphcraft_kit::{Cx, Ui, Value, json, size};
 use glyphcraft_widgets::fields::Num;
 
 use super::path::{path, sides};
-use crate::head::{NUMBER, SIGN, plain_row, row, sign};
+use crate::head::{NUMBER, plain_row, row, sign, sign_wide};
 
 /// Sides that differ by less than this are the same width.
 const SAME: f64 = 0.05;
@@ -40,7 +40,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
     let [left, right] = chosen.point.sides;
     let id = Id::new(("width point sides", chosen.glyph, chosen.place));
     width(ui, id, [Some(left), Some(right)], &set, |ui| {
-        ui.add_space((ui.available_width() - size::CONTROL).max(0.0));
+        ui.add_space((ui.available_width() - size::control()).max(0.0));
         if icon_button(ui, "trash", "Remove Width Point", true) {
             run("path.removePenPoints", json!({"widthPoints": [[shape, node, index]]}));
         }
@@ -49,7 +49,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
         angle(ui, Some(chosen.point.pen.angle), &set);
         // The share of the path's length before the point.
         let along = path(&chosen.layer.shapes, shape).and_then(|path| width_points::along(&path.resolved(), node, chosen.point.at));
-        let place = sign(ui, "arrows-across", "Place on the Path", SIGN);
+        let place = sign(ui, "arrows-across", "Place on the Path", sign_wide());
         let field = Num::shared("Place", along.map(|along| along * 100.0)).decimals(1).unit("%").tip("Place on the Path");
         if let Some(new) = field.held(place).between(0.0, 100.0).show(ui, NUMBER) {
             set(json!({"along": (new / 100.0).clamp(0.0, 1.0)}));
@@ -64,13 +64,13 @@ pub(super) fn width(ui: &mut Ui, id: Id, now: [Option<f64>; 2], set: &dyn Fn(Val
     let [left, right] = now;
     let differ = !matches!((left, right), (Some(left), Some(right)) if (left - right).abs() < SAME);
     let open = differ || ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
-    plain_row(ui, size::CONTROL, |ui| {
+    plain_row(ui, size::control(), |ui| {
         if open {
             if let Some((key, new)) = sides(ui, now) {
                 set(json!({ key: new }));
             }
         } else {
-            let place = sign(ui, "stroke-width", "Width", SIGN);
+            let place = sign(ui, "stroke-width", "Width", sign_wide());
             let field = Num::shared("Width", left.zip(right).map(|(left, right)| left + right));
             if let Some(new) = field.held(place).between(0.0, f64::MAX).decimals(1).tip("Width").show(ui, NUMBER) {
                 let side = new.max(0.0) / 2.0;
@@ -104,9 +104,9 @@ pub(super) fn angle(ui: &mut Ui, now: Option<f64>, set: &dyn Fn(Value)) {
 /// How the width changes before and after.
 pub(super) fn rates(ui: &mut Ui, now: [Option<f64>; 2], set: &dyn Fn(Value)) {
     let fields = [("rate-before", "Rate Before", "rateBefore"), ("rate-after", "Rate After", "rateAfter")];
-    plain_row(ui, size::CONTROL, |ui| {
+    plain_row(ui, size::control(), |ui| {
         for ((icon, name, key), value) in fields.into_iter().zip(now) {
-            let place = sign(ui, icon, name, SIGN);
+            let place = sign(ui, icon, name, sign_wide());
             let field = Num::shared(name, value).decimals(2).held(place).between(MIN_RATE, MAX_RATE).tip(name);
             if let Some(new) = field.show(ui, NUMBER) {
                 set(json!({ key: new.clamp(MIN_RATE, MAX_RATE) }));

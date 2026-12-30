@@ -134,17 +134,17 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
         group.height = (*panel == PROPERTIES && right.contains(&LAYERS)).then_some(PROPERTIES_OPEN);
         group
     };
-    let left = Column::new(left.iter().map(group).collect()).with_width(size::LEFT);
-    let open = Column::new(right.iter().map(group).collect()).with_width(size::RIGHT);
+    let left = Column::new(left.iter().map(group).collect()).with_width(size::left());
+    let open = Column::new(right.iter().map(group).collect()).with_width(size::right());
     let open_already = |panel: &PanelId| right.contains(panel) || (tabbed && *panel == GLYPH_INFO);
     let icons = ICONS.iter().take(IN_COLUMN).filter(|(panel, ..)| Some(*panel) != without && !open_already(panel));
     let icons = icons.map(|(panel, ..)| group(panel));
-    let icons = Column::new(icons.collect()).with_width(size::RIGHT).with_iconic(true);
+    let icons = Column::new(icons.collect()).with_width(size::right()).with_iconic(true);
     // Columns are named from the edge of the window inwards.
     let end = Node::dock(DockEdge::End, vec![open, icons]);
-    let rest = Node::split(Axis::X, SplitSize::FixedSecond(size::RIGHT + COLUMN), Node::tabs(vec![PAGE], 0), end);
+    let rest = Node::split(Axis::X, SplitSize::FixedSecond(size::right() + COLUMN), Node::tabs(vec![PAGE], 0), end);
     let start = Node::dock(DockEdge::Start, vec![left]);
-    Workspace::new(Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(size::LEFT), start, rest)), Vec::new()))
+    Workspace::new(Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(size::left()), start, rest)), Vec::new()))
 }
 
 /// Every panel that can be moved.
@@ -187,15 +187,15 @@ impl PanelSpecs<PanelId> for Specs {
         match ICONS.iter().find(|(id, ..)| id == panel) {
             // craft can't measure what a part draws: without a size a panel that is pulled out has no room for it.
             Some((_, icon, height)) => {
-                let spec = spec.icon(IconSpec::svg(icons::id(icon))).float_size(vec2(size::RIGHT, height.min(PULLED_OUT)));
+                let spec = spec.icon(IconSpec::svg(icons::id(icon))).float_size(vec2(size::right(), height.min(PULLED_OUT)));
                 // Panels that stand open under each other share the column. With a height each they would not.
                 let beside_icon = self.icons.contains(panel) && !FITTED.contains(panel);
                 // A window of its own is as wide as a column, in the points of the text size, so that it grows with it.
-                let least = if self.apart.contains(panel) || *panel == LAYERS { size::RIGHT } else { NARROWEST };
+                let least = if self.apart.contains(panel) || *panel == LAYERS { size::right() } else { NARROWEST };
                 let spec = spec.limits(SizeLimits::at_least(vec2(least, 0.0)));
                 if beside_icon { spec.heights(DockHeights::new(*height)) } else { spec }
             }
-            None => spec.limits(SizeLimits::at_least(vec2(if *panel == LAYERS { size::RIGHT } else { NARROWEST }, 0.0))),
+            None => spec.limits(SizeLimits::at_least(vec2(if *panel == LAYERS { size::right() } else { NARROWEST }, 0.0))),
         }
     }
 
@@ -234,7 +234,7 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
             glyphcraft_kit::controls::panel_over(ui);
             // With its tab above and its edge.
             let own = ui.max_rect().expand(COVER_EDGE);
-            self.cover = Some(Rect::from_min_max(own.min - vec2(0.0, size::TABS), own.max));
+            self.cover = Some(Rect::from_min_max(own.min - vec2(0.0, size::tabs()), own.max));
         }
         if pulled_out {
             apart::hand_over(ui, self.clips);
@@ -266,7 +266,7 @@ impl Panels<'_, '_> {
     fn content(&mut self, panel: &PanelId, outer: &mut Ui) {
         let room = outer.max_rect();
         outer.painter().rect_filled(room, 0.0, Look::of(outer).pane);
-        let ui = &mut outer.new_child(egui::UiBuilder::new().max_rect(room.shrink(gap::S)).id_salt(panel.0));
+        let ui = &mut outer.new_child(egui::UiBuilder::new().max_rect(room.shrink(gap::s())).id_salt(panel.0));
         if *panel == GLYPHS
             && self.cx.tab().is_none()
             && let Some(sidebar) = self.parts.sidebar(self.registry)
@@ -291,7 +291,7 @@ impl Panels<'_, '_> {
         let before = shown.data(|data| data.get_temp::<f32>(key)).filter(|_| held);
         let needs = if took < room - SPARE / 2.0 { took } else { before.unwrap_or_else(|| self.measure(panel, outer, shown.max_rect())) };
         shown.data_mut(|data| data.insert_temp(key, needs));
-        outer.set_min_height(needs + SPARE + 2.0 * gap::S);
+        outer.set_min_height(needs + SPARE + 2.0 * gap::s());
     }
 
     fn measure(&mut self, panel: &PanelId, outer: &mut Ui, place: Rect) -> f32 {
@@ -307,13 +307,13 @@ impl Panels<'_, '_> {
     }
 
     fn page(&mut self, ui: &mut Ui, rect: Rect) {
-        let (row, rest) = rect.split_top_bottom_at_y(rect.top() + size::TABS);
+        let (row, rest) = rect.split_top_bottom_at_y(rect.top() + size::tabs());
         let lines = self.cx.tab().is_some();
         let light = if lines { self.lit.letter } else { self.lit.glyphs };
         timed("tabs", || tabs::show(ui, row, self.tabs, self.cx));
         let part = if lines { &mut self.parts.canvas } else { &mut self.parts.glyphs };
         set_apart(ui.ctx(), self.lit.page.map(|page| page.drawn.background));
-        let bar = if self.floating { bar::FLOATING } else { 0.0 };
+        let bar = if self.floating { bar::floating_high() } else { 0.0 };
         glyphcraft_kit::cx::set_floor(ui, bar);
         // The Glyphs view keeps the room free: its last row would lie under the bar.
         let full = rest;
@@ -352,10 +352,10 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
     let font = egui::FontId::proportional(size::WORDS);
     let galley = ui.painter().layout(say.clone(), font.clone(), look.pane, (rect.width() * 0.6).max(120.0));
     let label = help.map(|label| ui.painter().layout_no_wrap(label.to_owned(), font, look.pane));
-    let end = label.as_ref().map_or(0.0, |label| label.size().x + gap::M + 2.0 * gap::S);
-    let inner = vec2(galley.size().x + end, galley.size().y.max(if help.is_some() { size::CONTROL - gap::XS } else { 0.0 }));
-    let foot = rect.bottom() - size::FOOT - gap::M;
-    let own = Rect::from_center_size(pos2(rect.center().x, foot - inner.y / 2.0), inner).expand2(vec2(gap::M, gap::S));
+    let end = label.as_ref().map_or(0.0, |label| label.size().x + gap::m() + 2.0 * gap::s());
+    let inner = vec2(galley.size().x + end, galley.size().y.max(if help.is_some() { size::control() - gap::xs() } else { 0.0 }));
+    let foot = rect.bottom() - size::foot() - gap::m();
+    let own = Rect::from_center_size(pos2(rect.center().x, foot - inner.y / 2.0), inner).expand2(vec2(gap::m(), gap::s()));
     // Over the panels that are folded out and over dialogs: they would cover the words.
     let area = egui::Area::new(egui::Id::unique("said over")).order(egui::Order::Tooltip).fixed_pos(own.min).constrain(false).fade_in(false);
     let pressed = area.show(ui.ctx(), |ui| {
@@ -363,11 +363,13 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
         ui.interact(own, egui::Id::unique("said"), egui::Sense::hover())
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, say.as_str()));
         ui.painter().rect_filled(own, size::RADIUS, look.text);
-        ui.painter().galley(pos2(own.left() + gap::M, own.center().y - galley.size().y / 2.0), galley, look.pane);
+        ui.painter().galley(pos2(own.left() + gap::m(), own.center().y - galley.size().y / 2.0), galley, look.pane);
         let mut pressed = false;
         if let (Some(label), Some(name)) = (label, help) {
-            let place =
-                Rect::from_min_max(pos2(own.right() - gap::S - label.size().x - 2.0 * gap::S, own.top() + gap::XS), own.max - vec2(gap::S, gap::XS));
+            let place = Rect::from_min_max(
+                pos2(own.right() - gap::s() - label.size().x - 2.0 * gap::s(), own.top() + gap::xs()),
+                own.max - vec2(gap::s(), gap::xs()),
+            );
             let response = ui.interact(place, egui::Id::unique("said help"), egui::Sense::click());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
             let strength = if response.hovered() { 0.9 } else { 0.45 };

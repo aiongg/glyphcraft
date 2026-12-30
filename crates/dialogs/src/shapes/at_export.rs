@@ -99,7 +99,7 @@ impl Part for AtExport {
             }
             ui.ctx().request_repaint();
         }
-        ui.add_space(glyphcraft_kit::gap::S);
+        ui.add_space(glyphcraft_kit::gap::s());
         let selected = format!("Selected {}", handed.letters.len());
         let off: &[usize] = if handed.letters.is_empty() { &[1] } else { &[] };
         let only = self.only;
@@ -146,7 +146,7 @@ impl Part for AtExport {
 fn head(ui: &mut Ui, name: &str, value: &str, styles: usize) {
     let look = Look::of(ui);
     ui.horizontal(|ui| {
-        ui.set_min_height(size::CONTROL);
+        ui.set_min_height(size::control());
         ui.label(egui::RichText::new(name).strong().size(size::WORDS).color(look.text));
         ui.label(egui::RichText::new(value).size(size::WORDS).color(look.quiet));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

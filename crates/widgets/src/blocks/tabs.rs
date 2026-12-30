@@ -12,7 +12,7 @@ const TRACK: f32 = 2.0;
 
 /// [`Tabs`] that share `width`; gives the place of the one picked.
 pub fn segments(ui: &mut Ui, name: &str, now: usize, choices: &[&str], width: f32) -> Option<usize> {
-    ui.allocate_ui(vec2(width, size::CONTROL), |ui| Tabs::new(name, choices, now).show(ui)).inner
+    ui.allocate_ui(vec2(width, size::control()), |ui| Tabs::new(name, choices, now).show(ui)).inner
 }
 
 pub struct Tabs<'a> {
@@ -107,11 +107,11 @@ impl<'a> Tabs<'a> {
         let bold = font_as(ui, Face::Bold, size::WORDS);
         let mut widths: Vec<f32> = Vec::with_capacity(count);
         if self.fitted {
-            let word = |name: &&str| ui.painter().layout_no_wrap((*name).to_owned(), bold.clone(), look.text).size().x.ceil() + 2.0 * gap::M;
+            let word = |name: &&str| ui.painter().layout_no_wrap((*name).to_owned(), bold.clone(), look.text).size().x.ceil() + 2.0 * gap::m();
             match self.pictured() {
-                true => widths.resize(count, self.each.unwrap_or(size::ICON + 2.0 * gap::S)),
+                true => widths.resize(count, self.each.unwrap_or(size::ICON + 2.0 * gap::s())),
                 false => widths.extend(self.names.iter().enumerate().map(|(at, name)| match self.letters_of(at) {
-                    Some((drawn, letters)) => set(ui, None, drawn, letters, look.text).ceil() + 2.0 * gap::M,
+                    Some((drawn, letters)) => set(ui, None, drawn, letters, look.text).ceil() + 2.0 * gap::m(),
                     None => word(name),
                 })),
             }
@@ -121,7 +121,7 @@ impl<'a> Tabs<'a> {
             let names: Vec<String> = self.names.iter().map(|name| (*name).to_owned()).collect();
             return pick(ui, self.name, self.now.unwrap_or(0), &names, size::STATE).filter(|at| self.now != Some(*at));
         }
-        let (track, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
+        let (track, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
         if !self.fitted {
             widths.resize(count, (track.width() - 2.0 * TRACK) / count as f32);
         }
@@ -153,7 +153,7 @@ impl<'a> Tabs<'a> {
             } else if let Some(icon) = self.icons.and_then(|icons| icons.get(at)) {
                 icons::paint(ui.painter(), place.center(), icon, size::ICON, ink);
             } else if let Some((drawn, letters)) = self.letters_of(at) {
-                set(ui, Some(place.shrink2(vec2(gap::M, 0.0))), drawn, letters, ink);
+                set(ui, Some(place.shrink2(vec2(gap::m(), 0.0))), drawn, letters, ink);
             } else {
                 words_as_in(ui, place, name, if on { Face::Bold } else { Face::Plain }, size::WORDS, ink, Align2::CENTER_CENTER);
             }
@@ -188,7 +188,7 @@ fn set(ui: &Ui, place: Option<Rect>, drawn: Drawn<'_>, letters: &[&str], ink: Co
     let mut x = 0.0;
     for letter in letters {
         if letter.is_empty() {
-            x += gap::XS;
+            x += gap::xs();
         } else if let Some(width) = advance(drawn, letter).filter(|_| drawn.has(letter)) {
             if let Some(place) = place {
                 letter_at(ui.painter(), drawn, letter, pos2(place.left() + x, place.center().y + em * 0.3), em, ink);

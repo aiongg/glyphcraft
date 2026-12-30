@@ -230,7 +230,7 @@ impl Part for AutoKern {
             (None, None) => String::new(),
         };
         self.settings(ui, cx, &said);
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         let drawn = Drawn::of(cx);
         let Some(Ok(found)) = worked.as_deref() else {
             PairRows::new(&[]).waiting(if worked.is_some() || problem.is_some() { 1 } else { ROWS }).show(ui, drawn);

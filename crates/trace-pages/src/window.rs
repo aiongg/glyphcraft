@@ -196,8 +196,8 @@ impl TracePages {
                 }
                 own.on_hover_text(name.as_str());
             }
-            let (row, _) = ui.allocate_exact_size(vec2(LIST, size::CONTROL), Sense::hover());
-            let middle = Rect::from_center_size(row.center(), vec2(2.0 * size::CONTROL + gap::XS, size::CONTROL));
+            let (row, _) = ui.allocate_exact_size(vec2(LIST, size::control()), Sense::hover());
+            let middle = Rect::from_center_size(row.center(), vec2(2.0 * size::control() + gap::xs(), size::control()));
             at_buttons(ui, middle, |ui| {
                 if icon_button(ui, "plus", "Add Pages…", true) {
                     Self::pick_scans(cx);
@@ -224,12 +224,12 @@ impl TracePages {
     fn settings(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, sheet: &Sheet) {
         let look = Look::of(ui);
         let words = FontId::proportional(size::WORDS);
-        let row = |at: f32| Rect::from_min_size(rect.min + vec2(0.0, at), vec2(rect.width(), size::CONTROL + 2.0));
+        let row = |at: f32| Rect::from_min_size(rect.min + vec2(0.0, at), vec2(rect.width(), size::control() + 2.0));
         let label = |ui: &Ui, row: Rect, name: &str| words_in(ui, row, name, words.clone(), look.text, Align2::LEFT_CENTER);
         let value = |ui: &Ui, row: Rect, value: &str, colour| words_in(ui, row, value, words.clone(), colour, Align2::RIGHT_CENTER);
         self.kinds(ui, row(0.0));
 
-        let mut top = ROW + 2.0;
+        let mut top = size::row(ROW) + 2.0;
         label(ui, row(top), "Script");
         let script = self.work.script().unwrap_or(self.state.script);
         let names: Vec<String> = Script::ALL.iter().map(|script| format!("{script:?}")).collect();
@@ -251,7 +251,7 @@ impl TracePages {
         let dot = now.1.smallest_dot.or(ink.map(|ink| ink.smallest_dot)).unwrap_or(0.0);
         let of = sheet.id.to_string();
         let mut number = |ui: &mut Ui, name: &str, num: Num<'_>| {
-            top += ROW;
+            top += size::row(ROW);
             label(ui, row(top), name);
             let mut entered = None;
             at(ui, row(top).with_min_x(rect.right() - 112.0), name, |ui| entered = num.of(&of).show(ui, 112.0));
@@ -270,23 +270,23 @@ impl TracePages {
             self.wanted = Some((sheet.id, now, ui.input(|input| input.time)));
         }
 
-        top += ROW - 6.0;
+        top += size::row(ROW) - 6.0;
         ui.painter().hline(rect.x_range(), rect.top() + top, look.rule());
         top += 14.0;
         label(ui, row(top), "Letters");
         let letters: usize = sheet.lines.iter().map(|line| line.letters.len()).sum();
         value(ui, row(top), &letters.to_string(), look.text);
-        top += ROW;
+        top += size::row(ROW);
         label(ui, row(top), "Typed");
         let typed = sheet.lines.iter().filter(|line| line.typed.is_some()).count();
         value(ui, row(top), &format!("{typed} of {} lines", sheet.lines.len()), look.quiet);
         let doubtful = count_doubtful(sheet);
         if doubtful > 0 {
-            top += ROW;
+            top += size::row(ROW);
             let place = row(top);
             icons::paint(ui.painter(), pos2(place.left() + 8.0, place.center().y), "warning", size::ICON, look.warn);
             words_in(ui, place.with_min_x(place.left() + 23.0), &format!("{doubtful} doubtful"), words.clone(), look.warn, Align2::LEFT_CENTER);
-            let buttons = place.with_min_x(place.right() - 2.0 * size::CONTROL - gap::XS);
+            let buttons = place.with_min_x(place.right() - 2.0 * size::control() - gap::xs());
             at_buttons(ui, buttons, |ui| {
                 if icon_button(ui, "move-up", "Previous Doubtful Letter", true) {
                     self.page.next_doubtful(sheet, true);
@@ -296,7 +296,7 @@ impl TracePages {
                 }
             });
         }
-        top += ROW;
+        top += size::row(ROW);
         ui.scope_builder(UiBuilder::new().max_rect(row(top)).id_salt("paste").layout(Layout::top_down_justified(Align::Center)), |ui| {
             if button(ui, "Paste Text") {
                 self.pastes = true;
@@ -337,7 +337,7 @@ impl TracePages {
         }
         let count = self.comes(cx);
         ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("foot").layout(Layout::right_to_left(Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
+            ui.spacing_mut().item_spacing.x = gap::s();
             let words = match count {
                 0 => "Add Glyphs".to_owned(),
                 1 => "Add 1 Glyph".to_owned(),
@@ -355,7 +355,7 @@ impl TracePages {
                 }
             }
             if self.adds {
-                let (place, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+                let (place, _) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
                 turning(ui, place.center());
                 let words = format!("{} of {}", self.drawn.drawings.done(&self.outlines), self.letters.rows.count());
                 ui.label(egui::RichText::new(words).size(size::WORDS).color(look.quiet));
@@ -432,7 +432,7 @@ impl TracePages {
 
 fn at_buttons(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
     ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("buttons").layout(Layout::left_to_right(Align::Center)), |ui| {
-        ui.spacing_mut().item_spacing.x = gap::XS;
+        ui.spacing_mut().item_spacing.x = gap::xs();
         add(ui);
     });
 }
@@ -467,22 +467,26 @@ impl Part for TracePages {
             ui.painter().rect(rect, 0.0, look.hold.gamma_multiply(0.08), Stroke::new(2.0, look.hold), StrokeKind::Inside);
         }
 
-        let body = Rect::from_min_max(rect.min + vec2(SIDE, TOP), rect.max - vec2(SIDE, FOOT));
+        let body = Rect::from_min_max(rect.min + vec2(SIDE, size::row(TOP)), rect.max - vec2(SIDE, size::row(FOOT)));
         if self.state.sheets.is_empty() && self.work.is_idle() {
             let middle = body.center();
             let words = Rect::from_center_size(middle - vec2(0.0, 20.0), vec2(body.width(), 20.0));
             words_in(ui, words, "No Pages", FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
-            let place = Rect::from_center_size(middle + vec2(0.0, 12.0), vec2(110.0, size::CONTROL));
+            let place = Rect::from_center_size(middle + vec2(0.0, 12.0), vec2(110.0, size::control()));
             ui.scope_builder(UiBuilder::new().max_rect(place).layout(Layout::top_down(Align::Center)), |ui| {
                 if Button::new("Add Pages…".to_owned()).variant(Variant::PRIMARY).show(ui).clicked() && fresh(ui) {
                     Self::pick_scans(cx);
                 }
             });
-            self.foot(ui, cx, Rect::from_min_max(pos2(body.left(), body.bottom() + 14.0), pos2(body.right(), body.bottom() + 14.0 + size::CONTROL)));
+            self.foot(
+                ui,
+                cx,
+                Rect::from_min_max(pos2(body.left(), body.bottom() + 14.0), pos2(body.right(), body.bottom() + 14.0 + size::control())),
+            );
             return;
         }
 
-        let tabs = Rect::from_min_size(rect.min + vec2(SIDE, 14.0), vec2(rect.width() - 2.0 * SIDE, size::CONTROL));
+        let tabs = Rect::from_min_size(rect.min + vec2(SIDE, 14.0), vec2(rect.width() - 2.0 * SIDE, size::control()));
         let mut pressed = None;
         ui.scope_builder(UiBuilder::new().max_rect(tabs).id_salt("parts"), |ui| {
             pressed = page_tabs(ui, &PARTS, self.shown as usize);
@@ -520,7 +524,7 @@ impl Part for TracePages {
                     self.picks = picks;
                     self.fault = None;
                 }
-                self.kinds(ui, Rect::from_min_size(right.min, vec2(RIGHT, size::CONTROL + 2.0)));
+                self.kinds(ui, Rect::from_min_size(right.min, vec2(RIGHT, size::control() + 2.0)));
                 ui.painter().hline(right.x_range(), right.top() + 41.0, look.rule());
                 self.letters.show_place(ui, Rect::from_min_size(right.min + vec2(0.0, 56.0), vec2(RIGHT, PLACE)), &self.state);
             }
@@ -535,7 +539,7 @@ impl Part for TracePages {
             }
         }
         self.trace(ui, cx);
-        self.foot(ui, cx, Rect::from_min_max(pos2(body.left(), body.bottom() + 14.0), pos2(body.right(), body.bottom() + 14.0 + size::CONTROL)));
+        self.foot(ui, cx, Rect::from_min_max(pos2(body.left(), body.bottom() + 14.0), pos2(body.right(), body.bottom() + 14.0 + size::control())));
         // What was just asked for starts now.
         self.arrive(ui);
     }

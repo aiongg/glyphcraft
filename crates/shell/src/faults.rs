@@ -212,7 +212,7 @@ fn says_fault(ui: &mut Ui, cx: &Cx<'_>, name: &str, message: &str) -> bool {
         return says(ui, cx, name, message, row);
     }
     // The page begins at its edge; a panel has a margin already.
-    let left = if ui.max_rect().left() <= ui.clip_rect().left() { gap::M as i8 } else { 0 };
+    let left = if ui.max_rect().left() <= ui.clip_rect().left() { gap::m() as i8 } else { 0 };
     Frame::new().inner_margin(Margin { left, ..Margin::ZERO }).show(ui, |ui| says(ui, cx, name, message, row)).inner
 }
 
@@ -220,18 +220,18 @@ fn says(ui: &mut Ui, cx: &Cx<'_>, name: &str, message: &str, row: bool) -> bool 
     let words = RichText::new(sentence(name)).size(size::WORDS).color(Look::of(ui).text);
     if row {
         ui.label(words);
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
     } else {
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
         ui.label(words);
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
     }
     let buttons = |ui: &mut Ui| {
         if controls::button(ui, "Copy Report") {
             crash::copy(ui.ctx(), name, message);
             cx.say(crash::COPIED);
         }
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         controls::button(ui, "Open Again")
     };
     if row { buttons(ui) } else { ui.horizontal(buttons).inner }

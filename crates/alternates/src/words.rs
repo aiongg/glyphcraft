@@ -202,7 +202,7 @@ impl Words {
         let about = format!("{rtl} {} {words}", pen.master);
         let (master, typed) = (pen.master.to_owned(), words.clone());
         let found = self.set.get(ui, cx, &about, move |session| both(session, &master, &typed, rtl)).or_else(|| self.set.last(cx));
-        let room = rect.shrink2(vec2(gap::L + gap::XS, 0.0));
+        let room = rect.shrink2(vec2(gap::l() + gap::xs(), 0.0));
         let set = match found.as_deref() {
             Some(Ok(set)) => set,
             Some(Err(problem)) => {
@@ -319,16 +319,16 @@ impl Words {
         let look = Look::of(ui);
         ui.painter().rect_filled(rect, 0.0, look.pane);
         ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
-        let inner = rect.shrink2(vec2(gap::M, (rect.height() - size::CONTROL) / 2.0));
+        let inner = rect.shrink2(vec2(gap::m(), (rect.height() - size::control()) / 2.0));
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap::M;
+                ui.spacing_mut().item_spacing.x = gap::m();
                 if icon_toggle(ui, "letter-behind", "Show Original", self.behind) && fresh(ui) {
                     self.behind = !self.behind;
                 }
-                let (sign, _) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
+                let (sign, _) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
                 icons::paint(ui.painter(), sign.center(), "font-size", size::ICON, look.icon);
-                ui.spacing_mut().item_spacing.x = gap::XS;
+                ui.spacing_mut().item_spacing.x = gap::xs();
                 if let Some(points) = Num::new("Size", self.points).held(sign).between(*SIZES.start(), *SIZES.end()).show(ui, 72.0) {
                     self.points = points.clamp(*SIZES.start(), *SIZES.end());
                 }

@@ -6,7 +6,7 @@ use glyphcraft_kit::engine::fontinfo::warnings::family_of;
 use glyphcraft_kit::engine::model::{Font, Instance, axes};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::Answer;
-use glyphcraft_widgets::blocks::{FOUR_PLACES, FamilyPlace, PositionLine, Spread, drawn_word, drawn_word_width, four_places, warning};
+use glyphcraft_widgets::blocks::{FamilyPlace, PositionLine, Spread, drawn_word, drawn_word_width, four_places, four_places_wide, warning};
 use glyphcraft_widgets::fields::{Combo, Num, SEVERAL};
 use glyphcraft_widgets::form::warn;
 
@@ -28,13 +28,13 @@ fn base(one: &Instance) -> &str {
 }
 
 fn name_column(ui: &mut Ui, name: &str) {
-    let (place, _) = ui.allocate_exact_size(vec2(NAME, size::CONTROL), Sense::hover());
+    let (place, _) = ui.allocate_exact_size(vec2(NAME, size::control()), Sense::hover());
     words(ui, place, name, Look::of(ui).text);
 }
 
 fn line(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = gap::S;
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = gap::s();
         add(ui);
     });
 }
@@ -51,7 +51,7 @@ impl Exports {
         let mut speak = false;
         let more = Row::find(answer, "general", STYLE_NAMES);
         line(ui, |ui| {
-            let width = (ui.available_width() - size::CONTROL - gap::S).max(1.0);
+            let width = (ui.available_width() - size::control() - gap::s()).max(1.0);
             let draw = |ui: &Ui, place: Rect| {
                 let shapes = shapes.borrow();
                 let word = shapes.word(font, first_at, shown);
@@ -84,14 +84,14 @@ impl Exports {
         if !styles {
             return;
         }
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         line(ui, |ui| {
             let fixed = chosen.iter().all(|one| one.makes_static_font());
             if let Some(on) = check(ui, "In the static fonts", fixed) {
                 set_into(cx, hand, at.clone(), Some(on), None);
             }
             if !font.axes.is_empty() {
-                ui.add_space(gap::M);
+                ui.add_space(gap::m());
                 let variable = chosen.iter().all(|one| one.is_named_in_variable_fonts());
                 if let Some(on) = check(ui, "In the variable font", variable) {
                     set_into(cx, hand, at.clone(), None, Some(on));
@@ -116,13 +116,13 @@ impl Exports {
                 Some(format!("External is {}, the axis gives {} here.", rounded(stated), rounded(mapped)))
             })
             .collect();
-        let sign = if off.iter().any(Option::is_some) { size::ICON + gap::S } else { 0.0 };
-        let fields = 2.0 * (FIELD + gap::S) + sign;
+        let sign = if off.iter().any(Option::is_some) { size::ICON + gap::s() } else { 0.0 };
+        let fields = 2.0 * (FIELD + gap::s()) + sign;
         line(ui, |ui| {
             let room = (ui.available_width() - fields).max(0.0);
-            ui.allocate_exact_size(vec2(room, size::CONTROL), Sense::hover());
+            ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
             for head in ["Internal", "External"] {
-                let (place, _) = ui.allocate_exact_size(vec2(FIELD, size::CONTROL), Sense::hover());
+                let (place, _) = ui.allocate_exact_size(vec2(FIELD, size::control()), Sense::hover());
                 words(ui, place, head, Look::of(ui).quiet);
             }
         });
@@ -163,7 +163,7 @@ impl Exports {
             let by_ratio = tag == "opsz" && mapping.to_user(low) > 0.0;
             ui.push_id(tag, |ui| {
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), 56.0), Layout::left_to_right(Align::Max), |ui| {
-                    ui.spacing_mut().item_spacing.x = gap::S;
+                    ui.spacing_mut().item_spacing.x = gap::s();
                     name_column(ui, row.text("name"));
                     let width = (ui.available_width() - fields).max(40.0);
                     let line = PositionLine {
@@ -211,10 +211,10 @@ impl Exports {
                 hand.run(cx, "font.instance.syncStyleLinking", json!({}));
             }
         });
-        let beside = ui.available_width() >= NAME + MENU + FOUR_PLACES + 2.0 * gap::M;
+        let beside = ui.available_width() >= NAME + MENU + four_places_wide() + 2.0 * gap::m();
         if beside {
             ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
-                let left = (ui.available_width() - FOUR_PLACES - gap::M).max(1.0);
+                let left = (ui.available_width() - four_places_wide() - gap::m()).max(1.0);
                 ui.allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(left);
                     classes(ui, cx, hand, answer, of, font);

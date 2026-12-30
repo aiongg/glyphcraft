@@ -64,11 +64,11 @@ pub struct GlyphList {
 impl Part for GlyphList {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let room = ui.available_rect_before_wrap();
-        let (list, foot) = room.split_top_bottom_at_y((room.bottom() - size::FOOT).max(room.top()));
+        let (list, foot) = room.split_top_bottom_at_y((room.bottom() - size::foot()).max(room.top()));
         ui.scope_builder(UiBuilder::new().max_rect(list), |ui| self.list(ui, cx));
         ui.painter().hline(foot.x_range(), foot.top() + 0.5, Look::of(ui).rule());
         let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).layout(Layout::right_to_left(Align::Center)).id_salt("foot"));
-        foot.add_space(gap::XS);
+        foot.add_space(gap::xs());
         if icon_button(&mut foot, "plus", "Add Glyphs\u{2026}", cx.doc().is_some()) {
             cx.open(ADD_GLYPHS);
         }
@@ -78,9 +78,9 @@ impl Part for GlyphList {
 impl GlyphList {
     fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some((doc, master)) = cx.doc().zip(cx.master()) else { return };
-        ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
+        ui.spacing_mut().item_spacing = vec2(gap::xs(), gap::s());
         ui.horizontal(|ui| {
-            let width = (ui.available_width() - size::CONTROL - gap::XS).max(0.0);
+            let width = (ui.available_width() - size::control() - gap::xs()).max(0.0);
             self.entered |= search_entered(ui, "Find Glyph", &mut self.typed, false, width).1;
             self.funnel(ui);
         });
@@ -268,13 +268,20 @@ impl GlyphList {
         let text = names.join(" › ");
         let look = Look::of(ui);
         let font = FontId::proportional(size::SMALL);
-        let beside = 3.0 * gap::S + size::ICON;
+        let beside = 3.0 * gap::s() + size::ICON;
         let wide = ui.painter().layout_no_wrap(text.clone(), font.clone(), look.text).size().x.ceil();
-        let (rect, response) = ui.allocate_exact_size(vec2((wide + beside).min(ui.available_width()), size::CONTROL), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2((wide + beside).min(ui.available_width()), size::control()), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Remove Filter {text}")));
         ui.painter().rect_filled(rect, size::RADIUS, if response.hovered() { look.hover } else { look.band });
-        words_in(ui, rect.with_min_x(rect.left() + gap::S).with_max_x(rect.right() - beside + gap::S), &text, font, look.text, Align2::LEFT_CENTER);
-        icons::paint(ui.painter(), pos2(rect.right() - gap::S - size::ICON / 2.0, rect.center().y), "close", size::ICON, look.icon);
+        words_in(
+            ui,
+            rect.with_min_x(rect.left() + gap::s()).with_max_x(rect.right() - beside + gap::s()),
+            &text,
+            font,
+            look.text,
+            Align2::LEFT_CENTER,
+        );
+        icons::paint(ui.painter(), pos2(rect.right() - gap::s() - size::ICON / 2.0, rect.center().y), "close", size::ICON, look.icon);
         if response.on_hover_text("Remove Filter").clicked() {
             self.entry = 0;
         }

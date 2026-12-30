@@ -290,7 +290,7 @@ pub(crate) fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
 /// search, and `gray` stands in it while it is empty. Unlike a search field it leaves Esc to its dialog.
 pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
     let field = live(name, words, gray, MOST).leading(IconSpec::svg(icons::id("search")));
-    let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
+    let out = room(ui, width, size::control(), |ui| field.show(ui));
     grant(ui, cursor, &out.response);
 }
 
@@ -299,7 +299,7 @@ pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: 
 pub fn searching(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
     let field = TextField::search(name.to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(MOST);
     let field = field.placeholder(gray.to_owned()).id_salt(name.to_owned());
-    let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
+    let out = room(ui, width, size::control(), |ui| field.show(ui));
     grant(ui, cursor, &out.response);
     field::kept(ui, &out.response, Holds::Search);
 }
@@ -307,7 +307,7 @@ pub fn searching(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor
 /// The same as [`finding`] without the magnifier and for at most `most` letters. The cursor goes into it if there is a wish for it.
 pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usize, cursor: Option<&Cursor>, width: f32) {
     let field = live(name, words, gray, most);
-    let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
+    let out = room(ui, width, size::control(), |ui| field.show(ui));
     if let Some(cursor) = cursor {
         grant(ui, cursor, &out.response);
     }
@@ -350,7 +350,7 @@ pub fn typing_lines(ui: &mut Ui, name: &str, words: &mut String, gray: &str, lin
 
 /// The height of [`page`].
 pub fn page_height(lines: usize) -> f32 {
-    size::CONTROL + LINE * lines.saturating_sub(1) as f32
+    size::control() + LINE * lines.saturating_sub(1) as f32
 }
 
 fn live<'a>(name: &str, words: &'a mut String, gray: &str, most: usize) -> TextField<'a> {
@@ -669,28 +669,28 @@ impl<'a> Num<'a> {
         let end = match self.value {
             // craft writes the unit right behind the number, from the start of the field.
             Mixed::Same(Some(value)) => field.left().max(self.frame.get().left() + scrub::ARROWS) + INSET + wide(&number(value)),
-            _ => field.right() - gap::XS,
+            _ => field.right() - gap::xs(),
         };
-        Rect::from_x_y_ranges(end - wide(unit) - gap::XS / 2.0..=(end + gap::XS).min(field.right()), field.y_range())
+        Rect::from_x_y_ranges(end - wide(unit) - gap::xs() / 2.0..=(end + gap::xs()).min(field.right()), field.y_range())
     }
 
     fn shown(&mut self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
         if self.icon.is_none() && self.sign.is_none() {
-            return room(ui, width, size::CONTROL, |ui| self.framed(ui, width));
+            return room(ui, width, size::control(), |ui| self.framed(ui, width));
         }
-        room(ui, width, size::CONTROL, |ui| {
+        room(ui, width, size::control(), |ui| {
             let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
             let mark = scrub::mark(ui, self.icon, self.sign, self.enabled);
             ui.spacing_mut().item_spacing.x = spacing;
             self.mark.set(mark);
             let width = width - mark.width();
-            room(ui, width, size::CONTROL, |ui| self.framed(ui, width))
+            room(ui, width, size::control(), |ui| self.framed(ui, width))
         })
     }
 
     /// The field itself, with room for its arrows.
     fn framed(&self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
-        self.frame.set(Rect::from_min_size(ui.max_rect().min, vec2(width.max(1.0), size::CONTROL)));
+        self.frame.set(Rect::from_min_size(ui.max_rect().min, vec2(width.max(1.0), size::control())));
         if self.plain {
             return self.field(ui);
         }
@@ -846,8 +846,8 @@ impl<'a> Combo<'a> {
             .sizing(Sizing::FillWidth)
             .id_salt(self.name.to_owned());
         let enter = self.hands_back && ui.input(|input| input.key_pressed(Key::Enter));
-        let out = room(ui, width, size::CONTROL, |ui| {
-            let frame = Rect::from_min_size(ui.max_rect().min, vec2(width.max(1.0), size::CONTROL));
+        let out = room(ui, width, size::control(), |ui| {
+            let frame = Rect::from_min_size(ui.max_rect().min, vec2(width.max(1.0), size::control()));
             wheel_over(ui, frame, |ui| field.show(ui))
         });
         let entered = out.edit.events.committed().cloned();

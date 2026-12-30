@@ -279,7 +279,7 @@ impl SampleTexts {
     fn column(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, (ready, languages): (&[Entry], &[Entry]), changed: bool) {
         let look = Look::of(ui);
         ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
-        let above = Rect::from_min_max(rect.min + vec2(gap::S, gap::M), pos2(rect.right() - gap::S, rect.bottom() - FOOT));
+        let above = Rect::from_min_max(rect.min + vec2(gap::s(), gap::m()), pos2(rect.right() - gap::s(), rect.bottom() - size::row(FOOT)));
         let mut scrolled = ui.new_child(UiBuilder::new().max_rect(above).id_salt("sample lists"));
         ScrollArea::vertical().id_salt("sample lists").auto_shrink(false).show(&mut scrolled, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -333,7 +333,7 @@ impl SampleTexts {
     fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, entry: &Entry, held: &mut Sorted) {
         let look = Look::of(ui);
         let on = entry.of == self.chosen;
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW), Sense::click_and_drag());
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(LIST_ROW)), Sense::click_and_drag());
         held.row(rect, &response);
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &entry.name));
         if on {
@@ -341,7 +341,7 @@ impl SampleTexts {
         } else if response.hovered() {
             ui.painter().rect_filled(rect, size::RADIUS, look.hover);
         }
-        let room = rect.shrink2(vec2(gap::S, 0.0));
+        let room = rect.shrink2(vec2(gap::s(), 0.0));
         if let Of::Group(at) = entry.of
             && let Some((named, name)) = &mut self.naming
             && *named == at
@@ -384,7 +384,7 @@ impl SampleTexts {
         let mut top = rect.top();
         let told = self.told.borrow().words.clone();
         if !told.is_empty() {
-            let line = Rect::from_min_size(rect.min, vec2(rect.width(), size::CONTROL));
+            let line = Rect::from_min_size(rect.min, vec2(rect.width(), size::control()));
             words(ui, line, &told, look.warn);
             top = line.bottom();
         }
@@ -405,11 +405,11 @@ impl SampleTexts {
         // Where the first row stands, on the screen.
         let mut first = None;
         let mut grabbed = None;
-        ScrollArea::vertical().id_salt(("sample texts", salt)).auto_shrink(false).show_rows(&mut inside, ROW, count, |ui, seen| {
+        ScrollArea::vertical().id_salt(("sample texts", salt)).auto_shrink(false).show_rows(&mut inside, size::row(ROW), count, |ui, seen| {
             for at in seen {
                 let written = texts.get(at).map_or("", String::as_str);
-                let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click_and_drag());
-                first.get_or_insert(row.top() - at as f32 * ROW);
+                let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::click_and_drag());
+                first.get_or_insert(row.top() - at as f32 * size::row(ROW));
                 if response.drag_started() && at < texts.len() {
                     grabbed = Some(at);
                 }
@@ -429,7 +429,7 @@ impl SampleTexts {
                             stepped = Some(true);
                         }
                     }
-                    let field = Rect::from_center_size(row.center(), vec2(row.width(), size::CONTROL + 4.0));
+                    let field = Rect::from_center_size(row.center(), vec2(row.width(), size::control() + 4.0));
                     if let Some(ended) = field_in_place(ui, field, "Text", words_) {
                         entered = Some((ended, at, words_.clone()));
                     }
@@ -518,7 +518,7 @@ impl SampleTexts {
             self.moving = None;
             return None;
         };
-        let to = ((0..count).filter(|at| top + (*at as f32 + 0.5) * ROW < pointer.y)).count();
+        let to = ((0..count).filter(|at| top + (*at as f32 + 0.5) * size::row(ROW) < pointer.y)).count();
         let moved = (to != from && to != from.saturating_add(1)).then_some((from, to));
         if !down {
             self.moving = None;
@@ -526,7 +526,7 @@ impl SampleTexts {
         }
         scroll_at_edge(ui, pointer.y);
         if moved.is_some() {
-            drop_line(ui, ui.max_rect().x_range(), top + to as f32 * ROW);
+            drop_line(ui, ui.max_rect().x_range(), top + to as f32 * size::row(ROW));
         }
         None
     }
@@ -585,7 +585,7 @@ impl SampleTexts {
         if let Some(set) = self.kept(ui, cx, written) {
             let scale = LETTERS / f32::from(set.0.max(1));
             for (path, [x, y]) in &set.1 {
-                fill(&painter, path, pos2(row.left() + *x as f32 * scale, row.top() + ROW * 0.72 - *y as f32 * scale), scale, ink);
+                fill(&painter, path, pos2(row.left() + *x as f32 * scale, row.top() + size::row(ROW) * 0.72 - *y as f32 * scale), scale, ink);
             }
             return;
         }

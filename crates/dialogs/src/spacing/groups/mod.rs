@@ -91,10 +91,10 @@ impl Part for Groups {
         let look = Look::of(ui);
         // Its parts go to the edges of the window.
         let inside = ui.max_rect();
-        let whole = inside.expand(gap::M);
-        let (top, rest) = whole.split_top_bottom_at_y(whole.top() + TOP);
-        let (body, foot) = rest.split_top_bottom_at_y(rest.bottom() - FOOT);
-        self.top(ui, cx, top.shrink2(vec2(gap::L, 0.0)));
+        let whole = inside.expand(gap::m());
+        let (top, rest) = whole.split_top_bottom_at_y(whole.top() + size::row(TOP));
+        let (body, foot) = rest.split_top_bottom_at_y(rest.bottom() - size::row(FOOT));
+        self.top(ui, cx, top.shrink2(vec2(gap::l(), 0.0)));
         let Some(&side) = SIDES.get(self.side) else { return };
         self.read(ui, cx, side);
         let stamp = (doc.id, doc.revision, master.to_owned(), self.side);
@@ -113,7 +113,7 @@ impl Part for Groups {
             ui.painter().hline(body.x_range(), y, Stroke::new(1.0, look.line));
         }
         ui.painter().vline(left.right(), body.y_range(), Stroke::new(1.0, look.line));
-        self.foot(ui, foot.shrink2(vec2(gap::M, 0.0)), cx, side);
+        self.foot(ui, foot.shrink2(vec2(gap::m(), 0.0)), cx, side);
         ui.allocate_rect(inside, egui::Sense::hover());
 
         if let Some(dragged) = dragged {
@@ -152,11 +152,11 @@ impl Groups {
 
     fn top(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
         let mut row = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)).id_salt("top"));
-        row.spacing_mut().item_spacing.x = gap::XS;
+        row.spacing_mut().item_spacing.x = gap::xs();
         if let Some(side) = side_switch(&mut row, self.side, self.side >= COLUMNS || has_columns(cx)) {
             self.turn(side);
         }
-        row.add_space(gap::M);
+        row.add_space(gap::m());
         let width = (row.available_width() - 180.0).clamp(80.0, 230.0);
         if search(&mut row, "Find", &mut self.search, false, width) {
             self.stale = true;
@@ -202,7 +202,7 @@ impl Groups {
         let (list, new) = if dragging { rect.split_top_bottom_at_y(rect.bottom() - NEW) } else { (rect, Rect::NOTHING) };
         if self.rows.is_empty() {
             ui.painter().rect_filled(rect, 0.0, look.paper);
-            let line = Rect::from_center_size(list.center(), vec2(160.0, size::CONTROL));
+            let line = Rect::from_center_size(list.center(), vec2(160.0, size::control()));
             if self.groups.is_empty() && self.from.is_some() {
                 let mut middle = ui.new_child(UiBuilder::new().max_rect(line).layout(Layout::top_down(Align::Center)).id_salt("none"));
                 if self.side < COLUMNS && button(&mut middle, "Suggest Groups…") {
@@ -280,7 +280,7 @@ impl Groups {
         if dragging {
             let on = pointer.is_some_and(|at| new.contains(at));
             ui.painter().rect_filled(new, 0.0, if on { look.soft } else { look.paper });
-            let new = new.shrink(gap::S);
+            let new = new.shrink(gap::s());
             let corners = [new.left_top(), new.right_top(), new.right_bottom(), new.left_bottom(), new.left_top()];
             ui.painter().extend(Shape::dashed_line(&corners, Stroke::new(1.0, if on { look.hold } else { look.quiet }), 4.0, 4.0));
             words_in(ui, new, "+", FontId::proportional(20.0), if on { look.hold } else { look.quiet }, Align2::CENTER_CENTER);
@@ -381,9 +381,9 @@ impl Groups {
         if ui.input(|input| input.pointer.interact_pos()).is_some_and(|at| rect.contains(at)) {
             *over = Some(Target::Out);
         }
-        let (head, grid) = rect.split_top_bottom_at_y(rect.top() + HEAD);
+        let (head, grid) = rect.split_top_bottom_at_y(rect.top() + size::row(HEAD));
         let mut row =
-            ui.new_child(UiBuilder::new().max_rect(head.shrink2(vec2(gap::M, 0.0))).layout(Layout::left_to_right(Align::Center)).id_salt("head"));
+            ui.new_child(UiBuilder::new().max_rect(head.shrink2(vec2(gap::m(), 0.0))).layout(Layout::left_to_right(Align::Center)).id_salt("head"));
         if let Some(now) = segments(&mut row, "Glyphs at the Right", usize::from(self.all), &["No Group", "All"], 150.0) {
             (self.all, self.stale) = (now == 1, true);
             if self.picked_in.is_none() {
@@ -392,7 +392,7 @@ impl Groups {
         }
         words_in(
             ui,
-            head.shrink2(vec2(gap::M, 0.0)),
+            head.shrink2(vec2(gap::m(), 0.0)),
             &self.grid.len().to_string(),
             FontId::proportional(size::SMALL),
             look.quiet,
@@ -471,7 +471,7 @@ impl Groups {
         }
         let count = self.groups.len();
         let words = format!("{count} {}", if count == 1 { "group" } else { "groups" });
-        words_in(ui, rect.shrink2(vec2(gap::XS, 0.0)), &words, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), &words, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
     }
 
     /// A new group of the glyphs in hand at the right.

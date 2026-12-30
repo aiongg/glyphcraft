@@ -1,6 +1,7 @@
 //! Where the cells of the grid stand: row by row, with a heading where a group of glyphs begins.
 
 use egui::Vec2;
+use glyphcraft_kit::size;
 
 /// The height of a heading.
 pub(crate) const HEAD: f32 = 30.0;
@@ -37,8 +38,8 @@ impl Flow {
         }
         for ((at, (title, first)), end) in groups.iter().enumerate().zip(ends) {
             if !title.is_empty() {
-                flow.lines.push(Line { top: flow.height, height: HEAD, first: *first, count: 0, group: Some(at) });
-                flow.height += HEAD;
+                flow.lines.push(Line { top: flow.height, height: size::row(HEAD), first: *first, count: 0, group: Some(at) });
+                flow.height += size::row(HEAD);
             }
             flow.rows(*first, end);
         }

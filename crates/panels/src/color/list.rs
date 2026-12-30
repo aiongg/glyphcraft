@@ -107,24 +107,24 @@ impl List {
 
     fn columns(&mut self, ui: &Ui, palettes: &Palettes<'_>) -> Columns {
         let font = FontId::proportional(size::WORDS);
-        let mut left = gap::S;
+        let mut left = gap::s();
         let places: Vec<(f32, f32)> = palettes
             .all
             .iter()
             .map(|palette| {
                 let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(palette.name.clone(), font.clone(), egui::Color32::WHITE)).size().x;
-                let width = (words + 2.0 * gap::S).clamp(COLUMN, WIDEST);
+                let width = (words + 2.0 * gap::s()).clamp(COLUMN, WIDEST);
                 let place = (left, width);
                 left += width + 2.0;
                 place
             })
             .collect();
         // The button at the end of the head keeps its room.
-        let seen = left.min(ui.available_width() - NAMES.max(size::CONTROL + gap::S)).max(COLUMN);
+        let seen = left.min(ui.available_width() - NAMES.max(size::control() + gap::s())).max(COLUMN);
         if self.showed != Some(palettes.at)
             && let Some((at, width)) = places.get(palettes.at)
         {
-            self.across = self.across.clamp(at + width - seen, (at - gap::S).max(at + width - seen));
+            self.across = self.across.clamp(at + width - seen, (at - gap::s()).max(at + width - seen));
         }
         self.across = self.across.clamp(0.0, (left - seen).max(0.0));
         Columns { places, seen }
@@ -140,14 +140,14 @@ impl List {
     }
 
     fn heads(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, columns: &Columns) {
-        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEAD), Sense::hover());
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(HEAD)), Sense::hover());
         self.wheel(ui, area, columns);
         let look = Look::of(ui);
-        let view = Rect::from_min_size(area.min, vec2(columns.seen, HEAD));
+        let view = Rect::from_min_size(area.min, vec2(columns.seen, size::row(HEAD)));
         let outer = ui.clip_rect();
         for (at, (palette, (left, width))) in palettes.all.iter().zip(&columns.places).enumerate() {
             let rect =
-                Rect::from_min_size(pos2(area.left() + left - self.across, area.center().y - size::CONTROL / 2.0), vec2(*width, size::CONTROL));
+                Rect::from_min_size(pos2(area.left() + left - self.across, area.center().y - size::control() / 2.0), vec2(*width, size::control()));
             if !rect.intersects(view) {
                 continue;
             }
@@ -175,14 +175,14 @@ impl List {
                 ui.painter().rect_filled(rect, size::RADIUS, look.hover);
             }
             let color = if on { look.text } else { look.quiet };
-            words_in(ui, rect.shrink2(vec2(gap::XS, 0.0)), &palette.name, FontId::proportional(size::WORDS), color, Align2::CENTER_CENTER);
+            words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), &palette.name, FontId::proportional(size::WORDS), color, Align2::CENTER_CENTER);
             ui.set_clip_rect(outer);
             self.head_acts(ui, cx, palettes, at, &response);
         }
         // Over the columns: the button keeps its place.
         let end = Rect::from_min_size(
-            pos2(area.right() - size::CONTROL - gap::XS, area.center().y - size::CONTROL / 2.0),
-            vec2(size::CONTROL, size::CONTROL),
+            pos2(area.right() - size::control() - gap::xs(), area.center().y - size::control() / 2.0),
+            vec2(size::control(), size::control()),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(end));
         if icon_button(&mut child, "plus", "Add Palette", true) {
@@ -192,11 +192,11 @@ impl List {
 
     /// The head over the grid, and over no palette: the name of the one that shows, which opens the list of them.
     fn head_of_one(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>) {
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), HEAD), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.add_space(gap::S);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::row(HEAD)), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add_space(gap::s());
             if let Some(shown) = palettes.all.get(palettes.at) {
                 if let Some((at, words)) = &mut self.renaming {
-                    let (rect, _) = ui.allocate_exact_size(vec2(120.0, size::CONTROL), Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(vec2(120.0, size::control()), Sense::hover());
                     match field_in_place(ui, rect, "Name of the Palette", words) {
                         Some(Typed::Left) => self.renaming = None,
                         Some(_) => {
@@ -206,7 +206,7 @@ impl List {
                         None => {}
                     }
                 } else {
-                    let button = name_with_arrow(ui, &shown.name, ui.available_width() - size::CONTROL - gap::M);
+                    let button = name_with_arrow(ui, &shown.name, ui.available_width() - size::control() - gap::m());
                     let _ = Menu::new("Palette".to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| {
                         for (at, palette) in palettes.all.iter().enumerate() {
                             if menu_check(ui, &palette.name, Some(at == palettes.at)) {
@@ -219,7 +219,7 @@ impl List {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(gap::XS);
+                ui.add_space(gap::xs());
                 if icon_button(ui, "plus", "Add Palette", true) {
                     self.add_palette(cx, palettes);
                 }
@@ -311,17 +311,18 @@ impl List {
         let count = palettes.all.first().map_or(0, |palette| palette.colors.len()).min(MOST);
         let mut scroll = ScrollArea::vertical().id_salt("colors").max_height(height).auto_shrink([false, true]);
         if let Some(row) = self.reveal.filter(|row| *row < count) {
-            scroll = scroll.vertical_scroll_offset((ROW * (row as f32 + 1.0) - height).max(0.0));
+            scroll = scroll.vertical_scroll_offset((size::row(ROW) * (row as f32 + 1.0) - height).max(0.0));
             self.reveal = None;
         }
-        scroll.show_rows(ui, ROW, count, |ui, range| {
+        scroll.show_rows(ui, size::row(ROW), count, |ui, range| {
             for row in range {
-                let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+                let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::hover());
                 self.wheel(ui, area, columns);
                 self.spots.push((area.intersect(ui.clip_rect()), row));
                 let look = Look::of(ui);
                 let name = palettes.names.get(row).map(String::as_str).unwrap_or_default();
-                let words = Rect::from_min_max(pos2(area.left() + columns.seen + gap::S, area.top()), pos2(area.right() - gap::XS, area.bottom()));
+                let words =
+                    Rect::from_min_max(pos2(area.left() + columns.seen + gap::s(), area.top()), pos2(area.right() - gap::xs(), area.bottom()));
                 let label = if name.is_empty() { format!("Color {}", row + 1) } else { name.to_owned() };
                 let response = ui.interact(words, ui.scope_id().with(("name", row)), Sense::click_and_drag());
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, marked == Some(row), &label));
@@ -332,7 +333,7 @@ impl List {
                 let response = if name.is_empty() { response } else { response.on_hover_text(name) };
                 // The picker opens at the swatch.
                 self.color_acts(ui, cx, palettes, (palettes.at, row), &response, false, done);
-                let view = Rect::from_min_size(area.min, vec2(columns.seen, ROW));
+                let view = Rect::from_min_size(area.min, vec2(columns.seen, size::row(ROW)));
                 let outer = ui.clip_rect();
                 for (at, (palette, (left, width))) in palettes.all.iter().zip(&columns.places).enumerate() {
                     let middle = pos2(area.left() + left - self.across + width / 2.0, area.center().y);
@@ -354,14 +355,14 @@ impl List {
         let Some(palette) = palettes.all.get(palettes.at) else { return };
         let count = palette.colors.len().min(MOST);
         ScrollArea::vertical().id_salt("grid").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
-            let width = ui.available_width() - 2.0 * gap::M;
+            let width = ui.available_width() - 2.0 * gap::m();
             let across = ((width + BETWEEN) / (SMALL + BETWEEN)).floor().max(1.0);
             let side = (width - (across - 1.0) * BETWEEN) / across;
             let (across, step) = (across as usize, side + BETWEEN);
             let lines = count.div_ceil(across);
             let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), lines as f32 * step + BETWEEN), Sense::hover());
             for (row, color) in palette.colors.iter().take(count).enumerate() {
-                let min = area.min + vec2(gap::M + (row % across) as f32 * step, BETWEEN + (row / across) as f32 * step);
+                let min = area.min + vec2(gap::m() + (row % across) as f32 * step, BETWEEN + (row / across) as f32 * step);
                 let rect = Rect::from_min_size(min, vec2(side, side));
                 if self.reveal == Some(row) {
                     ui.scroll_to_rect(rect, None);
@@ -488,15 +489,15 @@ fn name_with_arrow(ui: &mut Ui, name: &str, room: f32) -> Response {
     let look = Look::of(ui);
     let font = FontId::proportional(size::WORDS);
     let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), font.clone(), look.text)).size().x;
-    let width = (words + 3.0 * gap::S + ARROW).min(room).max(size::CONTROL);
-    let (rect, button) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::click());
+    let width = (words + 3.0 * gap::s() + ARROW).min(room).max(size::control());
+    let (rect, button) = ui.allocate_exact_size(vec2(width, size::control()), Sense::click());
     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Palette"));
     if button.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
     }
-    let arrow = pos2(rect.right() - gap::S - ARROW / 2.0, rect.center().y);
+    let arrow = pos2(rect.right() - gap::s() - ARROW / 2.0, rect.center().y);
     icons::paint(ui.painter(), arrow, "chevron-down", ARROW, look.icon);
-    let inside = Rect::from_min_max(pos2(rect.left() + gap::S, rect.top()), pos2(arrow.x - ARROW / 2.0 - gap::S, rect.bottom()));
+    let inside = Rect::from_min_max(pos2(rect.left() + gap::s(), rect.top()), pos2(arrow.x - ARROW / 2.0 - gap::s(), rect.bottom()));
     words_in(ui, inside, name, font, look.text, Align2::LEFT_CENTER);
     button.on_hover_text("Palette")
 }

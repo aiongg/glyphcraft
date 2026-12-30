@@ -44,11 +44,11 @@ impl<'a> Joined<'a> {
         let columns = self.from.len() + self.to.len() > FLOWING;
         let width = |name: &str| match drawn {
             _ if columns => column(em),
-            Some(drawn) => drawn.letters.drawn_width(drawn.doc, name, drawn.master, em).max(gap::S) + gap::S,
-            None => 2.0 * gap::S,
+            Some(drawn) => drawn.letters.drawn_width(drawn.doc, name, drawn.master, em).max(gap::s()) + gap::s(),
+            None => 2.0 * gap::s(),
         };
         let letters = |names: &'a [String]| names.iter().map(|name| (Item::Letter(name), width(name)));
-        let items = letters(self.from).chain([(Item::Arrow, size::CONTROL + gap::S)]).chain(letters(self.to));
+        let items = letters(self.from).chain([(Item::Arrow, size::control() + gap::s())]).chain(letters(self.to));
         let mut places = Vec::new();
         let (mut x, mut lines) = (0.0, 0.0);
         for (item, wide) in items {

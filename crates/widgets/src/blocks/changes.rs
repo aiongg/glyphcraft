@@ -33,10 +33,10 @@ impl<'a> Changes<'a> {
 
     /// The names in all the room there is, those that can't be in red.
     pub fn show(self, ui: &mut Ui) {
-        let height = whole_rows(room_for(ui, SEEN * size::CONTROL + 2.0 * gap::XS), gap::XS, size::CONTROL);
-        rows(ui, "changes", height, gap::XS, size::CONTROL, self.changes.len(), |ui, at, rect| {
+        let height = whole_rows(room_for(ui, SEEN * size::control() + 2.0 * gap::xs()), gap::xs(), size::control());
+        rows(ui, "changes", height, gap::xs(), size::control(), self.changes.len(), |ui, at, rect| {
             let Some(change) = self.changes.get(at) else { return };
-            row(ui, at, rect.shrink2(egui::vec2(gap::S, 0.0)), change);
+            row(ui, at, rect.shrink2(egui::vec2(gap::s(), 0.0)), change);
         });
     }
 }
@@ -52,13 +52,13 @@ fn row(ui: &Ui, at: usize, rect: Rect, change: &Change) {
     } else {
         rect.right()
     };
-    let first = rect.with_max_x(split - gap::S);
+    let first = rect.with_max_x(split - gap::s());
     words(ui, first, &change.from, if change.to.is_some() || change.wrong.is_some() { look.text } else { look.quiet });
     let rest = Rect::from_min_max(pos2(split, rect.top()), rect.max);
     // The reason gets what it needs, up to half of the rest when a name stands before it.
     let most = if new.is_empty() { rest.width() } else { rest.width() * 0.5 };
     let room = if why.is_empty() { 0.0 } else { (wide(ui, why, Face::Plain, size::SMALL) + 1.0).min(most) };
-    let name = rest.with_max_x(rest.right() - if room > 0.0 { room + gap::S } else { 0.0 });
+    let name = rest.with_max_x(rest.right() - if room > 0.0 { room + gap::s() } else { 0.0 });
     words(ui, name, new, if change.wrong.is_some() { look.bad } else { look.text });
     if room > 0.0 {
         let from = if new.is_empty() { rest.left() } else { rest.right() - room };

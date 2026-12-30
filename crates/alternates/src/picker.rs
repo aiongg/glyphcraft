@@ -194,18 +194,18 @@ impl Picker {
         let Some(pen) = Pen::of(cx) else { return };
         let look = Look::of(ui);
         let high = HIGH.min(ui.available_height().max(240.0));
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high + ROW), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high + size::row(ROW)), Sense::hover());
         let left = Rect::from_min_size(rect.min, vec2(LEFT.min(rect.width() / 2.0), high));
-        let right = Rect::from_min_max(pos2(left.right() + gap::M, rect.top()), pos2(rect.right(), left.bottom()));
+        let right = Rect::from_min_max(pos2(left.right() + gap::m(), rect.top()), pos2(rect.right(), left.bottom()));
         if self.target == Target::Changes {
             self.glyphs(ui, left.union(right), pen);
         } else {
-            ui.painter().vline(left.right() + gap::S, left.y_range(), look.rule());
+            ui.painter().vline(left.right() + gap::s(), left.y_range(), look.rule());
             ui.scope_builder(UiBuilder::new().max_rect(left), |ui| self.groups_at_left(ui, all, pen));
             self.glyphs(ui, right, pen);
         }
-        let foot = Rect::from_min_max(pos2(rect.left(), left.bottom() + gap::S), rect.max);
-        under(ui, Rect::from_min_max(rect.min, pos2(rect.right(), left.bottom() + gap::XS)));
+        let foot = Rect::from_min_max(pos2(rect.left(), left.bottom() + gap::s()), rect.max);
+        under(ui, Rect::from_min_max(rect.min, pos2(rect.right(), left.bottom() + gap::xs())));
         let count = self.picked(cx, all);
         let glyphs: usize = count.iter().filter(|m| !m.is_edge()).map(|m| m.count).sum();
         let edges = count.iter().filter(|m| m.is_edge()).map(|m| format!(", {}", m.group)).collect::<String>();
@@ -243,13 +243,14 @@ impl Picker {
     #[allow(clippy::too_many_arguments)]
     fn group_row(&mut self, ui: &mut Ui, key: &str, label: &str, count: Option<usize>, can: bool, sample: Option<&str>, pen: Pen<'_>) {
         let look = Look::of(ui);
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::click());
         let on = self.ticked.contains(key);
         if can && response.hovered() {
             ui.painter().rect_filled(rect, size::RADIUS, look.hover);
         }
         let color = if can { look.text } else { look.pale };
-        let tick = Rect::from_center_size(pos2(rect.left() + gap::XS + size::CONTROL / 2.0, rect.center().y), vec2(size::CONTROL, size::CONTROL));
+        let tick =
+            Rect::from_center_size(pos2(rect.left() + gap::xs() + size::control() / 2.0, rect.center().y), vec2(size::control(), size::control()));
         let mut turned = can && response.clicked();
         ui.scope_builder(UiBuilder::new().max_rect(tick).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
             ui.add_enabled_ui(can, |ui| turned |= check_box(ui, label, on).is_some());
@@ -266,12 +267,12 @@ impl Picker {
             ui.painter().hline(middle.x - 7.0..=middle.x + 7.0, middle.y + 6.0, stroke);
         }
         if let Some(sample) = sample {
-            pen.glyph(ui, Rect::from_min_size(pos2(rect.left() + 32.0, rect.top()), vec2(26.0, ROW)), sample, 20.0, look.ink);
+            pen.glyph(ui, Rect::from_min_size(pos2(rect.left() + 32.0, rect.top()), vec2(26.0, size::row(ROW))), sample, 20.0, look.ink);
         }
         let name = Rect::from_min_max(pos2(rect.left() + 64.0, rect.top()), pos2(rect.right() - 36.0, rect.bottom()));
         words_in(ui, name, label, FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
         if let Some(count) = count {
-            words_in(ui, rect.shrink2(vec2(gap::S, 0.0)), &count.to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+            words_in(ui, rect.shrink2(vec2(gap::s(), 0.0)), &count.to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         }
         if turned && fresh(ui) && !self.ticked.remove(key) {
             self.ticked.insert(key.to_owned());
@@ -280,12 +281,12 @@ impl Picker {
 
     fn glyphs(&mut self, ui: &mut Ui, rect: Rect, pen: Pen<'_>) {
         let look = Look::of(ui);
-        let field = Rect::from_min_size(rect.min, vec2(rect.width(), size::CONTROL));
+        let field = Rect::from_min_size(rect.min, vec2(rect.width(), size::control()));
         ui.scope_builder(UiBuilder::new().max_rect(field), |ui| {
             search(ui, "Find Glyph", &mut self.words, false, rect.width());
         });
         let names = found(&pen.doc.font, &self.words);
-        let body = rect.with_min_y(field.bottom() + gap::S);
+        let body = rect.with_min_y(field.bottom() + gap::s());
         let is = |_: usize, name: &str| self.chosen.contains(name);
         let (clicked, _) = grid(ui, body, &names, self.rtl, pen, None, is);
         if let Some(at) = clicked
@@ -410,11 +411,11 @@ pub(crate) struct One {
 impl One {
     pub(crate) fn show(&mut self, ui: &mut Ui, from: &str, to: Option<&str>, own: &[String], rtl: bool, pen: Pen<'_>) -> Option<Chosen> {
         let font = &pen.doc.font;
-        let width = ACROSS * CELL + gap::M;
-        let high = size::CONTROL + gap::S + DOWN * CELL + gap::S + size::CONTROL;
+        let width = ACROSS * CELL + gap::m();
+        let high = size::control() + gap::s() + DOWN * CELL + gap::s() + size::control();
         let (rect, _) = ui.allocate_exact_size(vec2(width, high), Sense::hover());
-        let field = Rect::from_min_size(rect.min, vec2(width, size::CONTROL));
-        let body = Rect::from_min_size(pos2(rect.left(), field.bottom() + gap::S), vec2(width, DOWN * CELL));
+        let field = Rect::from_min_size(rect.min, vec2(width, size::control()));
+        let body = Rect::from_min_size(pos2(rect.left(), field.bottom() + gap::s()), vec2(width, DOWN * CELL));
         let across = columns(width);
         // The keys are read before the field, which would use them for its cursor.
         let mut step = 0isize;
@@ -456,7 +457,7 @@ impl One {
             self.at = Some(at);
             self.scrolled = scrolled;
         }
-        let foot = Rect::from_min_max(pos2(rect.left(), body.bottom() + gap::S), rect.max);
+        let foot = Rect::from_min_max(pos2(rect.left(), body.bottom() + gap::s()), rect.max);
         let mut new = false;
         ui.scope_builder(UiBuilder::new().max_rect(foot).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
             new = button(ui, "New Alternate") && fresh(ui);
@@ -470,8 +471,8 @@ impl One {
 
 fn heading(ui: &mut Ui, name: &str) {
     let color = Look::of(ui).text;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
-    words_in(ui, rect.shrink2(vec2(gap::XS, 0.0)), name, FontId::proportional(size::SMALL), color, Align2::LEFT_CENTER);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::hover());
+    words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), name, FontId::proportional(size::SMALL), color, Align2::LEFT_CENTER);
 }
 
 fn key_of(group: &Group) -> String {

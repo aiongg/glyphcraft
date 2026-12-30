@@ -563,7 +563,7 @@ impl Shown<'_> {
         };
         let enabled = enabled && (self.open || matches!(self.kind, Kind::Attached(..)));
         let search = matches!(self.kind, Kind::Components(_));
-        let width = ui.available_width() - if search { size::CONTROL + NEAR } else { 0.0 };
+        let width = ui.available_width() - if search { size::control() + NEAR } else { 0.0 };
         let line = Line::new(name, now).icon(icon).enabled(enabled).of(&self.of).tip(name);
         let mut new = line.show(ui, width).map(|new| new.trim().to_owned());
         if search && let Some(found) = self.finder.borrow_mut().show(ui, self.cx, enabled) {

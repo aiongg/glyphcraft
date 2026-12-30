@@ -39,34 +39,34 @@ pub fn show(ui: &mut Ui, got: Option<&Got>, find: &str, open: &mut BTreeSet<Stri
     ui.spacing_mut().item_spacing.y = 0.0;
     ScrollArea::vertical().id_salt(("tree", got.params.get("table").and_then(Value::as_str))).auto_shrink(false).show_rows(
         ui,
-        HIGH,
+        size::row(HIGH),
         rows.len(),
         |ui, seen| {
             for row in rows.iter().take(seen.end).skip(seen.start) {
                 let text = |key: &str| row.get(key).and_then(Value::as_str).unwrap_or_default();
                 let flag = |key: &str| row.get(key).and_then(Value::as_bool) == Some(true);
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), HIGH), Sense::click());
+                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(HIGH)), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text("name")));
                 if response.hovered() {
                     ui.painter().rect_filled(rect, size::RADIUS, look.hover);
                 }
                 ui.painter().hline(rect.x_range(), rect.bottom(), look.rule());
                 let depth = row.get("depth").and_then(Value::as_u64).unwrap_or(0).min(40) as f32;
-                let left = rect.left() + depth * gap::L;
+                let left = rect.left() + depth * gap::l();
                 if flag("hasChildren") {
                     let arrow = if flag("open") { "chevron-down" } else { "chevron-right" };
                     icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, rect.center().y), arrow, 12.0, look.icon);
                 }
-                let start = if flag("hasChildren") || depth > 0.0 { left + size::ICON + gap::XS } else { left };
+                let start = if flag("hasChildren") || depth > 0.0 { left + size::ICON + gap::xs() } else { left };
                 let wide = rect.width();
                 let value_at = (rect.left() + wide * if two { 0.34 } else { 0.4 }).max(start + 80.0);
                 let other_at = rect.left() + wide * 0.67;
                 let font = FontId::proportional(size::WORDS);
                 let cell = |from: f32, to: f32| Rect::from_min_max(pos2(from, rect.top()), pos2(to.max(from), rect.bottom()));
                 let write = |ui: &Ui, place: Rect, words: &str, color| words_in(ui, place, words, font.clone(), color, Align2::LEFT_CENTER);
-                write(ui, cell(start, value_at - gap::S), text("name"), look.text);
+                write(ui, cell(start, value_at - gap::s()), text("name"), look.text);
                 if two {
-                    write(ui, cell(value_at, other_at - gap::S), text("value"), look.text);
+                    write(ui, cell(value_at, other_at - gap::s()), text("value"), look.text);
                     let differs = row.get("value") != row.get("other");
                     write(ui, cell(other_at, rect.right()), text("other"), if differs { look.bad } else { look.text });
                 } else {

@@ -107,7 +107,7 @@ impl Find {
             if let Some(scope) = pick(ui, "Find in", usize::from(self.all), &["This Entry".to_owned(), "All Entries".to_owned()], SCOPE) {
                 self.all = scope == 1;
             }
-            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
             let refused = self.answer.refused().filter(|_| !self.query.is_empty());
             let count = match (self.query.is_empty(), here, self.hits.len()) {
                 (true, ..) => String::new(),
@@ -137,7 +137,7 @@ impl Find {
                 hand.run(cx, "font.features.replace", all);
             }
         });
-        ui.add_space(gap::XS);
+        ui.add_space(gap::xs());
         go
     }
 
@@ -176,7 +176,7 @@ fn field(ui: &mut Ui, name: &str, words: &mut String, focus: bool) -> (bool, boo
     if focus {
         field = field.request_focus(FocusRequest::Take);
     }
-    let out = ui.allocate_ui(vec2(FIELD, size::CONTROL), |ui| field.show(ui)).inner;
+    let out = ui.allocate_ui(vec2(FIELD, size::control()), |ui| field.show(ui)).inner;
     (*words != before, out.submitted)
 }
 

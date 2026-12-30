@@ -27,7 +27,7 @@ impl Part for GlyphSets {
         }
         let lacks = self.sets.lacks();
         for (state, glyphs) in [(GlyphState::FromComponents, lacks.composed), (GlyphState::Empty, lacks.empty)] {
-            ui.add_space(gap::XS);
+            ui.add_space(gap::xs());
             state.count(ui, glyphs);
         }
     }

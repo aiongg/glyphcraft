@@ -45,7 +45,7 @@ pub fn master_map(
         } else if response.hovered() || response.has_focus() {
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
         }
-        let inside = Rect::from_center_size(pos2(place.center().x, place.center().y), vec2(width - gap::XS, CELL.y - gap::XS));
+        let inside = Rect::from_center_size(pos2(place.center().x, place.center().y), vec2(width - gap::xs(), CELL.y - gap::xs()));
         letter(ui, at, inside, cell.chosen);
         if response.on_hover_text(cell.name).clicked() {
             taken = Some(at);

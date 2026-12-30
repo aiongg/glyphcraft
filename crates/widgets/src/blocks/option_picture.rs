@@ -17,7 +17,7 @@ pub enum OptionPicture {
 
 impl OptionPicture {
     pub fn show(self, ui: &mut Ui) {
-        let (rect, _) = ui.allocate_exact_size(vec2(WIDE, HIGH.max(size::CONTROL)), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(WIDE, HIGH.max(size::control())), Sense::hover());
         let look = Look::of(ui);
         let at = |x: f32, y: f32| pos2(rect.left() + x, rect.center().y - HIGH / 2.0 + y);
         let line = Stroke::new(1.2, look.icon);

@@ -190,7 +190,7 @@ impl Choose {
         let ends = |path: &BezPath, upm: f32| (path.bounding_box().x0 as f32 / upm, path.bounding_box().x1 as f32 / upm);
         let shown = own.iter().map(|path| ends(path, upm)).chain(behind.iter().map(|path| ends(path, source_upm)));
         let (low, high) = shown.reduce(|one, other| (one.0.min(other.0), one.1.max(other.1))).unwrap_or((0.0, advance / upm));
-        let em = (rect.height() * 0.6).min((rect.width() - 2.0 * gap::M) / (high - low).max(0.01));
+        let em = (rect.height() * 0.6).min((rect.width() - 2.0 * gap::m()) / (high - low).max(0.01));
         let at = pos2(rect.center().x - (low + high) / 2.0 * em, rect.center().y + em * 0.35);
         let painter = ui.painter().with_clip_rect(rect);
         if let Some(path) = &behind {
@@ -256,7 +256,7 @@ impl Choose {
             return;
         }
         let bounds = path.bounding_box();
-        let scale = (CELL * 0.62 / upm).min((CELL - gap::S) / (bounds.width() as f32).max(1.0));
+        let scale = (CELL * 0.62 / upm).min((CELL - gap::s()) / (bounds.width() as f32).max(1.0));
         let origin: Pos2 = pos2(rect.center().x - bounds.center().x as f32 * scale, rect.center().y + upm * 0.33 * scale);
         fill(&painter, path, origin, scale, look.text);
     }
@@ -278,7 +278,7 @@ impl Part for Choose {
         let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), HIGH), Sense::hover());
         let (left, right) = all.split_left_right_at_x(all.left() + LETTER);
         self.compare(ui, cx, left, taken);
-        let right = right.with_min_x(right.left() + gap::M);
+        let right = right.with_min_x(right.left() + gap::m());
         let mut side = ui.new_child(egui::UiBuilder::new().max_rect(right).id_salt("choose"));
         search(&mut side, "Find Glyph", &mut self.typed, first, right.width());
         self.grid(&mut side, &found, taken);

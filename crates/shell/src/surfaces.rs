@@ -121,7 +121,7 @@ pub fn skeleton(ui: &mut Ui, id: &str) {
             ui.set_width(PAGES);
             ui.vertical(|ui| {
                 for (at, entry) in entries.iter().enumerate() {
-                    let (rect, response) = list_row(ui, at, at == now, size::CONTROL);
+                    let (rect, response) = list_row(ui, at, at == now, size::control());
                     controls::words(ui, rect, &entry.name, Look::of(ui).text);
                     if response.clicked() {
                         now = at;
@@ -300,7 +300,10 @@ fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
 fn help_corner(ui: &mut Ui, page: &str) {
     // What is seen of it: a window that scrolls has no lower edge of its own.
     let area = ui.max_rect().intersect(ui.clip_rect());
-    let at = egui::Rect::from_min_size(egui::pos2(area.left() + gap::M, area.bottom() - gap::M - size::CONTROL), vec2(size::CONTROL, size::CONTROL));
+    let at = egui::Rect::from_min_size(
+        egui::pos2(area.left() + gap::m(), area.bottom() - gap::m() - size::control()),
+        vec2(size::control(), size::control()),
+    );
     let mut corner = ui.new_child(UiBuilder::new().max_rect(at).id_salt("help"));
     if controls::help_button(&mut corner)
         && let Err(e) = handbook::open(page)
@@ -382,7 +385,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
                         undo_unfocused(ui, &cx);
                     }
                 }
-                egui::Frame::new().fill(Look::of(ui).pane).inner_margin(if bare { 0.0 } else { gap::M }).show(ui, |ui| {
+                egui::Frame::new().fill(Look::of(ui).pane).inner_margin(if bare { 0.0 } else { gap::m() }).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
                     let ground = finishing::ground(ui);
                     fit::hints(&ui.ctx().clone(), || window.parts.show(ui, surface.id, registry, &cx));

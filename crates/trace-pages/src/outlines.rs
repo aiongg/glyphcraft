@@ -95,7 +95,7 @@ impl Part {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, right: Rect, state: &State, outlines: &Outlines) -> Option<Change> {
         let look = Look::of(ui);
         let height = x_height(cx, outlines);
-        let foot = rect.with_min_y(rect.bottom() - FOOT);
+        let foot = rect.with_min_y(rect.bottom() - size::row(FOOT));
         let rail = Rect::from_min_max(rect.min, pos2(rect.left() + RAIL, foot.top()));
         let room = Rect::from_min_max(pos2(rail.right() + 1.0, rect.top() + 1.0), pos2(rect.right() - 1.0, foot.top() - 1.0));
         frame(ui, rect, rail, foot, &look);
@@ -144,9 +144,9 @@ impl Part {
     }
 
     fn foot(&mut self, ui: &mut Ui, foot: Rect, room: Rect, state: &State, look: &Look) {
-        let inner = foot.shrink2(vec2(gap::S, 0.0));
+        let inner = foot.shrink2(vec2(gap::s(), 0.0));
         ui.scope_builder(UiBuilder::new().max_rect(inner).id_salt("board.foot").layout(Layout::left_to_right(Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = gap::S;
+            ui.spacing_mut().item_spacing.x = gap::s();
             let all = self.drawings.list.len();
             if button_if(ui, "Select All", all > 0) {
                 self.board.select_all(true);
@@ -161,7 +161,7 @@ impl Part {
             }
         });
         ui.scope_builder(UiBuilder::new().max_rect(inner).id_salt("board.zoom").layout(Layout::right_to_left(Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = gap::XS;
+            ui.spacing_mut().item_spacing.x = gap::xs();
             glyphcraft_kit::controls::caption(ui, "%");
             let sign = ui.min_rect();
             let zoom = Num::new("Zoom", self.board.percent()).decimals(0).held(sign).between(LEAST * 100.0, MOST * 100.0).grows();
@@ -181,7 +181,7 @@ impl Part {
     fn numbers(&mut self, ui: &mut Ui, cx: &Cx<'_>, right: Rect, next: &mut Outlines, print: bool, height: f64) -> Option<&'static str> {
         let look = Look::of(ui);
         let words = FontId::proportional(size::WORDS);
-        let row = |at: f32| Rect::from_min_size(right.min + vec2(0.0, at), vec2(right.width(), size::CONTROL + 2.0));
+        let row = |at: f32| Rect::from_min_size(right.min + vec2(0.0, at), vec2(right.width(), size::control() + 2.0));
         let field = |at: f32| row(at).with_min_x(right.right() - FIELD);
         let selected = self.board.selected(&self.drawings);
         let every: Vec<Key> =
@@ -225,7 +225,7 @@ impl Part {
                     given = Some((what, name, value.map(|value| value.clamp(least, most))));
                 }
             });
-            top += ROW;
+            top += size::row(ROW);
         }
         let mut changed = None;
         if let Some((what, name, value)) = given {
@@ -234,7 +234,7 @@ impl Part {
             changed = Some(name);
         }
         if !selected.is_empty() && !by_hand.is_empty() {
-            let place = Rect::from_min_size(right.min + vec2(0.0, top + 3.0), vec2(right.width(), size::CONTROL + 2.0));
+            let place = Rect::from_min_size(right.min + vec2(0.0, top + 3.0), vec2(right.width(), size::control() + 2.0));
             ui.scope_builder(UiBuilder::new().max_rect(place).id_salt("again").layout(Layout::top_down_justified(Align::Center)), |ui| {
                 if button_if(ui, "Trace Again", true) {
                     next.trace_again(&by_hand);
@@ -242,7 +242,7 @@ impl Part {
                     changed = Some("Trace Again");
                 }
             });
-            top += ROW + 6.0;
+            top += size::row(ROW) + 6.0;
         }
         let rule = |ui: &Ui, top: f32| ui.painter().hline(right.x_range(), right.top() + top, look.rule());
         rule(ui, top + 4.0);
@@ -255,7 +255,7 @@ impl Part {
                 changed = Some("x-Height");
             }
         });
-        top += ROW + 3.0;
+        top += size::row(ROW) + 3.0;
         let ticked = |ui: &mut Ui, top: f32, label: &str, on: bool| {
             ui.scope_builder(UiBuilder::new().max_rect(row(top)).id_salt(label).layout(Layout::left_to_right(Align::Center)), |ui| {
                 check(ui, label, on)
@@ -267,14 +267,14 @@ impl Part {
                 next.in_turn = on;
                 changed = Some("Alternates in turn");
             }
-            top += ROW;
+            top += size::row(ROW);
         }
         rule(ui, top);
         top += 11.0;
         if let Some(on) = ticked(ui, top, "Show originals", self.originals) {
             self.originals = on;
         }
-        top += ROW + 5.0;
+        top += size::row(ROW) + 5.0;
         rule(ui, top);
         top += 13.0;
         let masters = cx.font().map(|font| font.masters.as_slice()).unwrap_or_default();
@@ -287,7 +287,7 @@ impl Part {
                 changed = Some("Master");
             }
         });
-        top += ROW + 6.0;
+        top += size::row(ROW) + 6.0;
         words_in(ui, row(top), "Existing glyphs", words, look.text, Align2::LEFT_CENTER);
         let names = Existing::ALL.map(|(_, name, _)| name.to_owned());
         let now = Existing::ALL.iter().position(|(own, ..)| *own == next.existing).unwrap_or(0);

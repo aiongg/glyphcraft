@@ -213,33 +213,34 @@ impl UsedIn {
     /// The component with its picture and name, how many glyphs, and the link. `link` is `None` for a shared drawing.
     fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>, base: &str, master: &str, count: usize, link: Option<(bool, Link)>) {
         let look = Look::of(ui);
-        let high = size::CONTROL + gap::XS;
+        let high = size::control() + gap::xs();
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
         let picture = Rect::from_min_size(rect.min, vec2(high, high));
         ui.painter().rect(picture, size::RADIUS, look.paper, Stroke::new(1.0, look.line), StrokeKind::Inside);
         if let Some(doc) = cx.doc() {
-            cell::alone(ui, cx, doc, base, master, picture.shrink(gap::XS / 2.0));
+            cell::alone(ui, cx, doc, base, master, picture.shrink(gap::xs() / 2.0));
         }
         let button = Rect::from_min_size(pos2(rect.right() - high, rect.top()), vec2(high, high));
         link_button(ui, cx, button, link);
-        let mut right = button.left() - gap::XS;
+        let mut right = button.left() - gap::xs();
         if cx.font().is_some_and(|font| font.masters.len() > 1) {
-            let place = Rect::from_min_size(pos2(right - size::CONTROL, rect.center().y - size::CONTROL / 2.0), vec2(size::CONTROL, size::CONTROL));
+            let place =
+                Rect::from_min_size(pos2(right - size::control(), rect.center().y - size::control() / 2.0), vec2(size::control(), size::control()));
             let mut own = ui.new_child(UiBuilder::new().max_rect(place).id_salt("masters"));
             let all = cx.stand.used_in.all_masters;
             if icon_toggle(&mut own, "weights", "All Masters", all) && fresh(ui) {
                 cx.desk(move |_, stand| stand.used_in.all_masters = !all);
             }
-            right = place.left() - gap::XS;
+            right = place.left() - gap::xs();
         }
         let count = count.to_string();
         // As wide as its digits: the rest is for the name.
         let wide = ui.painter().layout_no_wrap(count.clone(), FontId::proportional(size::SMALL), look.quiet).size().x;
-        let number = Rect::from_min_max(pos2(right - wide - gap::XS, rect.top()), pos2(right, rect.bottom()));
+        let number = Rect::from_min_max(pos2(right - wide - gap::xs(), rect.top()), pos2(right, rect.bottom()));
         words_in(ui, number, &count, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
-        let name = Rect::from_min_max(pos2(picture.right() + gap::S, rect.top()), pos2(number.left(), rect.bottom()));
+        let name = Rect::from_min_max(pos2(picture.right() + gap::s(), rect.top()), pos2(number.left(), rect.bottom()));
         words_in(ui, name, base, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
     }
 }
 
@@ -284,7 +285,7 @@ fn list(ui: &mut Ui, cx: &Cx<'_>, draws: &Draws, cells: &[Cell], elsewhere: &[Ce
         let columns = ((width / CELL).floor() as usize).max(1);
         let side = width / columns as f32;
         let high = side * 1.08;
-        let heading = if elsewhere.is_empty() { 0.0 } else { size::CONTROL + gap::S };
+        let heading = if elsewhere.is_empty() { 0.0 } else { size::control() + gap::s() };
         let lines = |count: usize| count.div_ceil(columns) as f32 * high;
         let (first, second) = (lines(cells.len()), lines(elsewhere.len()));
         let (all, _) = ui.allocate_exact_size(vec2(width, first + heading + second), Sense::hover());

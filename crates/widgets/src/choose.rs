@@ -29,7 +29,7 @@ pub fn radios(ui: &mut Ui, name: &str, now: usize, choices: &[&str]) -> Option<u
 pub fn radios_but(ui: &mut Ui, name: &str, now: usize, choices: &[&str], gray: &[usize]) -> Option<usize> {
     group(ui, name, now, |ui| {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap::M;
+            ui.spacing_mut().item_spacing.x = gap::m();
             all_of(ui, choices, gray);
         });
     })
@@ -41,9 +41,9 @@ pub fn radios_signed(ui: &mut Ui, name: &str, now: usize, choices: &[&str], sign
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for (at, choice) in choices.iter().enumerate() {
-                let line = egui::vec2(ui.available_width(), size::CONTROL);
+                let line = egui::vec2(ui.available_width(), size::control());
                 ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.set_min_height(size::CONTROL);
+                    ui.set_min_height(size::control());
                     radio(ui, at, choice, &[]);
                     symbol(ui, signs.get(at).copied().unwrap_or_default());
                 });
@@ -57,19 +57,19 @@ pub fn symbol(ui: &mut Ui, icon: &str) {
     if icon.is_empty() {
         return;
     }
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(size::ICON, size::CONTROL), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size::ICON, size::control()), Sense::hover());
     icons::paint(ui.painter(), rect.center(), icon, size::ICON, Look::of(ui).quiet);
 }
 
-/// [`radios_but`] with each choice on a line of its own, [`size::CONTROL`] high: for long names.
+/// [`radios_but`] with each choice on a line of its own, [`size::control()`] high: for long names.
 pub fn radios_below(ui: &mut Ui, name: &str, now: usize, choices: &[&str], gray: &[usize]) -> Option<usize> {
     group(ui, name, now, |ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for (at, choice) in choices.iter().enumerate() {
-                let line = egui::vec2(ui.available_width(), size::CONTROL);
+                let line = egui::vec2(ui.available_width(), size::control());
                 ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.set_min_height(size::CONTROL);
+                    ui.set_min_height(size::control());
                     radio(ui, at, choice, gray);
                 });
             }
@@ -101,7 +101,7 @@ pub fn menu(ui: &mut Ui, name: &str, now: usize, names: &[String], width: f32) -
         .enter_submits(true)
         .sizing(Sizing::FillWidth)
         .id_salt(name.to_owned());
-    room(ui, width, size::CONTROL, |ui| select.show(ui)).events.committed().copied()
+    room(ui, width, size::control(), |ui| select.show(ui)).events.committed().copied()
 }
 
 /// The field with its menu; gives the place of the one taken. `paint` draws the picture before the name of a row.
@@ -131,5 +131,5 @@ pub fn choose(
     if let Some(paint) = paint {
         select = select.picture(move |at: &usize, cx, rect| paint(&cx.painter, *at, rect));
     }
-    room(ui, width, size::CONTROL, |ui| select.show(ui)).events.committed().copied()
+    room(ui, width, size::control(), |ui| select.show(ui)).events.committed().copied()
 }

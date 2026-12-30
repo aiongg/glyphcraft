@@ -121,7 +121,7 @@ impl Suggest {
         let font: FontId = TextStyle::Monospace.resolve(ui.style());
         let seen = open.names.len().min(ROWS);
         let first = self.at.saturating_add(1).saturating_sub(seen);
-        let high = seen as f32 * size::CONTROL + 2.0 * gap::XS;
+        let high = seen as f32 * size::control() + 2.0 * gap::xs();
         let screen = ui.ctx().content_rect();
         let under = cursor.bottom() + 2.0;
         let top = if under + high > screen.bottom() { cursor.top() - 2.0 - high } else { under };
@@ -131,15 +131,16 @@ impl Suggest {
             let (place, _) = ui.allocate_exact_size(vec2(WIDE, high), Sense::hover());
             ui.painter().rect(place, size::RADIUS_MENU, look.paper, look.rule(), egui::StrokeKind::Inside);
             for (row, (at, name)) in open.names.iter().enumerate().skip(first).take(seen).enumerate() {
-                let inside = place.shrink(gap::XS);
-                let line = Rect::from_min_size(pos2(inside.left(), inside.top() + row as f32 * size::CONTROL), vec2(inside.width(), size::CONTROL));
+                let inside = place.shrink(gap::xs());
+                let line =
+                    Rect::from_min_size(pos2(inside.left(), inside.top() + row as f32 * size::control()), vec2(inside.width(), size::control()));
                 let response = ui.interact(line, field.id.with(("name", at)), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
                 if at == self.at || response.hovered() {
                     ui.painter().rect_filled(line, size::RADIUS, if at == self.at { look.soft } else { look.hover });
                 }
                 let words = ui.painter().with_clip_rect(line);
-                words.text(line.left_center() + vec2(gap::S, 0.0), Align2::LEFT_CENTER, name, font.clone(), look.text);
+                words.text(line.left_center() + vec2(gap::s(), 0.0), Align2::LEFT_CENTER, name, font.clone(), look.text);
                 if response.clicked() {
                     chosen = Some(at);
                 }

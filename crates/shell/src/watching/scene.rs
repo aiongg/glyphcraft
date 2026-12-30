@@ -312,9 +312,9 @@ impl Scene {
         if self.stopped {
             return Vec::new();
         }
-        let right = pos2(caption.right() - gap::M - BUTTON.x / 2.0, caption.center().y);
+        let right = pos2(caption.right() - gap::m() - BUTTON.x / 2.0, caption.center().y);
         let stop = Rect::from_center_size(right, BUTTON);
-        vec![(Act::Stop, stop), (Act::Pause, stop.translate(vec2(-BUTTON.x - gap::M, 0.0)))]
+        vec![(Act::Stop, stop), (Act::Pause, stop.translate(vec2(-BUTTON.x - gap::m(), 0.0)))]
     }
 
     /// Reads the person's mouse. What it does on the caption goes no further.
@@ -368,7 +368,7 @@ impl Scene {
         let held = if held.words.is_empty() { self.held.gone.as_ref() } else { Some(&held) };
         // A key pressed beside held ones is shown first.
         if let Some(label) = self.label.as_ref().or(held).filter(|label| label.viewport == viewport && !label.words.is_empty()) {
-            self.draw_label(&layer("keys"), &label.words, pos2(ctx.content_rect().center().x, foot - gap::M));
+            self.draw_label(&layer("keys"), &label.words, pos2(ctx.content_rect().center().x, foot - gap::m()));
         }
         self.rings.retain(|ring| since(ring.since) < RING / self.speed);
         let painter = layer("pointer");
@@ -413,9 +413,9 @@ impl Scene {
         let bold = |size: f32| FontId::new(size, FontFamily::Name(SEMIBOLD.into()));
         let plain = |size: f32| FontId::new(size, FontFamily::Proportional);
 
-        let mut right = caption.right() - gap::M;
+        let mut right = caption.right() - gap::m();
         for (act, place) in self.buttons(caption) {
-            right = right.min(place.left() - gap::M);
+            right = right.min(place.left() - gap::m());
             let goes_on = act == Act::Pause && self.paused;
             let under = self.mouse.is_some_and(|(viewport, at)| viewport == painter.ctx().viewport_id() && place.contains(at));
             let ground = if goes_on { look.fill } else { look.paper };
@@ -441,10 +441,10 @@ impl Scene {
         };
         if !stands.is_empty() {
             let words = painter.text(pos2(right, caption.center().y), Align2::RIGHT_CENTER, stands, bold(size::WORDS), look.warn);
-            right = words.left() - gap::M;
+            right = words.left() - gap::m();
         }
 
-        let left = caption.left() + gap::M;
+        let left = caption.left() + gap::m();
         let fitted = |words: &str, font: FontId, ink: Color32, left: f32| -> Arc<Galley> {
             let mut job = LayoutJob::simple_singleline(words.replace('\n', " "), font, ink);
             job.wrap = TextWrapping::truncate_at_width((right - left).max(0.0));
@@ -456,7 +456,7 @@ impl Scene {
             _ => String::new(),
         };
         let number = fitted(&number, bold(14.0), look.hold, left);
-        let after = if number.size().x > 0.0 { left + number.size().x + gap::M } else { left };
+        let after = if number.size().x > 0.0 { left + number.size().x + gap::m() } else { left };
         let title = if self.caption.title.is_empty() { "An agent uses this window" } else { &self.caption.title };
         let title = fitted(title, bold(14.0), look.text, after);
         let text = fitted(&self.caption.text, plain(13.0), look.quiet, left);

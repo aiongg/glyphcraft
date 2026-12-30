@@ -89,7 +89,7 @@ fn glyphs(ui: &mut Ui, cx: &Cx<'_>, names: &[String]) -> bool {
     }
     let mut opened = false;
     let columns = names.len().clamp(1, COLUMNS);
-    ui.set_width(columns as f32 * CELL[0] + gap::M);
+    ui.set_width(columns as f32 * CELL[0] + gap::m());
     ScrollArea::vertical().auto_shrink([false, true]).max_height(HEIGHT).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let shown = names.get(..MOST).unwrap_or(names);
@@ -100,9 +100,9 @@ fn glyphs(ui: &mut Ui, cx: &Cx<'_>, names: &[String]) -> bool {
                     if response.hovered() {
                         ui.painter().rect_filled(place, size::RADIUS, look.hover);
                     }
-                    let (drawing, label) = place.split_top_bottom_at_y(place.bottom() - size::CONTROL);
+                    let (drawing, label) = place.split_top_bottom_at_y(place.bottom() - size::control());
                     cx.letters.paint_in(ui.painter(), doc, name, master, drawing, look.text);
-                    words_in(ui, label.shrink2(vec2(gap::XS, 0.0)), name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
+                    words_in(ui, label.shrink2(vec2(gap::xs(), 0.0)), name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
                     if response.on_hover_text(name).double_clicked() {
                         let name = name.clone();

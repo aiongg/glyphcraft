@@ -30,7 +30,7 @@ pub struct FindHere {
 impl FindHere {
     /// Opens it with its right edge under `button`.
     pub fn open(&mut self, button: Rect) {
-        *self = FindHere { open: Some(button.right_bottom() - vec2(WIDTH + gap::M, 0.0)), query: String::new(), chosen: 0 };
+        *self = FindHere { open: Some(button.right_bottom() - vec2(WIDTH + gap::m(), 0.0)), query: String::new(), chosen: 0 };
     }
 
     pub fn show(&mut self, ui: &mut Ui, title: &str, choices: &[Choice], picture: Picture<'_>) -> Option<String> {
@@ -67,28 +67,28 @@ impl FindHere {
             if field.submitted {
                 taken = fit.get(*chosen).map(|choice| choice.key.clone());
             }
-            ui.add_space(gap::XS);
+            ui.add_space(gap::xs());
             let look = Look::of(ui);
             ScrollArea::vertical().max_height(HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if fit.is_empty() {
-                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), egui::Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), egui::Sense::hover());
                     words(ui, rect, "Nothing found", look.quiet);
                 }
                 for (at, choice) in fit.iter().enumerate() {
                     // At most two lines on what it does, under the name.
                     let mut job = LayoutJob::simple_singleline(sentence(&choice.what), FontId::proportional(size::SMALL), look.quiet);
-                    job.wrap = TextWrapping { max_width: (ui.available_width() - 2.0 * gap::S).max(1.0), max_rows: 2, ..Default::default() };
+                    job.wrap = TextWrapping { max_width: (ui.available_width() - 2.0 * gap::s()).max(1.0), max_rows: 2, ..Default::default() };
                     let about = (!choice.what.is_empty()).then(|| ui.fonts_mut(|fonts| fonts.layout_job(job)));
-                    let height = about.as_ref().map_or(ROW, |about| ROW.max(size::CONTROL + about.size().y + gap::XS));
+                    let height = about.as_ref().map_or(size::row(ROW), |about| size::row(ROW).max(size::control() + about.size().y + gap::xs()));
                     let (rect, response) = list_row(ui, &choice.key, at == *chosen, height);
                     // The sample stands beside the name, clear of the sentence below.
                     let name = rect.with_max_x(rect.right() - PICTURE);
-                    let beside = if about.is_some() { rect.with_max_y(rect.top() + size::CONTROL) } else { rect };
+                    let beside = if about.is_some() { rect.with_max_y(rect.top() + size::control()) } else { rect };
                     match about {
                         Some(about) => {
-                            words(ui, name.with_max_y(rect.top() + size::CONTROL), &choice.name, look.text);
-                            ui.painter().galley(egui::pos2(rect.left(), rect.top() + size::CONTROL - gap::XS), about, look.quiet);
+                            words(ui, name.with_max_y(rect.top() + size::control()), &choice.name, look.text);
+                            ui.painter().galley(egui::pos2(rect.left(), rect.top() + size::control() - gap::xs()), about, look.quiet);
                         }
                         None => words(ui, name, &choice.name, look.text),
                     }

@@ -227,11 +227,11 @@ impl Paste {
         let takes = !self.wish.components && self.wish.parts.first() == Some(&false);
         ui.add_enabled_ui(takes, |ui| {
             ui.horizontal_top(|ui| {
-                ui.add_space(gap::XL);
-                ui.spacing_mut().item_spacing.x = gap::XL;
+                ui.add_space(gap::xl());
+                ui.spacing_mut().item_spacing.x = gap::xl();
                 for column in &TICKS {
                     ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing = egui::vec2(gap::XS, 0.0);
+                        ui.spacing_mut().item_spacing = egui::vec2(gap::xs(), 0.0);
                         for (at, label, icon) in column {
                             let on = self.wish.parts.get(*at).is_some_and(|on| *on);
                             ui.horizontal(|ui| {
@@ -265,10 +265,10 @@ impl Part for Paste {
                 self.wish.components &= self.wish.selected;
             }
         });
-        ui.add_space(gap::S);
-        form::tall_row(ui, "Paste", 3.0 * glyphcraft_kit::size::CONTROL, |ui| self.what(ui));
-        form::tall_row(ui, "", 4.0 * glyphcraft_kit::size::CONTROL, |ui| self.ticks(ui));
-        ui.add_space(gap::L);
+        ui.add_space(gap::s());
+        form::tall_row(ui, "Paste", 3.0 * glyphcraft_kit::size::control(), |ui| self.what(ui));
+        form::tall_row(ui, "", 4.0 * glyphcraft_kit::size::control(), |ui| self.ticks(ui));
+        ui.add_space(gap::l());
         if self.copied.is_none() {
             // Nothing is said while the clipboard may still answer.
             let said = if self.waited > FRAMES { "No glyphs copied" } else { "" };

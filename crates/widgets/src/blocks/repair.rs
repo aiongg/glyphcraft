@@ -45,7 +45,7 @@ pub fn marked_pair(ui: &mut Ui, before: &MarkedDrawing, after: &MarkedDrawing) {
     bounds = bounds.union(bounds_of(&after.path));
     for (place, drawing, mark) in [(left, before, look.bad), (right, after, look.good)] {
         ui.painter().rect(place, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-        draw(ui, place.shrink(2.0 * gap::L), bounds, drawing, mark);
+        draw(ui, place.shrink(2.0 * gap::l()), bounds, drawing, mark);
     }
 }
 

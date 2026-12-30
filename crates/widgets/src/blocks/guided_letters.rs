@@ -15,7 +15,9 @@ const CELL: f32 = 48.0;
 const ROW: f32 = 48.0;
 const BETWEEN: f32 = 8.0;
 /// At the left and the right edge of the paper, and above and under a letter.
-const EDGE: f32 = gap::L;
+fn edge() -> f32 {
+    gap::l()
+}
 const INSET: f32 = 2.0;
 const EM: f32 = 30.0;
 /// The heights, as parts of the em, that every row has room for.
@@ -35,27 +37,33 @@ impl<'a> GuidedLetters<'a> {
     }
 
     /// The height the block asks for, and the least it is of use with.
-    pub const HEIGHT: f32 = FIRST * ROW + gap::XS;
-    pub const LEAST: f32 = ROW + gap::XS;
+    pub fn height() -> f32 {
+        FIRST * ROW + gap::xs()
+    }
+    pub fn least() -> f32 {
+        ROW + gap::xs()
+    }
     /// The room under it for how many letters it has.
-    pub const COUNT: f32 = gap::XS + size::CONTROL;
+    pub fn count_high() -> f32 {
+        gap::xs() + size::control()
+    }
 
     pub fn show(self, ui: &mut Ui, height: f32, drawn: Option<Drawn<'_>>) {
         let width = ui.available_width();
         let paper = Rect::from_min_size(ui.cursor().min, vec2(width, height));
         ui.painter().rect_filled(paper, size::RADIUS, Look::of(ui).paper);
-        let room = (width - 2.0 * EDGE).max(CELL);
+        let room = (width - 2.0 * edge()).max(CELL);
         let columns = ((room + BETWEEN) / CELL).floor().max(1.0) as usize;
         let cell = (room + BETWEEN) / columns as f32;
         let count = self.signs.len().div_ceil(columns);
-        let total = count as f32 * ROW + gap::XS;
+        let total = count as f32 * ROW + gap::xs();
         let sheet = Paper { name: "guided letters", height, total, step: Some(ROW), bare: true, ..Paper::default() };
         sheet.show(ui, |ui, all, seen| {
             let first = (seen.min / ROW).floor().max(0.0) as usize;
             let last = ((seen.max / ROW).ceil().max(0.0) as usize).min(count);
             for at in (first..last).flat_map(|line| of_line(line, columns, self.signs.len())) {
                 let Some(sign) = self.signs.get(at) else { continue };
-                let (left, top) = (EDGE + (at % columns) as f32 * cell, gap::XS / 2.0 + (at / columns) as f32 * ROW);
+                let (left, top) = (edge() + (at % columns) as f32 * cell, gap::xs() / 2.0 + (at / columns) as f32 * ROW);
                 let place = Rect::from_min_size(pos2(paper.left() + left, all.top() + top), vec2(cell - BETWEEN, ROW));
                 self.letter(ui, place, sign, drawn);
                 say(ui, place, at, sign);

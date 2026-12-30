@@ -57,10 +57,10 @@ pub(crate) fn paint(ui: &Ui, look: &Look, overlays: &[Overlay], at: &dyn Fn(f64,
                 }
             }
             Overlay::Badge { at, text } => {
-                let at = place(at) + vec2(gap::L, gap::L);
+                let at = place(at) + vec2(gap::l(), gap::l());
                 if near(&at) {
                     let galley = painter.layout_no_wrap(text.clone(), FontId::proportional(size::SMALL), look.pane);
-                    let ground = Align2::LEFT_TOP.anchor_size(at, galley.size()).expand2(vec2(gap::XS, 2.0));
+                    let ground = Align2::LEFT_TOP.anchor_size(at, galley.size()).expand2(vec2(gap::xs(), 2.0));
                     // The handles of several curves have a number each; one that would cover another is left out.
                     if badges.iter().any(|other| other.intersects(ground)) {
                         continue;

@@ -55,12 +55,12 @@ pub fn folders(folder: &str) -> Vec<String> {
 
 /// A row with something at its left and buttons at its right end; `left` gets the room between.
 pub fn ends(ui: &mut Ui, right: impl FnOnce(&mut Ui), left: impl FnOnce(&mut Ui)) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let mut end = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("end").layout(Layout::right_to_left(Align::Center)));
     right(&mut end);
     let used = end.min_rect();
     let room =
-        if used.width() > 0.0 { Rect::from_min_max(rect.min, egui::pos2((used.left() - gap::M).max(rect.left()), rect.bottom())) } else { rect };
+        if used.width() > 0.0 { Rect::from_min_max(rect.min, egui::pos2((used.left() - gap::m()).max(rect.left()), rect.bottom())) } else { rect };
     let mut start = ui.new_child(UiBuilder::new().max_rect(room).id_salt("start").layout(Layout::left_to_right(Align::Center)));
     left(&mut start);
 }
@@ -87,7 +87,7 @@ impl Export {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 if installs {
                     taken = Tabs::new("Where the fonts go", &["Folder", "Test Install"], usize::from(self.install)).fitted().show(ui);
-                    ui.add_space(gap::M + 2.0);
+                    ui.add_space(gap::m() + 2.0);
                 }
                 let room = ui.available_width();
                 if !testing {
@@ -95,7 +95,7 @@ impl Export {
                     let told = if there { folder.clone() } else { format!("{folder}\nThis folder isn’t there.") };
                     folder_path(ui, &names, &told, !there, room);
                 } else if tested > 0 {
-                    let (rect, _) = ui.allocate_exact_size(vec2(room, size::CONTROL), Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
                     words(ui, rect, &format!("{tested} test font{} installed", if tested == 1 { "" } else { "s" }), Look::of(ui).quiet);
                 }
             },

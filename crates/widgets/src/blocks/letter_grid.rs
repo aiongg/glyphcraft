@@ -43,9 +43,9 @@ impl LetterGrid<'_> {
         let mut said = Vec::new();
         ui.painter().rect_filled(rect, 0.0, look.paper);
         let count = self.names.len();
-        let columns = (((rect.width() - 2.0 * gap::S) / LEAST) as usize).clamp(1, COLUMNS);
+        let columns = (((rect.width() - 2.0 * gap::s()) / LEAST) as usize).clamp(1, COLUMNS);
         let rows = count.div_ceil(columns);
-        let total = rows as f32 * CELL + 2.0 * gap::S;
+        let total = rows as f32 * CELL + 2.0 * gap::s();
 
         let shapes = kept(ui);
         let Ok(mut shapes) = shapes.0.lock() else { return said };
@@ -72,18 +72,18 @@ impl LetterGrid<'_> {
             }
             if hand != before {
                 let top = (hand / columns) as f32 * CELL;
-                paper.reveal = Some(Rangef::new(top, top + CELL + 2.0 * gap::S));
+                paper.reveal = Some(Rangef::new(top, top + CELL + 2.0 * gap::s()));
             }
         }
         let mut took = false;
         let keys = paper.show(&mut inner, |ui, all, seen| {
             let ring = has && ui.data(|data| data.get_temp::<bool>(id.with("ring"))) == Some(true);
-            let wide = (all.width() - 2.0 * gap::S) / columns as f32;
-            let first = ((seen.min - gap::S) / CELL).floor().max(0.0) as usize;
-            let last = (((seen.max - gap::S) / CELL).ceil().max(0.0) as usize).min(rows);
+            let wide = (all.width() - 2.0 * gap::s()) / columns as f32;
+            let first = ((seen.min - gap::s()) / CELL).floor().max(0.0) as usize;
+            let last = (((seen.max - gap::s()) / CELL).ceil().max(0.0) as usize).min(rows);
             for at in first.saturating_mul(columns)..last.saturating_mul(columns).min(count) {
                 let Some(name) = self.names.get(at) else { break };
-                let origin = pos2(all.left() + gap::S + (at % columns) as f32 * wide, all.top() + gap::S + (at / columns) as f32 * CELL);
+                let origin = pos2(all.left() + gap::s() + (at % columns) as f32 * wide, all.top() + gap::s() + (at / columns) as f32 * CELL);
                 let cell = Rect::from_min_size(origin, vec2(wide, CELL));
                 let response = ui.interact(cell, id.with(name), Sense::click_and_drag());
                 let picked = self.here && self.picked.contains(name);

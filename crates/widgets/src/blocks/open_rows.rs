@@ -32,7 +32,7 @@ pub fn open_rows(ui: &mut Ui, rows: &[OpenRow<'_>], state: &mut Opened, height: 
         ScrollArea::vertical().id_salt("open rows").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let width = ui.available_width();
-            let keys = stop(ui, id, egui::Rect::from_min_size(ui.cursor().min, vec2(width, rows.len() as f32 * ROW)));
+            let keys = stop(ui, id, egui::Rect::from_min_size(ui.cursor().min, vec2(width, rows.len() as f32 * size::row(ROW))));
             if keys.has && fresh(ui) {
                 let (down, up, turn) = ui.input(|input| {
                     let turn = input.key_pressed(Key::Space) || input.key_pressed(Key::Enter);
@@ -48,7 +48,7 @@ pub fn open_rows(ui: &mut Ui, rows: &[OpenRow<'_>], state: &mut Opened, height: 
                 }
             }
             for (at, row) in rows.iter().enumerate() {
-                let (rect, response) = ui.allocate_exact_size(vec2(width, ROW), Sense::CLICK);
+                let (rect, response) = ui.allocate_exact_size(vec2(width, size::row(ROW)), Sense::CLICK);
                 let open = state.open == Some(at);
                 response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, open, format!("{}, {}", row.name, row.end)));
                 if at > 0 {
@@ -62,13 +62,13 @@ pub fn open_rows(ui: &mut Ui, rows: &[OpenRow<'_>], state: &mut Opened, height: 
                 if reveal && state.at == at {
                     ui.scroll_to_rect(rect, None);
                 }
-                let inner = rect.shrink2(vec2(gap::M, 0.0));
+                let inner = rect.shrink2(vec2(gap::m(), 0.0));
                 let turn = if open { "chevron-down" } else { "chevron-right" };
                 icons::paint(ui.painter(), pos2(inner.right() - size::ICON / 2.0, inner.center().y), turn, size::ICON, look.quiet);
-                let ends = inner.with_max_x(inner.right() - size::ICON - gap::S);
+                let ends = inner.with_max_x(inner.right() - size::ICON - gap::s());
                 words_in(ui, ends, row.end, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
                 let end = ui.painter().layout_no_wrap(row.end.to_owned(), FontId::proportional(size::SMALL), look.quiet).size().x;
-                let name = inner.with_max_x(ends.right() - end - gap::M);
+                let name = inner.with_max_x(ends.right() - end - gap::m());
                 words_in(ui, name, row.name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
                 if response.clicked() {
                     keys.take(ui, false);
@@ -76,8 +76,8 @@ pub fn open_rows(ui: &mut Ui, rows: &[OpenRow<'_>], state: &mut Opened, height: 
                     toggle = Some(at);
                 }
                 if open {
-                    egui::Frame::new().inner_margin(egui::Margin::symmetric(gap::M as i8, gap::S as i8)).show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = gap::S;
+                    egui::Frame::new().inner_margin(egui::Margin::symmetric(gap::m() as i8, gap::s() as i8)).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = gap::s();
                         for words in row.text {
                             ui.add(Label::new(RichText::new(words).size(size::SMALL).color(look.quiet)).wrap());
                         }

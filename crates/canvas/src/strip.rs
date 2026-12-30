@@ -90,7 +90,7 @@ impl Strip {
         if sliders {
             glyphcraft_kit::theme::as_window(ui, side, |ui| {
                 ui.painter().rect_filled(side, 0.0, glyphcraft_kit::Look::of(ui).frame);
-                let mut inner = ui.new_child(UiBuilder::new().max_rect(side.shrink2(vec2(gap::M, gap::S))).id_salt("strip.axes"));
+                let mut inner = ui.new_child(UiBuilder::new().max_rect(side.shrink2(vec2(gap::m(), gap::s()))).id_salt("strip.axes"));
                 ScrollArea::vertical().id_salt("strip.axes").show(&mut inner, |ui| self.styled.axes(ui, doc, &row.master));
             });
         }
@@ -249,7 +249,7 @@ impl Strip {
         }
         wants.iter_mut().filter(|want| want.glyphs.is_empty()).for_each(|want| drop(want.glyphs.insert(".notdef".to_owned())));
         let mut sizes = Vec::new();
-        let mut y = room.top() + gap::M;
+        let mut y = room.top() + gap::m();
         for size in grid.sizes() {
             y += above(size) + below(size);
             if y > room.bottom() && !sizes.is_empty() {
@@ -265,7 +265,7 @@ impl Strip {
         if let Some(fault) = &sheet.fault {
             let width = (room.width() - 2.0 * BEFORE).max(1.0);
             let words = painter.layout(fault.clone(), FontId::proportional(NUMBER), look.bad, width);
-            painter.galley(room.left_top() + vec2(BEFORE, gap::M), words, look.bad);
+            painter.galley(room.left_top() + vec2(BEFORE, gap::m()), words, look.bad);
             return None;
         }
 
@@ -303,7 +303,7 @@ impl Strip {
         let click = response.interact_pointer_pos().filter(|_| response.clicked() && self.styled.shows != Shows::All && cx.tab().is_some());
         // Lighter on black, where the blue of the nodes is hard to read.
         let chosen = if self.styled.swapped { look.drawn.smooth.lerp_to_gamma(Color32::WHITE, 0.5) } else { look.drawn.smooth };
-        let mut top = room.top() + gap::M;
+        let mut top = room.top() + gap::m();
         for (size, places) in &lines {
             let size = *size;
             let bottom = top + above(size) + below(size);
@@ -313,11 +313,11 @@ impl Strip {
             let from = match current.and_then(|at| places.get(at)) {
                 _ if fits => numbers - low * pixel,
                 Some((left, right, _)) => middle - (left + right) / 2.0 * pixel + self.along,
-                None => numbers + gap::S - low * pixel + self.along,
+                None => numbers + gap::s() - low * pixel + self.along,
             };
             let turned = |x: f32| if self.styled.turned { low + high - x } else { x };
             let color = if size == grid.size { chosen } else { look.quiet };
-            painter.text(pos2(numbers - gap::L, top + above(size)), Align2::RIGHT_BOTTOM, size.to_string(), FontId::proportional(NUMBER), color);
+            painter.text(pos2(numbers - gap::l(), top + above(size)), Align2::RIGHT_BOTTOM, size.to_string(), FontId::proportional(NUMBER), color);
             for (((place, item, ..), style), (left, right, up)) in line.iter().zip(&styles).zip(places) {
                 let up = if self.styled.turned { -up } else { *up };
                 let at = pos2(snapped(from) + turned(*left) * pixel, base - up * pixel);

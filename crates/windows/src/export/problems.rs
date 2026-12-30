@@ -349,7 +349,7 @@ impl Export {
         if checked.problems.is_empty() {
             return;
         }
-        ui.add_space(gap::L);
+        ui.add_space(gap::l());
         let rows: Vec<ProblemRow> = checked.problems.iter().map(|one| one.row.clone()).collect();
         match ProblemRows::new(&rows).show(ui, Drawn::of(cx)) {
             None => {}

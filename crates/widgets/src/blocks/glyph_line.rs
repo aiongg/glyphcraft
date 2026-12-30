@@ -27,12 +27,12 @@ impl GlyphLine {
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), HIGH), Sense::hover());
         ui.painter().rect_filled(rect, size::RADIUS, look.paper);
         edge(ui, rect, false);
-        let inner = rect.shrink2(vec2(gap::M + 2.0, 0.0));
+        let inner = rect.shrink2(vec2(gap::m() + 2.0, 0.0));
         let count = grouped(self.count as u64);
         words_in(ui, inner, &count, FontId::proportional(size::WORDS), look.quiet, Align2::RIGHT_CENTER);
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("Glyphs: {count}")));
         let Some(drawn) = drawn else { return };
-        let end = inner.right() - wide(ui, &count, Face::Plain, size::WORDS) - gap::L;
+        let end = inner.right() - wide(ui, &count, Face::Plain, size::WORDS) - gap::l();
         let part = LETTER / f32::from(drawn.doc.font.units_per_em.max(1));
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
         let mut left = inner.left();

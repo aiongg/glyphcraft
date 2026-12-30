@@ -351,7 +351,7 @@ impl Part for Canvas {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let (Some(tab), Some(doc)) = (cx.tab(), cx.doc()) else { return };
         let all = ui.max_rect();
-        let (rest, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
+        let (rest, foot) = all.split_top_bottom_at_y(all.bottom() - size::foot());
         let strip = if cx.is_on(PREVIEW) && !cx.stand.preview_out { self.strip.height(rest.height()) } else { 0.0 };
         let (room, strip) = rest.split_top_bottom_at_y(rest.bottom() - strip);
         let compiled = self.features.of_tab(ui, cx);

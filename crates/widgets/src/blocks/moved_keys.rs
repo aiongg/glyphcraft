@@ -8,9 +8,9 @@ pub fn moved_keys(ui: &mut Ui, keys: &str, from: &str, to: &str) {
     let look = Look::of(ui);
     let words = FontId::proportional(size::WORDS);
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = gap::M;
+        ui.spacing_mut().item_spacing.x = gap::m();
         let cap = Frame::new().fill(look.paper).stroke(Stroke::new(1.0, look.split)).corner_radius(size::RADIUS);
-        cap.inner_margin(Margin::symmetric(gap::S as i8, gap::XS as i8)).show(ui, |ui| {
+        cap.inner_margin(Margin::symmetric(gap::s() as i8, gap::xs() as i8)).show(ui, |ui| {
             ui.add(Label::new(RichText::new(keys).size(size::TITLE).color(look.text)).extend());
         });
         ui.add(Label::new(RichText::new(from).font(words.clone()).strikethrough().color(look.quiet)).wrap());

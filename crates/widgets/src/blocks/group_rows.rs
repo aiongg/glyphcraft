@@ -108,21 +108,21 @@ struct Band {
 impl Laid<'_> {
     /// The height of the first line.
     fn first(&self) -> f32 {
-        self.lines.first().map_or(ROW, |band| band.high)
+        self.lines.first().map_or(size::row(ROW), |band| band.high)
     }
 
     fn height(&self) -> f32 {
-        let under = if self.lines.len() > 1 { gap::S } else { 0.0 };
-        self.lines.last().map_or(ROW, |band| band.top + band.high + under)
+        let under = if self.lines.len() > 1 { gap::s() } else { 0.0 };
+        self.lines.last().map_or(size::row(ROW), |band| band.top + band.high + under)
     }
 }
 
 fn chip_width(ui: &Ui, drawn: Option<Drawn<'_>>, shapes: &mut Shapes, name: &str, small: f32) -> f32 {
     let upm = drawn.map_or(1000.0, |drawn| f32::from(drawn.doc.font.units_per_em.max(1)));
     match drawn.and_then(|drawn| shapes.ink(drawn, name)) {
-        Some(ink) => (ink.width() as f32 * small / upm + gap::S + 2.0).max(16.0),
+        Some(ink) => (ink.width() as f32 * small / upm + gap::s() + 2.0).max(16.0),
         // A glyph without a drawing has its name.
-        None => ui.painter().layout_no_wrap(name.to_owned(), FontId::proportional(size::SMALL), egui::Color32::PLACEHOLDER).size().x + gap::S,
+        None => ui.painter().layout_no_wrap(name.to_owned(), FontId::proportional(size::SMALL), egui::Color32::PLACEHOLDER).size().x + gap::s(),
     }
 }
 
@@ -139,13 +139,13 @@ fn lay<'a>(ui: &Ui, row: &'a GroupRow, open: bool, width: f32, columns: bool, dr
     // Tall and wide letters make the row's smaller: nothing is cut off.
     let mut large = LARGE;
     if top > bottom {
-        large = large.min((ROW - gap::XS) * upm / (top - bottom));
+        large = large.min((size::row(ROW) - gap::xs()) * upm / (top - bottom));
     }
     if widest > 0.0 {
         large = large.min((LAID_TO - LAID_FROM - INSET + 8.0) * upm / widest);
     }
     let small = large * SMALL / LARGE;
-    let laid_foot = (ROW * FOOT).min(ROW - 2.0 + bottom * large / upm).max(2.0 + top * large / upm);
+    let laid_foot = (size::row(ROW) * FOOT).min(size::row(ROW) - 2.0 + bottom * large / upm).max(2.0 + top * large / upm);
 
     let all = row.shown.len() + row.folded.len();
     let mut wide_of = |name: &str| if columns { column(small) } else { chip_width(ui, drawn, shapes, name, small) };
@@ -173,7 +173,7 @@ fn lay<'a>(ui: &Ui, row: &'a GroupRow, open: bool, width: f32, columns: bool, dr
         }
     }
     let hidden = all - chips.len();
-    let more = (hidden > 0).then_some((x + gap::XS, hidden));
+    let more = (hidden > 0).then_some((x + gap::xs(), hidden));
 
     // How far each line reaches over and under its foot; a name in place of a letter asks the least.
     let mut reaches: Vec<(f32, f32)> = vec![(small * 0.7, small * 0.2); line + 1];
@@ -192,10 +192,10 @@ fn lay<'a>(ui: &Ui, row: &'a GroupRow, open: bool, width: f32, columns: bool, dr
             // The first line grows where its small letters reach further than the laid ones.
             None => {
                 let foot = laid_foot.max(over + 2.0);
-                Band { top: 0.0, high: (ROW - laid_foot + foot).max(foot + below + 2.0), foot }
+                Band { top: 0.0, high: (size::row(ROW) - laid_foot + foot).max(foot + below + 2.0), foot }
             }
             Some(before) => {
-                let top = before.top + before.high + gap::XS;
+                let top = before.top + before.high + gap::xs();
                 Band { top, high: over + below, foot: top + over }
             }
         });
@@ -216,7 +216,7 @@ impl GroupRows<'_> {
         let mut said = Vec::new();
         let mut over = None;
         ui.painter().rect_filled(rect, 0.0, look.paper);
-        let heading = rect.with_max_y(rect.top() + HEADING);
+        let heading = rect.with_max_y(rect.top() + size::row(HEADING));
         words_in(ui, heading.shrink2(vec2(14.0, 0.0)), self.heading, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         ui.painter().hline(rect.x_range(), heading.bottom(), Stroke::new(1.0, look.line));
         let list = rect.with_min_y(heading.bottom() + 1.0);
@@ -233,7 +233,7 @@ impl GroupRows<'_> {
         let mut total = 0.0;
         for row in self.rows {
             tops.push(total);
-            total += if self.closed.contains(&row.name) { ROW } else { lay(ui, row, true, width, columns, drawn, &mut shapes).height() };
+            total += if self.closed.contains(&row.name) { size::row(ROW) } else { lay(ui, row, true, width, columns, drawn, &mut shapes).height() };
         }
         tops.push(total);
 
@@ -285,7 +285,7 @@ impl GroupRows<'_> {
                 let place = Rect::from_min_max(pos2(all.left(), all.top() + top), pos2(all.right(), all.top() + end));
                 let open = !self.closed.contains(&row.name);
                 let laid = lay(ui, row, open, width, columns, drawn, &mut shapes);
-                let foot = laid.lines.first().map_or(ROW * FOOT, |band| band.foot);
+                let foot = laid.lines.first().map_or(size::row(ROW) * FOOT, |band| band.foot);
                 let under = self.dragging && pointer.is_some_and(|at| list.contains(at) && place.contains(at));
                 let chosen = self.chosen == Some(row.name.as_str());
                 if under {
@@ -315,8 +315,8 @@ impl GroupRows<'_> {
                     }
                 }
                 let name = Rect::from_min_max(
-                    pos2(place.left() + NAME, first_line.center().y - size::CONTROL / 2.0),
-                    pos2(place.left() + LAID_FROM - gap::XS, first_line.center().y + size::CONTROL / 2.0),
+                    pos2(place.left() + NAME, first_line.center().y - size::control() / 2.0),
+                    pos2(place.left() + LAID_FROM - gap::xs(), first_line.center().y + size::control() / 2.0),
                 );
                 match renaming.as_mut().filter(|renaming| renaming.0 == row.name) {
                     Some((_, typed)) => {
@@ -342,7 +342,7 @@ impl GroupRows<'_> {
                 let mut pointed = None;
                 for chip in &laid.chips {
                     let Some(band) = laid.lines.get(chip.line) else { continue };
-                    let inset = if chip.line == 0 { gap::S } else { 0.0 };
+                    let inset = if chip.line == 0 { gap::s() } else { 0.0 };
                     let (top, high) = (band.top + inset, band.high - 2.0 * inset);
                     let room = Rect::from_min_size(pos2(place.left() + LETTERS + chip.x, place.top() + top), vec2(chip.wide, high));
                     if !ui.is_rect_visible(room) {
@@ -393,8 +393,10 @@ impl GroupRows<'_> {
                     response.on_hover_text(chip.name);
                 }
                 if let Some((x, more)) = laid.more {
-                    let count =
-                        Rect::from_min_size(pos2(place.left() + LETTERS + x, first_line.center().y - size::CONTROL / 2.0), vec2(MORE, size::CONTROL));
+                    let count = Rect::from_min_size(
+                        pos2(place.left() + LETTERS + x, first_line.center().y - size::control() / 2.0),
+                        vec2(MORE, size::control()),
+                    );
                     let response = ui.interact(count, row_id.with("more"), Sense::CLICK);
                     words_in(ui, count, &format!("+{more}"), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
                     if response.clicked() {
@@ -434,7 +436,7 @@ impl GroupRows<'_> {
             if self.dragging
                 && let Some(at) = pointer.filter(|at| list.x_range().contains(at.x))
             {
-                let step = if (list.top() - HEADING..list.top() + 32.0).contains(&at.y) {
+                let step = if (list.top() - size::row(HEADING)..list.top() + 32.0).contains(&at.y) {
                     12.0
                 } else if (list.bottom() - 32.0..list.bottom()).contains(&at.y) {
                     -12.0

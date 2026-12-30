@@ -35,7 +35,7 @@ pub fn show(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: 
     }
     let tools = Rect::from_min_size(rect.min + vec2(SIDE, 0.0), vec2((rect.width() - 2.0 * SIDE).max(0.0), 28.0));
     switches(ui, tools, compare, made, deeds);
-    let rest = rect.with_min_y(rect.top() + TOOLS);
+    let rest = rect.with_min_y(rect.top() + size::row(TOOLS));
     let find = compare.find.to_lowercase();
     let family = made.columns.len() > 2;
     let rows: Vec<&GlyphRow> = made
@@ -75,7 +75,7 @@ fn nothing(ui: &Ui, rect: Rect) {
 fn switches(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: &mut Vec<Deed>) {
     let family = made.columns.len() > 2;
     let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("switches").layout(Layout::left_to_right(Align::Center)));
-    row.spacing_mut().item_spacing.x = gap::XS;
+    row.spacing_mut().item_spacing.x = gap::xs();
     for (at, (name, icon)) in KINDS.into_iter().enumerate() {
         let on = if family { compare.value == at } else { compare.on.get(at) == Some(&true) };
         let toggle = if at == GROUPS { groups_toggle(&mut row, name, on) } else { icon_toggle(&mut row, icon, name, on) };
@@ -280,7 +280,7 @@ fn values(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: &m
         }
         let inner = place.shrink2(vec2(SIDE, 0.0));
         let label = if family { label_width(inner.width()).max(inner.width() * 0.2).min(128.0) } else { (inner.width() * 0.24).min(128.0) };
-        let name = Rect::from_min_size(inner.min, vec2((label - gap::S).max(0.0), inner.height()));
+        let name = Rect::from_min_size(inner.min, vec2((label - gap::s()).max(0.0), inner.height()));
         draw::line(ui, name, &row.label, look.text);
         let count = made.columns.len().max(1);
         let middle = if family { 0.0 } else { MIDDLE };
@@ -289,7 +289,7 @@ fn values(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: &m
         for column in 0..count {
             let past = if column > 0 { middle } else { 0.0 };
             let left = inner.left() + label + column as f32 * wide + past;
-            let cell = Rect::from_min_size(pos2(left, inner.top()), vec2((wide - gap::S).max(0.0), inner.height()));
+            let cell = Rect::from_min_size(pos2(left, inner.top()), vec2((wide - gap::s()).max(0.0), inner.height()));
             let color = if common.is_some() && row.same.get(column).copied() != common { look.bad } else { look.text };
             value(ui, cell, made, row, column, color);
         }
@@ -329,7 +329,7 @@ fn value(ui: &Ui, cell: Rect, made: &Made, row: &Row, column: usize, color: egui
         Some(pair) => {
             let drawn = cell.with_max_x(cell.left() + (cell.width() - 40.0).clamp(0.0, 72.0));
             draw::pair(ui.painter(), made, column, pair, drawn, color);
-            draw::line(ui, cell.with_min_x(drawn.right() + gap::S), words, color);
+            draw::line(ui, cell.with_min_x(drawn.right() + gap::s()), words, color);
         }
         None => draw::line(ui, cell, words, color),
     }
@@ -345,7 +345,7 @@ fn columns(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, rows: &[
         row_ground(ui, place, false, ui.rect_contains_pointer(place));
         let inner = place.shrink2(vec2(SIDE, 0.0));
         let label = label_width(inner.width());
-        draw::line(ui, inner.with_max_x(inner.left() + label - gap::XS), name, look.text);
+        draw::line(ui, inner.with_max_x(inner.left() + label - gap::xs()), name, look.text);
         let count = made.columns.len().max(1);
         let wide = (inner.width() - label).max(0.0) / count as f32;
         let has = |column: usize| glyph.has.get(column) == Some(&true);
@@ -360,7 +360,7 @@ fn columns(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, rows: &[
                 ring(ui, cell);
             }
             let drawn = cell.with_max_x(cell.left() + (cell.width() * 0.4).min(44.0));
-            let words = cell.with_min_x(drawn.right() + gap::XS);
+            let words = cell.with_min_x(drawn.right() + gap::xs());
             if !has(column) {
                 draw::missing(ui.painter(), Rect::from_center_size(drawn.center(), vec2(24.0, 32.0)), look.bad);
                 draw::line(ui, words, "Missing", look.bad);

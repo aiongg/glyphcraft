@@ -115,7 +115,7 @@ fn body(
     chosen: &mut usize,
     cursor: Option<&Cursor>,
 ) -> Option<String> {
-    ui.set_width(list + gap::M + text);
+    ui.set_width(list + gap::m() + text);
     let before = query.clone();
     let field = TextField::search(title.to_owned(), Bind::bound(&mut *query))
         .placeholder("Search".to_owned())
@@ -146,20 +146,20 @@ fn body(
     if field.submitted {
         taken = found.get(*chosen).map(|choice| choice.key.clone());
     }
-    ui.add_space(gap::S);
-    let (area, _) = ui.allocate_exact_size(vec2(list + gap::M + text, height), egui::Sense::hover());
+    ui.add_space(gap::s());
+    let (area, _) = ui.allocate_exact_size(vec2(list + gap::m() + text, height), egui::Sense::hover());
     let (left, right) =
-        (Rect::from_min_size(area.min, vec2(list, height)), Rect::from_min_size(area.min + vec2(list + gap::M, 0.0), vec2(text, height)));
+        (Rect::from_min_size(area.min, vec2(list, height)), Rect::from_min_size(area.min + vec2(list + gap::m(), 0.0), vec2(text, height)));
     let look = Look::of(ui);
     let mut names = ui.new_child(egui::UiBuilder::new().id_salt("list").max_rect(left).layout(Layout::top_down(Align::Min)));
     ScrollArea::vertical().auto_shrink(false).show(&mut names, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         if found.is_empty() {
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), egui::Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), egui::Sense::hover());
             words(ui, rect, "Nothing found", look.quiet);
         }
         for (at, choice) in found.iter().enumerate() {
-            let (rect, response) = list_row(ui, &choice.key, at == *chosen, size::CONTROL);
+            let (rect, response) = list_row(ui, &choice.key, at == *chosen, size::control());
             words(ui, rect, &choice.name, look.text);
             if response.clicked() {
                 *chosen = at;
@@ -175,9 +175,9 @@ fn body(
     let mut side = ui.new_child(egui::UiBuilder::new().id_salt("text").max_rect(right).layout(Layout::top_down(Align::Min)));
     if let Some(choice) = found.get(*chosen) {
         side.add(egui::Label::new(egui::RichText::new(&choice.name).size(size::WORDS).strong().color(look.text)).wrap());
-        side.add_space(gap::XS);
+        side.add_space(gap::xs());
         side.add(egui::Label::new(egui::RichText::new(&choice.what).size(size::WORDS).color(look.quiet)).wrap());
-        side.add_space(gap::M);
+        side.add_space(gap::m());
         if Button::new("Add").show(&mut side).clicked() {
             taken = Some(choice.key.clone());
         }

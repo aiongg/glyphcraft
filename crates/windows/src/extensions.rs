@@ -101,7 +101,7 @@ impl Extensions {
                 ui.add(egui::Label::new(egui::RichText::new(words).size(size::SMALL).color(ink)).wrap());
             }
         }
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
     }
 }
 
@@ -127,7 +127,7 @@ impl Part for Extensions {
                 None
             });
         }
-        ui.add_space(gap::M);
+        ui.add_space(gap::m());
         let (told, said) = {
             let view = self.view.borrow();
             (view.told.clone(), view.words.clone())
@@ -137,7 +137,7 @@ impl Part for Extensions {
             ui.add(egui::Label::new(egui::RichText::new(said).size(size::WORDS).color(look.warn)).wrap());
         }
         let entries: Vec<&Value> = told.as_ref().and_then(|told| told.get("entries")?.as_array()).into_iter().flatten().collect();
-        let height = (ui.available_height() - size::CONTROL - gap::M).max(size::CONTROL);
+        let height = (ui.available_height() - size::control() - gap::m()).max(size::control());
         ScrollArea::vertical().id_salt("extensions").auto_shrink(false).max_height(height).show(ui, |ui| {
             if told.is_some() && entries.is_empty() {
                 ui.label(egui::RichText::new("No extensions.").size(size::WORDS).color(look.quiet));
@@ -150,7 +150,7 @@ impl Part for Extensions {
                 ui.label(egui::RichText::new(format!("{more} more")).size(size::WORDS).color(look.quiet));
             }
         });
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
             if button(ui, "Install from File…") {
                 self.install_file(cx);
             }

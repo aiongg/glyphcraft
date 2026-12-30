@@ -370,14 +370,14 @@ impl Sheet {
         add(self, ui);
         let Some(first) = marks.first() else { return };
         if is_chosen(self) {
-            let whole = Rect::from_min_max(from, pos2(from.x + width, ui.min_rect().bottom())).expand2(vec2(gap::XS, 0.0));
+            let whole = Rect::from_min_max(from, pos2(from.x + width, ui.min_rect().bottom())).expand2(vec2(gap::xs(), 0.0));
             ui.painter().set(ground, egui::Shape::rect_filled(whole, size::RADIUS, Look::of(ui).chosen));
         }
         if name.is_none() && !ui.input(|input| input.modifiers.command) {
             return;
         }
         let name = name.unwrap_or(0.0..LABEL);
-        let place = Rect::from_min_size(from + vec2(name.start, 0.0), vec2(name.end - name.start, size::CONTROL));
+        let place = Rect::from_min_size(from + vec2(name.start, 0.0), vec2(name.end - name.start, size::control()));
         let response = ui.interact(place, ui.scope_id().with(("mark", first.kind, &first.key, first.index)), Sense::click());
         let chosen = is_chosen(self);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, format!("Select {label}")));
@@ -515,12 +515,12 @@ impl Sheet {
         ui.push_id(field.key(), |ui| {
             let line = Line::new(label, text.as_deref()).lines(lines).cursor(cursor);
             tall_row(ui, label, line.height(), |ui| {
-                let width = ui.available_width() - 2.0 * (size::CONTROL + gap::S);
+                let width = ui.available_width() - 2.0 * (size::control() + gap::s());
                 entered = line.show(ui, width);
                 if owner.is_some() {
                     speak = icon_button(ui, "language", "Add a language", true);
                 } else {
-                    ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+                    ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
                 }
                 if removable {
                     remove = icon_button(ui, "minus", "Remove", true);
@@ -554,11 +554,11 @@ impl Sheet {
             let (mut entered, mut remove) = (None, false);
             ui.push_id((more.key(), *tag), |ui| {
                 row(ui, "", |ui| {
-                    let (place, _) = ui.allocate_exact_size(vec2(110.0, size::CONTROL), Sense::hover());
+                    let (place, _) = ui.allocate_exact_size(vec2(110.0, size::control()), Sense::hover());
                     words(ui, place, name, Look::of(ui).quiet);
-                    let width = ui.available_width() - 2.0 * (size::CONTROL + gap::S);
+                    let width = ui.available_width() - 2.0 * (size::control() + gap::s());
                     entered = Line::new(name, Some(text)).cursor(cursor).show(ui, width);
-                    ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+                    ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
                     remove = icon_button(ui, "minus", "Remove this language", true);
                 });
             });
@@ -616,9 +616,9 @@ impl Sheet {
     /// A rare entry: a switch, its name, a field for its kind of value, and −.
     fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
         // The switch at the start of the row stays free.
-        let from = size::CONTROL + 2.0 * gap::S;
+        let from = size::control() + 2.0 * gap::s();
         // So does the sign of an unknown one at the end of its name.
-        let sign = if entry.is("unknown") { size::CONTROL } else { 0.0 };
+        let sign = if entry.is("unknown") { size::control() } else { 0.0 };
         let to = from + ENTRY.min(ui.available_width() * 0.35) - sign;
         self.markable(ui, entry, from..to, |sheet, ui| sheet.entry_row(ui, cx, hand, answer, entry));
     }
@@ -630,37 +630,37 @@ impl Sheet {
         ui.push_id((entry.key(), entry.occurrence()), |ui| {
             let height = height_of(entry);
             let width = ui.available_width();
-            let align = if height > size::CONTROL { Align::Min } else { Align::Center };
+            let align = if height > size::control() { Align::Min } else { Align::Center };
             ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(align), |ui| {
                 ui.set_min_height(height);
-                ui.spacing_mut().item_spacing.x = gap::S;
+                ui.spacing_mut().item_spacing.x = gap::s();
                 if entry.is_field() {
-                    ui.allocate_exact_size(vec2(size::CONTROL + gap::S, size::CONTROL), Sense::hover());
+                    ui.allocate_exact_size(vec2(size::control() + gap::s(), size::control()), Sense::hover());
                 } else {
-                    ui.allocate_ui_with_layout(vec2(size::CONTROL + gap::S, size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
-                        ui.set_width(size::CONTROL + gap::S);
+                    ui.allocate_ui_with_layout(vec2(size::control() + gap::s(), size::control()), Layout::left_to_right(Align::Center), |ui| {
+                        ui.set_width(size::control() + gap::s());
                         let switch = Switch::new(Bind::given(on)).id_salt("on").tooltip(if on { "Switch off" } else { "Switch on" }).show(ui);
                         if let Some(on) = switch.events.committed() {
                             edits.push(json!({"kind": "enabled", "value": *on}));
                         }
                     });
                 }
-                let (place, response) = ui.allocate_exact_size(vec2(ENTRY.min(width * 0.35), size::CONTROL), Sense::hover());
+                let (place, response) = ui.allocate_exact_size(vec2(ENTRY.min(width * 0.35), size::control()), Sense::hover());
                 let label = entry.label();
                 let known = !entry.is("unknown");
                 let mut named = place;
                 if !known {
                     let sign;
-                    (named, sign) = place.split_left_right_at_x(place.right() - size::CONTROL);
+                    (named, sign) = place.split_left_right_at_x(place.right() - size::control());
                     let under = ui.interact(sign, ui.scope_id().with("unknown"), Sense::hover());
                     sign_at(ui, sign, under, UNKNOWN);
                 }
                 words(ui, named, label, if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
                 response.on_hover_text(label);
-                let width = ui.available_width() - size::CONTROL - gap::S;
+                let width = ui.available_width() - size::control() - gap::s();
                 ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(width);
-                    ui.spacing_mut().item_spacing.y = gap::XS;
+                    ui.spacing_mut().item_spacing.y = gap::xs();
                     if !self.values.show(ui, cx, hand, &answer.asked, entry) {
                         edits.extend(value(ui, cx, entry, cursor));
                     }
@@ -761,7 +761,7 @@ fn height_of(entry: Row<'_>) -> f32 {
         _ => return Line::new("", None).lines(lines_of(entry)).height(),
     };
     let rows = rows.max(1) as f32;
-    rows * size::CONTROL + (rows - 1.0) * gap::XS
+    rows * size::control() + (rows - 1.0) * gap::xs()
 }
 
 /// The field for the value of an entry; gives the edits a person made.
@@ -845,7 +845,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
                 .unwrap_or_default()
         }
         _ => {
-            let (place, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
+            let (place, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
             words(ui, place, &shown.map_or_else(|| SEVERAL.to_owned(), plain), Look::of(ui).quiet);
             Vec::new()
         }
@@ -855,8 +855,8 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
 /// A line of a value that has several.
 fn part(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui, f32)) {
     ui.push_id(name, |ui| {
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
-            let (place, _) = ui.allocate_exact_size(vec2(110.0, size::CONTROL), Sense::hover());
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
+            let (place, _) = ui.allocate_exact_size(vec2(110.0, size::control()), Sense::hover());
             words(ui, place, name, Look::of(ui).quiet);
             let width = ui.available_width();
             add(ui, width);
@@ -874,9 +874,9 @@ pub fn side_by_side(ui: &mut Ui, mut add: impl FnMut(&mut Ui, bool)) {
     const LIST: f32 = 190.0;
     let (all, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
     let edge = all.left() + LIST;
-    ui.painter().vline(edge + gap::S, all.y_range(), Look::of(ui).rule());
+    ui.painter().vline(edge + gap::s(), all.y_range(), Look::of(ui).rule());
     let left = Rect::from_min_max(all.min, pos2(edge, all.bottom()));
-    let right = Rect::from_min_max(pos2(edge + 2.0 * gap::S, all.top()), all.max);
+    let right = Rect::from_min_max(pos2(edge + 2.0 * gap::s(), all.top()), all.max);
     for (place, is_left) in [(left, true), (right, false)] {
         let mut side = ui.new_child(UiBuilder::new().id_salt(is_left).max_rect(place).layout(Layout::top_down(Align::Min)));
         add(&mut side, is_left);

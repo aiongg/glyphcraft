@@ -60,15 +60,15 @@ impl Left<'_> {
         ui.painter().rect_filled(rect, 0.0, look.band);
         ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
 
-        let top = Rect::from_min_size(rect.min + vec2(gap::M, gap::M), vec2(rect.width() - 2.0 * gap::M, size::CONTROL));
+        let top = Rect::from_min_size(rect.min + vec2(gap::m(), gap::m()), vec2(rect.width() - 2.0 * gap::m(), size::control()));
         let mut row = ui.new_child(UiBuilder::new().max_rect(top).id_salt("top").layout(Layout::left_to_right(Align::Center)));
-        row.spacing_mut().item_spacing.x = gap::S;
+        row.spacing_mut().item_spacing.x = gap::s();
         self.top(&mut row, deeds);
 
-        let chips = Rect::from_min_size(top.left_bottom() + vec2(0.0, gap::S), vec2(top.width(), CHIP));
+        let chips = Rect::from_min_size(top.left_bottom() + vec2(0.0, gap::s()), vec2(top.width(), size::row(CHIP)));
         self.chips(ui, chips, deeds);
 
-        let (high, low) = (chips.bottom() + 10.0, rect.bottom() - FOOT);
+        let (high, low) = (chips.bottom() + 10.0, rect.bottom() - size::row(FOOT));
         ui.painter().hline(rect.x_range(), high, look.rule());
         ui.painter().hline(rect.x_range(), low, look.rule());
         let rows = Rect::from_min_max(pos2(rect.left(), high + 1.0), pos2(rect.right() - 1.0, low.max(high + 1.0)));
@@ -89,8 +89,8 @@ impl Left<'_> {
     fn top(&self, ui: &mut Ui, deeds: &mut Vec<Deed>) {
         let names: Vec<String> = RANGES.iter().map(|one| one.0.to_owned()).collect();
         // What the two switches and the icon leave of the row.
-        let switches = 2.0 * (size::ICON + 2.0 * gap::S) + 4.0;
-        let width = ui.available_width() - switches - size::CONTROL - 2.0 * gap::S;
+        let switches = 2.0 * (size::ICON + 2.0 * gap::s()) + 4.0;
+        let width = ui.available_width() - switches - size::control() - 2.0 * gap::s();
         if let Some(at) = pick(ui, "Range", self.range, &names, width) {
             deeds.push(Deed::Range(at));
         }
@@ -107,7 +107,7 @@ impl Left<'_> {
             }
             None => {
                 let tip = if self.stale { "Check Again: The font changed" } else { "Check Again" };
-                let place = Rect::from_min_size(ui.cursor().min, vec2(size::CONTROL, size::CONTROL));
+                let place = Rect::from_min_size(ui.cursor().min, vec2(size::control(), size::control()));
                 if icon_button(ui, "refresh", tip, true) {
                     deeds.push(Deed::Again);
                 }
@@ -128,10 +128,10 @@ impl Left<'_> {
             let count = self.counts.and_then(|counts| counts.get(at).copied());
             let on = self.on.get(at) == Some(&true) && count.is_some_and(|count| count > 0);
             let words = count.map(|count| count.to_string()).unwrap_or_default();
-            let width = ui.painter().layout_no_wrap(words.clone(), font.clone(), look.text).size().x.ceil() + 2.0 * gap::S + SIGN + 5.0;
+            let width = ui.painter().layout_no_wrap(words.clone(), font.clone(), look.text).size().x.ceil() + 2.0 * gap::s() + SIGN + 5.0;
             let from = if at == IGNORED { rect.right() - width } else { left };
-            let chip = Rect::from_min_size(pos2(from, rect.top()), vec2(width, CHIP));
-            left = chip.right() + gap::XS;
+            let chip = Rect::from_min_size(pos2(from, rect.top()), vec2(width, size::row(CHIP)));
+            left = chip.right() + gap::xs();
             let can = count.is_some_and(|count| count > 0);
             let response = ui.interact(chip, ui.scope_id().with(("count", at)), if can { Sense::click() } else { Sense::hover() });
             response.widget_info(|| WidgetInfo::selected(Role::CheckBox, can, on, name));
@@ -142,8 +142,8 @@ impl Left<'_> {
             }
             let (icon, ink) = if at == IGNORED { ("eye-off", look.quiet) } else { sign(u8::try_from(at).unwrap_or(u8::MAX), &look) };
             let ink = if can { ink } else { look.pale };
-            icons::paint(ui.painter(), pos2(chip.left() + gap::S + SIGN / 2.0, chip.center().y), icon, SIGN, ink);
-            let place = chip.with_min_x(chip.left() + gap::S + SIGN + 5.0);
+            icons::paint(ui.painter(), pos2(chip.left() + gap::s() + SIGN / 2.0, chip.center().y), icon, SIGN, ink);
+            let place = chip.with_min_x(chip.left() + gap::s() + SIGN + 5.0);
             words_in(ui, place, &words, font.clone(), if on { look.text } else { look.quiet }, Align2::LEFT_CENTER);
             if response.has_focus() {
                 ring(ui, chip);
@@ -168,14 +168,14 @@ impl Left<'_> {
         }
         let mut took = false;
         ScrollArea::vertical().auto_shrink(false).max_height(rect.height()).show_viewport(&mut ui, |ui, seen| {
-            ui.set_height(count as f32 * ROW + 2.0 * gap::S);
+            ui.set_height(count as f32 * size::row(ROW) + 2.0 * gap::s());
             let all = ui.max_rect();
             let place = |at: usize| {
-                let corner = pos2(all.left() + gap::S, all.top() + gap::S + at as f32 * ROW);
-                Rect::from_min_size(corner, vec2(rect.width() - 2.0 * gap::S, ROW))
+                let corner = pos2(all.left() + gap::s(), all.top() + gap::s() + at as f32 * size::row(ROW));
+                Rect::from_min_size(corner, vec2(rect.width() - 2.0 * gap::s(), size::row(ROW)))
             };
             if let Some(to) = to {
-                ui.scroll_to_rect(place(to).expand(gap::S), None);
+                ui.scroll_to_rect(place(to).expand(gap::s()), None);
             }
             for (at, kind) in self.kinds.iter().enumerate() {
                 let row = place(at);
@@ -221,7 +221,7 @@ impl Left<'_> {
         let count = count.to_string();
         let wide = ui.painter().layout_no_wrap(count.clone(), font.clone(), look.quiet).size().x;
         words_in(ui, row, &count, font.clone(), look.quiet, Align2::RIGHT_CENTER);
-        let name = Rect::from_min_max(pos2(row.left() + SIGN + 9.0, row.top()), pos2(row.right() - wide - gap::S, row.bottom()));
+        let name = Rect::from_min_max(pos2(row.left() + SIGN + 9.0, row.top()), pos2(row.right() - wide - gap::s(), row.bottom()));
         words_in(ui, name, &kind.label, font, text, Align2::LEFT_CENTER);
     }
 }
@@ -242,7 +242,7 @@ fn menu(ui: &mut Ui, kind: &Kind, deeds: &mut Vec<Deed>) {
 /// The ring that fills while the font is checked; `true` when it was pressed.
 fn progress(ui: &mut Ui, part: f32) -> bool {
     let look = Look::of(ui);
-    let (place, response) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::click());
+    let (place, response) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Stop Checking"));
     if response.hovered() {
         ui.painter().rect_filled(place, size::RADIUS, look.hover);

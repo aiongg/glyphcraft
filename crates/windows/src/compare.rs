@@ -209,7 +209,7 @@ impl Part for Compare {
         self.recall(ui, cx, front);
         self.compare(ui);
 
-        let all = ui.available_rect_before_wrap().expand(gap::M);
+        let all = ui.available_rect_before_wrap().expand(gap::m());
         let left = Rect::from_min_size(all.min, vec2(LEFT, all.height()));
         let main = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
         let mut deeds = Vec::new();
@@ -386,10 +386,10 @@ impl Compare {
         }
         let look = Look::of(ui);
         let font = egui::FontId::proportional(size::WORDS);
-        let galley = ui.painter().layout(words, font, look.warn, (rect.width() - 2.0 * gap::L).max(1.0));
-        let top = rect.bottom() - galley.size().y.min(rect.height() / 2.0) - gap::M;
-        ui.painter().with_clip_rect(rect).galley(pos2(rect.left() + gap::L, top), galley, look.warn);
-        rect.with_max_y(top - gap::S)
+        let galley = ui.painter().layout(words, font, look.warn, (rect.width() - 2.0 * gap::l()).max(1.0));
+        let top = rect.bottom() - galley.size().y.min(rect.height() / 2.0) - gap::m();
+        ui.painter().with_clip_rect(rect).galley(pos2(rect.left() + gap::l(), top), galley, look.warn);
+        rect.with_max_y(top - gap::s())
     }
 
     fn act(&mut self, cx: &Cx<'_>, deed: Deed) {

@@ -75,7 +75,7 @@ impl Fit {
 
 /// The page with the distances around it. Gives its height.
 fn page(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) -> f32 {
-    let shown = Frame::new().inner_margin(Margin::same(gap::S as i8)).show(ui, |ui| {
+    let shown = Frame::new().inner_margin(Margin::same(gap::s() as i8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         draw(ui);
     });
@@ -85,11 +85,11 @@ fn page(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) -> f32 {
 /// Draws the buttons under the page. Where the window is lower than the page, they stay at its foot, over what scrolls.
 pub fn foot<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
     let here = ui.cursor().top();
-    let lowest = ui.clip_rect().bottom() - gap::M - size::CONTROL;
+    let lowest = ui.clip_rect().bottom() - gap::m() - size::control();
     let top = if measure::active(ui.ctx()) { here } else { here.min(lowest) };
-    let place = Rect::from_min_size(pos2(ui.cursor().left(), top), vec2(ui.available_width(), size::CONTROL));
+    let place = Rect::from_min_size(pos2(ui.cursor().left(), top), vec2(ui.available_width(), size::control()));
     if top < here {
-        let ground = Rect::from_min_max(pos2(ui.clip_rect().left(), top - gap::S), ui.clip_rect().max);
+        let ground = Rect::from_min_max(pos2(ui.clip_rect().left(), top - gap::s()), ui.clip_rect().max);
         ui.painter().rect_filled(ground, 0.0, Look::of(ui).pane);
     }
     let out = draw(&mut ui.new_child(UiBuilder::new().max_rect(place).id_salt("foot")));

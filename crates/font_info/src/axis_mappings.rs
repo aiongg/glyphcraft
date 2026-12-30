@@ -6,14 +6,16 @@ use egui::{Ui, vec2};
 use glyphcraft_interp::{mapping::check_points, params};
 use glyphcraft_kit::engine::model::{Font, axes};
 use glyphcraft_kit::{Cx, Part, Room, Value, gap, json, size};
-use glyphcraft_widgets::blocks::{AxisMap, MAP_ROWS, MapHand, MapPoint as Point, MapRows, Mapped, Tabs, warning};
+use glyphcraft_widgets::blocks::{AxisMap, MapHand, MapPoint as Point, MapRows, Mapped, Tabs, map_rows_wide, warning};
 use glyphcraft_widgets::form::room_for;
 
 use crate::axes::SHOW_TABLE;
 
 const MAPPINGS: &str = "Axis Mappings";
 /// The room of the content, with the tabs of the axes over the graph.
-const ROOM: [f32; 2] = [500.0, GRAPH + size::CONTROL + gap::L];
+fn room_needed() -> [f32; 2] {
+    [500.0, GRAPH + size::control() + gap::l()]
+}
 const GRAPH: f32 = 236.0;
 
 /// The points of an axis while the dialog is open.
@@ -37,7 +39,7 @@ pub struct AxisMappings {
 
 impl Part for AxisMappings {
     fn room(&self) -> Room {
-        Room::Size(ROOM)
+        Room::Size(room_needed())
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -54,7 +56,7 @@ impl Part for AxisMappings {
             (self.axis, self.hand, self.turned) = (chosen, MapHand::default(), false);
         }
         let Some(axis) = font.axes.get(self.axis) else { return };
-        ui.add_space(gap::S);
+        ui.add_space(gap::s());
         if !self.drafts.iter().any(|draft| draft.tag == axis.tag) {
             self.drafts.push(Draft::of(font, self.axis, &axis.tag));
         }
@@ -64,8 +66,8 @@ impl Part for AxisMappings {
         let height = room_for(ui, GRAPH);
         let did = ui.push_id(self.axis, |ui| {
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap::L;
-                let room = vec2((ui.available_width() - MAP_ROWS - gap::L).max(0.0), height);
+                ui.spacing_mut().item_spacing.x = gap::l();
+                let room = vec2((ui.available_width() - map_rows_wide() - gap::l()).max(0.0), height);
                 let graph = AxisMap::new(&points, &masters).show(ui, &mut self.hand, room);
                 MapRows::new(&points).follows(follows).show(ui, &mut self.hand, height).or(graph)
             })

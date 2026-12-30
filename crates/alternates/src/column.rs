@@ -44,16 +44,17 @@ impl Column {
     pub fn head(ui: &mut Ui, rect: Rect, title: &str, count: usize, can_remove: bool) -> (bool, bool) {
         let look = Look::of(ui);
         under(ui, rect);
-        let inner = rect.shrink2(vec2(gap::M, 0.0));
+        let inner = rect.shrink2(vec2(gap::m(), 0.0));
         words_as(ui, inner, title, Face::Bold, look.text);
         let wide = ui.painter().layout_no_wrap(title.to_owned(), FontId::proportional(size::WORDS), look.text).size().x;
-        let count_at = inner.with_min_x(inner.left() + wide + gap::M);
+        let count_at = inner.with_min_x(inner.left() + wide + gap::m());
         words_in(ui, count_at, &count.to_string(), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
-        let buttons = Rect::from_min_max(pos2(inner.right() - 2.0 * size::CONTROL - gap::XS, inner.center().y - size::CONTROL / 2.0), inner.max);
+        let buttons =
+            Rect::from_min_max(pos2(inner.right() - 2.0 * size::control() - gap::xs(), inner.center().y - size::control() / 2.0), inner.max);
         let (mut add, mut remove) = (false, false);
-        ui.scope_builder(UiBuilder::new().max_rect(buttons.with_max_y(inner.center().y + size::CONTROL / 2.0)), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(buttons.with_max_y(inner.center().y + size::control() / 2.0)), |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap::XS;
+                ui.spacing_mut().item_spacing.x = gap::xs();
                 add = icon_button(ui, "plus", &format!("Add to {title}"), true) && fresh(ui);
                 remove = icon_button(ui, "minus", &format!("Take out of {title}"), can_remove) && fresh(ui);
             });
@@ -66,7 +67,7 @@ impl Column {
         self.chosen.retain(|at| *at < members.len());
         let mut did = None;
         let count = members.iter().map(|m| if m.is_edge() { 0 } else { m.count }).sum();
-        let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
+        let head = Rect::from_min_size(rect.min, vec2(rect.width(), size::row(HEAD)));
         let (add, remove) = Self::head(ui, head, title, count, !self.chosen.is_empty());
         if add {
             did = Some(Did::Add);
@@ -84,17 +85,17 @@ impl Column {
             self.chosen.clear();
             behind.request_focus();
         }
-        let columns = (((body.width() - 2.0 * gap::M) / CELL).floor().max(1.0)) as usize;
+        let columns = (((body.width() - 2.0 * gap::m()) / CELL).floor().max(1.0)) as usize;
         let lines = lines(members, columns);
-        let heights: Vec<f32> = lines.iter().map(|line| if matches!(line, Line::Name(..)) { GROUP } else { CELL }).collect();
-        let total: f32 = heights.iter().sum::<f32>() + gap::S;
+        let heights: Vec<f32> = lines.iter().map(|line| if matches!(line, Line::Name(..)) { size::row(GROUP) } else { CELL }).collect();
+        let total: f32 = heights.iter().sum::<f32>() + gap::s();
         let pale: HashSet<&str> = taken.iter().map(String::as_str).collect();
         let mut clicked = None;
         let mut menu = false;
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ScrollArea::vertical().id_salt(("column", title)).auto_shrink(false).show_viewport(ui, |ui, seen| {
                 let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), total), Sense::hover());
-                let mut top = gap::XS;
+                let mut top = gap::xs();
                 for (line, height) in lines.iter().zip(&heights) {
                     let from = top;
                     top += height;
@@ -102,13 +103,13 @@ impl Column {
                         continue;
                     }
                     let y = all.top() + from;
-                    let start = all.left() + gap::M;
+                    let start = all.left() + gap::m();
                     match line {
                         Line::Name(member, group) => {
-                            let place = Rect::from_min_size(pos2(start, y), vec2(all.width() - 2.0 * gap::M, GROUP));
+                            let place = Rect::from_min_size(pos2(start, y), vec2(all.width() - 2.0 * gap::m(), size::row(GROUP)));
                             let response = ui.interact(place, id.with(("name", *member)), Sense::click());
                             if self.chosen.contains(member) {
-                                ui.painter().rect_filled(place.expand2(vec2(gap::XS, 0.0)), size::RADIUS, look.chosen);
+                                ui.painter().rect_filled(place.expand2(vec2(gap::xs(), 0.0)), size::RADIUS, look.chosen);
                             }
                             let words = if group.is_edge() { group.group.clone() } else { format!("{}  {}", group.group, group.count) };
                             let align = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
@@ -120,7 +121,7 @@ impl Column {
                         }
                         Line::Glyphs(glyphs) => {
                             for (column, (member, name)) in glyphs.iter().enumerate() {
-                                let x = if rtl { all.right() - gap::M - (column + 1) as f32 * CELL } else { start + column as f32 * CELL };
+                                let x = if rtl { all.right() - gap::m() - (column + 1) as f32 * CELL } else { start + column as f32 * CELL };
                                 let place = Rect::from_min_size(pos2(x, y), vec2(CELL, CELL));
                                 let response = ui.interact(place, id.with(("glyph", from.to_bits(), column)), Sense::click());
                                 if self.chosen.contains(member) {
