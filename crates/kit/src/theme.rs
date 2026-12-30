@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock};
 
 use craft::theme::{
     AppSizes, Appearance, ColorToken, Contrast, Mode, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Size, Status,
-    TextSize, ThemeDef, ThemeId, builtins, resolve_sized,
+    TextSize, ThemeDef, ThemeId, Variants, builtins, resolve_sized,
 };
 use craft::ui::buttons::ActiveLook;
 use craft::ui::choice::ChoiceLook;
@@ -107,11 +107,30 @@ pub fn look_of(theme: &ThemeDef, mode: Mode, contrast: Contrast) -> Look {
 /// Another theme than the app's own, as the window takes it: with the window's sizes, and with `accent` where the person
 /// chose one, made readable on this theme's colors.
 pub fn worn(theme: &ThemeDef, accent: Option<Color32>) -> Arc<ThemeDef> {
-    use ColorToken as T;
     let mut worn = theme.clone();
     worn.shape = Some(shape());
     worn.apps.clear();
-    let Some(chosen) = accent else { return Arc::new(worn) };
+    if let Some(chosen) = accent {
+        accented(&mut worn, theme, chosen);
+    }
+    // A page can stay light in a dark window (24.9): a theme for dark only takes the app's own light side for it.
+    if theme.variants.mode_for(Mode::Light) != Mode::Light
+        && let Some(own) = own(accent.unwrap_or(LIGHT.fill))
+    {
+        let seeds = &own.seeds;
+        let status =
+            Status { good: Some(seeds.status.good), warn: Some(seeds.status.warn), bad: Some(seeds.status.bad), info: Some(seeds.status.info) };
+        worn.mode_seeds.light = SeedOverrides { neutral: Some(seeds.neutral), accent: Some(seeds.accent), status };
+        worn.pins.light = own.pins.light.clone();
+        worn.high_contrast.light = own.high_contrast.light.clone();
+        worn.variants = Variants::Both;
+    }
+    Arc::new(worn)
+}
+
+/// Puts the accent `chosen` into `worn`, on the colors `theme` has.
+fn accented(worn: &mut ThemeDef, theme: &ThemeDef, chosen: Color32) {
+    use ColorToken as T;
     for (mode, contrast) in
         [(Mode::Light, Contrast::Standard), (Mode::Dark, Contrast::Standard), (Mode::Light, Contrast::High), (Mode::Dark, Contrast::High)]
     {
@@ -137,7 +156,6 @@ pub fn worn(theme: &ThemeDef, accent: Option<Color32>) -> Arc<ThemeDef> {
             pins.refs.remove(&token);
         }
     }
-    Arc::new(worn)
 }
 
 /// The sizes craft gives the fixed parts of the window, where they are the app's own.
