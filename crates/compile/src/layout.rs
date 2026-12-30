@@ -41,7 +41,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_fea::{CompileRequest, Compiled as FeaCompiled, Diagnostic, GlyphOrder, LeftOutRule, Severity};
-use glyphcraft_features::assemble::ExpandedLines;
+use glyphcraft_features::assemble::{Assembly, ExpandedLines};
 use glyphcraft_features::implicit::{ImplicitRequest, generated};
 use glyphcraft_features::marks::contextual as contextual_marks;
 use glyphcraft_features::marks::{MarkLimits, MarkRequest};
@@ -196,6 +196,35 @@ pub struct VariableLayout<'a> {
     pub first_name_id: u16,
 }
 
+/// The feature code of one master put together ([`glyphcraft_features::assemble`]) with the values of
+/// [`crate::token_values`], for a preview font of the same font and master. It is used where the entries to compile are
+/// these; another font, an instance or a variable font puts its own together.
+#[derive(Clone, Default)]
+pub struct AssembledCode(Option<Arc<(Features, String, Arc<Assembly>)>>);
+
+impl AssembledCode {
+    pub fn new(entries: &Features, master: &str, assembly: Arc<Assembly>) -> Self {
+        Self(Some(Arc::new((entries.clone(), master.to_string(), assembly))))
+    }
+
+    fn of(&self, entries: &Features, master: &str) -> Option<&Arc<Assembly>> {
+        self.0.as_deref().filter(|(made_of, at, _)| at == master && made_of == entries).map(|(_, _, assembly)| assembly)
+    }
+}
+
+/// What is handed on changes no result.
+impl PartialEq for AssembledCode {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for AssembledCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AssembledCode")
+    }
+}
+
 /// What the layout stage reads.
 pub struct LayoutInput<'a> {
     /// The source the target was resolved from (its entries, kerning, anchors and number
@@ -227,6 +256,8 @@ pub struct LayoutInput<'a> {
     pub feature_axes: Option<&'a (glyphcraft_features::fea_variable::FeatureAxes, Vec<f64>)>,
     /// The glyphs of `font` that were made of alternate layers, by their parent.
     pub alternates: &'a glyphcraft_features::Alternates,
+    /// The code of `font` at the target, where it is put together already.
+    pub assembled: Option<&'a AssembledCode>,
 }
 
 /// Whether an export with `params` writes the automatic feature code anew. A UFO's is compiled as it stands.
@@ -402,6 +433,7 @@ pub(crate) fn rules_left_out_of(
         variable: Some(variable),
         feature_axes: None,
         alternates: &options.alternates,
+        assembled: None,
     };
     let mut warnings = Vec::new();
     build(&input, &LayoutOptions { gpos: false, implicit: false, ..LayoutOptions::default() }, &mut warnings).ok()?;
@@ -434,7 +466,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
 
     // Steps 1 and 2: the assembled code, when the source has any.
     let mut entries = Features::default();
-    let mut assembly = None;
+    let mut assembly: Option<Arc<Assembly>> = None;
     // The optical bounds (`lfbd`, `rtbd`), added as entries unless the code writes them.
     let optical = match input.font.filter(|_| opts.gpos && opts.implicit) {
         Some(font) => {
@@ -479,6 +511,14 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                 crate::export_params::warn_morx_prefix(&entries, &resolved.params, warnings);
                 crate::info::expand_feature_labels(font, resolved, &mut entries, warnings);
                 glyphcraft_features::optical::add_missing(&mut entries, optical);
+                // The document's own values: none of an instance, a variable font or a master with code of its own.
+                let known = input.assembled.filter(|_| {
+                    own_code.is_none()
+                        && input.variable.is_none()
+                        && input.feature_axes.is_none()
+                        && automatic_disabled(&resolved.params) == automatic_disabled(&font.info.params)
+                });
+                let known = known.and_then(|known| known.of(&entries, &resolved.master));
                 let mut values = MasterValues::new(font, data, &resolved.master)
                     .map_err(|e| request_error(e.to_string()))?
                     .with_anchors(crate::marks::token_anchors(font, data, &resolved.params));
@@ -492,7 +532,9 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                     }
                     None => Target::Master(resolved.master.clone()),
                 };
-                let assembled = match glyphcraft_features::assemble(font, &entries, &target, &values) {
+                let assembled = match known
+                    .map_or_else(|| glyphcraft_features::assemble(font, &entries, &target, &values).map(Arc::new), |known| Ok(Arc::clone(known)))
+                {
                     Ok(a) => a,
                     Err(glyphcraft_features::FeatureError::Code(found)) => return Err(CompileError::Features(found)),
                     Err(e) => return Err(request_error(e.to_string())),
@@ -563,8 +605,13 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     request.revision = opts.revision;
     request.variations = variable_features.as_ref().map(|v| v as &dyn glyphcraft_fea::FeaVariations);
     request.instance = static_location.as_ref().map(|at| at.instance());
-    let first = match &assembly {
-        Some(_) => glyphcraft_fea::first_pass(&request).map_err(mapped)?,
+    // The code is read once for this pass and for step 5.
+    let prepared = match &assembly {
+        Some(_) => Some(glyphcraft_fea::Prepared::new(&request).map_err(mapped)?),
+        None => None,
+    };
+    let first = match &prepared {
+        Some(prepared) => prepared.first_pass().map_err(mapped)?,
         None => glyphcraft_fea::FirstPass::default(),
     };
     // A writer in append mode adds its lookups whatever the code declares.
@@ -706,7 +753,11 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     };
     let mut request = CompileRequest { files: contextual_files.as_ref().unwrap_or(&files), ..request };
     request.generated = (!generated_lookups.is_empty()).then_some(&generated_lookups);
-    let mut compiled = glyphcraft_fea::compile(&request).map_err(|found| {
+    let result = match prepared.as_ref().filter(|_| contextual.is_none()) {
+        Some(prepared) => prepared.compile(request.generated),
+        None => glyphcraft_fea::compile(&request),
+    };
+    let mut compiled = result.map_err(|found| {
         let overflow = found.iter().any(|d| d.message.starts_with("the GPOS table could not be written"));
         let mut error = mapped(found);
         if overflow

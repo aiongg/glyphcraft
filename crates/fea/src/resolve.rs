@@ -509,6 +509,9 @@ pub(crate) fn byte_order_mark(text: &str) -> usize {
 /// blocks, which only makes the checks stricter.
 pub(crate) fn include_statements(text: &str, view: View) -> Vec<(&str, Range<usize>)> {
     let mut out = Vec::new();
+    if !text.contains("include") {
+        return out;
+    }
     let mut push = |start: usize, path: Range<usize>| {
         if let Some(path_text) = text.get(path.clone()) {
             let trimmed = path_text.trim_matches(|c: char| c.is_ascii_whitespace());

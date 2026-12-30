@@ -125,6 +125,10 @@ impl Splicer<'_> {
     /// Adds `path` to `out`. `open` counts the blocks open around it, `depth` the files.
     fn file(&mut self, path: &str, open: &mut usize, depth: usize, out: &mut Output) -> Result<(), Diagnostic> {
         let Some(text) = self.files.get(path).cloned() else { return Ok(()) };
+        // What a file at the top leaves open, no other file sees.
+        if depth <= 1 && !self.order.is_cid_keyed() && !text.contains("include") {
+            return self.copy(path, &text, 0..text.len(), out);
+        }
         let bytes = text.as_bytes();
         let mut pos = byte_order_mark(&text);
         // What of the text is in `out`, and the first token of the statement being read. The mark of

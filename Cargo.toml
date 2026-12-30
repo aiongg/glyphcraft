@@ -276,6 +276,13 @@ opt-level = 2
 [profile.dev.package.glyphcraft-plist]
 opt-level = 2
 
+# The feature code of a large font is a megabyte, worked through while somebody waits for their text.
+[profile.dev.package.glyphcraft-fea]
+opt-level = 2
+
+[profile.dev.package.glyphcraft-features]
+opt-level = 2
+
 [profile.dev.package.glyphcraft-io-pdf]
 opt-level = 2
 

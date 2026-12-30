@@ -169,7 +169,26 @@ impl Tok {
     }
 }
 
-const PUNCT: &[u8] = b"{}[]();',<>=";
+const fn is_punct(b: u8) -> bool {
+    matches!(b, b'{' | b'}' | b'[' | b']' | b'(' | b')' | b';' | b'\'' | b',' | b'<' | b'>' | b'=')
+}
+
+/// The bytes a word goes on over. The code of a large font is a megabyte and is split several times.
+static IN_WORD: [bool; 256] = {
+    let mut table = [true; 256];
+    let mut rest: &mut [bool] = &mut table;
+    let mut b = 0u8;
+    while let Some((slot, after)) = rest.split_first_mut() {
+        *slot = !(b.is_ascii_whitespace() || is_punct(b) || matches!(b, b'#' | b'"'));
+        rest = after;
+        b = b.wrapping_add(1);
+    }
+    table
+};
+
+fn in_word(b: u8) -> bool {
+    IN_WORD.get(usize::from(b)).copied().unwrap_or(true)
+}
 
 /// A lexer that is cheap to clone, so the pass can look ahead a statement.
 #[derive(Clone)]
@@ -192,9 +211,8 @@ impl<'a> Lexer<'a> {
     }
 
     fn eat_while(&mut self, keep: impl Fn(u8) -> bool) {
-        while self.byte(self.pos).is_some_and(&keep) {
-            self.pos += 1;
-        }
+        let rest = self.code.as_bytes().get(self.pos..).unwrap_or_default();
+        self.pos += rest.iter().position(|b| !keep(*b)).unwrap_or(rest.len());
     }
 
     fn text(&self, tok: Tok) -> &'a str {
@@ -229,12 +247,12 @@ impl<'a> Lexer<'a> {
                 }
                 Kind::Str
             }
-            b if PUNCT.contains(&b) => {
+            b if is_punct(b) => {
                 self.pos += 1;
                 Kind::Punct(b)
             }
             _ => {
-                self.eat_while(|b| !b.is_ascii_whitespace() && !PUNCT.contains(&b) && b != b'#' && b != b'"');
+                self.eat_while(in_word);
                 Kind::Word
             }
         };

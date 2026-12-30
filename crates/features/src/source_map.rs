@@ -228,6 +228,24 @@ impl OffsetMap {
 
 /// The bytes of the last word of `code`, leaving out comments; empty for code with none.
 fn last_word(code: &str) -> Range<usize> {
+    if code.contains('"') {
+        return last_word_of(code);
+    }
+    // Without strings every line stands for itself.
+    let mut end = code.len();
+    loop {
+        let start = code.get(..end).and_then(|before| before.rfind('\n')).map_or(0, |at| at.saturating_add(1));
+        let word = last_word_of(code.get(start..end).unwrap_or_default());
+        if !word.is_empty() {
+            return start.saturating_add(word.start)..start.saturating_add(word.end);
+        }
+        let Some(before) = start.checked_sub(1) else { return 0..0 };
+        end = before;
+    }
+}
+
+/// [`last_word`] of code that begins outside strings and comments.
+fn last_word_of(code: &str) -> Range<usize> {
     let (mut end, mut from, mut quoted, mut comment) = (0, 0, false, false);
     let mut start = 0;
     for (at, letter) in code.char_indices() {

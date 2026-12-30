@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use fea_rs::compile::Compilation;
 use fea_rs::parse::{SourceLoadError, SourceResolver};
@@ -31,20 +31,53 @@ use crate::{
     LayoutTable, Limits, MetricsValues, Os2Values, STACK_SIZE, Severity,
 };
 
-/// What fea-rs needs.
-struct Job<'a> {
+/// A request read up to where its generated lookups count: all that its first pass and its compile share.
+pub(crate) struct Ready<'a> {
+    req: CompileRequest<'a>,
     root: String,
-    /// The files without the statements [`crate::lift`] takes out, as fea-rs reads them.
-    files: Loaded,
     /// The files as written.
     sources: Loaded,
-    /// [`resolve::missing`] of the request's files.
-    missing: &'static str,
+    /// The files without the statements [`crate::lift`] takes out, as fea-rs reads them, are in here.
     lifted: Lifted,
     /// What the tables fea-rs builds need after that.
     dialect: Dialect,
     /// [`CompileRequest::overlaid`] in the font's coordinates.
     overlaid: Vec<crate::overlap::Block>,
+    /// The font's glyphs with those it is made without, where the code is compiled with both.
+    all: Option<GlyphOrder>,
+    /// The axes of the design a static font is made from, for the code's condition sets.
+    design: Option<&'a dyn FeaVariations>,
+    /// For a static font: its location as a normalised coordinate per axis.
+    fixed: Option<Vec<F2Dot14>>,
+    /// Why the axes of a static font cannot be used.
+    unusable: Option<Diagnostic>,
+    /// The code parsed and found valid, by the first run that got there.
+    parsed: OnceLock<Parsed>,
+    /// `GSUB` as fea-rs built it in the first pass, for the compile.
+    gsub: Mutex<Option<Option<Gsub>>>,
+    /// A compile follows the first pass, which then looks for advice beside its own work.
+    both: bool,
+    /// The warnings of [`crate::advice`] and [`crate::conflicts`], placed in the parsed tree's files.
+    advised: OnceLock<Vec<Diagnostic>>,
+}
+
+struct Parsed {
+    glyph_map: GlyphMap,
+    tree: ParseTree,
+    messages: Vec<Diagnostic>,
+}
+
+/// One run over what is [`Ready`].
+struct Job<'a> {
+    ready: &'a Ready<'a>,
+    root: &'a str,
+    files: &'a Loaded,
+    sources: &'a Loaded,
+    /// [`resolve::missing`] of the request's files.
+    missing: &'static str,
+    lifted: &'a Lifted,
+    dialect: &'a Dialect,
+    overlaid: &'a [crate::overlap::Block],
     /// The variable values of the code's table blocks.
     resolved: Resolved,
     /// The glyphs the code is compiled with: the font's, then those it is made without.
@@ -53,20 +86,14 @@ struct Job<'a> {
     kept: usize,
     generated: Option<&'a GeneratedLookups>,
     variations: Option<&'a dyn FeaVariations>,
-    /// The axes of the design a static font is made from, for the code's condition sets.
     design: Option<&'a dyn FeaVariations>,
-    /// For a static font: its location as a normalised coordinate per axis.
-    fixed: Option<Vec<F2Dot14>>,
+    fixed: Option<&'a [F2Dot14]>,
     first_name_id: u16,
     gpos: bool,
     lookup_per_rule_type: bool,
     debug_lookups: bool,
     limits: Limits,
     mode: Mode,
-    /// [`crate::advice`]'s warnings, placed in the parsed tree's files.
-    advice: OnceLock<Vec<Diagnostic>>,
-    /// [`crate::conflicts`]'s warnings, placed likewise.
-    conflicts: OnceLock<Vec<Diagnostic>>,
 }
 
 /// How far a run goes.
@@ -93,129 +120,179 @@ pub(crate) enum Output {
 /// One run of `mode` on the request.
 pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagnostic>> {
     let build = mode == Mode::Build;
-    let refuse = |m: &str| Err(vec![Diagnostic::request(Severity::Error, m)]);
+    check_request(req)?;
+    if build {
+        check_generated(req, req.generated)?;
+    }
+    Ready::new(req, build)?.run(mode, req.generated)
+}
+
+fn check_request(req: &CompileRequest) -> Result<(), Vec<Diagnostic>> {
+    let refuse = |m: String| Err(vec![Diagnostic::request(Severity::Error, m)]);
     if req.glyph_order.is_empty() {
-        return refuse("the font has no glyphs");
+        return refuse("the font has no glyphs".into());
     }
-    let limits = req.limits;
-    if req.files.total_bytes() > limits.text_bytes {
-        return Err(vec![Diagnostic::request(Severity::Error, format!("the feature code is larger than {} bytes", limits.text_bytes))]);
+    if req.files.total_bytes() > req.limits.text_bytes {
+        return refuse(format!("the feature code is larger than {} bytes", req.limits.text_bytes));
     }
-    if build && let Some(generated) = req.generated {
-        provider::check(generated, req.glyph_order.len(), limits.rules, limits.ligature_components).map_err(|d| vec![d])?;
+    Ok(())
+}
+
+fn check_generated(req: &CompileRequest, generated: Option<&GeneratedLookups>) -> Result<(), Vec<Diagnostic>> {
+    let Some(generated) = generated else { return Ok(()) };
+    provider::check(generated, req.glyph_order.len(), req.limits.rules, req.limits.ligature_components).map_err(|d| vec![d])
+}
+
+impl<'a> Ready<'a> {
+    /// The request without its generated lookups, for a first pass and a compile of the same code.
+    pub(crate) fn for_both(req: &CompileRequest<'a>) -> Result<Self, Vec<Diagnostic>> {
+        check_request(req)?;
+        Ok(Self { both: true, ..Self::new(&CompileRequest { generated: None, ..*req }, true)? })
     }
-    let (root, files) = resolve::load(req.files, &limits)?;
-    // With every glyph of its source the code compiles as it does for the full font; the tables lose the
-    // others before they are written. Without room for them the code loses their rules here (`left_out.rs`).
-    let all = req.glyph_order.with_all();
-    let order = all.as_ref().unwrap_or(req.glyph_order);
-    let font = all.is_some().then_some(req.glyph_order).filter(|_| build);
-    // A static font whose axes cannot be used compiles as one without axes: only code with
-    // variable syntax needs them, and its errors then name the reason.
-    let is_static = req.variations.is_none() && req.generated.is_none_or(|g| g.axes.is_empty());
-    let (info, unusable) = match (req.variations, req.instance) {
-        (Some(variations), _) => (Info::new(Some(variations), &[]).map_err(|d| vec![d])?, None),
-        (None, Some(instance)) if is_static => match Info::new(Some(instance.variations), &[]) {
-            Ok(info) => (info, None),
-            Err(why) => (None, Some(why)),
-        },
-        _ => (None, None),
-    };
-    let instance = req.instance.filter(|_| is_static && info.is_some());
-    let at = info.as_ref().zip(instance).map(|(info, instance)| info.normalize_design(instance.design));
-    let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
-    let scope = Scope {
-        info: info.as_ref(),
-        overlaid: req.overlaid,
-        at: at.as_ref(),
-        revision: req.revision,
-        lookup_per_rule_type: req.lookup_per_rule_type,
-        font,
-        missing: resolve::missing(req.files),
-    };
-    let mut lifted = crate::lift::lift(&root, &files, order, &limits, scope)?;
-    let varied = req.generated.into_iter().flat_map(|g| g.feature_variations.iter().map(|v| v.tag));
-    let (settled, dialect) = crate::dialect::settle(&root, &lifted.files, order, &limits, varied)
-        .map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
-    lifted.settle(settled, &limits)?;
-    if order.has_aliases() {
-        let rewritten = on_big_stack(|| Ok(crate::alias::rewrites(&root, &lifted.files, order, &limits)))?;
-        lifted.replace_names(rewritten, &limits)?;
+
+    /// The compile with `generated`, of a request made ready with [`Self::for_both`].
+    pub(crate) fn compile(&self, generated: Option<&GeneratedLookups>) -> Result<Output, Vec<Diagnostic>> {
+        // Generated feature variations are part of what is made ready, and so is a font variable by its generated values alone.
+        let apart = |g: &GeneratedLookups| !g.feature_variations.is_empty() || (self.req.variations.is_none() && !g.axes.is_empty());
+        if generated.is_some_and(apart) {
+            return run(&CompileRequest { generated, ..self.req }, Mode::Build);
+        }
+        check_generated(&self.req, generated)?;
+        self.run(Mode::Build, generated)
     }
-    resolve::recheck(&root, &lifted.files, &limits).map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
-    // The first pass compiles `GSUB` alone; validating code of a font without axes leaves the
-    // refusal of its variable values to the compile.
-    let unresolved = matches!(mode, Mode::FirstPass | Mode::Unreachable | Mode::Parse)
-        || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());
-    let resolved = if unresolved {
-        Resolved::default()
-    } else {
-        let (resolved, warnings) = crate::var_values::resolve(&lifted, req.variations, req.instance.as_ref(), limits.diagnostics.max(1))?;
-        lifted.warnings.extend(warnings);
-        resolved
-    };
-    let overlaid = info.iter().flat_map(|info| req.overlaid.iter().map(move |block| info.block(block))).collect();
-    let job = Job {
-        overlaid,
-        root,
-        files: lifted.files.clone(),
-        sources: files,
-        missing: resolve::missing(req.files),
-        lifted,
-        dialect,
-        resolved,
-        order,
-        kept: req.glyph_order.len(),
-        generated: req.generated,
-        variations: req.variations,
-        design: instance.map(|i| i.variations),
-        fixed,
-        first_name_id: req.first_name_id,
-        gpos: req.gpos,
-        lookup_per_rule_type: req.lookup_per_rule_type,
-        debug_lookups: req.debug_lookups,
-        limits,
-        mode,
-        advice: OnceLock::new(),
-        conflicts: OnceLock::new(),
-    };
-    let result = on_big_stack(|| job.run());
-    let Job { lifted, advice, conflicts, .. } = job;
-    let mut advice = advice.into_inner().unwrap_or_default();
-    advice.extend(conflicts.into_inner().unwrap_or_default());
-    let max = limits.diagnostics.max(1);
-    let placed = |found: Vec<Diagnostic>| -> Vec<Diagnostic> {
-        // Last, so that the limit drops advice before it drops an error. A file included twice
-        // is read twice and says everything once.
-        let mut advised: Vec<Diagnostic> = Vec::new();
-        for d in advice.into_iter().map(|d| lifted.place(d)) {
-            if !advised.contains(&d) {
-                advised.push(d);
+
+    /// `listed`: the rules that need a glyph the font is made without are listed, for a compile.
+    fn new(req: &CompileRequest<'a>, listed: bool) -> Result<Self, Vec<Diagnostic>> {
+        let limits = req.limits;
+        let (root, files) = resolve::load(req.files, &limits)?;
+        // With every glyph of its source the code compiles as it does for the full font; the tables lose the
+        // others before they are written. Without room for them the code loses their rules here (`left_out.rs`).
+        let all = req.glyph_order.with_all();
+        let order = all.as_ref().unwrap_or(req.glyph_order);
+        let font = all.is_some().then_some(req.glyph_order).filter(|_| listed);
+        // A static font whose axes cannot be used compiles as one without axes: only code with
+        // variable syntax needs them, and its errors then name the reason.
+        let is_static = req.variations.is_none() && req.generated.is_none_or(|g| g.axes.is_empty());
+        let (info, unusable) = match (req.variations, req.instance) {
+            (Some(variations), _) => (Info::new(Some(variations), &[]).map_err(|d| vec![d])?, None),
+            (None, Some(instance)) if is_static => match Info::new(Some(instance.variations), &[]) {
+                Ok(info) => (info, None),
+                Err(why) => (None, Some(why)),
+            },
+            _ => (None, None),
+        };
+        let instance = req.instance.filter(|_| is_static && info.is_some());
+        let at = info.as_ref().zip(instance).map(|(info, instance)| info.normalize_design(instance.design));
+        let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
+        let scope = Scope {
+            info: info.as_ref(),
+            overlaid: req.overlaid,
+            at: at.as_ref(),
+            revision: req.revision,
+            lookup_per_rule_type: req.lookup_per_rule_type,
+            font,
+            missing: resolve::missing(req.files),
+        };
+        let mut lifted = crate::lift::lift(&root, &files, order, &limits, scope)?;
+        let varied = req.generated.into_iter().flat_map(|g| g.feature_variations.iter().map(|v| v.tag));
+        let (settled, dialect) = crate::dialect::settle(&root, &lifted.files, order, &limits, varied)
+            .map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
+        lifted.settle(settled, &limits)?;
+        if order.has_aliases() {
+            let rewritten = on_big_stack(|| Ok(crate::alias::rewrites(&root, &lifted.files, order, &limits)))?;
+            lifted.replace_names(rewritten, &limits)?;
+        }
+        resolve::recheck(&root, &lifted.files, &limits).map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
+        let overlaid = info.iter().flat_map(|info| req.overlaid.iter().map(move |block| info.block(block))).collect();
+        Ok(Self {
+            req: *req,
+            root,
+            sources: files,
+            lifted,
+            dialect,
+            overlaid,
+            design: instance.map(|i| i.variations),
+            all,
+            fixed,
+            unusable,
+            parsed: OnceLock::new(),
+            gsub: Mutex::new(None),
+            both: false,
+            advised: OnceLock::new(),
+        })
+    }
+
+    pub(crate) fn run(&self, mode: Mode, generated: Option<&GeneratedLookups>) -> Result<Output, Vec<Diagnostic>> {
+        let Self { req, lifted, .. } = self;
+        let (build, limits) = (mode == Mode::Build, req.limits);
+        // The first pass compiles `GSUB` alone; validating code of a font without axes leaves the
+        // refusal of its variable values to the compile.
+        let unresolved = matches!(mode, Mode::FirstPass | Mode::Unreachable | Mode::Parse)
+            || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());
+        let (resolved, value_warnings) = if unresolved {
+            (Resolved::default(), Vec::new())
+        } else {
+            crate::var_values::resolve(lifted, req.variations, req.instance.as_ref(), limits.diagnostics.max(1))?
+        };
+        let job = Job {
+            ready: self,
+            root: &self.root,
+            files: &lifted.files,
+            sources: &self.sources,
+            missing: resolve::missing(req.files),
+            lifted,
+            dialect: &self.dialect,
+            overlaid: &self.overlaid,
+            resolved,
+            order: self.all.as_ref().unwrap_or(req.glyph_order),
+            kept: req.glyph_order.len(),
+            generated,
+            variations: req.variations,
+            design: self.design,
+            fixed: self.fixed.as_deref(),
+            first_name_id: req.first_name_id,
+            gpos: req.gpos,
+            lookup_per_rule_type: req.lookup_per_rule_type,
+            debug_lookups: req.debug_lookups,
+            limits,
+            mode,
+        };
+        let result = on_big_stack(|| job.run());
+        let advice = self.advised.get().filter(|_| mode != Mode::FirstPass).cloned().unwrap_or_default();
+        let max = limits.diagnostics.max(1);
+        let placed = |found: Vec<Diagnostic>| -> Vec<Diagnostic> {
+            // Last, so that the limit drops advice before it drops an error. A file included twice
+            // is read twice and says everything once.
+            let mut advised: Vec<Diagnostic> = Vec::new();
+            for d in advice.into_iter().map(|d| lifted.place(d)) {
+                if !advised.contains(&d) {
+                    advised.push(d);
+                }
             }
-        }
-        let mut found: Vec<Diagnostic> = found.into_iter().map(|d| lifted.place(d)).collect();
-        found.append(&mut advised);
-        if matches!(mode, Mode::Validate | Mode::Build) {
-            found.extend(lifted.warnings.iter().cloned());
-        }
-        if build {
-            found.extend(lifted.anonymous_warnings.iter().cloned());
-        }
-        found.truncate(max);
-        found
-    };
-    match result {
-        Ok(Output::Compiled(mut compiled)) => {
-            compiled.warnings = placed(std::mem::take(&mut compiled.warnings));
-            Ok(Output::Compiled(compiled))
-        }
-        Ok(Output::FirstPass(mut first)) => {
-            first.warnings = placed(std::mem::take(&mut first.warnings));
-            Ok(Output::FirstPass(first))
-        }
-        Err(mut found) => {
-            found.extend(unusable.filter(|_| found.iter().any(|d| d.message.contains("variable font"))));
-            Err(placed(found))
+            let mut found: Vec<Diagnostic> = found.into_iter().map(|d| lifted.place(d)).collect();
+            found.append(&mut advised);
+            if matches!(mode, Mode::Validate | Mode::Build) {
+                found.extend(lifted.warnings.iter().chain(&value_warnings).cloned());
+            }
+            if build {
+                found.extend(lifted.anonymous_warnings.iter().cloned());
+            }
+            found.truncate(max);
+            found
+        };
+        match result {
+            Ok(Output::Compiled(mut compiled)) => {
+                compiled.warnings = placed(std::mem::take(&mut compiled.warnings));
+                Ok(Output::Compiled(compiled))
+            }
+            Ok(Output::FirstPass(mut first)) => {
+                first.warnings = placed(std::mem::take(&mut first.warnings));
+                Ok(Output::FirstPass(first))
+            }
+            Err(mut found) => {
+                found.extend(self.unusable.clone().filter(|_| found.iter().any(|d| d.message.contains("variable font"))));
+                Err(placed(found))
+            }
         }
     }
 }
@@ -240,54 +317,97 @@ pub(crate) fn on_big_stack<T: Send>(work: impl FnOnce() -> Result<T, Vec<Diagnos
     })
 }
 
+/// Both results, `other` worked out on a thread of its own with a [`STACK_SIZE`] stack where there are threads. A panic
+/// in it goes on here.
+pub fn beside<A, B: Send>(here: impl FnOnce() -> A, other: impl Fn() -> B + Sync) -> (A, B) {
+    if cfg!(target_arch = "wasm32") {
+        return (here(), other());
+    }
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().name("fea-beside".into()).stack_size(STACK_SIZE).spawn_scoped(scope, &other);
+        let first = here();
+        let second = match thread.map(|thread| thread.join()) {
+            Ok(Ok(second)) => second,
+            Ok(Err(panic)) => std::panic::resume_unwind(panic),
+            Err(_) => other(),
+        };
+        (first, second)
+    })
+}
+
 impl Job<'_> {
     fn run(&self) -> Result<Output, Vec<Diagnostic>> {
         let max = self.limits.diagnostics.max(1);
-        let glyph_map = GlyphMap::new(self.order.names().iter().map(String::as_str))
-            .map_err(|e| vec![Diagnostic::request(Severity::Error, format!("the glyph order cannot be used: {e}"))])?;
-        let (tree, mut messages) = self.parse(&self.files, &glyph_map, max)?;
-        if self.mode == Mode::Parse {
-            return Ok(Output::Compiled(Box::default()));
-        }
-        if self.mode == Mode::Unreachable {
-            let warnings = self.advise(&tree, crate::advice::unreachable(tree.root(), max));
-            return Ok(Output::Compiled(Box::new(Compiled { warnings, ..Compiled::default() })));
-        }
-        // Before validation, so that code with errors (or checked without its font) is advised too.
-        if self.mode != Mode::FirstPass {
-            let found = self.advise(&tree, crate::advice::warnings(tree.root(), max));
-            // Set once: a job runs once.
-            let _ = self.advice.set(found);
-        }
         let generated_axes = self.generated.map_or(&[][..], |g| g.axes.as_slice());
-        let info = Info::new(self.variations.or(self.design), generated_axes).map_err(|d| vec![d])?;
-        if let Some(info) = &info
-            && !generated_axes.is_empty()
-            && info.tags() != generated_axes
-        {
-            return Err(vec![Diagnostic::request(Severity::Error, "the generated values' axes are not the font's axes")]);
+        let axes = || {
+            let info = Info::new(self.variations.or(self.design), generated_axes).map_err(|d| vec![d])?;
+            if let Some(info) = &info
+                && !generated_axes.is_empty()
+                && info.tags() != generated_axes
+            {
+                return Err(vec![Diagnostic::request(Severity::Error, "the generated values' axes are not the font's axes")]);
+            }
+            Ok(info)
+        };
+        let (parsed, info) = match self.ready.parsed.get() {
+            Some(parsed) => (parsed, axes()?),
+            None => {
+                let glyph_map = GlyphMap::new(self.order.names().iter().map(String::as_str))
+                    .map_err(|e| vec![Diagnostic::request(Severity::Error, format!("the glyph order cannot be used: {e}"))])?;
+                let (tree, mut messages) = self.parse(self.files, &glyph_map, max)?;
+                if self.mode == Mode::Parse {
+                    return Ok(Output::Compiled(Box::default()));
+                }
+                if self.mode == Mode::Unreachable {
+                    let warnings = self.advise(&self.places(&tree), crate::advice::unreachable(tree.root(), max));
+                    return Ok(Output::Compiled(Box::new(Compiled { warnings, ..Compiled::default() })));
+                }
+                let info = axes()?;
+                let validated = fea_rs::compile::validate(&tree, &glyph_map, info.as_ref());
+                messages.extend(convert(&tree, &validated, max));
+                messages.truncate(max);
+                if validated.has_errors() {
+                    // Code with errors (or checked without its font) is advised too.
+                    if self.mode != Mode::FirstPass {
+                        let _ = self.ready.advised.set(self.advise(&self.places(&tree), crate::advice::warnings(tree.root(), max)));
+                    }
+                    return Err(messages);
+                }
+                (self.ready.parsed.get_or_init(|| Parsed { glyph_map, tree, messages }), info)
+            }
+        };
+        if self.ready.advised.get().is_some() || (self.mode == Mode::FirstPass && !self.ready.both) {
+            return self.go_on(parsed, info.as_ref(), max);
         }
-        let validated = fea_rs::compile::validate(&tree, &glyph_map, info.as_ref());
-        messages.extend(convert(&tree, &validated, max));
-        messages.truncate(max);
-        if validated.has_errors() {
-            return Err(messages);
-        }
-        if self.mode != Mode::FirstPass {
-            let _ = self.conflicts.set(self.advise(&tree, crate::conflicts::find(tree.root(), self.order)));
-        }
+        let advise = || {
+            let (tree, remap) = (&parsed.tree, self.places(&parsed.tree));
+            let mut found = self.advise(&remap, crate::advice::warnings(tree.root(), max));
+            found.extend(self.advise(&remap, crate::conflicts::find(tree.root(), self.order)));
+            found
+        };
+        let (result, advised) = beside(|| self.go_on(parsed, info.as_ref(), max), advise);
+        let _ = self.ready.advised.set(advised);
+        result
+    }
+
+    /// The run from the parsed and valid code on.
+    fn go_on(&self, parsed: &Parsed, info: Option<&Info>, max: usize) -> Result<Output, Vec<Diagnostic>> {
+        let Parsed { glyph_map, tree, messages } = parsed;
+        let mut messages = messages.clone();
+        // Places in the files, worked out on first use.
+        let remap = self.places(tree);
         let source = |file: &str, pos: usize| self.lifted.source(file, pos);
         // Checked and validated as written, so messages name the files; then compiled from one
         // file with the lookup breaks, its messages put back where they came from.
         if self.lookup_per_rule_type && self.mode != Mode::Validate {
             let why = match crate::split::split(tree.root()) {
                 Ok(None) => None,
-                Ok(Some(split)) => match self.reparse(&split.text, &glyph_map, info.as_ref(), max) {
+                Ok(Some(split)) => match self.reparse(&split.text, glyph_map, info, max) {
                     Ok(rewritten) => {
-                        let remap = Remap::new(&tree, &self.root, &self.files, split.inserts, self.limits.text_bytes);
+                        let remap = Remap::new(tree, self.root, self.files, split.inserts, self.limits.text_bytes);
                         let positions = Positions { rewritten: Some(&split.text), locate: &|pos: usize| remap.place(pos), source: &source };
                         let convert = |set: &DiagnosticSet| remap.convert(set, max);
-                        return self.finish(&rewritten, &glyph_map, info.as_ref(), max, messages, &convert, &positions);
+                        return self.finish(&rewritten, glyph_map, info, max, messages, &convert, &positions);
                     }
                     Err(why) => Some(why),
                 },
@@ -298,15 +418,16 @@ impl Job<'_> {
                 messages.truncate(max);
             }
         }
-        // Places in the files, for the lookup debug information only; worked out on first use.
-        let remap = Remap::new(&tree, &self.root, &self.files, Vec::new(), self.limits.text_bytes);
         let positions = Positions { rewritten: None, locate: &|pos: usize| remap.place(pos), source: &source };
-        self.finish(&tree, &glyph_map, info.as_ref(), max, messages, &|set: &DiagnosticSet| convert(&tree, set, max), &positions)
+        self.finish(tree, glyph_map, info, max, messages, &|set: &DiagnosticSet| convert(tree, set, max), &positions)
     }
 
-    /// What [`crate::advice`] or [`crate::conflicts`] found in `tree`, at its places in the files.
-    fn advise(&self, tree: &ParseTree, found: Vec<crate::advice::Found>) -> Vec<Diagnostic> {
-        let remap = Remap::new(tree, &self.root, &self.files, Vec::new(), self.limits.text_bytes);
+    fn places<'t>(&'t self, tree: &'t ParseTree) -> Remap<'t> {
+        Remap::new(tree, self.root, self.files, Vec::new(), self.limits.text_bytes)
+    }
+
+    /// What [`crate::advice`] or [`crate::conflicts`] found in the tree of `remap`, at its places in the files.
+    fn advise(&self, remap: &Remap, found: Vec<crate::advice::Found>) -> Vec<Diagnostic> {
         found
             .into_iter()
             .map(|(range, message)| match remap.place(range.start) {
@@ -320,8 +441,8 @@ impl Job<'_> {
     fn parse(&self, files: &Loaded, glyph_map: &GlyphMap, max: usize) -> Result<(ParseTree, Vec<Diagnostic>), Vec<Diagnostic>> {
         let root_dir = self.root.rsplit_once('/').map_or("", |(d, _)| d).to_string();
         let resolver = MapResolver { files: files.clone(), root_dir, missing: self.missing };
-        let (tree, parsed) = fea_rs::parse::parse_root(PathBuf::from(&self.root), Some(glyph_map), Box::new(resolver))
-            .map_err(|e| vec![Diagnostic::at(self.root.clone(), 0..0, Severity::Error, e.to_string())])?;
+        let (tree, parsed) = fea_rs::parse::parse_root(PathBuf::from(self.root), Some(glyph_map), Box::new(resolver))
+            .map_err(|e| vec![Diagnostic::at(self.root, 0..0, Severity::Error, e.to_string())])?;
         let messages = convert(&tree, &parsed, max);
         if parsed.has_errors() {
             return Err(messages);
@@ -340,7 +461,7 @@ impl Job<'_> {
             return Err(format!("with the lookup breaks the code is larger than {} bytes", self.limits.text_bytes));
         }
         let first = |d: Vec<Diagnostic>| d.into_iter().next().map_or_else(String::new, |d| d.message);
-        let files = Arc::new(BTreeMap::from([(self.root.clone(), Arc::<str>::from(text))]));
+        let files = Arc::new(BTreeMap::from([(self.root.to_string(), Arc::<str>::from(text))]));
         let (tree, _) = self.parse(&files, glyph_map, max).map_err(first)?;
         let validated = fea_rs::compile::validate(&tree, glyph_map, info);
         if validated.has_errors() {
@@ -371,16 +492,25 @@ impl Job<'_> {
             }
             Mode::Build => {}
         }
-        let opts = Opts::new().compile_gpos(self.gpos).max_error_messages(max).compile_debg(self.debug_lookups || self.dialect.extends());
+        // The first pass built it from the same code; nothing generated goes into it here.
+        let built = self.ready.gsub.lock().ok().and_then(|mut kept| kept.take());
+        let opts = Opts::new()
+            .compile_gsub(built.is_none())
+            .compile_gpos(self.gpos)
+            .max_error_messages(max)
+            .compile_debg(self.debug_lookups || self.dialect.extends());
         let provider = self.generated.map(|generated| {
             let claim_kerning = !self.unlisted(tree).is_empty();
             Provider { generated, under: &self.dialect.generated, claim_kerning }
         });
         // One variation store for the code's variable values and the generated deltas.
         match fea_rs::compile::compile::<Info, Provider>(tree, glyph_map, info, provider.as_ref(), opts) {
-            Ok((compilation, warnings)) => {
+            Ok((mut compilation, warnings)) => {
                 messages.extend(convert(&warnings));
                 messages.truncate(max);
+                if let Some(gsub) = built {
+                    compilation.gsub = gsub;
+                }
                 self.output(tree, compilation, messages, positions).map(|c| Output::Compiled(Box::new(c)))
             }
             Err(errors) => {
@@ -394,7 +524,7 @@ impl Job<'_> {
     /// The kerned scripts that the code's language systems leave out.
     fn unlisted(&self, tree: &ParseTree) -> BTreeSet<crate::Tag> {
         let Some(generated) = self.generated else { return BTreeSet::new() };
-        crate::kerned_scripts::unlisted(generated, &language_systems(tree, &self.dialect))
+        crate::kerned_scripts::unlisted(generated, &language_systems(tree, self.dialect))
     }
 
     fn output(
@@ -438,23 +568,23 @@ impl Job<'_> {
         let joined = !self.dialect.generated.is_empty();
         // While the features of the generated records can still be told from the code's.
         if let (Some(generated), Some(gsub), true) = (varied, c.gsub.as_mut(), joined) {
-            crate::provider::join_feature_variations(gsub, &self.dialect, &self.overlaid, generated).map_err(|why| not_written("GSUB", why))?;
+            crate::provider::join_feature_variations(gsub, self.dialect, self.overlaid, generated).map_err(|why| not_written("GSUB", why))?;
         } else if let Some(gsub) = c.gsub.as_mut()
             && let Some(fv) = gsub.feature_variations.as_mut()
         {
             let records = &mut fv.feature_variation_records;
-            crate::provider::overlay_code(records, &gsub.feature_list, &self.dialect, &self.overlaid).map_err(|why| not_written("GSUB", why))?;
+            crate::provider::overlay_code(records, &gsub.feature_list, self.dialect, self.overlaid).map_err(|why| not_written("GSUB", why))?;
         }
         if let Some(gpos) = c.gpos.as_mut()
             && let Some(fv) = gpos.feature_variations.as_mut()
         {
             let records = &mut fv.feature_variation_records;
-            crate::provider::overlay_code(records, &gpos.feature_list, &self.dialect, &self.overlaid).map_err(|why| not_written("GPOS", why))?;
+            crate::provider::overlay_code(records, &gpos.feature_list, self.dialect, self.overlaid).map_err(|why| not_written("GPOS", why))?;
         }
         // Before the conditions go: a language system without lookups at the location stays one.
-        self.dialect.finish_gsub(&mut c.gsub, self.fixed.is_none(), &self.overlaid).map_err(|why| not_written("GSUB", why))?;
-        self.dialect.finish_gpos(&mut c.gpos, self.fixed.is_none(), &self.overlaid).map_err(|why| not_written("GPOS", why))?;
-        if let Some(at) = &self.fixed {
+        self.dialect.finish_gsub(&mut c.gsub, self.fixed.is_none(), self.overlaid).map_err(|why| not_written("GSUB", why))?;
+        self.dialect.finish_gpos(&mut c.gpos, self.fixed.is_none(), self.overlaid).map_err(|why| not_written("GPOS", why))?;
+        if let Some(at) = self.fixed {
             settle_gsub(&mut c.gsub, at);
             settle_gpos(&mut c.gpos, at);
         }
@@ -465,7 +595,7 @@ impl Job<'_> {
             warnings.push(Diagnostic::request(Severity::Warning, message));
         }
         let mut lookup_debug =
-            if self.debug_lookups { Some(crate::debug::build(tree, &c, &self.files, &self.sources, positions).map_err(|d| vec![d])?) } else { None };
+            if self.debug_lookups { Some(crate::debug::build(tree, &c, self.files, self.sources, positions).map_err(|d| vec![d])?) } else { None };
         for origin in lookup_debug.iter_mut().flat_map(|d| d.gsub.iter_mut().chain(&mut d.gpos)) {
             if origin.name.as_deref().is_some_and(|name| self.dialect.is_apart(name)) {
                 *origin = LookupOrigin::default();
@@ -473,7 +603,7 @@ impl Job<'_> {
                 *name = self.dialect.lookup_name(name).to_string();
             }
         }
-        let recorded = self.dialect.recorded(&c, &self.files).ok_or_else(|| vec![crate::debug::unreadable()])?;
+        let recorded = self.dialect.recorded(&c, self.files).ok_or_else(|| vec![crate::debug::unreadable()])?;
         self.dialect.extend(&mut c, &recorded);
         if let (Some(generated), Some(gsub), false) = (varied, c.gsub.as_mut(), joined) {
             crate::provider::order_feature_variations(gsub, generated);
@@ -509,8 +639,9 @@ impl Job<'_> {
             }
             None => None,
         };
-        let gsub = dump("GSUB", c.gsub.as_mut().map(crate::overflow::dump_gsub));
-        let gpos = dump("GPOS", c.gpos.as_ref().map(write_fonts_052::dump_table));
+        let (gsub, gpos) = beside(|| c.gsub.as_mut().map(crate::overflow::dump_gsub), || c.gpos.as_ref().map(write_fonts_052::dump_table));
+        let gsub = dump("GSUB", gsub);
+        let gpos = dump("GPOS", gpos);
         let gdef = dump("GDEF", c.gdef.as_ref().map(write_fonts_052::dump_table));
         let base = dump("BASE", c.base.as_ref().map(write_fonts_052::dump_table));
         let name = dump("name", c.name.as_ref().map(write_fonts_052::dump_table));
@@ -644,8 +775,11 @@ fn first_pass(
             return Err(messages);
         }
     };
+    if let Ok(mut kept) = job.ready.gsub.lock() {
+        *kept = Some(compilation.gsub.clone());
+    }
     job.dialect.finish_gsub(&mut compilation.gsub, false, &[]).map_err(|why| not_written("GSUB", why))?;
-    if let Some(at) = &job.fixed {
+    if let Some(at) = job.fixed {
         settle_gsub(&mut compilation.gsub, at);
     }
     job.cut(&mut compilation.gsub, &mut None, &mut None)?;
@@ -674,7 +808,7 @@ fn first_pass(
             features.push((tag, false));
         }
     }
-    Ok(FirstPass { language_systems: language_systems(tree, &job.dialect), features, gsub, gdef_classes, warnings: messages })
+    Ok(FirstPass { language_systems: language_systems(tree, job.dialect), features, gsub, gdef_classes, warnings: messages })
 }
 
 fn not_written(table: &str, why: String) -> Vec<Diagnostic> {
@@ -994,6 +1128,11 @@ impl Join<'_> {
             return Some(found.clone());
         }
         let text = self.files.get(path)?.clone();
+        if !text.contains("include") {
+            let none = Rc::new(Vec::new());
+            self.found.insert(path.to_string(), Rc::clone(&none));
+            return Some(none);
+        }
         let alone = OneFile { path: path.to_string(), text };
         let (tree, _) = fea_rs::parse::parse_root(PathBuf::from(path), None, Box::new(alone)).ok()?;
         let mut statements = Vec::new();

@@ -46,7 +46,12 @@ pub struct Implicit {
 pub fn generated(req: &ImplicitRequest) -> Implicit {
     let mut warnings = Vec::new();
     let mut kern_scripts = None;
-    let kern = match req.kern.map(crate::kern_lookups_by_script) {
+    let kern = || req.kern.map(crate::kern_lookups_by_script);
+    let (marks, kern) = match req.kern.is_some() && req.marks.is_some() {
+        true => glyphcraft_fea::beside(|| mark_lookups(req), kern),
+        false => (mark_lookups(req), kern()),
+    };
+    let kern = match kern {
         Some(Ok((lookups, notes, scripts))) => {
             warnings.extend(notes);
             kern_scripts = scripts;
@@ -58,6 +63,17 @@ pub fn generated(req: &ImplicitRequest) -> Implicit {
         }
         None => GeneratedLookups::default(),
     };
+    let (marks, notes) = marks;
+    warnings.extend(notes);
+    if let Some(scripts) = &mut kern_scripts {
+        scripts.shift(leading_cursive(&marks));
+    }
+    Implicit { lookups: merge(kern, marks), kern_scripts, warnings }
+}
+
+/// The lookups of the mark writer, with its warnings.
+fn mark_lookups(req: &ImplicitRequest) -> (GeneratedLookups, Vec<String>) {
+    let mut warnings = Vec::new();
     let marks = match req.marks.map(|m| crate::marks::generate_marks(m, &mut warnings)) {
         Some(Ok(marks)) => match req.variable.zip(req.marks) {
             Some((layout, request)) => match variable_marks(layout, &marks, request, &mut warnings) {
@@ -75,10 +91,7 @@ pub fn generated(req: &ImplicitRequest) -> Implicit {
         }
         None => GeneratedLookups::default(),
     };
-    if let Some(scripts) = &mut kern_scripts {
-        scripts.shift(leading_cursive(&marks));
-    }
-    Implicit { lookups: merge(kern, marks), kern_scripts, warnings }
+    (marks, warnings)
 }
 
 /// The mark writer's output in neutral form: one lookup per mark lookup, registered for each of

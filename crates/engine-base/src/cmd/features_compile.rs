@@ -8,9 +8,10 @@ use std::sync::Arc;
 use glyphcraft_compile::automatic::{AutomaticCode, Written, written_anew_at};
 use glyphcraft_compile::live::{Included, feature_code};
 use glyphcraft_fea::{Diagnostic, GlyphOrder, Severity};
+use glyphcraft_features::assemble::{Assembly, assemble};
 use glyphcraft_features::left_out::with_left_out;
 use glyphcraft_features::var_info::StaticLocation;
-use glyphcraft_features::{EntryDiagnostic, EntryKind, EntryRef, FeatureError, MasterValues, SourceMap, Target, assemble, stored_place};
+use glyphcraft_features::{EntryDiagnostic, EntryKind, EntryRef, FeatureError, MasterValues, Target, stored_place};
 use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Snippet, is_ufo_family};
@@ -317,8 +318,8 @@ impl<'a> Entries<'a> {
 
 /// The assembled code of one master, ready for the compiler, and the hash of the compiler's input.
 pub struct Prepared {
-    /// Places the compiler's diagnostics in the entries as they are compiled ([`Entries::place`]).
-    pub map: SourceMap,
+    /// Its map places the compiler's diagnostics in the entries as they are compiled ([`Entries::place`]).
+    pub assembly: Arc<Assembly>,
     pub files: glyphcraft_fea::VirtualFiles,
     /// [`FeatureState::source_hash`]: the assembled files, the glyph order with the code points, the master, the include
     /// folder and the included files. Never zero.
@@ -340,7 +341,7 @@ pub fn prepare(
     values: &MasterValues,
 ) -> std::result::Result<Prepared, FeatureError> {
     let assembly = assemble(font, entries.made(), &Target::Master(master.to_string()), values)?;
-    let mut files = assembly.files;
+    let mut files = assembly.files.clone();
     let include_dir = from.dir;
     if let Some(dir) = include_dir {
         files = files.with_include_dir(dir.to_path_buf());
@@ -391,7 +392,7 @@ pub fn prepare(
     for entry in entries.stored.prefixes.iter().chain(&entries.stored.classes).chain(&entries.stored.features) {
         entry.code.hash(&mut stored);
     }
-    Ok(Prepared { map: assembly.map, files, hash, code_hash: stored.finish(), keyed })
+    Ok(Prepared { assembly: Arc::new(assembly), files, hash, code_hash: stored.finish(), keyed })
 }
 
 /// Whether the code includes files that are not in `files`.

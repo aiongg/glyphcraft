@@ -178,6 +178,10 @@ impl GlyphOrder {
         self.aliases.get(name).and_then(|&id| self.name(GlyphId16::new(id)))
     }
 
+    pub(crate) fn alias_names(&self) -> impl Iterator<Item = &str> {
+        self.aliases.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_aliases(&self) -> bool {
         !self.aliases.is_empty()
     }

@@ -1810,19 +1810,17 @@ fn mask(code: &str) -> String {
     let mut out = String::with_capacity(code.len());
     let mut copied = 0;
     let mut i = 0;
-    while let Some(&c) = b.get(i) {
-        let end = match c {
-            b'#' => line_end(b, i),
-            b'"' => match string_end(b, i) {
+    while let Some(ahead) = b.get(i..).and_then(|rest| rest.iter().position(|c| matches!(c, b'#' | b'"'))) {
+        i = i.saturating_add(ahead);
+        let end = if b.get(i) == Some(&b'#') {
+            line_end(b, i)
+        } else {
+            match string_end(b, i) {
                 Some(end) => end,
                 None => {
                     i = i.saturating_add(1);
                     continue;
                 }
-            },
-            _ => {
-                i = i.saturating_add(1);
-                continue;
             }
         };
         out.push_str(code.get(copied..i).unwrap_or(""));
@@ -2049,6 +2047,10 @@ fn conditions(m: &[u8], range: Range<usize>) -> Vec<Condition> {
         before.and_then(|p| m.get(p)).is_none_or(|c| matches!(c, b';' | b'{' | b'}'))
     };
     let mut out = Vec::new();
+    // Most code has none.
+    if m.get(range.clone()).and_then(|part| std::str::from_utf8(part).ok()).is_some_and(|part| !part.contains("condition")) {
+        return out;
+    }
     let mut i = range.start;
     while i.saturating_add(WORD.len()) <= range.end {
         let end = i.saturating_add(WORD.len());
