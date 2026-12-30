@@ -528,14 +528,13 @@ fn a_glyph_far_out_is_taken_as_well() {
     }
 }
 
-/// The model mirrors a shape with a quadratic curve at the stem wrongly, so only the left foot gets one.
+/// The right foot gets the same corner, mirrored, and looks as it did.
 #[test]
 fn a_quadratic_drawing_keeps_its_curves() {
     let mut s = session(&[("l", quadratic_feet)]);
     let was = outlines(&s, "l");
     let r = run(&mut s, CORNER, json!({"glyph": "l", "points": points(&[9, 12, 13, 0])}));
-    assert_eq!((&r["created"], &r["linked"], r["notLinked"].as_array().unwrap().len()), (&json!(true), &json!(0), 1), "{r}");
-    assert!(r["notLinked"][0]["reason"].as_str().unwrap().contains("another kind"), "{r}");
+    assert_eq!((&r["created"], &r["linked"], r["notLinked"].as_array().unwrap().len()), (&json!(true), &json!(1), 0), "{r}");
     assert_eq!(outlines(&s, "l"), was);
 }
 

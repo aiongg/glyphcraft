@@ -84,7 +84,7 @@ fn a_joint_without_a_solution_is_drawn_as_it_is() {
         ("curves that bend to opposite sides", inflection, 3, NoPlace::Inflection),
         ("a corner whose handles are all on one line", off_a_straight_line, 3, NoPlace::NoSolution),
         ("a handle without a length", no_handle, 3, NoPlace::NoHandle),
-        ("a line beside it", line, 1, NoPlace::NotBetweenCurves),
+        ("a line beside it", line, 1, NoPlace::NotInLine),
         ("the end of an open path", end, 6, NoPlace::NotBetweenCurves),
         ("a quadratic curve beside it", quadratic, 3, NoPlace::NotBetweenCurves),
     ];

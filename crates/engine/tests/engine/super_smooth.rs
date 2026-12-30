@@ -229,7 +229,7 @@ fn attributes_and_node_lists_carry_the_mark() {
     let mut s = session(vec![marked(0.0, 0.0), bowl(1000.0, 0.0)], vec![]);
     let copied = run(&mut s, "edit.copyAttributes", json!({"glyph": "e", "layer": "thin", "points": [[0, 3]]}));
     run(&mut s, "edit.pasteAttributes", json!({"glyph": "e", "layer": "thin", "points": [[1, 3], [1, 6]], "text": copied["text"]}));
-    assert_eq!(marks(&paths(&s, "thin")[1]), [3], "not the node beside a line");
+    assert_eq!(marks(&paths(&s, "thin")[1]), [3, 6], "also the node between a line and a curve");
 
     let seen = run(&mut s, "layer.inspect", json!({"glyph": "e", "layer": "thin"}));
     let nodes = seen["shapes"][0]["nodes"].clone();
