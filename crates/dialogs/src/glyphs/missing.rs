@@ -18,8 +18,6 @@ use glyphcraft_widgets::form;
 use super::{bring_in, names, path, shown, sidebar_sets};
 
 const COMMAND: &str = "fontView.generateMissingGlyphs";
-/// The height of the heading To Draw with two rows of cells.
-const TO_DRAW: f32 = 32.0 + 2.0 * (size::CELL + gap::XS) + 3.0 * gap::S;
 /// More than these are not tried on a copy of the font: that would take long, and a block of so many characters is not one of
 /// letters built from others.
 const TRIED: usize = 5_000;
@@ -151,8 +149,9 @@ impl Part for Missing {
             if empty.is_empty() {
                 cells.show(ui, shapes);
             } else {
-                // The list leaves room under it for what has to be drawn.
-                let height = form::room_for_above(ui, TO_DRAW, size::LISTED);
+                // The list leaves room under it for what has to be drawn: the heading To Draw with two rows of cells.
+                let to_draw = 32.0 + 2.0 * (size::CELL + gap::XS) + 3.0 * gap::S;
+                let height = form::room_for_above(ui, to_draw, size::LISTED);
                 ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| cells.show(ui, shapes));
             }
         }

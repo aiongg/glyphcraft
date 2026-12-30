@@ -16,6 +16,8 @@ pub(crate) const WIDTH: f32 = 420.0;
 const COLLECTION: f32 = 440.0;
 const TALLEST: f32 = 320.0;
 const OURS: &str = "Save as GlyphCraft";
+/// The way on where a font has more masters than its format holds.
+pub(crate) const SAVE_AS: &str = "Save As\u{2026}";
 
 /// A file command that waits for an answer.
 pub struct Asking {
@@ -203,14 +205,35 @@ impl App {
     }
 }
 
+/// What failed, in the window it was about.
+#[derive(Clone, Debug)]
+pub(crate) struct Notice {
+    window: u64,
+    /// Stands over the words, which wrap under it. Without it they are the title, on one line.
+    title: Option<String>,
+    words: String,
+    /// The font that can be saved in another format.
+    save_as: Option<Whose>,
+}
+
 /// The most messages that wait to be closed.
 const MOST_NOTICES: usize = 8;
 
 impl App {
+    /// Says why the font of `window` was not saved, until the person closes it.
+    pub(crate) fn not_saved(&mut self, window: u64, words: String) {
+        let font = self.window_mut(window).and_then(|window| window.font);
+        let title = font.and_then(|font| self.doc_of(font)).map(|doc| format!("“{}” isn’t saved", doc.shown_name()));
+        self.notice(window, title, words);
+    }
+
     /// Says what failed, until the person closes it.
-    pub(crate) fn notice(&mut self, window: u64, words: String) {
-        if self.notices.len() < MOST_NOTICES && !self.notices.iter().any(|(_, said)| *said == words) {
-            self.notices.push((window, words));
+    pub(crate) fn notice(&mut self, window: u64, title: Option<String>, words: String) {
+        if self.notices.len() < MOST_NOTICES && !self.notices.iter().any(|notice| notice.words == words) {
+            let font = self.window_mut(window).and_then(|window| window.font);
+            // The format is the fault then, so another one is the way on.
+            let another = font.and_then(|font| self.too_many_for_ufo(font)).is_some_and(|why| words.contains(&why));
+            self.notices.push(Notice { window, title, words, save_as: another.then_some(Whose { window, font }) });
         }
         self.ctx.request_repaint();
     }
@@ -218,14 +241,29 @@ impl App {
 
 /// Shows the first message that waits to be closed, in the window it was about.
 pub fn show_notice(ui: &mut Ui, app: &mut App) {
-    let Some((window, words)) = app.notices.first().cloned() else { return };
+    let Some(Notice { window, title, words, save_as }) = app.notices.first().cloned() else { return };
     if window != app.window.id && app.windows.order.contains(&window) {
         return;
     }
-    let close = Button::new("OK", Role::Action);
-    let asked = Dialog::question("notice", words, WIDTH, vec![close]);
-    if !matches!(dialog(ui, &asked, |_| {}), Given::Nothing) {
+    let buttons = match save_as {
+        Some(_) => vec![Button::cancel(), Button::action(SAVE_AS)],
+        None => vec![Button::new("OK", Role::Action)],
+    };
+    let (title, body) = match title {
+        Some(title) => (title, Some(words)),
+        None => (words, None),
+    };
+    let asked = Dialog::question("notice", title, QUESTION, buttons);
+    let given = dialog(ui, &asked, |ui| {
+        if let Some(body) = &body {
+            paragraph(ui, body);
+        }
+    });
+    if !matches!(given, Given::Nothing) {
         app.notices.remove(0);
+        if let (Some(whose), Given::Button(1)) = (save_as, given) {
+            app.ask_save(whose, None);
+        }
         app.ctx.request_repaint();
     }
 }

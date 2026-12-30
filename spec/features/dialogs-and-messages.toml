@@ -731,7 +731,7 @@ how = "Closing the last window, or quitting."
 when = "v1"
 ref = "DesignCraft"
 serves = ["14.1.3", "12.1.4"]
-buttons = "*Don’t Save*, *Cancel*, **Save**"
+buttons = "*Don’t Save*, *Cancel*, **Save**; **Save As…** for a UFO that got a second master, with the reason"
 kind = "question"
 loses = "Don’t Save"
 
@@ -1029,5 +1029,6 @@ rows = [
   { label = "Problems before export", serves = ["14.2.3", "14.2.6"], note = "above the button" },
   { label = "Features older than the glyphs", serves = ["7.2.1"], note = "*Update*" },
   { label = "Error in the code", serves = ["7.2.4"], note = "under the word, with *Fix*" },
+  { label = "More masters than a UFO holds", serves = ["14.1.3"], note = "at Save, with *Save As…*, which suggests a designspace" },
   { label = "No problems", serves = ["13.1.1"], note = "with the number of checks" },
 ]

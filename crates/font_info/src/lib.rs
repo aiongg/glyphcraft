@@ -191,7 +191,7 @@ impl Part for FontInfo {
             self.features.go_to(&doc.font.features, &place);
             self.page = FEATURES;
         }
-        if let Some(letter) = take_letter(ui, doc.id) {
+        if let Some(letter) = take_letter(doc.id) {
             self.features.save(cx, &self.hand);
             self.features.show_languages(letter);
             self.page = FEATURES;
