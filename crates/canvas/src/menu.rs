@@ -129,8 +129,8 @@ fn text_clicked(page: &Page<'_>, held: &Held, x: f64, y: f64) {
         held.borrow_mut().right = other(page, place).map(|clicked| Clicked { several, ..clicked });
         return;
     }
-    let Some((line, at)) = page.plan.gap_at(x, y) else { return };
-    let between = page.plan.caret(line, at).is_some_and(|(gap, _)| (gap - x).abs() * page.camera.scale <= PAIR);
+    let Some((line, at, gap)) = page.gap_at(x, y) else { return };
+    let between = (gap - x).abs() * page.camera.scale <= PAIR;
     let place = page.plan.letter_at(x, y);
     let caret = match place.filter(|_| !between) {
         // The letter is the one before the cursor then, so that what is pasted follows it.

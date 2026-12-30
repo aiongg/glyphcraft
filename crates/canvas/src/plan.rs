@@ -272,14 +272,6 @@ impl Plan {
         Some(last.saturating_add(1))
     }
 
-    /// The gap nearest to a point: before which letter of which line the cursor goes.
-    pub fn gap_at(&self, x: f64, y: f64) -> Option<(usize, usize)> {
-        let row = self.row_at(y)?;
-        // Of several at one place the last: marks without a width stay with the letter before them.
-        let near = (0..=row.letters.len()).rev().min_by(|a, b| (row.gap(*a) - x).abs().total_cmp(&(row.gap(*b) - x).abs()))?;
-        Some((row.line, row.first.saturating_add(near)))
-    }
-
     /// The cursor one step to the right or to the left on the screen; `None` where the tab's own order says it, at the end
     /// of a row and in a row that is read in one direction.
     pub fn beside(&self, line: usize, at: usize, right: bool) -> Option<usize> {

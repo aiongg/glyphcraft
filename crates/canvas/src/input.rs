@@ -147,7 +147,7 @@ fn zooms_to(page: &Page<'_>, held: &Held, at: Pos2) -> Option<Place> {
 fn text_pointed(ui: &Ui, response: &Response, page: &Page<'_>, at: (f64, f64)) {
     let cx = page.cx;
     let Some(tab) = cx.tab() else { return };
-    let caret = |(x, y): (f64, f64)| page.plan.gap_at(x, y).map(|(line, at)| Caret { line, at });
+    let caret = |(x, y): (f64, f64)| page.gap_at(x, y).map(|(line, at, _)| Caret { line, at });
     let Some(to) = caret(at) else { return };
     let select = |from: Caret, to: Caret| {
         cx.change_tab(move |tab| {

@@ -74,6 +74,17 @@ impl Page<'_> {
         Tilt(lean.map(|lean| (lean, row.baseline, row.scale)))
     }
 
+    /// The gap nearest to a point, found along the slant: its line, the letter it stands before, and its x at that height.
+    pub fn gap_at(&self, x: f64, y: f64) -> Option<(usize, usize, f64)> {
+        let row = self.plan.row_at(y)?;
+        let height = y.clamp(row.top.min(row.bottom), row.top.max(row.bottom));
+        let lean = |at: usize| if self.plan.flow.columns() { 0.0 } else { self.tilt_at(row, row.first.saturating_add(at)).at(height) };
+        let stands = |at: usize| row.gap(at) + lean(at);
+        // Of several at one place the last: marks without a width stay with the letter before them.
+        let near = (0..=row.letters.len()).rev().min_by(|a, b| (stands(*a) - x).abs().total_cmp(&(stands(*b) - x).abs()))?;
+        Some((row.line, row.first.saturating_add(near), stands(near)))
+    }
+
     /// The ground between two places along a line, from `top` to `bottom`, leaning as `tilt`.
     pub fn leaning(&self, tilt: Tilt, (left, right): (f64, f64), (top, bottom): (f64, f64), color: egui::Color32) -> Shape {
         if !tilt.leans() {
