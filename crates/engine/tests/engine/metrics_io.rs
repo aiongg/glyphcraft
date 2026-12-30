@@ -395,8 +395,8 @@ fn fonts_and_open_documents_give_kerning_and_groups_but_a_glyphs_file_no_kerning
     assert_eq!(r["kerning"]["pairs"], 1);
     let pair = run(&mut s, "kerning.getPair", json!({"left": "T", "right": "o"}));
     assert_eq!(pair["value"], -10.0, "Bold's pair is now Regular's: {pair}");
-    let e = refused(&mut s, "file.importMetrics", json!({"sourceDocument": 1, "importMetrics": "lsbAndWidth"}));
-    assert!(e.contains("kerning-text and AFM"), "{e}");
+    let r = run(&mut s, "file.importMetrics", json!({"sourceDocument": 1, "importMetrics": "lsbAndWidth"}));
+    assert_eq!(r["metrics"]["mode"], "lsbAndWidth", "a font gives metrics too");
 
     // A .glyphs file: groups only, and kerning values are refused.
     let dir = temp("glyphs");

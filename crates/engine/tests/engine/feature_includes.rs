@@ -56,8 +56,8 @@ fn a_changed_text_is_compiled_undone_and_written_with_its_line_ends() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A renaming leaves the files the code includes as they are, and says which of them keep the old name, by the text they have
-/// here.
+/// A renaming that is not to change the feature code leaves the files it includes as they are, and says which of them keep
+/// the old name, by the text they have here.
 #[test]
 fn a_rename_names_the_included_files_that_keep_the_old_name() {
     let (mut s, dir) = including("includes-rename", "rules.fea");
@@ -67,7 +67,8 @@ fn a_rename_names_the_included_files_that_keep_the_old_name() {
     let kept = |r: &Value, place: &str| r["stillUsed"].as_array().unwrap().contains(&json!({"name": "a", "place": place}));
     for code in [false, true] {
         let r = run(&mut s, "glyph.rename", ask(code));
-        assert!(kept(&r, "included file `rules.fea`, line 1"), "{r}");
+        let changed = r["updated"].as_array().unwrap().contains(&json!({"name": "a", "place": "included file `rules.fea`, line 1"}));
+        assert_eq!((kept(&r, "included file `rules.fea`, line 1"), changed), (!code, code), "{r}");
     }
     run(&mut s, "font.features.setIncluded", json!({"include": "rules.fea", "code": "sub b by a;\n# a\nsub a by b;\n"}));
     let mut params = ask(false);

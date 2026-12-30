@@ -137,7 +137,8 @@ fn a_glyph_with_the_usual_name_takes_another_name_of_its_letter() {
     // It stays the same letter, so it keeps every code it has, however it is renamed; without any it gets the data's.
     for (from, to, has, then) in [
         ("Zhe-cy", "afii10024", &["0416", "E000"][..], &["0416", "E000"][..]),
-        ("Zhe-cy", "afii10024.alt", &["0416"][..], &["0416"][..]),
+        // A name with an ending is an alternative's.
+        ("Zhe-cy", "afii10024.alt", &["0416"][..], &[][..]),
         ("A", "uni0041", &["0041", "0391"][..], &["0041", "0391"][..]),
         ("A", "uni0041", &[][..], &["0041"][..]),
         ("A", "Zhe-cy", &["0041", "0391"][..], &["0416"][..]),
