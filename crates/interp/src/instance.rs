@@ -702,13 +702,15 @@ fn build_instance(
         let layer = match glyph_inputs(designspace, g, &sources, &at, manual.as_ref(), options, cache).and_then(|(layers, locations, w)| {
             let heaviest = w.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
             let linked = linked(font, g, &layers);
-            // As fontmake's instancer: the vertical origin is the origin master's, not interpolated.
+            // As fontmake's instancer: the vertical origin is the origin master's, not interpolated, except where a source
+            // sits at the instance: that one is taken whole.
             let vert_origin = linked.iter().find(|l| l.master == origin.id && l.is_master_layer()).map(|l| l.info.vert_origin);
             let fallback = linked.get(heaviest).map(|l| Layer::clone(l));
             let filled = with_smart_defaults(font, with_vertical_defaults(font, linked));
             let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
             let mut combined = combine(&filled, &w, false, &mut issues)?;
-            if let Some(layer) = combined.as_mut()
+            if w.only().is_none()
+                && let Some(layer) = combined.as_mut()
                 && let Some(vert_origin) = vert_origin
             {
                 layer.info.vert_origin = vert_origin;
@@ -1044,6 +1046,17 @@ struct MasterWeights {
 struct Weights {
     x: Vec<f64>,
     y: Vec<f64>,
+}
+
+impl Weights {
+    /// The source with weight one when all others have none, both ways.
+    fn only(&self) -> Option<usize> {
+        let of = |w: &[f64]| {
+            let mut weighing = w.iter().enumerate().filter(|(_, v)| v.abs() > WEIGHT_EPSILON);
+            weighing.next().filter(|(_, v)| is_one(**v) && weighing.next().is_none()).map(|(i, _)| i)
+        };
+        of(&self.x).filter(|i| of(&self.y) == Some(*i))
+    }
 }
 
 /// The weight axis is the axis tagged `wght`.
@@ -1446,14 +1459,7 @@ fn combine(layers: &[&Layer], weights: &Weights, round: bool, issues: &mut strok
     if weights.x.len() != layers.len() || weights.y.len() != layers.len() {
         return Err(InterpError::Variation(VariationError::BadValues));
     }
-    let only = |w: &[f64]| {
-        let ones: Vec<usize> = w.iter().enumerate().filter(|(_, v)| is_one(**v)).map(|(i, _)| i).collect();
-        (ones.len() == 1 && w.iter().filter(|v| v.abs() > WEIGHT_EPSILON).count() == 1).then(|| ones.first().copied()).flatten()
-    };
-    if let (Some(i), Some(j)) = (only(&weights.x), only(&weights.y))
-        && i == j
-        && let Some(l) = layers.get(i)
-    {
+    if let Some(l) = weights.only().and_then(|i| layers.get(i)) {
         return Ok(Some(Layer::clone(l)));
     }
     // A source without a weight here has no say: neither its shapes nor its anchors count.
@@ -2679,6 +2685,22 @@ mod tests {
         assert_eq!(info.vert_width, Some(1050.0), "midway between the default 1000 and 1100");
         assert_eq!(info.vert_origin, None, "the origin master's origin, not interpolated");
         assert_eq!(out.glyph("n").unwrap().layers[0].info.vert_width, None, "no layer states one: none is made up");
+    }
+
+    #[test]
+    fn an_instance_where_a_glyph_has_a_layer_takes_that_layers_vertical_origin() {
+        let with_origin = |mut l: Layer, o: f64| {
+            l.info.vert_origin = Some(o);
+            l
+        };
+        let mut brace = with_origin(layer("thin", "brace", vec![rect(150.0)]), -10.0);
+        brace.info.attrs.coordinates = vec![Some(500.0)];
+        let thin = with_origin(layer("thin", "thin", vec![rect(100.0)]), -5.0);
+        let black = with_origin(layer("black", "black", vec![rect(300.0)]), -40.0);
+        let font = two(&[500.0, 700.0], vec![glyph("v", vec![thin, black, brace])]);
+        let origin = |i| instance_font(&font, i, &InterpOptions::default()).unwrap().glyph("v").unwrap().layers[0].info.vert_origin;
+        assert_eq!(origin(0), Some(-10.0), "the layer at 500");
+        assert_eq!(origin(1), Some(-5.0), "between two layers, the origin master's");
     }
 
     #[test]
