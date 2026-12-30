@@ -89,6 +89,7 @@ details = [
   "Pasted far outside the letter: a message with a button moves them into it.",
   "Text, pictures and effects don’t come along. A message says so. *(ours)*",
   "Into a drawing app: ⌘C, then paste there.",
+  "Glyphs copied in the Glyphs view arrive there side by side. *(ours)*",
 ]
 
 [[group.f]]

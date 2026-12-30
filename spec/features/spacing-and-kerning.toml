@@ -170,6 +170,7 @@ details = [
   "The same window shows the glyphs that have no group on this side.",
   "*View › Show › Group Members*: the other letters, pale over the pair.",
   "Rename: double-click the name in the window *Kerning Groups*. It changes everywhere. *(ours)*",
+  "Copy a group's name in the window *Kerning Groups* (⌘C on the group). ⌘V puts the selected letters into it. *(ours)*",
   "In feature code: `@MMK_L_T` for the first letter of a pair, `@MMK_R_o` for the second.",
 ]
 open = [
@@ -276,6 +277,8 @@ ref = "Glyphs"
 details = [
   "If pairs already exist: *Replace*, *Keep Existing* or *Cancel*.",
   "It also works between two fonts. Missing glyphs and groups are named. *(ours)*",
+  "Into a font with another number of units per em, the values are scaled. *(ours)*",
+  "Pairs can be copied, pasted and deleted, not cut. *(ours)*",
   "Take the groups along to another font: *Paste Special › Kerning Groups*.",
   "The copied pairs can be pasted into a text or a spreadsheet. *(ours)*",
 ]

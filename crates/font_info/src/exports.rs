@@ -185,6 +185,9 @@ impl Exports {
             });
         } else if at.is_empty() {
             none(&mut side, cx, font);
+            // Copied exports can be pasted into a font that has none yet.
+            let about = Rc::new(json!({"scope": "instance", "targets": []}));
+            self.sheet.clipboard(&side, cx, hand, &about);
         } else if let Some(answer) = self.sheet.answer(&side, cx, Some(json!(at))) {
             let of = answer.asked.get("targets").cloned().unwrap_or_default();
             side.push_id(of.to_string(), |ui| scrolled(ui, |ui| self.page(ui, cx, hand, &answer, &of, font)));
