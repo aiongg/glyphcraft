@@ -21,7 +21,7 @@ milestones add. Decisions with alternatives are recorded in [`decisions/`](decis
    L4   tools: pointer and key events → commands (begin / preview / commit)        (4 tools today)
    L3   format · compile · decompile · io-glyphs · io-ufo · io-svg · oracle · render · tables · proof   (skeletons: tables, proof)
    L2   pathops · interp · spacing · textlayout · shaping · components · features · fontinfo · hinting · color · audit · glyphquery · plugins   (skeletons: interp, shaping, fontinfo, hinting, color, plugins)
-   L1   model: Font ─ masters ─ glyphs ─ layers ─ shapes (pure data, Arc-shared)  ·  medial (strokes kept along the medial axis)  ·  autohint (skeleton)
+   L1   model: Font ─ masters ─ glyphs ─ layers ─ shapes (pure data, Arc-shared)  ·  medial (strokes kept along the medial axis)  ·  scan (pictures of letters to outlines)  ·  autohint (skeleton)
    L0   geom (kurbo)  ·  standalone crates: plist, cff, ttasm, container, glyphdata, fea, imagery  (skeletons: ttasm, fea, imagery)
 ```
 
@@ -46,6 +46,7 @@ Nothing below L6 may depend on a UI toolkit. Everything from L0 to L6 builds for
 | L0 alone | `imagery` | M11 (created by M11.1; bodies M11.12) | image files: format and pixel size from the header alone, PNG, JPEG and TIFF decoded to RGBA within size and pixel limits and turned upright as their orientation tag says, RGBA written as PNG; PDF and PSD recognised, not decoded. On the `image` crate's PNG, JPEG and TIFF decoders; builds for wasm |
 | L0 alone | `ttinstr` | M10 | TrueType instruction assembler and disassembler |
 | L1 | `model` | today (M0 subset) | the font source model, pure data |
+| L1 | `scan` | tracing, step 1 | from pictures of printed and written letters to outlines: several pictures of one letter averaged and ordered, one picture traced to few nodes with nodes at the extremes, straight stems and true corners, offset and stem widths. Gray pictures and geometry only, within size limits and cancellable. Depends on `geom` only. Measured by `cargo xtask trace-bench` |
 | L1 | `autohint` | M10 (skeleton M10.1, port M10.8 to M10.13) | the PostScript autohinter, ported from AFDKO's otfautohint: pure functions from cubic contours and a validated zone-and-stem set to stem hints, hint masks, counter masks and flex, one master or several compatible ones; stem and zone reports; override sets. Depends on `geom` only; overlap-free contours come from the caller |
 | L2 | `pathops` | M3 | overlap removal, booleans, offset, corner operations, clean-up (on linesweeper) |
 | L2 | `interp` | M9 (created by M9.1) | the designspace (axes, internal and external coordinates, Axis Location and Axis Mappings, virtual masters, the origin), glyph sources with intermediate and alternate layers, compatibility checks, static instances with extrapolation, and the alternate-layer region overlay. Depends on `model` and `geom` (whose `VariationModel` it builds on) |

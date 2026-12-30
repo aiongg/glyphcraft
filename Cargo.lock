@@ -3722,6 +3722,7 @@ dependencies = [
  "glyphcraft-io-glyphs",
  "glyphcraft-model",
  "glyphcraft-pathops",
+ "glyphcraft-scan",
  "glyphcraft-spacing",
  "glyphcraft-testkit",
  "glyphcraft-tools",
@@ -4374,6 +4375,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyphcraft-scan"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "glyphcraft-geom",
+]
+
+[[package]]
 name = "glyphcraft-shaping"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -4482,6 +4490,18 @@ dependencies = [
  "glyphcraft-pathops",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-trace-bench"
+version = "0.0.0"
+dependencies = [
+ "glyphcraft-geom",
+ "glyphcraft-pathops",
+ "glyphcraft-scan",
+ "image",
+ "kurbo",
+ "skrifa 0.48.0",
 ]
 
 [[package]]
