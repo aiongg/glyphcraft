@@ -12,9 +12,11 @@
 //! single-face tests 19 and 26 in AFDKO 5.0.1 (Apache License 2.0, Copyright 2015 Adobe). The two
 //! source checks are our own conventions. Deviations are noted at each runner.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, hash_map};
+use std::fmt::Write as _;
 
 use glyphcraft_model::glyphdata::{self, GlyphData, Via, parse_code_point_name};
+use glyphcraft_model::{Glyph, Shape};
 use read_fonts::ps::cff::dict::{Entry, entries};
 use read_fonts::tables::cmap::{CmapIterLimits, CmapSubtable, PlatformId};
 use read_fonts::tables::colr::Paint;
@@ -1583,7 +1585,10 @@ pub(crate) fn name_codepoint_mismatch(ctx: &SourceCtx<'_>, _: &Params<'_>, sink:
         return;
     };
     for g in ctx.audit.font.glyphs.as_arcs().iter().filter(|g| g.export) {
-        let Some(implied) = implied_codepoint(data, &g.name) else { continue };
+        let Some(implied) = implied_codepoint(data, &g.name) else {
+            name_says_nothing(data, g, sink);
+            continue;
+        };
         if g.unicodes.contains(&implied) {
             continue;
         }
@@ -1594,6 +1599,66 @@ pub(crate) fn name_codepoint_mismatch(ctx: &SourceCtx<'_>, _: &Params<'_>, sink:
                 .place(Location { glyph: g.name.clone(), ..Location::default() }),
         );
     }
+}
+
+/// A glyph with a character the database knows, under a name that stands for none. Updating the glyph information
+/// keeps the code points of such a name, so there is no repair.
+fn name_says_nothing(data: &GlyphData, glyph: &Glyph, sink: &mut Sink) {
+    // An alternative name of the database stands for its character.
+    if data.lookup(&glyph.name, &[]).found.is_some() {
+        return;
+    }
+    let known = glyph.unicodes.iter().find_map(|code| Some((*code, data.lookup("", &[*code]).found?.record.name)));
+    let Some((code, usual)) = known else { return };
+    sink.push(
+        Hit::new("codepoint-mismatch", format!("`{}` has {}, the character of `{usual}`, but its name doesn't say so.", glyph.name, cp(code)))
+            .data("codepoint", f64::from(code))
+            .without_fix()
+            .place(Location { glyph: glyph.name.clone(), ..Location::default() }),
+    );
+}
+
+/// `check.glyphset.sameDrawing`: exporting glyphs whose own paths and components are alike on every master. Glyphs of
+/// components alone are left out: sharing a drawing is what they are for.
+pub(crate) fn same_drawing(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
+    let mut firsts: HashMap<String, &str> = HashMap::new();
+    for g in ctx.audit.font.glyphs.as_arcs().iter().filter(|g| g.export) {
+        let Some(drawing) = drawing_key(g) else { continue };
+        match firsts.entry(drawing) {
+            hash_map::Entry::Vacant(free) => {
+                free.insert(&g.name);
+            }
+            hash_map::Entry::Occupied(first) => sink.push(
+                Hit::new("same-drawing", format!("`{}` is drawn like `{}`.", g.name, first.get()))
+                    .place(Location { glyph: g.name.clone(), ..Location::default() }),
+            ),
+        }
+    }
+}
+
+/// What the master layers of a glyph draw, as text to compare; `None` for a glyph without a path of its own.
+fn drawing_key(glyph: &Glyph) -> Option<String> {
+    let mut key = String::new();
+    let mut paths = false;
+    for layer in glyph.layers.iter().filter(|layer| layer.is_master_layer()) {
+        key.push_str(&layer.master.to_string());
+        for shape in &layer.shapes {
+            match shape {
+                Shape::Path(path) if !path.nodes.is_empty() => {
+                    paths = true;
+                    let _ = write!(key, "p{}", u8::from(path.closed));
+                    path.nodes.iter().for_each(|node| {
+                        let _ = write!(key, " {} {} {:?}", node.x, node.y, node.kind);
+                    });
+                }
+                Shape::Component(component) => {
+                    let _ = write!(key, "c{} {:?}", component.glyph, component.transform);
+                }
+                _ => {}
+            }
+        }
+    }
+    paths.then_some(key)
 }
 
 #[cfg(test)]

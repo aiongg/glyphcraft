@@ -3,7 +3,7 @@
 
 use crate::Precondition::{ProjectValue, Static, Table, TrueTypeOutlines};
 use crate::Profile::{Opentype, Strict, Universal};
-use crate::Severity::{Fail, Warn};
+use crate::Severity::{Fail, Info, Warn};
 use crate::checks::glyphset as g;
 use crate::{CheckGroup, CheckScope, CheckSpec, FixSpec, Runner};
 
@@ -288,6 +288,16 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         fix: fix("updateGlyphInfo", "glyph.updateGlyphInfo", false, "Reset the glyph's code point from its name."),
         codes: &["codepoint-mismatch"],
         run: Runner::Source(g::name_codepoint_mismatch),
+        ..GLYPHSET
+    },
+    CheckSpec {
+        id: "check.glyphset.sameDrawing",
+        label: "Same drawing twice",
+        description: "Two exporting glyphs of the source have the same paths on every master.",
+        severity: Info,
+        scope: CheckScope::Source,
+        codes: &["same-drawing"],
+        run: Runner::Source(g::same_drawing),
         ..GLYPHSET
     },
 ];
