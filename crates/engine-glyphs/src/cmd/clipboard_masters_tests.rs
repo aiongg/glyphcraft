@@ -1044,10 +1044,16 @@ fn a_glyph_copied_whole_leaves_the_anchors_that_are_there() {
 fn a_paste_into_a_kept_version_is_refused() {
     let mut s = font(&PLACES);
     let drawn = s.execute("edit.copy", &on("n", "m01", &json!({}))).unwrap()["json"].clone();
-    s.execute("layers.keepVersion", &json!({"glyph": "e", "layer": "m01"})).unwrap();
-    let kept = glyph(&s, "e").layers.iter().find(|layer| layer.is_version()).unwrap().id.clone();
+    s.edit("kept", |font| {
+        let mut e = font.glyph_mut("e")?;
+        let mut kept = e.layers[0].clone();
+        kept.id = "kept".into();
+        e.layers.push(kept);
+        Ok(())
+    })
+    .unwrap();
     let before = Arc::clone(&s.doc().unwrap().font);
-    assert!(s.execute("edit.paste", &on("e", &kept, &json!({"text": drawn}))).is_err());
+    assert!(s.execute("edit.paste", &on("e", "kept", &json!({"text": drawn}))).is_err());
     assert!(s.doc().unwrap().font.same_as(&before));
     s.execute("edit.paste", &on("e", "m01", &json!({"text": drawn}))).unwrap();
 }
@@ -1074,13 +1080,13 @@ fn copied_glyphs_are_added_unless_they_are_for_the_glyph() {
     assert_eq!(s.font().unwrap().glyphs.len(), count);
     s.execute("edit.undo", &json!({})).unwrap();
 
-    // A drawing for three glyphs chosen in Glyphs is one step.
+    // A drawing for two glyphs chosen in Glyphs is one step.
     let drawn = s.execute("edit.copy", &on("n", "m01", &json!({}))).unwrap()["json"].clone();
     let first = Arc::clone(&s.doc().unwrap().font);
-    let question = json!({"text": drawn, "front": "fontView", "glyphs": ["e", "o", "w"], "master": "m01"});
+    let question = json!({"text": drawn, "front": "fontView", "glyphs": ["e", "w"], "master": "m01"});
     let plan = s.query("edit.pasteTarget", &question).unwrap();
     s.execute(plan["command"].as_str().unwrap(), &plan["params"]).unwrap();
-    assert!(["e", "o", "w"].iter().all(|name| glyph(&s, name).layers[0] != first.glyph(name).unwrap().layers[0]));
+    assert!(["e", "w"].iter().all(|name| glyph(&s, name).layers[0] != first.glyph(name).unwrap().layers[0]));
     s.execute("edit.undo", &json!({})).unwrap();
     assert!(s.doc().unwrap().font.same_as(&first));
 

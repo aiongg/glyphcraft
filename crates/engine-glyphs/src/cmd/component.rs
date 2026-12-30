@@ -1535,7 +1535,7 @@ fn match_components(layer: &mut Layer, wanted: &[String]) -> std::result::Result
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{Anchor, Glyph, Path};
+    use glyphcraft_model::{Anchor, Glyph, Path, PerAxis};
 
     use super::*;
     use glyphcraft_engine::Session;
@@ -1859,6 +1859,7 @@ mod tests {
                 let mut l = acute.layers[0].clone();
                 l.id = "x1".into();
                 l.info.name = Some("Alt".into());
+                l.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
                 l.anchors.push(Anchor::new("_bottom", 0.0, 0.0));
                 acute.layers.push(l);
             }
@@ -1866,6 +1867,7 @@ mod tests {
             let mut l = comp.layers[0].clone();
             l.id = "x1".into();
             l.info.name = Some("Alt".into());
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
             comp.layers.push(l);
             Ok(())
         })

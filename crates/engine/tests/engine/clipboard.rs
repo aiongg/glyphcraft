@@ -576,9 +576,10 @@ fn paste_target_picks_the_command_for_where_the_paste_goes() {
     // Font View with copied glyphs: they go into the font.
     let v = target(&mut s, json!({"text": glyphs, "front": "fontView", "glyphs": ["B"]}));
     assert_eq!(v, json!({"command": "edit.paste", "params": {"text": glyphs}}));
-    // Font View with glyphs selected and a drawing: nothing to add.
+    // Font View with glyphs selected and a drawing: it goes into each of them.
     let v = target(&mut s, json!({"flavour": "drawing", "front": "fontView", "glyphs": ["B"]}));
-    assert_eq!(v["refused"], "Paste: the clipboard holds no copied glyphs to add to the font");
+    let steps = json!([{"command": "edit.paste", "params": {"glyph": "B"}}]);
+    assert_eq!(v, json!({"command": "command.batch", "params": {"label": "Paste", "steps": steps}}));
     // The canvas without an edited glyph refuses; with one, the drawing goes into it.
     let v = target(&mut s, json!({"flavour": "drawing", "front": "canvas"}));
     assert_eq!(v["refused"], "Paste: select a glyph first");
