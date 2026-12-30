@@ -8,11 +8,13 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_components::undrawn::stand_in;
 use glyphcraft_interp::instance::is_drawn;
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::strike::MAX_ALL_STRIKES_BYTES;
 use glyphcraft_model::{
-    Anchor, BitmapStrike, Font, Glyph, GlyphTable, Hint, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_VARIATION_SEQUENCES, ModelError, Shape, StrikeGlyph,
+    Anchor, BitmapStrike, Font, Glyph, GlyphTable, Hint, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_VARIATION_SEQUENCES, Master, ModelError, Shape,
+    StrikeGlyph,
 };
 use serde_json::{Value, json};
 
@@ -52,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Layer to Layer…",
             ["Edit", "Copy and Paste"],
             None,
-            "{glyphs?: [names] (default: every glyph), from: layer id | fromName: layer name, to: layer id | toName: layer name, mode?: \"replace\" | \"append\" (default replace), points?: [[shape, node]], whole?: bool} copies the paths and components of layer `from` into layer `to` of each glyph, as one undo step. A name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so. replace removes the paths and components `to` had (its images and other shapes stay); append adds the copies after them. With `points` and no `mode`, only the places of these points are copied, and whether each is smooth; a glyph whose layers do not have the same points in those shapes is skipped. Without `points`, the advance width comes along with a drawing that goes where nothing is drawn yet (an image does not count); where something is drawn in `to`, its width stays, and a glyph whose two widths differ is listed in `widthKept`. Where nothing is drawn in `from`, the width stays and nothing is said. Anchors, vertical metrics and the background are not copied. With `whole`, which goes neither with `points` nor with append, the layer `to` also gets the width, the anchors and the hints (serifs included) of `from`, and a glyph with nothing drawn in `from` is skipped. A glyph without both layers, and a locked glyph the copy would change, is skipped and listed; when no glyph has both layers the command fails → {copied: [names], skipped: [{glyph, reason}], widthKept?: [names]}",
+            "{glyphs?: [names] (default: every glyph), from: layer id | fromName: layer name, to: layer id | toName: layer name, mode?: \"replace\" | \"append\" (default replace), points?: [[shape, node]], whole?: bool} copies the paths and components of layer `from` into layer `to` of each glyph, as one undo step. A name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so. replace removes the paths and components `to` had (its images and other shapes stay); append adds the copies after them. With `points` and no `mode`, only the places of these points are copied, and whether each is smooth; a glyph whose layers do not have the same points in those shapes is skipped. Without `points`, the advance width comes along with a drawing that goes where nothing is drawn yet (an image does not count); where something is drawn in `to`, its width stays, and a glyph whose two widths differ is listed in `widthKept`. Where nothing is drawn in `from`, the width stays and nothing is said. Anchors, vertical metrics and the background are not copied. With `whole`, which goes neither with `points` nor with append, the layer `to` also gets the width, the anchors and the hints (serifs included) of `from`, and a glyph with nothing drawn in `from` is skipped. A glyph that has no layer in the master `to` yet gets one. A glyph without layer `from`, or without a layer `to` that is no master's, and a locked glyph the copy would change, is skipped and listed; when no glyph has both layers the command fails → {copied: [names], skipped: [{glyph, reason}], widthKept?: [names]}",
             has_doc,
             copy_layer_to_layer
         )
@@ -131,6 +133,15 @@ impl LayerRef {
                 named.or_else(master)
             }
         }
+    }
+
+    /// The master it names, if it is one.
+    fn master<'f>(&self, font: &'f Font) -> Option<&'f str> {
+        let named = |master: &&Master| match self {
+            LayerRef::Id(id) => master.id == *id,
+            LayerRef::Name(name) => master.name == *name,
+        };
+        font.masters.iter().find(named).map(|master| master.id.as_str())
     }
 
     fn text(&self) -> &str {
@@ -565,7 +576,9 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let mut undrawn = false;
     for name in &names {
         let Some(g) = font.glyph(name) else { continue };
-        let (Some(src), Some(dst)) = (from.find(font, g), to.find(font, g)) else {
+        // A master the glyph has no layer for gets one with the drawing.
+        let made = if to.find(font, g).is_none() { to.master(font).and_then(|id| stand_in(font, Some(&data), g, id)) } else { None };
+        let (Some(src), Some(dst)) = (from.find(font, g), to.find(font, g).or(made.as_ref())) else {
             let missing = if from.find(font, g).is_none() { &from } else { &to };
             skipped.push(json!({"glyph": name, "reason": format!("it has no layer `{}`", missing.text())}));
             continue;
@@ -625,6 +638,9 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
     s.edit("Copy Layer to Layer", |font| {
         for (name, to, shapes, width, anchors, hints) in plan {
             let mut g = font.glyph_mut(&name)?;
+            if !g.layers.iter().any(|l| l.id == to) {
+                g.layers.push(Layer::new(&to, width));
+            }
             let layer =
                 g.layers.iter_mut().find(|l| l.id == to).ok_or_else(|| EngineError::Internal(format!("layer `{to}` of `{name}` vanished")))?;
             (layer.shapes, layer.width, layer.anchors, layer.info.hints) = (shapes, width, anchors, hints);

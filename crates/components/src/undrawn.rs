@@ -2,6 +2,7 @@
 //! drawing is nearest. Also the width a new glyph or layer gets: the *Default Layer Width* parameter
 //! (`docs/spec/18-custom-parameters.md`), else the built-in widths.
 
+use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use glyphcraft_model::glyphdata::GlyphData;
@@ -20,6 +21,14 @@ pub fn stand_in(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, master: &s
     }
     let data = data.or_else(|| BUILT_IN.get_or_init(|| GlyphData::new().ok()).as_ref());
     Some(Layer::new(master, new_layer_width(font, data, &glyph.name, master)))
+}
+
+/// The layer `id` of `glyph`; where a master lacks it, the empty one that stands in ([`stand_in`]).
+pub fn layer_or_stand_in<'g>(font: &Font, data: Option<&GlyphData>, glyph: &'g Glyph, id: &str) -> Option<Cow<'g, Layer>> {
+    match glyph.layers.iter().find(|layer| layer.id == id) {
+        Some(layer) => Some(Cow::Borrowed(layer)),
+        None => stand_in(font, data, glyph, id).map(Cow::Owned),
+    }
 }
 
 /// Of the other masters in which something is drawn in `glyph`, the one nearest to `master` on the axes; of several as near,

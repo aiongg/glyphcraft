@@ -630,7 +630,9 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             }
         };
         let layer = picked.or_else(|| glyph.layer(&source.id)).or_else(|| glyph.layer(master));
-        let width = finite_or_zero(layer.map_or(0.0, |l| l.width));
+        // Without a layer, the one that the first thing drawn there gets.
+        let missing = || font.masters.get(home).and_then(|own| glyphcraft_components::undrawn::stand_in(font, None, glyph, &own.id));
+        let width = finite_or_zero(layer.map(|l| l.width).or_else(|| missing().map(|l| l.width)).unwrap_or(0.0));
         let vo = finite_or_zero(layer.and_then(|l| l.info.vert_origin).unwrap_or(0.0));
         let vw = finite_or_zero(layer.and_then(|l| l.info.vert_width).unwrap_or(asc - desc));
         let advance = if direction == Direction::Vertical && !lies { vw } else { width };

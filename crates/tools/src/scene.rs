@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_components::align::{AlignMode, Standing, aligned_components_with, standing};
 use glyphcraft_components::default_anchors::EMPTY_MARK;
+use glyphcraft_components::undrawn::layer_or_stand_in;
 use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, glyph_slant, shown_metrics};
@@ -132,11 +133,15 @@ pub struct Scene<'a> {
 impl<'a> Scene<'a> {
     /// A scene of a bare layer: no component outlines, no metric lines, no global guides.
     pub fn new(glyph: impl Into<String>, layer_id: impl Into<String>, layer: &'a Layer) -> Self {
+        Self::bare(glyph.into(), layer_id.into(), Cow::Borrowed(layer))
+    }
+
+    fn bare(glyph: String, layer_id: String, layer: Cow<'a, Layer>) -> Self {
         Self {
-            glyph: glyph.into(),
-            layer_id: layer_id.into(),
+            glyph,
+            layer_id,
             side: LayerSide::Foreground,
-            layer: Cow::Borrowed(layer),
+            layer,
             global_guides: &[],
             hidden_global_guides: Vec::new(),
             metric_lines: Vec::new(),
@@ -189,7 +194,8 @@ impl<'a> Scene<'a> {
     }
 
     /// The scene of a glyph's layer in `font`: the layer by id, or the first master's layer when
-    /// `layer_id` is `None`. `None` when the glyph or the layer does not exist.
+    /// `layer_id` is `None`; an empty one where the glyph has none in that master yet. `None` when there is no such glyph or
+    /// layer.
     pub fn from_font(font: &'a Font, glyph: &str, layer_id: Option<&str>) -> Option<Self> {
         Self::from_font_side(font, None, glyph, layer_id, LayerSide::Foreground)
     }
@@ -199,15 +205,20 @@ impl<'a> Scene<'a> {
     /// database when `None`).
     pub fn from_font_side(font: &'a Font, data: Option<&GlyphData>, glyph: &str, layer_id: Option<&str>, side: LayerSide) -> Option<Self> {
         let g = font.glyph(glyph)?;
-        let layer: &'a Layer = match layer_id {
-            Some(id) => g.layers.iter().find(|l| l.id == id)?,
-            None => g.layer(&font.masters.first()?.id)?,
+        let id = match layer_id {
+            Some(id) => id,
+            None => font.masters.first()?.id.as_str(),
         };
-        let mut scene = Scene::new(g.name.clone(), layer.id.clone(), layer);
+        let own: Cow<'a, Layer> = layer_or_stand_in(font, data, g, id)?;
+        let viewed: Cow<'a, Layer> = match &own {
+            Cow::Borrowed(layer) => side_view(layer, side),
+            Cow::Owned(layer) => Cow::Owned(side_view(layer, side).into_owned()),
+        };
+        let layer: &Layer = &own;
+        let mut scene = Scene::bare(g.name.to_string(), layer.id.clone(), viewed);
         scene.font = Some(font);
         scene.data = data.cloned();
         scene.side = side;
-        scene.layer = side_view(layer, side);
         scene.locked = g.info.locked;
         scene.glyphs_version = font.source.glyphs_version.unwrap_or(3);
         if side == LayerSide::Foreground {

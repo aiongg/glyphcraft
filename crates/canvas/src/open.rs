@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use egui::{Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2};
+use glyphcraft_components::undrawn::layer_or_stand_in;
 use glyphcraft_kit::Tool;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::cmd::layer_display::canvas_outline;
@@ -43,7 +44,8 @@ pub(crate) struct Open<'a> {
     pub row: &'a Row,
     pub glyph: &'a Arc<Glyph>,
     pub master: &'a Master,
-    /// The layer that is worked on; for its background as `side_view` turns it.
+    /// The layer that is worked on, an empty one where the letter has none in this master yet; for its background as `side_view`
+    /// turns it.
     /// A hidden shape is an empty path in it, so that the others keep their numbers.
     pub layer: Cow<'a, Layer>,
     /// The layer has hidden shapes.
@@ -66,8 +68,10 @@ impl<'a> Open<'a> {
         let (row, letter) = (worked.row, worked.letter);
         let glyph = doc.font.glyph(&worked.glyph)?;
         let (id, side) = page.drawing(letter);
-        let own = glyph.layers.iter().find(|layer| layer.id == id)?;
-        let layer = side_view(own, side);
+        let layer = match layer_or_stand_in(&doc.font, behind::data(), glyph, &id)? {
+            Cow::Borrowed(own) => side_view(own, side),
+            Cow::Owned(own) => Cow::Owned(side_view(&own, side).into_owned()),
+        };
         // While a path is open alone the other shapes are not there to work on; `paint` shows them pale.
         let mut hidden = Cow::Borrowed(&page.cx.desk.hidden);
         if let Some(alone) = page.cx.tab().and_then(|tab| tab.alone()) {

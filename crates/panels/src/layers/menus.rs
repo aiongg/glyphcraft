@@ -16,31 +16,38 @@ use super::{Here, Layers, act};
 
 pub(super) const MENU: &str = "Row in Layers";
 
-/// The menu of a master, which is about the selected glyphs when there are several.
+/// The menu of a master, which is about the selected glyphs when there are several. Where the glyph has no drawing in it yet,
+/// only what gives it one.
 pub(super) fn master(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, on: &Response, master: &str) {
     let Some(font) = cx.font() else { return };
     let many = here.map_or_else(|| any(cx), |_| chosen(cx).len() > 1);
-    if !many && here.is_none_or(|here| here.layer(master).is_none()) {
+    let missing = !many && here.is_none_or(|here| here.layer(master).is_none());
+    if missing && (here.is_none() || font.masters.len() < 2) {
         return;
     }
     context_menu(ui, on, MENU, |ui| {
         let glyphs: Vec<String> = if many { chosen(cx).to_vec() } else { here.map(|here| here.glyph.name.clone()).into_iter().collect() };
         let backup = || ("layers.addBackupLayer", json!({"glyphs": glyphs, "master": master}));
-        if menu_row(ui, "Keep Version", true) {
+        if !missing && menu_row(ui, "Keep Version", true) {
             let (command, params) = backup();
             cx.run(command, params);
         }
         if font.masters.len() > 1 {
-            if menu_row(ui, "Copy to All Masters", true) {
+            if !missing && menu_row(ui, "Copy to All Masters", true) {
                 cx.run("edit.copyToAllMasters", json!({"glyphs": glyphs, "from": master}));
             }
             // What was there stays as a version: one step with what replaces it.
             submenu(ui, "Replace Drawing With", |ui| {
-                for other in font.masters.iter().filter(|other| other.id != master) {
+                let drawn = |other: &str| !missing || here.and_then(|here| here.layer(other)).is_some_and(|layer| !layer.shapes.is_empty());
+                for other in font.masters.iter().filter(|other| other.id != master && drawn(&other.id)) {
                     if menu_row(ui, &other.name, true) {
                         let copy = json!({"glyphs": glyphs, "from": other.id, "to": master, "whole": true});
-                        act::as_one(cx, "Replace Drawing", vec![backup(), ("edit.copyLayerToLayer", copy)]);
+                        let copy = ("edit.copyLayerToLayer", copy);
+                        act::as_one(cx, "Replace Drawing", if missing { vec![copy] } else { vec![backup(), copy] });
                     }
+                }
+                if missing {
+                    return;
                 }
                 menu_line(ui);
                 for (label, width) in [("Calculated from the Other Masters", false), ("Only the Calculated Width", true)] {
