@@ -187,6 +187,7 @@ details = [
   "*Take from* a font copies its side over, also several rows at once, and of a glyph only the kinds that are switched on. One Undo.",
   "A new glyph whose code is taken comes without it, and the app says so. *(ours)*",
   "Locked glyphs are skipped and named. *(ours)*",
+  "*Save Report…* saves all differences as a web page, Markdown or text, to send on. *(ours)*",
   "Finished OTF and TTF files can also be compared table by table. *(ours)*",
 ]
 open = [

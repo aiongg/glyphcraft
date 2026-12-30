@@ -300,6 +300,7 @@ details = [
   "What could not be read is listed. *(ours)*",
   "The page shows the new code at once, with a message saying what came in. *(ours)*",
   "Files named in `include(…)` are looked for beside the font file.",
+  "Each included file is listed under *Files* in *Features* with its text, which can be changed there and is written when you save. *(ours)*",
   "Export writes all features that are on, with their classes, for the master you see.",
   "Kerning can be written to the file too.",
 ]

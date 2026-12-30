@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicU64;
 
 use glyphcraft_model::{Font, SourceFormat};
 
-use crate::{Clock, DocState, EngineError, Result, SavedAs, Session, glyph_data, settings};
+use crate::{Clock, DocState, EngineError, Result, SavedAs, Session, glyph_data, include_files, settings};
 
 /// A document and what queries and exports of it read ([`Session::detached`]). Installed modules stay behind: a font
 /// whose filters need one is refused as without the module.
@@ -18,6 +18,8 @@ pub struct Detached {
     /// The format of the file at `path`, which decides where bare image names are looked up.
     format: SourceFormat,
     title: String,
+    /// The included feature files changed here, which stand for the files.
+    includes: include_files::IncludeState,
     glyph_data: glyph_data::CustomData,
     settings: settings::UserSettings,
     user_glyph_data: glyph_data::CustomData,
@@ -58,6 +60,7 @@ impl Session {
             path: doc.path.clone(),
             format: doc.file_format(),
             title: doc.title.clone(),
+            includes: doc.includes.clone(),
             glyph_data: doc.glyph_data.clone(),
             settings: self.settings.clone(),
             user_glyph_data: self.user_glyph_data.clone(),
@@ -91,6 +94,7 @@ impl Detached {
             doc.path = self.path;
             doc.set_ext(SavedAs(self.format));
             doc.title = self.title;
+            doc.includes = self.includes;
             doc.glyph_data = self.glyph_data;
         }
         s

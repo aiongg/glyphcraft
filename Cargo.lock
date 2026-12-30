@@ -4618,6 +4618,7 @@ dependencies = [
  "craft",
  "egui",
  "glyphcraft-engine-core",
+ "glyphcraft-format",
  "glyphcraft-geom",
  "glyphcraft-io-pdf",
  "glyphcraft-kit",

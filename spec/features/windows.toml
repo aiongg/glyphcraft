@@ -365,6 +365,7 @@ rows = [
   { label = "Use Left, Use Right", serves = ["13.2.1"], note = "arrows on what is under the pointer; all that is selected at once" },
   { label = "Family", serves = ["13.2.2"], note = "three fonts or more: a column each, red what differs from most, double-click opens the glyph there" },
   { label = "Show", serves = ["13.2.2"], note = "*Differences*, *All* or *Missing*" },
+  { label = "Save Report…", serves = ["13.2.1"], note = "below the list at the left" },
 ]
 
 [[group.f]]
