@@ -23,7 +23,7 @@ use std::f64::consts::PI;
 use glyphcraft_geom::{CubicBez, ParamCurve, Point, QuadBez, Vec2, cubics_to_quadratic_splines};
 
 use super::{Args, Context, Filter, Param, ParamKind, Slot, Value};
-use crate::contour::{Contour, Node, NodeKind, RNode, Ring, Seg, round_to_grid};
+use crate::contour::{Contour, MIN_GRID, Node, NodeKind, RNode, Ring, Seg, round_to_grid};
 use crate::direction::correct_direction;
 use crate::{MAX_COORDINATE, MAX_NODES, PathOpError};
 
@@ -43,6 +43,11 @@ const ARC_TOLERANCE: f64 = 0.25;
 const IMPLIED_EPSILON: f64 = 1e-6;
 /// The off-curve points of every quadratic arc with `compatible`: 0.2 units off at a radius of 1000.
 const ARC_POINTS: usize = 3;
+/// A handle rounded to the grid goes to the grid point where this many degrees off its direction weigh as much as one unit of
+/// distance from its place.
+const DEGREES_PER_UNIT: f64 = 10.0;
+/// The grid points looked at for a handle: this many steps to each side of its place.
+const HANDLE_STEPS: i32 = 2;
 /// Steps of the search along a curve for the point at a given distance from one end, then
 /// bisection steps between the two samples around it.
 const SEARCH_STEPS: usize = 64;
@@ -329,6 +334,7 @@ fn round_ring(ring: &Ring, radius: f64, visual: bool, grid: f64, pick: &impl Fn(
         .collect();
     let round = |p: Point| round_to_grid(p, grid);
     let mut nodes: Vec<RNode> = Vec::with_capacity(m + 3 * corners.iter().flatten().count());
+    let mut arcs: Vec<Arc> = Vec::new();
     for (k, r) in ring.nodes.iter().enumerate() {
         let Some(seg) = ring.seg(k) else {
             nodes.push(r.clone());
@@ -338,7 +344,7 @@ fn round_ring(ring: &Ring, radius: f64, visual: bool, grid: f64, pick: &impl Fn(
         let this = at(&corners, Some(k));
         let e = this.map_or(1.0, |c| c.t_in);
         let ctrl = match Bez::of(&seg) {
-            Some(b) if s > 0.0 || e < 1.0 => b.sub(s, e).ctrl().into_iter().map(|p| Node::off(round(p))).collect(),
+            Some(b) if s > 0.0 || e < 1.0 => cut_handles(&b.sub(s, e), grid),
             _ => r.ctrl.clone(),
         };
         let Some(c) = this else {
@@ -351,13 +357,15 @@ fn round_ring(ring: &Ring, radius: f64, visual: bool, grid: f64, pick: &impl Fn(
         }
         let quadratic = [Some(seg.kind), ring.next(k).and_then(|n| ring.seg(n)).map(|s| s.kind)].contains(&Some(NodeKind::QCurve));
         let (kind, points) = arc(&c, quadratic);
+        arcs.push(Arc { at: nodes.len(), corner: c, tip: r.node.point });
         nodes.push(RNode {
             node: Node { point: round(c.p2), kind, smooth: true, tag: if gone { r.node.tag } else { None } },
-            ctrl: points.into_iter().map(|p| Node::off(round(p))).collect(),
+            ctrl: points.into_iter().map(Node::off).collect(),
             src: None,
             mark: false,
         });
     }
+    round_arcs(&mut nodes, &arcs, grid);
     Ring { closed: ring.closed, nodes }
 }
 
@@ -385,6 +393,7 @@ fn round_ring_compatible(ring: &Ring, radius: f64, visual: bool, grid: f64, pick
     let round = |p: Point| round_to_grid(p, grid);
     let at = |j: Option<usize>| j.and_then(|j| corners.get(j).copied().flatten());
     let mut nodes: Vec<RNode> = Vec::with_capacity(m + 3 * corners.iter().flatten().count());
+    let mut arcs: Vec<Arc> = Vec::new();
     for (k, r) in ring.nodes.iter().enumerate() {
         let Some(seg) = ring.seg(k) else {
             nodes.push(r.clone());
@@ -392,10 +401,7 @@ fn round_ring_compatible(ring: &Ring, radius: f64, visual: bool, grid: f64, pick
         };
         let (before, this) = (at(ring.prev(k)), at(Some(k)));
         let ctrl = match Bez::of(&seg) {
-            Some(b) if before.is_some() || this.is_some() => {
-                let part = b.sub(before.map_or(0.0, |c| c.t_out), this.map_or(1.0, |c| c.t_in));
-                part.ctrl().into_iter().map(|p| Node::off(round(p))).collect()
-            }
+            Some(b) if before.is_some() || this.is_some() => cut_handles(&b.sub(before.map_or(0.0, |c| c.t_out), this.map_or(1.0, |c| c.t_in)), grid),
             _ => r.ctrl.clone(),
         };
         // Whether the implied point of a spline still is one would depend on how much was cut off beside it.
@@ -413,14 +419,110 @@ fn round_ring_compatible(ring: &Ring, radius: f64, visual: bool, grid: f64, pick
         let (h1, h2) = arc_handles(&c);
         let (kind, points) =
             if quadratic { (NodeKind::QCurve, spline_points(&CubicBez::new(c.p1, h1, h2, c.p2))) } else { (NodeKind::Curve, vec![h1, h2]) };
+        arcs.push(Arc { at: nodes.len(), corner: c, tip: r.node.point });
         nodes.push(RNode {
             node: Node { point: round(c.p2), kind, smooth: true, tag: None },
-            ctrl: points.into_iter().map(|p| Node::off(round(p))).collect(),
+            ctrl: points.into_iter().map(Node::off).collect(),
             src: None,
             mark: false,
         });
     }
+    round_arcs(&mut nodes, &arcs, grid);
     Ring { closed: ring.closed, nodes }
+}
+
+/// An arc among the nodes of a rounded ring.
+struct Arc {
+    /// The node it ends at, which has its off-curve points.
+    at: usize,
+    corner: Corner,
+    /// The corner it rounds.
+    tip: Point,
+}
+
+/// Rounds the off-curve points of the arcs to the grid, the nodes and the segments between the arcs being on it already. The
+/// first and the last go on along the segment they meet as it is now, so that the path has no kink there.
+fn round_arcs(nodes: &mut [RNode], arcs: &[Arc], grid: f64) {
+    let len = nodes.len();
+    let ends: HashSet<usize> = arcs.iter().map(|arc| arc.at).collect();
+    // The last points first. Where an arc meets the next one, that one's first point then goes by it.
+    for arc in arcs {
+        let Some(node) = nodes.get(arc.at).map(|r| r.node.point) else { continue };
+        let next = (arc.at + 1) % len.max(1);
+        let after = if ends.contains(&next) { None } else { nodes.get(next).map(|r| r.ctrl.first().map_or(r.node.point, |p| p.point)) };
+        let way = along(after.map(|p| node - p), -arc.corner.d2);
+        if let Some(r) = nodes.get_mut(arc.at)
+            && let [_, .., last] = r.ctrl.as_mut_slice()
+        {
+            last.point = steady(last.point, node, way, arc.tip, grid);
+        }
+    }
+    for arc in arcs {
+        let before = arc.at.checked_sub(1).or(len.checked_sub(1));
+        let Some(start) = before.and_then(|at| nodes.get(at)) else { continue };
+        let node = start.node.point;
+        let earlier = before.and_then(|at| at.checked_sub(1)).or(len.checked_sub(1)).and_then(|at| nodes.get(at));
+        let from = start.ctrl.last().map(|p| p.point).or(earlier.map(|r| r.node.point));
+        let way = along(from.map(|p| node - p), arc.corner.d1);
+        if let Some(r) = nodes.get_mut(arc.at)
+            && let [first, between @ ..] = r.ctrl.as_mut_slice()
+        {
+            let single = between.is_empty();
+            first.point = if single { round_to_grid(first.point, grid) } else { steady(first.point, node, way, arc.tip, grid) };
+            if let [between @ .., _] = between {
+                for p in between {
+                    p.point = round_to_grid(p.point, grid);
+                }
+            }
+        }
+    }
+}
+
+/// The direction of `rounded`, a piece of path after rounding, that had the direction `exact` before: `exact` where it has no
+/// length left or points elsewhere altogether.
+fn along(rounded: Option<Vec2>, exact: Vec2) -> Vec2 {
+    rounded.filter(|v| v.hypot() > 1e-9).map(Vec2::normalize).filter(|v| v.dot(exact) > 0.5).unwrap_or(exact)
+}
+
+/// The off-curve points of a segment cut from a longer one, on the grid, with the directions they had.
+fn cut_handles(part: &Bez, grid: f64) -> Vec<Node> {
+    let round = |p: Point| round_to_grid(p, grid);
+    let points = match part {
+        Bez::Cubic(c) => {
+            let (from, to) = (c.p1 - c.p0, c.p2 - c.p3);
+            let ends = [(c.p1, c.p0, from), (c.p2, c.p3, to)];
+            ends.map(|(p, node, way)| if way.hypot() > 1e-9 { steady(p, round(node), way.normalize(), p, grid) } else { round(p) }).to_vec()
+        }
+        part => part.ctrl().into_iter().map(round).collect(),
+    };
+    points.into_iter().map(Node::off).collect()
+}
+
+/// The grid point for the handle `p` of `node`, which is on the grid: near `p`, and seen from `node` in the direction `way`. It
+/// isn't farther from `node` than `tip` or `p`, unless that is where plain rounding puts it.
+fn steady(p: Point, node: Point, way: Vec2, tip: Point, grid: f64) -> Point {
+    let plain = round_to_grid(p, grid);
+    // A handle with no length has no direction to keep.
+    if !(grid.is_finite() && grid >= MIN_GRID) || p.distance(node) < MIN_TANGENT {
+        return plain;
+    }
+    let farthest = tip.distance(node).max(p.distance(node));
+    let cost = |at: Point| {
+        let v = at - node;
+        let turned = if v.hypot() > 1e-9 { way.cross(v).abs().atan2(way.dot(v)).to_degrees() } else { 45.0 };
+        at.distance(p) / grid + turned / DEGREES_PER_UNIT
+    };
+    let mut best = (cost(plain), plain);
+    for x in -HANDLE_STEPS..=HANDLE_STEPS {
+        for y in -HANDLE_STEPS..=HANDLE_STEPS {
+            let at = round_to_grid(plain + Vec2::new(f64::from(x), f64::from(y)) * grid, grid);
+            let c = cost(at);
+            if c < best.0 - 1e-9 && at.distance(node) <= farthest {
+                best = (c, at);
+            }
+        }
+    }
+    best.1
 }
 
 /// The rounding of node `j` with no size, `None` for the end of an open path.
