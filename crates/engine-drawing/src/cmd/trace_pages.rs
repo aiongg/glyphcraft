@@ -25,6 +25,8 @@ use serde_json::{Map, Value, json};
 use super::add_traced::{self, Behind, Drawing, Existing, Options};
 use super::common::master_metrics;
 use super::*;
+use glyphcraft_model::glyphdata::GlyphData;
+
 use crate::EngineError;
 use crate::compare_fonts::{self, Letters};
 use crate::params::Params;
@@ -260,13 +262,18 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     } else {
         compare_fonts::hand_to(&mut reading, own.iter());
     }
+    if let Some((x_height, capitals)) = compare_fonts::heights(font, &master.id) {
+        reading.for_font(x_height, capitals);
+    }
+    let data = GlyphData::new().map_err(|e| EngineError::Io(e.to_string()))?;
     let mut sources: Vec<(String, usize)> = Vec::new();
     for file in &files {
         pages_of(s, file, |n, picture| {
             if sources.len() >= MAX_PAGES {
                 return Err(p.bad(format!("more than {MAX_PAGES} pages")));
             }
-            reading.add(picture, page::Settings::default(), ink::Settings::default(), cancel).map_err(scan_error)?;
+            let called = compare_fonts::letter_of_file(&data, std::path::Path::new(file)).filter(|_| n == 0);
+            reading.add_called(picture, called.as_deref(), page::Settings::default(), ink::Settings::default(), cancel).map_err(scan_error)?;
             sources.push(((*file).to_owned(), n + 1));
             Ok(())
         })?;

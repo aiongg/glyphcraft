@@ -50,7 +50,7 @@ enum Shown {
     Outlines,
 }
 
-fn glyph_data() -> Option<&'static GlyphData> {
+pub fn glyph_data() -> Option<&'static GlyphData> {
     static DATA: OnceLock<Option<GlyphData>> = OnceLock::new();
     DATA.get_or_init(|| GlyphData::new().ok()).as_ref()
 }

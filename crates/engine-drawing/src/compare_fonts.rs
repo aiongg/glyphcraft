@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use glyphcraft_geom::{BezPath, Shape as _};
-use glyphcraft_model::Font;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, metric};
 use glyphcraft_scan::Kind;
 use glyphcraft_scan::forms::{OLD_STYLE, SMALL_CAPITAL};
 use glyphcraft_scan::reading::Reading;
@@ -19,6 +20,7 @@ use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider as _;
 use skrifa::{FontRef, GlyphId, MetadataProvider as _};
+use unicode_normalization::UnicodeNormalization as _;
 
 /// Most fonts of the computer that are compared with: each adds its letters to every comparison.
 const MOST_ON_COMPUTER: usize = 24;
@@ -129,6 +131,23 @@ pub fn of_font(font: &Font, master: &str, script: Script) -> Option<Letters> {
         letters.extend(outline(&format!("{glyph}{form}")).map(|path| (format!("{name}{form}"), vec![path])));
     }
     Some(Letters { x_height, letters })
+}
+
+/// The letter a file is called after: `a.png`, `adieresis.png` or `ä.png`; `None` for any other name.
+pub fn letter_of_file(data: &GlyphData, file: &Path) -> Option<String> {
+    let stem = file.file_stem()?.to_str()?;
+    let mut all = stem.nfc();
+    if let (Some(one), None) = (all.next(), all.next()) {
+        return Some(one.to_string());
+    }
+    data.lookup(stem, &[]).unicode.and_then(|code| char::from_u32(code.value)).map(String::from)
+}
+
+/// The x-height and the height of the capitals of a master, for [`Reading::for_font`].
+pub fn heights(font: &Font, master: &str) -> Option<(f64, f64)> {
+    let master = font.master(master).ok()?;
+    let of = |kind: &str, usual: f64| font.metric_pos(master, kind, usual);
+    Some((of(metric::X_HEIGHT, 500.0), of(metric::CAP_HEIGHT, 700.0)))
 }
 
 fn folders() -> Vec<PathBuf> {

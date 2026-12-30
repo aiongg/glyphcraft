@@ -16,11 +16,11 @@ use std::sync::Arc;
 use glyphcraft_geom::{BezPath, Point, Rect};
 
 use crate::average::ink_level;
-use crate::ink::{self, Ink};
+use crate::ink::{self, Ink, TALLEST};
 pub use crate::letters::Side;
 use crate::letters::{Atom, Bits, Row, stroke};
-use crate::lines::lines;
-use crate::names::{self, Known, Laid, Model, Named, Names, Sample, Shape, Slot};
+use crate::lines::{Baseline, lines};
+use crate::names::{self, Alone, Known, Laid, Model, Named, Names, Sample, Shape, Slot};
 use crate::page::{self, Page};
 use crate::raster::{Field, distances};
 use crate::{Error, Kind, Picture, progress};
@@ -137,6 +137,8 @@ struct Lined {
     word_gap: f64,
     /// The place of its block of text in the order of reading, to the right and to the left.
     block: [usize; 2],
+    /// One letter that belongs to no line of text: its size goes by its name.
+    alone: bool,
 }
 
 impl Lined {
@@ -151,6 +153,7 @@ impl Lined {
             letters: Arc::default(),
             word_gap,
             block,
+            alone: false,
         }
     }
 
@@ -170,6 +173,8 @@ struct Scan {
     fonts: Vec<u16>,
     /// How little the page is like the nearest of them.
     unlike: f64,
+    /// What the file is called after, if that is a letter: the name of the only letter on the page.
+    called: Option<u32>,
     /// Lines in the order of reading.
     lines: Vec<Lined>,
     repairs: Vec<Repair>,
@@ -196,18 +201,49 @@ impl Scan {
     }
 }
 
-#[derive(Clone, Default)]
+/// Of a page to read: its settings, and the letter the file is called after.
+struct Wanted {
+    page: page::Settings,
+    ink: ink::Settings,
+    called: Option<u32>,
+}
+
+#[derive(Clone)]
 pub struct Reading {
     kind: Kind,
+    /// The height of the capitals of the font the letters are for, in x-heights.
+    capitals: f64,
     names: Names,
     shapes: Arc<Vec<Shape>>,
     models: BTreeMap<u32, Model>,
     scans: Vec<Scan>,
 }
 
+impl Default for Reading {
+    fn default() -> Self {
+        Reading::new(Kind::default())
+    }
+}
+
 impl Reading {
     pub fn new(kind: Kind) -> Self {
-        Reading { kind, ..Self::default() }
+        Reading {
+            kind,
+            capitals: crate::forms::USUAL_CAPITALS,
+            names: Names::default(),
+            shapes: Arc::default(),
+            models: BTreeMap::new(),
+            scans: Vec::new(),
+        }
+    }
+
+    /// The x-height and the height of the capitals of the font the letters are for: letters that stand alone on a page get
+    /// their size by them. Set before the first page.
+    pub fn for_font(&mut self, x_height: f64, capitals: f64) {
+        let ratio = capitals / x_height;
+        if x_height > 0.0 && (1.0..4.0).contains(&ratio) {
+            self.capitals = ratio;
+        }
     }
 
     pub fn kind(&self) -> Kind {
@@ -230,14 +266,14 @@ impl Reading {
             if form == crate::forms::SMALL_CAPITAL {
                 if let Some((look, width)) = names::drawn(&paths, x_height) {
                     let name = names::small_capital(&name);
-                    shapes.push(Shape { name: self.names.number(&name), font, look, width, made: false });
+                    shapes.push(Shape { name: self.names.number(&name), font, look, width, reach: names::reach(&paths, x_height), made: false });
                 }
                 continue;
             }
             let small = if form.is_empty() { names::small_forms(&name, &paths, x_height) } else { Vec::new() };
             for (i, (name, paths)) in std::iter::once((name, paths)).chain(small).enumerate() {
                 if let Some((look, width)) = names::drawn(&paths, x_height) {
-                    shapes.push(Shape { name: self.names.number(&name), font, look, width, made: i > 0 });
+                    shapes.push(Shape { name: self.names.number(&name), font, look, width, reach: names::reach(&paths, x_height), made: i > 0 });
                 }
             }
         }
@@ -261,17 +297,35 @@ impl Reading {
         self.scans.get(scan).map(|s| (s.page_settings, s.ink_settings))
     }
 
+    /// The letter a file is called after, as given to [`Reading::add_called`].
+    pub fn called(&self, scan: usize) -> Option<&str> {
+        Some(self.names.text(self.scans.get(scan)?.called?))
+    }
+
     pub fn repairs(&self, scan: usize) -> &[Repair] {
         self.scans.get(scan).map_or(&[], |s| &s.repairs)
     }
 
     /// Reads a page and returns its number.
     pub fn add(&mut self, picture: Picture, page: page::Settings, ink: ink::Settings, cancel: &dyn Fn() -> bool) -> Result<usize, Error> {
+        self.add_called(picture, None, page, ink, cancel)
+    }
+
+    /// As [`Reading::add`], for a file called after a letter: the only letter on the page has that name.
+    pub fn add_called(
+        &mut self,
+        picture: Picture,
+        called: Option<&str>,
+        page: page::Settings,
+        ink: ink::Settings,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<usize, Error> {
         if self.scans.len() >= MOST_SCANS {
             return Err(Error::BadSetting("at most 200 pages are read together"));
         }
         let straight = Arc::new(progress::part(0.0, 0.3, || page::page(&picture, &page, cancel))?);
-        let scan = progress::part(0.3, 0.95, || self.read(Arc::new(picture), page, ink, straight, cancel))?;
+        let called = called.and_then(|name| self.names.given(name));
+        let scan = progress::part(0.3, 0.95, || self.read(Arc::new(picture), Wanted { page, ink, called }, straight, cancel))?;
         self.scans.push(scan);
         let n = self.scans.len() - 1;
         self.name_again(n, None);
@@ -292,7 +346,8 @@ impl Reading {
         if (old.page_settings, old.ink_settings) == (page, ink) {
             return Ok(());
         }
-        let straight = if old.page_settings == page {
+        // The angle of a page of single letters wasn't looked for.
+        let straight = if old.page_settings == page && !old.ink.alone {
             old.page.clone()
         } else {
             Arc::new(progress::part(0.0, 0.3, || page::page(&old.picture, &page, cancel))?)
@@ -329,7 +384,7 @@ impl Reading {
         cancel: &dyn Fn() -> bool,
     ) -> Result<(), Error> {
         let Some(old) = self.scans.get(scan) else { return Ok(()) };
-        let mut next = self.read(old.picture.clone(), page, ink, straight, cancel)?;
+        let mut next = self.read(old.picture.clone(), Wanted { page, ink, called: old.called }, straight, cancel)?;
         // Typed lines go to the line that now runs through their middle.
         for line in &old.lines {
             let Some(text) = &line.typed else { continue };
@@ -367,18 +422,20 @@ impl Reading {
         Ok(())
     }
 
-    fn read(
-        &self,
-        picture: Arc<Picture>,
-        page_settings: page::Settings,
-        ink_settings: ink::Settings,
-        page: Arc<Page>,
-        cancel: &dyn Fn() -> bool,
-    ) -> Result<Scan, Error> {
-        let ink = progress::part(0.0, 0.3, || ink::ink(&page, self.kind, &ink_settings, cancel))?;
+    fn read(&self, picture: Arc<Picture>, wanted: Wanted, mut page: Arc<Page>, cancel: &dyn Fn() -> bool) -> Result<Scan, Error> {
+        let Wanted { page: page_settings, ink: ink_settings, called } = wanted;
+        let mut ink = progress::part(0.0, 0.3, || ink::ink(&page, self.kind, &ink_settings, cancel))?;
+        if ink.alone && page_settings.angle.is_none() && page.angle != 0.0 {
+            // Only lines of text show how far a page is turned: the slant of a letter is its own.
+            page = Arc::new(page::page(&picture, &page::Settings { angle: Some(0.0), ..page_settings }, cancel)?);
+            ink = ink::ink(&page, self.kind, &ink_settings, cancel)?;
+        }
         let stroke = stroke(&ink);
         let (mut rows, mut order) = (Vec::new(), Vec::new());
-        for line in lines(&ink, self.kind == Kind::Handwriting) {
+        if ink.alone {
+            (rows, order) = self.letters_alone(&ink, called);
+        }
+        for line in if ink.alone { Vec::new() } else { lines(&ink, self.kind == Kind::Handwriting) } {
             if cancel() {
                 return Err(Error::Cancelled);
             }
@@ -404,12 +461,47 @@ impl Reading {
             }
             let fonts = Arc::new(names::by_fonts(&row, &shapes, &self.names, unlike));
             let learned = self.models.iter().map(|(&n, m)| (n, Arc::new(m.costs(&row)))).collect();
-            lines.push(Lined { fonts, learned, ..Lined::new(row, word_gap, block) });
+            lines.push(Lined { fonts, learned, alone: ink.alone, ..Lined::new(row, word_gap, block) });
         }
         let leftward = names::runs_leftward(lines.iter().map(|l| (&*l.row, l.fonts.as_slice())), &self.names);
-        let mut scan = Scan { picture, page_settings, ink_settings, page, ink: Arc::new(ink), fonts, unlike, lines, repairs: Vec::new() };
+        let mut scan = Scan { picture, page_settings, ink_settings, page, ink: Arc::new(ink), fonts, unlike, called, lines, repairs: Vec::new() };
         scan.order(leftward);
         Ok(scan)
+    }
+
+    /// The letters of a page without a line of text, each a row of its own, with their places in the order of reading.
+    fn letters_alone(&self, ink: &Ink, called: Option<u32>) -> (Vec<Row>, Vec<[usize; 2]>) {
+        let mut all: Vec<Bits> = ink::alone(ink).iter().filter_map(|parts| Bits::of_all(ink, parts)).collect();
+        let name = called.filter(|_| all.len() == 1);
+        // Side by side when the middle of one is within the height of the other.
+        all.sort_by_key(|b| b.y + b.h / 2);
+        let mut bands: Vec<Vec<Bits>> = Vec::new();
+        for b in all {
+            let middle = b.y + b.h / 2;
+            match bands.last_mut().filter(|band| band.first().is_some_and(|f| (f.y..f.y + f.h).contains(&middle))) {
+                Some(band) => band.push(b),
+                None => bands.push(vec![b]),
+            }
+        }
+        let sizes = Alone { shapes: &self.shapes, names: &self.names, capitals: self.capitals };
+        let (mut rows, mut order) = (Vec::new(), Vec::new());
+        for mut band in bands {
+            band.sort_by_key(|b| b.x);
+            let (from, count) = (rows.len(), band.len());
+            for (i, bits) in band.into_iter().enumerate() {
+                rows.push(alone(&sizes, bits, name, name.is_some()));
+                order.push([from + i, from + count - 1 - i]);
+            }
+        }
+        (rows, order)
+    }
+
+    /// The row of a letter that stands alone, with the size that goes with its name.
+    fn sized_again(&self, row: &Row, name: Option<u32>) -> Option<Row> {
+        let [atom] = row.atoms.as_slice() else { return None };
+        let sizes = Alone { shapes: &self.shapes, names: &self.names, capitals: self.capitals };
+        let (x_height, base) = sizes.size(&atom.bits, name.or(atom.name));
+        Some(Row::alone(Baseline::level(base), x_height, atom.clone()))
     }
 
     /// Names the lines of a page that are not typed, or one of them.
@@ -484,6 +576,15 @@ impl Reading {
 
     /// Lays one typed line over its pieces.
     fn lay(&mut self, (scan, line): (usize, usize), early: bool) {
+        let alone = self.scans.get(scan).and_then(|s| s.lines.get(line)).filter(|l| l.alone);
+        if let Some((row, text)) = alone.and_then(|l| Some((Arc::clone(&l.row), l.typed.clone()?)))
+            && let [one] = names::typed(&text).as_slice()
+            && let Some(name) = self.names.given(&one.text)
+            && let Some(row) = self.sized_again(&row, Some(name))
+            && let Some(l) = self.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line))
+        {
+            l.row = Arc::new(row);
+        }
         let Some(s) = self.scans.get_mut(scan) else { return };
         let Some(l) = s.lines.get_mut(line) else { return };
         let Some(text) = &l.typed else { return };
@@ -647,6 +748,11 @@ impl Reading {
             }
             Change::Add(..) => return None,
         }
+        if l.alone
+            && let Some(sized) = self.sized_again(&row, None)
+        {
+            row = sized;
+        }
         Some((line, row))
     }
 
@@ -674,13 +780,16 @@ impl Reading {
         let all = || s.lines.iter().enumerate();
         // An initial over several lines begins the first of them.
         let first = all().filter(|(_, l)| beside(l) && covers(l)).min_by(|a, b| a.1.row.base.at(x).total_cmp(&b.1.row.base.at(x)));
+        // Far larger than the type of the page, or on a page without lines, it belongs to none.
+        let alone_here = s.ink.alone || bits.h as f64 > TALLEST * s.ink.x_height;
         let line = first
             .or_else(|| all().filter(|(_, l)| covers(l)).min_by(|a, b| near(a.1).total_cmp(&near(b.1))))
             .or_else(|| {
                 let off = |l: &Lined| l.away(x, (top + foot) / 2.0);
                 all().filter(|(_, l)| beside(l) && off(l) < OFF_LINE * l.row.x_height).min_by(|a, b| off(a.1).total_cmp(&off(b.1)))
             })
-            .map(|(i, _)| i);
+            .map(|(i, _)| i)
+            .filter(|_| !alone_here);
         // It stands on the baseline that its foot is on, or on none.
         let hangs = |i: usize| s.lines.get(i).is_some_and(|l| foot > l.row.base.at(x) + l.row.x_height);
         let stands = line.filter(|&i| hangs(i)).map(|_| {
@@ -698,8 +807,12 @@ impl Reading {
             let word_gap = near.map_or(1.0, |l| l.word_gap);
             let at = s.lines.iter().position(|l| l.block == block && l.row.base.at(x) > foot);
             let at = at.or_else(|| s.lines.iter().rposition(|l| l.block == block).map(|i| i + 1)).unwrap_or(0);
-            let row = Row::empty(crate::lines::Baseline::level(foot), s.ink.x_height, s.ink.joined);
-            s.lines.insert(at, Lined::new(row, word_gap, block));
+            let (mut x_height, mut base) = (s.ink.x_height, foot);
+            if alone_here {
+                (x_height, base) = Alone { shapes: &self.shapes, names: &self.names, capitals: self.capitals }.size(&bits, name);
+            }
+            let row = Row::empty(Baseline::level(base), x_height, s.ink.joined && !alone_here);
+            s.lines.insert(at, Lined { alone: alone_here, ..Lined::new(row, word_gap, block) });
             rows = std::mem::take(&mut rows).into_iter().map(|(i, r)| (if i >= at { i + 1 } else { i }, r)).collect();
             at
         });
@@ -831,6 +944,11 @@ impl Reading {
             picture,
         })
     }
+}
+
+fn alone(sizes: &Alone, bits: Bits, name: Option<u32>, marked: bool) -> Row {
+    let (x_height, base) = sizes.size(&bits, name);
+    Row::alone(Baseline::level(base), x_height, Atom { marked, ..Atom::made(bits, None, name) })
 }
 
 /// The ink in a box, given in pixels of the page, that belongs to no letter, and the pieces of

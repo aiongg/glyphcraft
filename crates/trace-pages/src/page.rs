@@ -1,6 +1,6 @@
 //! The part Page: the lines of a scan with a box around each letter and the names below, and what each line says.
 
-use egui::{Align, Align2, CursorIcon, FontId, Key, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align, Align2, CursorIcon, FontId, Key, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, font_as};
 use glyphcraft_kit::menu::{context_menu, menu_row};
@@ -39,6 +39,8 @@ pub struct Page {
     marked: Option<(usize, usize)>,
     /// The doubtful letter the arrows came to.
     doubt: Option<(usize, usize)>,
+    /// The strip the menu or the field of a letter is in: its line, or none for the whole page.
+    shown_in: Option<usize>,
     /// The line to scroll to.
     reveal: Option<usize>,
     strips: Option<Kept<(u64, Part, u32)>>,
@@ -84,10 +86,11 @@ impl Drag {
     }
 }
 
-/// The part of the page shown for a line, and where it stands in the window.
+/// The part of the page shown for a line, and where it stands in the window. Without a line it is the whole page, on which
+/// a letter can be anywhere.
 #[derive(Clone, Copy)]
 struct Strip {
-    line: usize,
+    line: Option<usize>,
     part: Part,
     rect: Rect,
     scale: f64,
@@ -102,6 +105,16 @@ impl Strip {
     fn to_window(self, at: Point) -> Pos2 {
         let along = |at: f64, px: u32, from: f32| ((at - f64::from(px)) * self.scale) as f32 + from;
         pos2(along(at.x, self.part.left, self.rect.left()), along(at.y, self.part.top, self.rect.top()))
+    }
+
+    /// The lines in it.
+    fn lines(self, sheet: &Sheet) -> impl Iterator<Item = (usize, &Line)> {
+        sheet.lines.iter().enumerate().filter(move |(at, _)| self.line.is_none_or(|line| line == *at))
+    }
+
+    /// Where the names of its letters stand, for a letter with these bounds.
+    fn below(self, bounds: Box64) -> f32 {
+        if self.line.is_some() { self.rect.bottom() } else { self.place(bounds).bottom() }
     }
 
     fn place(self, bounds: Box64) -> Rect {
@@ -169,41 +182,53 @@ pub fn parts(sheet: &Sheet, page: (u32, u32), aside: f64) -> (Vec<(usize, Part)>
     (parts, x_height)
 }
 
-/// The parts one below the other from the top of the window on; gives also how high they are together.
-fn strips(sheet: &Sheet, page: (u32, u32), left: f32, width: f32) -> (Vec<Strip>, f32) {
+/// The parts one below the other from the top of the window on, and the whole page after them; gives also how high they are
+/// together. Of a page whose letters stand alone there is the whole page only.
+fn strips(sheet: &Sheet, page: (u32, u32), alone: bool, left: f32, room: Vec2) -> (Vec<Strip>, f32) {
+    let width = room.x;
     let (parts, x_height) = parts(sheet, page, BESIDE);
+    let parts = if alone { Vec::new() } else { parts };
     let widest = parts.iter().map(|(_, part)| part.right - part.left).max().unwrap_or(1);
     let scale = (f64::from(width.max(1.0)) / f64::from(widest.max(1))).min(X_HEIGHT / x_height);
     let mut top = EDGE;
-    let strips = parts
+    let mut strips: Vec<Strip> = parts
         .into_iter()
         .map(|(line, part)| {
             let across = (f64::from(part.right - part.left) * scale) as f32;
             let high = (f64::from(part.bottom - part.top) * scale) as f32;
             let rect = Rect::from_min_size(pos2(left + (width - across) / 2.0, top), vec2(across, high));
             top += high + NAMES;
-            Strip { line, part, rect, scale }
+            Strip { line: Some(line), part, rect, scale }
         })
         .collect();
+    let (wide, high) = (f64::from(page.0.max(1)), f64::from(page.1.max(1)));
+    let scale = (f64::from(width.max(1.0)) / wide).min(f64::from((room.y - 2.0 * EDGE - NAMES).max(FIELD)) / high);
+    let size = vec2((wide * scale) as f32, (high * scale) as f32);
+    let rect = Rect::from_min_size(pos2(left + (width - size.x) / 2.0, top), size);
+    strips.push(Strip { line: None, part: Part { left: 0, top: 0, right: page.0, bottom: page.1 }, rect, scale });
+    top += size.y + NAMES;
     (strips, top + EDGE)
 }
 
-fn nearest(strips: &[Strip], at: Pos2) -> Option<Strip> {
+/// The strip of a line nearest to a place, for what began in `own`. The whole page is by itself.
+fn nearest(strips: &[Strip], own: Strip, at: Pos2) -> Strip {
     let far = |strip: &&Strip| strip.rect.distance_sq_to_pos(at);
-    strips.iter().min_by(|one, other| far(one).total_cmp(&far(other))).copied()
+    let lines = strips.iter().filter(|strip| own.line.is_some() && strip.line.is_some());
+    lines.min_by(|one, other| far(one).total_cmp(&far(other))).copied().unwrap_or(own)
 }
 
 /// The letter a point of the page is in; of boxes over each other the smallest.
-fn letter_at(line: &Line, at: Point) -> Option<usize> {
-    let inside = line.letters.iter().enumerate().filter(|(_, letter)| letter.bounds.contains(at));
+fn letter_at(strip: Strip, sheet: &Sheet, at: Point) -> Option<(usize, usize)> {
+    let all = strip.lines(sheet).flat_map(|(at, line)| line.letters.iter().enumerate().map(move |(place, letter)| ((at, place), letter)));
+    let inside = all.filter(|(_, letter)| letter.bounds.contains(at));
     inside.min_by(|(_, one), (_, other)| one.bounds.area().total_cmp(&other.bounds.area())).map(|(place, _)| place)
 }
 
 /// The side of a box near the pointer. The box it is in goes before its neighbour.
-fn side_at(strip: Strip, line: &Line, at: Pos2) -> Option<(Side, Box64)> {
+fn side_at(strip: Strip, sheet: &Sheet, at: Pos2) -> Option<(Side, Box64)> {
     let page = strip.to_page(at);
     let mut best: Option<(bool, f32, Side, Box64)> = None;
-    for letter in line.letters.iter() {
+    for letter in strip.lines(sheet).flat_map(|(_, line)| line.letters.iter()) {
         let place = strip.place(letter.bounds);
         if !place.expand(NEAR).contains(at) {
             continue;
@@ -275,12 +300,14 @@ impl Page {
             work.typed(sheet.id).into_iter().filter_map(|(at, text)| Some((state.line_at(scan, at)?, text))).collect();
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("page"));
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
-        let (strips, high) = strips(sheet, (page.ink.width(), page.ink.height()), rect.left() + EDGE, rect.width() - 2.0 * EDGE);
+        let alone = state.reading.ink(scan).is_some_and(|ink| ink.alone);
+        let room = vec2(rect.width() - 2.0 * EDGE, rect.height());
+        let (strips, high) = strips(sheet, (page.ink.width(), page.ink.height()), alone, rect.left() + EDGE, room);
         ScrollArea::vertical().id_salt(("page", sheet.id)).auto_shrink(false).show_viewport(&mut child, |ui, _| {
             ui.set_height(high);
             let down = vec2(0.0, ui.max_rect().top());
             let strips: Vec<Strip> = strips.into_iter().map(|strip| Strip { rect: strip.rect.translate(down), ..strip }).collect();
-            if let Some(strip) = self.reveal.take().and_then(|line| strips.iter().find(|strip| strip.line == line)) {
+            if let Some(strip) = self.reveal.take().and_then(|line| strips.iter().find(|strip| strip.line.is_none_or(|own| own == line))) {
                 ui.scroll_to_rect(strip.rect.expand2(vec2(0.0, NAMES)), Some(Align::Center));
             }
             if ui.input(|input| input.key_pressed(Key::Escape)) {
@@ -288,17 +315,23 @@ impl Page {
             }
             for strip in &strips {
                 let whole = strip.rect.with_max_y(strip.rect.bottom() + NAMES);
-                let Some(line) = sheet.lines.get(strip.line).filter(|_| ui.is_rect_visible(whole)) else { continue };
-                self.picture(ui, *strip, sheet, &page.ink);
-                self.boxes(ui, *strip, line);
-                let waiting = typed.iter().rev().find(|(at, _)| *at == strip.line).map(|(_, text)| text.as_deref());
-                self.act(ui, *strip, &strips, line, &|at| page.to_scan(at), sheet.id, work);
-                if self.field.as_ref().is_some_and(|field| field.line == strip.line) {
-                    self.type_in(ui, whole, &strips, state, scan, sheet, work);
-                } else {
-                    names(ui, *strip, line, waiting.flatten());
+                if !ui.is_rect_visible(whole) {
+                    continue;
                 }
-                self.name_in(ui, *strip, line, &|at| page.to_scan(at), sheet.id, work);
+                self.picture(ui, *strip, sheet, &page.ink);
+                for (at, line) in strip.lines(sheet) {
+                    self.boxes(ui, *strip, at, line);
+                }
+                self.act(ui, *strip, &strips, sheet, &|at| page.to_scan(at), work);
+                for (at, line) in strip.lines(sheet).filter(|_| alone || strip.line.is_some()) {
+                    let waiting = typed.iter().rev().find(|(own, _)| *own == at).map(|(_, text)| text.as_deref());
+                    if self.field.as_ref().is_some_and(|field| field.line == at) {
+                        self.type_in(ui, whole, &strips, state, scan, sheet, work);
+                    } else {
+                        names(ui, *strip, line, waiting.flatten());
+                    }
+                }
+                self.name_in(ui, *strip, sheet, &|at| page.to_scan(at), work);
             }
             if let Some(drag) = self.drag {
                 let shown = drag.shown();
@@ -324,12 +357,12 @@ impl Page {
         ui.painter().with_clip_rect(strip.rect.intersect(ui.clip_rect())).image(texture.id(), place, all, Look::of(ui).ink);
     }
 
-    fn boxes(&self, ui: &Ui, strip: Strip, line: &Line) {
+    fn boxes(&self, ui: &Ui, strip: Strip, number: usize, line: &Line) {
         let look = Look::of(ui);
         let (mut doubts, mut marked) = (Vec::new(), None);
         for (at, letter) in line.letters.iter().enumerate() {
             let place = strip.place(letter.bounds);
-            if self.marked == Some((strip.line, at)) || self.doubt == Some((strip.line, at)) {
+            if self.marked == Some((number, at)) || self.doubt == Some((number, at)) {
                 marked = Some(place);
             } else if doubtful(letter.doubt) {
                 doubts.push(place);
@@ -346,17 +379,21 @@ impl Page {
         }
     }
 
-    #[allow(clippy::too_many_arguments, reason = "one line of the page and what is done to it")]
-    fn act(&mut self, ui: &mut Ui, strip: Strip, strips: &[Strip], line: &Line, to_scan: &dyn Fn(Point) -> Point, sheet: u64, work: &mut Work) {
+    fn act(&mut self, ui: &mut Ui, strip: Strip, strips: &[Strip], page: &Sheet, to_scan: &dyn Fn(Point) -> Point, work: &mut Work) {
+        let sheet = page.id;
         let id = ui.scope_id().with(("line", sheet, strip.line));
         let own = ui.interact(strip.rect.with_max_y(strip.rect.bottom() + NAMES), id, Sense::click_and_drag());
-        own.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, format!("Line {}: {}", strip.line + 1, line.text)));
+        own.widget_info(|| {
+            let line = strip.line.and_then(|at| Some((at, page.lines.get(at)?)));
+            let label = line.map_or_else(|| "Whole Page".to_owned(), |(at, line)| format!("Line {}: {}", at + 1, line.text));
+            WidgetInfo::labeled(egui::Role::Button, true, label)
+        });
         let in_strip = |at: &Pos2| strip.rect.expand(NEAR).contains(*at);
         if let Some(at) = own.hover_pos().filter(in_strip).filter(|_| self.drag.is_none()) {
-            match side_at(strip, line, at) {
+            match side_at(strip, page, at) {
                 Some((Side::Left | Side::Right, _)) => ui.set_cursor_icon(CursorIcon::ResizeHorizontal),
                 Some(_) => ui.set_cursor_icon(CursorIcon::ResizeVertical),
-                None if letter_at(line, strip.to_page(at)).is_none() => ui.set_cursor_icon(CursorIcon::Crosshair),
+                None if letter_at(strip, page, strip.to_page(at)).is_none() => ui.set_cursor_icon(CursorIcon::Crosshair),
                 None => ui.set_cursor_icon(CursorIcon::Text),
             }
         }
@@ -364,11 +401,11 @@ impl Page {
             && let Some(from) = ui.input(|input| input.pointer.press_origin())
         {
             // From the names on, a box belongs to the line that is nearer: a large initial is begun above its line.
-            let over = nearest(strips, from).unwrap_or(strip);
+            let over = nearest(strips, strip, from);
             let place = over.to_page(from);
-            let what = match side_at(strip, line, from).filter(|_| in_strip(&from)) {
+            let what = match side_at(strip, page, from).filter(|_| in_strip(&from)) {
                 Some((side, bounds)) => Some(Held::Side(side, bounds)),
-                None => letter_at(line, place).is_none().then_some(Held::Box(place)),
+                None => letter_at(strip, page, place).is_none().then_some(Held::Box(place)),
             };
             self.drag = what.map(|what| Drag { what, to: place, done: false });
         }
@@ -379,7 +416,7 @@ impl Page {
             // A new box can end in another line; a side stays in its own.
             let over = match drag.what {
                 Held::Side(..) => strip,
-                Held::Box(_) => nearest(strips, at).unwrap_or(strip),
+                Held::Box(_) => nearest(strips, strip, at),
             };
             drag.to = over.to_page(at);
         }
@@ -404,13 +441,20 @@ impl Page {
         }
         if own.clicked() {
             (self.marked, self.naming) = (None, None);
-            self.open(strip.line, line, work, sheet);
+            let at = own.interact_pointer_pos().and_then(|at| letter_at(strip, page, strip.to_page(at)));
+            if let Some((at, line)) = strip.line.and_then(|at| Some((at, page.lines.get(at)?))) {
+                self.open(at, line, work, sheet);
+            } else if let Some((at, letter)) = at {
+                self.name(at, letter, page);
+            }
         }
         if own.secondary_clicked() {
-            let at = own.interact_pointer_pos().and_then(|at| letter_at(line, strip.to_page(at)));
-            self.marked = at.map(|at| (strip.line, at));
+            let at = own.interact_pointer_pos().and_then(|at| letter_at(strip, page, strip.to_page(at)));
+            self.marked = at;
+            self.shown_in = strip.line;
         }
-        if let Some((_, at)) = self.marked.filter(|(of, _)| *of == strip.line)
+        if let Some((number, at)) = self.marked.filter(|_| self.shown_in == strip.line)
+            && let Some(line) = page.lines.get(number)
             && let Some(letter) = line.letters.get(at)
         {
             let (mut asked, mut names) = (None, false);
@@ -427,8 +471,8 @@ impl Page {
                 }
             });
             if names {
-                (self.field, self.named) = (None, at);
-                self.naming = Some(Field { line: strip.line, before: letter.name.clone(), words: letter.name.clone() });
+                self.shown_in = strip.line;
+                self.name(number, at, page);
             } else if let Some(change) = asked {
                 work.ask(Job::Repair(sheet, Repair { at: to_scan(letter.bounds.center()), change }));
                 (self.marked, self.doubt) = (None, None);
@@ -438,19 +482,26 @@ impl Page {
         }
     }
 
+    /// Opens the field for the name of one letter.
+    fn name(&mut self, line: usize, at: usize, sheet: &Sheet) {
+        let Some(letter) = sheet.lines.get(line).and_then(|line| line.letters.get(at)) else { return };
+        (self.field, self.named) = (None, at);
+        self.naming = Some(Field { line, before: letter.name.clone(), words: letter.name.clone() });
+    }
+
     /// The field for the name of one letter, under its box.
-    fn name_in(&mut self, ui: &mut Ui, strip: Strip, line: &Line, to_scan: &dyn Fn(Point) -> Point, sheet: u64, work: &mut Work) {
-        let Some(field) = self.naming.as_mut().filter(|field| field.line == strip.line) else { return };
-        let Some(letter) = line.letters.get(self.named) else {
+    fn name_in(&mut self, ui: &mut Ui, strip: Strip, sheet: &Sheet, to_scan: &dyn Fn(Point) -> Point, work: &mut Work) {
+        let Some(field) = self.naming.as_mut().filter(|_| self.shown_in == strip.line) else { return };
+        let Some(letter) = sheet.lines.get(field.line).and_then(|line| line.letters.get(self.named)) else {
             self.naming = None;
             return;
         };
         let middle = strip.place(letter.bounds).center().x;
-        let place = Rect::from_min_size(pos2(middle - NAME / 2.0, strip.rect.bottom() + 1.0), vec2(NAME, FIELD));
+        let place = Rect::from_min_size(pos2(middle - NAME / 2.0, strip.below(letter.bounds) + 1.0), vec2(NAME, FIELD));
         let Some(typed) = field_in_place(ui, place, "Name", &mut field.words) else { return };
         let name = field.words.trim().to_owned();
         if typed != Typed::Left && !name.is_empty() && name != field.before {
-            work.ask(Job::Repair(sheet, Repair { at: to_scan(letter.bounds.center()), change: Change::Name(name) }));
+            work.ask(Job::Repair(sheet.id, Repair { at: to_scan(letter.bounds.center()), change: Change::Name(name) }));
         }
         (self.naming, self.marked, self.doubt) = (None, None, None);
     }
@@ -479,14 +530,14 @@ impl Page {
         {
             work.ask(Job::Type(sheet.id, point, text));
         }
-        let here = strips.iter().position(|strip| strip.line == at);
+        let here = strips.iter().position(|strip| strip.line == Some(at));
         let next = match typed {
             Typed::Entered | Typed::Next => here.and_then(|here| strips.get(here + 1)),
             Typed::Previous => here.and_then(|here| strips.get(here.checked_sub(1)?)),
             Typed::Away | Typed::Left => None,
         };
         self.field = None;
-        if let Some((next, line)) = next.and_then(|next| Some((next.line, sheet.lines.get(next.line)?))) {
+        if let Some((next, line)) = next.and_then(|next| Some((next.line?, sheet.lines.get(next.line?)?))) {
             self.open(next, line, work, sheet.id);
             self.reveal = Some(next);
         }
@@ -495,10 +546,11 @@ impl Page {
 
 fn names(ui: &Ui, strip: Strip, line: &Line, waiting: Option<&str>) {
     let look = Look::of(ui);
-    let middle = strip.rect.bottom() + 8.0;
+    let Some(own) = extent(line) else { return };
+    let middle = strip.below(own) + 8.0;
     let small = FontId::proportional(size::SMALL);
     if let Some(text) = waiting {
-        let left = extent(line).map_or(strip.rect.left(), |own| strip.place(own).left());
+        let left = strip.place(own).left();
         ui.painter().text(pos2(left, middle), Align2::LEFT_CENTER, text, small, look.quiet);
         return;
     }
@@ -511,7 +563,7 @@ fn names(ui: &Ui, strip: Strip, line: &Line, waiting: Option<&str>) {
     }
     // Typed, but not found on the page.
     if !line.missing.is_empty() {
-        let right = extent(line).map_or(strip.rect.right(), |own| strip.place(own).right() + 8.0);
+        let right = strip.place(own).right() + 8.0;
         ui.painter().text(pos2(right, middle), Align2::LEFT_CENTER, line.missing.join(" "), bold, look.warn);
     }
 }

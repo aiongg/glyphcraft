@@ -18,6 +18,17 @@ const WORK_PIXELS: f64 = 14e6;
 const MOST_ZOOM: f64 = 3.0;
 /// Most pixels of the picture in which the x-height is measured first.
 const FIRST_PIXELS: f64 = 4e6;
+/// A line of text has at least so many parts of the size of the type side by side, no farther apart than this many of
+/// their heights, and at least this share of the parts of that size stands in such lines: dust seldom does.
+const IN_LINE: usize = 3;
+const NEXT_IN_LINE: f64 = 2.0;
+const IN_LINES: f64 = 0.3;
+/// Parts smaller than this share of the largest are dust where there is no line of text; in the box of a letter, or over or
+/// under it, where a dot or an accent may stand, those smaller than the second. As in [`crate::tidy`].
+const DUST: f64 = 0.05;
+const DUST_BESIDE: f64 = 0.012;
+/// A letter that stands alone is at least this share of the height of the page high.
+const LEAST_ALONE: f64 = 0.025;
 /// Letters lower than this many pixels of the scan can't be told apart.
 const LEAST_X: usize = 6;
 /// Side, in x-heights, of the square whose ink the threshold follows.
@@ -32,12 +43,16 @@ const PEN_BLUR: f64 = 0.03;
 /// The smallest dot, in x-heights, when none is set: larger drops more.
 const SMALLEST_DOT: f64 = 0.12;
 /// Parts taller than this many x-heights are pictures, rules or the edge of the page.
-const TALLEST: f64 = 6.5;
+pub(crate) const TALLEST: f64 = 6.5;
 /// A part whose dark ink is paler than this share of the usual is a stain: larger drops more.
 const PALE_PRINT: f64 = 0.55;
 const PALE_HAND: f64 = 0.5;
 /// Most parts of a page.
 const MOST_PARTS: usize = 200_000;
+/// Most parts looked at on a page without a line of text.
+const MOST_ALONE: usize = 400;
+/// Most parts looked at on the left of one, for the one beside it.
+const MOST_BESIDE: usize = 2_000;
 /// Widest part, in x-heights, that is still one letter, and the share of the ink in wider parts
 /// from which handwriting counts as joined.
 const ONE_LETTER: f64 = 2.6;
@@ -74,6 +89,8 @@ pub struct Ink {
     pub smallest_dot: f64,
     /// Handwriting whose letters run into each other.
     pub joined: bool,
+    /// The page has no line of text, only letters that stand alone. The size of the type is the height of most of them.
+    pub alone: bool,
     /// Pixels of the work page per pixel of the page.
     pub(crate) scale: f64,
     /// In pixels of the work page.
@@ -237,6 +254,86 @@ pub(crate) fn usual_height<'a>(parts: impl Iterator<Item = &'a Part> + Clone, le
     heights.get(heights.len() / 2).map(|&h| h as f64)
 }
 
+/// Whether the parts as high as most stand in lines of text.
+fn in_lines(parts: &[Part], usual: f64) -> bool {
+    let mut own: Vec<&Part> = parts.iter().filter(|p| (0.7 * usual..2.0 * usual).contains(&(p.h as f64))).collect();
+    own.sort_by_key(|p| p.x);
+    // For each part how many stand in a row with it from the left, and which is the one before it.
+    let mut rows: Vec<(usize, Option<usize>)> = Vec::with_capacity(own.len());
+    let widest = own.iter().map(|p| p.w).max().unwrap_or(0) as f64;
+    for (i, p) in own.iter().enumerate() {
+        let beside = |b: &Part| {
+            let over = (p.y + p.h).min(b.y + b.h) as f64 - p.y.max(b.y) as f64;
+            let gap = p.x as f64 - (b.x + b.w) as f64;
+            over > 0.5 * p.h.min(b.h) as f64 && gap < NEXT_IN_LINE * usual && b.x + b.w / 2 < p.x + p.w / 2
+        };
+        let near = |b: &&Part| (p.x - b.x) as f64 <= widest + NEXT_IN_LINE * usual;
+        let before = own.iter().enumerate().take(i).rev().take(MOST_BESIDE).take_while(|(_, b)| near(b)).find(|(_, b)| beside(b)).map(|(k, _)| k);
+        rows.push((before.and_then(|k| rows.get(k)).map_or(1, |r| r.0 + 1), before));
+    }
+    let mut stands = vec![false; own.len()];
+    for i in (0..own.len()).rev() {
+        let Some(&(count, before)) = rows.get(i) else { continue };
+        let own = stands.get(i) == Some(&true) || count >= IN_LINE;
+        if let Some(s) = stands.get_mut(i) {
+            *s = own;
+        }
+        if let Some(b) = before.filter(|_| own).and_then(|k| stands.get_mut(k)) {
+            *b = true;
+        }
+    }
+    let count = stands.iter().filter(|s| **s).count();
+    count > 0 && count as f64 >= IN_LINES * own.len() as f64
+}
+
+/// The largest part that can be a letter: what runs over the edge of the picture is the shadow of a book, unless there is
+/// nothing else.
+fn largest<'a>(parts: &'a [Part], (w, h): (usize, usize)) -> Option<&'a Part> {
+    let inside = |p: &&Part| p.x > 0 && p.y > 0 && p.x + p.w < w && p.y + p.h < h;
+    let high = |p: &&Part| p.h.max(p.w) as f64 >= LEAST_ALONE * h as f64 && p.h >= LEAST_X;
+    let of = |all: &mut dyn Iterator<Item = &'a Part>| all.max_by_key(|p| p.area);
+    of(&mut parts.iter().filter(high).filter(inside)).or_else(|| of(&mut parts.iter().filter(high)))
+}
+
+/// The size of the type, and whether the page has only letters that stand alone. Where the parts of the usual size stand in
+/// no line, they may be dust, which can be in the majority: what is tiny beside the largest part doesn't count then.
+fn size_of_type(parts: &[Part], (w, h): (usize, usize)) -> Option<(f64, bool)> {
+    let usual = usual_height(parts.iter(), LEAST_X as f64, h as f64 / 3.0);
+    if let Some(usual) = usual.filter(|usual| in_lines(parts, *usual)) {
+        return Some((usual, false));
+    }
+    let largest = largest(parts, (w, h))?;
+    let large: Vec<Part> = parts.iter().filter(|p| p.area as f64 >= DUST * largest.area as f64).copied().collect();
+    let size = usual_height(large.iter(), LEAST_X as f64, h as f64).unwrap_or(largest.h as f64);
+    // Wider than a letter is: a word whose letters are joined, which is read as a line.
+    let words = large.iter().any(|p| p.w as f64 > ONE_LETTER * size && p.h as f64 > 0.5 * size);
+    Some((size, !words && !in_lines(&large, size)))
+}
+
+/// The letters of a page without a line of text, each with its dots and accents, from the largest on.
+pub(crate) fn alone(ink: &Ink) -> Vec<Vec<Part>> {
+    let mut parts = ink.parts.clone();
+    parts.sort_by_key(|p| std::cmp::Reverse(p.area));
+    let most = largest(&parts, (ink.w, ink.h)).map_or(0.0, |p| p.area as f64);
+    let mut out: Vec<Vec<Part>> = Vec::new();
+    for p in parts.into_iter().take(MOST_ALONE) {
+        let of_letter = |all: &&mut Vec<Part>| {
+            let Some(b) = all.first() else { return false };
+            let over = (p.x + p.w).min(b.x + b.w) as f64 - p.x.max(b.x) as f64;
+            let apart = p.y.max(b.y) as f64 - (p.y + p.h).min(b.y + b.h) as f64;
+            // Two parts of about one size over each other are rather two letters.
+            let near = if p.area as f64 > 0.35 * b.area as f64 { 0.15 } else { 0.45 };
+            over >= 0.5 * p.w.min(b.w) as f64 && apart <= near * b.h.max(b.w) as f64
+        };
+        match out.iter_mut().find(of_letter) {
+            Some(letter) if p.area as f64 >= DUST_BESIDE * most => letter.push(p),
+            None if p.area as f64 >= DUST * most => out.push(vec![p]),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// The mean and the spread around each pixel in a square of `side` pixels.
 fn around(field: &Field, side: usize) -> (Field, Field) {
     let radius = (side / 2) as isize;
@@ -280,7 +377,7 @@ pub fn ink(page: &Page, kind: Kind, settings: &Settings, cancel: &dyn Fn() -> bo
     if cancel() {
         return Err(Error::Cancelled);
     }
-    let usual = usual_height(parts.iter(), LEAST_X as f64, first.h as f64 / 3.0).ok_or(Error::NoText)?;
+    let (usual, alone) = size_of_type(&parts, (first.w, first.h)).ok_or(Error::NoText)?;
     let scale = (WORK_X * first_scale / usual).min(MOST_ZOOM).min((WORK_PIXELS / pixels).sqrt());
     let mut work = full.scaled(scale);
     drop(full);
@@ -302,7 +399,11 @@ pub fn ink(page: &Page, kind: Kind, settings: &Settings, cancel: &dyn Fn() -> bo
     drop((mean, spread));
     let (labels, mut parts) = found(&mask, &work)?;
     let x_height = usual_height(parts.iter(), 0.6 * x_height, 1.6 * x_height).unwrap_or(x_height);
-    let smallest_dot = settings.smallest_dot.unwrap_or_else(|| ((SMALLEST_DOT * x_height / scale) * 10.0).round() / 10.0);
+    let smallest_dot = settings.smallest_dot.unwrap_or_else(|| {
+        let most = largest(&parts, (work.w, work.h)).filter(|_| alone).map(|p| p.area as f64);
+        let dot = most.map_or(SMALLEST_DOT * x_height, |most| (DUST_BESIDE * most / std::f64::consts::FRAC_PI_4).sqrt());
+        (dot / scale * 10.0).round() / 10.0
+    });
     let least = (smallest_dot * scale).powi(2) * std::f64::consts::FRAC_PI_4;
     parts.retain(|p| p.area as f64 >= least && (p.h as f64) < TALLEST * x_height);
     let mut darks: Vec<f32> = parts.iter().filter(|p| (0.7 * x_height..2.0 * x_height).contains(&(p.h as f64))).map(|p| p.dark).collect();
@@ -314,14 +415,14 @@ pub fn ink(page: &Page, kind: Kind, settings: &Settings, cancel: &dyn Fn() -> bo
         parts.iter().filter(|p| p.h as f64 > 0.6 * x_height && (p.w as f64 > ONE_LETTER * x_height) == wide).map(|p| p.area).sum()
     };
     let (single, wide) = (area(false), area(true));
-    let joined = kind == Kind::Handwriting && wide as f64 > JOINED_SHARE * (single + wide) as f64;
+    let joined = !alone && kind == Kind::Handwriting && wide as f64 > JOINED_SHARE * (single + wide) as f64;
     // A long rule or the shadow of a fold is no letter; a joined word can be as long.
     parts.retain(|p| joined || (p.w as f64) < 9.0 * x_height);
     parts.retain(|p| !(p.h as f64 <= 0.08 * x_height && p.w as f64 > 1.5 * x_height));
     if parts.is_empty() {
         return Err(Error::NoText);
     }
-    let mut ink = Ink { threshold, smallest_dot, joined, scale, x_height, w: work.w, h: work.h, lean: 0.0, labels, parts };
+    let mut ink = Ink { threshold, smallest_dot, joined, alone, scale, x_height, w: work.w, h: work.h, lean: 0.0, labels, parts };
     if joined {
         ink.stand_up();
     }

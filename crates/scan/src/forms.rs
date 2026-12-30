@@ -21,7 +21,7 @@ pub const OLD_STYLE: &str = ".osf";
 pub const INITIAL: &str = ".initial";
 
 /// The height of capitals, in x-heights, where the pages do not show it.
-const USUAL_CAPITALS: f64 = 1.45;
+pub(crate) const USUAL_CAPITALS: f64 = 1.45;
 /// Up to this share of the way from the x-height to the capitals a capital is a small one.
 const SMALL_TO: f64 = 0.5;
 /// From so many times the height of the capitals on a capital is an initial.

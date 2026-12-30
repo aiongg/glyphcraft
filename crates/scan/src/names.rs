@@ -13,7 +13,7 @@ use glyphcraft_geom::{Affine, BezPath, ParamCurve, Point, Shape as _};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-use crate::letters::{Candidate, LOOK, Row, alike, look};
+use crate::letters::{Bits, Candidate, LOOK, Row, alike, look};
 
 /// Cost of a width that differs by the factor e.
 const WIDTH: f64 = 0.15;
@@ -21,6 +21,12 @@ const WIDTH: f64 = 0.15;
 const DRAWN_X: f64 = 32.0;
 /// Fonts, of those given, that the page is compared with: those most like it.
 const FONTS: usize = 6;
+/// Fonts, those that say most first, that a letter alone is compared with to find its size, and the step, in x-heights, in
+/// which heights are told apart for it.
+const FONTS_ALONE: u16 = 12;
+const REACH_STEP: f64 = 0.05;
+/// No letter is taken to be lower than this many x-heights.
+const LEAST_REACH: f64 = 0.05;
 /// Names kept for each candidate from the fonts.
 const KEPT: usize = 8;
 /// Added to the cost with a font once shapes were learned from the page, and more of it the less
@@ -206,6 +212,8 @@ pub(crate) struct Shape {
     pub font: u16,
     pub look: Box<[f32]>,
     pub width: f64,
+    /// Its top and its foot over the baseline, in x-heights.
+    pub reach: (f64, f64),
     /// Made by [`small_forms`]: says nothing about how like the font is to the page.
     pub made: bool,
 }
@@ -241,6 +249,78 @@ pub(crate) fn small_forms(name: &str, paths: &[BezPath], x_height: f64) -> Vec<(
         out.push((name.to_string(), moved(Affine::translate((0.0, x_height - top)))));
     }
     out
+}
+
+/// Top and foot of an outline over the baseline, in x-heights.
+pub(crate) fn reach(paths: &[BezPath], x_height: f64) -> (f64, f64) {
+    let bounds = paths.iter().map(|p| p.bounding_box()).reduce(|a, b| a.union(b)).unwrap_or_default();
+    (bounds.y1 / x_height, bounds.y0 / x_height)
+}
+
+/// How large a letter that belongs to no line is: as large as the same letter in the font it is for, whose capitals are
+/// `capitals` x-heights high.
+pub(crate) struct Alone<'a> {
+    pub shapes: &'a [Shape],
+    pub names: &'a Names,
+    pub capitals: f64,
+}
+
+impl Alone<'_> {
+    fn known(&self) -> impl Iterator<Item = &Shape> {
+        self.shapes.iter().filter(|s| !s.made && self.names.class(s.name) != Class::SmallCapital)
+    }
+
+    /// Top and foot of a letter, in x-heights: as in most fonts, with what is higher than the x-height brought to the
+    /// capitals of this one.
+    fn reach(&self, name: u32) -> (f64, f64) {
+        let (mut tops, mut feet) = (Vec::new(), Vec::new());
+        for s in self.known().filter(|s| s.name == name) {
+            let capitals = self.known().filter(|c| c.font == s.font && self.names.class(c.name) == Class::Capital && c.reach.0 < 2.0);
+            let own = median(capitals.map(|c| c.reach.0).collect());
+            let (top, foot) = s.reach;
+            let to = if own > 1.1 && top > 1.1 { 1.0 + (top - 1.0) * (self.capitals - 1.0) / (own - 1.0) } else { top };
+            tops.push(to);
+            feet.push(foot);
+        }
+        if !tops.is_empty() {
+            return (median(tops), median(feet));
+        }
+        match self.names.class(name) {
+            Class::Capital | Class::Figure => (self.capitals, 0.0),
+            _ => (1.0, 0.0),
+        }
+    }
+
+    /// The letter the ink is most like at any size.
+    fn guess(&self, bits: &Bits) -> Option<u32> {
+        let step = |v: f64| (v / REACH_STEP).round() as i32;
+        let mut looks: HashMap<(i32, i32), (Box<[f32]>, f64)> = HashMap::new();
+        let mut best: Option<(f64, u32)> = None;
+        for s in self.known().filter(|s| s.font < FONTS_ALONE) {
+            let key = (step(s.reach.0), step(s.reach.1));
+            let (own, width) = looks.entry(key).or_insert_with(|| {
+                let (px, base) = placed(bits, s.reach);
+                (look(bits.pixels(), bits.x as f64 + bits.w as f64 / 2.0, base, px), bits.w as f64 / px)
+            });
+            let cost = 1.0 - alike(own, &s.look) + WIDTH * (width.max(0.02) / s.width.max(0.02)).ln().abs() + self.names.rarity(s.name);
+            if best.is_none_or(|b| cost < b.0) {
+                best = Some((cost, s.name));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// The x-height in pixels and the baseline of the ink of one letter, whose name is known or not.
+    pub fn size(&self, bits: &Bits, name: Option<u32>) -> (f64, f64) {
+        let reach = name.or_else(|| self.guess(bits)).map_or((1.0, 0.0), |name| self.reach(name));
+        placed(bits, reach)
+    }
+}
+
+/// The x-height in pixels and the baseline of ink that reaches from the first number down to the second.
+fn placed(bits: &Bits, (top, foot): (f64, f64)) -> (f64, f64) {
+    let x_height = bits.h as f64 / (top - foot).max(LEAST_REACH);
+    (x_height, (bits.y + bits.h) as f64 + foot * x_height)
 }
 
 /// How an outline looks, and its width in x-heights; `None` if it is empty or far too large.

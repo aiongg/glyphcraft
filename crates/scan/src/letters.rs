@@ -96,6 +96,11 @@ impl Bits {
         Some(Bits { x, y, w, h, v })
     }
 
+    /// The ink of several parts.
+    pub fn of_all(ink: &Ink, parts: &[Part]) -> Option<Bits> {
+        Bits::joined(parts.iter().map(|p| Bits::of(ink, p)).collect::<Vec<_>>().iter())
+    }
+
     fn joined<'a>(all: impl Iterator<Item = &'a Bits>) -> Option<Bits> {
         Bits::from_pixels(&all.flat_map(Bits::pixels).collect::<Vec<_>>())
     }
@@ -364,6 +369,13 @@ impl Row {
 
     pub fn empty(base: Baseline, x_height: f64, joined: bool) -> Row {
         Row { base, x_height, atoms: Vec::new(), candidates: Vec::new(), gaps: Vec::new(), joined }
+    }
+
+    /// The row of one letter that belongs to no line.
+    pub fn alone(base: Baseline, x_height: f64, letter: Atom) -> Row {
+        let mut row = Row::empty(base, x_height, false);
+        row.insert(letter);
+        row
     }
 
     /// The first and the last column with ink.

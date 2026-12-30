@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::{ColorImage, Context, Ui, ViewportId};
 use glyphcraft_geom::Point;
+use glyphcraft_kit::engine::compare_fonts;
 use glyphcraft_kit::engine::guard::catch_panic_in;
 use glyphcraft_scan::reading::{DOUBTFUL, Letter, Line, Place, Reading, Repair};
 use glyphcraft_scan::scripts::Script;
@@ -13,6 +14,7 @@ use glyphcraft_scan::{Error, Kind, Picture, ink, page};
 
 use crate::fonts::Fonts;
 use crate::read::{self, Source};
+use crate::window::glyph_data;
 
 /// A page in the window. Its number stays the same while pages come and go.
 #[derive(Clone)]
@@ -340,7 +342,9 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
             if scanned.more {
                 next = Some(Job::Add(Source { file: source.file.clone(), index: source.index + 1 }, fonts.clone()));
             }
-            match reading.add(Picture::clone(&scanned.picture), page::Settings::default(), ink::Settings::default(), stop) {
+            let letter = glyph_data().filter(|_| source.index == 0).and_then(|data| compare_fonts::letter_of_file(data, &source.file));
+            let (page, ink) = (page::Settings::default(), ink::Settings::default());
+            match reading.add_called(Picture::clone(&scanned.picture), letter.as_deref(), page, ink, stop) {
                 Ok(_) => {
                     let id = version;
                     let (name, small, picture) = (source.name().into(), scanned.small, scanned.picture);
@@ -370,7 +374,8 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
             fonts.hand_to(&mut other, *script);
             for (scan, sheet) in state.sheets.iter_mut().enumerate() {
                 let (page, ink) = reading.settings(scan).unwrap_or_default();
-                let now = other.add(Picture::clone(&sheet.picture), page, ink, stop).map_err(|e| words(&e))?;
+                let called = reading.called(scan);
+                let now = other.add_called(Picture::clone(&sheet.picture), called, page, ink, stop).map_err(|e| words(&e))?;
                 for repair in reading.repairs(scan) {
                     other.repair(now, repair.clone());
                 }
