@@ -215,7 +215,7 @@ fn an_svg_drawing_pastes_as_outlines_with_styling_dropped() {
     assert_eq!(v["pasted"], 4);
     assert_eq!(v["flavour"], "svg");
     assert_eq!(v["outOfBounds"], false);
-    assert!(v["notes"].as_str().unwrap().contains("fill"), "{v}");
+    assert_eq!(v.get("notes"), None, "every such paste loses its colors, so nothing is said of them: {v}");
     let c = shapes(&s, "C");
     assert_eq!(corners(&c[0]), vec![(100.0, 400.0), (100.0, 700.0), (300.0, 400.0), (300.0, 700.0)]);
     for curved in [&c[1], &c[2]] {
@@ -223,6 +223,10 @@ fn an_svg_drawing_pastes_as_outlines_with_styling_dropped() {
         assert!(nodes(curved).iter().any(|n| n.2 == NodeKind::Curve), "{curved:?}");
     }
     assert_eq!(corners(&c[3]), vec![(100.0, 790.0), (100.0, 800.0), (120.0, 790.0), (120.0, 800.0)]);
+
+    let worded = svg(r#"<rect x="100" y="100" width="200" height="300" fill="red"/><text x="10" y="20">word</text>"#);
+    let v = run(&mut s, "edit.paste", json!({"glyph": "D", "text": worded}));
+    assert_eq!((&v["pasted"], &v["notes"]), (&json!(1), &json!("Text was not pasted")));
 }
 
 #[test]
