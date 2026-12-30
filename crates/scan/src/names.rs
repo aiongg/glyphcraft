@@ -23,10 +23,12 @@ const DRAWN_X: f64 = 32.0;
 const FONTS: usize = 6;
 /// Names kept for each candidate from the fonts.
 const KEPT: usize = 8;
-/// Added to the likeness with a font once shapes were learned from the page: larger trusts the
-/// page more. The second is for a name that was learned itself.
-const FONT_BESIDE_PAGE: f64 = 0.05;
-const FONT_OF_LEARNED: f64 = 0.12;
+/// Added to the cost with a font once shapes were learned from the page, and more of it the less
+/// the page is like the fonts: larger trusts the page more. The second is for a name that was
+/// learned itself.
+const FONT_BESIDE_PAGE: f64 = 0.01;
+const FONT_OF_LEARNED: f64 = 0.05;
+const FONT_UNLIKE: f64 = 0.35;
 /// Added for capitals and figures, for accents, and for rare marks and ligatures: larger names
 /// fewer of them.
 const RARE_CASE: f64 = 0.025;
@@ -60,15 +62,23 @@ const GAP_IN_WORD: f64 = 0.25;
 /// Most characters of a line.
 pub(crate) const MOST_TYPED: usize = 500;
 
-/// Doubt: how much better, in cost, the name must be than the next for a doubt of one half, and
-/// how fast the doubt falls beyond it.
-const SURE_FROM: f64 = 0.022;
-const SURE_STEP: f64 = 0.010;
-/// The cost from which a letter is doubtful whatever the others cost, and the step.
-const UNLIKE_FROM: f64 = 0.36;
-const UNLIKE_STEP: f64 = 0.03;
-/// How much less a typed name must lead the next.
-const TYPED_LEAD: f64 = 0.09;
+/// Doubt of a suggested name: the chance that it is wrong, fitted to the pages of the trace bench
+/// and moved so that three wrong in ten give one half. It falls with the square root of the lead in
+/// cost over the next name, and rises with the name's own cost and, for a name known from fonts
+/// alone, with how little the page is like them.
+const DOUBT: f64 = -1.03;
+const DOUBT_LEAD: f64 = 7.75;
+const DOUBT_COST: f64 = 15.4;
+const DOUBT_UNLIKE: f64 = 3.15;
+/// A larger lead makes no name surer.
+const FULL_LEAD: f64 = 0.3;
+/// Doubt of the place of a typed character: how far another learned name may be the better one,
+/// in cost, for a doubt of one half; the cost from which the place is doubtful whatever the others
+/// cost; and the steps in which both doubts rise.
+const TYPED_BEHIND: f64 = 0.068;
+const TYPED_BEHIND_STEP: f64 = 0.010;
+const TYPED_COST: f64 = 0.45;
+const TYPED_COST_STEP: f64 = 0.03;
 
 /// Characters that are much narrower or wider than the rest, for text whose shapes nobody knows.
 const NARROW: &str = "iljtfrI1.,:;!'’‘”“-()[]|ſιίἰἱὶ·וזיןג׳״ії";
@@ -197,8 +207,9 @@ fn cost(c: &Candidate, look: &[f32], width: f64) -> f64 {
     1.0 - alike(&c.look, look) + WIDTH * (c.width.max(0.02) / width.max(0.02)).ln().abs()
 }
 
-/// The fonts most like the page, by some of its letters.
-pub(crate) fn nearest_fonts(rows: &[&Row], shapes: &[Shape]) -> Vec<u16> {
+/// The fonts most like the page, by some of its letters, and the usual cost of a letter with the
+/// best of them.
+pub(crate) fn nearest_fonts(rows: &[&Row], shapes: &[Shape]) -> (Vec<u16>, f64) {
     let fonts = shapes.iter().map(|s| s.font as usize + 1).max().unwrap_or(0);
     let clear: Vec<&Candidate> =
         rows.iter().flat_map(|r| r.candidates.iter().filter(|c| c.first == c.last && c.cost == 0.0 && (0.4..1.8).contains(&c.width))).collect();
@@ -216,7 +227,8 @@ pub(crate) fn nearest_fonts(rows: &[&Row], shapes: &[Shape]) -> Vec<u16> {
     }
     let mut order: Vec<(f64, u16)> = sums.iter().enumerate().filter(|(_, s)| s.1 > 0).map(|(k, s)| (s.0 / f64::from(s.1), k as u16)).collect();
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
-    order.into_iter().take(FONTS).map(|o| o.1).collect()
+    let unlike = order.first().map_or(1.0, |o| o.0);
+    (order.into_iter().take(FONTS).map(|o| o.1).collect(), unlike)
 }
 
 /// For each candidate the names whose letters in the fonts are most like it, best first.
@@ -259,7 +271,9 @@ pub(crate) struct Model {
 }
 
 /// Other looks kept beside the average, for letters that are not all alike.
-const OTHER_LOOKS: usize = 2;
+const OTHER_LOOKS: usize = 5;
+/// Added to the cost with one of them: a letter in the wrong place would be one of them too.
+const OTHER_LOOK: f64 = 0.03;
 /// A sample less like the average than the usual one by more than this is left out of it.
 const ODD: f64 = 0.02;
 
@@ -299,7 +313,7 @@ impl Model {
     }
 
     fn cost(&self, c: &Candidate) -> f64 {
-        let like = self.looks.iter().map(|l| alike(l, &c.look)).fold(f64::MIN, f64::max);
+        let like = self.looks.iter().enumerate().map(|(i, l)| alike(l, &c.look) - if i > 0 { OTHER_LOOK } else { 0.0 }).fold(f64::MIN, f64::max);
         1.0 - like + WIDTH * (c.width.max(0.02) / self.width.max(0.02)).ln().abs()
     }
 
@@ -339,19 +353,27 @@ fn step(from: Option<Class>, to: Class) -> f64 {
     }
 }
 
-fn doubt(own: f64, next: f64, lead: f64) -> f64 {
-    let level = |v: f64| 1.0 / (1.0 + (-v).exp());
-    level((SURE_FROM - (next - own + lead)) / SURE_STEP).max(level((own - lead - UNLIKE_FROM) / UNLIKE_STEP))
+fn level(v: f64) -> f64 {
+    1.0 / (1.0 + (-v).exp())
+}
+
+fn doubt(own: f64, next: f64, unlike: f64) -> f64 {
+    level(DOUBT - DOUBT_LEAD * (next - own).clamp(0.0, FULL_LEAD).sqrt() + DOUBT_COST * own + DOUBT_UNLIKE * unlike)
+}
+
+fn typed_doubt(own: f64, next: f64) -> f64 {
+    level((own - next - TYPED_BEHIND) / TYPED_BEHIND_STEP).max(level((own - TYPED_COST) / TYPED_COST_STEP))
 }
 
 /// The names each candidate could have, best first, from fonts and from what was learned.
-fn choices(i: usize, fonts: &[Vec<(u32, f64)>], learned: &BTreeMap<u32, Vec<f64>>) -> Vec<(u32, f64)> {
+fn choices(i: usize, fonts: &[Vec<(u32, f64)>], learned: &BTreeMap<u32, Vec<f64>>, unlike: f64) -> Vec<(u32, f64)> {
+    let more = FONT_UNLIKE * unlike;
     let mut all: Vec<(u32, f64)> = learned.iter().filter_map(|(&n, costs)| costs.get(i).map(|&c| (n, c))).collect();
     for &(n, c) in fonts.get(i).map(Vec::as_slice).unwrap_or_default() {
         if let Some(own) = all.iter_mut().find(|a| a.0 == n) {
-            own.1 = own.1.min(c + FONT_OF_LEARNED);
+            own.1 = own.1.min(c + FONT_OF_LEARNED + more);
         } else {
-            all.push((n, c + if learned.is_empty() { 0.0 } else { FONT_BESIDE_PAGE }));
+            all.push((n, c + if learned.is_empty() { 0.0 } else { FONT_BESIDE_PAGE + more }));
         }
     }
     all.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -359,7 +381,7 @@ fn choices(i: usize, fonts: &[Vec<(u32, f64)>], learned: &BTreeMap<u32, Vec<f64>
 }
 
 /// Names without typed text: the cheapest way through the line.
-pub(crate) fn suggest(row: &Row, names: &Names, fonts: &[Vec<(u32, f64)>], learned: &BTreeMap<u32, Vec<f64>>, word_gap: f64) -> Vec<Named> {
+pub(crate) fn suggest(row: &Row, names: &Names, fonts: &[Vec<(u32, f64)>], learned: &BTreeMap<u32, Vec<f64>>, word_gap: f64, unlike: f64) -> Vec<Named> {
     const CLASSES: [Class; 4] = [Class::Small, Class::Capital, Class::Figure, Class::Other];
     /// The way to a place whose last letter has a class.
     #[derive(Clone, Copy)]
@@ -371,7 +393,7 @@ pub(crate) fn suggest(row: &Row, names: &Names, fonts: &[Vec<(u32, f64)>], learn
         before: Option<(usize, usize)>,
     }
     let n = row.atoms.len();
-    let all: Vec<Vec<(u32, f64)>> = (0..row.candidates.len()).map(|i| choices(i, fonts, learned)).collect();
+    let all: Vec<Vec<(u32, f64)>> = (0..row.candidates.len()).map(|i| choices(i, fonts, learned, unlike)).collect();
     let mut ways: Vec<Vec<Way>> = vec![Vec::new(); n + 1];
     if let Some(w) = ways.first_mut() {
         w.push(Way { cost: 0.0, class: None, last: None, before: None });
@@ -442,7 +464,7 @@ pub(crate) fn suggest(row: &Row, names: &Names, fonts: &[Vec<(u32, f64)>], learn
             } else if name == u32::MAX {
                 1.0
             } else {
-                doubt(own_total, next, 0.0)
+                doubt(own_total, next, if learned.contains_key(&name) { 0.0 } else { unlike })
             };
             out.push(Named { candidate, name, doubt });
         }
@@ -677,7 +699,8 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
             }
             Move::Letter { length, candidate, name, own } => {
                 let next = known.learned.iter().filter(|(n, _)| **n != name).filter_map(|(_, m)| row.candidates.get(candidate).map(|c| m.cost(c)));
-                let doubt = doubt(own, next.fold(f64::MAX, f64::min), TYPED_LEAD);
+                let next = next.fold(f64::MAX, f64::min);
+                let doubt = typed_doubt(own, next);
                 out.letters.push(Named { candidate, name, doubt });
                 i -= length;
                 j = row.candidates.get(candidate).map_or(0, |c| c.first);
@@ -691,67 +714,87 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
     out
 }
 
-/// Cost of a line of the page or of the text that has no partner.
+/// Cost of a line of the page, or of the text, that has no partner.
 const NO_PARTNER: f64 = 0.4;
+/// Cost of a line whose letters, as they were surely read, are all others than those of its text.
+const OTHER_LETTERS: f64 = 1.5;
 /// Width of a space in x-heights.
 const SPACE_WIDTH: f64 = 0.6;
+/// Running text: a line may be so many times wider or narrower than its share of the text.
+const WIDTH_LIMIT: f64 = 1.7;
 
 /// The rough width of a line of text in x-heights.
 fn line_width(text: &str) -> f64 {
     text.split_whitespace().map(|w| rough_width(&plain(w)) + SPACE_WIDTH).sum::<f64>().max(0.3)
 }
 
-/// Pasted text to the lines of a page, whose widths are given in x-heights. A text with the
-/// page's line breaks keeps them, and lines that only one of the two has are passed over; running
-/// text is broken where the widths fit best.
-pub(crate) fn share_out(text: &str, widths: &[f64]) -> Vec<Option<String>> {
+/// How often each letter stands in a text, without regard to their order. Letters share places,
+/// which does no harm: other texts still differ in most.
+type Count = [f32; 64];
+
+fn count(text: &str) -> Count {
+    let mut out = [0.0; 64];
+    for c in plain(text).chars().filter(|c| !c.is_whitespace()) {
+        if let Some(n) = out.get_mut(c as usize % 64) {
+            *n += 1.0;
+        }
+    }
+    out
+}
+
+/// A line of the page for [`share_out`].
+pub(crate) struct Slot {
+    /// In x-heights.
+    pub width: f64,
+    /// What was read without typed text, and which share of it is sure, from 0 to 1.
+    pub text: String,
+    pub sure: f64,
+}
+
+/// Pasted text to the lines of a page. A text with the page's line breaks keeps them, and lines
+/// that only one of the two has are passed over; running text is broken where it fits best. What
+/// fits is judged by the width and by the letters that were read.
+pub(crate) fn share_out(text: &str, slots: &[Slot]) -> Vec<Option<String>> {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    if lines.len() == widths.len() {
+    if lines.len() == slots.len() {
         return lines.into_iter().map(|l| Some(l.to_string())).collect();
     }
     let mean = |v: f64, n: usize| v / n.max(1) as f64;
     let own = mean(lines.iter().map(|l| line_width(l)).sum(), lines.len());
-    let page = mean(widths.iter().sum(), widths.len());
+    let page = mean(slots.iter().map(|s| s.width).sum(), slots.len());
     let broken = lines.len() > 1 && own < 1.6 * page;
-    let units: Vec<String> =
-        if broken { lines.into_iter().map(str::to_string).collect() } else { text.split_whitespace().map(str::to_string).collect() };
+    let units: Vec<&str> = if broken { lines } else { text.split_whitespace().collect() };
     let sizes: Vec<f64> = units.iter().map(|u| line_width(u)).collect();
     // How wide the page's type is beside the rough widths.
-    let mut ratios: Vec<f64> = Vec::new();
-    if broken {
-        let middle = |v: &[f64]| median(v.to_vec()).max(0.1);
-        ratios.push(middle(widths) / middle(&sizes));
+    let ratio = if broken {
+        median(slots.iter().map(|s| s.width).collect()).max(0.1) / median(sizes.clone()).max(0.1)
     } else {
-        ratios.push(widths.iter().sum::<f64>() / sizes.iter().sum::<f64>().max(0.1));
-    }
-    let ratio = ratios.first().copied().unwrap_or(1.0);
-    let before: Vec<f64> = std::iter::once(0.0)
-        .chain(sizes.iter().scan(0.0, |sum, s| {
-            *sum += s * ratio;
-            Some(*sum)
-        }))
-        .collect();
-    let (rows, count) = (widths.len(), units.len());
-    let wide = count + 1;
-    // best[row][unit]: cost and the unit where the row before it ended.
+        // By the letters: the text may be longer or shorter than the page.
+        let read: f64 = slots.iter().map(|s| line_width(&s.text)).sum();
+        slots.iter().map(|s| s.width).sum::<f64>() / read.max(0.1)
+    };
+    let read: Vec<Count> = slots.iter().map(|s| count(&s.text)).collect();
+    let counts: Vec<Count> = units.iter().map(|u| count(u)).collect();
+    let (rows, n) = (slots.len(), units.len());
+    let wide = n + 1;
+    // best[row * wide + unit]: cost, the unit where the row began, and whether it got text.
     let mut best = vec![(f64::MAX, 0usize, false); (rows + 1) * wide];
     if let Some(b) = best.first_mut() {
         b.0 = 0.0;
     }
-    let most = if broken { 1 } else { 60 };
+    // A word of running text that is on no line costs its share of a line.
+    let passed = |u: usize| if broken { NO_PARTNER } else { NO_PARTNER * (sizes.get(u).copied().unwrap_or(0.0) * ratio / page.max(0.1)).min(1.0) };
     for r in 0..=rows {
-        if broken {
-            for u in 0..count {
-                let here = best.get(r * wide + u).map_or(f64::MAX, |b| b.0);
-                if here < f64::MAX
-                    && let Some(b) = best.get_mut(r * wide + u + 1).filter(|b| here + NO_PARTNER < b.0)
-                {
-                    *b = (here + NO_PARTNER, u, false);
-                }
+        for u in 0..n {
+            let here = best.get(r * wide + u).map_or(f64::MAX, |b| b.0);
+            if here < f64::MAX
+                && let Some(b) = best.get_mut(r * wide + u + 1).filter(|b| here + passed(u) < b.0)
+            {
+                *b = (here + passed(u), u, false);
             }
         }
-        let Some(width) = widths.get(r) else { break };
-        for u in 0..=count {
+        let (Some(slot), Some(seen)) = (slots.get(r), read.get(r)) else { break };
+        for u in 0..=n {
             let here = best.get(r * wide + u).map_or(f64::MAX, |b| b.0);
             if here == f64::MAX {
                 continue;
@@ -759,18 +802,29 @@ pub(crate) fn share_out(text: &str, widths: &[f64]) -> Vec<Option<String>> {
             if let Some(b) = best.get_mut((r + 1) * wide + u).filter(|b| here + NO_PARTNER < b.0) {
                 *b = (here + NO_PARTNER, u, false);
             }
-            for end in u + 1..=(u + most).min(count) {
-                let size = before.get(end).copied().unwrap_or(0.0) - before.get(u).copied().unwrap_or(0.0);
-                let cost = here + (size.max(0.1) / width.max(0.1)).ln().abs();
-                if let Some(b) = best.get_mut((r + 1) * wide + end).filter(|b| cost < b.0) {
+            let mut size = 0.0;
+            let mut letters: Count = [0.0; 64];
+            for (end, (own, add)) in sizes.iter().zip(&counts).enumerate().skip(u).take(if broken { 1 } else { n }) {
+                size += own * ratio;
+                letters.iter_mut().zip(add).for_each(|(a, b)| *a += b);
+                let off = size.max(0.1) / slot.width.max(0.1);
+                if off > WIDTH_LIMIT && !broken {
+                    break;
+                }
+                if off < 1.0 / WIDTH_LIMIT && !broken {
+                    continue;
+                }
+                let differ: f32 = letters.iter().zip(seen).map(|(a, b)| (a - b).abs()).sum();
+                let all: f32 = letters.iter().chain(seen).sum();
+                let cost = here + off.ln().abs() + OTHER_LETTERS * slot.sure * f64::from(differ / all.max(1.0));
+                if let Some(b) = best.get_mut((r + 1) * wide + end + 1).filter(|b| cost < b.0) {
                     *b = (cost, u, true);
                 }
             }
         }
     }
     let mut out = vec![None; rows];
-    // Running text may end before the page does; the cheapest end that uses it all.
-    let (mut r, mut u) = (rows, count);
+    let (mut r, mut u) = (rows, n);
     while r > 0 || u > 0 {
         let Some(&(cost, from, used)) = best.get(r * wide + u) else { break };
         if cost == f64::MAX {
@@ -781,11 +835,12 @@ pub(crate) fn share_out(text: &str, widths: &[f64]) -> Vec<Option<String>> {
             if let Some(o) = out.get_mut(r) {
                 *o = units.get(from..u).map(|w| w.join(" "));
             }
-        } else if from == u && r > 0 {
+        } else if from == u {
+            // The line of the page has no text.
+            if r == 0 {
+                break;
+            }
             r -= 1;
-        }
-        if from == u && r == 0 && !used {
-            break;
         }
         u = from;
     }
