@@ -141,8 +141,13 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
             cx.change_tab(|tab| tab.open_drawing(Drawing::default()));
         }
         x += gap::XS;
-        plain(ui, &mut x, "Editing", quiet);
         let Some((name, range)) = version else { return };
+        // A kept version can't be changed, so only the other drawings are being edited.
+        let drawn = cx.layer().zip(cx.font()).zip(cx.tab().and_then(|tab| tab.open_letter()));
+        let kept = drawn.and_then(|((id, font), letter)| font.glyph(letter)?.layers.iter().find(|layer| layer.id == id));
+        if !kept.is_some_and(|layer| layer.is_version()) {
+            plain(ui, &mut x, "Editing", quiet);
+        }
         let font = FontId::proportional(size::WORDS + 1.0);
         let wide = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), ink).size().x;
         // The name gives way to the range, which stays whole.

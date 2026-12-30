@@ -260,15 +260,15 @@ fn hint_tt_autohint_glyph_hints_a_special_layer_and_leaves_the_master_layers() {
     assert!(s.execute("hint.tt.autohintGlyph", &json!({"glyphs": ["l"], "layer": "nope"})).is_err());
     assert_eq!(*s.font().unwrap(), before, "a refusal changes nothing");
 
-    for id in ["brace", "backup"] {
-        let r = run(&mut s, "hint.tt.autohintGlyph", json!({"glyphs": ["l"], "layer": id}));
-        assert_eq!(r["hinted"][0]["layer"], json!(id), "{r}");
-        assert!(count(&s, id) > 0, "{id}");
-    }
+    let r = run(&mut s, "hint.tt.autohintGlyph", json!({"glyphs": ["l"], "layer": "brace"}));
+    assert_eq!(r["hinted"][0]["layer"], json!("brace"), "{r}");
+    assert!(count(&s, "brace") > 0);
+    // A kept version refuses.
+    assert!(s.execute("hint.tt.autohintGlyph", &json!({"glyphs": ["l"], "layer": "backup"})).is_err());
+    assert_eq!(count(&s, "backup"), 0);
     assert_eq!(count(&s, "m01"), 0, "the master layer is unchanged");
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(count(&s, "backup"), 0, "one undo step");
-    assert!(count(&s, "brace") > 0);
+    assert_eq!(count(&s, "brace"), 0, "one undo step");
 }
 
 /// `autohint.tt.run` with an instance at another value of a discrete axis hints the layers whose

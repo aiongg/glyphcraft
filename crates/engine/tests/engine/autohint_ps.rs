@@ -211,7 +211,7 @@ fn autohint_ps_run_finds_the_stems_of_an_opened_truetype_font() {
     // Two masters hinted together, then a special layer hinted alone.
     let rows = |s: &mut Session| {
         let run = run(s, "autohint.ps.run", json!({"glyphs": ["l"]}))["hinted"].clone();
-        (run, s.execute("hint.ps.autohintGlyph", &json!({"glyphs": ["l"], "layer": "backup"})).unwrap()["hinted"].clone())
+        (run, s.execute("hint.ps.autohintGlyph", &json!({"glyphs": ["l"], "layer": "brace"})).unwrap()["hinted"].clone())
     };
     let mut drawn = special_session();
     let expected = rows(&mut drawn);
@@ -245,16 +245,18 @@ fn hint_ps_autohint_glyph_hints_a_special_layer_with_the_zones_of_its_place() {
     let horizontal = |r: &Value| r["hinted"][0]["horizontal"].as_u64().unwrap();
     assert_eq!(horizontal(&brace), horizontal(&bracket) + 1, "{brace} {bracket}");
     assert_eq!(brace["hinted"][0]["vertical"], json!(1));
-    run(&mut s, "hint.ps.autohintGlyph", json!({"glyphs": ["l"], "layer": "backup"}));
+    // A kept version refuses.
+    assert!(s.execute("hint.ps.autohintGlyph", &json!({"glyphs": ["l"], "layer": "backup"})).is_err());
+    assert_eq!(layer_hints(&s, "backup"), 0);
 
-    for id in ["brace", "bracket", "backup"] {
+    for id in ["brace", "bracket"] {
         assert!(layer_hints(&s, id) >= 1, "{id}");
     }
     for id in ["m01", "m02"] {
         assert_eq!(layer_hints(&s, id), 0, "the master layer {id} is unchanged");
     }
     // One undo step each.
-    for id in ["backup", "bracket", "brace"] {
+    for id in ["bracket", "brace"] {
         run(&mut s, "edit.undo", json!({}));
         assert_eq!(layer_hints(&s, id), 0, "{id}");
     }
