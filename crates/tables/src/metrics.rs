@@ -43,6 +43,7 @@ use read_fonts::types::{Fixed, GlyphId, GlyphId16, Tag as RTag};
 use read_fonts::{FontData, TableProvider};
 
 use crate::charstrings;
+use crate::convert::outline::cubic_points;
 use crate::limits::MAX_GLYPHS;
 use crate::sfnt::SfntFont;
 use crate::{Result, TablesError};
@@ -519,6 +520,8 @@ pub(crate) struct TtPoint {
     pub x: f64,
     pub y: f64,
     pub on: bool,
+    /// Whether an off-curve point is one of a cubic curve (`glyf` version 1).
+    pub cubic: bool,
 }
 
 struct Work {
@@ -594,7 +597,13 @@ fn tt_points(loca: &Loca<'_>, glyf: &Glyf<'_>, gid: u32, depth: usize, work: &mu
         None => Ok(Vec::new()),
         Some(Glyph::Simple(simple)) => {
             work.spend(simple.num_points() + 1)?;
-            let points: Vec<TtPoint> = simple.points().map(|p| TtPoint { x: f64::from(p.x), y: f64::from(p.y), on: p.on_curve }).collect();
+            let cubic = cubic_points(simple.glyph_data(), simple.num_points());
+            let is_cubic = |i: usize| cubic.get(i).copied().unwrap_or(false);
+            let points: Vec<TtPoint> = simple
+                .points()
+                .enumerate()
+                .map(|(i, p)| TtPoint { x: f64::from(p.x), y: f64::from(p.y), on: p.on_curve, cubic: is_cubic(i) })
+                .collect();
             let mut contours = Vec::new();
             let mut first = 0usize;
             for end in simple.end_pts_of_contours() {
@@ -623,7 +632,7 @@ fn tt_points(loca: &Loca<'_>, glyf: &Glyf<'_>, gid: u32, depth: usize, work: &mu
                             .into_iter()
                             .map(|p| {
                                 let (x, y) = apply(p.x, p.y);
-                                TtPoint { x, y, on: p.on }
+                                TtPoint { x, y, ..p }
                             })
                             .collect()
                     })
@@ -657,7 +666,8 @@ fn tt_points(loca: &Loca<'_>, glyf: &Glyf<'_>, gid: u32, depth: usize, work: &mu
     }
 }
 
-/// A TrueType contour as segments, drawn as fontTools draws it.
+/// A TrueType contour as segments, drawn as fontTools draws it. Cubic off-curve points come in pairs, with an implied on-curve
+/// point between two pairs; one without its pair counts as quadratic.
 pub(crate) fn tt_contour(points: &[TtPoint]) -> Option<Contour> {
     let n = points.len();
     let first = points.first()?;
@@ -670,10 +680,25 @@ pub(crate) fn tt_contour(points: &[TtPoint]) -> Option<Contour> {
     let mut contour = Contour { start, segs: Vec::new() };
     let mut cur = start;
     let mut pending: Option<Pt> = None;
+    let mut handles: Option<(Pt, Pt)> = None;
     for i in 1..=n {
         let q = points.get((begin + i) % n)?;
         let here = p(q);
         let last = i == n;
+        if let Some((a, b)) = handles.take() {
+            let to = if q.on { here } else { mid(b, here) };
+            contour.segs.push(Seg::Cubic(cur, a, b, to));
+            cur = to;
+            if q.on {
+                continue;
+            }
+        }
+        let paired = q.cubic && points.get((begin + i - 1) % n).is_some_and(|before| before.cubic);
+        if let Some(first) = pending.filter(|_| paired) {
+            handles = Some((first, here));
+            pending = None;
+            continue;
+        }
         match (q.on, pending.take()) {
             (true, Some(off)) => {
                 contour.segs.push(Seg::Quad(cur, off, here));
@@ -693,6 +718,10 @@ pub(crate) fn tt_contour(points: &[TtPoint]) -> Option<Contour> {
             }
             (false, None) => pending = Some(here),
         }
+    }
+    if let Some((a, b)) = handles {
+        contour.segs.push(Seg::Cubic(cur, a, b, start));
+        cur = start;
     }
     if let Some(off) = pending {
         contour.segs.push(Seg::Quad(cur, off, start));

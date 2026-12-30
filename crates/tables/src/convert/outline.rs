@@ -527,7 +527,7 @@ enum PointKind {
 
 /// Which of a simple glyph's `count` points have the cubic flag, from the data after its
 /// instructions; empty when none has it.
-fn cubic_points(data: &[u8], count: usize) -> Vec<bool> {
+pub(crate) fn cubic_points(data: &[u8], count: usize) -> Vec<bool> {
     const ON_CURVE: u8 = 0x01;
     const REPEAT: u8 = 0x08;
     const CUBIC: u8 = 0x80;

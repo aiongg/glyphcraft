@@ -221,6 +221,7 @@ impl At<'_, '_> {
                     base.push((f64::from(p.x), f64::from(p.y)));
                     on.push(p.on_curve);
                 }
+                let cubic = crate::convert::outline::cubic_points(simple.glyph_data(), n);
                 let ends: Vec<usize> = simple.end_pts_of_contours().iter().map(|e| usize::from(e.get())).collect();
                 let deltas = self.deltas(gvar, gid, &base, &ends, work)?;
                 let moved: Vec<TtPoint> = base
@@ -229,7 +230,7 @@ impl At<'_, '_> {
                     .enumerate()
                     .map(|(i, (p, on))| {
                         let d = deltas.get(i).copied().unwrap_or((0.0, 0.0));
-                        TtPoint { x: p.0 + d.0, y: p.1 + d.1, on: *on }
+                        TtPoint { x: p.0 + d.0, y: p.1 + d.1, on: *on, cubic: cubic.get(i).copied().unwrap_or(false) }
                     })
                     .collect();
                 let mut contours = Vec::with_capacity(ends.len());
@@ -269,7 +270,7 @@ impl At<'_, '_> {
                                 .into_iter()
                                 .map(|p| {
                                     let (x, y) = apply(p.x, p.y);
-                                    TtPoint { x, y, on: p.on }
+                                    TtPoint { x, y, ..p }
                                 })
                                 .collect()
                         })

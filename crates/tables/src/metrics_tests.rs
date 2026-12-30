@@ -81,10 +81,25 @@ fn an_extreme_on_a_whole_unit_is_measured_as_that_unit() {
     assert_eq!(exact_bounds(&[Contour { start: pt(0.0, 0.0), segs: vec![quad] }]), Some([0.0, 0.0, 100.0, 27.0]));
 }
 
+/// Two pairs of cubic points between two on-curve points meet halfway, and a contour can end on a pair.
+#[test]
+fn metrics_cubic_points_of_a_truetype_contour_are_cubic_curves() {
+    let on = |x: f64, y: f64| TtPoint { x, y, on: true, cubic: false };
+    let off = |x: f64, y: f64| TtPoint { x, y, on: false, cubic: true };
+    let points =
+        [on(0.0, 0.0), off(0.0, 50.0), off(50.0, 100.0), off(150.0, 100.0), off(200.0, 50.0), on(200.0, 0.0), off(150.0, -60.0), off(50.0, -60.0)];
+    let segs = [
+        Seg::Cubic(pt(0.0, 0.0), pt(0.0, 50.0), pt(50.0, 100.0), pt(100.0, 100.0)),
+        Seg::Cubic(pt(100.0, 100.0), pt(150.0, 100.0), pt(200.0, 50.0), pt(200.0, 0.0)),
+        Seg::Cubic(pt(200.0, 0.0), pt(150.0, -60.0), pt(50.0, -60.0), pt(0.0, 0.0)),
+    ];
+    assert_eq!(tt_contour(&points).unwrap().segs, segs);
+}
+
 #[test]
 fn metrics_truetype_contours_get_implied_points() {
-    let off = |x: f64, y: f64| TtPoint { x, y, on: false };
-    let on = |x: f64, y: f64| TtPoint { x, y, on: true };
+    let off = |x: f64, y: f64| TtPoint { x, y, on: false, cubic: false };
+    let on = |x: f64, y: f64| TtPoint { x, y, on: true, cubic: false };
     // Four off-curve points: a rounded square through the implied midpoints.
     let all_off = tt_contour(&[off(100.0, 100.0), off(-100.0, 100.0), off(-100.0, -100.0), off(100.0, -100.0)]).unwrap();
     assert_eq!(all_off.start, pt(100.0, 0.0), "the start is halfway between the last and the first point");
