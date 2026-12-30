@@ -15,11 +15,12 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Point, Rect};
 
+use crate::average::ink_level;
 use crate::ink::{self, Ink};
 pub use crate::letters::Side;
 use crate::letters::{Row, stroke};
 use crate::lines::lines;
-use crate::names::{self, Known, Laid, Model, Named, Names, Sample, Shape};
+use crate::names::{self, Known, Laid, Model, Named, Names, Sample, Shape, Slot};
 use crate::page::{self, Page};
 use crate::raster::{Field, distances};
 use crate::{Error, Kind, Picture};
@@ -132,6 +133,8 @@ struct Scan {
     page: Arc<Page>,
     ink: Arc<Ink>,
     fonts: Vec<u16>,
+    /// How little the page is like the nearest of them.
+    unlike: f64,
     word_gap: f64,
     lines: Vec<Lined>,
     repairs: Vec<Repair>,
@@ -301,7 +304,7 @@ impl Reading {
             return Err(Error::NoText);
         }
         let all: Vec<&Row> = rows.iter().collect();
-        let fonts = names::nearest_fonts(&all, &self.shapes);
+        let (fonts, unlike) = names::nearest_fonts(&all, &self.shapes);
         let word_gap = names::word_gap(&all);
         let shapes: Vec<&Shape> = self.shapes.iter().filter(|s| fonts.contains(&s.font)).collect();
         let mut lines = Vec::with_capacity(rows.len());
@@ -313,7 +316,7 @@ impl Reading {
             let learned = self.models.iter().map(|(&n, m)| (n, Arc::new(m.costs(&row)))).collect();
             lines.push(Lined { row: Arc::new(row), fonts, learned, typed: None, named: Vec::new(), missing: Vec::new(), letters: Arc::default() });
         }
-        Ok(Scan { picture, page_settings, ink_settings, page, ink: Arc::new(ink), fonts, word_gap, lines, repairs: Vec::new() })
+        Ok(Scan { picture, page_settings, ink_settings, page, ink: Arc::new(ink), fonts, unlike, word_gap, lines, repairs: Vec::new() })
     }
 
     /// Names the lines of a page that are not typed, or one of them.
@@ -321,7 +324,7 @@ impl Reading {
         let Some(s) = self.scans.get_mut(scan) else { return };
         for (_, l) in s.lines.iter_mut().enumerate().filter(|(i, l)| l.typed.is_none() && only.is_none_or(|o| o == *i)) {
             let learned: BTreeMap<u32, Vec<f64>> = l.learned.iter().map(|(&n, v)| (n, v.to_vec())).collect();
-            l.named = names::suggest(&l.row, &self.names, &l.fonts, &learned, s.word_gap);
+            l.named = names::suggest(&l.row, &self.names, &l.fonts, &learned, s.word_gap, s.unlike);
             l.missing.clear();
             l.letters = Arc::new(letters(&s.ink, l, &self.names, s.word_gap));
         }
@@ -458,9 +461,10 @@ impl Reading {
             let x1 = l.row.atoms.iter().map(|a| a.bits.x + a.bits.w).max().unwrap_or(0);
             x1.saturating_sub(x0) as f64 / l.row.x_height
         };
-        let widths: Vec<f64> = s.lines.iter().map(width).collect();
+        let sure = |l: &Lined| l.named.iter().map(|n| 1.0 - n.doubt).sum::<f64>() / l.named.len().max(1) as f64;
+        let slots: Vec<Slot> = s.lines.iter().map(|l| Slot { width: width(l), text: self.text(l), sure: sure(l) }).collect();
         let text: String = text.chars().take(1 << 18).collect();
-        let shares = names::share_out(&text, &widths);
+        let shares = names::share_out(&text, &slots);
         let mut next = self.clone();
         let Some(s) = next.scans.get_mut(scan) else { return Ok(0) };
         for (l, share) in s.lines.iter_mut().zip(shares) {
@@ -634,6 +638,9 @@ impl Reading {
                 }
             }
         }
+        // Pale ink is brought to full ink: the steps after this one know no page.
+        let level = ink_level(&out, 0.6 * s.ink.threshold as f32, 0.1);
+        out.v.iter_mut().for_each(|v| *v = (*v / level).min(1.0));
         let mut zoom = x_height / own_x;
         if (zoom - 1.0).abs() < 0.02 {
             zoom = 1.0;

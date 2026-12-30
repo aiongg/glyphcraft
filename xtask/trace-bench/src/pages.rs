@@ -81,23 +81,25 @@ const HEBREW: &str = "הדפוס הישן עומד בקצה הרחוב מאחו�
 #[derive(Clone, Copy)]
 pub struct Set {
     pub name: &'static str,
-    font: &'static str,
-    text: &'static str,
-    script: Script,
+    pub font: &'static str,
+    pub text: &'static str,
+    /// Lines on the page; the text begins again where it is shorter.
+    pub lines: usize,
+    pub script: Script,
     /// The x-height in pixels.
-    x: f64,
+    pub x: f64,
     /// Degrees the page lies turned.
-    turned: f64,
+    pub turned: f64,
     /// Degrees the camera looks from the side and from below.
-    tilt: (f64, f64),
+    pub tilt: (f64, f64),
     /// Darkness of the darkest corner.
-    shade: f64,
+    pub shade: f64,
     /// Every letter drawn a little differently, as by hand.
-    by_hand: bool,
+    pub by_hand: bool,
 }
 
-const PLAIN: Set =
-    Set { name: "print", font: FONTS[0], text: TEXT, script: Script::Latin, x: 30.0, turned: 0.7, tilt: (0.0, 0.0), shade: 0.12, by_hand: false };
+pub const PLAIN: Set =
+    Set { name: "print", font: FONTS[0], text: TEXT, lines: 22, script: Script::Latin, x: 30.0, turned: 0.7, tilt: (0.0, 0.0), shade: 0.12, by_hand: false };
 
 pub const SETS: [Set; 6] = [
     PLAIN,
@@ -105,22 +107,22 @@ pub const SETS: [Set; 6] = [
     Set { name: "photo", font: "caladea/Caladea-Regular.ttf", turned: 2.0, tilt: (14.0, 18.0), shade: 0.45, ..PLAIN },
     Set { name: "photo, steep", font: "liberation-serif/LiberationSerif-Regular.ttf", turned: -4.0, tilt: (-24.0, 28.0), shade: 0.5, ..PLAIN },
     Set { name: "by hand", font: "lxgw-wenkai-lite/LXGWWenKaiLite-Regular.ttf", turned: 0.4, by_hand: true, ..PLAIN },
-    Set { name: "right to left", font: "noto-sans-hebrew/NotoSansHebrew-Regular.ttf", text: HEBREW, script: Script::Hebrew, ..PLAIN },
+    Set { name: "right to left", font: "noto-sans-hebrew/NotoSansHebrew-Regular.ttf", text: HEBREW, lines: 10, script: Script::Hebrew, ..PLAIN },
 ];
 
 const LIGATURES: [(&str, char); 5] = [("ffi", '\u{fb03}'), ("ffl", '\u{fb04}'), ("ff", '\u{fb00}'), ("fi", '\u{fb01}'), ("fl", '\u{fb02}')];
 
 /// A page as it was set: the picture, and each line's letters with their boxes in it.
-struct Page {
-    picture: Picture,
-    lines: Vec<Vec<(String, Rect)>>,
+pub struct Page {
+    pub picture: Picture,
+    pub lines: Vec<Vec<(String, Rect)>>,
 }
 
 fn right_to_left(c: char) -> bool {
     ('\u{590}'..='\u{8ff}').contains(&c)
 }
 
-fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
+pub fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
     let face = Face::open(&fonts.join(s.font))?;
     let measure = face.letter(s.script.measure(), 1.0).ok_or("no letter to measure")?.0;
     let x_units = measure.iter().map(|p| p.bounding_box().y1).fold(0.0, f64::max);
@@ -132,7 +134,7 @@ fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
     let mut placed: Vec<Vec<(String, Vec<Vec<Point>>)>> = Vec::new();
     let mut widest = 0.0f64;
     let tremble = 0.010 * s.x;
-    for (row, line) in s.text.lines().map(str::trim).enumerate() {
+    for (row, line) in s.text().lines().enumerate() {
         let base = (row as f64 + 1.0) * leading;
         let line: String = if line.chars().any(right_to_left) { line.chars().rev().collect() } else { line.to_string() };
         let mut at = 0.0;
@@ -248,7 +250,7 @@ fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
 }
 
 /// A reading with the letters of the fonts, without the family of `own`.
-fn reading(kind: Kind, script: Script, own: Option<&str>, fonts: &Path) -> Reading {
+pub fn reading(kind: Kind, script: Script, own: Option<&str>, fonts: &Path) -> Reading {
     let mut out = Reading::new(kind);
     let family = own.and_then(|f| f.split('/').next());
     let mut n = 0;
@@ -270,7 +272,7 @@ fn reading(kind: Kind, script: Script, own: Option<&str>, fonts: &Path) -> Readi
 
 /// What was found, beside the truth.
 #[derive(Clone, Copy, Default)]
-struct Score {
+pub struct Score {
     letters: usize,
     found: usize,
     right: usize,
@@ -279,8 +281,14 @@ struct Score {
     alarms: usize,
 }
 
+impl Set {
+    pub fn text(&self) -> String {
+        self.text.lines().map(str::trim).cycle().take(self.lines).collect::<Vec<_>>().join("\n")
+    }
+}
+
 impl Score {
-    fn short(&self) -> String {
+    pub fn short(&self) -> String {
         let share = |n: usize| 100.0 * n as f64 / self.letters.max(1) as f64;
         let wrong = self.found - self.right;
         format!("found {:.1} right {:.1} (doubtful: {} of {wrong} wrong, {} right)", share(self.found), share(self.right), self.warned, self.alarms)
@@ -293,12 +301,16 @@ fn overlap(a: Rect, b: Rect) -> f64 {
     both / (a.area() + b.area() - both).max(1e-9)
 }
 
-/// Letters of the reading against boxes in the scan. Also which are right, for the picture.
-fn score(reading: &Reading, truth: &[Vec<(String, Rect)>], skip: usize) -> Score {
+/// Letters of the first page against boxes in its scan, without the first `skip` lines.
+pub fn score(reading: &Reading, truth: &[Vec<(String, Rect)>], skip: usize) -> Score {
+    score_of(reading, 0, truth, skip)
+}
+
+pub fn score_of(reading: &Reading, scan: usize, truth: &[Vec<(String, Rect)>], skip: usize) -> Score {
     let mut out = Score::default();
-    let Some(page) = reading.page(0) else { return out };
+    let Some(page) = reading.page(scan) else { return out };
     let mut seen: Vec<(Rect, String, f64)> = Vec::new();
-    for l in reading.lines(0) {
+    for l in reading.lines(scan) {
         for x in l.letters.iter() {
             let b = x.bounds;
             let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)].map(|c| page.to_scan(c.into()));
@@ -315,6 +327,9 @@ fn score(reading: &Reading, truth: &[Vec<(String, Rect)>], skip: usize) -> Score
             out.found += 1;
             let right = s.1 == *name;
             out.right += usize::from(right);
+            if !right && std::env::var_os("TRACE_BENCH_TEXT").is_some() {
+                eprint!(" {name}>{}", s.1);
+            }
             out.warned += usize::from(!right && s.2 >= DOUBTFUL);
             out.alarms += usize::from(right && s.2 >= DOUBTFUL);
         }
@@ -438,7 +453,7 @@ pub fn page(i: usize, out: &Path, fonts: &Path) -> Result<(), String> {
     let begun = Instant::now();
     reading.add(page.picture, Default::default(), Default::default(), &|| false).map_err(|e| e.to_string())?;
     let note = note(&reading, begun);
-    measure(s.name, reading, s.text, Some(&page.lines), out, fonts, &note)
+    measure(s.name, reading, &s.text(), Some(&page.lines), out, fonts, &note)
 }
 
 fn note(reading: &Reading, begun: Instant) -> String {
@@ -454,9 +469,9 @@ fn note(reading: &Reading, begun: Instant) -> String {
     )
 }
 
-/// A scan with its text in a file of the same name; `hand` or `greek` in the name of the folder
-/// or file says what it is.
-pub fn scan(path: &Path, out: &Path, fonts: &Path) -> Result<(), String> {
+/// A scan with its text in a file of the same name; `hand` or `greek` in the name of the file says
+/// what it is. Also its name and what the reading says of the page.
+pub fn open(path: &Path, fonts: &Path) -> Result<(String, Reading, String, String), String> {
     let gray = image::open(path).map_err(|e| e.to_string())?.to_luma8();
     let picture = Picture::new(gray.width(), gray.height(), gray.as_raw().iter().map(|v| 255 - v).collect()).map_err(|e| e.to_string())?;
     let name = path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
@@ -467,6 +482,11 @@ pub fn scan(path: &Path, out: &Path, fonts: &Path) -> Result<(), String> {
     let begun = Instant::now();
     reading.add(picture, Default::default(), Default::default(), &|| false).map_err(|e| format!("{name}: {e}"))?;
     let note = note(&reading, begun);
+    Ok((name, reading, text, note))
+}
+
+pub fn scan(path: &Path, out: &Path, fonts: &Path) -> Result<(), String> {
+    let (name, reading, text, note) = open(path, fonts)?;
     measure(&name, reading, &text, None, out, fonts, &note)
 }
 

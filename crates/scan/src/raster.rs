@@ -99,6 +99,30 @@ impl Field {
     }
 
     /// Gaussian blur; paper outside.
+    /// Moved by a part of a pixel or more; the size stays, and paper comes in.
+    pub fn slid(&self, dx: f64, dy: f64) -> Field {
+        let mut out = Field::new(self.w, self.h, 0.0);
+        let (x, y) = (dx.floor(), dy.floor());
+        let (px, py) = ((dx - x) as f32, (dy - y) as f32);
+        let w = self.w.max(1);
+        for (row, part_y) in [(y, 1.0 - py), (y + 1.0, py)] {
+            for (column, part_x) in [(x, 1.0 - px), (x + 1.0, px)] {
+                let part = part_x * part_y;
+                if part == 0.0 {
+                    continue;
+                }
+                let (to_x, from_x) = (column.max(0.0) as usize, (-column).max(0.0) as usize);
+                let (to_y, from_y) = (row.max(0.0) as usize, (-row).max(0.0) as usize);
+                for (target, source) in out.v.chunks_exact_mut(w).skip(to_y).zip(self.v.chunks_exact(w).skip(from_y)) {
+                    for (t, s) in target.iter_mut().skip(to_x).zip(source.iter().skip(from_x)) {
+                        *t += part * s;
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn blurred(&self, sigma: f64) -> Field {
         if !(sigma > 0.05) {
             return Field { w: self.w, h: self.h, v: self.v.clone() };

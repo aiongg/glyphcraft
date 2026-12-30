@@ -1,4 +1,4 @@
-//! `cargo xtask trace-bench [--out DIR] [--folder DIR] [--pages DIR] [--fonts DIR] [--only letters|pages]`
+//! `cargo xtask trace-bench [--out DIR] [--folder DIR] [--pages DIR] [--fonts DIR] [--only letters|pages|changes]`
 //!
 //! Letters drawn from the craft fonts, clean and as an old rough print (blur, spread, tilt,
 //! grain, stains and specks from a fixed seed), traced by the tracer of Filter > Trace Image and
@@ -11,8 +11,12 @@
 //! with six lines typed and with all of it. `--pages` adds the scans of a folder, each with its text
 //! in a `.txt` of the same name (`hand…` is handwriting, `…greek…` Greek).
 //!
+//! Then what a person changes on a page (see [`changes`]), each with its time, and the outlines of
+//! letters cut out of the scans of `--pages`, `letters-NAME.png`.
+//!
 //! Distances and widths are units of a letter whose capitals are 700 high.
 
+mod changes;
 mod draw;
 mod measure;
 mod pages;
@@ -99,6 +103,8 @@ struct Args {
     scan: Option<PathBuf>,
     page: Option<usize>,
     page_scan: Option<PathBuf>,
+    /// `page` for the changes on a page, or a scan whose letters are traced.
+    changes: Option<PathBuf>,
 }
 
 fn args() -> Result<Args, String> {
@@ -112,6 +118,7 @@ fn args() -> Result<Args, String> {
         scan: None,
         page: None,
         page_scan: None,
+        changes: None,
     };
     let mut rest = std::env::args().skip(1);
     while let Some(flag) = rest.next() {
@@ -125,6 +132,7 @@ fn args() -> Result<Args, String> {
             "--only" => a.only = Some(value),
             "--page" => a.page = Some(value.parse().map_err(|_| "--page needs a number")?),
             "--page-scan" => a.page_scan = Some(value.into()),
+            "--changes" => a.changes = Some(value.into()),
             "--scan" => a.scan = Some(value.into()),
             _ => return Err(format!("unknown option {flag}")),
         }
@@ -236,11 +244,21 @@ fn scans(folder: Option<&Path>) -> Vec<PathBuf> {
 
 /// Every page in a process of its own, all at once.
 fn read_pages(a: &Args) -> Result<(), String> {
-    let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let own = (0..pages::SETS.len()).map(|i| ("--page", i.to_string()));
     let scans = pages::scans(a.pages.as_deref()).into_iter().map(|p| ("--page-scan", p.display().to_string()));
-    let children: Vec<_> = own
-        .chain(scans)
+    at_once(a, own.chain(scans).collect())
+}
+
+/// The changes alone on the machine, for their times; then the letters of every scan.
+fn change_pages(a: &Args) -> Result<(), String> {
+    at_once(a, vec![("--changes", "page".to_string())])?;
+    at_once(a, pages::scans(a.pages.as_deref()).into_iter().map(|p| ("--changes", p.display().to_string())).collect())
+}
+
+fn at_once(a: &Args, parts: Vec<(&str, String)>) -> Result<(), String> {
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let children: Vec<_> = parts
+        .into_iter()
         .map(|(flag, value)| {
             let mut command = Command::new(&me);
             command.arg(flag).arg(&value).arg("--out").arg(&a.out).arg("--fonts").arg(&a.fonts);
@@ -269,11 +287,18 @@ fn run() -> Result<(), String> {
     if let Some(path) = &a.page_scan {
         return pages::scan(path, &a.out, &fonts);
     }
+    if let Some(what) = &a.changes {
+        return if what == Path::new("page") { changes::changes(&fonts) } else { changes::letters(what, &a.out, &fonts) };
+    }
     std::fs::create_dir_all(&a.out).map_err(|e| e.to_string())?;
-    if a.only.as_deref() != Some("letters") {
+    let only = |part: &str| a.only.as_deref().is_none_or(|o| o == part);
+    if only("pages") {
         read_pages(&a)?;
     }
-    if a.only.as_deref() == Some("pages") {
+    if only("changes") {
+        change_pages(&a)?;
+    }
+    if !only("letters") {
         return Ok(());
     }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
