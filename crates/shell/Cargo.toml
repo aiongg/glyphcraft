@@ -19,7 +19,7 @@ glyphcraft-craft-ext.workspace = true
 glyphcraft-host.workspace = true
 glyphcraft-render.workspace = true
 craft-atomic.workspace = true
-craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "platform", "automation", "automation-agents", "window", "dialogs", "quit"] }
+craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "platform", "automation", "automation-agents", "window", "dialogs", "quit", "theme-store"] }
 egui.workspace = true
 eframe.workspace = true
 # The clipboard of the system, for the windows eframe gives no paste to; the version egui uses.

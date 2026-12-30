@@ -5,11 +5,12 @@ use egui::{
 };
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::look::{DARK, LIGHT};
+use glyphcraft_kit::themes::Themes;
 use glyphcraft_kit::{Cx, Look, Value, accent, gap, json, size};
 use glyphcraft_widgets::color_pick::{hex, parse};
 
 use super::colors::Colors;
-use super::{row, set, setting, switch, text};
+use super::{line, row, set, setting, switch, text};
 
 const MODE: &str = "appearance.mode";
 const ACCENT: &str = "appearance.accent";
@@ -37,7 +38,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
             switch(ui, cx, all, "White Glyphs View", "appearance.alwaysLightModeFontView");
         });
         line(ui);
-        row(ui, "Accent Color", 34.0, |ui| accents(ui, cx, value(ACCENT), colors));
+        row(ui, "Accent Color", 34.0, |ui| accents(ui, cx, value(ACCENT), is_set(all, ACCENT), colors));
         row(ui, "Text Size", 34.0, |ui| {
             ui.spacing_mut().item_spacing.x = gap::XS;
             for (name, key, high) in [("Normal", "normal", 14.0), ("Large", "large", 17.0), ("Larger", "larger", 20.0)] {
@@ -67,9 +68,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], colors: &mut Colors) {
     });
 }
 
-fn line(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), gap::S), Sense::hover());
-    ui.painter().hline(rect.x_range(), rect.center().y, Look::of(ui).rule());
+fn is_set(all: &[Value], id: &str) -> bool {
+    setting(all, id).and_then(|one| one.get("isSet")).and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// A choice that is a picture: gray ground while it is the one, its name under the pointer.
@@ -97,10 +97,13 @@ fn mode(ui: &mut Ui, name: &str, key: &str, on: bool) -> Response {
     }
     let picture = Rect::from_min_size(pos2(rect.center().x - PICTURE.x / 2.0, rect.top() + 6.0), PICTURE);
     let middle = picture.center().x;
+    // In the colors of the themes chosen for light and for dark.
+    let (light, dark) = Themes::of(ui.ctx()).chosen();
+    let (light, dark) = (light.unwrap_or(LIGHT), dark.unwrap_or(DARK));
     let (first, second) = match key {
-        "light" => (LIGHT, LIGHT),
-        "dark" => (DARK, DARK),
-        _ => (LIGHT, DARK),
+        "light" => (light, light),
+        "dark" => (dark, dark),
+        _ => (light, dark),
     };
     for (side, part) in [(first, true), (second, false)] {
         let half = match part {
@@ -136,14 +139,28 @@ fn nodes(ui: &Ui, rect: Rect, half: f32) {
 }
 
 /// The ready colors as dots, and one that opens the picker for a color of one's own.
-fn accents(ui: &mut Ui, cx: &Cx<'_>, value: &str, colors: &mut Colors) {
+fn accents(ui: &mut Ui, cx: &Cx<'_>, value: &str, chosen: bool, colors: &mut Colors) {
     ui.spacing_mut().item_spacing.x = 4.0;
     let [r, g, b, _] = parse(value);
-    let now = Color32::from_rgb(r, g, b);
-    let ready = accent::READY.iter().position(|(_, color)| *color == now);
+    let themes = Themes::of(ui.ctx());
+    // The first dot is the theme's own color, which counts until another is chosen and is the way back to it.
+    let theme = if themes.own { LIGHT.fill } else { themes.accent };
+    let now = chosen.then(|| Color32::from_rgb(r, g, b));
+    // With the app's own theme its color is the first of the ready ones.
+    let ready = |color: Color32| now == Some(color) || now.is_none() && color == theme;
+    let skip = usize::from(themes.own);
+    let marked = now.is_none() || accent::READY.iter().skip(skip).any(|(_, color)| ready(*color)) || themes.own && now == Some(theme);
     let picking = colors.picks(ACCENT);
-    for (at, (name, color)) in accent::READY.iter().enumerate() {
-        let (rect, response) = dot(ui, &format!("Accent Color {name}"), name, ready == Some(at) && !picking);
+    let first = if themes.own { "Accent Color Wine" } else { "Accent Color of the Theme" };
+    let tip = if themes.own { "Wine" } else { "Theme's Color" };
+    let (rect, response) = dot(ui, first, tip, (now.is_none() || themes.own && now == Some(theme)) && !picking);
+    ui.painter().circle_filled(rect.center(), DOT, theme);
+    if response.clicked() {
+        colors.leave();
+        set(cx, ACCENT, Value::Null);
+    }
+    for (name, color) in accent::READY.iter().skip(skip) {
+        let (rect, response) = dot(ui, &format!("Accent Color {name}"), name, now == Some(*color) && !picking);
         ui.painter().circle_filled(rect.center(), DOT, *color);
         if response.clicked() {
             colors.leave();
@@ -151,10 +168,10 @@ fn accents(ui: &mut Ui, cx: &Cx<'_>, value: &str, colors: &mut Colors) {
             set(cx, ACCENT, json!(hex([r, g, b, a])));
         }
     }
-    let (rect, response) = dot(ui, "Custom Accent Color", "Choose a Color", ready.is_none() || picking);
+    let (rect, response) = dot(ui, "Custom Accent Color", "Choose a Color", !marked || picking);
     wheel(ui, rect);
     // One's own color inside the ring of all hues.
-    if ready.is_none() {
+    if let Some(now) = now.filter(|_| !marked) {
         ui.painter().circle_filled(rect.center(), DOT - 4.0, now);
     }
     colors.pick_at(ui, cx, ACCENT, value, false, &response);

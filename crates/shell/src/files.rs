@@ -1,6 +1,7 @@
 //! Opening and saving, with the file windows of the system.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use craft::dialogs::service::{FilePanels, FileService};
 use craft::host::{Files as _, PickId, PickRequest, Picked, Wake};
@@ -39,7 +40,7 @@ enum For {
 }
 
 pub struct Files {
-    service: FileService,
+    service: Arc<FileService>,
     pub panels: FilePanels,
     /// The file window that is open.
     asked: Option<(PickId, Whose, For)>,
@@ -51,7 +52,14 @@ impl Files {
     pub fn new(ctx: &egui::Context) -> Files {
         let ctx = ctx.clone();
         let (service, panels) = FileService::new(Wake::new(move || ctx.request_repaint()));
+        let service = Arc::new(service);
         Files { service, panels, asked: None, offered: Vec::new() }
+    }
+
+    /// What craft's own steps open and read files with, such as adding a theme.
+    pub fn host(&self) -> Arc<craft::host::Host> {
+        let app = craft::host::AppInfo { id: crate::themes::APP, name: "GlyphCraft", version: env!("CARGO_PKG_VERSION") };
+        Arc::new(craft::host::Host::builder(app).files(Arc::clone(&self.service) as Arc<dyn craft::host::Files>).build())
     }
 
     /// Answers the next file window without showing it (the control channel).

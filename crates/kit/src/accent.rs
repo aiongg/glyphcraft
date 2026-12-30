@@ -20,13 +20,13 @@ const WORDS_HIGH: f64 = 7.0;
 /// The least contrast of a button in the accent with the dark panel it lies on.
 const APART: f64 = 2.0;
 
-fn contrast(a: Color32, b: Color32) -> f64 {
+pub(crate) fn contrast(a: Color32, b: Color32) -> f64 {
     let color = |c: Color32| Rgba([c.r(), c.g(), c.b(), u8::MAX]);
     contrast_ratio(color(a), color(b))
 }
 
 /// `part` of `over`, the rest `under`.
-fn mix(under: Color32, over: Color32, part: f32) -> Color32 {
+pub(crate) fn mix(under: Color32, over: Color32, part: f32) -> Color32 {
     let channel = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * part).round() as u8;
     rgb(channel(under.r(), over.r()), channel(under.g(), over.g()), channel(under.b(), over.b()))
 }
@@ -49,6 +49,12 @@ fn dark(own: Look, chosen: Color32, least: f64) -> Look {
     let soft = mix(own.paper, fill, 0.4);
     let hold = toward(chosen, Color32::WHITE, |hold| contrast(hold, own.pane) >= least && contrast(hold, soft) >= least);
     Look { hold, soft, fill, on_hold: Color32::WHITE, ..own }
+}
+
+/// `own` with the accent `chosen`, for people who asked for more contrast when `high`.
+pub(crate) fn on(own: Look, chosen: Color32, high: bool) -> Look {
+    let least = if high { WORDS_HIGH } else { WORDS };
+    if own.is_dark() { dark(own, chosen, least) } else { light(own, chosen, least) }
 }
 
 /// The looks of the window with the accent `chosen`: light, dark, and both for people who asked for more contrast.

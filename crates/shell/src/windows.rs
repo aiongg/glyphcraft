@@ -7,9 +7,11 @@
 
 use craft::ui::contract::Props as _;
 use craft::ui::contract::ShowContainer as _;
+use craft::ui::runtime::env::WindowKey;
 use craft::ui::runtime::memory::SaveKey;
 use craft::ui::runtime::windows::{WindowAction, WindowHost};
 use craft::ui::shell::DocumentWindow;
+use craft::ui::shell::WindowDialogs;
 use egui::{Context, Rect, Ui, Vec2, ViewportCommand, ViewportId};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::{Desk, Value, is_code_name, json, plain};
@@ -22,6 +24,9 @@ use crate::finishing;
 use crate::saving::BEING_SAVED;
 use crate::window::{self, Window};
 use crate::{apart, surfaces};
+
+/// Settings in the list.
+pub(crate) const SETTINGS: &str = "22.2.2";
 
 /// The windows and which of them stands where.
 #[derive(Default)]
@@ -430,6 +435,16 @@ impl App {
         pressed
     }
 
+    /// craft's own questions and messages, such as those about a theme file, over the first window. While Settings is
+    /// open its dialog draws them.
+    fn show_craft_questions(&mut self, ui: &mut Ui) {
+        let settings = |window: &Window| window.open.contains(&SETTINGS);
+        let first = self.windows.order.first() == Some(&self.window.id);
+        if first && !settings(&self.window) && !self.beside.iter().any(settings) {
+            WindowDialogs::of(ui.ctx(), &WindowKey::main()).with(|host| host.run(ui));
+        }
+    }
+
     /// Draws the window in hand. `true` when it was pressed or typed in.
     fn window_body(&mut self, ui: &mut Ui) -> bool {
         let viewport = ui.ctx().viewport_id();
@@ -452,6 +467,7 @@ impl App {
         finishing::keep_close_key(ui);
         self.keep_row_keys(ui.ctx());
         window::show(ui, self);
+        self.show_craft_questions(ui);
         self.drop_tab();
         let ctx = ui.ctx();
         // Only a list keeps the arrow keys for itself; a field does too, but takes its own words from the clipboard.
