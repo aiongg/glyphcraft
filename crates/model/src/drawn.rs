@@ -110,7 +110,7 @@ mod tests {
     #[test]
     fn a_glyph_with_an_empty_part_does_not_count() {
         let mut font = Font::new("Test");
-        for (name, codes) in [("space", vec![0x20]), ("a", vec![0x61]), ("acutecomb", vec![0x301]), ("aacute", vec![0xE1])] {
+        for (name, codes) in [("acutecomb", vec![0x301]), ("aacute", vec![0xE1])] {
             font.add_glyph(name, codes, 500.0).unwrap();
         }
         font.glyph_mut("a").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));

@@ -54,6 +54,17 @@ pub fn font_languages(font: &Font) -> Vec<String> {
     ids
 }
 
+/// Keeps `ids` as the languages and character sets of `font`.
+pub fn keep_languages(font: &mut Font, ids: &[String]) -> std::result::Result<(), String> {
+    let data = &mut Arc::make_mut(&mut font.info).user_data;
+    if ids.is_empty() {
+        record::remove(data, LANGUAGES_RECORD);
+        return Ok(());
+    }
+    record::put(data, record::Kind::Made, LANGUAGES_RECORD, &json!(ids)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// What the Languages section lists by choice: what the user settings keep, then what the active document's font keeps.
 pub fn visible_scripts(s: &Session) -> Result<Vec<String>> {
     let mut out = set_scripts(s)?;

@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::settings::Reserved;
 use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_model::{Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -252,6 +253,17 @@ fn added_glyph_sets_bring_each_missing_glyph_once_and_undo_takes_all_back() {
 fn every_offered_glyph_set_counts_as_its_missing_glyphs_do() {
     let mut s = Session::with_document();
     run(&mut s, "fontView.addGlyphSets", json!({"entries": ["latin/cs", "greek/el"], "missing": true}));
+    // A have number counts only what is drawn.
+    s.edit("Draw", |font| {
+        for i in 0..font.glyphs.len() {
+            let Some(mut glyph) = font.glyphs.get_mut_at(i) else { continue };
+            for layer in &mut glyph.layers {
+                layer.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
     // With languages chosen, the entry of their script stands for those alone.
     run(&mut s, "fontView.setVisibleScripts", json!({"hide": ["latin/cs", "greek/el"]}));
     let list = run(&mut s, "fontView.listGlyphSets", json!({}));
