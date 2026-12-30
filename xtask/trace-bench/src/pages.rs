@@ -98,8 +98,18 @@ pub struct Set {
     pub by_hand: bool,
 }
 
-pub const PLAIN: Set =
-    Set { name: "print", font: FONTS[0], text: TEXT, lines: 22, script: Script::Latin, x: 30.0, turned: 0.7, tilt: (0.0, 0.0), shade: 0.12, by_hand: false };
+pub const PLAIN: Set = Set {
+    name: "print",
+    font: FONTS[0],
+    text: TEXT,
+    lines: 22,
+    script: Script::Latin,
+    x: 30.0,
+    turned: 0.7,
+    tilt: (0.0, 0.0),
+    shade: 0.12,
+    by_hand: false,
+};
 
 pub const SETS: [Set; 6] = [
     PLAIN,

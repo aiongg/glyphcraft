@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use glyphcraft_geom::{BezPath, ParamCurve, Point, Shape as _};
+use glyphcraft_geom::{Affine, BezPath, ParamCurve, Point, Shape as _};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -34,6 +34,10 @@ const FONT_UNLIKE: f64 = 0.35;
 const RARE_CASE: f64 = 0.025;
 const RARE_ACCENT: f64 = 0.04;
 const RARE_MARK: f64 = 0.03;
+const RARE_SMALL_CAPITAL: f64 = 0.035;
+/// All of these grow by this share for each point of cost that the page is unlike the fonts: larger
+/// names fewer rare letters on Fraktur and handwriting.
+const RARE_UNLIKE: f64 = 5.0;
 /// Added for a capital or a figure after a small letter of the same word.
 const CASE_IN_WORD: f64 = 0.06;
 /// Cost of a piece that is no letter; a small one costs less.
@@ -88,9 +92,14 @@ const WIDE: &str = "mwMWωφψῶώHNGOQDCAUVXBRKΘΤ—æœÆŒшщжюыфмШ
 enum Class {
     Small,
     Capital,
+    /// A capital of the height of small letters, see [`small_forms`].
+    SmallCapital,
     Figure,
     Other,
 }
+
+/// Ends the name of a small capital inside this module: outside it is the capital.
+const SMALL: char = '\u{0}';
 
 /// All names of a reading, by number.
 #[derive(Clone, Default)]
@@ -111,7 +120,18 @@ impl Names {
     }
 
     pub fn text(&self, n: u32) -> &str {
-        self.list.get(n as usize).map_or("", |e| e.0.as_str())
+        self.list.get(n as usize).map_or("", |e| e.0.trim_end_matches(SMALL))
+    }
+
+    /// The name without the mark of a small capital.
+    fn plain(&mut self, n: u32) -> u32 {
+        match self.list.get(n as usize) {
+            Some(e) if e.0.ends_with(SMALL) => {
+                let text = self.text(n).to_string();
+                self.number(&text)
+            }
+            _ => n,
+        }
     }
 
     fn class(&self, n: u32) -> Class {
@@ -124,6 +144,9 @@ impl Names {
 }
 
 fn class(name: &str) -> Class {
+    if name.ends_with(SMALL) {
+        return Class::SmallCapital;
+    }
     match name.chars().next() {
         Some(c) if c.is_lowercase() => Class::Small,
         Some(c) if c.is_uppercase() => Class::Capital,
@@ -134,7 +157,13 @@ fn class(name: &str) -> Class {
 
 fn rarity(name: &str) -> f64 {
     let first = name.chars().next().unwrap_or(' ');
-    let case = if first.is_uppercase() || first.is_numeric() { RARE_CASE } else { 0.0 };
+    let case = if name.ends_with(SMALL) {
+        RARE_SMALL_CAPITAL
+    } else if first.is_uppercase() || first.is_numeric() {
+        RARE_CASE
+    } else {
+        0.0
+    };
     let accent = if name.nfd().nth(1).is_some_and(is_combining_mark) { RARE_ACCENT } else { 0.0 };
     let mark = if (!first.is_alphanumeric() && !".,;:-’".contains(first)) || matches!(name, "ſ" | "æ" | "œ" | "Æ") { RARE_MARK } else { 0.0 };
     case + accent + mark
@@ -152,6 +181,30 @@ pub(crate) struct Shape {
     pub font: u16,
     pub look: Box<[f32]>,
     pub width: f64,
+    /// Made by [`small_forms`]: says nothing about how like the font is to the page.
+    pub made: bool,
+}
+
+/// Forms that few fonts have as characters of their own, made from those they have: capitals and
+/// figures of the height of small letters, which is also how a line in capitals alone is measured,
+/// and old-style figures that hang below the line.
+pub(crate) fn small_forms(name: &str, paths: &[BezPath], x_height: f64) -> Vec<(String, Vec<BezPath>)> {
+    let mut all = name.chars();
+    let (Some(c), None) = (all.next(), all.next()) else { return Vec::new() };
+    let Some(top) = paths.iter().map(|p| p.bounding_box().y1).reduce(f64::max).filter(|t| *t > 1.1 * x_height) else { return Vec::new() };
+    let moved = |a: Affine| paths.iter().map(|p| a * p.clone()).collect::<Vec<_>>();
+    let small = || moved(Affine::scale(x_height / top));
+    if c.is_uppercase() {
+        return vec![(format!("{c}{SMALL}"), small())];
+    }
+    if !c.is_ascii_digit() {
+        return Vec::new();
+    }
+    let mut out = vec![(name.to_string(), small())];
+    if "34579".contains(c) {
+        out.push((name.to_string(), moved(Affine::translate((0.0, x_height - top)))));
+    }
+    out
 }
 
 /// How an outline looks, and its width in x-heights; `None` if it is empty or far too large.
@@ -216,7 +269,7 @@ pub(crate) fn nearest_fonts(rows: &[&Row], shapes: &[Shape]) -> (Vec<u16>, f64) 
     let mut sums = vec![(0.0f64, 0u32); fonts];
     for c in clear.iter().step_by(clear.len().div_ceil(80).max(1)) {
         let mut best = vec![f64::MAX; fonts];
-        for s in shapes {
+        for s in shapes.iter().filter(|s| !s.made) {
             if let Some(b) = best.get_mut(s.font as usize) {
                 *b = b.min(cost(c, &s.look, s.width));
             }
@@ -232,7 +285,8 @@ pub(crate) fn nearest_fonts(rows: &[&Row], shapes: &[Shape]) -> (Vec<u16>, f64) 
 }
 
 /// For each candidate the names whose letters in the fonts are most like it, best first.
-pub(crate) fn by_fonts(row: &Row, shapes: &[&Shape], names: &Names) -> Vec<Vec<(u32, f64)>> {
+pub(crate) fn by_fonts(row: &Row, shapes: &[&Shape], names: &Names, unlike: f64) -> Vec<Vec<(u32, f64)>> {
+    let rare = 1.0 + RARE_UNLIKE * unlike;
     row.candidates
         .iter()
         .map(|c| {
@@ -242,7 +296,7 @@ pub(crate) fn by_fonts(row: &Row, shapes: &[&Shape], names: &Names) -> Vec<Vec<(
                 if !(0.25..4.0).contains(&(c.width.max(0.02) / s.width.max(0.02))) {
                     continue;
                 }
-                let v = cost(c, &s.look, s.width) + names.rarity(s.name);
+                let v = cost(c, &s.look, s.width) + rare * names.rarity(s.name);
                 best.entry(s.name).and_modify(|b| *b = b.min(v)).or_insert(v);
             }
             let mut list: Vec<(u32, f64)> = best.into_iter().collect();
@@ -348,7 +402,9 @@ pub(crate) struct Named {
 
 fn step(from: Option<Class>, to: Class) -> f64 {
     match (from, to) {
-        (Some(Class::Small), Class::Capital | Class::Figure) | (Some(Class::Figure), Class::Small | Class::Capital) => CASE_IN_WORD,
+        (Some(Class::Small), Class::Capital | Class::SmallCapital | Class::Figure)
+        | (Some(Class::SmallCapital), Class::Small | Class::Capital)
+        | (Some(Class::Figure), Class::Small | Class::Capital | Class::SmallCapital) => CASE_IN_WORD,
         _ => 0.0,
     }
 }
@@ -381,8 +437,15 @@ fn choices(i: usize, fonts: &[Vec<(u32, f64)>], learned: &BTreeMap<u32, Vec<f64>
 }
 
 /// Names without typed text: the cheapest way through the line.
-pub(crate) fn suggest(row: &Row, names: &Names, fonts: &[Vec<(u32, f64)>], learned: &BTreeMap<u32, Vec<f64>>, word_gap: f64, unlike: f64) -> Vec<Named> {
-    const CLASSES: [Class; 4] = [Class::Small, Class::Capital, Class::Figure, Class::Other];
+pub(crate) fn suggest(
+    row: &Row,
+    names: &mut Names,
+    fonts: &[Vec<(u32, f64)>],
+    learned: &BTreeMap<u32, Vec<f64>>,
+    word_gap: f64,
+    unlike: f64,
+) -> Vec<Named> {
+    const CLASSES: [Class; 5] = [Class::Small, Class::Capital, Class::SmallCapital, Class::Figure, Class::Other];
     /// The way to a place whose last letter has a class.
     #[derive(Clone, Copy)]
     struct Way {
@@ -456,7 +519,7 @@ pub(crate) fn suggest(row: &Row, names: &Names, fonts: &[Vec<(u32, f64)>], learn
                 .map(Vec::as_slice)
                 .unwrap_or_default()
                 .iter()
-                .filter(|o| o.0 != name)
+                .filter(|o| names.text(o.0) != names.text(name))
                 .map(|o| o.1 + step(from, names.class(o.0)))
                 .fold(f64::MAX, f64::min);
             let doubt = if pinned {
@@ -471,6 +534,9 @@ pub(crate) fn suggest(row: &Row, names: &Names, fonts: &[Vec<(u32, f64)>], learn
         at = way.before;
     }
     out.reverse();
+    for n in &mut out {
+        n.name = names.plain(n.name);
+    }
     out
 }
 

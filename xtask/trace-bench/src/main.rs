@@ -103,7 +103,7 @@ struct Args {
     scan: Option<PathBuf>,
     page: Option<usize>,
     page_scan: Option<PathBuf>,
-    /// `page` for the changes on a page, or a scan whose letters are traced.
+    /// `page` for the changes on a page, `damaged` for pages without letters, or a scan whose letters are traced.
     changes: Option<PathBuf>,
 }
 
@@ -252,7 +252,13 @@ fn read_pages(a: &Args) -> Result<(), String> {
 /// The changes alone on the machine, for their times; then the letters of every scan.
 fn change_pages(a: &Args) -> Result<(), String> {
     at_once(a, vec![("--changes", "page".to_string())])?;
-    at_once(a, pages::scans(a.pages.as_deref()).into_iter().map(|p| ("--changes", p.display().to_string())).collect())
+    at_once(
+        a,
+        std::iter::once("damaged".to_string())
+            .chain(pages::scans(a.pages.as_deref()).into_iter().map(|p| p.display().to_string()))
+            .map(|p| ("--changes", p))
+            .collect(),
+    )
 }
 
 fn at_once(a: &Args, parts: Vec<(&str, String)>) -> Result<(), String> {
@@ -288,7 +294,11 @@ fn run() -> Result<(), String> {
         return pages::scan(path, &a.out, &fonts);
     }
     if let Some(what) = &a.changes {
-        return if what == Path::new("page") { changes::changes(&fonts) } else { changes::letters(what, &a.out, &fonts) };
+        return match what.to_str() {
+            Some("page") => changes::changes(&fonts),
+            Some("damaged") => changes::damaged(&fonts),
+            _ => changes::letters(what, &a.out, &fonts),
+        };
     }
     std::fs::create_dir_all(&a.out).map_err(|e| e.to_string())?;
     let only = |part: &str| a.only.as_deref().is_none_or(|o| o == part);

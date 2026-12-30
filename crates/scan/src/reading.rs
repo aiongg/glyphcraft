@@ -168,8 +168,12 @@ impl Reading {
             if shapes.len() >= MOST_SHAPES {
                 break;
             }
-            if let Some((look, width)) = names::drawn(&paths, x_height) {
-                shapes.push(Shape { name: self.names.number(&names::plain(name)), font, look, width });
+            let name = names::plain(name);
+            let small = names::small_forms(&name, &paths, x_height);
+            for (i, (name, paths)) in std::iter::once((name, paths)).chain(small).enumerate() {
+                if let Some((look, width)) = names::drawn(&paths, x_height) {
+                    shapes.push(Shape { name: self.names.number(&name), font, look, width, made: i > 0 });
+                }
             }
         }
         shapes.len() - before
@@ -312,7 +316,7 @@ impl Reading {
             if cancel() {
                 return Err(Error::Cancelled);
             }
-            let fonts = Arc::new(names::by_fonts(&row, &shapes, &self.names));
+            let fonts = Arc::new(names::by_fonts(&row, &shapes, &self.names, unlike));
             let learned = self.models.iter().map(|(&n, m)| (n, Arc::new(m.costs(&row)))).collect();
             lines.push(Lined { row: Arc::new(row), fonts, learned, typed: None, named: Vec::new(), missing: Vec::new(), letters: Arc::default() });
         }
@@ -324,7 +328,7 @@ impl Reading {
         let Some(s) = self.scans.get_mut(scan) else { return };
         for (_, l) in s.lines.iter_mut().enumerate().filter(|(i, l)| l.typed.is_none() && only.is_none_or(|o| o == *i)) {
             let learned: BTreeMap<u32, Vec<f64>> = l.learned.iter().map(|(&n, v)| (n, v.to_vec())).collect();
-            l.named = names::suggest(&l.row, &self.names, &l.fonts, &learned, s.word_gap, s.unlike);
+            l.named = names::suggest(&l.row, &mut self.names, &l.fonts, &learned, s.word_gap, s.unlike);
             l.missing.clear();
             l.letters = Arc::new(letters(&s.ink, l, &self.names, s.word_gap));
         }
@@ -513,11 +517,8 @@ impl Reading {
             }
         }
         let before = self.names_of(&[(scan, line)]);
-        let fonts: Vec<&Shape> = match self.scans.get(scan) {
-            Some(s) => self.shapes.iter().filter(|x| s.fonts.contains(&x.font)).collect(),
-            None => Vec::new(),
-        };
-        let by_fonts = Arc::new(names::by_fonts(&row, &fonts, &self.names));
+        let fonts: Vec<&Shape> = self.shapes.iter().filter(|x| s.fonts.contains(&x.font)).collect();
+        let by_fonts = Arc::new(names::by_fonts(&row, &fonts, &self.names, s.unlike));
         let learned = self.models.iter().map(|(&n, m)| (n, Arc::new(m.costs(&row)))).collect();
         let Some(s) = self.scans.get_mut(scan) else { return false };
         s.repairs.push(repair);
@@ -715,5 +716,117 @@ fn text(letters: &[Letter]) -> String {
         names::typed(&line).iter().map(|t| if t.space() { format!(" {}", t.text) } else { t.text.clone() }).collect()
     } else {
         line
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GO_ON: &dyn Fn() -> bool = &|| false;
+
+    /// Letters of straight strokes on a grid of 4 by 8 units, the x-height 4 and the ascenders 7,
+    /// each as boxes from the foot up.
+    fn strokes(c: char) -> Vec<(f64, f64, f64, f64)> {
+        match c {
+            'n' => vec![(0.0, 0.0, 1.0, 4.0), (3.0, 0.0, 4.0, 4.0), (0.0, 3.0, 4.0, 4.0)],
+            'u' => vec![(0.0, 0.0, 1.0, 4.0), (3.0, 0.0, 4.0, 4.0), (0.0, 0.0, 4.0, 1.0)],
+            'o' => vec![(0.0, 0.0, 1.0, 4.0), (3.0, 0.0, 4.0, 4.0), (0.0, 0.0, 4.0, 1.0), (0.0, 3.0, 4.0, 4.0)],
+            'c' => vec![(0.0, 0.0, 1.0, 4.0), (0.0, 0.0, 3.5, 1.0), (0.0, 3.0, 3.5, 4.0)],
+            'z' => vec![(0.0, 0.0, 3.5, 1.0), (0.0, 3.0, 3.5, 4.0), (1.3, 0.0, 2.3, 4.0)],
+            'h' => vec![(0.0, 0.0, 1.0, 7.0), (3.0, 0.0, 4.0, 4.0), (0.0, 3.0, 4.0, 4.0)],
+            'd' => vec![(3.0, 0.0, 4.0, 7.0), (0.0, 0.0, 1.0, 4.0), (0.0, 0.0, 4.0, 1.0), (0.0, 3.0, 4.0, 4.0)],
+            'l' => vec![(0.0, 0.0, 1.0, 7.0)],
+            'p' => vec![(0.0, -3.0, 1.0, 4.0), (3.0, 0.0, 4.0, 4.0), (0.0, 0.0, 4.0, 1.0), (0.0, 3.0, 4.0, 4.0)],
+            _ => Vec::new(),
+        }
+    }
+
+    const LINES: [&str; 6] =
+        ["ould no nun pod", "zoo colon hold un", "pond lunch cold", "no hound could plunch", "cloud zolph undu", "hold on no cold pool"];
+
+    /// The lines turned by 1.5 degrees, on paper that darkens to one side.
+    fn page() -> Picture {
+        const UNIT: f64 = 7.0;
+        let (w, h) = (900usize, 640usize);
+        let mut boxes = Vec::new();
+        for (row, line) in LINES.iter().enumerate() {
+            let (mut x, base) = (60.0, 100.0 + 90.0 * row as f64);
+            for c in line.chars() {
+                let own = strokes(c);
+                let wide = own.iter().map(|b| b.2).fold(0.0, f64::max);
+                boxes.extend(own.into_iter().map(|b| (x + b.0 * UNIT, base - b.3 * UNIT, x + b.2 * UNIT, base - b.1 * UNIT)));
+                x += if wide == 0.0 { 3.0 * UNIT } else { (wide + 1.0) * UNIT };
+            }
+        }
+        let (sin, cos) = 1.5f64.to_radians().sin_cos();
+        let ink = (0..w * h).map(|i| {
+            let (x, y) = ((i % w) as f64 - 450.0, (i / w) as f64 - 320.0);
+            let (u, v) = (x * cos + y * sin + 450.0, y * cos - x * sin + 320.0);
+            let inked = boxes.iter().any(|b| (b.0..b.2).contains(&u) && (b.1..b.3).contains(&v));
+            (if inked { 210 } else { 20 }) + (i % w / 30) as u8
+        });
+        Picture::new(w as u32, h as u32, ink.collect()).unwrap()
+    }
+
+    fn with_letters() -> Reading {
+        let mut r = Reading::new(Kind::Print);
+        let letters = ["n", "u", "o", "c", "z", "h", "d", "l", "p"].map(|name| {
+            let own = strokes(name.chars().next().unwrap());
+            (name, own.into_iter().map(|b| glyphcraft_geom::Shape::to_path(&Rect::new(b.0, b.1, b.2, b.3), 0.1)).collect())
+        });
+        assert_eq!(r.compare_with(0, 4.0, letters), 9);
+        r
+    }
+
+    #[test]
+    fn a_known_page_is_read_and_changes_keep_what_was_typed() {
+        let mut r = with_letters();
+        r.add(page(), Default::default(), Default::default(), GO_ON).unwrap();
+        let text = |r: &Reading| r.lines(0).iter().map(|l| l.text.clone()).collect::<Vec<_>>();
+        assert_eq!(text(&r), LINES);
+
+        // A typed line wins over what was read, and its neighbours stay.
+        r.type_line(0, 1, Some("zoo colon hold nn"));
+        assert_eq!(r.lines(0)[1].text, "zoo colon hold nn");
+        assert_eq!(r.lines(0)[2].text, LINES[2]);
+        // A letter named by hand stays named after a new angle and a new threshold.
+        let at = r.page(0).unwrap().to_scan(r.lines(0)[4].letters[0].bounds.center());
+        assert!(r.repair(0, Repair { at, change: Change::Name("K".into()) }));
+        let (page, ink) = r.settings(0).unwrap();
+        let angle = r.page(0).unwrap().angle - 0.3;
+        r.set(0, page::Settings { angle: Some(angle), ..page }, ink::Settings { threshold: Some(0.5), ..ink }, GO_ON).unwrap();
+        assert_eq!(r.lines(0)[1].typed.as_deref(), Some("zoo colon hold nn"));
+        assert!(r.lines(0)[4].text.starts_with('K'), "{}", r.lines(0)[4].text);
+
+        // Running text finds its lines, and the pieces cut out are the letters.
+        r.paste(0, &LINES.join(" "), GO_ON).unwrap();
+        assert_eq!(r.lines(0).iter().map(|l| l.typed.clone().unwrap_or_default()).collect::<Vec<_>>(), LINES);
+        let cut = r.cut((0, 2, 0), 40.0).unwrap();
+        assert!((cut.anchor.y - 0.75 * 40.0).abs() < 14.0 && (cut.type_px - 60.0).abs() < 4.0, "{:?} {}", cut.anchor, cut.type_px);
+    }
+
+    #[test]
+    fn damaged_and_huge_pages_give_an_error() {
+        assert_eq!(Picture::new(1 << 20, 1 << 20, Vec::new()), Err(Error::TooLarge));
+        let noise = |i: u32| (i.wrapping_mul(0x9e37_79b1) >> 13) as u8;
+        type Ink<'a> = &'a dyn Fn(u32) -> u8;
+        let pages: [(u32, u32, Ink); 6] =
+            [(1, 1, &|_| 255), (3000, 1, &noise), (1, 3000, &noise), (600, 600, &|_| 0), (600, 600, &|_| 255), (600, 600, &noise)];
+        for (w, h, ink) in pages {
+            let mut r = with_letters();
+            let picture = Picture::new(w, h, (0..w * h).map(ink).collect()).unwrap();
+            let done = r.add(picture, Default::default(), Default::default(), GO_ON);
+            assert!(done.is_ok() == (r.scans() == 1), "{w} x {h}");
+            // Nothing here may panic, with or without a page.
+            r.type_line(0, 0, Some("no line is here"));
+            r.repair(0, Repair { at: Point::new(f64::NAN, -1e9), change: Change::Split(None) });
+            assert!(r.cut((0, 9, 9), 30.0).is_err());
+        }
+        let mut r = with_letters();
+        let odd = page::Settings { angle: Some(f64::NAN), ..Default::default() };
+        assert!(r.add(page(), odd, Default::default(), GO_ON).is_err());
+        assert_eq!(r.add(page(), Default::default(), Default::default(), &|| true), Err(Error::Cancelled));
+        assert_eq!(r.scans(), 0);
     }
 }

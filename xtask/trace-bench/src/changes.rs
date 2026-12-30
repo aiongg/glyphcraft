@@ -73,8 +73,12 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
     repaired(&r, "split at a place", 2, |l| Change::Split(Some(at(&r, Point::new(l.bounds.x0 + 0.3 * l.bounds.width(), l.bounds.center().y)))));
     repaired(&r, "joined with the next", 0, |_| Change::JoinNext);
     repaired(&r, "no letter", 1, |_| Change::NotALetter);
-    repaired(&r, "right side dragged in", 0, |l| Change::Drag(Side::Right, at(&r, Point::new(l.bounds.x0 + 0.5 * l.bounds.width(), l.bounds.center().y))));
-    repaired(&r, "right side dragged out", 0, |l| Change::Drag(Side::Right, at(&r, Point::new(l.bounds.x1 + 0.9 * l.bounds.width(), l.bounds.center().y))));
+    repaired(&r, "right side dragged in", 0, |l| {
+        Change::Drag(Side::Right, at(&r, Point::new(l.bounds.x0 + 0.5 * l.bounds.width(), l.bounds.center().y)))
+    });
+    repaired(&r, "right side dragged out", 0, |l| {
+        Change::Drag(Side::Right, at(&r, Point::new(l.bounds.x1 + 0.9 * l.bounds.width(), l.bounds.center().y)))
+    });
     let named = repaired(&r, "named Q", 0, |_| Change::Name("Q".into())).ok_or("no line to repair")?;
     let split = repaired(&named, "then split", 4, |_| Change::Split(None)).ok_or("no line to repair")?;
 
@@ -102,9 +106,13 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
     let without = all.iter().enumerate().filter(|(i, _)| *i != 4 && *i != 15).map(|(_, l)| *l).collect::<Vec<_>>().join("\n");
     let more = format!("THE PAPER MILL\n{}\nPrinted by nobody", all.join("\n"));
     let wrong = text.replace("window", "windw").replace("presses, by 1902", "presses by 1902 ,").replace("Friday", "Fridaay");
-    for (title, pasted) in
-        [("pasted", &text), ("pasted as running text", &running), ("pasted without two lines", &without), ("pasted with two lines more", &more), ("pasted with typing errors", &wrong)]
-    {
+    for (title, pasted) in [
+        ("pasted", &text),
+        ("pasted as running text", &running),
+        ("pasted without two lines", &without),
+        ("pasted with two lines more", &more),
+        ("pasted with typing errors", &wrong),
+    ] {
         let mut next = empty.clone();
         let begun = Instant::now();
         let taken = next.paste(0, pasted, GO_ON).map_err(|e| e.to_string())?;
@@ -125,6 +133,36 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Pages without letters or damaged: an error or a reading, in bounded time.
+pub fn damaged(fonts: &Path) -> Result<(), String> {
+    let noise = |x: u32, y: u32| (x.wrapping_mul(0x9e37_79b1) ^ y.wrapping_mul(0x85eb_ca77)).wrapping_mul(0xc2b2_ae3d) >> 24;
+    type Ink<'a> = &'a dyn Fn(u32, u32) -> u32;
+    let pages: [(&str, u32, u32, Ink); 9] = [
+        ("one pixel", 1, 1, &|_, _| 255),
+        ("one row", 20_000, 1, &|x, _| x % 256),
+        ("white", 2500, 2500, &|_, _| 0),
+        ("black", 2500, 2500, &|_, _| 255),
+        ("noise", 2500, 2500, &noise),
+        ("specks", 2500, 2500, &|x, y| if x % 7 < 3 && y % 7 < 3 { 255 } else { 0 }),
+        ("bars", 2500, 2500, &|x, _| if x % 12 < 5 { 230 } else { 10 }),
+        ("rules", 2500, 2500, &|_, y| if y % 40 < 9 { 230 } else { 10 }),
+        ("blocks", 2500, 2500, &|x, y| if x % 40 < 30 && y % 90 < 35 && noise(x / 40, y / 90) > 40 { 240 } else { 0 }),
+    ];
+    let empty = reading(Kind::Print, PLAIN.script, None, fonts);
+    for (name, w, h, ink) in pages {
+        let picture = Picture::new(w, h, (0..h).flat_map(|y| (0..w).map(move |x| ink(x, y) as u8)).collect()).map_err(|e| e.to_string())?;
+        let mut r = empty.clone();
+        let begun = Instant::now();
+        let done = r.add(picture, Default::default(), Default::default(), GO_ON);
+        let letters: usize = r.lines(0).iter().map(|l| l.letters.len()).sum();
+        let read = ms(begun);
+        let begun = Instant::now();
+        r.type_line(0, 0, Some(&"Every letter stands ".repeat(200)));
+        println!("    {name}: {done:?}, {} lines, {letters} letters, {read:.0} ms; a line typed in {:.0} ms", r.lines(0).len(), ms(begun));
+    }
+    Ok(())
+}
+
 /// The outlines of some letters of a page with all of its text: of print the average, of
 /// handwriting four examples as written, tidied by 75 % and by 100 %.
 pub fn letters(path: &Path, out: &Path, fonts: &Path) -> Result<(), String> {
@@ -134,7 +172,9 @@ pub fn letters(path: &Path, out: &Path, fonts: &Path) -> Result<(), String> {
     let font = fonts.join("inter/Inter-Regular.ttf");
     let all = r.examples();
     let cuts = |name: &str| -> Vec<Cut> { all.get(name).into_iter().flatten().take(MAX_PRINTS).filter_map(|&at| r.cut(at, x).ok()).collect() };
-    let examples = |cuts: &'_ [Cut]| -> Vec<Example<'static>> { cuts.iter().map(|c| Example { picture: Box::leak(Box::new(c.picture.clone())), anchor: c.anchor, cut: c.cut }).collect() };
+    let examples = |cuts: &'_ [Cut]| -> Vec<Example<'static>> {
+        cuts.iter().map(|c| Example { picture: Box::leak(Box::new(c.picture.clone())), anchor: c.anchor, cut: c.cut }).collect()
+    };
     for mark in ["’", "-", "."] {
         let own = cuts(mark);
         if let Some(c) = own.first() {
@@ -188,6 +228,11 @@ pub fn letters(path: &Path, out: &Path, fonts: &Path) -> Result<(), String> {
             rows.push(sheet::beside(&tiles));
         }
     }
-    println!("letters of {name}: {} names, x-height {x:.1} px, pen {:.3} of the type height, slowest average {averaging:.0} ms, all in {:.0} ms", names.len(), usual.unwrap_or(0.0), ms(begun));
+    println!(
+        "letters of {name}: {} names, x-height {x:.1} px, pen {:.3} of the type height, slowest average {averaging:.0} ms, all in {:.0} ms",
+        names.len(),
+        usual.unwrap_or(0.0),
+        ms(begun)
+    );
     sheet::below(&rows).save(out.join(format!("letters-{name}.png"))).map_err(|e| e.to_string())
 }
