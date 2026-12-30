@@ -220,7 +220,7 @@ impl App {
             }
             Err(e) => {
                 let words = params.get("path").and_then(Value::as_str).map_or_else(|| plain(&e), |path| unopened(path, &plain(&e)));
-                self.notice(self.window.id, words);
+                self.notice(self.window.id, None, words);
             }
         }
         self.ctx.request_repaint();
