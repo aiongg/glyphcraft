@@ -181,6 +181,29 @@ fn a_letter_keeps_its_own_master_through_typing_and_undo() {
     assert_eq!(shown(&desk), "awbwcw");
 }
 
+/// With lines selected, the master and the size go to all of them: a line selected whole as a line, of the others the
+/// selected letters.
+#[test]
+fn the_master_and_the_size_go_to_every_selected_line() {
+    let mut desk = Desk::default();
+    let mut stand = Stand { tool: Tool::Text, ..Stand::default() };
+    let id = desk.add(letters("ab")).unwrap();
+    stand.front = Front::Tab(id);
+    let tab = desk.tab_mut(id).unwrap();
+    tab.set_caret(Caret { line: 0, at: 2 });
+    tab.new_line();
+    tab.insert(letters("cd"));
+    tab.new_line();
+    tab.insert(letters("ef"));
+    tab.select_text(Caret { line: 0, at: 1 }, Caret { line: 2, at: 0 });
+    desk.show_master(&mut stand, "bold");
+    let tab = desk.tab_mut(id).unwrap();
+    let masters: Vec<_> = tab.lines().iter().map(|line| (line.master.as_deref() == Some("bold"), line.own.len())).collect();
+    assert_eq!(masters, [(false, 1), (true, 0), (false, 0)]);
+    tab.set_size(2, 40.0);
+    assert!(tab.lines().iter().all(|line| line.size == 40.0));
+}
+
 /// A sample text of two lines takes the place of one line, and one line that of both; the other lines stay.
 #[test]
 fn lines_take_the_place_of_others_with_their_weight_and_size() {

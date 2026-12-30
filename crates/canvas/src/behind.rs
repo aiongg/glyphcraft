@@ -174,12 +174,14 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     for path in letter.into_iter().chain(held) {
         painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.background)));
     }
+    // While all masters are changed, all of them are seen.
+    let every = glyphcraft_kit::every_master_shown(painter.ctx());
     // A master is compared in every letter, a version only in its own, and a background lies behind the drawings of its place.
     let shown = |other: &Layer| {
         if other.is_background_layer() {
             other.info.visible && other.lies_behind(&open.master.id)
         } else if font.master(&other.id).is_ok() {
-            cx.desk.compared.contains(&other.id)
+            every || cx.desk.compared.contains(&other.id)
         } else {
             other.info.visible
         }
