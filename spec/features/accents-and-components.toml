@@ -484,12 +484,42 @@ details = [
 [[group.f]]
 id = "5.5.2"
 name = "Build characters more closely"
-what = "Built characters that need few corrections, with a drawing of its own for each place, and Korean syllables."
+what = "Built characters that need few corrections."
 when = "later"
 ref = "ours"
 details = [
   "Parts that surround or cross each other, and tall stacks, find their place without overlapping.",
-  "A form you have drawn for a place is chosen, such as 木 at the left.",
-  "A form for a place: right-click 木 › *Add Form › For a Place › Left*. If it is missing and the drawing had to shrink a lot, the character says so.",
-  "Korean syllables: jamo forms chosen and fitted by the syllable’s shape.",
+]
+
+[[group.f]]
+id = "5.5.3"
+name = "Form for a place"
+what = "A drawing of its own for each place, such as 木 at the left."
+how = "Right-click the component › *Add Form › For a Place › Left*"
+when = "v1"
+ref = "ours"
+details = [
+  "The form starts as the component stands there, with its normal stroke thickness.",
+  "The app asks once whether the characters with it at that place take the new form. Those marked *Reviewed* stay unless you tick them.",
+  "*Create Composite* takes the form for the place from then on.",
+  "*Properties* shows which form a component is, with a menu for another one. Its box stays.",
+  "If a form is missing and the drawing had to shrink a lot, the character says so.",
+  "For any component, not only Chinese ones.",
+]
+
+[[group.f]]
+id = "5.5.4"
+name = "Build Korean syllables"
+what = "All 11,172 syllables from 24 letters."
+how = "Select syllables › *Glyph › Create Composite*"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, a file has only one set of groups; here each layout has its own."
+details = [
+  "What to draw first: *Glyph Sets › Hangul › Components*.",
+  "Six layouts: the vowel at the right, below or on both sides, each with and without a final.",
+  "Correct a layout in one syllable and mark it *Reviewed*: the others follow. *(ours)*",
+  "ㄲ, ㅐ, ㅘ and ㄺ are put together from the 24, unless they have a drawing of their own.",
+  "More forms of a letter: *Add Form › For a Place*, such as *Vowel Below*.",
+  "Reviewed syllables and those drawn by hand stay. All at once: progress with *Cancel*, one Undo.",
 ]
