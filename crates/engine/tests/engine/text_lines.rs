@@ -855,6 +855,12 @@ fn what_follows_a_left_out_drawing_stands_as_in_an_export() {
     assert_eq!(made.lines.iter().map(|l| l.glyphs[0].advance).collect::<Vec<_>>(), [700.0, 940.0]);
     let view = s.location_view(&[900.0], &["aacute".to_string(), "O".to_string()]).unwrap();
     assert_eq!(["aacute", "O"].map(|name| view.glyph(name).unwrap().layers[0].width), [500.0, 700.0]);
+
+    // O changes with the drawing of a, which is none of its components.
+    let since = s.doc().unwrap().revision;
+    s.execute("glyph.setSourceActive", &json!({"glyph": "a", "source": "black", "active": true})).unwrap();
+    let out = s.execute("font.glyphOutlines", &json!({"glyphs": ["O", "V"], "location": {"wght": 900}, "since": since})).unwrap();
+    assert_eq!([0, 1].map(|i| out["glyphs"][i]["unchanged"] == true), [false, true], "{out}");
 }
 
 /// Marks sit on a letter at the anchors of what is drawn there, in the shaped line and in the glyphs alike: a pinned part

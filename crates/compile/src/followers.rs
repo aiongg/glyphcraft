@@ -157,8 +157,10 @@ fn in_spaces(font: &Font, spaces: &[Designspace], data: Option<&Arc<GlyphData>>,
 fn filled(font: &Font, spaces: &[Designspace], readers: &Readers, before: Option<&Drawn>) -> (Option<Font>, bool) {
     let mut kept: HashMap<&str, &Arc<Glyph>> = HashMap::new();
     if let Some(before) = before {
+        let changed = before.changed(font);
         for g in font.glyphs.iter().filter(|g| readers.has(&g.name) && lacks_a_drawing(font, g)) {
-            if let Some(drawn) = before.font.glyph(&g.name).filter(|_| before.knows(font, &g.name)) {
+            let known = before.tried.contains(&g.name) && !changed.contains(g.name.as_str());
+            if let Some(drawn) = before.font.glyph(&g.name).filter(|_| known) {
                 kept.insert(&g.name, drawn);
             }
         }
@@ -198,32 +200,29 @@ struct Drawn {
 }
 
 impl Drawn {
-    /// Whether the glyph `name` was to be drawn and is in `font` the one it was made from, with every glyph its components use: a smart component
-    /// takes the values it leaves open from its glyph. The kept font holds its glyphs, so one at the same address is the same.
-    fn knows(&self, font: &Font, name: &str) -> bool {
-        let mut seen: HashSet<&str> = HashSet::new();
-        let mut open: Vec<&Arc<Glyph>> = Vec::new();
-        let same = |name: &str| match (font.glyph(name), self.from.glyph(name)) {
-            (Some(now), Some(was)) => Arc::ptr_eq(now, was),
-            (now, was) => now.is_none() && was.is_none(),
-        };
-        if !self.tried.contains(name) || !same(name) {
-            return false;
+    /// The glyphs that differ between `font` and the one this was made from, and all that have one of them as a component at any
+    /// depth: a smart component takes the values it leaves open from its glyph. The kept font holds its glyphs, so one at the
+    /// same address is the same.
+    fn changed<'a>(&'a self, font: &'a Font) -> HashSet<&'a str> {
+        let same = |g: &Arc<Glyph>| self.from.glyph(&g.name).is_some_and(|was| Arc::ptr_eq(g, was));
+        let gone = self.from.glyphs.iter().filter(|g| font.glyph(&g.name).is_none());
+        let mut open: Vec<&str> = font.glyphs.iter().filter(|g| !same(g)).chain(gone).map(|g| g.name.as_str()).collect();
+        let mut changed: HashSet<&str> = open.iter().copied().collect();
+        if open.is_empty() {
+            return changed;
         }
-        open.extend(font.glyph(name));
-        while let Some(glyph) = open.pop() {
-            for shape in glyph.layers.iter().flat_map(|l| &l.shapes) {
-                let Shape::Component(c) = shape else { continue };
-                if !seen.insert(c.glyph.as_str()) {
-                    continue;
+        let mut users: HashMap<&str, HashSet<&str>> = HashMap::new();
+        for g in font.glyphs.iter() {
+            for shape in g.layers.iter().flat_map(|l| &l.shapes) {
+                if let Shape::Component(c) = shape {
+                    users.entry(&c.glyph).or_default().insert(&g.name);
                 }
-                if !same(&c.glyph) {
-                    return false;
-                }
-                open.extend(font.glyph(&c.glyph));
             }
         }
-        true
+        while let Some(name) = open.pop() {
+            open.extend(users.remove(name).into_iter().flatten().filter(|user| changed.insert(user)));
+        }
+        changed
     }
 }
 

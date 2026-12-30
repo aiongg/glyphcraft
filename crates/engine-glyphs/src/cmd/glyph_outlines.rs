@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Glyph Outlines",
         [],
         None,
-        "{glyphs?: [names] (default every glyph, in font order), from?: index into that list (default 0), count?: 1-2000 (default 2000), master?: id (default the first master), location?: {axis tag: internal coordinate} (axes left out take the master's coordinate), since?: revision} the outlines a glyph grid or text view fills, in font units, as SVG path data: strokes expanded, masks applied, components resolved; with `location`, each glyph interpolated there; with `since` (the current revision or one in the undo or redo history), a glyph that has not changed since then, nor any glyph its components use, is listed as {name, unchanged: true} only; it compares two revisions of the font, so ask without it for a master or location you have not asked for before → {revision, master, glyphs: [{name, width (null when missing), outline, box: [xMin, yMin, xMax, yMax] | null, empty, missing (no layer on the master, or not interpolable at `location`)}], next: index of the next page | null}",
+        "{glyphs?: [names] (default every glyph, in font order), from?: index into that list (default 0), count?: 1-2000 (default 2000), master?: id (default the first master), location?: {axis tag: internal coordinate} (axes left out take the master's coordinate), since?: revision} the outlines a glyph grid or text view fills, in font units, as SVG path data: strokes expanded, masks applied, components resolved; with `location`, each glyph interpolated there; with `since` (the current revision or one in the undo or redo history), a glyph that has not changed since then, nor any glyph its components use, nor, with `location`, a finished drawing it follows there, is listed as {name, unchanged: true} only; it compares two revisions of the font, so ask without it for a master or location you have not asked for before → {revision, master, glyphs: [{name, width (null when missing), outline, box: [xMin, yMin, xMax, yMax] | null, empty, missing (no layer on the master, or not interpolable at `location`)}], next: index of the next page | null}",
         has_doc,
         glyph_outlines
     )]
@@ -75,12 +75,17 @@ fn glyph_outlines(s: &mut Session, v: &Value) -> Result<Value> {
         None => (&font, master_id.as_str()),
     };
 
+    let between = match &then {
+        Some(then) if view.is_some() => followed_since(s, &p, &font, then)?,
+        _ => None,
+    };
     let frame_same = then.as_ref().is_some_and(|t| same_frame(&font, t));
     let mut glyphs = Vec::with_capacity(page.len());
     for name in &page {
         if let Some(then) = &then
             && frame_same
             && unchanged(&font, then, name)
+            && between.as_ref().is_none_or(|(now, then)| unchanged(now, then, name))
         {
             glyphs.push(json!({"name": name, "unchanged": true}));
             continue;
@@ -138,6 +143,19 @@ pub(super) fn same_frame(now: &Font, then: &Font) -> bool {
     (Arc::ptr_eq(&now.masters, &then.masters) || now.masters == then.masters)
         && (now.axes.shares(&then.axes) || now.axes == then.axes)
         && format_version(now) == format_version(then)
+}
+
+/// `now`, the active document's font, and `then`, as a location is interpolated from them: there, a glyph can change with one
+/// that is not among its components, such as the one a metrics key names. `None` when both are the same font.
+pub(super) fn followed_since(s: &mut Session, p: &Params, now: &Arc<Font>, then: &Arc<Font>) -> Result<Option<(Arc<Font>, Arc<Font>)>> {
+    if Arc::ptr_eq(now, then) {
+        return Ok(None);
+    }
+    let data = s.glyph_data()?;
+    let now = s.font_between().map_err(|e| e.refusing(|why| p.bad(format!("`location`: {why}"))))?;
+    let then = glyphcraft_compile::followers::of(then, Some(&data)).map_or_else(|| Arc::clone(then), Arc::new);
+    crate::work::check()?;
+    Ok(Some((now, then)))
 }
 
 fn same_glyph(a: &Arc<Glyph>, b: &Arc<Glyph>) -> bool {
