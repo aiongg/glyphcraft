@@ -378,6 +378,7 @@ fn colors_only_paints_the_letter_and_its_marks_apart() {
             ("eacute.old", vec![part("e", 0.0, 0.0), part("acute", 13.0, 0.0)]),
             ("udieresis.plain", vec![path(0.0, 0.0), path(0.0, 600.0)]),
         ];
+        font.glyphs.retain(|glyph| !built.iter().any(|(name, _)| glyph.name == *name));
         for (name, shapes) in built {
             let mut glyph = Glyph::new(name);
             let mut layer = Layer::new("m01", 500.0);
