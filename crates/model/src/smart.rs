@@ -34,6 +34,9 @@ pub const MAX_SMART_POLE_LAYERS: usize = 64;
 pub const MAX_SMART_DRAWS_PER_LAYER: usize = 10_000;
 /// Most smart components drawn, nested ones included, for one font.
 pub const MAX_SMART_DRAWS: usize = 1_000_000;
+/// A smart component counts as one more drawn for each time this much is read for it: nodes and shapes of its pole layers, and the
+/// steps of placing those layers. What draws nothing in the end takes as long as what does.
+const READ_PER_DRAW: usize = 5_000;
 /// Most anchors on one pole layer that [`component_anchors`] interpolates.
 pub const MAX_SMART_ANCHORS: usize = 4096;
 
@@ -87,7 +90,8 @@ pub fn draw_smart_components(font: &Font) -> (Font, SmartOutlines) {
 /// to), its transform and its reversal ([`Component::is_reversed`]) applied: paths, and the plain
 /// components of its pole layers with both combined into theirs. `Ok(None)` when its
 /// glyph is not a smart glyph, maps no layer to a pole, or has one pole layer for the master
-/// (it is drawn as a plain component). Each smart component drawn, nested ones included, takes one from `draws_left`.
+/// (it is drawn as a plain component). Each smart component drawn, nested ones included, takes one from `draws_left`, and more
+/// where many nodes are read for it ([`READ_PER_DRAW`]).
 pub fn component_shapes(font: &Font, c: &Component, master: &str, draws_left: &mut usize) -> Result<Option<Vec<Shape>>, String> {
     component_shapes_counted(font, c, master, draws_left, &mut 0)
 }
@@ -166,7 +170,7 @@ struct Ctx<'a> {
     chain: Vec<&'a str>,
     nodes_left: usize,
     draws_left: usize,
-    /// What was read so far. It has no limit of its own.
+    /// What was read so far. It takes from `draws_left`, one for each [`READ_PER_DRAW`].
     read: usize,
     notes: Vec<String>,
 }
@@ -224,7 +228,9 @@ impl<'a> Ctx<'a> {
     }
 
     fn count(&mut self, units: usize) {
+        let before = self.read / READ_PER_DRAW;
         self.read = self.read.saturating_add(units);
+        self.draws_left = self.draws_left.saturating_sub(self.read / READ_PER_DRAW - before);
     }
 
     /// The outlines of the smart component `c` of `base` in master `master`; `None` when the
@@ -237,7 +243,7 @@ impl<'a> Ctx<'a> {
             return Err("smart components nest too deeply".into());
         }
         self.draws_left = self.draws_left.checked_sub(1).ok_or_else(|| {
-            format!("too many smart components to draw (at most {MAX_SMART_DRAWS_PER_LAYER} for one glyph layer and {MAX_SMART_DRAWS} for the font)")
+            format!("too many smart components, or too many nodes in them, to draw (at most {MAX_SMART_DRAWS_PER_LAYER} for one glyph layer and {MAX_SMART_DRAWS} for the font)")
         })?;
         // A pinned component is drawn from its own master, and so are the components in it.
         let read = c.pinned_layer(base).map_or(master, |l| l.master.as_str());
@@ -590,7 +596,41 @@ mod tests {
         user.layers.push(l);
         font.glyphs.push(user);
         let (_, report) = draw_smart_components(&font);
-        assert!(report.kept.iter().any(|k| k.contains("too many smart components")), "{:?}", report.kept.first());
+        assert!(report.kept.iter().any(|k| k.contains("too many smart components,")), "{:?}", report.kept.first());
+    }
+
+    /// Components whose pole layers do not match draw nothing, so only what they read tells how long they take.
+    #[test]
+    fn components_that_draw_nothing_stop_at_what_they_read() {
+        use crate::{GlyphInfo, GlyphInfoBox, LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, SmartPole};
+        let mut font = Font::new("Much");
+        let mut part = Glyph::new("_p");
+        let property = |name: &str| PartProperty {
+            name: name.into(),
+            bottom_value: 0.0,
+            top_value: 1.0,
+            bottom_name: None,
+            top_name: None,
+            extra: Default::default(),
+        };
+        part.info = GlyphInfoBox::new(GlyphInfo { parts: vec![property("W")], ..Default::default() });
+        for (id, top, paths) in [("m01", false, 1), ("top", true, 2_500)] {
+            let mut l = Layer::new("m01", 100.0);
+            l.id = id.into();
+            l.shapes = (0..paths).map(|_| Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0))).collect();
+            let attrs = LayerAttrs { smart_poles: vec![SmartPole { property: "W".into(), top }], ..Default::default() };
+            l.info = LayerInfoBox::new(LayerInfo { attrs, ..Default::default() });
+            part.layers.push(l);
+        }
+        font.glyphs.push(part);
+        let c = Component::new("_p", 0.0, 0.0);
+        let mut ctx = Ctx { font: &font, chain: Vec::new(), nodes_left: 100, draws_left: 3, read: 0, notes: Vec::new() };
+        let base = font.glyph("_p").unwrap();
+        let why = ctx.instantiate(base, &c, "m01").unwrap_err();
+        let read = ctx.read;
+        assert!((10_000..30_000).contains(&read) && !why.contains("too many"), "{read}: {why}");
+        assert!(ctx.instantiate(base, &c, "m01").unwrap_err().contains("too many nodes in them"));
+        assert_eq!(ctx.read, read, "nothing more is read");
     }
 
     #[test]
