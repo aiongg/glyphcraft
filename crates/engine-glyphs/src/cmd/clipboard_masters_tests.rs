@@ -1039,6 +1039,19 @@ fn a_glyph_copied_whole_leaves_the_anchors_that_are_there() {
     }
 }
 
+/// A kept version can be copied from and not changed; the master stays open to a paste.
+#[test]
+fn a_paste_into_a_kept_version_is_refused() {
+    let mut s = font(&PLACES);
+    let drawn = s.execute("edit.copy", &on("n", "m01", &json!({}))).unwrap()["json"].clone();
+    s.execute("layers.keepVersion", &json!({"glyph": "e", "layer": "m01"})).unwrap();
+    let kept = glyph(&s, "e").layers.iter().find(|layer| layer.is_version()).unwrap().id.clone();
+    let before = Arc::clone(&s.doc().unwrap().font);
+    assert!(s.execute("edit.paste", &on("e", &kept, &json!({"text": drawn}))).is_err());
+    assert!(s.doc().unwrap().font.same_as(&before));
+    s.execute("edit.paste", &on("e", "m01", &json!({"text": drawn}))).unwrap();
+}
+
 /// Without `intoGlyph` a copied glyph is added to the font. Text of a glyph that doesn't say where the
 /// masters stand gives its drawing to the layer in hand alone.
 #[test]

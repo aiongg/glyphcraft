@@ -90,6 +90,7 @@ pub(crate) fn paste(text: String, cx: &Cx<'_>) {
                 stand.picked = pick.iter().filter_map(Value::as_str).map(str::to_owned).collect();
                 let word = |key: &str| plan.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
                 let said = match pick.len() {
+                    0 => String::new(),
                     1 => "1 glyph selected".to_owned(),
                     count => format!("{count} glyphs selected"),
                 };
@@ -111,7 +112,8 @@ pub(crate) fn paste(text: String, cx: &Cx<'_>) {
             Ok(None) => cx.open("23.2.2"),
             Ok(Some(said)) if !said.add.is_empty() => {
                 let Said { words, missing, add } = said;
-                cx.say_with(format!("{words}. Not in the font: {missing}"), "Add", move |cx| cx.run("glyph.addGlyphs", json!({ "text": add })));
+                let gap = if words.is_empty() { "" } else { ". " };
+                cx.say_with(format!("{words}{gap}Not in the font: {missing}"), "Add", move |cx| cx.run("glyph.addGlyphs", json!({ "text": add })));
             }
             Ok(Some(said)) if said.words.is_empty() => {}
             Ok(Some(Said { words, .. })) | Err(words) => cx.say(words),
