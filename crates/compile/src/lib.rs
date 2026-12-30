@@ -55,6 +55,7 @@ pub mod drawing;
 pub mod export_params;
 pub mod exported;
 pub mod extras;
+pub mod followers;
 pub mod gasp;
 pub mod info;
 pub mod information;
@@ -629,6 +630,8 @@ pub(crate) fn sources_with<'a>(
             None => (Cow::Borrowed(font), prepare_source(font, warnings)),
         });
     };
+    let followed = followers::of(font, options.glyph_data.0.as_ref());
+    let font = followed.as_ref().unwrap_or(font);
     let prepared = prepare_source(font, warnings);
     let own = match &prepared {
         Cow::Borrowed(_) => None,
@@ -709,7 +712,8 @@ pub fn with_instance_feature_axes<'a>(options: &'a Options, font: &Font, target:
 /// The instance font of the static instance at `index` as an export with `options` reads it
 /// ([`sources_at`]), its notes added to `warnings`.
 pub fn instance_source(font: &Font, index: usize, options: &Options, warnings: &mut Vec<String>) -> Result<Font, CompileError> {
-    left_out::instance_pair(font, None, index, options, None, warnings).map(|(source, _)| source)
+    let followed = followers::of(font, options.glyph_data.0.as_ref());
+    left_out::instance_pair(followed.as_ref().unwrap_or(font), None, index, options, None, warnings).map(|(source, _)| source)
 }
 
 /// The instance font of the static instance at `index`, its notes added to `warnings`, and the
@@ -774,6 +778,8 @@ fn hinted_instance(
     options: &glyphcraft_interp::InterpOptions,
     interpolate: impl FnOnce(&Font, usize, &glyphcraft_interp::InterpOptions) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError>,
 ) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError> {
+    let followed = followers::of(font, None);
+    let font = followed.as_ref().unwrap_or(font);
     let differing = tt_hints::tt_count_note(font, index, options);
     let staged = if differing.is_none() { tt_hints::with_tt_values(font) } else { None };
     let mut notes: Vec<String> = differing.into_iter().collect();

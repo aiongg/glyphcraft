@@ -90,8 +90,13 @@ pub struct ExportedNames<'a> {
 impl<'a> ExportedNames<'a> {
     pub fn new(font: &'a Font) -> Self {
         let glyphs = token_glyphs(font);
-        let kept =
-            if glyphs.is_empty() { Vec::new() } else { font.glyphs.as_arcs().iter().filter(|g| glyphs.contains(g.name.as_str())).cloned().collect() };
+        let mut kept = Vec::new();
+        if !glyphs.is_empty() {
+            // What they follow may not be among the kept ones.
+            let followed = crate::followers::of(font, None);
+            let from = followed.as_ref().unwrap_or(font);
+            kept.extend(from.glyphs.iter().filter(|g| glyphs.contains(g.name.as_str())).cloned());
+        }
         let reduced = Font { glyphs: GlyphTable::from_glyphs(kept), kerning: Arc::default(), ..font.clone() };
         Self { font, reduced }
     }

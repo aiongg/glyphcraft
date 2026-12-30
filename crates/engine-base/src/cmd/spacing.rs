@@ -12,9 +12,11 @@ use serde_json::{Map, Value, json};
 
 use super::common::in_range;
 use super::hold_parts::hold_parts;
-use super::shared::{color_layer_master, move_color_layers, shift_layer, shift_with_right_edge};
+use super::shared::{color_layer_master, move_color_layers, shift_with_right_edge};
 use super::*;
 use crate::params::Params;
+
+pub use glyphcraft_spacing::set::{move_in_width, set_vert_origin};
 
 pub fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &str, field: Field) -> Result<Value> {
     let p = Params::new(id, v)?;
@@ -275,27 +277,6 @@ pub fn apply(layer: &mut Layer, field: Field, delta: f64, vertical: Option<f64>)
             Ok(())
         }
     }
-}
-
-/// Changes a sidebearing of `layer` by `delta` by moving the outline inside the width, or for the top and bottom ones
-/// inside the vertical width, which stays; the opposite sidebearing changes by as much the other way.
-pub fn move_in_width(layer: &mut Layer, field: Field, delta: f64) -> std::result::Result<(), String> {
-    let origin = layer.info.vert_origin.unwrap_or(0.0);
-    match field {
-        Field::Left => shift_layer(layer, delta),
-        Field::Right => shift_layer(layer, -delta),
-        Field::Top => set_vert_origin(layer, origin - delta),
-        Field::Bottom => set_vert_origin(layer, origin + delta),
-        Field::Width | Field::VertWidth | Field::VertOrigin => Err("only a sidebearing is centered in the width".into()),
-    }
-}
-
-fn set_vert_origin(layer: &mut Layer, origin: f64) -> std::result::Result<(), String> {
-    if !in_range(origin) {
-        return Err(format!("the vertical origin would be {origin}, beyond ±{MAX_COORDINATE}"));
-    }
-    layer.info.vert_origin = Some(origin);
-    Ok(())
 }
 
 pub fn set_layer_width(layer: &mut Layer, width: f64) -> std::result::Result<(), String> {

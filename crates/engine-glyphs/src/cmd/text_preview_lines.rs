@@ -22,7 +22,7 @@ use super::text_preview::{Spoken, features_of};
 use super::*;
 use crate::EngineError;
 use crate::finished::is_left_out_at;
-use crate::interp_cache::{SessionInterpExt as _, unblended};
+use crate::interp_cache::{InterpCache, SessionInterpExt as _, ViewError, unblended};
 use crate::live_lines::Wanted;
 use crate::params::Params;
 use crate::preview_shapers::PreviewPlace;
@@ -244,7 +244,15 @@ impl<'a> Shape<'a> {
         }
         let location: Vec<f64> = (0..self.font.axes.len()).map(|i| master.location.design(&self.font.axes, i)).collect();
         let names: BTreeSet<Arc<str>> = names_of(lines).into_iter().flatten().collect();
-        let other_form = |glyph: &Glyph| switches_at(&self.font, glyph, &location) || (self.ask.finished && is_left_out_at(&self.font, glyph, id));
+        let data = s.glyph_data()?;
+        let between = self.ask.finished.then(|| glyphcraft_compile::followers::of(&self.font, Some(&data))).flatten().map(Arc::new);
+        // A metrics key can lead to a left-out drawing too.
+        let follows = |glyph: &Glyph| {
+            let there = |font: &Font| font.glyph(&glyph.name).and_then(|g| g.layer(id)).map(|l| l.width);
+            between.as_deref().is_some_and(|between| there(between) != there(&self.font))
+        };
+        let left_out = |glyph: &Glyph| self.ask.finished && (is_left_out_at(&self.font, glyph, id) || follows(glyph));
+        let other_form = |glyph: &Glyph| switches_at(&self.font, glyph, &location) || left_out(glyph);
         let switches = |name: &&Arc<str>| self.font.glyph(name).is_some_and(|glyph| other_form(glyph));
         let other: Vec<&Arc<str>> = names.iter().filter(switches).collect();
         if other.is_empty() {
@@ -252,7 +260,11 @@ impl<'a> Shape<'a> {
         }
         let all: Vec<String> = names.iter().map(|name| name.to_string()).collect();
         let refuse = |message: String| EngineError::BadParams { command: "textPreview.layout".into(), message };
-        let view = match s.location_drawings(&location, &all).map_err(|e| e.refusing(refuse)) {
+        let view = match &between {
+            Some(between) => InterpCache::new().location_drawings(between, 0, &location, &all).map_err(ViewError::from),
+            None => s.location_drawings(&location, &all),
+        };
+        let view = match view.map_err(|e| e.refusing(refuse)) {
             Ok(view) => view,
             Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
             Err(_) => return Ok(None),

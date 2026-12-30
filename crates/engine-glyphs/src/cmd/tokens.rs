@@ -55,7 +55,10 @@ fn expand(s: &mut Session, p: &Value) -> Result<Value> {
     let at = instance.filter(|_| master.is_none() && tokens::has_tokens(text)).map(|i| font.master_at(&i.location.in_order(&font.axes)));
     let made = match (&at, index) {
         (Some(None), Some(index)) => glyphcraft_interp::instance::options_for(font, index)
-            .and_then(|options| glyphcraft_interp::instance::instance_font(font, index, &options))
+            .and_then(|options| {
+                let followed = glyphcraft_compile::followers::of(font, None);
+                glyphcraft_interp::instance::instance_font(followed.as_ref().unwrap_or(font), index, &options)
+            })
             .ok(),
         _ => None,
     };

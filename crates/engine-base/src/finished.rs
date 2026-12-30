@@ -4,8 +4,9 @@
 //!
 //! A drawing that is left out of the interpolation is not in a style that stands at its place: that has what the other
 //! drawings give there. So has a glyph without a layer for a master. The document keeps the drawing, and whoever draws in it sees it. A view that stands for the finished
-//! font reads [`finished`] at a master instead, for the outline, the width and the anchors alike. Between the masters it asks
-//! the document as ever ([`crate::interp_cache::InterpCache::location_drawings`]), which leaves these drawings out itself.
+//! font reads [`finished`] at a master instead, for the outline, the width and the anchors alike. Between the masters it blends
+//! [`Finished::between`], which leaves these drawings out itself. In both, what is built on such a drawing follows the finished
+//! one ([`glyphcraft_compile::followers`]).
 
 use std::sync::Arc;
 
@@ -25,6 +26,8 @@ pub struct Finished {
     from: Arc<Font>,
     /// The glyph data that says which glyphs are marks.
     data: Option<Arc<GlyphData>>,
+    /// `from` with what is built on a drawing that is left out or missing in its finished place.
+    between: Arc<Font>,
     font: Option<Arc<Font>>,
 }
 
@@ -39,7 +42,7 @@ pub fn finished(font: &Arc<Font>, data: Option<&Arc<GlyphData>>) -> Option<Arc<F
 impl Finished {
     /// [`finished`] of `font`. A glyph that is still as it was in the font of `before`, with all it is made of, is taken from there.
     pub fn of(font: &Arc<Font>, data: Option<&Arc<GlyphData>>, before: Option<&Finished>) -> Finished {
-        let itself = Finished { from: Arc::clone(font), data: data.cloned(), font: None };
+        let itself = Finished { from: Arc::clone(font), data: data.cloned(), between: Arc::clone(font), font: None };
         let masters: Vec<&Master> = font.masters.iter().filter(|m| m.own_layer().is_none() && !font.gives_only_glyphs(m)).collect();
         let lacks = |glyph: &Glyph, master: &Master| normal_layer(glyph, &master.id).is_none();
         let incomplete = |glyph: &Glyph| glyph.layers.iter().any(is_inactive) || masters.iter().any(|master| lacks(glyph, master));
@@ -48,8 +51,11 @@ impl Finished {
         }
         let Ok(space) = Designspace::new(font) else { return itself };
         let before = before.filter(|before| before.goes_for(font, data));
+        let itself = Finished { between: with_followers(font, data, before), ..itself };
+        let from = Arc::clone(&itself.between);
+        let font = &from;
         let mut glyphs: Vec<Arc<Glyph>> = font.glyphs.iter().cloned().collect();
-        let mut changed = false;
+        let mut changed = !Arc::ptr_eq(font, &itself.from);
         // The place of each glyph to draw where a drawing is left out or missing, and the layers of it that are left out.
         let mut open: Vec<(usize, Vec<&str>)> = Vec::new();
         for (nth, (glyph, slot)) in font.glyphs.iter().zip(&mut glyphs).enumerate() {
@@ -101,12 +107,23 @@ impl Finished {
 
     /// What is made of a font that is finished: it stays as it is.
     pub fn itself(font: &Arc<Font>) -> Finished {
-        Finished { from: Arc::clone(font), data: None, font: None }
+        Finished { from: Arc::clone(font), data: None, between: Arc::clone(font), font: None }
     }
 
     /// The finished font; `None` where that is the font itself.
     pub fn font(&self) -> Option<&Arc<Font>> {
         self.font.as_ref()
+    }
+
+    /// The font to blend for a place between the masters: the document with what is built on a left-out or missing drawing in its
+    /// finished place. The left-out drawings are in it with their mark.
+    pub fn between(&self) -> &Arc<Font> {
+        &self.between
+    }
+
+    /// The font to show at a master.
+    pub fn shown(&self) -> &Arc<Font> {
+        self.font.as_ref().unwrap_or(&self.between)
     }
 
     /// Whether all that a glyph is interpolated by, beside the glyphs, is in `font` as it was.
@@ -125,15 +142,26 @@ impl Finished {
 
     /// The finished `glyph` of `font`, when that is still as it was with every glyph it is made of.
     fn kept(&self, font: &Font, glyph: &Glyph) -> Option<&Arc<Glyph>> {
-        let same = |name: &String| match (font.glyph(name), self.from.glyph(name)) {
+        let same = |name: &String| match (font.glyph(name), self.between.glyph(name)) {
             (Some(now), Some(then)) => Arc::ptr_eq(now, then),
             (now, then) => now.is_none() && then.is_none(),
         };
         if !parts_read(font, std::slice::from_ref(&glyph.name)).iter().all(same) {
             return None;
         }
-        self.font.as_ref().unwrap_or(&self.from).glyph(&glyph.name)
+        self.shown().glyph(&glyph.name)
     }
+}
+
+/// `font` with what follows its left-out and missing drawings. A glyph that follows as it did in `before` is taken from there, so
+/// that what is made of it is still known.
+fn with_followers(font: &Arc<Font>, data: Option<&Arc<GlyphData>>, before: Option<&Finished>) -> Arc<Font> {
+    let Some(mut made) = glyphcraft_compile::followers::of(font, data) else { return Arc::clone(font) };
+    if let Some(before) = before {
+        let known = |glyph: &Arc<Glyph>| before.between.glyph(&glyph.name).filter(|old| *old == glyph).unwrap_or(glyph).clone();
+        made.glyphs = GlyphTable::from_glyphs(made.glyphs.iter().map(known).collect());
+    }
+    Arc::new(made)
 }
 
 /// `font` with the anchors of smart and pinned components stored in the glyphs of `open`: a drawing between the masters has
@@ -206,7 +234,8 @@ mod tests {
         let made = finished(&font, None).unwrap();
         let black = made.glyph("e").unwrap().layer("black").unwrap();
         assert_eq!((black.width, black.anchors[0].x), (580.0, 290.0));
-        assert!(Arc::ptr_eq(made.glyph("eacute").unwrap(), font.glyph("eacute").unwrap()));
+        assert_eq!(made.glyph("eacute").unwrap().layer("black").unwrap().width, 580.0);
+        assert_eq!(font.glyph("eacute").unwrap().layer("black").unwrap().width, 900.0);
         assert!(finished(&made, None).is_some_and(|again| again.glyph("e") == made.glyph("e")), "a finished font stays as it is");
     }
 
