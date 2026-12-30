@@ -91,7 +91,8 @@ pub use diagonals::keep_diagonals;
 pub use direction::{Directed, MAX_NESTING_CONTOURS, correct_direction, outermost, shape_order, turned_inside};
 pub use erase::{ERASER_SIZES, Erased, EraserTip, MAX_ERASER_WAY, erase, eraser_area, eraser_step};
 pub use extremes::{
-    BESIDE_SHARE, ExtremesOptions, MAX_EXTREME_SHIFT, NEAR_EXTREME_DEGREES, NEAR_EXTREME_DISTANCE, NEAR_EXTREME_SHARE, add_extremes, node_to_extreme,
+    BESIDE_SHARE, ExtremesOptions, MAX_EXTREME_SHIFT, NEAR_EXTREME_DEGREES, NEAR_EXTREME_DISTANCE, NEAR_EXTREME_SHARE, add_extremes,
+    add_extremes_together, node_to_extreme,
 };
 pub use glyphcraft_geom::curve_faults::MAX_STRAIGHTEN;
 pub use graph::Rewired;

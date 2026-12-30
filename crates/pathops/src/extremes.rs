@@ -75,58 +75,129 @@ fn align(axis: Axis, h: &mut Node, p: Point) {
 /// tangent stays exactly horizontal or vertical. A quadratic spline that gets a node has each of
 /// its implied on-curve points made a node.
 pub fn add_extremes(contour: &Contour, selected: Option<&[usize]>, options: ExtremesOptions) -> Result<Contour, PathOpError> {
-    let mut ring = Ring::from_contour(contour)?;
+    add_extremes_together(&[contour], selected, options)?.pop().ok_or_else(|| PathOpError::Malformed("no path was given".into()))
+}
+
+/// [`add_extremes`] on the drawings of one contour in several masters, which get as many nodes each: where one drawing lacks a node
+/// at an extreme, every drawing gets one. In a drawing without that extreme on the segment it is at the same share of the curve,
+/// and the curve keeps its shape. Drawings that are not built the same get their nodes each by itself.
+pub fn add_extremes_together(contours: &[&Contour], selected: Option<&[usize]>, options: ExtremesOptions) -> Result<Vec<Contour>, PathOpError> {
+    let mut rings = contours.iter().map(|contour| Ring::from_contour(contour)).collect::<Result<Vec<Ring>, _>>()?;
+    let alike = |a: &Ring, b: &Ring| {
+        let same = |(a, b): (&RNode, &RNode)| a.node.kind == b.node.kind && a.ctrl.len() == b.ctrl.len();
+        a.closed == b.closed && a.len() == b.len() && a.nodes.iter().zip(&b.nodes).all(same)
+    };
+    if !rings.windows(2).all(|pair| matches!(pair, [a, b] if alike(a, b))) {
+        return contours.iter().map(|contour| add_extremes(contour, selected, options)).collect();
+    }
     let set: Option<HashSet<usize>> = selected.map(|s| s.iter().copied().collect());
     // A node made between two chosen ones is marked.
     let chosen = |r: &RNode| r.mark || set.as_ref().is_none_or(|s| r.src.is_some_and(|i| s.contains(&i)));
 
-    for j in 0..ring.len() {
-        if ring.nodes.get(j).is_some_and(&chosen) && !move_onto_extreme(&mut ring, j, options.grid) {
-            align_near_extreme(&mut ring, j);
+    for ring in &mut rings {
+        for j in 0..ring.len() {
+            if ring.nodes.get(j).is_some_and(&chosen) && !move_onto_extreme(ring, j, options.grid) {
+                align_near_extreme(ring, j);
+            }
         }
     }
 
-    let rounds = if options.force { 1 } else { MAX_ROUNDS };
+    // Drawings with other extremes on a segment than the one with the most get theirs in a later round.
+    let rounds = if options.force && rings.len() < 2 { 1 } else { MAX_ROUNDS };
     for _ in 0..rounds {
-        if !cut_at_extremes(&mut ring, &chosen, options) {
+        let mut found: Vec<Vec<Vec<Cut>>> = rings.iter().map(|ring| missing(ring, &chosen, options)).collect();
+        if found.iter().flatten().all(Vec::is_empty) {
             break;
         }
+        share(&mut found);
+        for (ring, cuts) in rings.iter_mut().zip(&found) {
+            cut_ring(ring, cuts, options.grid);
+        }
     }
-    Ok(ring.to_contour())
+    Ok(rings.iter().map(Ring::to_contour).collect())
 }
 
-/// Puts a node at each extreme that lacks one on the segments between two chosen nodes. Returns whether there was any.
-fn cut_at_extremes(ring: &mut Ring, chosen: impl Fn(&RNode) -> bool, options: ExtremesOptions) -> bool {
-    let mut any = false;
+/// A place on a segment that gets a node.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cut {
+    piece: usize,
+    t: f64,
+    /// The extreme it is at; `None` where only another drawing has one.
+    axis: Option<Axis>,
+}
+
+impl Cut {
+    /// What makes the same nodes of two cuts: one at an end of a piece is at the implied point there, and adds none.
+    fn sort(&self) -> (usize, Option<Axis>, bool, bool) {
+        (self.piece, self.axis, self.t <= 0.0, self.t >= 1.0)
+    }
+}
+
+/// The extremes that lack a node on the segments between two chosen nodes, for each segment by the node it ends at.
+fn missing(ring: &Ring, chosen: impl Fn(&RNode) -> bool, options: ExtremesOptions) -> Vec<Vec<Cut>> {
+    let of = |j: usize| {
+        let ends_chosen = ring.nodes.get(j).is_some_and(&chosen) && ring.prev(j).and_then(|p| ring.nodes.get(p)).is_some_and(&chosen);
+        if !ends_chosen {
+            return Vec::new();
+        }
+        extremes(ring, j, options).iter().map(|e| Cut { piece: e.piece, t: e.t, axis: Some(e.axis) }).collect()
+    };
+    (0..ring.len()).map(of).collect()
+}
+
+/// Gives the drawings the same cuts, segment by segment: those of the drawing with the most. A drawing with the same extremes
+/// keeps its own places for them; any other is cut at the mean of the places in those that have them.
+fn share(found: &mut [Vec<Vec<Cut>>]) {
+    for j in 0..found.first().map_or(0, Vec::len) {
+        let of = |drawing: &Vec<Vec<Cut>>| drawing.get(j).cloned().unwrap_or_default();
+        let mut most: Vec<Cut> = Vec::new();
+        for own in found.iter().map(of) {
+            if own.len() > most.len() {
+                most = own;
+            }
+        }
+        let same = |own: &[Cut]| own.len() == most.len() && own.iter().zip(&most).all(|(a, b)| a.sort() == b.sort());
+        let having: Vec<Vec<Cut>> = found.iter().map(of).filter(|own| same(own)).collect();
+        let mean = |(i, cut): (usize, &Cut)| {
+            let places = having.iter().filter_map(|own| own.get(i)).map(|cut| cut.t);
+            Cut { t: places.sum::<f64>() / having.len().max(1) as f64, axis: None, ..*cut }
+        };
+        let shared: Vec<Cut> = most.iter().enumerate().map(mean).collect();
+        for own in found.iter_mut().filter_map(|drawing| drawing.get_mut(j)).filter(|own| !same(own)) {
+            own.clone_from(&shared);
+        }
+    }
+}
+
+/// Puts a node at each of `cuts`, given for each segment by the node it ends at.
+fn cut_ring(ring: &mut Ring, cuts: &[Vec<Cut>], grid: f64) {
     let mut out: Vec<RNode> = Vec::with_capacity(ring.len());
     let mut axes: Vec<Option<Axis>> = Vec::with_capacity(ring.len());
     let mut tail: Vec<(RNode, Option<Axis>)> = Vec::new();
     for j in 0..ring.len() {
         let Some(original) = ring.nodes.get(j) else { continue };
-        let ends_chosen = chosen(original) && ring.prev(j).and_then(|p| ring.nodes.get(p)).is_some_and(&chosen);
-        let found = if ends_chosen { extremes(ring, j, options) } else { Vec::new() };
-        let cuts: Vec<(usize, f64)> = found.iter().map(|e| (e.piece, e.t)).collect();
-        let Some(SplitSegment { mut nodes, at }) = split_segment(ring, j, &cuts).filter(|_| !found.is_empty()) else {
+        let found = cuts.get(j).map(Vec::as_slice).unwrap_or_default();
+        let places: Vec<(usize, f64)> = found.iter().map(|cut| (cut.piece, cut.t)).collect();
+        let Some(SplitSegment { mut nodes, at }) = split_segment(ring, j, &places).filter(|_| !found.is_empty()) else {
             out.push(original.clone());
             axes.push(None);
             continue;
         };
-        any = true;
         let new = nodes.len().saturating_sub(1);
         for (i, r) in nodes.iter_mut().enumerate() {
             for c in &mut r.ctrl {
-                c.point = round_to_grid(c.point, options.grid);
+                c.point = round_to_grid(c.point, grid);
             }
             if i < new {
-                r.node.point = round_to_grid(r.node.point, options.grid);
+                r.node.point = round_to_grid(r.node.point, grid);
                 r.mark = true;
             }
         }
         // The implied points of a spline are among `nodes` too, and have no extreme.
         let mut marks: Vec<Option<Axis>> = vec![None; nodes.len()];
-        for (e, i) in found.iter().zip(at) {
+        for (cut, i) in found.iter().zip(at) {
             if let Some(m) = i.and_then(|i| marks.get_mut(i)) {
-                *m = Some(e.axis);
+                *m = cut.axis;
             }
         }
         if j == 0 && ring.closed {
@@ -157,7 +228,6 @@ fn cut_at_extremes(ring: &mut Ring, chosen: impl Fn(&RNode) -> bool, options: Ex
             align(*axis, h, p);
         }
     }
-    any
 }
 
 /// The extremes that lack a node inside the segment that ends at node `j`, in path order ([`missing_extremes`]).

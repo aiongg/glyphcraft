@@ -60,10 +60,15 @@ const NOTHING_TO_COPY: &str = "Nothing to copy";
 /// Change drawings in front only: a background has no anchors, and no composite.
 const IN_FRONT: [&str; 3] = ["glyph.createComposite", "glyph.resetAnchors", "glyph.resetAnchorsForAllMasters"];
 const NOT_IN_BACKGROUND: &str = "Not in a background";
+/// Work in the open letter although its master has no layer of it yet: they make it, or change no drawing of that master alone.
+const WITHOUT_LAYER: [&str; 4] = ["file.revertGlyph", "glyph.createComposite", "glyph.createCompositeAllMasters", "path.toggleMoveAlongSlant"];
+const NOTHING_DRAWN: &str = "Nothing is drawn yet";
 
 /// Commands that change the letter in all masters, so that these keep matching. A version, a special layer or the background
 /// is changed alone.
-const TOGETHER: [&str; 2] = ["path.convertToCubic", "path.convertToQuadratic"];
+const TOGETHER: [&str; 4] = ["path.convertToCubic", "path.convertToQuadratic", "path.addExtremes", "path.forceExtremes"];
+/// Those of them that change what is selected, if anything is.
+const SELECTED_TOGETHER: [&str; 2] = ["path.addExtremes", "path.forceExtremes"];
 
 /// What is chosen, in the words of the engine's queries.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -74,6 +79,8 @@ struct Chosen {
     master: Option<String>,
     layer: Option<String>,
     background: bool,
+    /// The master of the open letter has no layer of it.
+    undrawn: bool,
     selection: Selection,
 }
 
@@ -89,6 +96,10 @@ impl Chosen {
             master: own(cx.master()),
             layer: own(cx.layer()),
             background: cx.in_background(),
+            undrawn: tab.is_some_and(|tab| {
+                let glyph = tab.open_letter().and_then(|name| cx.font()?.glyph(name));
+                glyph.zip(cx.layer()).is_some_and(|(glyph, id)| glyph.layers.iter().all(|layer| layer.id != id))
+            }),
             selection: tab.map(|tab| tab.selection.clone()).unwrap_or_default(),
         }
     }
@@ -96,6 +107,11 @@ impl Chosen {
     /// Whether something is selected that can go to the background.
     fn copies_part(&self) -> bool {
         !(self.selection.points.is_empty() && self.selection.shapes.is_empty() && self.selection.anchors.is_empty())
+    }
+
+    /// Whether `command` needs a layer that the open letter doesn't have.
+    fn lacks_layer(&self, command: &str) -> bool {
+        self.undrawn && !self.overview && !command.ends_with("ForAllMasters") && !WITHOUT_LAYER.contains(&command)
     }
 
     /// The parameters of `commands.availability`.
@@ -141,12 +157,17 @@ impl Chosen {
         asked
     }
 
-    /// What a command of [`TOGETHER`] gets instead of the layer that shows.
-    fn together(&self, command: &str) -> Option<Value> {
+    /// What a command of [`TOGETHER`] gets instead of the layer that shows, which it would get as `params`.
+    fn together(&self, command: &str, params: Option<&Value>) -> Option<Value> {
         let own = self.background || (!self.overview && self.layer != self.master);
         let glyphs: Vec<&String> = if self.overview { self.picked.iter().collect() } else { self.letter.iter().collect() };
         if !TOGETHER.contains(&command) || own {
             return None;
+        }
+        if SELECTED_TOGETHER.contains(&command) {
+            let mut params = params?.clone();
+            params.as_object_mut()?.insert("allMasters".to_owned(), json!(true));
+            return Some(params);
         }
         match glyphs.as_slice() {
             [] => None,
@@ -221,6 +242,9 @@ impl App {
                 refused.entry(command.to_owned()).or_insert_with(|| NOT_IN_BACKGROUND.to_owned());
             }
         }
+        for command in ROWS.iter().flat_map(|own| [Some(own.command), own.held]).flatten().filter(|command| about.2.lacks_layer(command)) {
+            refused.entry(command.to_owned()).or_insert_with(|| NOTHING_DRAWN.to_owned());
+        }
         let checked = list("switches").filter_map(|entry| Some((id(entry), entry.get("checked")?.as_bool()?))).collect();
         self.window.offers = Offers { about: Some(about), refused, checked };
     }
@@ -257,6 +281,9 @@ impl App {
         if chosen.background && IN_FRONT.contains(&command) {
             return Err(NOT_IN_BACKGROUND.to_owned());
         }
+        if chosen.lacks_layer(command) {
+            return Err(NOTHING_DRAWN.to_owned());
+        }
         // The layer that is cleared is the one worked on.
         let command = if chosen.background && command == "path.clearLayer" { "path.clearBackground" } else { command };
         let found = self.session.query("commands.resolveTargets", &chosen.targets(command)).map_err(|e| plain(&e))?;
@@ -265,7 +292,7 @@ impl App {
         }
         let run = found.get("run").ok_or("The command could not be run")?;
         let (id, empty) = (run.get("command").and_then(Value::as_str).unwrap_or(command), json!({}));
-        let together = chosen.together(id);
+        let together = chosen.together(id, run.get("params"));
         let reply = self.execute(id, together.as_ref().or(run.get("params")).unwrap_or(&empty))?;
         self.say_after(&reply);
         // Nodes and shapes have other places after many commands: the reply says where the selected ones are.

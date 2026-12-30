@@ -150,7 +150,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Extremes",
             ["Path"],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], minSegment?: units} or {glyphs: [names], layer?: id | layers?: [ids], minSegment?: units}. Adds a node at each horizontal and vertical extreme of the segments whose two end nodes are in `points`, of the paths in `shapes`, or of every path; skips an extreme closer than 3 units, or than both 10 units and a tenth of the segment's chord, to a segment end or to the extreme before it (the check for missing extremes reports the same ones). First, a smooth node between two cubics within 2 units or 1% of the curve's chord of an extreme moves onto it when the refitted curves stay within half a unit, and any other node within 2 units and 2° of an extreme gets its handles made exactly horizontal or vertical. New nodes are smooth and on the grid. With `minSegment` (units, 0 or more) that distance replaces the rule: an extreme closer than it to a segment end or the extreme before is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], minSegment?: units, allMasters?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids], minSegment?: units, allMasters?: bool}. Adds a node at each horizontal and vertical extreme of the segments whose two end nodes are in `points`, of the paths in `shapes`, or of every path; skips an extreme closer than 3 units, or than both 10 units and a tenth of the segment's chord, to a segment end or to the extreme before it (the check for missing extremes reports the same ones). First, a smooth node between two cubics within 2 units or 1% of the curve's chord of an extreme moves onto it when the refitted curves stay within half a unit, and any other node within 2 units and 2° of an extreme gets its handles made exactly horizontal or vertical. New nodes are smooth and on the grid. With `minSegment` (units, 0 or more) that distance replaces the rule: an extreme closer than it to a segment end or the extreme before is skipped. With `allMasters: true` it works on every master, intermediate and alternate layer of the glyphs: those that are built the same get the same nodes, one without an extreme of its own there at the same share of the curve; `points` and `shapes` then name a part of `layer` → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             add_extremes
         )
@@ -160,7 +160,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Force Extremes",
             ["Path"],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. path.addExtremes without the short-segment exception: every extreme that rounds to a new point gets a node (takes no `minSegment`) → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], allMasters?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids], allMasters?: bool}. path.addExtremes without the short-segment exception: every extreme that rounds to a new point gets a node (takes no `minSegment`) → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             force_extremes
         )
@@ -1796,9 +1796,128 @@ fn extremes(s: &mut Session, v: &Value, id: &'static str, label: &str, force: bo
         return Err(p.bad("`minSegment` is a number of units, 0 or more, and belongs to path.addExtremes"));
     }
     let options = po::ExtremesOptions { force, grid: grid(s.font()?), min_segment };
+    if p.bool_or("allMasters", false)? {
+        return extremes_in_all_masters(s, &p, label, options);
+    }
     run_layers(s, &p, label, &["points", "shapes"], |layer, side, t| {
         each_contour(layer.parts_mut(side).shapes, t, options.grid, move |c, sel| po::add_extremes(c, sel, options))
     })
+}
+
+/// Add Extremes on every master, intermediate and alternate layer of the glyphs. Layers that are built the same get the same nodes, so
+/// that they still are. With `points` or `shapes` these name a part of the addressed layer, and only the layers built like it take part.
+fn extremes_in_all_masters(s: &mut Session, p: &Params, label: &str, options: po::ExtremesOptions) -> Result<Value> {
+    let form = form(p, s.font()?)?;
+    let (glyphs, one) = match &form {
+        Form::One(t) => {
+            takes_only(p, t, &["points", "shapes"])?;
+            if t.side == LayerSide::Background {
+                return Err(p.bad("`allMasters` goes with the foreground"));
+            }
+            (vec![t.glyph.clone()], Some((t, t.layer_id(s.font()?)?)))
+        }
+        Form::Many(scope) => (scope.glyphs.clone(), None),
+    };
+    let part = one.as_ref().filter(|(t, _)| !(t.points.is_empty() && t.shapes.is_empty()));
+    let mut picked = None;
+    let out = s.edit(label, |font| {
+        each_glyph(font, &glyphs, one.is_some(), master_or_special_layer, |name, mut layers, out| {
+            // The layer in hand first: its lists stay as they are, and what is chosen is on it.
+            layers.sort_by_key(|layer| one.as_ref().is_some_and(|(_, id)| *id != layer.id));
+            let choice = match (part, layers.first()) {
+                (Some((t, id)), Some(layer)) if *id == layer.id => chosen_nodes(Some(t), &layer.shapes).map_err(|why| p.bad(why))?,
+                (Some(_), _) => return Err(p.bad("`allMasters` goes with a layer that the masters are mixed from")),
+                _ => None,
+            };
+            let mut changed = false;
+            while !layers.is_empty() {
+                let first = layers.remove(0);
+                let (alike, others): (Vec<_>, Vec<_>) = layers.into_iter().partition(|layer| built_alike(first, layer));
+                layers = if choice.is_some() { Vec::new() } else { others };
+                let id = first.id.clone();
+                let mut group = vec![first];
+                group.extend(alike);
+                match extremes_together(&mut group, choice.as_ref(), options) {
+                    Ok((own, any)) => {
+                        changed |= any;
+                        if one.as_ref().is_some_and(|(_, hand)| *hand == id) {
+                            picked = own;
+                        }
+                    }
+                    Err(why) if one.is_some() => return Err(p.bad(why)),
+                    Err(why) => group.iter().for_each(|layer| out.skip(name, Some(layer.id.as_str()), why.clone())),
+                }
+            }
+            Ok(changed)
+        })
+    })?;
+    let mut out = out.to_json();
+    if let (Some((t, layer)), Some(out)) = (&one, out.as_object_mut()) {
+        out.insert("selection".into(), selection_json(p, t, layer, picked));
+    }
+    Ok(out)
+}
+
+/// Whether two layers have paths of the same nodes at the same places among their shapes.
+fn built_alike(a: &Layer, b: &Layer) -> bool {
+    let same = |pair: (&Shape, &Shape)| match pair {
+        (Shape::Path(a), Shape::Path(b)) => a.same_structure(b),
+        (Shape::Path(_), _) | (_, Shape::Path(_)) => false,
+        _ => true,
+    };
+    a.shapes.len() == b.shapes.len() && a.shapes.iter().zip(&b.shapes).all(same)
+}
+
+/// Add Extremes on layers that are [`built_alike`]: what to select on the first, and whether any of them changed. Without a choice
+/// a path that is locked in one of them takes no part.
+fn extremes_together(
+    layers: &mut [&mut Layer],
+    choice: Option<&BTreeMap<usize, Option<Vec<usize>>>>,
+    options: po::ExtremesOptions,
+) -> Op<(Option<Picked>, bool)> {
+    let locked: BTreeSet<usize> = layers
+        .iter()
+        .flat_map(|layer| layer.shapes.iter().enumerate())
+        .filter(|(_, shape)| matches!(shape, Shape::Path(path) if path.info.locked))
+        .map(|(i, _)| i)
+        .collect();
+    let takes = |i: usize| choice.map_or_else(|| !locked.contains(&i), |choice| choice.contains_key(&i));
+    let mut drawings: Vec<Vec<Shape>> = layers.iter().map(|layer| layer.shapes.clone()).collect();
+    if let Some((first, others)) = drawings.split_first_mut() {
+        for (shape, like) in others.iter_mut().flat_map(|other| other.iter_mut().zip(first.iter())) {
+            if let (Shape::Path(path), Shape::Path(like)) = (shape, like) {
+                path.list_like(like);
+            }
+        }
+    }
+    let inputs: Vec<Input> = drawings.iter().map(|shapes| Input::new(shapes, Reads::Look(options.grid), takes)).collect();
+    let slots = inputs.first().map(|input| input.slots.clone()).unwrap_or_default();
+    let chosen: Vec<Option<Vec<usize>>> = slots.iter().map(|slot| choice.and_then(|choice| choice.get(slot).cloned().flatten())).collect();
+    let contours: Vec<Vec<po::Contour>> = inputs.iter().map(|input| input.contours.clone()).collect();
+    let count = contours.len();
+    let made = run_with_time_limit(TIME_LIMIT, move || {
+        let mut made: Vec<Vec<po::Contour>> = vec![Vec::new(); count];
+        for (c, chosen) in chosen.iter().enumerate() {
+            let drawn: Vec<&po::Contour> = contours.iter().filter_map(|list| list.get(c)).collect();
+            for (list, contour) in made.iter_mut().zip(po::add_extremes_together(&drawn, chosen.as_deref(), options)?) {
+                list.push(contour);
+            }
+        }
+        Ok::<_, PathOpError>(made)
+    });
+    let made = made.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    let mut picked = Vec::with_capacity(count);
+    for ((shapes, input), contours) in drawings.iter_mut().zip(inputs).zip(made) {
+        picked.push(apply(shapes, input, TIME_LIMIT, move |_| Ok(Done::in_place(contours)))?);
+    }
+    let mut changed = false;
+    for (layer, shapes) in layers.iter_mut().zip(drawings) {
+        if layer.shapes != shapes {
+            layer.shapes = shapes;
+            changed = true;
+        }
+    }
+    Ok((picked.into_iter().next().flatten(), changed))
 }
 
 fn add_extremes(s: &mut Session, v: &Value) -> Result<Value> {
