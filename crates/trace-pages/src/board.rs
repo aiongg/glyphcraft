@@ -34,7 +34,8 @@ const AROUND: f32 = 26.0;
 const NEAR: f32 = 3.0;
 /// Handles hide where the em is lower than this on the screen, and where more letters than this are selected.
 const HANDLES_FROM: f64 = 100.0;
-/// Nodes show when half of them stand at least this far from the next one, in points: closer ones cover the letter.
+/// The nodes of the letters selected show when they usually stand at least this far apart, in points: closer ones cover the
+/// letters.
 const NODES_FROM: f64 = 6.0;
 const HANDLES_IN: usize = 12;
 /// One click of the Zoom tool.
@@ -407,13 +408,17 @@ impl Board {
             let to = Affine::new([placed.scale, 0.0, 0.0, -placed.scale, f64::from(placed.origin.x), f64::from(placed.origin.y)]);
             ui.painter().extend(flatten(&path, to).into_iter().map(|way| Mark::line(way, Stroke::new(1.0, look.ink))));
         }
+        // All of them or none, so that a letter without nodes doesn't look like one that isn't selected.
+        let mut apart: Vec<f64> = chosen.iter().map(|(placed, drawing)| drawings.node_distance(drawing) * placed.scale).collect();
+        apart.sort_by(f64::total_cmp);
+        let covered = apart.get(apart.len() / 2).is_some_and(|apart| *apart < NODES_FROM);
         let mut last = None;
         for (placed, drawing) in &chosen {
             if worked.is_some_and(|worked| worked.place == placed.place) {
                 last = Some((*placed, drawing));
                 continue;
             }
-            if drawings.node_distance(drawing) * placed.scale < NODES_FROM {
+            if covered {
                 continue;
             }
             let spot = Spot { glyph: &drawing.glyph, master: &master, origin: placed.origin, scale: placed.scale, small: small(placed) };
