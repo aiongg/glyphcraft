@@ -1,6 +1,8 @@
 //! A drawing on the clipboard, in one text for both sides: other apps read an SVG document, and GlyphCraft finds its own
 //! copy, with anchors, components and hints, inside it.
 
+use egui::{Context, Event, Id, Ui, ViewportId};
+
 const START: &str = "<metadata><![CDATA[";
 const END: &str = "]]></metadata></svg>";
 
@@ -27,6 +29,8 @@ pub fn no_words(text: &str) -> Option<&'static str> {
         "glyphsDict" if !(text.contains(" = ") && text.contains(';')) => return None,
         "glyphs" => "These are glyphs, not text. Paste them in Glyphs",
         "kerningPairs" => "These are kerning pairs, not text. Paste them in the panel Kerning",
+        "kerningGroup" => "This is a kerning group, not text. Paste it on glyphs",
+        "pdf" => "This is a drawing, not text. Paste it with a drawing tool",
         "featureEntries" => "These are features, not text. Paste them in Font Info",
         "infoRows" => "These are rows of Font Info, not text. Paste them there",
         "attributes" => "These are attributes, not text. Paste them with Select",
@@ -38,6 +42,41 @@ pub fn no_words(text: &str) -> Option<&'static str> {
 /// Whether a text from the clipboard was copied by a part of the app, or is a drawing: no field shows it.
 pub fn not_for_fields(text: &str) -> bool {
     no_words(text).is_some() && (!matches!(glyphcraft_engine::cmd::flavour_of(text), "json" | "svg") || text.contains("glyphcraft"))
+}
+
+fn pairs_wait(at: ViewportId) -> Id {
+    Id::unique(("glyphcraft.pairs-wait", at))
+}
+
+fn pairs_kept(at: ViewportId) -> Id {
+    Id::unique(("glyphcraft.pairs-kept", at))
+}
+
+/// Says in each frame that a list of kerning pairs is shown in this window: pasted pairs are for it, wherever the keys are.
+pub fn await_pairs(ui: &Ui) {
+    let ctx = ui.ctx();
+    let (at, now) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
+    ctx.data_mut(|data| data.insert_temp(pairs_wait(at), now));
+}
+
+/// Takes pasted kerning pairs out of the input of the window `at` when a list of pairs there waits for them.
+pub fn keep_pairs(ctx: &Context, at: ViewportId, events: &mut Vec<Event>) {
+    let now = ctx.cumulative_pass_nr_for(at);
+    if ctx.data(|data| data.get_temp::<u64>(pairs_wait(at))).is_none_or(|said| said.saturating_add(1) < now) {
+        return;
+    }
+    let pairs = |event: &mut Event| matches!(event, Event::Paste(text) if glyphcraft_engine::cmd::flavour_of(text) == "kerningPairs");
+    let taken: Vec<String> =
+        events.extract_if(.., pairs).filter_map(|event| if let Event::Paste(text) = event { Some(text) } else { None }).collect();
+    if let Some(text) = taken.into_iter().next_back() {
+        ctx.data_mut(|data| data.insert_temp(pairs_kept(at), text));
+    }
+}
+
+/// The pasted pairs that [`keep_pairs`] put by for this window.
+pub fn take_pairs(ui: &Ui) -> Option<String> {
+    let id = pairs_kept(ui.ctx().viewport_id());
+    ui.ctx().data_mut(|data| data.remove_temp::<String>(id))
 }
 
 #[cfg(test)]

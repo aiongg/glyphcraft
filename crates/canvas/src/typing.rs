@@ -420,6 +420,7 @@ pub(crate) fn names(font: &Font, text: &str, named: bool, missing: &mut String) 
 
 /// Copied glyphs as a text of `/name`s, and the names the font has no glyph for; `None` for any other text.
 pub(crate) fn glyphs_as_text(font: &Font, text: &str) -> Option<(String, String)> {
+    let text = clip::own(text);
     let names = copied_glyphs::names(text);
     if names.is_empty() {
         return None;

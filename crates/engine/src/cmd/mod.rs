@@ -334,7 +334,7 @@ pub use glyphcraft_engine_base::cmd::*;
 
 pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE, copy_of, default_round as autokern_default_round};
 pub use self::autotrace::{TRACE_SMOOTHNESS, TRACE_THRESHOLD};
-pub use self::clipboard_route::{flavour_of, over_another};
+pub use self::clipboard_route::{KERNING_GROUP_FORMAT, PDF_FORMAT, flavour_of, over_another};
 pub(crate) use self::file::of_active;
 pub use self::glyph_set::copied_names;
 pub use self::image::file_pixel_size;

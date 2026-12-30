@@ -117,13 +117,12 @@ fn a_refused_or_unmatched_edit_changes_no_other_layer() {
     refused(&mut s, "path.makeNodeFirst", json!({"glyph": "a", "layer": "thin", "point": [0, 1], "matchLayers": true}));
     refused(&mut s, "path.insertNode", json!({"glyph": "a", "layer": "thin", "segment": [0, 3], "t": 2, "matchLayers": true}));
 
-    // Without the parameter, and on a backup layer, only the edited layer changes.
+    // Without the parameter only the edited layer changes.
     let r = run(&mut s, "path.insertNode", json!({"glyph": "a", "layer": "thin", "segment": [0, 3]}));
     assert!(r.get("matched").is_none() && kinds(&s, "black").len() == 4);
     run(&mut s, "edit.undo", json!({}));
-    let r = run(&mut s, "path.insertNode", json!({"glyph": "a", "layer": "r", "segment": [0, 3], "matchLayers": true}));
-    assert_eq!((&r["matched"], &r["skipped"]), (&json!([]), &json!([])));
-    assert_eq!((kinds(&s, "r").len(), kinds(&s, "thin").len()), (7, 4));
+    // A kept version refuses the edit.
+    refused(&mut s, "path.insertNode", json!({"glyph": "a", "layer": "r", "segment": [0, 3], "matchLayers": true}));
 }
 
 fn all_kinds(s: &Session, id: &str) -> Vec<(bool, Vec<NodeKind>)> {

@@ -10,7 +10,7 @@ use std::rc::Rc;
 use craft::ui::choice::Switch;
 use craft::ui::contract::{Bind, Props as _, Show as _};
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{check, fresh, icon_button, keys_free, pick, words};
+use glyphcraft_kit::controls::{check, clip_free, fresh, icon_button, no_cut, pick, words};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::message::sign_at;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
@@ -406,12 +406,15 @@ impl Sheet {
             self.marked.clear();
             self.values.close();
         }
-        if !keys_free(ui) {
+        if !clip_free(ui) {
             return;
         }
+        no_cut(ui);
         for event in ui.input(|input| input.events.clone()) {
             match event {
-                egui::Event::Copy if !self.marked.is_empty() || self.scope != "font" => {
+                egui::Event::Copy
+                    if !self.marked.is_empty() || self.scope != "font" && about["targets"].as_array().is_none_or(|all| !all.is_empty()) =>
+                {
                     let places = |kind: &str| self.marked.iter().filter(|mark| mark.kind == kind).map(|mark| mark.index).collect::<Vec<u64>>();
                     let (lines, stems) = (places(LINE), places(STEM));
                     let rows = self.marked.iter().filter(|mark| ![LINE, STEM].contains(&mark.kind));

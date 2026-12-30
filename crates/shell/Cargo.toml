@@ -23,11 +23,21 @@ craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "
 egui.workspace = true
 eframe.workspace = true
 # The clipboard of the system, for the windows eframe gives no paste to; the version egui uses.
+base64.workspace = true
 arboard = { version = "3.7", default-features = false }
 kurbo.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 log.workspace = true
+
+# The pasteboard's PDF for a paste on the canvas, in the versions the clipboard crate of eframe already pulls in.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSString"] }
+
+# The clipboard's PDF, in the version the clipboard crate of eframe already pulls in.
+[target.'cfg(windows)'.dependencies]
+clipboard-win = { version = "5.4", features = ["std"] }
 
 [dev-dependencies]
 glyphcraft-model.workspace = true

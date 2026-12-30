@@ -38,6 +38,7 @@ mod control;
 mod crash;
 mod dialog;
 mod dock;
+mod drawing_clip;
 mod faces;
 mod faults;
 mod files;
