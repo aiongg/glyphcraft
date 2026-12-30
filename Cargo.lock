@@ -4531,7 +4531,6 @@ dependencies = [
  "glyphcraft-scan",
  "glyphcraft-widgets",
  "log",
- "skrifa 0.48.0",
 ]
 
 [[package]]

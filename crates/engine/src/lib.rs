@@ -8,6 +8,7 @@
 
 pub use glyphcraft_engine_audit::audit_grade;
 pub mod cmd;
+pub use glyphcraft_engine_drawing::compare_fonts;
 pub use glyphcraft_engine_glyphs::color_drawing;
 pub mod crash_reports;
 pub mod dialog;

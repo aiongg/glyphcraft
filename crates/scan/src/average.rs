@@ -289,12 +289,27 @@ pub fn order(examples: &[Example], type_px: f64, kind: Kind, cancel: &dyn Fn() -
     Ok(ranked(examples, type_px, kind, cancel)?.order)
 }
 
-/// Print: nearest to the average first, those that do not agree last. Handwriting: the cleanest first, then each time the
+/// Print: nearest to the average first; then those with a gap or a filled counter where the average has none; those that do
+/// not agree last. Handwriting: the cleanest first, then each time the
 /// clean one least like those already taken; then the rest, the less damaged first.
 pub fn ranked(examples: &[Example], type_px: f64, kind: Kind, cancel: &dyn Fn() -> bool) -> Result<Ranked, Error> {
     let mut all: Vec<usize> = (0..examples.len()).collect();
     if kind == Kind::Print {
-        return Ok(average(examples, type_px, cancel)?.ranked());
+        let made = average(examples, type_px, cancel)?;
+        let canvas = canvas(examples, type_px, cancel)?;
+        let built = |p: &Field| {
+            let look = Look::of(p, &canvas, false);
+            (look.parts, look.holes)
+        };
+        let usual = built(&Field::of(&made.picture));
+        let whole: Vec<bool> = canvas.pictures.iter().map(|p| built(p) == usual).collect();
+        let Ranked { mut order, clean } = made.ranked();
+        let is_whole = |i: &usize| whole.get(*i).copied().unwrap_or(false);
+        if let Some(agreeing) = order.get_mut(..clean) {
+            agreeing.sort_by_key(|i| !is_whole(i));
+        }
+        let clean = order.iter().take(clean).filter(|i| is_whole(i)).count();
+        return Ok(Ranked { order, clean });
     }
     let canvas = canvas(examples, type_px, cancel)?;
     let looks: Vec<Look> = canvas.pictures.iter().zip(examples).map(|(p, e)| Look::of(p, &canvas, e.cut)).collect();

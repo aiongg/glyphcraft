@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Add Traced Letters",
         [],
         None,
-        "{drawings: [{name: string (the letter as the page has it: \"a\", \"fi\"; \"a.sc\" a small capital, \"1.osf\" an old-style figure, \"T.initial\" an initial), outline: SVG path data (y up, in units, (0, 0) = the letter's anchor on the baseline), picture?: {png: base64, anchor: [x, y] (in pixels from the bottom left), unitsPerPixel: number}, left?, right?: number (sidebearings; default: 5 % of the em), leftCut?, rightCut?: [x, y] (where joined writing was cut from its neighbours, in units from the anchor: the anchors `entry` and `exit`)}], master?: id (default: the first), existing?: \"keep\" | \"replace\" | \"background\" (default: keep; what happens to glyphs that are drawn in this master), alternatesInTurn?: bool (default: false; rules in `calt` give a letter with several drawings another one each time it comes again), space?: number (width of the space, where the font has none)} put finished drawings into the font as one step of Undo. The first drawing of a name is the glyph, the next ones its alternates a.ss01, a.ss02… Each picture lies on a locked background layer exactly behind its outline. With `background` outline and picture go behind the glyph and it stays as it is. Only `master` is drawn in; locked glyphs are kept → {added: [names], replaced: [names], background: [names], kept: [names], count, folder?: path of the pictures}",
+        "{drawings: [{name: string (the letter as the page has it: \"a\", \"fi\"; \"a.sc\" a small capital, \"1.osf\" an old-style figure, \"T.initial\" an initial), outline: SVG path data (y up, in units, (0, 0) = the letter's anchor on the baseline), picture?: {png: base64, anchor: [x, y] (in pixels from the bottom left), unitsPerPixel: number}, left?, right?: number (sidebearings; default: 5 % of the em), leftCut?, rightCut?: [x, y] (where joined writing was cut from its neighbours, in units from the anchor: the anchors `entry` and `exit`)}], master?: id (default: the first), existing?: \"keep\" | \"replace\" | \"background\" (default: keep; what happens to glyphs that are drawn in this master), alternatesInTurn?: bool (default: false; rules in `calt` give a letter with several drawings another one each time it comes again), space?: number (width of the space, where the font has none or nothing is drawn yet)} put finished drawings into the font as one step of Undo. The first drawing of a name is the glyph, the next ones its alternates a.ss01, a.ss02… Each picture lies on a locked background layer exactly behind its outline. With `background` outline and picture go behind the glyph and it stays as it is. Only `master` is drawn in; locked glyphs are kept → {added: [names], replaced: [names], background: [names], kept: [names], count, folder?: path of the pictures}",
         has_doc,
         add_traced
     )]
@@ -362,7 +362,10 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
     if font.glyphs.len().saturating_add(new) >= MAX_GLYPHS {
         return Err(p.bad(format!("the font would have more than {MAX_GLYPHS} glyphs")));
     }
-    let space = options.space.filter(|width| *width > 0.0 && !font.glyphs.iter().any(|g| g.name == "space" || g.unicodes.contains(&0x20)));
+    let there = font.glyphs.iter().find(|g| g.name == "space" || g.unicodes.contains(&0x20)).map(|g| g.name.clone());
+    // The space of a font that has no drawing yet is the usual one of new fonts: nobody chose it.
+    let begun = font.glyphs.iter().any(|g| drawn(font, &g.name, &master).is_some());
+    let space = options.space.filter(|width| *width > 0.0 && !(begun && there.is_some()));
 
     // A UFO holds its pictures. Beside another font they are files, written before the font names them.
     let in_ufo = s.active().is_some_and(|doc| crate::assets::ImageBase::of(doc).in_ufo);
@@ -413,12 +416,20 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
             }
         }
         if let Some(width) = space {
-            let mut glyph = fresh_glyph(font, &data, "space", &[0x20]);
-            if let Some(layer) = glyph.layers.iter_mut().find(|layer| layer.id == master) {
-                layer.width = round_to_grid(width, step);
+            let widen = |glyph: &mut Glyph| {
+                if let Some(layer) = glyph.layers.iter_mut().find(|layer| layer.id == master) {
+                    layer.width = round_to_grid(width, step);
+                }
+            };
+            if let Some(name) = &there {
+                widen(&mut *font.glyph_mut(name)?);
+                names.entry(Fate::Replace).or_default().push(name.clone());
+            } else {
+                let mut glyph = fresh_glyph(font, &data, "space", &[0x20]);
+                widen(&mut glyph);
+                names.entry(Fate::Add).or_default().push(glyph.name.clone());
+                new.push(glyph);
             }
-            names.entry(Fate::Add).or_default().push(glyph.name.clone());
-            new.push(glyph);
         }
         let added: Vec<String> = new.iter().map(|glyph| glyph.name.clone()).collect();
         insert_by_sort_key(font, &data, new)?;
