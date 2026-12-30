@@ -98,7 +98,8 @@ fn an_edit_of_the_path_keeps_the_look_of_the_stroke() {
     let l = layer(&s, "m01");
     assert_eq!(node_width::get(&path(&l).nodes[1]), None);
     assert_eq!((points(path(&l), 1), points(path(&l), 2)), (vec![], vec![(0.375, 30.0, 40.0)]));
-    assert!(close(area(&s, "m01"), drawn), "{} against {drawn}", area(&s, "m01"));
+    // The smooth edge is drawn with curves that fit it closely, cut at the node: a hundredth of a unit over the length of 100.
+    assert!((area(&s, "m01") - drawn).abs() < 1.0, "{} against {drawn}", area(&s, "m01"));
     // Without the node the point is where it was.
     run(&mut s, "edit.delete", json!({"glyph": "A", "points": [[0, 1]]}));
     assert_eq!(points(path(&layer(&s, "m01")), 1), [(0.5, 30.0, 40.0)]);
