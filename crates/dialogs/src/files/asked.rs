@@ -7,7 +7,7 @@ use std::rc::Rc;
 use glyphcraft_kit::controls::check;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
-use glyphcraft_kit::{Asked, Cx, Ui, Value, json};
+use glyphcraft_kit::{Asked, Cx, Ui, Value, json, sentence};
 use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Has, Sign, SignedRow, sides, signed_rows_told};
 use glyphcraft_widgets::unsaved::{Unsaved, sign, unsaved};
 
@@ -95,6 +95,7 @@ fn kind(item: &str) -> String {
         ("icon", "Master icons"),
         ("italic angle", "Italic angle"),
         ("settings", "Font settings"),
+        ("default master", "Default master"),
         ("instance `", "Styles"),
         ("master `", "Masters"),
     ];
@@ -110,7 +111,7 @@ fn first_words(words: &str) -> String {
 
 /// `lines` for the pointer, the first few and how many more.
 fn named_lines(lines: &[&str]) -> String {
-    let mut out: Vec<String> = lines.iter().take(NAMED).map(|line| capital(line)).collect();
+    let mut out: Vec<String> = lines.iter().take(NAMED).map(|line| sentence(line)).collect();
     out.extend(lines.len().checked_sub(NAMED).filter(|more| *more > 0).map(|more| format!("+{more}")));
     out.join("\n")
 }
@@ -145,10 +146,10 @@ impl Losses {
             let named = glyphs.iter().take(NAMED).copied().collect::<Vec<_>>().join(", ");
             rows.push(SignedRow { has, words, note: count.to_string() });
             told.push(match all.saturating_sub(NAMED as u64) {
-                _ if glyphs.is_empty() && items.is_empty() => capital(what),
+                _ if glyphs.is_empty() && items.is_empty() => sentence(what),
                 _ if glyphs.is_empty() => named_lines(&items),
-                0 => format!("{}\n{named}", capital(what)),
-                more => format!("{}\n{named} +{more}", capital(what)),
+                0 => format!("{}\n{named}", sentence(what)),
+                more => format!("{}\n{named} +{more}", sentence(what)),
             });
         }
         let offers_shapes = about.get("smartComponents").and_then(Value::as_u64).unwrap_or(0) > 0;

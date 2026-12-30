@@ -948,7 +948,7 @@ impl Conflicts {
             out.push(format!("data of {what} whose lib key the user data holds too, with another value, which is written ({})", self.hidden));
         }
         if self.replaced > 0 {
-            out.push(format!("user data of {what} read from lib keys that later edits give another value ({})", self.replaced));
+            out.push(format!("user data of {what} that another app stored in the UFO, replaced by later changes ({})", self.replaced));
         }
         out
     }
