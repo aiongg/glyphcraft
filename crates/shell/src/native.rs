@@ -1,8 +1,11 @@
 //! The menu bar at the top of a Mac's screen: the same menus, laid out by craft the way Mac apps are. Elsewhere there is
 //! none, and the menus stand in the window.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use craft::keymap::Chord;
-use craft::menu::{Gate, Layout, LayoutOptions, MenuBar, NativeMenu, Node, mac_layout};
+use craft::menu::{Backend, Dispatch, Event, Gate, Layout, LayoutOptions, MenuBar, NativeMenu, Node, mac_layout};
 use craft::ui::runtime::commands::{chord, holder, keymap_generation};
 use craft::ui::runtime::windows::WindowHost;
 use egui::Context;
@@ -54,6 +57,36 @@ pub fn as_text(app: &App, ctx: &Context) -> String {
         rows(&menu.children, 1, &mut text);
     }
     text
+}
+
+/// A menu bar nobody sees, for trying on another system what a Mac's does with the keys: there AppKit takes ⌘C, ⌘V and the
+/// others before any window has them.
+#[derive(Clone, Default)]
+pub struct StandIn(Rc<RefCell<Vec<Event>>>);
+
+impl StandIn {
+    /// Presses `chord`, such as `Cmd+V`: `how` is `key`, `held` for one more press of a key that is held, or `click` for its
+    /// row of the menu while a field has the keyboard.
+    pub fn press(&self, chord: &str, how: &str) -> Result<(), String> {
+        let key = Chord::parse(chord).map_err(|e| format!("{chord}: {e}"))?;
+        self.0.borrow_mut().push(match how {
+            "key" => Event::Key(key),
+            "held" => Event::Repeat(key),
+            "click" => Event::Tap(key),
+            _ => return Err(format!("`how` is key, held or click, not {how}")),
+        });
+        Ok(())
+    }
+}
+
+impl Backend for StandIn {
+    fn sync(&mut self, _: &MenuBar) {}
+
+    fn drain(&mut self) -> Vec<Event> {
+        self.0.borrow_mut().drain(..).collect()
+    }
+
+    fn attach(&mut self, _: Dispatch) {}
 }
 
 /// Puts the menu bar up as the window is made.

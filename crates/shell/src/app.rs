@@ -40,7 +40,7 @@ use crate::window::{Help, Window};
 use crate::windows::Windows;
 use crate::workspaces::Workspaces;
 use crate::{dialog, dock};
-use crate::{folder, keys, menus, native, rows, surfaces, watching, windows};
+use crate::{folder, keys, menus, native, pastes, rows, surfaces, watching, windows};
 
 /// The application id, which a Linux desktop matches with the installed `.desktop` file.
 const APP_ID: &str = "ai.storyteller.glyphcraft";
@@ -91,6 +91,7 @@ pub fn run(mut options: Options, registry: Registry) -> Result<(), String> {
     let kept = Before { folder, kept, workspaces, view };
     let watched = options.watch && options.control.is_some();
     let first = move |ctx: &egui::Context| {
+        pastes::install(ctx);
         if watched {
             watching::install(ctx);
         }
@@ -151,6 +152,8 @@ pub struct App {
     pub(crate) agents: Option<Agents>,
     /// The menu bar of a Mac, and the context whose keys it hands back.
     pub(crate) native: Option<craft::menu::NativeMenu>,
+    /// With `bare_root` on another system than a Mac: what presses the keys of its menu bar.
+    pub(crate) stand_in: Option<native::StandIn>,
     pub(crate) ctx: egui::Context,
     pub(crate) files: Files,
     /// The questions about files that are being opened or saved; the first one shows.
@@ -229,6 +232,7 @@ impl App {
             control: None,
             agents: None,
             native: None,
+            stand_in: None,
             ctx: ctx.clone(),
             tried: options.control.is_some(),
             files: Files::new(ctx),
@@ -262,6 +266,11 @@ impl App {
         app.settle();
         menus::refresh(&mut app);
         app.native = native::install(&app.window.menu, ctx);
+        if options.bare_root && app.control.is_some() && app.native.is_none() {
+            let bar = native::StandIn::default();
+            app.native = Some(craft::menu::NativeMenu::new(Box::new(bar.clone())));
+            app.stand_in = Some(bar);
+        }
         app
     }
 
