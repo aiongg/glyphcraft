@@ -50,6 +50,8 @@ pub struct Windows {
     keys: Option<ViewportId>,
     /// The title the root window has.
     title: String,
+    /// The window that was in front when the windows were last drawn: the one pressed last.
+    pub(crate) front: u64,
 }
 
 impl Windows {
@@ -363,6 +365,7 @@ impl App {
     /// Draws every window, then takes the one in front in hand.
     pub(crate) fn show_windows(&mut self, ui: &mut Ui) {
         let mut front = self.window.id;
+        self.windows.front = front;
         for id in self.windows.order.clone() {
             if !self.turn_to(id) {
                 continue;
