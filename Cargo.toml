@@ -230,6 +230,9 @@ string_slice = "deny"
 # optimised: they are compiled once.
 [profile.dev]
 opt-level = 0
+# File and line for panics and backtraces, without the variables: full debug info makes every test
+# program that links the engine much larger.
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
