@@ -88,6 +88,11 @@ impl Held {
         self.part.as_ref().and_then(|part| self.net.run("held texts", || part.held_texts())).unwrap_or_default()
     }
 
+    /// [`Part::asks_to_close`].
+    pub fn asks_to_close(&self) -> Option<String> {
+        self.asked("asks to close", |part| part.asks_to_close()).flatten()
+    }
+
     pub fn try_fault(&self, call: &str) {
         *self.net.trial.borrow_mut() = Some(call.to_owned());
     }

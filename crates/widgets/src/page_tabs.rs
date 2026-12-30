@@ -7,6 +7,11 @@ use glyphcraft_kit::{Look, gap, size};
 
 /// Gives the place of the page that is pressed.
 pub fn page_tabs(ui: &mut Ui, names: &[&str], now: usize) -> Option<usize> {
+    page_tabs_but(ui, names, now, &[])
+}
+
+/// [`page_tabs`] with some that can't be opened: their places, each with the hint that says why.
+pub fn page_tabs_but(ui: &mut Ui, names: &[&str], now: usize, off: &[(usize, &str)]) -> Option<usize> {
     let look = Look::of(ui);
     let font = FontId::proportional(size::WORDS);
     let mut widths: Vec<f32> =
@@ -23,8 +28,14 @@ pub fn page_tabs(ui: &mut Ui, names: &[&str], now: usize) -> Option<usize> {
     for (at, (name, width)) in names.iter().zip(widths).enumerate() {
         let place = egui::Rect::from_min_size(egui::pos2(left, row.top()), vec2(width, size::CONTROL));
         left += width + gap::XS;
-        let tab = ui.interact(place, ui.scope_id().with(("page", at)), Sense::click());
-        tab.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, at == now, *name));
+        let why = off.iter().find(|(gray, _)| *gray == at).map(|(_, why)| *why);
+        let tab = ui.interact(place, ui.scope_id().with(("page", at)), if why.is_some() { Sense::hover() } else { Sense::click() });
+        tab.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, why.is_none(), at == now, *name));
+        if let Some(why) = why {
+            ui.painter().text(place.center(), Align2::CENTER_CENTER, *name, font.clone(), look.quiet.gamma_multiply(0.6));
+            tab.on_hover_text(why);
+            continue;
+        }
         let (ground, ink) = match at == now {
             true => (look.chosen, look.text),
             false if tab.hovered() || tab.has_focus() => (look.hover, look.text),

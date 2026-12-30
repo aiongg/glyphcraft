@@ -163,6 +163,8 @@ pub struct App {
     pub(crate) asking: Vec<Asking>,
     /// The questions about unsaved changes, while they are asked.
     pub(crate) closing: Option<Closing>,
+    /// The question before a window closes over work that is in no font.
+    pub(crate) losing: Option<crate::closing::Losing>,
     /// The fonts being saved beside the window.
     pub(crate) saves: crate::saving::Saves,
     /// Every question is answered: the app may end.
@@ -244,6 +246,7 @@ impl App {
             files,
             asking: Vec::new(),
             closing: None,
+            losing: None,
             saves: crate::saving::Saves::default(),
             gone: false,
             finishing: None,
