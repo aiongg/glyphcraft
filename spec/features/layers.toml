@@ -18,7 +18,7 @@ details = [
   "Named *Version 1*, *Version 2* and so on, counted for each master. The day it was kept stands at the right.",
   "The versions of a master stand in one row, *Versions*, with their number: the newest first.",
   "Tinted and in italics, like all that is never in the exported font.",
-  "Click it to look or draw in it. A bar over the canvas names the version you are in. *(ours)*",
+  "Click it to look at it, select and copy. It can't be changed. A bar over the canvas names the version you are in. *(ours)*",
   "With ⌥: a version in every master.",
   "For many letters: select them in the Glyphs view first.",
   "Saved in the font file, never in the exported font.",

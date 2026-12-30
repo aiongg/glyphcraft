@@ -782,6 +782,8 @@ pub struct Session {
     held_layers: Vec<String>,
     target_glyph: Option<String>,
     passes_layer_locks: bool,
+    /// The drawing the running command names, unless it is one of the commands for layers themselves.
+    target_layer: Option<String>,
     /// The reply of the last commit's command ([`Session::committed`]).
     committed: Option<Value>,
     /// Checks that take long are left out ([`Session::leave_out_checks`]), and whether one was.
@@ -1177,6 +1179,11 @@ impl Session {
             done.set_renames(&renames);
             let outside = self.hold.as_ref().is_none_or(|(held, _)| *held != doc.id);
             follow_nodes(&doc.font, &mut next, &done, outside, &mut upkeep);
+        }
+        if let Some(id) = &self.target_layer
+            && locks::changes_version(&next, &doc.font, id)
+        {
+            return Err(EngineError::Interaction(locks::KEPT_VERSION.to_owned()));
         }
         if let Some(name) = locks::broken(&next, &doc.font, &renames, lock) {
             return Err(EngineError::Locked(name));
@@ -1861,10 +1868,12 @@ impl Session {
         let own = self.depth <= 1 || self.batch.is_some();
         let outer = (self.path_rule, self.path_reach.clone(), std::mem::take(&mut self.held_glyphs));
         let outer_layers = (std::mem::take(&mut self.held_layers), self.target_glyph.clone(), self.passes_layer_locks);
+        let outer_target = self.target_layer.clone();
         if own {
             (self.path_rule, self.path_reach) = (locks::path_rule(spec.id, params), locks::reach(spec.id, params));
             self.target_glyph = params.get("glyph").and_then(Value::as_str).map(str::to_string);
             self.passes_layer_locks = locks::passes_layer_locks(spec.id, params);
+            self.target_layer = params.get("layer").and_then(Value::as_str).filter(|_| !spec.id.starts_with("layers.")).map(str::to_string);
         }
         let proposing = self.proposing;
         self.proposing |= proposals::proposes(spec.id);
@@ -1874,6 +1883,7 @@ impl Session {
         let held = std::mem::replace(&mut self.held_glyphs, outer.2);
         let layers = std::mem::replace(&mut self.held_layers, outer_layers.0);
         (self.target_glyph, self.passes_layer_locks) = (outer_layers.1, outer_layers.2);
+        self.target_layer = outer_target;
         out.map(|reply| locks::list_held(locks::list_held(reply, &held, locks::LOCKED_PATH), &layers, locks::LOCKED_LAYER))
     }
 
@@ -1979,6 +1989,7 @@ impl Session {
         self.held_layers.clear();
         self.target_glyph = None;
         self.passes_layer_locks = false;
+        self.target_layer = None;
         if glyphcraft_format::written::mark() != files {
             self.wrote_files();
         }

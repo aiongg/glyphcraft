@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 use super::node::TOGETHER;
 use super::*;
 use crate::params::Params;
+use glyphcraft_model::Font;
 
 /// Largest clipboard text the routing reads, as the window reads it.
 const MAX_PASTE_BYTES: usize = 16 * 1024 * 1024;
@@ -49,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Paste Target",
             [],
             None,
-            "{text?: string (the clipboard text; the reply's params carry it), flavour?: name (what `edit.classifyClipboard` says; default: from text), front: \"fontView\" | \"canvas\" | \"fontInfo\" | \"features\" | \"kerning\" | \"project\" (where the paste goes: Font View, the edited glyph, a Font Info tab with rows, the Features sidebar, the Kerning window, a project's instance list), special?: bool (Paste Special), attributes?: bool (Paste Attributes), glyphs?: [name] (the glyphs selected in Font View), editedGlyph?: name, master?: id (the current master, or the master of the layer the canvas shows), targets?: object (the canvas targets: glyph, layer, side, shapes…, as commands.resolveTargets gives them), points?: [[shape, node]] (the selected nodes), infoTarget?: {scope, targets?} (the shown Font Info tab), direction?: \"ltr\" | \"rtl\" | \"vertical\" (the Kerning window's), project?: id} → {command, params, readsPdf?: bool} | {dialog, params} | {refused: text}: the command a paste runs. Features: font.features.pasteEntries; Font Info rows: font.info.pasteRows; the Kerning window: the paste-kerning dialog; a project: window.project.paste; Paste Attributes: edit.pasteAttributes on the canvas targets; Paste Special: its dialog with the glyphs to paste over, copied glyphs only, and in the mode selected when one copied glyph goes over one other; Font View: edit.paste of copied glyphs into the font; the canvas: edit.paste into the edited glyph, with the selected nodes for copied corner components and attachments and the drawing of a single copied glyph (`intoGlyph`), and `readsPdf` when the text is not something edit.paste reads, so a host that has the clipboard's PDF pastes that instead",
+            "{text?: string (the clipboard text; the reply's params carry it), flavour?: name (what `edit.classifyClipboard` says; default: from text), front: \"fontView\" | \"canvas\" | \"fontInfo\" | \"features\" | \"kerning\" | \"project\" (where the paste goes: Font View, the edited glyph, a Font Info tab with rows, the Features sidebar, the Kerning window, a project's instance list), special?: bool (Paste Special), attributes?: bool (Paste Attributes), glyphs?: [name] (the glyphs selected in Font View), editedGlyph?: name, master?: id (the current master, or the master of the layer the canvas shows), targets?: object (the canvas targets: glyph, layer, side, shapes…, as commands.resolveTargets gives them), points?: [[shape, node]] (the selected nodes), infoTarget?: {scope, targets?} (the shown Font Info tab), direction?: \"ltr\" | \"rtl\" | \"vertical\" (the Kerning window's), project?: id} → {command, params, readsPdf?: bool} | {dialog, params} | {refused: text} | {pick: [name], missing: text, add: text}: the command a paste runs, or in Font View for plain text the glyphs of its letters to select, the characters without a glyph and what glyph.addGlyphs takes to add them. A drawing with glyphs selected in Font View goes into each of them on `master` (command.batch of edit.paste). Features: font.features.pasteEntries; Font Info rows: font.info.pasteRows; the Kerning window: the paste-kerning dialog; a project: window.project.paste; Paste Attributes: edit.pasteAttributes on the canvas targets; Paste Special: its dialog with the glyphs to paste over, copied glyphs only, and in the mode selected when one copied glyph goes over one other; Font View: edit.paste of copied glyphs into the font; the canvas: edit.paste into the edited glyph, with the selected nodes for copied corner components and attachments and the drawing of a single copied glyph (`intoGlyph`), and `readsPdf` when the text is not something edit.paste reads, so a host that has the clipboard's PDF pastes that instead",
             always,
             paste_target
         ),
@@ -142,7 +143,44 @@ pub fn over_another(text: &str, targets: &[String]) -> bool {
     matches!(super::glyph_set::copied_names(text).as_slice(), [copied] if copied != target)
 }
 
-fn paste_target(_: &mut Session, v: &Value) -> Result<Value> {
+/// Most bytes of clipboard text times the glyphs one paste hands it to.
+const MAX_SPREAD_BYTES: usize = 256 * 1024 * 1024;
+
+/// What letters of a line stand for in Glyphs: the glyphs of the font, and the characters it has none for. `/name` is a glyph
+/// by its name.
+fn letters_in(font: &Font, text: &str) -> (Vec<String>, Vec<char>) {
+    let by_code: std::collections::HashMap<u32, &str> =
+        font.glyphs.iter().flat_map(|glyph| glyph.unicodes.iter().map(|code| (*code, glyph.name.as_str()))).collect();
+    let (mut names, mut missing) = (Vec::new(), Vec::new());
+    let mut seen = std::collections::HashSet::new();
+    for (at, part) in text.split('/').enumerate() {
+        let mut rest = part;
+        if at > 0 {
+            let end = part.find(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))).unwrap_or(part.len());
+            let (name, after) = part.split_at_checked(end).unwrap_or((part, ""));
+            if let Some(glyph) = font.glyph(name) {
+                if seen.insert(glyph.name.to_string()) {
+                    names.push(glyph.name.to_string());
+                }
+                rest = after.strip_prefix(' ').unwrap_or(after);
+            }
+        }
+        for character in rest.chars().filter(|c| !(c.is_whitespace() || c.is_control())) {
+            match by_code.get(&u32::from(character)) {
+                Some(name) if seen.insert((*name).to_owned()) => names.push((*name).to_owned()),
+                Some(_) => {}
+                None if !missing.contains(&character) && missing.len() < MAX_MISSING => missing.push(character),
+                None => {}
+            }
+        }
+    }
+    (names, missing)
+}
+
+/// Most characters without a glyph that one paste of letters offers to add.
+const MAX_MISSING: usize = 100;
+
+fn paste_target(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("edit.pasteTarget", v)?;
     let text = p.opt_str("text")?;
     if let Some(text) = text {
@@ -242,8 +280,42 @@ fn paste_target(_: &mut Session, v: &Value) -> Result<Value> {
     if font_view && flavour == "glyphs" {
         return Ok(run("edit.paste", with_text(Map::new())));
     }
+    // Letters copied in a line select their glyphs.
+    if font_view
+        && flavour == "text"
+        && let Some(text) = text
+    {
+        let (names, missing) = letters_in(s.font()?, text);
+        let codes: Vec<String> =
+            missing.iter().map(|c| u32::from(*c)).map(|c| if c <= 0xFFFF { format!("uni{c:04X}") } else { format!("u{c:X}") }).collect();
+        let missing: Vec<String> = missing.iter().map(char::to_string).collect();
+        return Ok(json!({"pick": names, "missing": missing.join(" "), "add": codes.join(" ")}));
+    }
+    // A drawing goes into every chosen glyph, on the master in view.
+    if font_view && chosen && matches!(flavour, "drawing" | "svg" | "glif" | "glyphsDict") {
+        let spread = text.map_or(0, str::len).saturating_mul(glyphs.len());
+        if spread > MAX_SPREAD_BYTES {
+            return Ok(refused("Paste: the drawing is too large for so many glyphs at once"));
+        }
+        let font = s.font()?;
+        let steps: Vec<Value> = glyphs
+            .iter()
+            .map(|glyph| {
+                let mut m = Map::new();
+                m.insert("glyph".into(), glyph.clone());
+                if let Some(master) = master.filter(|id| font.master(id).is_ok()) {
+                    m.insert("layer".into(), json!(master));
+                }
+                run("edit.paste", with_text(m))
+            })
+            .collect();
+        let mut m = Map::new();
+        m.insert("label".into(), json!("Paste"));
+        m.insert("steps".into(), Value::Array(steps));
+        return Ok(run("command.batch", m));
+    }
     if font_view && chosen {
-        return Ok(refused("Paste: the clipboard holds no copied glyphs to add to the font"));
+        return Ok(refused("Paste: these can't go into the selected glyphs"));
     }
     let Some(glyph) = edited.filter(|_| !font_view) else { return Ok(refused("Paste: select a glyph first")) };
     let mut m = targets.cloned().unwrap_or_default();

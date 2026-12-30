@@ -36,6 +36,7 @@ use super::kerning_group_edits::{Along, keep_all_own_values};
 use super::merged_layers::{set_aside, set_aside_crowded};
 use super::new_parts::{add_missing_parts, ready_marks};
 use super::paste_scale::{self, PasteScale};
+use super::shared::shift_layer;
 use super::widths::new_layer_width;
 use super::*;
 use crate::EngineError;
@@ -885,11 +886,19 @@ pub fn copied_names(text: &str) -> Vec<String> {
 }
 
 /// The drawing of the one glyph that copied-glyphs `text` holds, as a copy of it from all masters would be: what was shown when it
-/// was copied, with the same parts as the other masters draw them ([`super::clipboard_masters`]). `None` when the text holds
-/// several glyphs. With it the name of the master that was shown, but not for a background or for a layer beside the masters.
+/// was copied, with the same parts as the other masters draw them ([`super::clipboard_masters`]). Of several glyphs it is their
+/// drawings side by side ([`side_by_side`]). With it the name of the master that was shown, but not for a background or for a layer beside the masters.
 pub(super) fn drawing(text: &str) -> std::result::Result<Option<(Fragment, Option<String>)>, String> {
     let clip = read(text)?;
-    let [ClipGlyph { glyph, .. }] = clip.glyphs.as_slice() else { return Ok(None) };
+    let joined;
+    let glyph = match clip.glyphs.as_slice() {
+        [] => return Ok(None),
+        [ClipGlyph { glyph, .. }] => glyph,
+        several => {
+            joined = side_by_side(several)?;
+            &joined
+        }
+    };
     let shown = clip.active_layer.as_ref().or(clip.active_master.as_ref()).filter(|_| !clip.active_background);
     let master = shown.and_then(|id| clip.masters.iter().find(|m| m.id == *id));
     let master = master.map(|m| m.label.as_ref().unwrap_or(&m.name).clone()).filter(|name| (1..=MAX_SAID_NAME).contains(&name.len()));
@@ -903,6 +912,31 @@ pub(super) fn drawing(text: &str) -> std::result::Result<Option<(Fragment, Optio
         fragment.masters = super::clipboard_masters::others((&clip.font(), clip.copied_from()), glyph, layer, (&t, &fragment), Most::READ).masters;
     }
     Ok(Some((fragment, master)))
+}
+
+/// One glyph whose master layers hold the shapes of `glyphs` next to each other, each moved right by the widths before it.
+/// Anchors, hints and guides belong to one glyph and stay behind. A master that one of them lacks is left out.
+fn side_by_side(glyphs: &[ClipGlyph]) -> std::result::Result<Glyph, String> {
+    let Some(first) = glyphs.first() else { return Err("the clipboard text holds no glyphs".into()) };
+    let mut joined = first.glyph.clone();
+    joined.layers.retain(|layer| layer.is_master_layer() && glyphs.iter().all(|one| one.glyph.layer(&layer.master).is_some()));
+    let mut held = 0_usize;
+    for layer in &mut joined.layers {
+        let mut all = Layer::new(layer.id.clone(), 0.0);
+        for one in glyphs {
+            let Some(own) = one.glyph.layer(&all.master) else { continue };
+            let mut own = own.clone();
+            shift_layer(&mut own, all.width).map_err(|why| format!("the copied glyphs cannot stand side by side: {why}"))?;
+            all.width += own.width;
+            held = held.saturating_add(own.shapes.len());
+            if held > MAX_OUTLINE_ELEMENTS {
+                return Err(format!("the copied glyphs have more than {MAX_OUTLINE_ELEMENTS} shapes"));
+            }
+            all.shapes.append(&mut own.shapes);
+        }
+        *layer = all;
+    }
+    Ok(joined)
 }
 
 /// Makes the masks of the copied glyphs do in `font` what they do in the font they come from.
