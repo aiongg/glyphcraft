@@ -101,8 +101,16 @@ impl Letter<'_> {
         Some(now.targets(&scene))
     }
 
+    /// Whether the glyph has the layer; else the open letter is the empty one that stands in for it.
+    fn is_there(&self, session: &Session) -> bool {
+        session.font().ok().and_then(|font| font.glyph(self.glyph)).is_some_and(|glyph| glyph.layers.iter().any(|layer| layer.id == self.layer))
+    }
+
     /// What the clipboard gets. With nothing selected it is the whole drawing.
     pub fn copy(&self, session: &mut Session, now: &Selection, picture: bool) -> Result<Option<String>, String> {
+        if !self.is_there(session) {
+            return Ok(None);
+        }
         let Some(targets) = self.taken(session, now, picture) else { return Ok(None) };
         let answer = session.query("edit.copy", &Value::Object(targets)).map_err(|e| plain(&e))?;
         Ok(for_clipboard(&answer))
