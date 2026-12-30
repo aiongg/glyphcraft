@@ -37,7 +37,10 @@ pub const WORDS: &[(&str, &str)] = &[
     ("edit.add-placeholder", "current glyph slot"),
     ("edit.show-all-masters", "multiple master layers weights"),
     ("edit.kerning-groups", "classes kern class left right"),
-    ("font.font-info", "names family designer license version metadata properties vertical metrics ascender descender x-height cap height units em upm axes masters instances features opentype"),
+    (
+        "font.font-info",
+        "names family designer license version metadata properties vertical metrics ascender descender x-height cap height units em upm axes masters instances features opentype",
+    ),
     ("font.check", "validate verify audit errors problems quality lint fontbakery report"),
     ("font.compare", "difference diff changes versions another font"),
     ("font.generate-instances", "export static weights interpolate"),

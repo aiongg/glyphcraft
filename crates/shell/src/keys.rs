@@ -208,9 +208,7 @@ pub fn all() -> Vec<WindowCommand> {
     };
     all.push(fixed(HIDE_TOO.1.to_owned(), "Hide Panels", "Window", "⌘.", None));
     all.extend(MASTERS.map(|at| fixed(format!("{}{at}", rows::MASTER), &format!("Master {at}"), "Control Bar", &format!("⌘{at}"), None)));
-    all.extend(FIT_STEPS.map(|at| {
-        fixed(format!("{FIT_STEP}{at}"), &format!("Fit Curve Step {at}"), "Path", &format!("⌃⌥{at}"), Some("editView"))
-    }));
+    all.extend(FIT_STEPS.map(|at| fixed(format!("{FIT_STEP}{at}"), &format!("Fit Curve Step {at}"), "Path", &format!("⌃⌥{at}"), Some("editView"))));
     for tool in tools::Tools::new().listed() {
         if let Some(key) = tool.key {
             all.push(fixed(tools::command(tool.tool).id.to_string(), &format!("{:?}", tool.tool), "Tools", key, Some("editView")));
