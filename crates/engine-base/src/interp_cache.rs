@@ -1024,7 +1024,9 @@ fn parts_drawn(font: &Font, names: &[String]) -> Option<Font> {
     let read = parts_read(font, &hosts_in_order);
     let glyphs = read.iter().filter_map(|n| font.glyphs.get(n).cloned()).collect();
     let reduced = Font { glyphs: GlyphTable::from_glyphs(glyphs), kerning: Arc::default(), ..Font::clone(font) };
-    let (drawn, _) = draw_smart_stuff(&reduced);
+    // A part without a drawing at a master has one there from its other masters.
+    let whole = glyphcraft_compile::not_drawn::with_parts_drawn(&reduced);
+    let (drawn, _) = draw_smart_stuff(whole.as_ref().unwrap_or(&reduced));
     let one = |name: &String| if hosts.contains(name.as_str()) { drawn.glyphs.get(name) } else { font.glyphs.get(name) };
     let glyphs = GlyphTable::from_glyphs(names.iter().filter_map(|n| one(n).cloned()).collect());
     Some(Font { glyphs, ..Font::clone(font) })

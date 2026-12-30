@@ -7,7 +7,7 @@
 //! with Bold left out, Bold Condensed says nothing about Bold. The static and the variable font do the same, and both say:
 //! - a missing layer always, whatever is drawn there;
 //! - a drawing left out, where the shape goes back towards the default. Where the others lead on, leaving it out does what it
-//!   is for;
+//!   is for, and only a font made of the master itself says so ([`Target::Master`]);
 //! - a master that is a layer of a UFO holds few glyphs on purpose, so it is as one with every other drawing left out. Where it
 //!   lies beyond the drawings a glyph uses, the glyph has to be drawn there all the same, and the layer counts as missing. Along an axis
 //!   on which its drawings do not change it is as the designer left it.
@@ -31,7 +31,7 @@ use glyphcraft_interp::sources::{is_inactive, with_these_interpolated};
 use glyphcraft_interp::{Designspace, GlyphSources, InterpError, InterpOptions, Location, Source, instance};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::pinned::is_redirected;
-use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, Shape, Target, noun};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Instance, Layer, Master, Shape, Target, noun};
 
 use crate::var::strokes::drawn_glyphs;
 use crate::{CompileError, Options, export_params, left_out};
@@ -123,6 +123,11 @@ impl<'d> Found<'d> {
         if why == Why::LeftOut && there == There::Led {
             return;
         }
+        self.name(master, why, there, glyph);
+    }
+
+    /// [`Found::add`] that also names a glyph whose left-out drawing the others make up for.
+    fn name(&mut self, master: &'d MasterInfo, why: Why, there: There<'d>, glyph: &str) {
         let key = (master.label.as_str(), why, there);
         match self.0.iter_mut().find(|(k, _)| *k == key) {
             Some((_, names)) => names.push(glyph.to_string()),
@@ -152,7 +157,10 @@ fn warning(master: &str, why: Why, there: There, default: &str, names: &[String]
     }
     match (why, there) {
         (_, There::Led) => {
-            let glyphs = noun(n, "glyph has no layer for master", "glyphs have no layer for master");
+            let glyphs = match why {
+                Why::Missing => noun(n, "glyph has no layer for master", "glyphs have no layer for master"),
+                Why::LeftOut => noun(n, "glyph has no drawing in use for master", "glyphs have no drawing in use for master"),
+            };
             let drawn = noun(n, "and is drawn from its other masters", "and are drawn from their other masters");
             format!("{n} {glyphs} `{master}` {drawn}: {list}")
         }
@@ -219,7 +227,7 @@ fn parts(font: &Font) -> HashSet<&str> {
 /// `font` with the drawings that are missing or left out drawn in the glyphs that are drawn into others ([`parts`]), as
 /// the variable font has them; `None` when there are none. Where they cannot be drawn the glyph stays as it is, and the note on
 /// what could not be fitted says so.
-pub(crate) fn with_parts_drawn(font: &Font) -> Option<Font> {
+pub fn with_parts_drawn(font: &Font) -> Option<Font> {
     let incomplete = |g: &Arc<Glyph>| g.layers.iter().any(is_inactive) || font.masters.iter().any(|m| g.layer(&m.id).is_none());
     // Without axes nothing stands between the masters.
     if font.axes.is_empty() || !font.glyphs.iter().any(incomplete) {
@@ -359,18 +367,42 @@ pub(crate) fn warn_static(font: &Font, made: &Font, index: usize, options: &Opti
     found.warn(designspace, warnings);
 }
 
-/// `font` with a layer for each glyph drawn in it that has none for the master the static instance `target` stands at,
+/// `font` with one more instance, last, where `master` stands.
+fn with_style_at(font: &Font, master: &Master) -> Font {
+    let mut out = font.clone();
+    let style = Instance { name: master.name.clone(), location: master.location.clone(), exports: false, ..Instance::default() };
+    Arc::make_mut(&mut out.instances).push(style);
+    out
+}
+
+/// `font` with a layer for each glyph drawn in it that has none for the master `target` is or stands at,
 /// interpolated from its others as the variable font has it there; `None` when there is nothing to draw. For an
 /// instance that takes its drawings from that master ([`crate::needs_instance_font`] is `None`). A glyph that cannot
 /// be interpolated gets none, and is written empty with a warning.
+///
+/// In a font made of a master itself, a drawing that is left out is replaced the same way, so the font has the shape a style
+/// there has. One that cannot be interpolated keeps its drawing.
 pub fn with_missing_drawn(font: &Font, target: &Target, options: &Options, warnings: &mut Vec<String>) -> Result<Option<Font>, CompileError> {
-    let Target::Instance(index) = *target else { return Ok(None) };
-    let Some(inst) = font.instances.get(index).filter(|i| i.kind.is_none()) else { return Ok(None) };
-    let Some(master) = font.master_at(&inst.location.in_order(&font.axes)) else { return Ok(None) };
+    let (master, instance) = match target {
+        Target::Instance(index) => {
+            let Some(inst) = font.instances.get(*index).filter(|i| i.kind.is_none()) else { return Ok(None) };
+            (font.master_at(&inst.location.in_order(&font.axes)), Some(*index))
+        }
+        Target::Master(id) => (font.master(id).ok(), None),
+    };
+    let Some(master) = master else { return Ok(None) };
+    let to_draw = |g: &Glyph| g.layer(&master.id).is_none_or(|l| instance.is_none() && is_inactive(l));
     // Such a master gives the font its own glyphs only.
-    if master.own_layer().is_some() || font.gives_only_glyphs(master) || font.glyphs.iter().all(|g| g.layer(&master.id).is_some()) {
+    if font.axes.is_empty() || master.own_layer().is_some() || font.gives_only_glyphs(master) || !font.glyphs.iter().any(|g| to_draw(g)) {
         return Ok(None);
     }
+    let styled = match instance {
+        Some(_) => None,
+        None => Some(with_style_at(font, master)),
+    };
+    let index = instance.unwrap_or(font.instances.len());
+    let written = font;
+    let font = styled.as_ref().unwrap_or(font);
     let (Ok(whole), Some(style)) = (Designspace::new(font), Style::of(font, index)) else { return Ok(None) };
     let designspace = &style.declared;
     let read = read_by_export(font, target, options);
@@ -382,7 +414,7 @@ pub fn with_missing_drawn(font: &Font, target: &Target, options: &Options, warni
     for g in font.glyphs.iter() {
         crate::check_stop()?;
         glyphs.push(Arc::clone(g));
-        if g.layer(&master.id).is_some() || !read.contains(&g.name) {
+        if !to_draw(g) || !read.contains(&g.name) {
             continue;
         }
         let Ok(sources) = GlyphSources::of(font, &whole, &g.name) else { continue };
@@ -394,21 +426,29 @@ pub fn with_missing_drawn(font: &Font, target: &Target, options: &Options, warni
         layer.id.clone_from(&master.id);
         layer.master.clone_from(&master.id);
         let mut with_layer = Glyph::clone(g);
-        with_layer.layers.push(layer);
+        let left_out = with_layer.layers.iter().position(|l| l.id == master.id);
+        match left_out.and_then(|i| with_layer.layers.get_mut(i)) {
+            Some(old) => *old = layer,
+            None => with_layer.layers.push(layer),
+        }
         if let Some(slot) = glyphs.last_mut() {
             *slot = Arc::new(with_layer);
         }
         changed = true;
         let Ok(sources) = GlyphSources::of(font, designspace, &g.name) else { continue };
         if let (Some(info), Some(there)) = (designspace.master(&master.id), style.there(font, &sources, &style.place, sparse, &options)) {
-            found.add(info, without_layer(designspace, sparse, &sources, info), there, &g.name);
+            if left_out.is_some() {
+                found.name(info, Why::LeftOut, there, &g.name);
+            } else {
+                found.add(info, without_layer(designspace, sparse, &sources, info), there, &g.name);
+            }
         }
     }
     found.warn(designspace, warnings);
     if !changed {
         return Ok(None);
     }
-    let mut out = font.clone();
+    let mut out = written.clone();
     out.glyphs = GlyphTable::from_glyphs(glyphs);
     Ok(Some(out))
 }

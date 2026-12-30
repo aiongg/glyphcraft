@@ -264,6 +264,17 @@ fn a_glyph_without_a_drawing_at_a_master_is_drawn_alike_and_named() {
         }
     }
 
+    // A font made of a master itself has the shape a style there has, and names the glyph.
+    let mut f = font(&["wght"], &one);
+    leave_out(&mut f, &["Bold"]);
+    let style = Instance { name: "Bold".into(), location: PerAxis::as_read(one[2].1.to_vec()), ..Instance::default() };
+    f.instances = Arc::new(vec![style]);
+    let [of_style, of_master] =
+        [Target::Instance(0), Target::Master("Bold".into())].map(|t| crate::compile(&f, &t, Flavour::TrueType, &Options::default()).unwrap());
+    assert_eq!(width(&of_master, "a", &[]), width(&of_style, "a", &[]));
+    let named = "1 glyph has no drawing in use for master `Bold` and is drawn from its other masters: a";
+    assert!(of_master.warnings.iter().any(|w| w == named), "{:?}", of_master.warnings);
+
     // A style on the way to Bold goes back too, and says so.
     let mut f = font(&["wght", "wdth"], &two);
     leave_out(&mut f, &["Bold"]);
