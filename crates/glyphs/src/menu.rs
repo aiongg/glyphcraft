@@ -67,6 +67,14 @@ pub(crate) fn cut(cx: &Cx<'_>, ctx: &Context, glyphs: Vec<String>) {
     delete(cx, glyphs);
 }
 
+/// What is said after a paste; `add` is what Add Glyphs takes for the letters in `missing`.
+#[derive(Default)]
+struct Said {
+    words: String,
+    missing: String,
+    add: String,
+}
+
 /// Pastes the text of the clipboard into the font: copied glyphs are added. Where the font has some of their names, the
 /// dialog asks first, once for all.
 pub(crate) fn paste(text: String, cx: &Cx<'_>) {
@@ -78,7 +86,16 @@ pub(crate) fn paste(text: String, cx: &Cx<'_>) {
             if let Some(refused) = plan.get("refused").and_then(Value::as_str) {
                 return Err(refused.to_owned());
             }
-            let Some(command) = plan.get("command").and_then(Value::as_str) else { return Ok(Some(String::new())) };
+            if let Some(pick) = plan.get("pick").and_then(Value::as_array) {
+                stand.picked = pick.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+                let word = |key: &str| plan.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+                let said = match pick.len() {
+                    1 => "1 glyph selected".to_owned(),
+                    count => format!("{count} glyphs selected"),
+                };
+                return Ok(Some(Said { words: said, missing: word("missing"), add: word("add") }));
+            }
+            let Some(command) = plan.get("command").and_then(Value::as_str) else { return Ok(Some(Said::default())) };
             let params = plan.get("params").unwrap_or(&Value::Null);
             let there = if command == copied_glyphs::COMMAND { copied_glyphs::there(session, &text) } else { Vec::new() };
             if !there.is_empty() {
@@ -87,13 +104,17 @@ pub(crate) fn paste(text: String, cx: &Cx<'_>) {
             }
             let answer = session.execute(command, params).map_err(|e| plain(&e))?;
             copied_glyphs::select(stand, &answer);
-            Ok(Some(copied_glyphs::told(&answer).unwrap_or_default()))
+            Ok(Some(Said { words: copied_glyphs::told(&answer).unwrap_or_default(), ..Said::default() }))
         },
         // `None`: the dialog asks first. Otherwise what is said after the paste.
         |cx, done| match done {
             Ok(None) => cx.open("23.2.2"),
-            Ok(Some(said)) if said.is_empty() => {}
-            Ok(Some(said)) | Err(said) => cx.say(said),
+            Ok(Some(said)) if !said.add.is_empty() => {
+                let Said { words, missing, add } = said;
+                cx.say_with(format!("{words}. Not in the font: {missing}"), "Add", move |cx| cx.run("glyph.addGlyphs", json!({ "text": add })));
+            }
+            Ok(Some(said)) if said.words.is_empty() => {}
+            Ok(Some(Said { words, .. })) | Err(words) => cx.say(words),
         },
     );
 }

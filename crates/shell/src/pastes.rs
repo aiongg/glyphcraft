@@ -5,12 +5,17 @@
 //! input of the window that asked, as eframe does for the root window. From there on it is the same as ⌘V of a keyboard.
 
 use egui::{Context, Event, FullOutput, Plugin, RawInput, ViewportCommand, ViewportId};
+use glyphcraft_kit::clip::not_for_fields;
 
 /// Answers the paste requests of the windows that are drawn within another one's frame.
 struct Pastes {
     /// The clipboard as an event; `None` when it holds nothing that can be pasted.
     read: fn() -> Option<Event>,
     asked: Vec<ViewportId>,
+    /// The windows in which a text field had the keys at the end of their last frame.
+    fields: Vec<ViewportId>,
+    /// Pastes that no field takes, held until their field has let the keys go.
+    held: Vec<(ViewportId, Event)>,
 }
 
 /// Before craft's own plugins: they take the keys and the pastes out of the input.
@@ -19,7 +24,7 @@ pub fn install(ctx: &Context) {
 }
 
 fn install_with(ctx: &Context, read: fn() -> Option<Event>) {
-    ctx.add_plugin(Pastes { read, asked: Vec::new() });
+    ctx.add_plugin(Pastes { read, asked: Vec::new(), fields: Vec::new(), held: Vec::new() });
 }
 
 impl Plugin for Pastes {
@@ -33,9 +38,40 @@ impl Plugin for Pastes {
             self.asked.retain(|at| *at != here);
             input.events.extend((self.read)());
         }
+        // A field takes words and numbers only. With anything the app copied, a field that has the keys (also after Return or
+        // Tab) gives them back, and the paste comes in the next frame, where it goes to what it fits.
+        let in_field = self.fields.contains(&here);
+        for (_, event) in self.held.extract_if(.., |(at, _)| *at == here) {
+            if !in_field {
+                input.events.push(event);
+            }
+        }
+        if in_field {
+            let taken = input.events.extract_if(.., |event| matches!(event, Event::Paste(text) if not_for_fields(text)));
+            self.held.extend(taken.map(|event| (here, event)));
+        }
         if here == ViewportId::ROOT {
             // A window that closed has no more input to put it into.
             self.asked.retain(|at| input.viewports.contains_key(at));
+        }
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx();
+        if self.held.iter().any(|(at, _)| *at == ctx.viewport_id())
+            && let Some(field) = ctx.memory(|memory| memory.focused())
+        {
+            ctx.memory_mut(|memory| memory.surrender_focus(field));
+            ctx.request_repaint();
+        }
+    }
+
+    fn on_end_pass(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx();
+        let here = ctx.viewport_id();
+        self.fields.retain(|at| *at != here);
+        if ctx.memory(|memory| memory.focused()).is_some_and(|field| egui::TextEdit::load_state(ctx, field).is_some()) {
+            self.fields.push(here);
         }
     }
 

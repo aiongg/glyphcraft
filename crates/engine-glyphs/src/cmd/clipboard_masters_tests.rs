@@ -1039,20 +1039,38 @@ fn a_glyph_copied_whole_leaves_the_anchors_that_are_there() {
     }
 }
 
-/// Without `intoGlyph` a copied glyph is added to the font, and so are several with it. Text of a glyph that doesn't say where the
+/// Without `intoGlyph` a copied glyph is added to the font. Text of a glyph that doesn't say where the
 /// masters stand gives its drawing to the layer in hand alone.
 #[test]
-fn copied_glyphs_are_added_unless_a_single_one_is_for_the_glyph() {
+fn copied_glyphs_are_added_unless_they_are_for_the_glyph() {
     let mut s = font(&PLACES);
     let whole = |s: &mut Session, names: Value| s.execute("edit.copy", &json!({"glyphs": names})).unwrap()["json"].clone();
     let (one, two) = (whole(&mut s, json!(["n"])), whole(&mut s, json!(["n", "o"])));
     let before = glyph(&s, "e");
-    for (text, into, added) in [(&one, false, vec!["n.001"]), (&two, true, vec!["n.001", "o.001"])] {
+    for (text, into, added) in [(&one, false, vec!["n.001"]), (&two, false, vec!["n.001", "o.001"])] {
         let pasted = s.execute("edit.paste", &on("e", "m01", &json!({"text": text, "intoGlyph": into}))).unwrap();
         assert_eq!((&pasted["flavour"], &pasted["glyphs"]), (&json!("glyphs"), &json!(added)));
         assert!(*glyph(&s, "e") == *before);
         s.execute("edit.undo", &json!({})).unwrap();
     }
+    // Several for the glyph: their shapes side by side, and no new glyph.
+    let count = s.font().unwrap().glyphs.len();
+    s.execute("edit.paste", &on("e", "m01", &json!({"text": two, "intoGlyph": true}))).unwrap();
+    let shapes = |name: &str| glyph(&s, name).layers[0].shapes.len();
+    assert_eq!(shapes("e"), before.layers[0].shapes.len() + shapes("n") + shapes("o"));
+    assert_eq!(s.font().unwrap().glyphs.len(), count);
+    s.execute("edit.undo", &json!({})).unwrap();
+
+    // A drawing for three glyphs chosen in Glyphs is one step.
+    let drawn = s.execute("edit.copy", &on("n", "m01", &json!({}))).unwrap()["json"].clone();
+    let first = Arc::clone(&s.doc().unwrap().font);
+    let question = json!({"text": drawn, "front": "fontView", "glyphs": ["e", "o", "w"], "master": "m01"});
+    let plan = s.query("edit.pasteTarget", &question).unwrap();
+    s.execute(plan["command"].as_str().unwrap(), &plan["params"]).unwrap();
+    assert!(["e", "o", "w"].iter().all(|name| glyph(&s, name).layers[0] != first.glyph(name).unwrap().layers[0]));
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert!(s.doc().unwrap().font.same_as(&first));
+
     let mut old: Value = serde_json::from_str(one.as_str().unwrap()).unwrap();
     old.as_object_mut().unwrap().remove("axes");
     let (_, matched, _) = every(&mut s, "edit.paste", on("e", "m01", &json!({"text": old.to_string(), "intoGlyph": true})));
