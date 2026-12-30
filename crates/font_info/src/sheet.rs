@@ -445,6 +445,11 @@ impl Sheet {
         hand.run(cx, "font.info.editRow", with(about, &[("row", of), ("edit", edit.clone())]));
     }
 
+    /// Whether what is shown is still about the entries before.
+    pub fn is_late(&self) -> bool {
+        self.late.get()
+    }
+
     fn cursor(&mut self, key: &str) -> Option<Cursor> {
         if self.focus.as_ref().is_some_and(|(_, cursor)| cursor.granted()) {
             self.focus = None;
