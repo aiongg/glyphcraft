@@ -39,8 +39,8 @@ fn base(path: &Path) {
     run(&mut s, "file.saveAs", json!({ "path": path }));
 }
 
-/// The font of [`base`] as another program leaves it at `to`: the stems thin, thick, bar and fresh, `A` without its first path, and `B`
-/// naming fresh.
+/// The font of [`base`] as another program leaves it at `to`: the stems thin, thick, bar and fresh, thick with a width, `A` without its
+/// first path, and `B` naming fresh.
 fn changed(from: &Path, to: &Path) {
     let mut s = Session::new();
     run(&mut s, "file.open", json!({ "path": from }));
@@ -49,6 +49,8 @@ fn changed(from: &Path, to: &Path) {
     run(&mut s, "font.stems.remove", json!({ "stem": "bar" }));
     stem(&mut s, "bar", "horizontal");
     stem(&mut s, "fresh", "vertical");
+    // A master takes only values of stems the document has: without this one, taking the masters would change nothing.
+    run(&mut s, "font.master.setStem", json!({ "masters": [0], "stem": "thick", "value": 90 }));
     run(&mut s, "hint.tt.setStemReference", json!({ "glyph": "B", "instructions": [0], "stem": "fresh" }));
     run(&mut s, "file.saveAs", json!({ "path": to }));
 }
@@ -124,6 +126,8 @@ fn a_part_merged_from_a_file_goes_on_naming_its_stems_and_zones() {
         assert!(!ids.is_empty(), "{part}: {changes:?}");
         let reply = run(&mut s, "document.mergeFromFile", json!({ "path": theirs, "take": ids }));
         check(&mut s, part, &reply, want, missing);
+        let again = run(&mut s, "document.compareWithFile", json!({ "path": theirs }));
+        assert_eq!(again["changes"].as_array(), Some(&changes), "{part}: the Undo took back this step and no other");
     };
     take("the stem list", &|c| c["field"] == "stems", json!([a_mine(), b("auto")]), Some("slim"));
     take("the masters", &|c| c["part"] == "masters", json!([a_mine(), b("slim")]), None);
