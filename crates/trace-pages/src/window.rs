@@ -1,0 +1,460 @@
+//! The window: the parts Page and Letters, the list of pages, the settings of a page, and the foot.
+
+use craft::theme::Variant;
+use craft::ui::buttons::Button;
+use craft::ui::contract::{Props as _, Show as _};
+use egui::{Align, Align2, Event, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use glyphcraft_kit::controls::{ask_paste, button, clip_free, fresh, icon_button, pick, words_in};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, gap, icons, size};
+use glyphcraft_scan::Kind;
+use glyphcraft_scan::scripts::Script;
+use glyphcraft_widgets::blocks::{Tabs, turning};
+use glyphcraft_widgets::fields::Num;
+use glyphcraft_widgets::files_in::{self, SCANS};
+use glyphcraft_widgets::page_tabs::page_tabs_but;
+
+use crate::fonts::Fonts;
+use crate::letters::{Letters, PLACE};
+use crate::page::{Page, count_doubtful};
+use crate::past::{Held, Past};
+use crate::read::Source;
+use crate::rows::Picks;
+use crate::work::{Job, Sheet, State, Work};
+
+const PARTS: [&str; 3] = ["Page", "Letters", "Outlines"];
+const NOT_YET: &str = "Not built yet";
+const SIDE: f32 = 20.0;
+const TOP: f32 = 52.0;
+const FOOT: f32 = 54.0;
+const LIST: f32 = 104.0;
+const RIGHT: f32 = 216.0;
+const APART: f32 = 16.0;
+/// From one row of the settings to the next.
+const ROW: f32 = 39.0;
+/// How long a number stands still before the page is read with it, in seconds.
+const STILL: f64 = 0.25;
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Shown {
+    #[default]
+    Page,
+    Letters,
+}
+
+type Settings = (glyphcraft_scan::page::Settings, glyphcraft_scan::ink::Settings);
+
+#[derive(Default)]
+pub struct TracePages {
+    font: u64,
+    shown: Shown,
+    state: State,
+    picks: Picks,
+    sheet: Option<u64>,
+    work: Work,
+    past: Past,
+    page: Page,
+    letters: Letters,
+    small: Vec<(u64, TextureHandle)>,
+    /// Settings that are still being changed, of a page, and since when.
+    wanted: Option<(u64, Settings, f64)>,
+    /// What went wrong last.
+    fault: String,
+    pastes: bool,
+}
+
+fn at(ui: &mut Ui, rect: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
+    ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)), add);
+}
+
+impl TracePages {
+    fn held(&self) -> Held {
+        Held { state: self.state.clone(), picks: self.picks.clone(), sheet: self.sheet }
+    }
+
+    fn add(&mut self, ui: &Ui, cx: &Cx<'_>, files: Vec<std::path::PathBuf>) {
+        if files.is_empty() {
+            return;
+        }
+        self.fault.clear();
+        let script = self.work.script().unwrap_or(self.state.script);
+        let (fonts, group) = (Fonts::gather(ui, cx, script), self.work.group());
+        for file in files {
+            self.work.ask_in(Job::Add(Source { file, index: 0 }, fonts.clone()), group);
+        }
+    }
+
+    /// Takes in what the work beside the window has made.
+    fn arrive(&mut self, ui: &Ui) {
+        while let Some(done) = self.work.go_on(ui, &self.state) {
+            match done.result {
+                Ok((state, show)) => {
+                    if state.version == self.state.version {
+                        continue;
+                    }
+                    let first = self.past.last_group() != Some(done.group);
+                    self.past.note(self.held(), done.group, done.job.is_heavy());
+                    let kept = matches!(done.job, Job::Type(..));
+                    if !kept {
+                        self.page.forget();
+                    }
+                    self.state = state;
+                    // Of files added together, the first page is shown.
+                    let shows = first || !matches!(done.job, Job::Add(..));
+                    if let Some(sheet) = show.filter(|_| shows && !kept) {
+                        self.sheet = Some(sheet);
+                    }
+                }
+                Err(why) if why.is_empty() => self.page.forget(),
+                Err(why) => {
+                    self.fault = why;
+                    self.page.forget();
+                }
+            }
+        }
+        if self.sheet.is_none_or(|sheet| self.state.place(sheet).is_none()) {
+            self.sheet = self.state.sheets.first().map(|sheet| sheet.id);
+        }
+    }
+
+    fn pick_scans(cx: &Cx<'_>) {
+        let kinds = vec![("Scans".to_owned(), SCANS.to_vec())];
+        cx.pick_files(FilePick { title: "Add Pages".to_owned(), kinds, ..FilePick::default() }, files_in::trace);
+    }
+
+    fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
+        let look = Look::of(ui);
+        let to_come = self.work.to_come();
+        let reads = self.work.adds();
+        self.small.retain(|(id, _)| self.state.sheets.iter().any(|sheet| sheet.id == *id));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("pages"));
+        child.set_clip_rect(rect.expand(3.0).intersect(ui.clip_rect()));
+        ScrollArea::vertical().id_salt("pages").auto_shrink(false).show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            let wide = LIST - 6.0;
+            for sheet in &self.state.sheets {
+                let [w, h] = sheet.small.size;
+                let high = (wide * h as f32 / w.max(1) as f32).clamp(24.0, 1.6 * wide);
+                let (place, own) = ui.allocate_exact_size(vec2(LIST, high + 4.0), Sense::click());
+                let place = Rect::from_center_size(place.center(), vec2(wide, high));
+                own.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, Some(sheet.id) == self.sheet, &*sheet.name));
+                if ui.is_rect_visible(place) {
+                    let texture = match self.small.iter().find(|(id, _)| *id == sheet.id) {
+                        Some((_, texture)) => texture.clone(),
+                        None => {
+                            let texture = ui.ctx().load_texture("page", sheet.small.as_ref().clone(), egui::TextureOptions::LINEAR);
+                            self.small.push((sheet.id, texture.clone()));
+                            texture
+                        }
+                    };
+                    egui::Image::new(&texture).corner_radius(4.0).fit_to_exact_size(place.size()).paint_at(ui, place);
+                    let chosen = Some(sheet.id) == self.sheet;
+                    let edge = if chosen { Stroke::new(2.0, look.hold) } else { Stroke::new(1.0, look.edge) };
+                    ui.painter().rect_stroke(place, 4.0, edge, StrokeKind::Outside);
+                    if self.work.is_busy(ui, sheet.id) {
+                        ui.painter().circle_filled(place.center(), 14.0, look.pane);
+                        turning(ui, place.center());
+                    }
+                }
+                if own.on_hover_text(&*sheet.name).clicked() {
+                    self.sheet = Some(sheet.id);
+                }
+            }
+            for (at, name) in to_come.iter().enumerate() {
+                let (place, own) = ui.allocate_exact_size(vec2(LIST, 1.3 * wide), Sense::hover());
+                let place = Rect::from_center_size(place.center(), vec2(wide, 1.3 * wide - 4.0));
+                own.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, name.as_str()));
+                ui.painter().rect(place, 4.0, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Outside);
+                if at == 0 && reads {
+                    turning(ui, place.center());
+                }
+                own.on_hover_text(name.as_str());
+            }
+            let (row, _) = ui.allocate_exact_size(vec2(LIST, size::CONTROL), Sense::hover());
+            let middle = Rect::from_center_size(row.center(), vec2(2.0 * size::CONTROL + gap::XS, size::CONTROL));
+            at_buttons(ui, middle, |ui| {
+                if icon_button(ui, "plus", "Add Pages…", true) {
+                    Self::pick_scans(cx);
+                }
+                if icon_button(ui, "trash", "Remove Page", self.sheet.is_some())
+                    && let Some(sheet) = self.sheet
+                {
+                    self.work.ask(Job::Remove(sheet));
+                }
+            });
+        });
+    }
+
+    /// Print or Handwriting, over both parts.
+    fn kinds(&mut self, ui: &mut Ui, rect: Rect) {
+        let kind = self.work.kind().unwrap_or(self.state.reading.kind());
+        at(ui, rect, "kind", |ui| {
+            if let Some(picked) = Tabs::new("Kind", &["Print", "Handwriting"], usize::from(kind == Kind::Handwriting)).show(ui) {
+                self.work.ask(Job::Kind(if picked == 0 { Kind::Print } else { Kind::Handwriting }));
+            }
+        });
+    }
+
+    fn settings(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, sheet: &Sheet) {
+        let look = Look::of(ui);
+        let words = FontId::proportional(size::WORDS);
+        let row = |at: f32| Rect::from_min_size(rect.min + vec2(0.0, at), vec2(rect.width(), size::CONTROL + 2.0));
+        let label = |ui: &Ui, row: Rect, name: &str| words_in(ui, row, name, words.clone(), look.text, Align2::LEFT_CENTER);
+        let value = |ui: &Ui, row: Rect, value: &str, colour| words_in(ui, row, value, words.clone(), colour, Align2::RIGHT_CENTER);
+        self.kinds(ui, row(0.0));
+
+        let mut top = ROW + 2.0;
+        label(ui, row(top), "Script");
+        let script = self.work.script().unwrap_or(self.state.script);
+        let names: Vec<String> = Script::ALL.iter().map(|script| format!("{script:?}")).collect();
+        let now = Script::ALL.iter().position(|own| *own == script).unwrap_or(0);
+        at(ui, row(top).with_min_x(rect.right() - 120.0), "script", |ui| {
+            if let Some(picked) = pick(ui, "Script", now, &names, 120.0).and_then(|at| Script::ALL.get(at)).filter(|picked| **picked != script) {
+                self.work.ask(Job::Script(*picked, Fonts::gather(ui, cx, *picked)));
+            }
+        });
+
+        let scan = self.state.place(sheet.id).unwrap_or(0);
+        let own = self.state.reading.settings(scan).unwrap_or_default();
+        let (page, ink) = (self.state.reading.page(scan), self.state.reading.ink(scan));
+        let wanted = self.wanted.as_ref().filter(|(of, ..)| *of == sheet.id).map(|(_, settings, _)| *settings);
+        let mut now = wanted.or_else(|| self.work.settings(sheet.id)).unwrap_or(own);
+        let before = now;
+        let angle = now.0.angle.or(page.map(|page| page.angle)).unwrap_or(0.0);
+        let threshold = 100.0 * now.1.threshold.or(ink.map(|ink| ink.threshold)).unwrap_or(0.5);
+        let dot = now.1.smallest_dot.or(ink.map(|ink| ink.smallest_dot)).unwrap_or(0.0);
+        let of = sheet.id.to_string();
+        let mut number = |ui: &mut Ui, name: &str, num: Num<'_>| {
+            top += ROW;
+            label(ui, row(top), name);
+            let mut entered = None;
+            at(ui, row(top).with_min_x(rect.right() - 112.0), name, |ui| entered = num.of(&of).show(ui, 112.0));
+            entered
+        };
+        if let Some(angle) = number(ui, "Angle", Num::new("Angle", angle).icon("angle").unit("°").decimals(1).between(-180.0, 180.0)) {
+            now.0.angle = Some(angle);
+        }
+        if let Some(threshold) = number(ui, "Threshold", Num::new("Threshold", threshold).icon("dark").unit("%").decimals(0).between(1.0, 99.0)) {
+            now.1.threshold = Some(threshold / 100.0);
+        }
+        if let Some(dot) = number(ui, "Smallest dot", Num::new("Smallest dot", dot).icon("diameter").unit("px").decimals(0).between(0.0, 1000.0)) {
+            now.1.smallest_dot = Some(dot);
+        }
+        if now != before {
+            self.wanted = Some((sheet.id, now, ui.input(|input| input.time)));
+        }
+
+        top += ROW - 6.0;
+        ui.painter().hline(rect.x_range(), rect.top() + top, look.rule());
+        top += 14.0;
+        label(ui, row(top), "Letters");
+        let letters: usize = sheet.lines.iter().map(|line| line.letters.len()).sum();
+        value(ui, row(top), &letters.to_string(), look.text);
+        top += ROW;
+        label(ui, row(top), "Typed");
+        let typed = sheet.lines.iter().filter(|line| line.typed.is_some()).count();
+        value(ui, row(top), &format!("{typed} of {} lines", sheet.lines.len()), look.quiet);
+        let doubtful = count_doubtful(sheet);
+        if doubtful > 0 {
+            top += ROW;
+            let place = row(top);
+            icons::paint(ui.painter(), pos2(place.left() + 8.0, place.center().y), "warning", size::ICON, look.warn);
+            words_in(ui, place.with_min_x(place.left() + 23.0), &format!("{doubtful} doubtful"), words.clone(), look.warn, Align2::LEFT_CENTER);
+            let buttons = place.with_min_x(place.right() - 2.0 * size::CONTROL - gap::XS);
+            at_buttons(ui, buttons, |ui| {
+                if icon_button(ui, "move-up", "Previous Doubtful Letter", true) {
+                    self.page.next_doubtful(sheet, true);
+                }
+                if icon_button(ui, "move-down", "Next Doubtful Letter", true) {
+                    self.page.next_doubtful(sheet, false);
+                }
+            });
+        }
+        top += ROW;
+        ui.scope_builder(UiBuilder::new().max_rect(row(top)).id_salt("paste").layout(Layout::top_down_justified(Align::Center)), |ui| {
+            if button(ui, "Paste Text") {
+                self.pastes = true;
+                ask_paste(ui.ctx());
+            }
+        });
+    }
+
+    fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
+        let look = Look::of(ui);
+        let count = self.letters.rows.count();
+        ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("foot").layout(Layout::right_to_left(Align::Center)), |ui| {
+            ui.spacing_mut().item_spacing.x = gap::S;
+            let words = match count {
+                0 => "Add Glyphs".to_owned(),
+                1 => "Add 1 Glyph".to_owned(),
+                count => format!("Add {count} Glyphs"),
+            };
+            let from = ui.cursor().right();
+            let _ = Button::new(words).variant(Variant::PRIMARY).enabled(false).show(ui);
+            let over = Rect::from_x_y_ranges(ui.cursor().right()..=from, rect.y_range());
+            ui.interact(over, ui.scope_id().with("add"), Sense::hover()).on_hover_text(NOT_YET);
+            if button(ui, "Cancel") {
+                cx.close(crate::WINDOW);
+            }
+        });
+        if !self.fault.is_empty() {
+            let place = rect.with_max_x(rect.right() - 280.0);
+            icons::paint(ui.painter(), pos2(place.left() + 8.0, place.center().y), "warning", size::ICON, look.warn);
+            words_in(ui, place.with_min_x(place.left() + 23.0), &self.fault, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+        }
+    }
+
+    fn paste(&mut self, ui: &Ui) {
+        if self.page.is_typing() || !(self.pastes || clip_free(ui)) {
+            return;
+        }
+        let text = ui.input_mut(|input| {
+            let at = input.events.iter().position(|event| matches!(event, Event::Paste(_)))?;
+            match input.events.remove(at) {
+                Event::Paste(text) => Some(text),
+                _ => None,
+            }
+        });
+        let Some(text) = text else { return };
+        self.pastes = false;
+        if let Some(sheet) = self.sheet.filter(|_| self.shown == Shown::Page && !text.trim().is_empty()) {
+            self.work.ask(Job::Paste(sheet, text));
+        }
+    }
+}
+
+fn at_buttons(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
+    ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("buttons").layout(Layout::left_to_right(Align::Center)), |ui| {
+        ui.spacing_mut().item_spacing.x = gap::XS;
+        add(ui);
+    });
+}
+
+impl Part for TracePages {
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let look = Look::of(ui);
+        let rect = ui.available_rect_before_wrap();
+        ui.allocate_rect(rect, Sense::hover());
+        ui.painter().rect_filled(rect, 0.0, look.pane);
+        let Some(doc) = cx.doc() else { return };
+        if self.font != doc.id {
+            self.work.stop_all();
+            *self = TracePages { font: doc.id, ..TracePages::default() };
+        }
+        let mut files = files_in::take_scans(self.font);
+        files.extend(ui.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect::<Vec<_>>()));
+        self.add(ui, cx, files);
+        self.arrive(ui);
+        self.paste(ui);
+        if let Some((sheet, settings, since)) = self.wanted {
+            let still = ui.input(|input| input.time) - since;
+            if still >= STILL {
+                self.wanted = None;
+                self.work.ask(Job::Set(sheet, settings.0, settings.1));
+                self.arrive(ui);
+            } else {
+                ui.ctx().request_repaint_after_secs((STILL - still) as f32);
+            }
+        }
+        if ui.input(|input| !input.raw.hovered_files.is_empty()) {
+            ui.painter().rect(rect, 0.0, look.hold.gamma_multiply(0.08), Stroke::new(2.0, look.hold), StrokeKind::Inside);
+        }
+
+        let body = Rect::from_min_max(rect.min + vec2(SIDE, TOP), rect.max - vec2(SIDE, FOOT));
+        if self.state.sheets.is_empty() && self.work.is_idle() {
+            let middle = body.center();
+            let words = Rect::from_center_size(middle - vec2(0.0, 20.0), vec2(body.width(), 20.0));
+            words_in(ui, words, "No Pages", FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
+            let place = Rect::from_center_size(middle + vec2(0.0, 12.0), vec2(110.0, size::CONTROL));
+            ui.scope_builder(UiBuilder::new().max_rect(place).layout(Layout::top_down(Align::Center)), |ui| {
+                if Button::new("Add Pages…".to_owned()).variant(Variant::PRIMARY).show(ui).clicked() && fresh(ui) {
+                    Self::pick_scans(cx);
+                }
+            });
+            self.foot(ui, cx, Rect::from_min_max(pos2(body.left(), body.bottom() + 14.0), pos2(body.right(), body.bottom() + 14.0 + size::CONTROL)));
+            return;
+        }
+
+        let tabs = Rect::from_min_size(rect.min + vec2(SIDE, 14.0), vec2(rect.width() - 2.0 * SIDE, size::CONTROL));
+        let mut pressed = None;
+        ui.scope_builder(UiBuilder::new().max_rect(tabs).id_salt("parts"), |ui| {
+            pressed = page_tabs_but(ui, &PARTS, usize::from(self.shown == Shown::Letters), &[(2, NOT_YET)]);
+        });
+        match pressed {
+            Some(0) => self.shown = Shown::Page,
+            Some(1) => self.shown = Shown::Letters,
+            _ => {}
+        }
+
+        let right = body.with_min_x(body.right() - RIGHT);
+        let middle = body.with_max_x(right.left() - APART);
+        let framed = |ui: &Ui, place: Rect| ui.painter().rect(place, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+        let sheet = self.sheet.and_then(|id| self.state.place(id)).and_then(|at| self.state.sheets.get(at)).cloned();
+        match self.shown {
+            Shown::Page => {
+                self.list(ui, cx, body.with_max_x(body.left() + LIST));
+                let middle = middle.with_min_x(body.left() + LIST + APART);
+                framed(ui, middle);
+                if let Some(sheet) = &sheet {
+                    let state = self.state.clone();
+                    self.page.show(ui, middle.shrink(1.0), &state, sheet, &mut self.work);
+                    self.settings(ui, cx, right, sheet);
+                }
+            }
+            Shown::Letters => {
+                framed(ui, middle);
+                if let Some(picks) = self.letters.show(ui, middle.shrink(1.0), &self.state, &self.picks) {
+                    let group = self.work.group();
+                    self.past.note(self.held(), group, false);
+                    self.picks = picks;
+                }
+                self.kinds(ui, Rect::from_min_size(right.min, vec2(RIGHT, size::CONTROL + 2.0)));
+                ui.painter().hline(right.x_range(), right.top() + 41.0, look.rule());
+                self.letters.show_place(ui, Rect::from_min_size(right.min + vec2(0.0, 56.0), vec2(RIGHT, PLACE)), &self.state);
+            }
+        }
+        self.foot(ui, cx, Rect::from_min_max(pos2(body.left(), body.bottom() + 14.0), pos2(body.right(), body.bottom() + 14.0 + size::CONTROL)));
+        // What was just asked for starts now.
+        self.arrive(ui);
+    }
+
+    /// Always: one step too many must not change the font, which this window doesn't show.
+    fn has_step(&self, _back: bool, _cx: &Cx<'_>) -> bool {
+        true
+    }
+
+    fn step(&mut self, back: bool, _cx: &Cx<'_>) {
+        self.wanted = None;
+        if back {
+            if let Some(group) = self.work.take_back() {
+                self.page.forget();
+                // Some files of the group may be read already.
+                if self.past.last_group() != Some(group) {
+                    return;
+                }
+            }
+        } else if !self.work.is_idle() {
+            return;
+        }
+        let now = self.held();
+        if let Some(Held { state, picks, sheet }) = self.past.go(back, now) {
+            // The page that changed, on the side where it is there.
+            let still = self.sheet.filter(|own| state.place(*own).is_some());
+            (self.state, self.picks) = (state, picks);
+            self.sheet = sheet.or(still);
+            self.page.forget();
+        }
+    }
+
+    fn asks_to_close(&self) -> Option<String> {
+        let has = !self.state.sheets.is_empty() || !self.work.is_idle() || !self.past.is_empty();
+        has.then(|| "Close Trace Pages?".to_owned())
+    }
+
+    fn held_texts(&self) -> Vec<String> {
+        if self.asks_to_close().is_some() { vec!["Trace Pages".to_owned()] } else { Vec::new() }
+    }
+
+    fn closed(&mut self, _cx: &Cx<'_>) {
+        self.work.stop_all();
+    }
+}

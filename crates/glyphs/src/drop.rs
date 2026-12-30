@@ -1,5 +1,5 @@
 //! Files dragged onto the view: drawings and pictures go to the glyphs they are named after. In an icon set each drawing
-//! becomes an icon of its own.
+//! becomes an icon of its own. Pictures that are named after no glyph are scanned pages: Trace Pages opens with them.
 
 use std::path::{Path, PathBuf};
 
@@ -27,7 +27,9 @@ pub(crate) fn files(ui: &Ui, cx: &Cx<'_>, room: Rect) {
     if !drawings.is_empty() {
         files_in::outlines(cx, drawings, None);
     }
-    if !pictures.is_empty() {
+    if cx.font().is_some_and(|font| files_in::are_pages(font, &pictures)) {
+        files_in::trace(cx, pictures);
+    } else if !pictures.is_empty() {
         files_in::backgrounds(cx, pictures, None, None, ui.input(|input| input.modifiers.alt));
     }
 }

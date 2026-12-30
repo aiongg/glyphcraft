@@ -567,3 +567,17 @@ rows = [
   { label = "Between, After, Before", serves = ["7.1.5"], note = "the columns *Left*, *Changes* and *Right*; + adds groups that new glyphs join, or single glyphs; what a glyph changes into is any glyph of the font, its own alternates first, with a search by name, character or code point, or a new alternate" },
   { label = "Text", serves = ["7.1.5", "11.6"], note = "the person's own, with the rule applied and the original pale behind it" },
 ]
+
+[[group.f]]
+id = "22.2.19"
+name = "Trace Pages"
+what = "Scanned pages of type or handwriting: every letter with its name, and which examples become glyphs."
+how = "*File › Import › Trace Pages…*, or scans dropped on the Glyphs view."
+when = "v1"
+ref = "ours"
+serves = ["1.5.4"]
+rows = [
+  { label = "Page", serves = ["1.5.4"], note = "the lines of each page with a box around each letter; a click on a line types what it says" },
+  { label = "Letters", serves = ["1.5.4"], note = "a row for each letter with all its examples, best first; for print the average is the first" },
+  { label = "Outlines", serves = ["1.5.4"], note = "the outlines before they are added" },
+]

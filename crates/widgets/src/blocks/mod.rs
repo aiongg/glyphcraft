@@ -69,7 +69,7 @@ pub use arrangement::{Arranged, PictureColumn, arrangement};
 pub use axis::{AxisMap, MAP_ROWS, MapHand, MapPoint, MapRows, Mapped, axis_line};
 pub use axis_places::{AxisPlace, axis_places};
 pub use built_from::{Built, BuiltFrom};
-pub use busy::ring_part;
+pub use busy::{ring_part, turning};
 pub use cell_grid::{Cell, CellGrid};
 pub use changes::{Change, Changes};
 pub use code_text::CodeText;

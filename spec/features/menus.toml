@@ -64,6 +64,7 @@ rows = [
   { label = "Import", serves = ["14.1.7", "14.1.8"] },
   { label = "Outlines…", level = 1, serves = ["14.1.7"] },
   { label = "Metrics…", level = 1, serves = ["14.1.8"] },
+  { label = "Trace Pages…", level = 1, serves = ["1.5.4"] },
   { label = "Symbol Template…", level = 1, serves = ["16.2.3"], when = "later" },
   { label = "Export…", key = "⌘E", serves = ["14.2.1", "14.2.2", "14.2.3", "16.2.2"] },
   { label = "Export All", key = "⌥⌘E", serves = ["14.2.1"], note = "all open fonts, each with its last settings" },

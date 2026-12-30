@@ -62,6 +62,7 @@ glyphcraft-dialogs = { path = "crates/dialogs" }
 glyphcraft-font-info = { path = "crates/font_info" }
 glyphcraft-windows = { path = "crates/windows" }
 glyphcraft-alternates = { path = "crates/alternates" }
+glyphcraft-trace-pages = { path = "crates/trace-pages" }
 glyphcraft-craft-ext = { path = "crates/craft-ext" }
 glyphcraft-tools = { path = "crates/tools" }
 glyphcraft-window = { path = "crates/window" }
