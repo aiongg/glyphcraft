@@ -10,6 +10,7 @@ use egui::{
 };
 use glyphcraft_canvas::lone::{self, LEAST, Lone, MOST, Spot};
 use glyphcraft_geom::Affine;
+use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::model::Shape;
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::{Look, Tool, Value, json};
@@ -33,6 +34,8 @@ const AROUND: f32 = 26.0;
 const NEAR: f32 = 3.0;
 /// Handles hide where the em is lower than this on the screen, and where more letters than this are selected.
 const HANDLES_FROM: f64 = 100.0;
+/// Nodes show from this x-height on, in points: below it they cover the letters.
+const NODES_FROM: f64 = 26.0;
 const HANDLES_IN: usize = 12;
 /// One click of the Zoom tool.
 const ZOOM: f64 = 1.5;
@@ -395,6 +398,9 @@ impl Board {
                 last = Some((*placed, drawing));
                 continue;
             }
+            if placed.scale * x_height < NODES_FROM {
+                continue;
+            }
             let spot = Spot { glyph: &drawing.glyph, master: &master, origin: placed.origin, scale: placed.scale, small: small(placed) };
             lone::nodes(ui, &drawings.session, &spot, &look);
         }
@@ -481,6 +487,8 @@ impl Board {
             });
             if every {
                 self.select_all(true);
+            } else if !self.lone.is_busy() && escape(ui) {
+                self.select_all(false);
             }
         }
         let draws = matches!(self.tool, Tool::Select | Tool::Pen | Tool::Knife | Tool::Measure);
@@ -564,4 +572,17 @@ pub fn frame(ui: &Ui, rect: Rect, rail: Rect, foot: Rect, look: &Look) {
     ui.painter().rect_filled(Rect::from_min_max(pos2(rail.right(), rect.top() + 1.0), pos2(rect.right() - 1.0, foot.top())), 0.0, look.paper);
     ui.painter().vline(rail.right(), rail.y_range(), Stroke::new(1.0, look.edge));
     ui.painter().hline(foot.x_range(), foot.top(), Stroke::new(1.0, look.edge));
+}
+
+/// The round corner at the top right, over the lines that run through it.
+pub fn corner(ui: &Ui, rect: Rect, look: &Look) {
+    let round = glyphcraft_kit::size::RADIUS;
+    let middle = rect.right_top() + vec2(-round, round);
+    let arc = (0..=8_u8).map(|step| {
+        let turn = std::f32::consts::FRAC_PI_2 * f32::from(step) / 8.0;
+        middle + round * vec2(turn.sin(), -turn.cos())
+    });
+    let outside = std::iter::once(rect.right_top()).chain(arc).collect();
+    ui.painter().add(egui::Shape::convex_polygon(outside, look.pane, Stroke::NONE));
+    ui.painter().rect_stroke(rect, round, Stroke::new(1.0, look.edge), StrokeKind::Inside);
 }

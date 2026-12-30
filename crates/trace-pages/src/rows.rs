@@ -208,6 +208,10 @@ impl Rows {
         self.taken.values().map(Taken::count).sum()
     }
 
+    pub fn count_of(&self, comes: impl Fn(&str) -> bool) -> usize {
+        self.taken.iter().filter(|(name, _)| comes(name)).map(|(_, taken)| taken.count()).sum()
+    }
+
     fn work_out(&self, state: &State, picks: &Picks, name: &str) -> Taken {
         let print = state.reading.kind() == Kind::Print;
         let places = state.examples.get(name).map(Vec::as_slice).unwrap_or_default();

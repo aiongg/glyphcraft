@@ -150,7 +150,9 @@ impl Lone {
             }
         }
         let report = self.tools.report(session, Vec::new());
-        (self.overlays, self.busy) = (report.overlays, report.busy || self.tools.open());
+        // The line of the Measure tool stays, and holds nothing back.
+        let open = self.tools.open() && tool != Tool::Measure;
+        (self.overlays, self.busy) = (report.overlays, report.busy || open);
         self.revision = session.doc().ok().map(|doc| doc.revision);
         said.map(|said| in_words(&said))
     }
