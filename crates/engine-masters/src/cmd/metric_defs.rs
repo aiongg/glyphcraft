@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Master Metric",
             [],
             None,
-            "{masters: [id|name|index], metric: index|name, position?: number, zone?: number} set the masters' value for one metric: the position is the offset from the baseline, the zone the size of the alignment zone from that position (negative for a zone below it). At least one of position and zone. Nodes linked to the metric's line (guide.makePowerGuide) move with it. The baseline stays at 0; Italic Angle takes a position from -89 to 89 degrees clockwise and no zone. All masters change in one undo step → {metric: index, masters: [{master, position, zone}]}",
+            "{masters: [id|name|index], metric: index|name, position?: number, zone?: number} set the masters' value for one metric: the position is the offset from the baseline, the zone the size of the alignment zone from that position (negative for a zone below it). At least one of position and zone. Nodes linked to the metric's line (guide.makePowerGuide) move with it. The baseline stays at 0; Italic Angle takes a position from -89 to 89 degrees clockwise and no zone, and a caret slope the master states for its old angle is taken out, so that it follows the new one. All masters change in one undo step → {metric: index, masters: [{master, position, zone}]}",
             has_doc,
             set_master_metric
         ),
@@ -298,6 +298,7 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
     let index = metric_index(&p, font)?;
     let Some(def) = font.metrics.get(index) else { return Err(p.bad(format!("there is no metric #{index}"))) };
     let id = def.id;
+    let angle = def.kind == metric::ITALIC_ANGLE;
     if let Some(problem) = misfit(&def.kind, position.unwrap_or(0.0), zone) {
         return Err(p.bad(format!("{}: {problem}", display(def))));
     }
@@ -323,6 +324,9 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
                 }
                 if let Some(value) = m.metric_values.entry(&font.metrics, id) {
                     if let Some(pos) = position {
+                        if angle && pos != value.pos {
+                            free_caret(&mut m.params, value.pos);
+                        }
                         value.pos = pos;
                     }
                     if let Some(over) = zone {
@@ -335,6 +339,21 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
     })?;
     Ok(json!({ "metric": index, "masters": report }))
 }
+
+/// Takes a stated caret slope that follows the italic angle `was` out, so that the export makes it from the new angle. One that says
+/// something else stays.
+fn free_caret(params: &mut glyphcraft_model::Params, was: f64) {
+    const NEAR: f64 = 0.5;
+    let number = |name: &str| params.get(name).and_then(glyphcraft_fontinfo::value::number);
+    let Some((rise, run)) = number(CARET[0]).zip(number(CARET[1])) else { return };
+    if rise > 0.0 && (run.atan2(rise).to_degrees() - was).abs() <= NEAR {
+        for name in CARET {
+            params.remove(name);
+        }
+    }
+}
+
+const CARET: [&str; 2] = ["openTypeHheaCaretSlopeRise", "openTypeHheaCaretSlopeRun"];
 
 /// Writes down what the masters leave out up to the last metric, which is a new one.
 fn write_down_metrics(font: &mut Font) {
