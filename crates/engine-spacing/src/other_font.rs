@@ -80,8 +80,8 @@ impl What {
     }
 }
 
-/// The drawings both fonts have, in the order of the font: by place and name, by a single name, by place, by name; a drawing alone goes
-/// with a single one, and with nothing in common the ones both fonts start from do. The id here, the id there.
+/// The drawings both fonts have, in the order of the font, as [`masters_in_common`] finds them; with nothing in common the ones both
+/// fonts start from go together. The id here, the id there.
 pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
     let found = masters_in_common(now, then, false);
     if found.is_empty()

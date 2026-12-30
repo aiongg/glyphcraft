@@ -650,7 +650,19 @@ impl GlyphClip {
     /// The masters that the active font of `s` has in common with the copied one, by the rule that all of the engine goes by
     /// ([`masters_in_common`]): the id there, the id in the copy.
     pub fn masters_in_common(&self, s: &Session) -> Result<Vec<(String, String)>> {
-        Ok(masters_in_common(s.font()?, &self.font(), self.copied_from().is_active(s)))
+        let font = s.font()?;
+        let mut copied = self.font();
+        if !copied.axes.iter().map(|axis| &axis.tag).eq(font.axes.iter().map(|axis| &axis.tag)) {
+            // A drawing goes to one master at most, so places on some of the axes alone would leave others without any.
+            copied.axes = Default::default();
+        }
+        // The copy has its places in the numbers people see, and no map of its own.
+        for (master, at) in Arc::make_mut(&mut copied.masters).iter_mut().zip(&self.masters) {
+            if !at.seen.is_empty() {
+                master.location = copied.axes.at(at.seen.iter().copied());
+            }
+        }
+        Ok(masters_in_common(font, &copied, self.copied_from().is_active(s)))
     }
 }
 
@@ -665,6 +677,9 @@ struct ClipMaster {
     /// In design coordinates, one for each axis.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     location: Vec<f64>,
+    /// The same in the numbers people see, where those are others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    seen: Vec<f64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -800,9 +815,13 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
     });
     let parts = parts.collect();
     let side_by_side = if shown.is_none() { svg_of_all(font, &glyphs, &active) } else { None };
+    let maps: Vec<_> = (0..font.axes.len()).map(|i| glyphcraft_model::axes::mapping(font, i)).collect();
     let clip_master = |m: &Master| {
         let label = Some(font.master_label(m)).filter(|label| *label != m.name).map(str::to_string);
-        ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location: m.location.in_order(&font.axes).into_owned() }
+        let location = m.location.in_order(&font.axes).into_owned();
+        let seen: Vec<f64> = maps.iter().enumerate().map(|(i, map)| map.to_user(m.location.design(&font.axes, i))).collect();
+        let seen = if seen == location { Vec::new() } else { seen };
+        ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location, seen }
     };
     let layers = glyphs.iter().flat_map(|copied| &copied.glyph.layers);
     let hints = layers.flat_map(|layer| hints_on(layer, LayerSide::Foreground).iter().chain(hints_on(layer, LayerSide::Background)));
