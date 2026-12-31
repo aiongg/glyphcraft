@@ -112,6 +112,10 @@ pub const SPACED: &str = "com.glyphcraft.spaced";
 /// changes no letter (`glyphcraft_components`' forms).
 pub const FORM_TAKEN: &str = "com.glyphcraft.formTaken";
 
+/// What a glyph is a form for: `{letter: text, places: (text, …)}`, the part it stands for and the places it is drawn for,
+/// such as `initial/right`; without places it is the normal drawing (`glyphcraft_components::build`).
+pub const FORM_FOR: &str = "com.glyphcraft.formFor";
+
 /// Every key with the object it is stored on.
 pub const ALL: &[(&str, Owner)] = &[
     (ANCHOR_EXPRESSIONS, Owner::Anchor),
@@ -141,6 +145,7 @@ pub const ALL: &[(&str, Owner)] = &[
     (SOURCE_INACTIVE, Owner::Layer),
     (SPACED, Owner::Layer),
     (FORM_TAKEN, Owner::Glyph),
+    (FORM_FOR, Owner::Glyph),
 ];
 
 /// Whether `key` is one of GlyphCraft's own keys.

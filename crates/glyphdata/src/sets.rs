@@ -12,7 +12,7 @@
 //! xtask glyphsets --generate` compiles all of it into `data/sets.bin` (sources and licences:
 //! `xtask/glyphsets.toml`, `ASSETS.md`, `NOTICE`); it is decoded once, on first use. The sets for the
 //! languages of a region ([`crate::regions`]) are made from it then, and the sets of signs
-//! ([`crate::signs`]) and of the Han regions ([`crate::han`]) are added.
+//! ([`crate::signs`]), of the Han regions ([`crate::han`]) and of the Korean letters ([`crate::hangul`]) are added.
 //!
 //! The blob uses the container of [`crate::blob`] with these sections (integers little-endian; a
 //! string is a length byte and UTF-8 bytes):
@@ -159,6 +159,7 @@ pub fn builtin() -> Result<&'static Sets, Error> {
         crate::regions::add(&mut sets);
         crate::signs::add(&mut sets);
         crate::han::add(&mut sets);
+        crate::hangul::add(&mut sets);
         Ok(sets)
     };
     match SETS.get_or_init(read) {

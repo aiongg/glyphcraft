@@ -11,6 +11,8 @@
 //! | `row_kerning` | ALIGN.4 | the kerning between the letters that stand in a row, and the layers that follow a change of it |
 //! | [`metrics`] | M6.2 | derived width and sidebearings, `=+N` / `=-N`, the engine's re-alignment hook |
 //! | [`compose`] | M6.3 | the parts of a glyph name, a new composite glyph |
+//! | [`build`] | 5.5 | characters and syllables built of components in places: what each source says, which drawing, where |
+//! | `han`, `hangul` | 5.5 | what Han characters and Korean syllables consist of |
 //! | [`recipe`] | M6.3 | recipe parsing and part roles |
 //! | [`default_anchors`] | M6.3 | the anchors Set Anchors adds |
 //! | [`own_names`] | BUILD.4 | the names a font gives the places of its marks, which Set Anchors goes by |
@@ -32,6 +34,7 @@
 
 pub mod align;
 pub mod auto_layer;
+pub mod build;
 pub mod compose;
 pub mod construction;
 pub mod default_anchors;
@@ -43,7 +46,8 @@ mod figures;
 pub mod first_places;
 pub mod followers;
 pub mod forms;
-pub mod han;
+mod han;
+mod hangul;
 pub mod index;
 pub mod marks;
 pub mod metrics;

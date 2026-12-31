@@ -23,7 +23,7 @@ use std::sync::Arc;
 use glyphcraft_components::align::{self, AlignMode};
 use glyphcraft_components::propagate::{base_layer, effective_anchors_with};
 use glyphcraft_components::{AttachmentIndex, ComponentIndex, MAX_ANCHOR_NAME_LEN, MAX_LAYER_COMPONENTS};
-use glyphcraft_components::{compose, first_places, han};
+use glyphcraft_components::{build, compose, first_places};
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::glyph_script;
@@ -422,13 +422,13 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
     let (mut built, mut left_out) = (Vec::with_capacity(names.len()), Vec::new());
     // The font with the parts as the letters need them: those it lacked, and those that got anchors.
     let mut ready = Font::clone(&font);
-    // Han characters are built apart: of the components the font has, in every master.
-    let (characters, names): (Vec<String>, Vec<String>) =
-        names.into_iter().partition(|name| font.glyph(name).and_then(|g| han::character(g)).is_some());
+    // Characters and syllables are built apart: of the components the font has, in every master.
+    let builder = build::Builder::new(&font, build::sources(&data));
+    let (characters, names): (Vec<String>, Vec<String>) = names.into_iter().partition(|name| font.glyph(name).is_some_and(|g| builder.knows(g)));
     let mut added = add_missing_parts(&mut ready, &data, &names)?;
     auto_compose(&mut ready, &data, &added)?;
     crate::work::plan(names.len().saturating_add(characters.len()));
-    let mut han = compose_characters(&font, &mut ready, &data, &characters, &mut left_out)?;
+    let mut han = compose_characters(&font, &builder, &mut ready, &data, &characters, &mut left_out)?;
     added.extend(han.added);
     for name in &names {
         crate::work::check()?;
@@ -437,6 +437,11 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         crate::check_unlocked(g)?;
         if !all_masters && !g.layers.iter().any(|l| l.id == layer_id) {
             return Err(p.bad(format!("glyph `{name}` has no layer `{layer_id}`")));
+        }
+        let by_hand = || g.layers.iter().filter(|l| l.is_master_layer()).flat_map(|l| &l.shapes).any(|s| !matches!(s, Shape::Component(_)));
+        if glyphcraft_model::glyphdata::hangul::is_hangul(&g.name, g.unicodes.first().copied()) && by_hand() {
+            han.kept.push(name.clone());
+            continue;
         }
         match composite_of(&font, &mut ready, &data, name) {
             Ok((parts, composite)) => built.push((name.clone(), parts, composite)),
@@ -528,23 +533,33 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
     Ok(result)
 }
 
-/// The Han characters of a Create Composite.
+/// The characters and syllables of a Create Composite.
 struct Characters {
     built: Vec<(String, Vec<String>, Glyph)>,
     /// The components the font lacked.
     added: Vec<String>,
-    /// Characters that are drawn by hand or reviewed.
+    /// Those that are drawn by hand or reviewed.
     kept: Vec<String>,
 }
 
-/// Builds `names`, Han characters with known components, of what `font` has, adding to `ready` the components it lacks.
-/// Only an empty character, or one still To Review that holds components alone, is built.
-fn compose_characters(font: &Font, ready: &mut Font, data: &GlyphData, names: &[String], left_out: &mut Vec<(String, String)>) -> Result<Characters> {
+/// Builds `names`, glyphs whose parts `builder` knows, of what `font` has, adding to `ready` the components it lacks. A
+/// component without a drawing that is made of others is built too. Only an empty glyph, or one still To Review that holds
+/// components alone, is built.
+fn compose_characters(
+    font: &Font,
+    builder: &build::Builder<'_>,
+    ready: &mut Font,
+    data: &GlyphData,
+    names: &[String],
+    left_out: &mut Vec<(String, String)>,
+) -> Result<Characters> {
     let mut out = Characters { built: Vec::new(), added: Vec::new(), kept: Vec::new() };
-    let builder = han::Builder::new(font);
     let mut wanted = Vec::with_capacity(names.len());
     let mut lacking: HashMap<String, Option<u32>> = HashMap::new();
+    let mut first: Vec<(String, build::Plan)> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     for name in names {
+        crate::work::check()?;
         let Some(g) = font.glyph(name) else { continue };
         crate::check_unlocked(g)?;
         let shapes = || g.layers.iter().filter(|l| l.is_master_layer()).flat_map(|l| &l.shapes);
@@ -553,30 +568,48 @@ fn compose_characters(font: &Font, ready: &mut Font, data: &GlyphData, names: &[
             out.kept.push(name.clone());
             continue;
         }
-        let Some(parts) = han::character(g).and_then(|code| builder.parts(code)) else { continue };
-        if let Some(part) = builder.cycle(name, &parts) {
+        let Some(plan) = builder.plan(g) else { continue };
+        if let Some(part) = builder.cycle(name, &plan) {
             left_out.push((name.clone(), format!("a component of `{part}` in `{name}` would make the glyph contain itself")));
             continue;
         }
-        for part in &parts {
-            if font.glyph(&part.glyph).is_none() {
-                lacking.insert(part.glyph.clone(), part.code_point);
+        let before = builder.first(&plan);
+        for piece in plan.pieces.iter().chain(before.iter().flat_map(|(_, inner)| &inner.pieces)) {
+            if font.glyph(&piece.glyph).is_none() {
+                lacking.insert(piece.glyph.clone(), piece.code_point);
             }
         }
-        wanted.push((name, parts));
+        for (piece, inner) in before {
+            // One that is locked, or that the selection builds anyway, is not built for it.
+            let open = font.glyph(&piece.glyph).is_none_or(|g| !g.info.locked) && builder.cycle(&piece.glyph, &inner).is_none();
+            if open && seen.insert(piece.glyph.clone()) {
+                first.push((piece.glyph, inner));
+            }
+        }
+        wanted.push((name.clone(), plan));
     }
     let mut lacking: Vec<(String, Option<u32>)> = lacking.into_iter().collect();
     lacking.sort();
     let new: Vec<Glyph> = lacking.iter().map(|(name, code)| fresh_glyph(ready, data, name, code.as_slice())).collect();
     insert_by_sort_key(ready, data, new)?;
     out.added = lacking.into_iter().map(|(name, _)| name).collect();
-    let mut inks = han::Inks::default();
-    for (name, parts) in wanted {
+    let mut inks = build::Inks::default();
+    wanted.retain(|(name, _)| !seen.contains(name));
+    let shared = first.len();
+    for (at, (name, plan)) in first.into_iter().chain(wanted).enumerate() {
         crate::work::check()?;
-        crate::work::advance(1, "characters");
-        let Some(mut glyph) = font.glyph(name).map(|g| Glyph::clone(g)) else { continue };
-        han::compose(ready, &mut inks, &mut glyph, &parts);
-        out.built.push((name.clone(), parts.into_iter().map(|p| p.glyph).collect(), glyph));
+        if at >= shared {
+            crate::work::advance(1, "characters");
+        }
+        let Some(mut glyph) = ready.glyph(&name).map(|g| Glyph::clone(g)) else { continue };
+        builder.compose(ready, &mut inks, &mut glyph, &plan);
+        if at < shared {
+            // What holds it is placed by its drawing.
+            *ready.glyph_mut(&name)? = glyph.clone();
+        }
+        if font.glyph(&name).is_some() {
+            out.built.push((name, plan.pieces.into_iter().map(|p| p.glyph).collect(), glyph));
+        }
     }
     Ok(out)
 }
@@ -627,7 +660,7 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
     let addressed = t.resolve(&font)?.layer.id.clone();
     let label = if all_masters { "Add Component (all masters)" } else { "Add Component" };
     let data = s.glyph_data()?;
-    let thinned = han::thins_little(font.glyph(&t.glyph).and_then(|g| glyph_script(g, Some(&data))).as_deref());
+    let thinned = build::thins_little(font.glyph(&t.glyph).and_then(|g| glyph_script(g, Some(&data))).as_deref());
     let (layers, shape) = s.edit(label, |f| {
         let mut changed = Vec::new();
         let mut shape = None;
@@ -783,7 +816,7 @@ fn append(p: &Params, layer: &mut Layer, base: &str) -> Result<usize> {
 /// Gives the component added at `shape` the share of its scale that the strokes of Han and Hangul take.
 fn thin(layer: &mut Layer, shape: usize, thinned: bool) {
     if thinned && let Some(Shape::Component(c)) = layer.shapes.get_mut(shape) {
-        c.state_scale_strokes(han::SCALE_STROKES);
+        c.state_scale_strokes(build::SCALE_STROKES);
     }
 }
 

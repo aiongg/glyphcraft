@@ -59,6 +59,8 @@ pub(crate) struct Components {
     pub total: u64,
     pub enough_for: u64,
     pub characters: u64,
+    /// They are syllables, and the components the letters of an alphabet, in its order.
+    pub syllables: bool,
     /// How many characters each is in, by name.
     pub uses: HashMap<String, u64>,
 }
@@ -76,6 +78,7 @@ fn set_of(answer: &Value) -> Set {
             total: number("total"),
             enough_for: number("enoughFor"),
             characters: number("characters"),
+            syllables: of.get("syllables").and_then(Value::as_bool) == Some(true),
             uses: uses.filter_map(|(name, count)| Some((name.clone(), count.as_u64()?))).collect(),
         }
     });

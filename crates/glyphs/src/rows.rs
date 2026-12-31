@@ -29,7 +29,7 @@ pub(crate) fn delete(cx: &Cx<'_>, names: Vec<String>) {
 /// Whether a person drew in a master of the glyph: a master layer holds more than components, and it can be changed.
 fn is_drawn(font: &Font, name: &str) -> bool {
     let Some(glyph) = font.glyph(name).filter(|glyph| !glyph.info.locked) else { return false };
-    // Nothing drawn in a Chinese character or a component of one is ever replaced.
+    // Nothing drawn in a Chinese character, a Korean syllable or a component of one is ever replaced.
     if han_places::is_kept(name, glyph.unicodes.first().copied()) {
         return false;
     }

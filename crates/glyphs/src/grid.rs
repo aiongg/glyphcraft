@@ -42,13 +42,14 @@ impl Glyphs {
         // The head of a set in the order to draw it: its name, and how far the font is with it.
         let head = list.set.components.as_ref().map(|of| {
             let counts = format!(
-                "{} of {} drawn, enough for {} of {} characters",
+                "{} of {} drawn, enough for {} of {} {}",
                 thousands(of.drawn),
                 thousands(of.total),
                 thousands(of.enough_for),
-                thousands(of.characters)
+                thousands(of.characters),
+                if of.syllables { "syllables" } else { "characters" }
             );
-            ("Components, most useful first", counts)
+            (if of.syllables { "Components" } else { "Components, most useful first" }, counts)
         });
         if let Some((title, counts)) = head.or_else(|| list.set.strokes.map(|(drawn, total)| ("Strokes", format!("{drawn} of {total} drawn")))) {
             let (head, rest) = page.split_top_bottom_at_y(page.top() + size::row(HEAD));

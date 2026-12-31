@@ -18,6 +18,7 @@ use glyphcraft_components::describe::any_smart;
 use glyphcraft_glyphquery::{self as gq, Env, Expected, Filter, Matcher, RuleTree, Search, Selection};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::glyphdata::countries::country;
+use glyphcraft_model::glyphdata::hangul::{self, LETTERS_SET};
 use glyphcraft_model::glyphdata::{COMPONENTS_SET, STROKES_SET, han_parts};
 use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, PropsCache, data_props, glyph_order_sections};
 use serde_json::{Map, Value, json};
@@ -435,7 +436,8 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let mut in_set_order = false;
     if let Some((entry, listed)) = set {
         let on = show_missing_of(kept, &entry);
-        let components = entry.last().is_some_and(|id| id == COMPONENTS_SET);
+        let letters = entry.last().is_some_and(|id| id == LETTERS_SET);
+        let components = letters || entry.last().is_some_and(|id| id == COMPONENTS_SET);
         out.insert("showMissing".into(), json!(on));
         let strokes = entry.last().is_some_and(|id| id == STROKES_SET);
         if strokes {
@@ -448,7 +450,9 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
             in_set_order = true;
             glyphs = in_order(&listed, &glyphs, on, &mut out);
         }
-        if components {
+        if letters {
+            letter_counts(font, &listed, &mut out);
+        } else if components {
             component_counts(font, &listed, &mut out);
         }
     }
@@ -512,9 +516,29 @@ fn component_counts(font: &Font, listed: &[(Expected, Vec<String>)], out: &mut M
     out.insert("components".into(), json!({ "drawn": count, "total": list.used, "enoughFor": enough, "characters": list.common(), "uses": uses }));
 }
 
+/// [`component_counts`] for the 24 Korean letters, over all syllables.
+fn letter_counts(font: &Font, listed: &[(Expected, Vec<String>)], out: &mut Map<String, Value>) {
+    let counted = drawn_glyphs(font);
+    let place = |expected: &Expected| hangul::BASIC.iter().position(|letter| Some(*letter) == expected.code_point);
+    let drawn: HashSet<usize> =
+        listed.iter().filter(|(_, own)| own.iter().any(|name| counted.contains(name.as_str()))).filter_map(|(expected, _)| place(expected)).collect();
+    let (each, enough) = hangul::counts(|at| drawn.contains(&at));
+    let mut uses = Map::new();
+    for (expected, own) in listed {
+        let count = place(expected).and_then(|at| each.get(at)).copied().unwrap_or(0);
+        for name in own.iter().chain(own.is_empty().then_some(&expected.name)) {
+            uses.insert(name.clone(), json!(count));
+        }
+    }
+    let of = json!({
+        "drawn": drawn.len(), "total": hangul::BASIC.len(), "enoughFor": enough, "characters": hangul::SYLLABLES, "syllables": true, "uses": uses
+    });
+    out.insert("components".into(), of);
+}
+
 /// The entries whose missing glyphs are listed until it is chosen otherwise.
 fn shows_missing_at_first(entry: &[String]) -> bool {
-    matches!(entry, [languages, han, id] if languages == "languages" && han == "han" && (id == STROKES_SET || id == COMPONENTS_SET))
+    matches!(entry, [languages, _, id] if languages == "languages" && [STROKES_SET, COMPONENTS_SET, LETTERS_SET].contains(&id.as_str()))
 }
 
 fn show_missing_of(chosen: Option<BTreeMap<String, bool>>, entry: &[String]) -> bool {

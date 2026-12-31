@@ -1,11 +1,12 @@
 //! The active document away from its session, for a query or an export on a thread of its own: a window goes on while
 //! a large font is written.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-use glyphcraft_model::{Font, SourceFormat};
+use glyphcraft_model::{Font, Shape, SourceFormat};
 
 use crate::{Clock, DocState, EngineError, Result, SavedAs, Session, glyph_data, include_files, settings};
 
@@ -51,6 +52,27 @@ impl Session {
         let out = self.edit(label, f);
         self.active = active;
         out
+    }
+
+    /// Makes `made` the open document `id` in one step named `label`: what a session of a [detached](Session::detached_from)
+    /// copy made of `was`, the font the document still has. What was added there is numbered anew here.
+    pub fn take_over(&mut self, id: u64, label: &str, was: &Arc<Font>, made: &Font) -> Result<()> {
+        self.edit_in(id, label, |font| {
+            if !std::ptr::eq(font.glyphs.as_arcs(), was.glyphs.as_arcs()) {
+                return Err(EngineError::Interaction("the font was changed meanwhile".into()));
+            }
+            *font = made.clone();
+            let changed = made.glyphs.as_arcs().iter().filter(|g| was.glyph(&g.name).is_none_or(|old| !Arc::ptr_eq(old, g)));
+            for glyph in changed {
+                let old: HashSet<_> = was.glyph(&glyph.name).into_iter().flat_map(|g| &g.layers).flat_map(|l| &l.shapes).map(Shape::id).collect();
+                for shape in font.glyph_mut(&glyph.name)?.layers.iter_mut().flat_map(|l| &mut l.shapes) {
+                    if !old.contains(&shape.id()) {
+                        *shape = shape.clone().anew();
+                    }
+                }
+            }
+            Ok(())
+        })
     }
 
     fn detach(&self, doc: &DocState) -> Detached {

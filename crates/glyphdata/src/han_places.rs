@@ -69,12 +69,12 @@ pub fn places() -> &'static Places {
 }
 
 /// Whether a drawing in the glyph of this name and code point stays through Create Composite: that of a Chinese
-/// character, or of a component that is no character.
+/// character, of a component that is no character, or of a Korean letter or syllable.
 pub fn is_kept(name: &str, code_point: Option<u32>) -> bool {
     let code = code_point.or_else(|| crate::parse_code_point_name(name));
     let ideograph = code
         .is_some_and(|c| matches!(c, 0x2E80..=0x2FDF | 0x31C0..=0x31EF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF));
-    ideograph || name.starts_with("_part.cns") || crate::han_parts::is_form(name)
+    ideograph || name.starts_with("_part.cns") || crate::han_parts::is_form(name) || crate::hangul::is_hangul(name, code_point)
 }
 
 struct Bytes<'a>(&'a [u8]);

@@ -36,6 +36,7 @@ use crate::{
     MAX_PATH_SEGMENTS, QueryError, Subject, fail, short,
 };
 use glyphcraft_glyphdata::countries::{Country, country};
+use glyphcraft_glyphdata::hangul::LETTERS_SET;
 use glyphcraft_glyphdata::sets::{GlyphSet, SetGlyph, builtin};
 use glyphcraft_glyphdata::{Block, COMPONENTS_SET, Category, GlyphData, STROKES_SET, SubCategory, block_named, parse_code_point_name};
 use glyphcraft_model::{data_props, glyph_order};
@@ -1417,7 +1418,7 @@ impl<'a> Catalog<'a> {
                 }
                 let sets = builtin().map(|data| data.glyph_sets.as_slice()).unwrap_or_default();
                 // The strokes and the components stand first, chosen or not.
-                let parts = |id: &str| [STROKES_SET, COMPONENTS_SET].iter().position(|own| *own == id);
+                let parts = |id: &str| [STROKES_SET, COMPONENTS_SET, LETTERS_SET].iter().position(|own| *own == id);
                 let mut first = 0;
                 for set in sets
                     .iter()
