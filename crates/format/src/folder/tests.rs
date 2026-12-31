@@ -85,7 +85,8 @@ fn a_damaged_folder_says_what_is_wrong() {
         };
         read(&files, false)
     };
-    for path in ["glyphs/n.json", "kerning/gone.json", "features/liga.fea", ORDER, NOTES, "files/images/a.png"] {
+    for path in ["glyphs/n.json", "kerning/gone.json", "features/liga.fea", ORDER, NOTES, "files/Images/A.png"] {
+        assert!(files.contains_key(path), "{path}");
         let (_, warnings, _) = with(path, None).unwrap();
         assert!(warnings.iter().any(|w| w.contains("not complete")), "{path}: {warnings:?}");
     }
@@ -151,7 +152,17 @@ fn a_file_is_found_by_another_spelling() {
     // They are the font's, so that a save removes them on a disk where they are other files than those it writes.
     let texts = Texts::new(&files[MAIN], files.keys().filter(|path| path.starts_with(KERNING) || path.starts_with(FEATURES)).cloned().collect());
     assert!(is_stale("features/LIGA.fea", &texts) && is_stale("kerning/Gone.json", &texts));
-    assert!(write(&font, &texts).unwrap().contains_key("features/liga.fea"));
+    // They keep the name they have.
+    let again = write(&font, &texts).unwrap();
+    assert!(again.contains_key("features/LIGA.fea") && !again.contains_key("features/liga.fea"));
+    // An editor's mark or a key of a newer version changes nothing in whose they are.
+    let main = String::from_utf8(files[MAIN].clone()).unwrap().replacen("\"features\": {", "\"features\": {\"new\": 1, ", 1);
+    let there = [String::from("features/LIGA.fea")];
+    assert!(is_stale("features/LIGA.fea", &Texts::new(format!("\u{feff}{main}").as_bytes(), there.into())));
+    // One file does not stand for two.
+    let two = Spelled::new(["features/mark.fea"].into_iter());
+    let meant = two.meant(&["features/Mark.fea".into(), "features/mark.fea".into()]);
+    assert_eq!(meant.into_iter().collect::<Vec<_>>(), [("features/mark.fea".to_string(), "features/mark.fea")]);
 }
 
 /// Red when an agent gets a file from outside its folders into the font because the main file has the statement in lines.
@@ -160,6 +171,6 @@ fn the_texts_of_the_main_file_are_read_whole() {
     let mut font = full();
     Arc::make_mut(&mut font.features).features[3].code = "a\r\ninclude(\n/outside/x.fea)".into();
     let files = write(&font, &Texts::default()).unwrap();
-    assert!(strings(&files[MAIN]).contains(&font.features.features[3].code));
-    assert!(strings(&files["glyphs/n.json"]).is_empty());
+    assert!(strings(&files[MAIN]).unwrap().unwrap().contains(&font.features.features[3].code));
+    assert!(strings(&files["glyphs/n.json"]).is_none());
 }

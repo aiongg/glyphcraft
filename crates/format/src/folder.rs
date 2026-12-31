@@ -124,17 +124,32 @@ pub struct Texts {
 impl Texts {
     /// Tells apart what is `there`, in [`TEXT_FOLDERS`]. A `main` that cannot be read names none.
     pub fn new(main: &[u8], mut there: BTreeSet<String>) -> Texts {
-        let own: BTreeSet<String> = {
-            let spelled = Spelled::new(there.iter().map(String::as_str));
-            named_in(main).iter().filter_map(|path| spelled.find(path)).map(str::to_string).collect()
-        };
+        let named = main_font(main).map(|font| text_paths(&font)).unwrap_or_default();
+        let own: BTreeSet<String> = Spelled::new(there.iter().map(String::as_str)).meant(&named).into_values().map(str::to_string).collect();
         there.retain(|path| !own.contains(path));
         Texts { own, users: there }
     }
 
-    /// Names for new files in `folder` that none of the user's has.
-    fn names(&self, folder: &str) -> Names {
-        Names::beside(self.users.iter().filter_map(|path| path.strip_prefix(folder)))
+    /// Names for the files of a save in `folder`.
+    fn names(&self, folder: &'static str) -> TextNames<'_> {
+        let of = |paths: &'_ BTreeSet<String>| paths.iter().filter_map(|path| path.strip_prefix(folder)).map(str::to_string).collect::<Vec<_>>();
+        TextNames { names: Names::beside(of(&self.users).iter().map(String::as_str)), folder, own: Spelled::new(self.own.iter().map(String::as_str)) }
+    }
+}
+
+/// Names for files of kerning or feature code. None is that of a user's file. One the font has there already keeps the
+/// spelling it has on the disk, so that no save is about capitals alone.
+struct TextNames<'a> {
+    names: Names,
+    folder: &'static str,
+    own: Spelled<'a>,
+}
+
+impl TextNames<'_> {
+    fn next(&mut self, prefix: &str, name: &str, ending: &str) -> String {
+        let name = self.names.next(prefix, name, ending);
+        let there = self.own.find(&format!("{}{name}", self.folder)).and_then(|path| path.strip_prefix(self.folder));
+        there.map(str::to_string).unwrap_or(name)
     }
 }
 
@@ -159,29 +174,50 @@ impl<'a> Spelled<'a> {
     fn find(&self, path: &str) -> Option<&'a str> {
         self.there.get(path).copied().or_else(|| self.folded.get(&folded(path)).copied().flatten())
     }
+
+    /// [`Spelled::find`] for all of `paths`. Two different ones never mean the same file: that is the one it is named as, or
+    /// the first.
+    fn meant(&self, paths: &[String]) -> HashMap<String, &'a str> {
+        let mut meant: HashMap<String, &str> = paths.iter().filter_map(|path| Some((path.clone(), *self.there.get(path.as_str())?))).collect();
+        let mut taken: HashSet<&str> = meant.values().copied().collect();
+        for path in paths {
+            if !meant.contains_key(path)
+                && let Some(there) = self.find(path).filter(|there| taken.insert(there))
+            {
+                meant.insert(path.clone(), there);
+            }
+        }
+        meant
+    }
 }
 
-/// The files of kerning and feature code that `main`, a main file, names; none when it cannot be read.
-fn named_in(main: &[u8]) -> BTreeSet<String> {
-    #[derive(Deserialize, Default)]
-    #[serde(default)]
-    struct Named {
-        font: Parts,
+/// The `font` of the main file `bytes`; `None` when it cannot be read.
+fn main_font(bytes: &[u8]) -> Option<Value> {
+    let bytes = without_mark(bytes);
+    if bytes.len() > MAX_MAIN {
+        return None;
     }
-    #[derive(Deserialize, Default)]
-    #[serde(default)]
-    struct Parts {
-        kerning: BTreeMap<String, Value>,
-        features: BTreeMap<String, Vec<Item>>,
-    }
-    #[derive(Deserialize)]
-    struct Item {
-        file: Option<String>,
-    }
-    let Ok(Named { font }) = serde_json::from_slice::<Named>(main) else { return BTreeSet::new() };
-    let kerning = TABLES.iter().filter_map(|table| font.kerning.get(*table)?.as_array()).flatten().filter_map(Value::as_str);
-    let features = font.features.values().flatten().filter_map(|item| item.file.as_deref());
-    kerning.map(|file| format!("{KERNING}{file}")).chain(features.map(|file| format!("{FEATURES}{file}"))).collect()
+    let (header, _) = crate::header(bytes).ok()?;
+    serde_json::from_str(header.0.get("font")?.get()).ok().map(joined)
+}
+
+/// `bytes` without the mark some editors put before a text.
+fn without_mark(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)
+}
+
+/// The files of kerning and feature code that `font`, the one of a main file, names, each once.
+fn text_paths(font: &Value) -> Vec<String> {
+    let kerning = TABLES.iter().filter_map(|table| kerning_files(font.get("kerning")?.get(*table)?)).flatten().map(|file| format!("{KERNING}{file}"));
+    let lists = SNIPPETS.iter().filter_map(|(list, _)| font.get("features")?.get(*list)?.as_array()).flatten();
+    let features = lists.filter(|item| item.get("code").is_none()).filter_map(|item| item.get("file")?.as_str());
+    let mut seen = HashSet::new();
+    kerning.chain(features.map(|file| format!("{FEATURES}{file}"))).filter(|path| seen.insert(path.clone())).collect()
+}
+
+/// The files that stand for `table` in a main file; `None` when it holds the pairs themselves.
+fn kerning_files(table: &Value) -> Option<Vec<&str>> {
+    table.as_array()?.iter().map(Value::as_str).collect()
 }
 
 // ── writing ────────────────────────────────────────────────────────────────────────────────────
@@ -345,7 +381,7 @@ fn glyph_text(font: &Font, glyph: &Glyph) -> Result<String, FormatError> {
 
 /// Moves the pairs of `font` into a file per master; what the main file says of each table: its files, in the table's
 /// order.
-fn write_kerning(font: &mut Font, mut names: Names, out: &mut Out) -> Result<Map<String, Value>, FormatError> {
+fn write_kerning(font: &mut Font, mut names: TextNames<'_>, out: &mut Out) -> Result<Map<String, Value>, FormatError> {
     let kerning = Arc::make_mut(&mut font.kerning);
     let tables = [&mut kerning.ltr, &mut kerning.rtl, &mut kerning.vertical].map(|table| KernTable::new(std::mem::take(table).0));
     // In the order of the masters, then those the font does not have.
@@ -386,7 +422,7 @@ fn pair_list(pairs: &MasterKerning) -> Value {
 }
 
 /// Moves the code of `features`, as the font's JSON has it, into files; `file` stands for `code` then.
-fn write_features(features: &mut Value, mut names: Names, out: &mut Out) -> Result<(), FormatError> {
+fn write_features(features: &mut Value, mut names: TextNames<'_>, out: &mut Out) -> Result<(), FormatError> {
     for (list, prefix) in SNIPPETS {
         for item in features.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
             if item.contains_key("file") || !item.get("code").and_then(Value::as_str).is_some_and(is_plain_text) {
@@ -442,24 +478,27 @@ fn joined(value: Value) -> Value {
     }
 }
 
-/// Every string in the main file `bytes` as the font has it, for one who looks for something in them; none when these are the
-/// bytes of something else.
-pub(crate) fn strings(bytes: &[u8]) -> Vec<String> {
-    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-    if !crate::header(bytes).is_ok_and(|(header, _)| crate::is_folder_header(&header)) {
-        return Vec::new();
-    }
+/// Every string in the main file `bytes` as the font has it, for one who looks for something in them. `None` when these are
+/// the bytes of something else; an error when a part of it cannot be read, since a reader may get by without that part.
+pub(crate) fn strings(bytes: &[u8]) -> Option<Result<Vec<String>, FormatError>> {
+    let (header, _) = crate::header(without_mark(bytes)).ok().filter(|(header, _)| crate::is_folder_header(header))?;
     let mut strings = Vec::new();
-    let mut left = vec![serde_json::from_slice(bytes).map(joined).unwrap_or_default()];
-    while let Some(value) = left.pop() {
-        match value {
-            Value::String(text) => strings.push(text),
-            Value::Array(items) => left.extend(items),
-            Value::Object(fields) => left.extend(fields.into_iter().map(|(_, value)| value)),
-            _ => {}
+    // One by one, as the reader takes them.
+    for (key, value) in &header.0 {
+        let mut left = match serde_json::from_str(value.get()) {
+            Ok(value) => vec![joined(value)],
+            Err(e) => return Some(Err(bad(MAIN, format!("{key}: {e}")))),
+        };
+        while let Some(value) = left.pop() {
+            match value {
+                Value::String(text) => strings.push(text),
+                Value::Array(items) => left.extend(items),
+                Value::Object(fields) => left.extend(fields.into_iter().map(|(_, value)| value)),
+                _ => {}
+            }
         }
     }
-    strings
+    Some(Ok(strings))
 }
 
 // ── what is no part of the font ────────────────────────────────────────────────────────────────
@@ -648,13 +687,15 @@ fn read_parts(files: &Files, mut header: crate::FileIn<'_>) -> Result<(Font, Vec
     let mut report = Report::default();
     let texts = files.keys().map(String::as_str).filter(|path| path.starts_with(KERNING) || path.starts_with(FEATURES));
     let spelled = Spelled::new(texts.clone());
-    let mut used: HashSet<&str> = HashSet::new();
     let raw = header.0.remove("font").ok_or_else(|| bad(MAIN, "it has no `font`"))?.get();
     let mut rest = joined(serde_json::from_str(raw).map_err(|e| bad_json(MAIN, raw, &e))?);
+    let named = text_paths(&rest);
+    let meant = spelled.meant(&named);
+    report.missing.extend(named.into_iter().filter(|path| !meant.contains_key(path)));
     let fields = rest.as_object_mut().ok_or_else(|| bad(MAIN, "its `font` is not an object"))?;
     fields.insert("glyphs".into(), json!([]));
     if let Some(features) = fields.get_mut("features") {
-        read_features(features, files, &spelled, &mut used, &mut report.missing)?;
+        read_features(features, files, &meant)?;
     }
     let kerning = take_kerning_files(fields);
     let budget = Budget::new();
@@ -670,7 +711,7 @@ fn read_parts(files: &Files, mut header: crate::FileIn<'_>) -> Result<(Font, Vec
         let value = joined(serde_json::from_str(value.get()).map_err(|e| bad_json(MAIN, value.get(), &e))?);
         unknown::keep_header(Arc::make_mut(&mut font.extra), key, value).map_err(|e| bad(MAIN, e))?;
     }
-    read_kerning(&mut font, &kerning, files, &spelled, &mut used, &mut report)?;
+    read_kerning(&mut font, &kerning, files, &meant, &mut report.lost)?;
     if let Some(note) = plain_text(files, NOTES)?.filter(|note| !note.is_empty()) {
         font.note = note;
     }
@@ -682,13 +723,12 @@ fn read_parts(files: &Files, mut header: crate::FileIn<'_>) -> Result<(Font, Vec
         Arc::make_mut(&mut font.files).0.extend(held.into_iter().map(|(path, bytes)| (path.to_string(), Arc::from(bytes.as_slice()))));
     }
     let parts = header.0.get(PARTS_KEY).and_then(|value| serde_json::from_str::<Vec<String>>(value.get()).ok()).unwrap_or_default();
-    report.missing.extend(parts.into_iter().filter(|path| !files.contains_key(path)));
-    // One that a merge or a hand brought in without its name. A file that some code includes is there for that.
-    let code = [&font.features.prefixes, &font.features.classes, &font.features.features];
-    let included = |path: &str| path.strip_prefix(FEATURES).is_some_and(|name| code.iter().copied().flatten().any(|item| item.code.contains(name)));
-    let stray: Vec<String> = texts.filter(|path| !used.contains(path) && !included(path)).map(str::to_string).collect();
-    if !stray.is_empty() {
-        report.warnings.push(format!("the font does not use these files, since {MAIN} does not name them: {}", some_of(&stray)));
+    let held = Spelled::new(files.keys().map(String::as_str).filter(|path| path.starts_with(HELD)));
+    report.missing.extend(parts.into_iter().filter(|path| !files.contains_key(path) && held.find(path).is_none()));
+    let used: HashSet<&str> = meant.into_values().collect();
+    let unused = unused_texts(&font, files, texts.filter(|path| !used.contains(path)));
+    if !unused.is_empty() {
+        report.warnings.push(format!("the font does not use these files, since {MAIN} does not name them: {}", some_of(&unused)));
     }
     let view = match text(files, VIEW).map(|text| text.map(serde_json::from_str::<View>)) {
         Ok(None) => View::default(),
@@ -710,32 +750,38 @@ fn read_parts(files: &Files, mut header: crate::FileIn<'_>) -> Result<(Font, Vec
     Ok((font, warnings))
 }
 
-/// Puts the code back where a single file has it. The files it takes go to `used`.
-fn read_features<'f>(
-    features: &mut Value,
-    files: &Files,
-    spelled: &Spelled<'f>,
-    used: &mut HashSet<&'f str>,
-    missing: &mut Vec<String>,
-) -> Result<(), FormatError> {
+/// Those of `others`, files of kerning and feature code that the main file does not name, that no code includes either: a
+/// merge or a hand brought them in.
+fn unused_texts<'f>(font: &Font, files: &'f Files, others: impl Iterator<Item = &'f str>) -> Vec<String> {
+    let mut others: BTreeMap<&str, &str> = others.map(|path| (path.strip_prefix(FEATURES).unwrap_or(path), path)).collect();
+    let lists = [&font.features.prefixes, &font.features.classes, &font.features.features];
+    let mut code: Vec<&str> = lists.into_iter().flatten().map(|item| item.code.as_str()).collect();
+    while let Some(text) = code.pop().filter(|_| !others.is_empty()) {
+        // Each file leaves the list when it is found, and so is read once.
+        let included = included_names(text).filter_map(|name| others.remove(name)).filter_map(|path| files.get(path));
+        code.extend(included.filter_map(|bytes| std::str::from_utf8(bytes).ok()));
+    }
+    others.into_values().map(str::to_string).collect()
+}
+
+/// The names of the files that the feature code `code` includes, without their folders.
+fn included_names(code: &str) -> impl Iterator<Item = &str> {
+    let statements = code.split(')').filter_map(|part| part.rsplit_once('('));
+    let paths = statements.filter(|(before, _)| before.trim_end().ends_with("include")).map(|(_, path)| path.trim());
+    paths.filter_map(|path| path.rsplit(['/', '\\']).next())
+}
+
+/// Puts the code back where a single file has it. `meant` has the files that are there, by the path the main file means.
+fn read_features(features: &mut Value, files: &Files, meant: &HashMap<String, &str>) -> Result<(), FormatError> {
     for (list, _) in SNIPPETS {
         for item in features.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
             if item.contains_key("code") {
                 continue;
             }
             let Some(Value::String(file)) = item.remove("file") else { continue };
-            let path = format!("{FEATURES}{file}");
-            let code = match spelled.find(&path) {
-                Some(there) => {
-                    used.insert(there);
-                    plain_text(files, there)?.unwrap_or_default()
-                }
-                None => {
-                    missing.push(path);
-                    String::new()
-                }
-            };
-            item.insert("code".into(), code.into());
+            let there = meant.get(&format!("{FEATURES}{file}"));
+            let code = there.map(|there| plain_text(files, there)).transpose()?.flatten();
+            item.insert("code".into(), code.unwrap_or_default().into());
         }
     }
     Ok(())
@@ -744,13 +790,12 @@ fn read_features<'f>(
 /// Takes the names of the kerning files out of the font's JSON, by table.
 fn take_kerning_files(fields: &mut Map<String, Value>) -> [Vec<String>; 3] {
     let Some(kerning) = fields.get_mut("kerning").and_then(Value::as_object_mut) else { return Default::default() };
-    TABLES.map(|table| match kerning.get(table) {
-        Some(Value::Array(items)) if items.iter().all(Value::is_string) => {
-            let files = items.iter().filter_map(Value::as_str).map(str::to_string).collect();
+    TABLES.map(|table| {
+        let files: Option<Vec<String>> = kerning.get(table).and_then(kerning_files).map(|files| files.into_iter().map(str::to_string).collect());
+        if files.is_some() {
             kerning.remove(table);
-            files
         }
-        _ => Vec::new(),
+        files.unwrap_or_default()
     })
 }
 
@@ -788,25 +833,19 @@ impl<'de> Deserialize<'de> for Pair {
     }
 }
 
-fn read_kerning<'f>(
+fn read_kerning(
     font: &mut Font,
     named: &[Vec<String>; 3],
     files: &Files,
-    spelled: &Spelled<'f>,
-    used: &mut HashSet<&'f str>,
-    report: &mut Report,
+    meant: &HashMap<String, &str>,
+    lost: &mut Vec<String>,
 ) -> Result<(), FormatError> {
     let mut read: HashMap<&str, KerningFile> = HashMap::new();
     let mut seen = HashSet::new();
     for name in named.iter().flatten().filter(|name| seen.insert(name.as_str())) {
-        let path = format!("{KERNING}{name}");
-        let Some(there) = spelled.find(&path) else {
-            report.missing.push(path);
-            continue;
-        };
-        used.insert(there);
+        let Some(there) = meant.get(&format!("{KERNING}{name}")) else { continue };
         if let Some(json) = text(files, there)? {
-            read.insert(name, part(there, json, &mut report.lost)?);
+            read.insert(name, part(there, json, lost)?);
         }
     }
     let kerning = Arc::make_mut(&mut font.kerning);
@@ -920,7 +959,10 @@ fn own_files<'g>(
     for (name, at) in several {
         let path = files.get(name.as_str()).map(|file| format!("{GLYPHS}{file}.json"));
         let path_at = |at: usize| paths.get(at).map_or("", |p| p.as_str());
-        match at.iter().copied().find(|at| Some(path_at(*at)) == path.as_deref()) {
+        let exact = at.iter().copied().find(|at| Some(path_at(*at)) == path.as_deref());
+        // A disk or Git may have spelled it otherwise.
+        let alike = || at.iter().copied().find(|at| Some(folded(path_at(*at))) == path.as_deref().map(folded));
+        match exact.or_else(alike) {
             Some(at) => own.push((name.as_str(), at)),
             None => {
                 let (one, two) = (at.first().map_or("", |at| path_at(*at)), at.get(1).map_or("", |at| path_at(*at)));

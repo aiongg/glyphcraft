@@ -56,7 +56,7 @@ fn stem(name: &str, capitals: bool) -> String {
         out.insert(out.find('.').unwrap_or(out.len()), '_');
     }
     // Accents and jamo, which the Mac may write as other characters that look the same, and what cannot be seen.
-    let mut unsure = name.chars().any(|c| !c.is_ascii() && (!c.is_alphanumeric() || ('\u{1100}'..='\u{11ff}').contains(&c)));
+    let mut unsure = name.chars().any(|c| !c.is_ascii() && (!c.is_alphanumeric() || matches!(c, '\u{1100}'..='\u{11ff}' | '\u{3164}' | '\u{ffa0}')));
     if out.len() > MAX_STEM {
         let end = (0..=MAX_STEM).rev().find(|end| out.is_char_boundary(*end)).unwrap_or(0);
         out.truncate(end);

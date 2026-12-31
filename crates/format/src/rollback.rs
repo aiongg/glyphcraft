@@ -272,13 +272,18 @@ pub(crate) fn move_in(temp: &Path, target: &Path) -> io::Result<()> {
     let before = stamp(&place)?;
     let was = if before == Stamp::Nothing {
         Was::Nothing
-    } else if swap(temp, &place) {
-        // What was there has the name of the new one now.
-        let entry = Entry { shown, place, was: Was::Aside(std::path::absolute(temp)?), before, after: Some(new) };
-        with_state(|state| state.push(entry));
-        return Ok(());
     } else {
         let aside = free_name(&place)?;
+        if swap(temp, &place) {
+            // What was there has the name of the new one now, which is the caller's to use again.
+            if let Err(e) = std::fs::rename(temp, &aside) {
+                swap(temp, &place);
+                return Err(e);
+            }
+            let entry = Entry { shown, place, was: Was::Aside(aside), before, after: Some(new) };
+            with_state(|state| state.push(entry));
+            return Ok(());
+        }
         std::fs::rename(&place, &aside)?;
         Was::Aside(aside)
     };
