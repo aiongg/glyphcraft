@@ -24,7 +24,6 @@ Edit the line of the number in `status.toml` in the change that builds the featu
 - Grades: `complete` (all details), `mostly` (small details missing), `partial` (only a part works), `none`, `n/a` (nothing
   to do there). When unsure, take the lower one.
 - `missing`: a few words, left out when nothing is missing.
-- `old_window`: the grade of the window that is being replaced.
 - A number marked `no` has no line.
 
 ## Numbers

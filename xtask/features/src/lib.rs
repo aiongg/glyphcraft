@@ -60,7 +60,7 @@ const ROW: &[(&str, Kind)] = &[
 ];
 const HEADING: &[(&str, Kind)] = &[("heading", Kind::Text), ("serves", Kind::Texts), ("note", Kind::Text), ("when", Kind::Text)];
 const LINE: &[(&str, Kind)] = &[("line", Kind::True), ("level", Kind::Number)];
-const STATUS: &[(&str, Kind)] = &[("engine", Kind::Text), ("window", Kind::Text), ("old_window", Kind::Text), ("missing", Kind::Text)];
+const STATUS: &[(&str, Kind)] = &[("engine", Kind::Text), ("window", Kind::Text), ("missing", Kind::Text)];
 
 fn fits(value: &Value, kind: Kind) -> bool {
     let text = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty());
@@ -234,7 +234,7 @@ fn check(files: &[(String, String)], status: &str) -> Result<(usize, usize), Vec
                 if !line.contains_key("window") || line.contains_key("engine") == is_part(id) {
                     errors.push(format!("{place}: a feature has engine and window, a part of the window only window"));
                 }
-                for key in ["engine", "window", "old_window"] {
+                for key in ["engine", "window"] {
                     if line.contains_key(key) && !GRADES.contains(&text(line, key)) {
                         errors.push(format!("{place}: {key} = \"{}\" is none of {GRADES:?}", text(line, key)));
                     }

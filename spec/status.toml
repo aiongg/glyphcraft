@@ -2,7 +2,6 @@
 # engine: the app can do it through commands.   window: a person can do it in the window with mouse and keys.
 # Both: complete (all details), mostly (small details missing), partial (only part of it works), none, n/a (nothing to do there).
 # missing: what is still missing, in a few words. Leave it out when nothing is.
-# old_window: the grade of the window that is being replaced.
 # Numbers from 18 on are parts of the window and have no engine grade. After a change: cargo features
 
 
@@ -28,293 +27,293 @@
 
 
 
-"1.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.1.2" = { engine = "complete", window = "complete", old_window = "complete" }
-"1.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.1.6" = { engine = "n/a", window = "complete", old_window = "mostly" }
-"1.1.7" = { engine = "complete", window = "none", old_window = "complete" }
-"1.1.8" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.2.2" = { engine = "complete", window = "complete", old_window = "partial" }
-"1.2.3" = { engine = "complete", window = "complete", old_window = "complete" }
-"1.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"1.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.2.7" = { engine = "complete", window = "complete", old_window = "complete" }
-"1.2.8" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.2.9" = { engine = "complete", window = "complete", old_window = "complete" }
-"1.2.10" = { engine = "n/a", window = "complete", old_window = "complete" }
-"1.2.12" = { engine = "complete", window = "complete", old_window = "complete" }
-"1.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.3.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.3.5" = { engine = "complete", window = "complete", old_window = "partial" }
-"1.3.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.3.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.3.8" = { engine = "complete", window = "complete", old_window = "partial" }
-"1.3.9" = { engine = "complete", window = "complete", old_window = "none" }
-"1.4.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.4.2" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Width points made in another editor are not read yet" }
-"1.4.3" = { engine = "complete", window = "complete", old_window = "complete" }
-"1.4.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.5.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Numbers in the control bar; opacity" }
-"1.5.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The settings of Trace Pages, the outline over the picture first, Replace and Background, the average again" }
-"1.5.3" = { engine = "complete", window = "complete", old_window = "mostly" }
+"1.1.1" = { engine = "complete", window = "complete" }
+"1.1.2" = { engine = "complete", window = "complete" }
+"1.1.3" = { engine = "complete", window = "complete" }
+"1.1.4" = { engine = "complete", window = "complete" }
+"1.1.5" = { engine = "complete", window = "complete" }
+"1.1.6" = { engine = "n/a", window = "complete" }
+"1.1.7" = { engine = "complete", window = "none" }
+"1.1.8" = { engine = "complete", window = "complete" }
+"1.2.1" = { engine = "complete", window = "complete" }
+"1.2.2" = { engine = "complete", window = "complete" }
+"1.2.3" = { engine = "complete", window = "complete" }
+"1.2.4" = { engine = "complete", window = "complete" }
+"1.2.5" = { engine = "complete", window = "complete" }
+"1.2.6" = { engine = "complete", window = "complete" }
+"1.2.7" = { engine = "complete", window = "complete" }
+"1.2.8" = { engine = "complete", window = "complete" }
+"1.2.9" = { engine = "complete", window = "complete" }
+"1.2.10" = { engine = "n/a", window = "complete" }
+"1.2.12" = { engine = "complete", window = "complete" }
+"1.3.1" = { engine = "complete", window = "complete" }
+"1.3.2" = { engine = "complete", window = "complete" }
+"1.3.3" = { engine = "complete", window = "complete" }
+"1.3.4" = { engine = "complete", window = "complete" }
+"1.3.5" = { engine = "complete", window = "complete" }
+"1.3.6" = { engine = "complete", window = "complete" }
+"1.3.7" = { engine = "complete", window = "complete" }
+"1.3.8" = { engine = "complete", window = "complete" }
+"1.3.9" = { engine = "complete", window = "complete" }
+"1.4.1" = { engine = "complete", window = "complete" }
+"1.4.2" = { engine = "mostly", window = "mostly", missing = "Width points made in another editor are not read yet" }
+"1.4.3" = { engine = "complete", window = "complete" }
+"1.4.4" = { engine = "complete", window = "complete" }
+"1.5.1" = { engine = "complete", window = "mostly", missing = "Numbers in the control bar; opacity" }
+"1.5.2" = { engine = "mostly", window = "mostly", missing = "The settings of Trace Pages, the outline over the picture first, Replace and Background, the average again" }
+"1.5.3" = { engine = "complete", window = "complete" }
 "1.5.4" = { engine = "mostly", window = "mostly", missing = "The font doesn’t keep the work on a page, and stores a picture per letter instead of the scan with mask and adjustments; joined letters are cut wrongly where a stroke lies over its neighbor; one script for all pages" }
 "1.5.5" = { engine = "partial", window = "partial", missing = "Only a rectangle, as a crop" }
 "1.5.6" = { engine = "none", window = "none" }
 "1.5.7" = { engine = "none", window = "none" }
-"2.1.1" = { engine = "complete", window = "complete", old_window = "partial" }
-"2.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.1.5" = { engine = "complete", window = "complete", old_window = "complete" }
-"2.1.6" = { engine = "complete", window = "complete", old_window = "complete" }
-"2.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.2.2" = { engine = "complete", window = "complete", old_window = "complete" }
-"2.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"2.2.4" = { engine = "mostly", window = "mostly", old_window = "none", missing = "At half the width or less, dense or very heavy letters lose thickness" }
-"2.3.1" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Engine: in the Bold the round ends of f, c and a come out too heavy, and the inner strokes of an M without serifs a little thin" }
-"2.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.3.4" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not there yet" }
-"2.4.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.4.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.4.3" = { engine = "complete", window = "complete", old_window = "complete" }
-"2.4.4" = { engine = "complete", window = "none", old_window = "complete" }
-"2.5.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.5.2" = { engine = "complete", window = "complete", old_window = "partial" }
-"2.5.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.1.3" = { engine = "complete", window = "complete", old_window = "complete" }
-"3.1.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"3.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"3.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"3.2.5" = { engine = "mostly", window = "complete", old_window = "mostly" }
+"2.1.1" = { engine = "complete", window = "complete" }
+"2.1.2" = { engine = "complete", window = "complete" }
+"2.1.3" = { engine = "complete", window = "complete" }
+"2.1.4" = { engine = "complete", window = "complete" }
+"2.1.5" = { engine = "complete", window = "complete" }
+"2.1.6" = { engine = "complete", window = "complete" }
+"2.2.1" = { engine = "complete", window = "complete" }
+"2.2.2" = { engine = "complete", window = "complete" }
+"2.2.3" = { engine = "complete", window = "complete" }
+"2.2.4" = { engine = "mostly", window = "mostly", missing = "At half the width or less, dense or very heavy letters lose thickness" }
+"2.3.1" = { engine = "mostly", window = "complete", missing = "Engine: in the Bold the round ends of f, c and a come out too heavy, and the inner strokes of an M without serifs a little thin" }
+"2.3.2" = { engine = "complete", window = "complete" }
+"2.3.3" = { engine = "complete", window = "complete" }
+"2.3.4" = { engine = "complete", window = "none", missing = "Window: not there yet" }
+"2.4.1" = { engine = "complete", window = "complete" }
+"2.4.2" = { engine = "complete", window = "complete" }
+"2.4.3" = { engine = "complete", window = "complete" }
+"2.4.4" = { engine = "complete", window = "none" }
+"2.5.1" = { engine = "complete", window = "complete" }
+"2.5.2" = { engine = "complete", window = "complete" }
+"2.5.3" = { engine = "complete", window = "complete" }
+"3.1.1" = { engine = "complete", window = "complete" }
+"3.1.2" = { engine = "complete", window = "complete" }
+"3.1.3" = { engine = "complete", window = "complete" }
+"3.1.4" = { engine = "complete", window = "complete" }
+"3.2.1" = { engine = "complete", window = "complete" }
+"3.2.2" = { engine = "complete", window = "complete" }
+"3.2.3" = { engine = "complete", window = "complete" }
+"3.2.4" = { engine = "complete", window = "complete" }
+"3.2.5" = { engine = "mostly", window = "complete" }
 "3.2.6" = { engine = "complete", window = "complete" }
-"3.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.3.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"3.3.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"4.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"4.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"4.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"4.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
+"3.3.1" = { engine = "complete", window = "complete" }
+"3.3.2" = { engine = "complete", window = "complete" }
+"3.3.3" = { engine = "complete", window = "complete" }
+"3.3.4" = { engine = "complete", window = "complete" }
+"4.1.1" = { engine = "complete", window = "complete" }
+"4.1.2" = { engine = "complete", window = "complete" }
+"4.1.3" = { engine = "complete", window = "complete" }
+"4.1.4" = { engine = "complete", window = "complete" }
 "4.1.5" = { engine = "complete", window = "complete" }
-"4.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
-"4.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
-"4.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"4.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.1.5" = { engine = "complete", window = "complete", old_window = "partial" }
-"5.1.6" = { engine = "complete", window = "complete", old_window = "partial" }
-"5.1.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: in the line an accent stands on the ordinary anchor, also where the context fits" }
-"5.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
-"5.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"5.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"5.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.2.6" = { engine = "complete", window = "complete", old_window = "partial" }
-"5.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.2.8" = { engine = "complete", window = "complete", old_window = "complete" }
-"5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "Waits for the engine: a list of the shapes that several letters share, also moved or mirrored, in all masters" }
-"5.2.10" = { engine = "complete", window = "complete", old_window = "none" }
-"5.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.3.4" = { engine = "complete", window = "complete", old_window = "partial" }
-"5.3.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.4.1" = { engine = "complete", window = "complete", old_window = "partial" }
-"5.5.1" = { engine = "mostly", window = "mostly", old_window = "none", missing = "No progress bar with Cancel" }
-"5.5.2" = { engine = "none", window = "none", old_window = "none" }
+"4.2.1" = { engine = "complete", window = "complete" }
+"4.2.2" = { engine = "complete", window = "complete" }
+"4.2.3" = { engine = "complete", window = "none" }
+"4.3.1" = { engine = "complete", window = "complete" }
+"4.3.2" = { engine = "complete", window = "complete" }
+"5.1.1" = { engine = "complete", window = "complete" }
+"5.1.2" = { engine = "complete", window = "complete" }
+"5.1.3" = { engine = "complete", window = "complete" }
+"5.1.4" = { engine = "complete", window = "complete" }
+"5.1.5" = { engine = "complete", window = "complete" }
+"5.1.6" = { engine = "complete", window = "complete" }
+"5.1.7" = { engine = "complete", window = "mostly", missing = "Window: in the line an accent stands on the ordinary anchor, also where the context fits" }
+"5.2.1" = { engine = "complete", window = "complete" }
+"5.2.2" = { engine = "complete", window = "complete" }
+"5.2.3" = { engine = "complete", window = "complete" }
+"5.2.4" = { engine = "complete", window = "complete" }
+"5.2.5" = { engine = "complete", window = "complete" }
+"5.2.6" = { engine = "complete", window = "complete" }
+"5.2.7" = { engine = "complete", window = "complete" }
+"5.2.8" = { engine = "complete", window = "complete" }
+"5.2.9" = { engine = "partial", window = "none", missing = "Waits for the engine: a list of the shapes that several letters share, also moved or mirrored, in all masters" }
+"5.2.10" = { engine = "complete", window = "complete" }
+"5.3.1" = { engine = "complete", window = "complete" }
+"5.3.2" = { engine = "complete", window = "complete" }
+"5.3.3" = { engine = "complete", window = "complete" }
+"5.3.4" = { engine = "complete", window = "complete" }
+"5.3.5" = { engine = "complete", window = "complete" }
+"5.4.1" = { engine = "complete", window = "complete" }
+"5.5.1" = { engine = "mostly", window = "mostly", missing = "No progress bar with Cancel" }
+"5.5.2" = { engine = "none", window = "none" }
 "5.5.3" = { engine = "none", window = "none" }
 "5.5.4" = { engine = "none", window = "none" }
-"6.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.1.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"6.1.4" = { engine = "mostly", window = "mostly", old_window = "complete", missing = "Larger: A designer has to check T, L, F, P and M with serifs, and the right side of c, s and z in some old-style faces" }
-"6.1.5" = { engine = "complete", window = "complete", old_window = "complete" }
-"6.1.6" = { engine = "complete", window = "complete", old_window = "partial" }
-"6.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"6.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: A designer has to check f before capitals and accented vowels, and pairs with an open side such as F z, L v and T v, which get too tight in condensed fonts" }
-"6.2.8" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.9" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.10" = { engine = "complete", window = "complete", old_window = "partial" }
-"6.2.11" = { engine = "complete", window = "complete", old_window = "none" }
-"6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "Waits for the engine: half-width, proportional or shared spacing of signs, made from the drawings" }
-"7.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.1.3" = { engine = "complete", window = "complete", old_window = "complete" }
-"7.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.1.6" = { engine = "complete", window = "none", old_window = "partial", missing = "Alternates in Turn is not in the window; the rules can be edited there" }
-"7.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.1.8" = { engine = "complete", window = "complete", old_window = "partial" }
-"7.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.2.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"7.2.8" = { engine = "complete", window = "none", old_window = "complete" }
-"7.2.9" = { engine = "none", window = "none", old_window = "none", missing = "Nothing lists which features and rules changed a letter" }
-"7.2.10" = { engine = "complete", window = "complete", old_window = "complete" }
-"7.2.11" = { engine = "complete", window = "none", old_window = "complete" }
-"7.2.12" = { engine = "complete", window = "none", old_window = "none" }
-"7.2.13" = { engine = "complete", window = "none", old_window = "complete" }
-"7.2.14" = { engine = "complete", window = "none", old_window = "mostly" }
-"7.2.15" = { engine = "complete", window = "none", old_window = "complete" }
-"8.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"8.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"8.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"8.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"8.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"8.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"8.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"8.8" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.1.5" = { engine = "complete", window = "complete", old_window = "partial" }
-"9.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.1.7" = { engine = "complete", window = "complete", old_window = "complete" }
+"6.1.1" = { engine = "complete", window = "complete" }
+"6.1.2" = { engine = "complete", window = "complete" }
+"6.1.3" = { engine = "complete", window = "complete" }
+"6.1.4" = { engine = "mostly", window = "mostly", missing = "Larger: A designer has to check T, L, F, P and M with serifs, and the right side of c, s and z in some old-style faces" }
+"6.1.5" = { engine = "complete", window = "complete" }
+"6.1.6" = { engine = "complete", window = "complete" }
+"6.2.1" = { engine = "complete", window = "complete" }
+"6.2.2" = { engine = "complete", window = "complete" }
+"6.2.3" = { engine = "complete", window = "complete" }
+"6.2.4" = { engine = "complete", window = "complete" }
+"6.2.5" = { engine = "complete", window = "complete" }
+"6.2.6" = { engine = "complete", window = "complete" }
+"6.2.7" = { engine = "mostly", window = "mostly", missing = "Larger: A designer has to check f before capitals and accented vowels, and pairs with an open side such as F z, L v and T v, which get too tight in condensed fonts" }
+"6.2.8" = { engine = "complete", window = "complete" }
+"6.2.9" = { engine = "complete", window = "complete" }
+"6.2.10" = { engine = "complete", window = "complete" }
+"6.2.11" = { engine = "complete", window = "complete" }
+"6.2.12" = { engine = "none", window = "none", missing = "Waits for the engine: half-width, proportional or shared spacing of signs, made from the drawings" }
+"7.1.1" = { engine = "complete", window = "complete" }
+"7.1.2" = { engine = "complete", window = "complete" }
+"7.1.3" = { engine = "complete", window = "complete" }
+"7.1.4" = { engine = "complete", window = "complete" }
+"7.1.5" = { engine = "complete", window = "complete" }
+"7.1.6" = { engine = "complete", window = "none", missing = "Alternates in Turn is not in the window; the rules can be edited there" }
+"7.1.7" = { engine = "complete", window = "complete" }
+"7.1.8" = { engine = "complete", window = "complete" }
+"7.2.1" = { engine = "complete", window = "complete" }
+"7.2.2" = { engine = "complete", window = "complete" }
+"7.2.3" = { engine = "complete", window = "complete" }
+"7.2.4" = { engine = "complete", window = "complete" }
+"7.2.5" = { engine = "complete", window = "complete" }
+"7.2.6" = { engine = "complete", window = "complete" }
+"7.2.7" = { engine = "complete", window = "complete" }
+"7.2.8" = { engine = "complete", window = "none" }
+"7.2.9" = { engine = "none", window = "none", missing = "Nothing lists which features and rules changed a letter" }
+"7.2.10" = { engine = "complete", window = "complete" }
+"7.2.11" = { engine = "complete", window = "none" }
+"7.2.12" = { engine = "complete", window = "none" }
+"7.2.13" = { engine = "complete", window = "none" }
+"7.2.14" = { engine = "complete", window = "none" }
+"7.2.15" = { engine = "complete", window = "none" }
+"8.1" = { engine = "complete", window = "complete" }
+"8.2" = { engine = "complete", window = "complete" }
+"8.3" = { engine = "complete", window = "complete" }
+"8.4" = { engine = "complete", window = "complete" }
+"8.5" = { engine = "complete", window = "complete" }
+"8.6" = { engine = "complete", window = "complete" }
+"8.7" = { engine = "complete", window = "complete" }
+"8.8" = { engine = "complete", window = "complete" }
+"9.1.1" = { engine = "complete", window = "complete" }
+"9.1.2" = { engine = "complete", window = "complete" }
+"9.1.3" = { engine = "complete", window = "complete" }
+"9.1.4" = { engine = "complete", window = "complete" }
+"9.1.5" = { engine = "complete", window = "complete" }
+"9.1.6" = { engine = "complete", window = "complete" }
+"9.1.7" = { engine = "complete", window = "complete" }
 "9.1.8" = { engine = "complete", window = "complete" }
-"9.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.2.2" = { engine = "complete", window = "complete", old_window = "partial" }
-"9.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.2.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.2.8" = { engine = "complete", window = "complete", old_window = "partial" }
-"9.2.9" = { engine = "complete", window = "none", old_window = "none" }
-"10.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.1.2" = { engine = "complete", window = "complete", old_window = "partial" }
-"10.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.1.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"10.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.1.6" = { engine = "complete", window = "complete", old_window = "partial" }
-"10.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.1.8" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.1.9" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.1.10" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.1.11" = { engine = "complete", window = "complete", old_window = "complete" }
+"9.2.1" = { engine = "complete", window = "complete" }
+"9.2.2" = { engine = "complete", window = "complete" }
+"9.2.3" = { engine = "complete", window = "complete" }
+"9.2.4" = { engine = "complete", window = "complete" }
+"9.2.5" = { engine = "complete", window = "complete" }
+"9.2.6" = { engine = "complete", window = "complete" }
+"9.2.7" = { engine = "complete", window = "complete" }
+"9.2.8" = { engine = "complete", window = "complete" }
+"9.2.9" = { engine = "complete", window = "none" }
+"10.1.1" = { engine = "complete", window = "complete" }
+"10.1.2" = { engine = "complete", window = "complete" }
+"10.1.3" = { engine = "complete", window = "complete" }
+"10.1.4" = { engine = "complete", window = "complete" }
+"10.1.5" = { engine = "complete", window = "complete" }
+"10.1.6" = { engine = "complete", window = "complete" }
+"10.1.7" = { engine = "complete", window = "complete" }
+"10.1.8" = { engine = "complete", window = "complete" }
+"10.1.9" = { engine = "complete", window = "complete" }
+"10.1.10" = { engine = "complete", window = "complete" }
+"10.1.11" = { engine = "complete", window = "complete" }
 "10.1.12" = { engine = "complete", window = "complete" }
-"10.2.1" = { engine = "mostly", window = "mostly", old_window = "complete", missing = "Names of your own for the colors" }
-"10.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.2.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.2.6" = { engine = "complete", window = "none", old_window = "mostly" }
-"10.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.2.8" = { engine = "complete", window = "complete", old_window = "none" }
-"10.3.1" = { engine = "complete", window = "complete", old_window = "partial" }
-"10.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.3.3" = { engine = "complete", window = "none", old_window = "partial" }
-"11.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
-"11.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
-"11.3" = { engine = "n/a", window = "complete", old_window = "mostly" }
-"11.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"11.5" = { engine = "complete", window = "complete", old_window = "partial" }
-"11.6" = { engine = "complete", window = "complete", old_window = "partial" }
-"11.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"11.8" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Auto Space, Paste Special, Suggest Groups, Auto Kern, Letters That Touch and contextual kerning work on lines only; a font from UFO or .glyphs sources is given no vert or vrt2 at export; no key to jump by word along a column, and on Windows and Linux none for vertical kerning" }
-"11.9" = { engine = "n/a", window = "complete", old_window = "none" }
-"12.1.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
-"12.1.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
-"12.1.3" = { engine = "n/a", window = "complete", old_window = "complete" }
-"12.1.4" = { engine = "n/a", window = "complete", old_window = "partial" }
-"12.1.5" = { engine = "n/a", window = "complete", old_window = "mostly" }
-"12.1.6" = { engine = "n/a", window = "complete", old_window = "partial" }
-"12.1.7" = { engine = "complete", window = "complete", old_window = "partial" }
-"12.1.8" = { engine = "n/a", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
-"12.2.1" = { engine = "complete", window = "complete", old_window = "partial" }
-"12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"12.2.3" = { engine = "n/a", window = "none", old_window = "none", missing = "Larger: Settings has no Language section and no menu offers a language; the app is English only" }
-"12.2.4" = { engine = "complete", window = "complete", old_window = "partial" }
-"12.2.5" = { engine = "n/a", window = "mostly", old_window = "partial", missing = "Pulled-out panels have no ?; on a Mac the search finds no handbook pages or right-click commands, and nothing is tried there" }
-"12.2.6" = { engine = "n/a", window = "mostly", old_window = "none", missing = "Opens the download page. Not tried with a newer version, as there is none yet" }
-"12.2.7" = { engine = "n/a", window = "complete", old_window = "none" }
-"12.2.8" = { engine = "complete", window = "none", old_window = "mostly" }
-"12.2.9" = { engine = "n/a", window = "none", old_window = "none" }
+"10.2.1" = { engine = "mostly", window = "mostly", missing = "Names of your own for the colors" }
+"10.2.2" = { engine = "complete", window = "complete" }
+"10.2.3" = { engine = "complete", window = "complete" }
+"10.2.4" = { engine = "complete", window = "complete" }
+"10.2.5" = { engine = "complete", window = "complete" }
+"10.2.6" = { engine = "complete", window = "none" }
+"10.2.7" = { engine = "complete", window = "complete" }
+"10.2.8" = { engine = "complete", window = "complete" }
+"10.3.1" = { engine = "complete", window = "complete" }
+"10.3.2" = { engine = "complete", window = "complete" }
+"10.3.3" = { engine = "complete", window = "none" }
+"11.1" = { engine = "n/a", window = "complete" }
+"11.2" = { engine = "n/a", window = "complete" }
+"11.3" = { engine = "n/a", window = "complete" }
+"11.4" = { engine = "complete", window = "complete" }
+"11.5" = { engine = "complete", window = "complete" }
+"11.6" = { engine = "complete", window = "complete" }
+"11.7" = { engine = "complete", window = "complete" }
+"11.8" = { engine = "mostly", window = "mostly", missing = "Auto Space, Paste Special, Suggest Groups, Auto Kern, Letters That Touch and contextual kerning work on lines only; a font from UFO or .glyphs sources is given no vert or vrt2 at export; no key to jump by word along a column, and on Windows and Linux none for vertical kerning" }
+"11.9" = { engine = "n/a", window = "complete" }
+"12.1.1" = { engine = "n/a", window = "complete" }
+"12.1.2" = { engine = "n/a", window = "complete" }
+"12.1.3" = { engine = "n/a", window = "complete" }
+"12.1.4" = { engine = "n/a", window = "complete" }
+"12.1.5" = { engine = "n/a", window = "complete" }
+"12.1.6" = { engine = "n/a", window = "complete" }
+"12.1.7" = { engine = "complete", window = "complete" }
+"12.1.8" = { engine = "n/a", window = "none", missing = "Tools can't be moved, added or removed" }
+"12.2.1" = { engine = "complete", window = "complete" }
+"12.2.2" = { engine = "complete", window = "complete" }
+"12.2.3" = { engine = "n/a", window = "none", missing = "Larger: Settings has no Language section and no menu offers a language; the app is English only" }
+"12.2.4" = { engine = "complete", window = "complete" }
+"12.2.5" = { engine = "n/a", window = "mostly", missing = "Pulled-out panels have no ?; on a Mac the search finds no handbook pages or right-click commands, and nothing is tried there" }
+"12.2.6" = { engine = "n/a", window = "mostly", missing = "Opens the download page. Not tried with a newer version, as there is none yet" }
+"12.2.7" = { engine = "n/a", window = "complete" }
+"12.2.8" = { engine = "complete", window = "none" }
+"12.2.9" = { engine = "n/a", window = "none" }
 "12.2.10" = { engine = "complete", window = "complete" }
 "12.2.11" = { engine = "complete", window = "complete" }
 "12.2.12" = { engine = "complete", window = "complete" }
 "12.2.13" = { engine = "complete", window = "complete" }
-"12.2.14" = { engine = "n/a", window = "complete", old_window = "complete" }
-"13.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"13.1.2" = { engine = "complete", window = "complete", old_window = "partial" }
-"13.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"13.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"13.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"13.1.6" = { engine = "none", window = "none", old_window = "none", missing = "No set of Google Fonts rules; only general check sets" }
-"13.2.1" = { engine = "complete", window = "complete", old_window = "partial" }
-"13.2.2" = { engine = "complete", window = "complete", old_window = "partial" }
-"13.3.1" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Printing not tried" }
-"13.3.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Never tried on a phone" }
-"13.3.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"14.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.1.3" = { engine = "partial", window = "complete", old_window = "mostly", missing = "Larger: saving a new UFO or designspace staged in a folder beside it, synced once and renamed (65,000 glyphs take 3.5 minutes now)" }
-"14.1.4" = { engine = "complete", window = "complete", old_window = "partial" }
-"14.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.1.8" = { engine = "complete", window = "complete", old_window = "partial" }
+"12.2.14" = { engine = "n/a", window = "complete" }
+"13.1.1" = { engine = "complete", window = "complete" }
+"13.1.2" = { engine = "complete", window = "complete" }
+"13.1.3" = { engine = "complete", window = "complete" }
+"13.1.4" = { engine = "complete", window = "complete" }
+"13.1.5" = { engine = "complete", window = "complete" }
+"13.1.6" = { engine = "none", window = "none", missing = "No set of Google Fonts rules; only general check sets" }
+"13.2.1" = { engine = "complete", window = "complete" }
+"13.2.2" = { engine = "complete", window = "complete" }
+"13.3.1" = { engine = "complete", window = "mostly", missing = "Printing not tried" }
+"13.3.2" = { engine = "partial", window = "none", missing = "Never tried on a phone" }
+"13.3.3" = { engine = "complete", window = "complete" }
+"14.1.1" = { engine = "complete", window = "complete" }
+"14.1.2" = { engine = "complete", window = "complete" }
+"14.1.3" = { engine = "partial", window = "complete", missing = "Larger: saving a new UFO or designspace staged in a folder beside it, synced once and renamed (65,000 glyphs take 3.5 minutes now)" }
+"14.1.4" = { engine = "complete", window = "complete" }
+"14.1.5" = { engine = "complete", window = "complete" }
+"14.1.6" = { engine = "complete", window = "complete" }
+"14.1.7" = { engine = "complete", window = "complete" }
+"14.1.8" = { engine = "complete", window = "complete" }
 "14.1.9" = { engine = "none", window = "none" }
-"14.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"14.2.4" = { engine = "complete", window = "complete", old_window = "partial" }
-"14.2.5" = { engine = "complete", window = "complete", old_window = "partial" }
-"14.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.2.8" = { engine = "complete", window = "complete", old_window = "none" }
-"14.2.9" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }
-"14.2.10" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Larger: Exports + offers no Character List; no built-in Japanese, Chinese or Korean lists (CMap route not tried)" }
-"14.2.11" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Bitmaps inside TTF open" }
+"14.2.1" = { engine = "complete", window = "complete" }
+"14.2.2" = { engine = "complete", window = "complete" }
+"14.2.3" = { engine = "complete", window = "complete" }
+"14.2.4" = { engine = "complete", window = "complete" }
+"14.2.5" = { engine = "complete", window = "complete" }
+"14.2.6" = { engine = "complete", window = "complete" }
+"14.2.7" = { engine = "complete", window = "complete" }
+"14.2.8" = { engine = "complete", window = "complete" }
+"14.2.9" = { engine = "mostly", window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }
+"14.2.10" = { engine = "mostly", window = "none", missing = "Larger: Exports + offers no Character List; no built-in Japanese, Chinese or Korean lists (CMap route not tried)" }
+"14.2.11" = { engine = "mostly", window = "none", missing = "Bitmaps inside TTF open" }
 "14.2.12" = { engine = "none", window = "none" }
-"15.1" = { engine = "complete", window = "complete", old_window = "partial" }
-"15.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"15.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"15.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"15.5" = { engine = "mostly", window = "none", old_window = "partial" }
-"15.6" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "As commands only the size and the display mode, for TTF hints" }
-"16.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"16.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"16.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"16.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
-"16.1.6" = { engine = "complete", window = "none", old_window = "complete" }
-"16.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Mismatch warnings can't be switched off" }
-"16.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"16.2.2" = { engine = "complete", window = "complete", old_window = "partial" }
-"16.2.3" = { engine = "none", window = "none", old_window = "none", missing = "No SF Symbols template import or export" }
-"17.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Scripts are lists of commands only; none come with the app" }
-"17.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No loops or conditions" }
-"17.1.3" = { engine = "complete", window = "none", old_window = "mostly" }
-"17.1.4" = { engine = "none", window = "none", old_window = "none", missing = "Python scripts do not run" }
-"17.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No extensions come with the app and there is no public list" }
-"17.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
-"17.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
+"15.1" = { engine = "complete", window = "complete" }
+"15.2" = { engine = "complete", window = "complete" }
+"15.3" = { engine = "complete", window = "complete" }
+"15.4" = { engine = "complete", window = "complete" }
+"15.5" = { engine = "mostly", window = "none" }
+"15.6" = { engine = "mostly", window = "complete", missing = "As commands only the size and the display mode, for TTF hints" }
+"16.1.1" = { engine = "complete", window = "complete" }
+"16.1.2" = { engine = "complete", window = "complete" }
+"16.1.3" = { engine = "complete", window = "complete" }
+"16.1.4" = { engine = "complete", window = "complete" }
+"16.1.5" = { engine = "mostly", window = "none", missing = "No warning for other proportions; a missing picture is reported only at export" }
+"16.1.6" = { engine = "complete", window = "none" }
+"16.1.7" = { engine = "mostly", window = "none", missing = "Mismatch warnings can't be switched off" }
+"16.2.1" = { engine = "complete", window = "complete" }
+"16.2.2" = { engine = "complete", window = "complete" }
+"16.2.3" = { engine = "none", window = "none", missing = "No SF Symbols template import or export" }
+"17.1.1" = { engine = "mostly", window = "none", missing = "Scripts are lists of commands only; none come with the app" }
+"17.1.2" = { engine = "mostly", window = "none", missing = "No loops or conditions" }
+"17.1.3" = { engine = "complete", window = "none" }
+"17.1.4" = { engine = "none", window = "none", missing = "Python scripts do not run" }
+"17.1.5" = { engine = "partial", window = "none", missing = "No extensions come with the app and there is no public list" }
+"17.2.1" = { engine = "complete", window = "complete" }
+"17.2.2" = { engine = "complete", window = "n/a" }
+"17.2.3" = { engine = "complete", window = "complete" }
 "18.1" = { window = "complete" }
 "18.2" = { window = "complete" }
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
