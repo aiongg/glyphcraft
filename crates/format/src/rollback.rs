@@ -591,7 +591,8 @@ fn free_name(place: &Path) -> io::Result<PathBuf> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     // A UFO need not be named as one.
     let font = |a: &&Path| {
-        a.extension().is_some_and(|e| e.eq_ignore_ascii_case("ufo") || e.eq_ignore_ascii_case("glyphspackage")) || a.join("metainfo.plist").is_file()
+        a.extension().is_some_and(|e| ["ufo", "glyphspackage", crate::EXTENSION].iter().any(|own| e.eq_ignore_ascii_case(own)))
+            || a.join("metainfo.plist").is_file()
     };
     let beside = place.ancestors().skip(1).filter(font).last().unwrap_or(place);
     let name: String = place.file_name().unwrap_or_default().to_string_lossy().chars().take(MAX_NAME).collect();

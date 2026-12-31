@@ -15,13 +15,14 @@
 //! (`docs/spec/30-source-formats.md` › round-trip rules).
 //! A file may be gzip-compressed (`roundtrip.nativeGzip`).
 //!
-//! Planned (see ROADMAP.md, M1): an embedded preview, package (directory) form.
+//! A font can also be a folder with a file for each glyph ([`folder`]).
 #![forbid(unsafe_code)]
 
 pub mod access;
 mod atomic;
 #[cfg(not(target_arch = "wasm32"))]
 mod batch;
+pub mod folder;
 mod glyph_parts;
 mod gzip;
 pub mod includes;
@@ -68,6 +69,9 @@ pub enum FormatError {
     /// The size in bytes, as far as it was counted.
     #[error("the file is too large: it takes {} MB or more, and at most {} MB are possible", (.0 >> 20), MAX_BYTES >> 20)]
     TooLarge(usize),
+    /// A file of a font's folder ([`folder`]).
+    #[error("cannot read {file} in the font's folder: {why}")]
+    Part { file: String, why: String },
     #[error("the font in the file is not valid: {0}")]
     Invalid(#[from] glyphcraft_model::ModelError),
     #[error("cannot write the file: {0}")]
@@ -107,7 +111,9 @@ impl<'de: 'a, 'a> Deserialize<'de> for FileIn<'a> {
 }
 
 /// The keys this build writes at the top of a file.
-const HEADER: [&str; 4] = ["format", "version", "generator", "font"];
+const HEADER: [&str; 5] = ["format", "version", "generator", FOLDER_KEY, "font"];
+/// `true` in the main file of a font's [`folder`], which is no font without the other files there.
+const FOLDER_KEY: &str = "folder";
 
 /// The bytes of a `.glyphcraft` file holding `font` ([`write_to`]).
 pub fn save(font: &Font) -> Result<Vec<u8>, FormatError> {
@@ -278,10 +284,17 @@ fn header(bytes: &[u8]) -> Result<(FileIn<'_>, u32), FormatError> {
     Ok((file, version))
 }
 
+fn is_folder_header(file: &FileIn<'_>) -> bool {
+    file.0.get(FOLDER_KEY).is_some_and(|v| v.get() == "true")
+}
+
 fn read(bytes: &[u8], newer: bool) -> Result<(Font, Vec<String>, Option<u32>), FormatError> {
     let compressed = gzip::is_gzip(bytes);
     let bytes = inflate(bytes)?;
     let (file, version) = header(&bytes)?;
+    if is_folder_header(&file) {
+        return Err(FormatError::NotGlyphcraft(format!("it is the {} of a font's folder, without the glyphs", folder::MAIN)));
+    }
     let too_new = || FormatError::TooNew { found: version, supported: VERSION };
     if version > VERSION && !newer {
         return Err(too_new());

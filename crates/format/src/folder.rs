@@ -1,0 +1,769 @@
+//! The folder form of a native font, made for version control: one file per glyph, texts in real lines, and nothing in
+//! the font that looking around in it changes.
+//!
+//! | File | What it holds |
+//! |---|---|
+//! | `font.glyphcraft` | everything that is in none of the others, as in a single file, with `"folder": true` at the top |
+//! | `order.txt` | the glyph order, a name per line |
+//! | `glyphs/*.json` | one glyph each, with all its layers |
+//! | `kerning/*.json` | the pairs of one master, a pair per line |
+//! | `features/*.fea` | the code of one feature, `@class` or `_prefix` |
+//! | `notes.md` | the font's note |
+//! | `strikes.json` | the bitmap strikes |
+//! | `files/` | the files the font holds from a source of another format ([`Font::files`]) |
+//! | `images/` | image files the font links to; not read here |
+//! | `view.json` | what is no part of the font: open tabs, what is visible, when a glyph was changed last |
+//! | `.gitignore` | leaves `view.json` out of Git |
+//!
+//! `font.glyphcraft` names the files of the kerning and the feature code. A glyph's file has the name [`glyph_files`] gives
+//! it, but the reader goes by the name inside. Every other file is nobody's business here: it is neither read nor removed.
+//!
+//! A string with line breaks is `{"lines": ["…", "…"]}` in the JSON files. A text of its own (`.fea`, `notes.md`) ends in a
+//! line break the font does not have. One with carriage returns stays in the JSON, since Git may change those in a text.
+//!
+//! The functions here work on file contents by relative path; reading and writing the folder is the caller's job.
+
+mod names;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt;
+use std::sync::Arc;
+
+use glyphcraft_geom::parallel::{Failure, map};
+use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_model::{BitmapStrike, FileStore, Font, Glyph, GlyphTable, KernFirst, KernTable, MAX_GLYPHS, MasterKerning};
+use serde::de::{DeserializeOwned, Error as _, IgnoredAny, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::unknown::{self, Budget};
+use crate::{FOLDER_KEY, FORMAT, FormatError, HEADER, MAX_BYTES, VERSION, glyph_parts, layout};
+
+pub use names::glyph_files;
+use names::{Names, portable};
+
+/// The files of a font's folder: relative path (with `/`) → contents.
+pub type Files = BTreeMap<String, Vec<u8>>;
+
+/// The file that makes a folder a font.
+pub const MAIN: &str = "font.glyphcraft";
+/// The folder for image files that belong to the font.
+pub const IMAGES: &str = "images";
+/// Written into a new folder, and the user's from then on.
+pub const IGNORE: (&str, &str) = (".gitignore", "view.json\n.DS_Store\n.*.craft_tmp\n");
+/// Where a font carries the tabs of the window that shows it, in its user data.
+pub const TABS_KEY: &str = "com.glyphcraft.tabs";
+
+const ORDER: &str = "order.txt";
+const NOTES: &str = "notes.md";
+const STRIKES: &str = "strikes.json";
+const VIEW: &str = "view.json";
+const GLYPHS: &str = "glyphs/";
+const KERNING: &str = "kerning/";
+const FEATURES: &str = "features/";
+const HELD: &str = "files/";
+
+/// The kerning tables, as the model and the files name them.
+const TABLES: [&str; 3] = ["ltr", "rtl", "vertical"];
+/// The lists of feature code, with what goes before the names of their files.
+const SNIPPETS: [(&str, &str); 3] = [("prefixes", "_"), ("classes", "@"), ("features", "")];
+
+/// The key of a text in lines.
+const LINES: &str = "lines";
+/// Largest `font.glyphcraft`: it is made into a tree, which takes many times the memory of its text.
+const MAX_MAIN: usize = 128 << 20;
+/// Most files one warning names.
+const MAX_NAMED: usize = 10;
+
+/// Whether `head`, the first bytes of a file, are those of a font folder's main file.
+pub fn is_main(head: &[u8]) -> bool {
+    let text: Vec<u8> = head.iter().take(4096).copied().filter(|b| !b.is_ascii_whitespace()).collect();
+    let has = |part: &[u8]| text.windows(part.len()).any(|at| at == part);
+    has(b"\"format\":\"glyphcraft\"") && has(b"\"folder\":true")
+}
+
+/// Whether the file `path` of a font's folder is one the font is read from.
+pub fn reads(path: &str) -> bool {
+    let one = |folder: &str, ending: &str| {
+        path.strip_prefix(folder).and_then(|name| name.strip_suffix(ending)).is_some_and(|stem| !stem.contains('/') && !stem.starts_with('.'))
+    };
+    let held = || path.strip_prefix(HELD).is_some_and(|rest| rest.split('/').all(|part| !part.starts_with('.')));
+    [MAIN, ORDER, NOTES, STRIKES, VIEW].contains(&path) || one(GLYPHS, ".json") || one(KERNING, ".json") || one(FEATURES, ".fea") || held()
+}
+
+/// Whether [`read`] looks into the folder `path` in the font's own.
+pub fn reads_in(path: &str) -> bool {
+    [GLYPHS, KERNING, FEATURES].iter().any(|folder| folder.trim_end_matches('/') == path) || format!("{path}/").starts_with(HELD)
+}
+
+/// Whether the file `path`, which is in the folder and which a save has nothing to write to, is one the font no longer has.
+/// `named` are the files that the main file there names ([`named_in`]): a text the user put beside them stays.
+pub fn is_stale(path: &str, named: &BTreeSet<String>) -> bool {
+    reads(path) && if path.starts_with(KERNING) || path.starts_with(FEATURES) { named.contains(path) } else { path != MAIN }
+}
+
+/// The files of kerning and feature code that `main`, a main file, names; none when it cannot be read.
+pub fn named_in(main: &[u8]) -> BTreeSet<String> {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Named {
+        font: Parts,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Parts {
+        kerning: BTreeMap<String, Value>,
+        features: BTreeMap<String, Vec<Item>>,
+    }
+    #[derive(Deserialize)]
+    struct Item {
+        file: Option<String>,
+    }
+    let Ok(Named { font }) = serde_json::from_slice::<Named>(main) else { return BTreeSet::new() };
+    let kerning = TABLES.iter().filter_map(|table| font.kerning.get(*table)?.as_array()).flatten().filter_map(Value::as_str);
+    let features = font.features.values().flatten().filter_map(|item| item.file.as_deref());
+    kerning.map(|file| format!("{KERNING}{file}")).chain(features.map(|file| format!("{FEATURES}{file}"))).collect()
+}
+
+// ── writing ────────────────────────────────────────────────────────────────────────────────────
+
+fn encode(e: serde_json::Error) -> FormatError {
+    FormatError::Encode(e.to_string())
+}
+
+/// The files on their way out, within [`MAX_BYTES`] in all, which is what a reader takes.
+#[derive(Default)]
+struct Out {
+    files: Files,
+    bytes: usize,
+}
+
+impl Out {
+    fn put(&mut self, path: String, bytes: Vec<u8>) -> Result<(), FormatError> {
+        self.bytes = self.bytes.saturating_add(bytes.len());
+        if self.bytes > MAX_BYTES {
+            return Err(FormatError::TooLarge(self.bytes));
+        }
+        match self.files.insert(path, bytes) {
+            None => Ok(()),
+            Some(_) => Err(FormatError::Encode("two parts of the font have the same file".into())),
+        }
+    }
+
+    fn json(&mut self, path: String, value: &Value) -> Result<(), FormatError> {
+        self.put(path, json_text(value).into_bytes())
+    }
+}
+
+fn json_text(value: &Value) -> String {
+    let mut text = String::new();
+    layout::write(&mut text, value, 0);
+    text.push('\n');
+    text
+}
+
+/// Whether `text` comes back as it is from a text file that Git or an editor may have had.
+fn is_plain_text(text: &str) -> bool {
+    !text.is_empty() && !text.contains('\r') && !text.starts_with('\u{feff}')
+}
+
+/// Every file of `font`, which is assumed valid ([`Font::check`]), but for [`IGNORE`].
+pub fn write(font: &Font) -> Result<Files, FormatError> {
+    let least = glyph_parts::least_size(font);
+    if least > MAX_BYTES {
+        return Err(FormatError::TooLarge(least));
+    }
+    let font = &*font.as_file();
+    let mut out = Out::default();
+    let view = View::of(font);
+    if view != View::default() {
+        out.json(VIEW.into(), &serde_json::to_value(&view).map_err(encode)?)?;
+    }
+    // The font without what goes to files of its own.
+    let mut bare = font.clone();
+    bare.glyphs = GlyphTable::default();
+    View::take(&mut bare);
+    if is_plain_text(&bare.note) {
+        out.put(NOTES.into(), format!("{}\n", std::mem::take(&mut bare.note)).into_bytes())?;
+    }
+    if !bare.files.is_empty() {
+        let (own, other) = portable(&bare.files.0);
+        for (path, bytes) in own {
+            out.put(format!("{HELD}{path}"), bytes.to_vec())?;
+        }
+        bare.files = Arc::new(FileStore(other));
+    }
+    if !bare.bitmap_strikes.is_empty() {
+        out.json(STRIKES.into(), &serde_json::to_value(&*std::mem::take(&mut bare.bitmap_strikes)).map_err(encode)?)?;
+    }
+    let kerning = write_kerning(&mut bare, &mut out)?;
+    let mut rest = glyph_parts::rest(&bare)?;
+    let header = unknown::take_header(&mut rest);
+    let Some(fields) = rest.as_object_mut() else { return Err(FormatError::Encode("the font is no object".into())) };
+    fields.remove("glyphs");
+    if !kerning.is_empty()
+        && let Some(at) = fields.entry("kerning").or_insert_with(|| json!({})).as_object_mut()
+    {
+        at.extend(kerning);
+    }
+    if let Some(features) = fields.get_mut("features") {
+        write_features(features, &mut out)?;
+    }
+    write_glyphs(font, &mut out)?;
+    let main = main_text(&header, rest);
+    if main.len() > MAX_MAIN {
+        let mb = main.len() >> 20;
+        return Err(FormatError::Encode(format!(
+            "what the font holds beside its glyphs takes {mb} MB, too much for {MAIN}: save the font as a single file"
+        )));
+    }
+    out.put(MAIN.into(), main.into_bytes())?;
+    Ok(out.files)
+}
+
+fn main_text(header: &[(String, Value)], font: Value) -> String {
+    let mut text = format!("{{\n  \"format\": \"{FORMAT}\",\n  \"version\": {VERSION},\n  \"{FOLDER_KEY}\": true,\n");
+    for (key, value) in header.iter().filter(|(key, _)| !HEADER.contains(&key.as_str())) {
+        layout::indent(&mut text, 1);
+        layout::key(&mut text, key);
+        layout::write(&mut text, &in_lines(value.clone()), 1);
+        text.push_str(",\n");
+    }
+    text.push_str("  \"font\": ");
+    layout::write(&mut text, &in_lines(font), 1);
+    text.push_str("\n}\n");
+    text
+}
+
+fn write_glyphs(font: &Font, out: &mut Out) -> Result<(), FormatError> {
+    let glyphs = font.glyphs.as_arcs();
+    let mut order = String::new();
+    for g in glyphs {
+        order.push_str(&g.name);
+        order.push('\n');
+    }
+    out.put(ORDER.into(), order.into_bytes())?;
+    let texts = map(glyphs, || (), |(), _, g| glyph_text(font, g)).map_err(|failure| match failure {
+        Failure::Failed(e) => e,
+        Failure::Cancelled => FormatError::Encode("the work was stopped".into()),
+        Failure::Panicked { message, .. } => FormatError::Encode(message),
+    })?;
+    let names: Vec<&str> = glyphs.iter().map(|g| g.name.as_str()).collect();
+    for (file, text) in glyph_files(&names).into_iter().zip(texts) {
+        out.put(format!("{GLYPHS}{file}.json"), text.into_bytes())?;
+    }
+    Ok(())
+}
+
+fn glyph_text(font: &Font, glyph: &Glyph) -> Result<String, FormatError> {
+    let mut value = unknown::to_value(glyph, |g| font.check_glyph(g).is_ok()).map_err(encode)?;
+    let drop_info = |holder: &mut Value, key: &str| {
+        let Some(holder) = holder.as_object_mut() else { return };
+        if let Some(info) = holder.get_mut("info").and_then(Value::as_object_mut)
+            && info.remove(key).is_some()
+            && info.is_empty()
+        {
+            holder.remove("info");
+        }
+    };
+    drop_info(&mut value, "last_change");
+    for layer in value.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten() {
+        drop_info(layer, "visible");
+    }
+    let text = json_text(&in_lines(value.clone()));
+    // A reader makes no tree of a longer one, and lines need one.
+    Ok(if text.len() > unknown::MAX_TREE { json_text(&value) } else { text })
+}
+
+/// Moves the pairs of `font` into a file per master; what the main file says of each table: its files, in the table's
+/// order.
+fn write_kerning(font: &mut Font, out: &mut Out) -> Result<Map<String, Value>, FormatError> {
+    let kerning = Arc::make_mut(&mut font.kerning);
+    let tables = [&mut kerning.ltr, &mut kerning.rtl, &mut kerning.vertical].map(|table| KernTable::new(std::mem::take(table).0));
+    // In the order of the masters, then those the font does not have.
+    let mut masters: Vec<&str> = font.masters.iter().map(|m| m.id.as_str()).collect();
+    let mut known: HashSet<&str> = masters.iter().copied().collect();
+    masters.extend(tables.iter().flat_map(|table| &table.0).map(|m| m.master.as_str()).filter(|id| known.insert(id)));
+    let mut names = Names::default();
+    let mut files: HashMap<&str, String> = HashMap::new();
+    for id in masters {
+        let mut file = Map::new();
+        for (key, table) in TABLES.iter().zip(&tables) {
+            if let Some(pairs) = table.0.iter().find(|m| m.master == id) {
+                file.insert((*key).into(), pair_list(pairs));
+            }
+        }
+        if file.is_empty() {
+            continue;
+        }
+        file.insert("master".into(), id.into());
+        let called = font.masters.iter().find(|m| m.id == id).map(|m| m.name.as_str()).filter(|name| !name.is_empty()).unwrap_or(id);
+        let name = names.next("", called, ".json");
+        out.json(format!("{KERNING}{name}"), &Value::Object(file))?;
+        files.insert(id, name);
+    }
+    let of = |table: &KernTable| table.0.iter().filter_map(|m| files.get(m.master.as_str())).cloned().map(Value::String).collect::<Vec<_>>();
+    Ok(TABLES.iter().zip(&tables).filter(|(_, table)| !table.is_empty()).map(|(key, table)| ((*key).to_string(), of(table).into())).collect())
+}
+
+/// `["T", "n", -24]` for a pair, and `["T"]` for a first side without one.
+fn pair_list(pairs: &MasterKerning) -> Value {
+    let mut list = Vec::new();
+    for first in &pairs.firsts {
+        if first.seconds.is_empty() {
+            list.push(json!([first.first]));
+        }
+        list.extend(first.seconds.iter().map(|(second, value)| json!([first.first, second, value])));
+    }
+    Value::Array(list)
+}
+
+/// Moves the code of `features`, as the font's JSON has it, into files; `file` stands for `code` then.
+fn write_features(features: &mut Value, out: &mut Out) -> Result<(), FormatError> {
+    let mut names = Names::default();
+    for (list, prefix) in SNIPPETS {
+        for item in features.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+            if item.contains_key("file") || !item.get("code").and_then(Value::as_str).is_some_and(is_plain_text) {
+                continue;
+            }
+            let file = names.next(prefix, item.get("name").and_then(Value::as_str).unwrap_or_default(), ".fea");
+            if let Some(Value::String(code)) = item.remove("code") {
+                out.put(format!("{FEATURES}{file}"), format!("{code}\n").into_bytes())?;
+            }
+            item.insert("file".into(), file.into());
+        }
+    }
+    Ok(())
+}
+
+/// `value` with every string that has line breaks as [`LINES`]. An object that looks like one is put into one.
+fn in_lines(value: Value) -> Value {
+    match value {
+        Value::String(text) if text.contains('\n') => json!({ LINES: text.split('\n').collect::<Vec<_>>() }),
+        Value::Array(items) => Value::Array(items.into_iter().map(in_lines).collect()),
+        Value::Object(fields) => {
+            let out = Value::Object(fields.into_iter().map(|(key, value)| (key, in_lines(value))).collect());
+            if lines_of(&out).is_some_and(|inner| inner.is_object() || is_text_list(inner)) { json!({ LINES: out }) } else { out }
+        }
+        other => other,
+    }
+}
+
+/// The value of [`LINES`] in an object that has nothing else.
+fn lines_of(value: &Value) -> Option<&Value> {
+    value.as_object().filter(|fields| fields.len() == 1)?.get(LINES)
+}
+
+fn is_text_list(value: &Value) -> bool {
+    value.as_array().is_some_and(|items| items.iter().all(Value::is_string))
+}
+
+/// Takes back [`in_lines`].
+fn joined(value: Value) -> Value {
+    if let Some(inner) = lines_of(&value) {
+        if is_text_list(inner) {
+            let lines: Vec<&str> = inner.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            return Value::String(lines.join("\n"));
+        }
+        if let Value::Object(own) = inner {
+            return Value::Object(own.clone().into_iter().map(|(key, value)| (key, joined(value))).collect());
+        }
+    }
+    match value {
+        Value::Array(items) => Value::Array(items.into_iter().map(joined).collect()),
+        Value::Object(fields) => Value::Object(fields.into_iter().map(|(key, value)| (key, joined(value))).collect()),
+        other => other,
+    }
+}
+
+// ── what is no part of the font ────────────────────────────────────────────────────────────────
+
+/// `view.json`. Without it, as in a fresh clone, the font opens as one that was never looked at.
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct View {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    display_strings: Vec<String>,
+    /// What the user data holds under [`TABS_KEY`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tabs: Option<String>,
+    /// The ids of the visible masters.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    masters: Vec<String>,
+    /// The places of the hidden instances, which need not have ids.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    hidden_instances: Vec<usize>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    glyphs: BTreeMap<String, GlyphView>,
+}
+
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct GlyphView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_change: Option<String>,
+    /// The ids of the visible layers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    layers: Vec<String>,
+}
+
+impl View {
+    fn of(font: &Font) -> View {
+        let glyph = |g: &Glyph| GlyphView {
+            last_change: g.info.last_change.clone(),
+            layers: g.layers.iter().filter(|l| l.info.visible).map(|l| l.id.clone()).collect(),
+        };
+        View {
+            display_strings: font.display_strings.to_vec(),
+            tabs: font.info.user_data.get(TABS_KEY).and_then(tabs_text).map(str::to_string),
+            masters: font.masters.iter().filter(|m| m.visible).map(|m| m.id.clone()).collect(),
+            hidden_instances: font.instances.iter().enumerate().filter(|(_, i)| !i.visible).map(|(at, _)| at).collect(),
+            glyphs: font.glyphs.iter().map(|g| (g.name.clone(), glyph(g))).filter(|(_, view)| *view != GlyphView::default()).collect(),
+        }
+    }
+
+    /// Takes what [`View::of`] has out of `font`, whose glyphs are elsewhere.
+    fn take(font: &mut Font) {
+        font.display_strings = Arc::default();
+        if font.info.user_data.get(TABS_KEY).and_then(tabs_text).is_some() {
+            Arc::make_mut(&mut font.info).user_data.0.entries.retain(|(key, _)| key.as_str() != TABS_KEY);
+        }
+        if font.masters.iter().any(|m| m.visible) {
+            Arc::make_mut(&mut font.masters).iter_mut().for_each(|m| m.visible = false);
+        }
+        if font.instances.iter().any(|i| !i.visible) {
+            Arc::make_mut(&mut font.instances).iter_mut().for_each(|i| i.visible = true);
+        }
+    }
+
+    /// Puts it into `font`, whose glyphs are elsewhere.
+    fn apply(&self, font: &mut Font) {
+        if !self.display_strings.is_empty() {
+            font.display_strings = Arc::new(self.display_strings.clone());
+        }
+        if let Some(tabs) = &self.tabs {
+            Arc::make_mut(&mut font.info).user_data.0.insert(TABS_KEY, Plist::String(tabs.as_str().into()));
+        }
+        let visible: HashSet<&str> = self.masters.iter().map(String::as_str).collect();
+        if !visible.is_empty() {
+            Arc::make_mut(&mut font.masters).iter_mut().filter(|m| visible.contains(m.id.as_str())).for_each(|m| m.visible = true);
+        }
+        for at in &self.hidden_instances {
+            if let Some(instance) = Arc::make_mut(&mut font.instances).get_mut(*at) {
+                instance.visible = false;
+            }
+        }
+    }
+
+    fn apply_to(&self, glyph: &mut Glyph) {
+        let Some(view) = self.glyphs.get(&glyph.name) else { return };
+        if view.last_change.is_some() {
+            glyph.info.last_change.clone_from(&view.last_change);
+        }
+        for layer in glyph.layers.iter_mut().filter(|l| view.layers.contains(&l.id)) {
+            layer.info.visible = true;
+        }
+    }
+}
+
+/// The tabs, when they are the text the window writes.
+fn tabs_text(value: &Plist) -> Option<&str> {
+    match value {
+        Plist::String(text) => Some(text.as_str()),
+        _ => None,
+    }
+}
+
+// ── reading ────────────────────────────────────────────────────────────────────────────────────
+
+fn bad(file: &str, why: impl fmt::Display) -> FormatError {
+    FormatError::Part { file: file.to_string(), why: why.to_string() }
+}
+
+/// [`bad`] for the JSON `text`, which may be one Git left with both sides of a conflict.
+fn bad_json(file: &str, text: &str, e: &serde_json::Error) -> FormatError {
+    if text.lines().any(|line| line.starts_with("<<<<<<< ")) { bad(file, "it has the marks of a merge conflict") } else { bad(file, e) }
+}
+
+fn text<'a>(files: &'a Files, file: &str) -> Result<Option<&'a str>, FormatError> {
+    let Some(bytes) = files.get(file) else { return Ok(None) };
+    let text = std::str::from_utf8(bytes).map_err(|_| bad(file, "it is not UTF-8 text"))?;
+    Ok(Some(text.strip_prefix('\u{feff}').unwrap_or(text)))
+}
+
+/// The font's text in a file that holds nothing else ([`is_plain_text`]).
+fn plain_text(files: &Files, file: &str) -> Result<Option<String>, FormatError> {
+    let Some(text) = text(files, file)? else { return Ok(None) };
+    let text = if text.contains('\r') { text.replace("\r\n", "\n") } else { text.to_string() };
+    Ok(Some(text.strip_suffix('\n').map(str::to_string).unwrap_or(text)))
+}
+
+/// Reads the JSON of a part without a place for keys this build does not know, and adds those to `lost`.
+fn part<T: DeserializeOwned>(file: &str, json: &str, lost: &mut Vec<String>) -> Result<T, FormatError> {
+    let mut d = serde_json::Deserializer::from_str(json);
+    let mut skipped = 0usize;
+    let read = serde_ignored::deserialize(&mut d, |path| {
+        skipped = skipped.saturating_add(1);
+        if skipped <= MAX_NAMED {
+            lost.push(format!("{file}: {path}"));
+        }
+    });
+    read.and_then(|item| d.end().map(|()| item)).map_err(|e| bad_json(file, json, &e))
+}
+
+/// The font of a folder's `files` (those [`reads`] answers yes to), and what a person should know of the reading. With
+/// `newer`, a folder of a newer version is read as far as this build understands it, and its version given; such a font must
+/// not be written over it.
+pub fn read(files: &Files, newer: bool) -> Result<(Font, Vec<String>, Option<u32>), FormatError> {
+    let main = text(files, MAIN)?.ok_or_else(|| FormatError::NotGlyphcraft(format!("the folder has no {MAIN}")))?;
+    if main.len() > MAX_MAIN {
+        return Err(bad(MAIN, format!("it takes {} MB, and at most {} MB are possible", main.len() >> 20, MAX_MAIN >> 20)));
+    }
+    let (header, version) = crate::header(main.as_bytes()).map_err(|e| match e {
+        FormatError::NotGlyphcraft(_) if main.contains("\n<<<<<<< ") => bad(MAIN, "it has the marks of a merge conflict"),
+        e => e,
+    })?;
+    if !crate::is_folder_header(&header) {
+        return Err(FormatError::NotGlyphcraft(format!("{MAIN} is a font of its own, not the main file of a folder")));
+    }
+    let too_new = || FormatError::TooNew { found: version, supported: VERSION };
+    if version > VERSION && !newer {
+        return Err(too_new());
+    }
+    let (font, warnings) = read_parts(files, header).map_err(|e| if version > VERSION { too_new() } else { e })?;
+    Ok((font, warnings, (version > VERSION).then_some(version)))
+}
+
+fn read_parts(files: &Files, mut header: crate::FileIn<'_>) -> Result<(Font, Vec<String>), FormatError> {
+    let (mut warnings, mut lost) = (Vec::new(), Vec::new());
+    let raw = header.0.remove("font").ok_or_else(|| bad(MAIN, "it has no `font`"))?.get();
+    let mut rest = joined(serde_json::from_str(raw).map_err(|e| bad_json(MAIN, raw, &e))?);
+    let fields = rest.as_object_mut().ok_or_else(|| bad(MAIN, "its `font` is not an object"))?;
+    fields.insert("glyphs".into(), json!([]));
+    let mut missing = Vec::new();
+    if let Some(features) = fields.get_mut("features") {
+        read_features(features, files, &mut missing)?;
+    }
+    let kerning = take_kerning_files(fields);
+    let budget = Budget::new();
+    let parsed = unknown::parse::<Font>(&rest.to_string(), &budget).map_err(|e| bad(MAIN, e))?;
+    drop(rest);
+    let mut font = parsed.item;
+    lost.extend(parsed.lost);
+    for (key, value) in header.0.iter().filter(|(key, _)| !HEADER.contains(&key.as_str())) {
+        if value.get().len() > unknown::MAX_TREE {
+            lost.push(key.clone());
+            continue;
+        }
+        let value = joined(serde_json::from_str(value.get()).map_err(|e| bad_json(MAIN, value.get(), &e))?);
+        unknown::keep_header(Arc::make_mut(&mut font.extra), key, value).map_err(|e| bad(MAIN, e))?;
+    }
+    read_kerning(&mut font, &kerning, files, &mut missing, &mut lost)?;
+    if let Some(note) = plain_text(files, NOTES)?.filter(|note| !note.is_empty()) {
+        font.note = note;
+    }
+    if let Some(json) = text(files, STRIKES)? {
+        font.bitmap_strikes = Arc::new(part::<Vec<BitmapStrike>>(STRIKES, json, &mut lost)?);
+    }
+    let held: Vec<_> = files.iter().filter_map(|(path, bytes)| Some((path.strip_prefix(HELD)?, bytes))).collect();
+    if !held.is_empty() {
+        Arc::make_mut(&mut font.files).0.extend(held.into_iter().map(|(path, bytes)| (path.to_string(), Arc::from(bytes.as_slice()))));
+    }
+    let view = match text(files, VIEW).map(|text| text.map(serde_json::from_str::<View>)) {
+        Ok(None) => View::default(),
+        Ok(Some(Ok(view))) => view,
+        // It is no part of the font.
+        Ok(Some(Err(_))) | Err(_) => {
+            warnings.push(format!("{VIEW} cannot be read: open tabs and what was visible are forgotten"));
+            View::default()
+        }
+    };
+    view.apply(&mut font);
+    font.glyphs = GlyphTable::from_glyphs(read_glyphs(files, &view, &budget, &mut missing, &mut lost)?);
+    if !missing.is_empty() {
+        let more = missing.len().saturating_sub(MAX_NAMED);
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        let named = missing.iter().take(MAX_NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+        warnings.push(format!("the folder is not complete, and what these files hold is missing: {named}{more}"));
+    }
+    warnings.extend(unknown::lost_lines(lost));
+    font.check()?;
+    Ok((font, warnings))
+}
+
+/// Puts the code back where a single file has it.
+fn read_features(features: &mut Value, files: &Files, missing: &mut Vec<String>) -> Result<(), FormatError> {
+    for (list, _) in SNIPPETS {
+        for item in features.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+            if item.contains_key("code") {
+                continue;
+            }
+            let Some(Value::String(file)) = item.remove("file") else { continue };
+            let path = format!("{FEATURES}{file}");
+            let code = plain_text(files, &path)?.unwrap_or_else(|| {
+                missing.push(path);
+                String::new()
+            });
+            item.insert("code".into(), code.into());
+        }
+    }
+    Ok(())
+}
+
+/// Takes the names of the kerning files out of the font's JSON, by table.
+fn take_kerning_files(fields: &mut Map<String, Value>) -> [Vec<String>; 3] {
+    let Some(kerning) = fields.get_mut("kerning").and_then(Value::as_object_mut) else { return Default::default() };
+    TABLES.map(|table| match kerning.get(table) {
+        Some(Value::Array(items)) if items.iter().all(Value::is_string) => {
+            let files = items.iter().filter_map(Value::as_str).map(str::to_string).collect();
+            kerning.remove(table);
+            files
+        }
+        _ => Vec::new(),
+    })
+}
+
+/// A file of [`KERNING`].
+#[derive(Deserialize)]
+struct KerningFile {
+    master: String,
+    ltr: Option<Vec<Pair>>,
+    rtl: Option<Vec<Pair>>,
+    vertical: Option<Vec<Pair>>,
+}
+
+/// An item of [`pair_list`].
+struct Pair(String, Option<(String, f64)>);
+
+impl<'de> Deserialize<'de> for Pair {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Pair, D::Error> {
+        struct Parts;
+        impl<'de> Visitor<'de> for Parts {
+            type Value = Pair;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a pair: two sides and a number")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Pair, A::Error> {
+                let first = seq.next_element()?.ok_or_else(|| A::Error::invalid_length(0, &self))?;
+                let Some(second) = seq.next_element()? else { return Ok(Pair(first, None)) };
+                let value = seq.next_element()?.ok_or_else(|| A::Error::invalid_length(2, &self))?;
+                if seq.next_element::<IgnoredAny>()?.is_some() {
+                    return Err(A::Error::invalid_length(4, &self));
+                }
+                Ok(Pair(first, Some((second, value))))
+            }
+        }
+        d.deserialize_seq(Parts)
+    }
+}
+
+fn read_kerning(
+    font: &mut Font,
+    named: &[Vec<String>; 3],
+    files: &Files,
+    missing: &mut Vec<String>,
+    lost: &mut Vec<String>,
+) -> Result<(), FormatError> {
+    let mut read: HashMap<&str, KerningFile> = HashMap::new();
+    let mut seen = HashSet::new();
+    for name in named.iter().flatten().filter(|name| seen.insert(name.as_str())) {
+        let path = format!("{KERNING}{name}");
+        match text(files, &path)? {
+            Some(json) => drop(read.insert(name, part(&path, json, lost)?)),
+            None => missing.push(path),
+        }
+    }
+    let kerning = Arc::make_mut(&mut font.kerning);
+    let tables = [&mut kerning.ltr, &mut kerning.rtl, &mut kerning.vertical];
+    let take: [fn(&mut KerningFile) -> Option<Vec<Pair>>; 3] = [|f| f.ltr.take(), |f| f.rtl.take(), |f| f.vertical.take()];
+    for ((table, take), named) in tables.into_iter().zip(take).zip(named) {
+        let mut entries = std::mem::take(table).0;
+        for name in named {
+            let Some(file) = read.get_mut(name.as_str()) else { continue };
+            let Some(pairs) = take(file) else { continue };
+            let mut firsts: Vec<KernFirst> = Vec::new();
+            for Pair(first, second) in pairs {
+                match firsts.last_mut().filter(|last| last.first == first) {
+                    Some(last) => last.seconds.extend(second),
+                    None => firsts.push(KernFirst { first, seconds: second.into_iter().collect() }),
+                }
+            }
+            entries.push(MasterKerning { master: file.master.clone(), firsts });
+        }
+        *table = KernTable::new(entries);
+    }
+    // One that a merge or a hand brought in without its name.
+    let stray = files.keys().filter_map(|path| path.strip_prefix(KERNING)).filter(|name| !seen.contains(name));
+    lost.extend(stray.map(|name| format!("{KERNING}{name}, a file {MAIN} does not name")));
+    Ok(())
+}
+
+/// The glyphs in their order: as [`ORDER`] says, then those it leaves out, by file.
+fn read_glyphs(
+    files: &Files,
+    view: &View,
+    budget: &Budget,
+    missing: &mut Vec<String>,
+    lost: &mut Vec<String>,
+) -> Result<Vec<Arc<Glyph>>, FormatError> {
+    let paths: Vec<&String> = files.keys().filter(|path| path.starts_with(GLYPHS)).collect();
+    if paths.len() > MAX_GLYPHS {
+        return Err(FormatError::Invalid(glyphcraft_model::ModelError::TooManyGlyphs));
+    }
+    let read = map(
+        &paths,
+        || (),
+        |(), _, path| {
+            let json = text(files, path)?.unwrap_or_default();
+            let mut parsed = glyph(json, budget).map_err(|e| bad_json(path, json, &e))?;
+            view.apply_to(&mut parsed.item);
+            Ok((Arc::new(parsed.item), parsed.lost))
+        },
+    );
+    let read = read.map_err(|failure| match failure {
+        Failure::Failed(e) => e,
+        Failure::Cancelled => FormatError::Io("the work was stopped".into()),
+        Failure::Panicked { message, .. } => FormatError::Io(message),
+    })?;
+    let mut glyphs: Vec<Option<Arc<Glyph>>> = Vec::with_capacity(read.len());
+    let mut places: HashMap<String, usize> = HashMap::with_capacity(read.len());
+    for (at, (glyph, keys)) in read.into_iter().enumerate() {
+        lost.extend(keys.into_iter().map(|key| format!("glyphs.*.{key}")));
+        if let Some(other) = places.insert(glyph.name.clone(), at) {
+            let (one, two) = (paths.get(other).map_or("", |p| p.as_str()), paths.get(at).map_or("", |p| p.as_str()));
+            return Err(bad(two, format!("it holds the glyph `{}`, and so does {one}", glyph.name)));
+        }
+        glyphs.push(Some(glyph));
+    }
+    let mut ordered = Vec::with_capacity(glyphs.len());
+    let mut seen = HashSet::new();
+    match text(files, ORDER)? {
+        None => missing.push(ORDER.into()),
+        Some(order) => {
+            for name in order.lines().filter(|name| !name.trim().is_empty() && seen.insert(*name)) {
+                match places.get(name).and_then(|at| glyphs.get_mut(*at)).and_then(Option::take) {
+                    Some(glyph) => ordered.push(glyph),
+                    None => missing.push(format!("the glyph `{}`", name.chars().take(60).collect::<String>())),
+                }
+            }
+        }
+    }
+    ordered.extend(glyphs.into_iter().flatten());
+    Ok(ordered)
+}
+
+fn glyph(json: &str, budget: &Budget) -> Result<unknown::Parsed<Glyph>, serde_json::Error> {
+    if json.len() > unknown::MAX_TREE || !json.contains("\"lines\"") {
+        return unknown::parse(json, budget);
+    }
+    let whole = {
+        let _alone = budget.alone(json.len());
+        joined(serde_json::from_str(json)?).to_string()
+    };
+    unknown::parse(&whole, budget)
+}
+
+#[cfg(test)]
+#[path = "folder/tests.rs"]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+mod tests;

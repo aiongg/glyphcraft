@@ -53,6 +53,11 @@ impl Budget {
     fn take(&self) -> bool {
         self.keys.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_ok()
     }
+
+    /// Held while there is a tree of `bytes` of text, if that is a larger one.
+    pub fn alone(&self, bytes: usize) -> Option<std::sync::MutexGuard<'_, ()>> {
+        (bytes > SMALL_TREE).then(|| self.tree.lock().unwrap_or_else(PoisonError::into_inner))
+    }
 }
 /// The most kinds of lost key listed one by one.
 const MAX_LOST_LINES: usize = 50;
@@ -264,7 +269,7 @@ pub fn parse<T: DeserializeOwned>(json: &str, budget: &Budget) -> Result<Parsed<
     if skipped.is_empty() {
         return Ok(Parsed { item, lost: Vec::new() });
     }
-    let _alone = (json.len() > SMALL_TREE).then(|| budget.tree.lock().unwrap_or_else(PoisonError::into_inner));
+    let _alone = budget.alone(json.len());
     let folded = if json.len() > MAX_TREE { None } else { fold(serde_json::from_str(json)?, &skipped).ok() };
     // It reads without them, so the file opens.
     let (item, lost) = folded.unwrap_or_else(|| (item, skipped.iter().map(|p| describe(p)).collect()));
