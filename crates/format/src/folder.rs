@@ -125,7 +125,9 @@ impl Texts {
     /// Tells apart what is `there`, in [`TEXT_FOLDERS`]. A `main` that cannot be read names none.
     pub fn new(main: &[u8], mut there: BTreeSet<String>) -> Texts {
         let named = main_font(main).map(|font| text_paths(&font)).unwrap_or_default();
-        let own: BTreeSet<String> = Spelled::new(there.iter().map(String::as_str)).meant(&named).into_values().map(str::to_string).collect();
+        // A file the reader does not take, such as `liga.FEA`, is none of the font's: it would hold code nobody reads.
+        let read = Spelled::new(there.iter().map(String::as_str).filter(|path| reads(path)));
+        let own: BTreeSet<String> = read.meant(&named).into_values().map(str::to_string).collect();
         there.retain(|path| !own.contains(path));
         Texts { own, users: there }
     }
@@ -754,11 +756,12 @@ fn read_parts(files: &Files, mut header: crate::FileIn<'_>) -> Result<(Font, Vec
 /// merge or a hand brought them in.
 fn unused_texts<'f>(font: &Font, files: &'f Files, others: impl Iterator<Item = &'f str>) -> Vec<String> {
     let mut others: BTreeMap<&str, &str> = others.map(|path| (path.strip_prefix(FEATURES).unwrap_or(path), path)).collect();
+    let spelled = Spelled::new(others.keys().copied());
     let lists = [&font.features.prefixes, &font.features.classes, &font.features.features];
     let mut code: Vec<&str> = lists.into_iter().flatten().map(|item| item.code.as_str()).collect();
     while let Some(text) = code.pop().filter(|_| !others.is_empty()) {
         // Each file leaves the list when it is found, and so is read once.
-        let included = included_names(text).filter_map(|name| others.remove(name)).filter_map(|path| files.get(path));
+        let included = included_names(text).filter_map(|name| others.remove(spelled.find(name)?)).filter_map(|path| files.get(path));
         code.extend(included.filter_map(|bytes| std::str::from_utf8(bytes).ok()));
     }
     others.into_values().map(str::to_string).collect()

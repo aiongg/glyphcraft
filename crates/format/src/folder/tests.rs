@@ -159,6 +159,10 @@ fn a_file_is_found_by_another_spelling() {
     let main = String::from_utf8(files[MAIN].clone()).unwrap().replacen("\"features\": {", "\"features\": {\"new\": 1, ", 1);
     let there = [String::from("features/LIGA.fea")];
     assert!(is_stale("features/LIGA.fea", &Texts::new(format!("\u{feff}{main}").as_bytes(), there.into())));
+    // What the reader does not take holds none of the font's code.
+    let there = [String::from("features/liga.FEA")];
+    let files = write(&font, &Texts::new(&files[MAIN], there.into())).unwrap();
+    assert!(files.keys().all(|path| reads(path)) && !files.contains_key("features/liga.fea"));
     // One file does not stand for two.
     let two = Spelled::new(["features/mark.fea"].into_iter());
     let meant = two.meant(&["features/Mark.fea".into(), "features/mark.fea".into()]);
