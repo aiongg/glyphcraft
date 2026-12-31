@@ -77,7 +77,9 @@ pub(crate) fn mark(old: &Font, new: &mut Font, data: &GlyphData, put_back: &dyn 
 /// Whether a side changed while the drawing kept its size.
 fn sides_were_set((old, was, before): (&Font, &Glyph, &Layer), (new, glyph, layer): (&Font, &Glyph, &Layer)) -> bool {
     let bounds = |font, glyph, layer| measure::glyph_bounds(font, glyph, layer).ok().flatten();
-    let (Some(a), Some(b)) = (bounds(old, was, before), bounds(new, glyph, layer)) else { return false };
+    // A layer that was empty is not measured now: thousands of glyphs may have been built in one step.
+    let Some(a) = bounds(old, was, before) else { return false };
+    let Some(b) = bounds(new, glyph, layer) else { return false };
     let same = |x: f64, y: f64| (x - y).abs() < 1e-3;
     same(a.x1 - a.x0, b.x1 - b.x0) && same(a.y1 - a.y0, b.y1 - b.y0) && !(same(a.x0, b.x0) && same(before.width, layer.width))
 }

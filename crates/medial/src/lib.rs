@@ -511,6 +511,23 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, counter: f64, wh
         let (a, b) = (contour.get(k).copied().unwrap_or(0), contour.get(f.piece).copied().unwrap_or(0));
         wide <= counter && d.loose.contains(&(a.min(b), a.max(b)))
     };
+    // The lines of each contour, which lie together in `fine`.
+    let lines: Vec<&[Fine]> = {
+        let end = |i: usize| fine.partition_point(|f| contour.get(f.piece).is_some_and(|&c| c < i));
+        (0..d.contours.len()).map(|i| fine.get(end(i)..end(i + 1)).unwrap_or(&[])).collect()
+    };
+    let chord = |k: usize| flat.get(k).map_or(0.0, |piece| piece.end(&d.points, false).distance(piece.end(&d.points, true)));
+    // Whether the ink of another path begins where the piece `k` has `p`, seen along `way`, out of its own ink.
+    let ends_in_ink = |k: usize, p: Point, way: Vec2| {
+        let own = contour.get(k).copied().unwrap_or(0);
+        lines.iter().enumerate().any(|(c, lines)| d.fused.contains(&edges(own, c)) && inked(lines, p + way))
+    };
+    // From one end of a stroke to the other that lies in the stroke it joins: how long it is, not how thick. A branch that
+    // kept this length would come out of its stem on the far side.
+    let lengthwise = |(k, from): (usize, Point), (other, to): (usize, Point), n: Vec2| {
+        let length = from.distance(to);
+        !d.fused.is_empty() && chord(k) < length && chord(other) < length && (ends_in_ink(k, from, -n) || ends_in_ink(other, to, n))
+    };
     // How far the line faces against `n`: -1 squarely.
     let opposed = |f: &Fine, n: Vec2| {
         let e = f.b - f.a;
@@ -560,6 +577,7 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, counter: f64, wh
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((length, on, f)) = found
                 && let Some(to) = other(f, on)
+                && !lengthwise((k, p), (f.piece, value(&d.points, &to)), n)
             {
                 let dir = Vec2::new(n.x / s.x, n.y / s.y).normalize();
                 // The white that begins at `from` and goes `way`, up to the next stroke, however far that is.
@@ -1788,6 +1806,26 @@ mod tests {
         let bar = &kept.points[1];
         assert!((bar[2].y - bar[1].y - 60.0).abs() <= 2.0, "{bar:?}");
         assert!((0.5 * (bar[1].y + bar[2].y) - 0.6 * 470.0).abs() <= 2.0, "{bar:?}");
+    }
+
+    #[test]
+    fn a_short_branch_gets_shorter_and_ends_in_its_stem() {
+        // A stem and a branch that ends in it, from the left and from below.
+        for (svg, by, k) in [
+            ("M509 -76 L592 -76 L592 812 L509 812 Z M297 385 L531 385 L531 455 L297 455 Z", (0.52, 0.72), 0),
+            ("M80 509 L840 509 L840 592 L80 592 Z M420 297 L500 297 L500 531 L420 531 Z", (0.8, 0.52), 1),
+        ] {
+            let share = |scale: f64| 0.7 + 0.3 * scale;
+            let shares = Shares { upright: share(by.0), level: share(by.1), serif_length: 1.0, serif_thickness: 1.0 };
+            let kept = keep(&drawn(svg), &Scaling { shares, ..scaling(by.0, by.1) }).unwrap();
+            let reach = |path: usize| {
+                let along = kept.points[path].iter().map(|p| if k == 0 { p.x } else { p.y });
+                along.fold((f64::INFINITY, f64::NEG_INFINITY), |b, v| (b.0.min(v), b.1.max(v)))
+            };
+            let (stem, branch) = (reach(0), reach(1));
+            assert!(stem.0 < branch.1 && branch.1 < stem.1 - 20.0, "{stem:?} {branch:?}");
+            assert!((stem.1 - stem.0 - 83.0 * share(0.52)).abs() <= 3.0, "{stem:?}");
+        }
     }
 
     #[test]

@@ -208,7 +208,8 @@ and by how many strokes a final has one above the other; they were measured in a
 - Scale Strokes for outlines (ours): a component that states a share under 100 % whose glyph is drawn as closed
   paths without a stroke is drawn along the medial axis (the `medial` crate), upright and level strokes following
   the scale by that share, with the same nodes in the same order. Without a share the outlines are scaled as a
-  whole. Nested components are drawn once, with the whole scale. Where the drawing would bend or cross itself, the
+  whole. A stroke that is a path of its own and ends inside another one gets shorter with the scale and keeps ending
+  there. Nested components are drawn once, with the whole scale. Where the drawing would bend or cross itself, the
   strokes follow the scale further (`scaleStrokesGot` of `component.describe`). Fonts hold such a component as
   paths; `.glyphs`, UFO and designspace saves keep the component and report it among the losses, for other
   programs scale it as a whole. Smart components are scaled as a whole.

@@ -53,9 +53,10 @@ fn create_composite(cx: &Cx<'_>) {
     let asked = params.clone();
     cx.work_then(
         move |session, _, stand| {
-            // Only a drawing that would be replaced is asked about: tried in a copy first.
+            // Only a drawing that would be replaced is asked about: those alone are tried in a copy first, as thousands of
+            // syllables may be selected along with them. Where none can be built, the work itself says why.
             let mut copy = Session::from(session.detached().map_err(|e| plain(&e))?.session());
-            let answer = copy.execute(composite::COMMAND, &asked).map_err(|e| plain(&e))?;
+            let Ok(answer) = copy.execute(composite::COMMAND, &json!({ "glyphs": names, "allMasters": true })) else { return Ok(false) };
             let not_built = answer.get("notComposed").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
             let stays = |name: &String| not_built.iter().any(|one| one.get("glyph").and_then(Value::as_str) == Some(name));
             let names: Vec<String> = names.into_iter().filter(|name| !stays(name)).collect();
