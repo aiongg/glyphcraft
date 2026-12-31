@@ -98,6 +98,7 @@ blocks A and B), with their suffixed variants.
 - Components that an accented letter needs and the font lacks are added empty, as in Add Glyphs (ours). A letter with no
   known components, or with one nobody knows, stays as it is and is named in the answer (`notComposed`). When none of the
   letters can be built, a message says so and nothing changes.
+- Han characters and Korean syllables are built of components in boxes, in every master: 2.7 (ours).
 - Reads: glyph info database, font glyph set. Writes: the layer's shapes.
 
 ### 2.3 Add Component (`glyph.addComponent`, `glyph.addComponentAllMasters`)
@@ -140,6 +141,41 @@ The left side lists components separated by `+`; the right side of `=` is the ne
 A glyph named with a leading underscore is non-exporting by default and exists to be used as a
 component (for example an `_f.connect` shared by `fl` and `f_f`). The glyph's exports property is
 the real switch; the name only sets its default.
+
+### 2.7 Characters and syllables: components in places (ours)
+
+`glyphcraft_components::build` builds glyphs whose parts stand in boxes. It answers three questions apart, so that a new
+script needs only a new answer to the first.
+
+1. **What does the glyph consist of?** A *source* answers with a recipe: a layout with a name (or none), and parts. A part has
+   - the letter or component it is, and its kin: letters that behave alike in a layout;
+   - its places, from the general to the specific: `initial`, `initial/right`, `initial/right/final`, `initial/right/final/ㅏ`;
+   - its proposed box, measured in the face box of the source;
+   - how it comes about without a drawing: it is drawn; or it is built of parts as a glyph of its own, which all share (ㄲ, ㅐ,
+     ㄺ); or its parts stand in the glyph themselves (ㅘ below and at the right).
+2. **Which drawing?** The form for the most specific place the font has a drawing for, else for a more general place, else the
+   normal drawing. For a part whose parts stand in the glyph themselves, only a form for its place stands for the whole.
+3. **Where?** As in a reviewed glyph of the same layout, else in the proposed box, brought to the face box of the font. A drawing
+   narrower than 13 % of the em, a single stroke, keeps nearly its thickness. Strokes take 30 % of the scale.
+
+Steps 2 and 3 know no script. `build::sources` lists the sources: `han.rs` and `hangul.rs`.
+
+**Reviewed glyphs.** Of several with the same layout the one with the most similar letters counts: 3 points for the same letter
+in a place, 2 for one of its kin; the first of equals. A part takes over how far each side of the box in the reviewed glyph
+is from the proposed one. The same letter, or one with the same proposed box and size, stands exactly as there; ㅡ in the
+place of ㅗ keeps its own height. A reviewed glyph whose components are not those of its recipe gives no places.
+
+**What a form is for** is stored with its glyph, `com.glyphcraft.formFor`: the letter, and the places, of which there can be
+several. The name decides only where nothing is stored, and only by the convention of the source: `kiyeokCho-ko`, `aJung-ko` and
+`kiyeokJong-ko` are the initial, the vowel and the final; `kiyeokCho-ko.man` is the initial for the place it has in 만. Any other
+ending says nothing.
+
+**What is replaced.** An empty glyph, and one To Review that holds components alone. Reviewed glyphs and those with a path stay
+and are named in `kept`. What is built is marked To Review.
+
+**Korean.** A syllable is split by the formula of the Unicode standard (3.12). Six layouts: the vowel at the right, below or on
+both sides, each without and with a final. Letters made of two stand side by side in a layout of their own, so a reviewed ㄲ
+gives ㄸ its places. The set *Hangul › Components* lists the 24 letters everything is made of.
 
 ## 3. Editing components
 

@@ -213,6 +213,7 @@ mod glyphs_reader_cases;
 mod glyphs_records;
 mod guides;
 mod han_build;
+mod hangul_build;
 mod hint_dialogs;
 mod hint_display;
 mod hint_import;

@@ -113,6 +113,8 @@ impl Part for Replace {
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
+        // The next dialog may take its place.
+        cx.desk(|_, stand| stand.question = None);
         if let Some(question) = question(cx) {
             let mut params = question.params.clone();
             match button {
@@ -129,7 +131,6 @@ impl Part for Replace {
                 _ => {}
             }
         }
-        cx.desk(|_, stand| stand.question = None);
         true
     }
 }

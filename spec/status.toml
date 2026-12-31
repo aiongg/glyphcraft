@@ -134,10 +134,10 @@
 "5.3.4" = { engine = "complete", window = "complete" }
 "5.3.5" = { engine = "complete", window = "complete" }
 "5.4.1" = { engine = "complete", window = "complete" }
-"5.5.1" = { engine = "partial", window = "mostly", missing = "Wrong or too small components in many characters, and about 25,000 characters without any. Width and Height axes are not set. No progress bar with Cancel" }
+"5.5.1" = { engine = "partial", window = "mostly", missing = "Wrong or too small components in many characters, and about 25,000 characters without any. Width and Height axes are not set" }
 "5.5.2" = { engine = "none", window = "none" }
 "5.5.3" = { engine = "none", window = "none" }
-"5.5.4" = { engine = "none", window = "none" }
+"5.5.4" = { engine = "mostly", window = "mostly", missing = "More forms of a letter: Add Form for a place" }
 "6.1.1" = { engine = "complete", window = "complete" }
 "6.1.2" = { engine = "complete", window = "complete" }
 "6.1.3" = { engine = "complete", window = "complete" }
@@ -426,6 +426,7 @@
 "23.2.13" = { window = "complete" }
 "23.2.14" = { window = "complete" }
 "23.2.15" = { window = "complete" }
+"23.2.16" = { window = "complete" }
 "23.3.1" = { window = "complete" }
 "23.3.2" = { window = "complete" }
 "23.3.3" = { window = "mostly", missing = "Larger: A designer has to check T, L, F, P and M with serifs, and the right side of c, s and z in some old-style faces (6.1.4)" }

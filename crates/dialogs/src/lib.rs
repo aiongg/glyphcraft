@@ -47,6 +47,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.2.13", || Box::new(glyphs::filters::smart::Smart::default())),
     PartDef::new("23.2.14", || Box::new(glyphs::find::Find::default())),
     PartDef::new("23.2.15", || Box::new(glyphs::component::Component::default())),
+    PartDef::new("23.2.16", || Box::new(glyphs::progress::Progress::default())),
     PartDef::new("23.3.1", || Box::new(spacing::sample_text::SampleText::default())),
     PartDef::new("23.3.2", || Box::new(spacing::transform::Transform::default())),
     PartDef::new("23.3.3", || Box::new(spacing::auto_space::AutoSpace::default())),

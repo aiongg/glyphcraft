@@ -73,6 +73,8 @@ mod auto_layer_tests;
 #[cfg(test)]
 mod brace_tests;
 #[cfg(test)]
+mod build_tests;
+#[cfg(test)]
 mod category_tests;
 #[cfg(test)]
 mod compose_tests;

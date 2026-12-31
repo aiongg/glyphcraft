@@ -300,37 +300,40 @@ impl<'a> Builder<'a> {
         model.plan.pieces.iter().map(|piece| Some(left.remove(left.iter().position(|component| of(component, piece))?))).collect()
     }
 
-    /// The boxes the pieces of `plan` get in a master, in a glyph of this width. A piece stands as the one in its place in the
+    /// Where the pieces of `plan` stand in a master, in a glyph of this width. A piece stands as the one in its place in the
     /// model does. Where the two letters are proposed in different boxes, that difference stays.
-    fn boxes(&self, font: &Font, inks: &mut Inks, plan: &Plan, model: Option<&Model<'a>>, master: &Master, width: f64) -> Vec<Rect> {
+    fn placed(&self, font: &Font, inks: &mut Inks, plan: &Plan, model: Option<&Model<'a>>, master: &Master, width: f64) -> Vec<Transform> {
         let em = f64::from(font.units_per_em);
         let face = face_box(font, master, width, plan.script);
-        let mut boxes: Vec<Rect> = plan.pieces.iter().map(|piece| brought(piece.frame, plan.face, face)).collect();
+        // A component without a drawing is placed as one drawn to fill the face box.
+        let drawings: Vec<Rect> = plan.pieces.iter().map(|piece| inks.of(font, &piece.glyph, &master.id).unwrap_or(face)).collect();
+        let proposed = plan.pieces.iter().zip(&drawings).map(|(piece, ink)| fit(*ink, brought(piece.frame, plan.face, face), em));
+        let mut placed: Vec<Transform> = proposed.collect();
         let Some((model, layer)) = model.and_then(|model| Some((model, model.glyph.layers.iter().find(|l| l.id == master.id)?))) else {
-            return boxes;
+            return placed;
         };
-        let Some(stood) = self.stood(model, layer) else { return boxes };
+        let Some(stood) = self.stood(model, layer) else { return placed };
         let its_face = face_box(font, master, layer.width, model.plan.script);
-        for ((target, piece), component) in boxes.iter_mut().zip(&model.plan.pieces).zip(stood) {
-            let Some(ink) = inks.of(font, &component.glyph, &master.id) else { continue };
-            let stands = component.affine().transform_rect_bbox(ink);
-            let proposed = fit(ink, brought(piece.frame, model.plan.face, its_face), em).affine().transform_rect_bbox(ink);
+        for (((place, ink), piece), component) in placed.iter_mut().zip(&drawings).zip(&model.plan.pieces).zip(stood) {
+            let Some(its_ink) = inks.of(font, &component.glyph, &master.id) else { continue };
+            let here = place.affine().transform_rect_bbox(*ink);
+            let stands = component.affine().transform_rect_bbox(its_ink);
+            let was = fit(its_ink, brought(piece.frame, model.plan.face, its_face), em).affine().transform_rect_bbox(its_ink);
             let moved = Rect {
-                x0: target.x0 + stands.x0 - proposed.x0,
-                y0: target.y0 + stands.y0 - proposed.y0,
-                x1: target.x1 + stands.x1 - proposed.x1,
-                y1: target.y1 + stands.y1 - proposed.y1,
+                x0: here.x0 + stands.x0 - was.x0,
+                y0: here.y0 + stands.y0 - was.y0,
+                x1: here.x1 + stands.x1 - was.x1,
+                y1: here.y1 + stands.y1 - was.y1,
             };
             if moved.is_finite() && moved.width() >= LEAST * em && moved.height() >= LEAST * em {
-                *target = moved;
+                *place = into(*ink, moved);
             }
         }
-        boxes
+        placed
     }
 
     /// Puts the pieces of `plan` in place of every shape of every master layer of `glyph`, a glyph of `font`, which holds
-    /// them all. A component without a drawing is placed as one drawn to fill the face box. A layer that had nothing is
-    /// as wide as the em.
+    /// them all. A layer that had nothing is as wide as the em.
     pub fn compose(&self, font: &Font, inks: &mut Inks, glyph: &mut Glyph, plan: &Plan) {
         let em = f64::from(font.units_per_em);
         let blank = !drawn(glyph);
@@ -339,16 +342,14 @@ impl<'a> Builder<'a> {
             let at = glyph.layers.iter().position(|l| l.id == master.id);
             let kept = at.and_then(|i| glyph.layers.get(i)).map(|l| l.width);
             let width = kept.filter(|w| !blank && w.is_finite() && *w > 0.0).unwrap_or(em);
-            let face = face_box(font, master, width, plan.script);
-            let boxes = self.boxes(font, inks, plan, model, master, width);
+            let placed = self.placed(font, inks, plan, model, master, width);
             let shapes = plan
                 .pieces
                 .iter()
-                .zip(boxes)
-                .map(|(piece, target)| {
-                    let ink = inks.of(font, &piece.glyph, &master.id).unwrap_or(face);
+                .zip(placed)
+                .map(|(piece, transform)| {
                     let mut component = Component::new(piece.glyph.as_str(), 0.0, 0.0);
-                    component.transform = fit(ink, target, em);
+                    component.transform = transform;
                     // Nothing moves it behind the designer's back.
                     component.info.alignment = Alignment::Disabled;
                     component.state_scale_strokes(SCALE_STROKES);
@@ -397,13 +398,24 @@ fn brought(frame: Rect, from: Rect, to: Rect) -> Rect {
     Rect::new(x(frame.x0), y(frame.y0), x(frame.x1), y(frame.y1))
 }
 
-/// The scale and the move that bring the drawing `ink` into `target`.
+/// The scale and the move that bring the drawing `ink` into `target`; a thin drawing keeps nearly its thickness and stands in
+/// the middle of it.
 fn fit(ink: Rect, target: Rect, em: f64) -> Transform {
-    let scale = |have: f64, want: f64| {
-        let scale = (want / have.max(1.0)).clamp(0.05, 20.0);
-        if have < THIN * em { scale.clamp(0.8, 1.0) } else { scale }
-    };
-    let (x, y) = (scale(ink.width(), target.width()), scale(ink.height(), target.height()));
+    let scale = |have: f64, want: f64| if have < THIN * em { share(have, want).clamp(0.8, 1.0) } else { share(have, want) };
+    scaled(ink, target, (scale(ink.width(), target.width()), scale(ink.height(), target.height())))
+}
+
+/// The scale and the move that make `target` the box of the drawing `ink`.
+fn into(ink: Rect, target: Rect) -> Transform {
+    scaled(ink, target, (share(ink.width(), target.width()), share(ink.height(), target.height())))
+}
+
+fn share(have: f64, want: f64) -> f64 {
+    (want / have.max(1.0)).clamp(0.05, 20.0)
+}
+
+/// `ink` in this scale, in the middle of `target`.
+fn scaled(ink: Rect, target: Rect, (x, y): (f64, f64)) -> Transform {
     let (from, to) = (ink.center(), target.center());
     let dx = (to.x - x * from.x).round();
     let dy = (to.y - y * from.y).round();
