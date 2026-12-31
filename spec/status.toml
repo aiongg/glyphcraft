@@ -134,7 +134,7 @@
 "5.3.4" = { engine = "complete", window = "complete" }
 "5.3.5" = { engine = "complete", window = "complete" }
 "5.4.1" = { engine = "complete", window = "complete" }
-"5.5.1" = { engine = "mostly", window = "mostly", missing = "Components are scaled to fit, their Width and Height axes are not set. No progress bar with Cancel" }
+"5.5.1" = { engine = "partial", window = "mostly", missing = "Wrong or too small components in many characters, and about 25,000 characters without any. Width and Height axes are not set. No progress bar with Cancel" }
 "5.5.2" = { engine = "none", window = "none" }
 "5.5.3" = { engine = "none", window = "none" }
 "5.5.4" = { engine = "none", window = "none" }
