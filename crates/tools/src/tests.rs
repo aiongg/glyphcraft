@@ -695,7 +695,9 @@ fn shift_holds_a_drag_to_the_slant_when_that_is_nearest() {
     let along = |h: &Harness| h.previews().last().unwrap().params.get("alongSlant").is_some();
     h.pointer(&mut t, Down, 200.0, 0.0, NONE);
     h.pointer(&mut t, Drag, 211.0, 40.0, Modifiers::SHIFT);
-    assert_eq!((last_offset(&h), along(&h)), ((0.0, 40.0), true));
+    // The place on the slant that is nearest to the pointer.
+    let (dx, dy) = last_offset(&h);
+    assert!(dx == 0.0 && (dy - (11.0 * 0.25 + 40.0) / (1.0 + 0.25 * 0.25)).abs() < 1e-9 && along(&h), "{dy}");
     h.pointer(&mut t, Drag, 223.0, 97.0, Modifiers::SHIFT);
     assert_eq!((last_offset(&h), along(&h)), ((0.0, 100.0), true), "as high as the nodes at 100");
     h.pointer(&mut t, Drag, 201.0, 40.0, Modifiers::SHIFT);
