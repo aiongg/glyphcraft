@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// Longest text between `include` and the closing bracket that is read.
 const MAX_STATEMENT: usize = 8192;
@@ -22,6 +22,8 @@ struct Includes {
     unended: bool,
     /// Bytes have come.
     started: bool,
+    /// The file is the main one of a font that is a folder.
+    main: bool,
 }
 
 impl Includes {
@@ -52,7 +54,10 @@ impl Includes {
         } else {
             // The main file of a font that is a folder has its texts in lines, each a string of its own.
             match crate::folder::strings(bytes) {
-                Some(Ok(strings)) => strings.iter().for_each(|text| includes.feed(text.as_bytes(), true)),
+                Some(Ok(strings)) => {
+                    includes.main = true;
+                    strings.iter().for_each(|text| includes.feed(text.as_bytes(), true));
+                }
                 Some(Err(e)) => return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("automation path rejected: {e}"))),
                 None => includes.feed(bytes, true),
             }
@@ -91,64 +96,94 @@ fn statement(mut rest: &[u8]) -> Result<Option<String>, Unended> {
     }
 }
 
-/// Refuses `includes` when one leads out of the folders that the file at `path` doesn't have.
-fn judge(path: &Path, includes: &Includes) -> io::Result<()> {
-    judge_in(path, includes, None)
+fn refused(why: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, format!("automation path rejected: {why}"))
 }
 
-/// [`judge`] for a file of the font that is, or is about to be, the folder `font`; without one, of the folder font it is in.
-fn judge_in(path: &Path, includes: &Includes, font: Option<&Path>) -> io::Result<()> {
-    let found = &includes.found;
-    if found.is_empty() && !includes.unended {
+/// Refuses `includes` when one leads out of the folders that the file at `path` doesn't have.
+///
+/// The compiler looks up a relative path beside a font that is a folder, not in it, also for the files that its files
+/// include. So where the folder beside such a font may not be read, the font gets no include it doesn't have: a file in it
+/// may have been written when the folder was no font yet, and judged by its own place.
+fn judge(path: &Path, includes: &Includes) -> io::Result<()> {
+    if includes.found.is_empty() && !includes.unended {
         return Ok(());
     }
-    let refused = |why: String| io::Error::new(io::ErrorKind::PermissionDenied, why);
     if includes.unended {
-        return Err(refused("automation path rejected: an include statement does not end".to_string()));
+        return Err(refused("an include statement does not end"));
     }
-    if found.len() > MAX_INCLUDES {
-        return Err(refused("automation path rejected: too many includes in one file".to_string()));
+    if includes.found.len() > MAX_INCLUDES {
+        return Err(refused("too many includes in one file"));
     }
-    let whole = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let (path, font) = (whole(path), font.map(whole));
-    let is_font = |folder: &&Path| Some(*folder) == font.as_deref() || crate::access::unguarded(|| folder.join(crate::folder::MAIN).is_file());
-    let fonts: Vec<&Path> = path.ancestors().skip(1).filter(is_font).collect();
-    // The compiler looks beside a font that is a folder, not in it, and a font can include a file of one it holds.
-    let folders: Vec<&Path> = path.parent().into_iter().chain(fonts.iter().filter_map(|font| font.parent())).collect();
-    let there = read_includes(&path);
-    // What the font has in another of its files: a feature gets another file when its name changes.
-    let mut in_font: Option<BTreeSet<String>> = None;
-    for include in found.difference(&there) {
+    let place = place(path)?;
+    let fonts: Vec<&Path> = place.ancestors().skip(1).filter(|folder| is_main_of(&place, folder) || holds_main(folder)).collect();
+    // What stands in a folder that is no font yet is not what a person gave the font.
+    let counts = fonts.first().is_none_or(|font| is_font(font));
+    let there = if counts {
+        crate::access::unguarded(|| std::fs::read(&place)).and_then(|bytes| Includes::of(&bytes)).map(|there| there.found)
+    } else {
+        Ok(BTreeSet::new())
+    };
+    let there = there.unwrap_or_default();
+    let beside: Vec<&Path> = fonts.iter().filter_map(|font| font.parent()).collect();
+    let closed = beside.iter().any(|folder| crate::access::check_read(folder).is_err());
+    let folders: Vec<&Path> = path.parent().into_iter().chain(place.parent()).chain(beside).collect();
+    for include in includes.found.difference(&there) {
         let written = Path::new(include);
         // A relative path is looked up from the font's folder as well, so none may climb.
         let climbs = written.components().any(|part| part == Component::ParentDir);
-        let leads_out = climbs || folders.iter().any(|folder| crate::access::check_read(&folder.join(written)).is_err());
-        if leads_out && !in_font.get_or_insert_with(|| fonts.first().map(|font| font_includes(font)).unwrap_or_default()).contains(include) {
-            return Err(refused(format!("automation path rejected: the file would include one outside the folder: {include}")));
+        if closed || climbs || folders.iter().any(|folder| crate::access::check_read(&folder.join(written)).is_err()) {
+            return Err(refused(format!("the file would include one outside the folder: {include}")));
         }
     }
     Ok(())
 }
 
-/// The includes of the file at `path`; none when it cannot be read.
-fn read_includes(path: &Path) -> BTreeSet<String> {
-    crate::access::unguarded(|| std::fs::read(path)).and_then(|bytes| Includes::of(&bytes)).map(|there| there.found).unwrap_or_default()
+/// Where `path` is, absolute and with its links and `..` followed, inside the folder that may be written.
+fn place(path: &Path) -> io::Result<PathBuf> {
+    let Some(roots) = crate::access::current() else { return std::path::absolute(path) };
+    let text = path.to_str().ok_or_else(|| refused(format!("not a UTF-8 path: {}", path.display())))?;
+    roots.resolved(text, crate::access::Access::Write).map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, why))
 }
 
-/// The includes of the font that is the folder `font`, as it is on the disk. A link there is none of its files.
-fn font_includes(font: &Path) -> BTreeSet<String> {
-    let features = crate::access::unguarded(|| std::fs::read_dir(font.join("features"))).into_iter().flatten().flatten().map(|entry| entry.path());
-    let own = features.filter(|path| path.extension().is_some_and(|ending| ending == "fea")).chain([font.join(crate::folder::MAIN)]);
-    let own = own.filter(|path| std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()));
-    own.flat_map(|path| read_includes(&path)).collect()
+/// Whether the file `path` has the place and the name of the main file of a font that is `folder`.
+fn is_main_of(path: &Path, folder: &Path) -> bool {
+    path.parent() == Some(folder) && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case(crate::folder::MAIN))
+}
+
+/// Whether `folder` has a file with the name of a font's main file, whatever is in it.
+fn holds_main(folder: &Path) -> bool {
+    crate::access::unguarded(|| folder.join(crate::folder::MAIN).is_file())
+}
+
+/// Whether `folder` is a font.
+fn is_font(folder: &Path) -> bool {
+    crate::access::unguarded(|| std::fs::read(folder.join(crate::folder::MAIN))).is_ok_and(|bytes| crate::folder::strings(&bytes).is_some())
+}
+
+/// Refuses to make a font of the very folder that everything is kept to: files written there before were not judged as those
+/// of a font. `font` is a [`place`].
+fn check_new_font(font: &Path) -> io::Result<()> {
+    let out = |beside: &Path| crate::access::check_read(beside).is_err() && crate::access::check_write(beside).is_err();
+    if font.parent().is_none_or(out) && !is_font(font) {
+        return Err(refused(format!("the folder itself cannot become a font, only one in it: {}", font.display())));
+    }
+    Ok(())
 }
 
 /// May `bytes` be written to `path`? Always, without roots in force.
 pub fn check(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    match crate::access::current() {
-        Some(_) => judge(path, &Includes::of(bytes)?),
-        None => Ok(()),
+    if crate::access::current().is_none() {
+        return Ok(());
     }
+    let includes = Includes::of(bytes)?;
+    if includes.main {
+        let place = place(path)?;
+        if let Some(font) = place.parent().filter(|font| is_main_of(&place, font)) {
+            check_new_font(font)?;
+        }
+    }
+    judge(path, &includes)
 }
 
 /// [`check`] for the `files` of a font that is, or is about to be, the folder `font`.
@@ -156,8 +191,23 @@ pub fn check_folder(font: &Path, files: &crate::folder::Files) -> io::Result<()>
     if crate::access::current().is_none() {
         return Ok(());
     }
+    let font = place(font)?;
+    check_new_font(&font)?;
+    let font_is_there = is_font(&font);
+    let beside_is_open = font.parent().is_some_and(|beside| crate::access::check_read(beside).is_ok());
     for (path, bytes) in files.iter().filter(|(path, _)| *path == crate::folder::MAIN || path.ends_with(".fea")) {
-        judge_in(&font.join(path), &Includes::of(bytes)?, Some(font))?;
+        let includes = Includes::of(bytes)?;
+        judge(&font.join(path), &includes)?;
+        // The folder is no font on the disk yet, so its files are judged beside it here.
+        if !font_is_there {
+            let leads_out = |include: &&String| {
+                let beside = font.parent().map(|beside| beside.join(include.as_str()));
+                !beside_is_open || beside.is_none_or(|file| crate::access::check_read(&file).is_err())
+            };
+            if let Some(include) = includes.found.iter().find(leads_out) {
+                return Err(refused(format!("the file would include one outside the folder: {include}")));
+            }
+        }
     }
     Ok(())
 }
@@ -228,6 +278,27 @@ mod tests {
         assert!(Includes::of(odd.as_bytes()).is_err());
     }
 
+    const MAIN_FILE: &str = r#"{"format": "glyphcraft", "version": 3, "folder": true, "font": {}}"#;
+
+    /// Red when an agent writes a file first and makes its folder a font afterwards, so that the file includes another one
+    /// than it was judged by.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_folder_of_an_agent_does_not_become_a_font() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-includes-new-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let roots = crate::access::AutomationRoots::new(Some(&dir), Some(&dir)).unwrap();
+        let files: crate::folder::Files = [(crate::folder::MAIN.to_string(), MAIN_FILE.as_bytes().to_vec())].into();
+        crate::access::confine(roots.as_ref(), || {
+            for text in ["include(secret.fea);", MAIN_FILE] {
+                assert!(check(&dir.join(crate::folder::MAIN), text.as_bytes()).is_err());
+            }
+            assert!(check_folder(&dir, &files).is_err() && check_folder(&dir.join("sub/.."), &files).is_err());
+            assert!(check_folder(&dir.join("Font.glyphcraft"), &files).is_ok());
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Red when an agent whose folder is the font itself gets a file beside the font into it.
     #[test]
     #[allow(clippy::unwrap_used)]
@@ -235,7 +306,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("glyphcraft-includes-{}", std::process::id()));
         let font = dir.join("Font.glyphcraft");
         std::fs::create_dir_all(font.join("features")).unwrap();
-        std::fs::write(font.join(crate::folder::MAIN), "{}").unwrap();
+        std::fs::write(font.join(crate::folder::MAIN), MAIN_FILE).unwrap();
         let of = |root: &Path| {
             let roots = crate::access::AutomationRoots::new(Some(root), Some(root)).unwrap();
             let files = [("features/liga.fea".to_string(), b"include(secret.fea);".to_vec())].into();
@@ -244,16 +315,17 @@ mod tests {
             })
         };
         assert_eq!((of(&font), of(&dir)), ((false, false), (true, true)));
-        // Not by a font inside the font either, whose code the outer one can include.
+        // A font inside the font is no way round, nor is a path with `..`.
         let inner = font.join("Inner.glyphcraft");
         std::fs::create_dir_all(inner.join("features")).unwrap();
-        std::fs::write(inner.join(crate::folder::MAIN), "{}").unwrap();
+        std::fs::write(inner.join(crate::folder::MAIN), MAIN_FILE).unwrap();
         let roots = crate::access::AutomationRoots::new(Some(&font), Some(&font)).unwrap();
         let refused = |path: &Path| crate::access::confine(roots.as_ref(), || check(path, b"include(secret.fea);").is_err());
         assert!(refused(&inner.join("features/x.fea")));
-        // One the font has already may stay when the feature gets another name.
+        assert!(refused(&font.join("Inner.glyphcraft/../features/x.fea")));
+        // One the file has already may stay.
         std::fs::write(font.join("features/old.fea"), "include(secret.fea);").unwrap();
-        assert!(!refused(&font.join("features/new.fea")));
+        assert!(!refused(&font.join("features/old.fea")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
