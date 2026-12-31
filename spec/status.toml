@@ -136,8 +136,8 @@
 "5.4.1" = { engine = "complete", window = "complete" }
 "5.5.1" = { engine = "partial", window = "mostly", missing = "Wrong or too small components in many characters, and about 25,000 characters without any. Width and Height axes are not set" }
 "5.5.2" = { engine = "none", window = "none" }
-"5.5.3" = { engine = "none", window = "none" }
-"5.5.4" = { engine = "mostly", window = "mostly", missing = "More forms of a letter: Add Form for a place" }
+"5.5.3" = { engine = "mostly", window = "mostly", missing = "A sign on a glyph whose form for its place is missing; places for Chinese characters" }
+"5.5.4" = { engine = "complete", window = "complete" }
 "6.1.1" = { engine = "complete", window = "complete" }
 "6.1.2" = { engine = "complete", window = "complete" }
 "6.1.3" = { engine = "complete", window = "complete" }

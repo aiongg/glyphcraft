@@ -170,6 +170,12 @@ pub fn jamo(code: u32) -> Option<(u32, Role)> {
     of(0x1100, &INITIALS, Role::Initial).or(vowel).or_else(|| of(0x11A8, &FINALS, Role::Final))
 }
 
+/// What a letter is called in the names of glyphs: `yeo` for ㅕ.
+pub fn stem(code: u32) -> Option<&'static str> {
+    let at = code.checked_sub(FIRST_LETTER)?;
+    STEMS.get(usize::try_from(at).ok()?).copied()
+}
+
 /// Whether the code point is one of today's letters.
 pub fn is_letter(code: u32) -> bool {
     code.checked_sub(FIRST_LETTER).is_some_and(|at| (at as usize) < STEMS.len())

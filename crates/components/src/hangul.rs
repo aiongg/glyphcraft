@@ -422,11 +422,15 @@ fn offer(place: &str) -> Option<((u8, u8, u8, String), String, String)> {
     let mut steps = place.split('/');
     let role = steps.next()?;
     let (side, third, fourth) = (steps.next(), steps.next(), steps.next());
-    let code = |letter: &str| letter.chars().next().map_or_else(String::new, |c| code_point_name(u32::from(c)));
+    // A form is named by what the other letter is called: `with_yeo`.
+    let stem = |letter: &str| {
+        let code = letter.chars().next().map(u32::from);
+        code.map_or_else(String::new, |code| hangul::stem(code).map_or_else(|| code_point_name(code), str::to_string))
+    };
     if role == "pair" {
         let other = third?;
         let (at, word, ending) = if side? == "left" { (0, "Left of", "left") } else { (1, "Right of", "right") };
-        return Some(((3, at, 0, other.into()), format!("{word} {other}"), format!("{ending}_{}", code(other))));
+        return Some(((3, at, 0, other.into()), format!("{word} {other}"), format!("{ending}_{}", stem(other))));
     }
     // The vowel together with the end of the syllable is too narrow to offer.
     if fourth.is_some() {
@@ -455,7 +459,7 @@ fn offer(place: &str) -> Option<((u8, u8, u8, String), String, String)> {
         None => (0, words.to_string(), side.to_string(), String::new()),
         Some("open") => (1, format!("{words}, No Final"), format!("{side}_open"), String::new()),
         Some("final") => (2, format!("{words}, with Final"), format!("{side}_final"), String::new()),
-        Some(letter) => (3, format!("With {letter}"), format!("with_{}", code(letter)), letter.to_string()),
+        Some(letter) => (3, format!("With {letter}"), format!("with_{}", stem(letter)), letter.to_string()),
     };
     Some(match role {
         "final" => ((order, at, depth, with.clone()), format!("As Final, {name}").replace(", With ", ", with "), format!("last_{ending}")),
