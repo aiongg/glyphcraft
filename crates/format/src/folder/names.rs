@@ -4,8 +4,19 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
+use unicode_normalization::UnicodeNormalization as _;
+
 /// Longest stem, in bytes: with the ending and what a save puts around it, a name stays below the 255 bytes a disk takes.
 const MAX_STEM: usize = 160;
+
+/// What the names have in common that one disk or another takes for the same: capitals and small letters, also those with
+/// several forms (`σ` and `ς`), and characters written in several ways.
+pub fn folded(name: &str) -> String {
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
+    name.nfkd().flat_map(char::to_lowercase).flat_map(char::to_uppercase).flat_map(char::to_lowercase).nfkd().collect()
+}
 
 /// Eight characters that stand for `name`.
 fn mark(name: &str) -> String {
@@ -65,13 +76,13 @@ pub fn glyph_files(names: &[&str]) -> Vec<String> {
     by_name.sort_by_key(|at| names.get(*at));
     let mut out: Vec<String> = names.iter().map(|name| stem(name, true)).collect();
     let mut taken = HashSet::with_capacity(names.len());
-    let second: Vec<usize> = by_name.into_iter().filter(|at| out.get(*at).is_some_and(|stem| !taken.insert(stem.to_lowercase()))).collect();
+    let second: Vec<usize> = by_name.into_iter().filter(|at| out.get(*at).is_some_and(|stem| !taken.insert(folded(stem)))).collect();
     for at in second {
         let (Some(name), Some(stem)) = (names.get(at), out.get_mut(at)) else { continue };
         let marked = format!("{stem}-{}", mark(name));
         let mut free = marked.clone();
         let mut n = 1usize;
-        while !taken.insert(free.to_lowercase()) {
+        while !taken.insert(folded(&free)) {
             n = n.saturating_add(1);
             free = format!("{marked}-{n}");
         }
@@ -81,7 +92,6 @@ pub fn glyph_files(names: &[&str]) -> Vec<String> {
 }
 
 /// Names given out one after the other. A name that is there already gets `.2`, `.3` and so on.
-#[derive(Default)]
 pub struct Names {
     taken: HashSet<String>,
     /// The last number tried for a stem.
@@ -89,13 +99,18 @@ pub struct Names {
 }
 
 impl Names {
+    /// `taken` are names of files that are not to be written over.
+    pub fn beside<'n>(taken: impl Iterator<Item = &'n str>) -> Names {
+        Names { taken: taken.map(folded).collect(), counts: BTreeMap::new() }
+    }
+
     pub fn next(&mut self, prefix: &str, name: &str, ending: &str) -> String {
         let stem = stem(&format!("{prefix}{name}"), false);
-        let count = self.counts.entry(stem.to_lowercase()).or_insert(0);
+        let count = self.counts.entry(folded(&stem)).or_insert(0);
         loop {
             *count = count.saturating_add(1);
             let file = if *count == 1 { format!("{stem}{ending}") } else { format!("{stem}.{count}{ending}") };
-            if self.taken.insert(file.to_lowercase()) {
+            if self.taken.insert(folded(&file)) {
                 return file;
             }
         }
@@ -110,7 +125,7 @@ pub fn portable(files: &Held) -> (Held, Held) {
     let (mut taken, mut folders) = (HashSet::new(), HashSet::new());
     let safe = |part: &str| !part.is_empty() && !part.ends_with(['.', ' ']) && !part.starts_with('.') && stem(part, false) == part;
     for (path, bytes) in files {
-        let lower = path.to_lowercase();
+        let lower = folded(path);
         let above: Vec<String> = lower.match_indices('/').filter_map(|(at, _)| lower.get(..at)).map(str::to_string).collect();
         let fits = path.len() <= 1024 && path.split('/').all(safe) && !taken.contains(&lower) && !folders.contains(&lower);
         if fits && above.iter().all(|folder| !taken.contains(folder)) {

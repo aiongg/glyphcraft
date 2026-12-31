@@ -111,7 +111,7 @@ impl<'de: 'a, 'a> Deserialize<'de> for FileIn<'a> {
 }
 
 /// The keys this build writes at the top of a file.
-const HEADER: [&str; 5] = ["format", "version", "generator", FOLDER_KEY, "font"];
+const HEADER: [&str; 6] = ["format", "version", "generator", FOLDER_KEY, folder::PARTS_KEY, "font"];
 /// `true` in the main file of a font's [`folder`], which is no font without the other files there.
 const FOLDER_KEY: &str = "folder";
 

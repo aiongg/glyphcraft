@@ -1632,7 +1632,7 @@ pub fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: SaveForm
         }
         SaveFormat::Folder => {
             let pruned = glyphcraft_io_glyphs::without_stale_layouts(font);
-            Body::Folder(folder::write(pruned.as_ref().unwrap_or(font))?)
+            Body::Folder(folder::write(pruned.as_ref().unwrap_or(font), &folder_texts(path))?)
         }
         SaveFormat::Glyphs => Body::File(glyphcraft_io_glyphs::write(&crate::stated_placement::without_notes(font.clone()))?.into_bytes()),
         SaveFormat::GlyphsPackage => Body::Package(glyphcraft_io_glyphs::write_package(&crate::stated_placement::without_notes(font.clone()))?),
@@ -1939,11 +1939,25 @@ fn check_single_native(path: &Path) -> Result<()> {
     Err(EngineError::Io(format!("{} is a part of the font {}: give the folder, or another name", path.display(), whole.display())))
 }
 
+/// The files of kerning and feature code in the folder `path`: what is the font's there and what the user's.
+fn folder_texts(path: &Path) -> folder::Texts {
+    // The names alone, of whatever kind: what is there is not to be written over, and no more is told of it.
+    crate::file_access::unguarded(|| {
+        let mut there: BTreeSet<String> = glyphcraft_format::output::held_under(path).into_keys().collect();
+        there.retain(|file| file.split_once('/').is_some_and(|(at, _)| folder::TEXT_FOLDERS.contains(&at)));
+        for at in folder::TEXT_FOLDERS {
+            let names = std::fs::read_dir(path.join(at)).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok());
+            there.extend(names.map(|name| format!("{at}/{name}")));
+        }
+        folder::Texts::new(&read_file(&path.join(FOLDER_MAIN)).unwrap_or_default(), there)
+    })
+}
+
 /// What gives the native font at the folder `path` its files. The main file, which names others, goes last into a font and
 /// first into a new folder: one without it is no font, and the next save would refuse it after this one was killed.
 fn font_plan<'a>(path: &Path, new: bool, files: &'a UfoFiles) -> Result<folder_save::Plan<'a>> {
-    let named = folder::named_in(&crate::file_access::unguarded(|| read_file(&path.join(FOLDER_MAIN))).unwrap_or_default());
-    let mut plan = folder_save::Plan::new(path, new, files, FONT, |rel| rel == FOLDER_MAIN, |rel| folder::is_stale(rel, &named))?;
+    let texts = folder_texts(path);
+    let mut plan = folder_save::Plan::new(path, new, files, FONT, |rel| rel == FOLDER_MAIN, |rel| folder::is_stale(rel, &texts))?;
     if new {
         plan.first(FOLDER_MAIN);
     }

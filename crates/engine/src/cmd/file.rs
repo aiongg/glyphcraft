@@ -797,7 +797,7 @@ pub(super) fn prepare(
     }
     let mut carried = if format.is_ufo() { Default::default() } else { crate::image_carry::out_of_ufo(font, images.to)? };
     if let Some(to) = images.to.filter(|_| !format.is_ufo()) {
-        crate::own_pictures::carry(font, to, &mut carried.writes)?;
+        crate::own_pictures::carry(font, doc.image_base().as_deref(), to, &mut carried.writes)?;
     }
     let kept = doc.ext::<crate::io::ParkedFiles>();
     let (mut losses, parked) = crate::io::place_files(font, format, kept);

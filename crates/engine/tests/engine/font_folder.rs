@@ -169,3 +169,30 @@ fn a_link_that_leads_out_of_the_folder_is_not_followed() {
     assert_eq!(tree(&outside), was);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Red when a copy of the font in another folder shows no pictures once the first is gone, or a save writes over a user's code.
+#[test]
+fn a_copy_in_another_folder_has_its_pictures_and_leaves_the_users_code() {
+    let dir = temp("copy");
+    let (mut s, path) = saved(&dir);
+    std::fs::create_dir_all(path.join("images")).unwrap();
+    std::fs::write(path.join("images/scan.png"), "picture").unwrap();
+    s.edit("image", |font| {
+        let image = glyphcraft_engine::model::Image { path: Some("images/scan.png".into()), ..Default::default() };
+        font.glyph_mut("n")?.layers[0].info.image = Some(image);
+        Ok(())
+    })
+    .unwrap();
+    std::fs::create_dir_all(path.join("features")).unwrap();
+    std::fs::write(path.join("features/mark.fea"), "mine").unwrap();
+    run(&mut s, "font.features.addFeature", json!({ "tag": "mark", "code": "# ours" }));
+    run(&mut s, "file.save", json!({ "force": true }));
+    let now = tree(&path);
+    assert_eq!((now["features/mark.fea"].as_slice(), now["features/mark.2.fea"].as_slice()), (&b"mine"[..], &b"# ours\n"[..]));
+
+    let copy = dir.join("Copy.glyphcraft");
+    run(&mut s, "file.saveAs", json!({ "path": copy, "format": "glyphcraftfolder" }));
+    assert_eq!(tree(&copy).get("images/scan.png").map(Vec::as_slice), Some(&b"picture"[..]));
+    assert!(String::from_utf8_lossy(&tree(&copy)["glyphs/n.json"]).contains("\"images/scan.png\""));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -272,6 +272,11 @@ pub(crate) fn move_in(temp: &Path, target: &Path) -> io::Result<()> {
     let before = stamp(&place)?;
     let was = if before == Stamp::Nothing {
         Was::Nothing
+    } else if swap(temp, &place) {
+        // What was there has the name of the new one now.
+        let entry = Entry { shown, place, was: Was::Aside(std::path::absolute(temp)?), before, after: Some(new) };
+        with_state(|state| state.push(entry));
+        return Ok(());
     } else {
         let aside = free_name(&place)?;
         std::fs::rename(&place, &aside)?;
@@ -283,6 +288,19 @@ pub(crate) fn move_in(temp: &Path, target: &Path) -> io::Result<()> {
     std::fs::rename(temp, &place)?;
     settle(at, Some(new));
     Ok(())
+}
+
+/// Lets `one` and `two` change places in one step, so that a process killed at any time leaves one of them at each. False
+/// where the system or the disk cannot; nothing has changed then.
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+fn swap(one: &Path, two: &Path) -> bool {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    renameat_with(CWD, one, CWD, two, RenameFlags::EXCHANGE).is_ok()
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+fn swap(_: &Path, _: &Path) -> bool {
+    false
 }
 
 fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {

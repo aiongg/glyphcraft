@@ -50,7 +50,12 @@ impl Includes {
             let text = crate::gzip::decompress(bytes).map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e.to_string()))?;
             includes.feed(&text, true);
         } else {
-            includes.feed(bytes, true);
+            // The main file of a font that is a folder has its texts in lines, each a string of its own.
+            let strings = crate::folder::strings(bytes);
+            strings.iter().for_each(|text| includes.feed(text.as_bytes(), true));
+            if strings.is_empty() {
+                includes.feed(bytes, true);
+            }
         }
         Ok(includes)
     }
@@ -166,5 +171,20 @@ impl<W: Write> Write for Checked<W> {
 
     fn flush(&mut self) -> io::Result<()> {
         self.out.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Red when the include of a font's main file is judged by another path than the one the compiler reads.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_statement_in_lines_names_its_file() {
+        let main = br#"{"format": "glyphcraft", "version": 3, "folder": true, "font": {"features": {"prefixes": [
+            {"name": "x", "code": {"lines": ["\r", "include(", "/outside/x.fea);"]}}]}}}"#;
+        let found = Includes::of(main).unwrap().found;
+        assert_eq!(found.into_iter().collect::<Vec<_>>(), ["/outside/x.fea"]);
     }
 }

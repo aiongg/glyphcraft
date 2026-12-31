@@ -5,6 +5,7 @@
 //! |---|---|
 //! | is saved | `<name> images/` beside it, or `images/` in it when it is a folder |
 //! | was never saved | a folder of the app's own ([`folder`]); a save carries them there ([`carry`]) |
+//! | is a folder and is saved as another | the new one's `images/`, as copies ([`carry`]) |
 //! | is a UFO | its `images/` ([`crate::image_carry::settle`]) |
 //!
 //! Undo takes the layers back and leaves the files, for Redo. The app's own folder is not emptied: steps of Undo and
@@ -163,8 +164,13 @@ impl Session {
 }
 
 /// Before `font` is written with its image paths told from the folder of `to`: its pictures in [`folder`] go to its own
-/// folder for images ([`beside`]), in `writes`, and it names them there.
-pub fn carry(font: &mut Font, to: &Path, writes: &mut Writes) -> Result<()> {
+/// folder for images ([`beside`]), in `writes`, and it names them there. So do those in the font's folder when it is one, its
+/// paths were told from `from`, and it goes to another folder.
+pub fn carry(font: &mut Font, from: Option<&Path>, to: &Path, writes: &mut Writes) -> Result<()> {
+    let main = |path: &Path| path.file_name().is_some_and(|name| name == glyphcraft_format::folder::MAIN);
+    let images = |path: &Path| std::path::absolute(beside(path)).ok().and_then(|path| crate::assets::normalize(&path));
+    let old = from.filter(|from| main(from) && main(to)).and_then(images).filter(|old| images(to).as_ref() != Some(old));
+    let in_old = |file: &Path| old.as_ref().is_some_and(|old| file.starts_with(old));
     let base = std::path::absolute(to).ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let Some(base) = base else { return Ok(()) };
     let mut placing = Placing::new(beside(to));
@@ -179,10 +185,11 @@ pub fn carry(font: &mut Font, to: &Path, writes: &mut Writes) -> Result<()> {
         let mut renames = HashMap::new();
         for layer in &glyph.layers {
             for path in crate::assets::images_of(layer).into_iter().filter_map(|image| image.path.as_deref()) {
-                let Some(file) = crate::assets::normalize(&base.join(path)).filter(|file| holds(file)) else { continue };
+                let Some(file) = crate::assets::normalize(&base.join(path)).filter(|file| holds(file) || in_old(file)) else { continue };
                 if !placed.contains_key(&file) {
                     // One that is gone stays a path that leads nowhere, which the font shows as missing.
-                    let Ok(bytes) = file_access::unguarded(|| std::fs::read(&file)) else { continue };
+                    let read = || crate::io::read_file(&file);
+                    let Ok(bytes) = (if holds(&file) { file_access::unguarded(read) } else { read() }) else { continue };
                     let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("image.png");
                     let new = placing.put(name, &Arc::from(bytes))?;
                     let Some(new) = std::path::absolute(&new).ok().and_then(|new| crate::assets::relative_to(new.to_str()?, None, &base)) else {

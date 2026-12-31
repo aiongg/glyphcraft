@@ -143,8 +143,8 @@ pub fn write(plans: &mut [Plan<'_>], document: Option<(&Path, &[u8])>, keep: &mu
     done.map(|()| document.is_some())
 }
 
-/// Puts a new folder with `files` in the place of the file `path`. The folder is made whole beside it, so the file is there
-/// until the folder is, and comes back when the run around the save fails.
+/// Puts a new folder with `files` in the place of the file `path`. The folder is made whole beside it, and the two change
+/// places in one step where the system can do that. The file comes back when the run around the save fails.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn replace_file(path: &Path, files: &UfoFiles, keep: &mut dyn FnMut()) -> Result<()> {
     static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
