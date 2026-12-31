@@ -13,7 +13,7 @@ struct Houses;
 
 fn part(letter: &str, place: &str, frame: Rect, made: Made) -> Part {
     let places = vec![place.to_string(), format!("{place}/house")];
-    Part { letter: letter.into(), kin: "", places, frame, blank: (letter.into(), None), made }
+    Part { letter: letter.into(), kin: "", places, passed: Vec::new(), frame, blank: (letter.into(), None), made }
 }
 
 fn recipe(parts: Vec<Part>) -> Recipe {
@@ -30,7 +30,7 @@ impl Source for Houses {
     }
 
     fn stands_for(&self, _: &Font, glyph: &Glyph) -> Vec<Form> {
-        vec![Form { letter: glyph.name.to_string(), places: Vec::new() }]
+        vec![Form { letter: glyph.name.to_string(), places: Vec::new(), from: None }]
     }
 }
 

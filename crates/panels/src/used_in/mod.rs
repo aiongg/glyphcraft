@@ -34,6 +34,8 @@ pub struct UsedIn {
     /// The users of the glyph that is shared, or of the component's base, in the state of the font they were counted in.
     users: Option<((u64, u64, String, String), Rc<Vec<String>>)>,
     order: Asked,
+    /// The Reviewed glyphs that don't show a form yet.
+    waiting: Asked,
     /// The font before what is being dragged.
     rest: Option<(u64, Arc<Font>)>,
     /// How far up and down the cells reach, as it was before the drag.
@@ -84,6 +86,20 @@ fn about(cx: &Cx<'_>) -> Option<About> {
     };
     let drawing = || About::Drawing { base: open.to_owned(), master: master.clone(), open: outer.clone().filter(|_| inside) };
     if inside { Some(drawing()) } else { component().or_else(|| Some(drawing())) }
+}
+
+/// A Reviewed glyph that has a form's letter at one of its places and shows another drawing.
+struct Waiting {
+    glyph: String,
+    layer: String,
+    component: usize,
+    form: String,
+}
+
+impl Waiting {
+    fn cell(&self) -> Cell {
+        Cell { name: self.glyph.clone(), parts: vec![self.component], open: false, linked: false, take: true }
+    }
 }
 
 /// The glyphs that show `base` as a component in `master`, in the order of the font.
@@ -160,16 +176,18 @@ impl UsedIn {
         };
         self.head(ui, cx, base, master, count, Some((on, link)));
 
-        let mut cells = vec![Cell { name: letter.to_owned(), parts: vec![at], open: true, linked: false }];
+        let mut cells = vec![Cell { name: letter.to_owned(), parts: vec![at], open: true, linked: false, take: false }];
         let same = self.ordered(ui, cx, master, listed.same.clone());
-        cells.extend(same.into_iter().map(|(name, at)| Cell { name, parts: vec![at], open: false, linked: true }));
+        cells.extend(same.into_iter().map(|(name, at)| Cell { name, parts: vec![at], open: false, linked: true, take: false }));
         let elsewhere = listed.elsewhere.iter().map(|name| (name.clone(), 0)).collect();
         let elsewhere = self.ordered(ui, cx, master, elsewhere);
         let elsewhere = elsewhere.into_iter().map(|(name, _)| {
             let parts = parts_of(&doc.font, &name, base, master);
-            Cell { name, parts, open: false, linked: false }
+            Cell { name, parts, open: false, linked: false, take: false }
         });
         let elsewhere: Vec<Cell> = elsewhere.collect();
+        let waiting = self.waiting(ui, cx, base);
+        cells.extend(waiting.iter().map(Waiting::cell));
 
         // While something is dragged the other glyphs are not changed yet: what they will be is worked out for those seen.
         let shown =
@@ -178,13 +196,14 @@ impl UsedIn {
             self.reach = cell::reach(cx, doc, &[letter, base], master);
         }
         let draws = Draws { master: master.to_owned(), rest: self.before(cx), shown, held: used.held, reach: self.reach };
-        list(ui, cx, &draws, &cells, &elsewhere);
+        list(ui, cx, &draws, &cells, &elsewhere, &waiting);
     }
 
     fn drawing(&mut self, ui: &mut Ui, cx: &Cx<'_>, base: &str, master: &str, open: Option<&str>) {
         let users = self.users(cx, base, master);
+        let waiting = self.waiting(ui, cx, base);
         let Some(font) = cx.font() else { return };
-        if users.is_empty() {
+        if users.is_empty() && waiting.is_empty() {
             say(ui, "Select a component to see where it is used.");
             return;
         }
@@ -195,14 +214,30 @@ impl UsedIn {
             names.insert(0, first);
         }
         let cells: Vec<Cell> = (names.into_iter())
-            .map(|(name, _)| Cell { parts: parts_of(font, &name, base, master), open: Some(name.as_str()) == open, linked: false, name })
+            .map(|(name, _)| Cell { parts: parts_of(font, &name, base, master), open: Some(name.as_str()) == open, linked: false, take: false, name })
+            .chain(waiting.iter().map(Waiting::cell))
             .collect();
         let held = cx.stand.used_in.held;
         if let Some(doc) = cx.doc().filter(|_| !held) {
             self.reach = cell::reach(cx, doc, &[open.unwrap_or(base), base], master);
         }
         let draws = Draws { master: master.to_owned(), rest: self.before(cx), shown: None, held, reach: self.reach };
-        list(ui, cx, &draws, &cells, &[]);
+        list(ui, cx, &draws, &cells, &[], &waiting);
+    }
+
+    fn waiting(&self, ui: &Ui, cx: &Cx<'_>, form: &str) -> Vec<Waiting> {
+        let question = json!({ "glyph": form });
+        let answer = self.waiting.get(ui, cx, "glyph.formWaiting", &question).filter(|answer| *answer.asked == question);
+        let rows = answer.as_deref().and_then(|answer| answer["glyphs"].as_array());
+        let one = |row: &Value| {
+            Some(Waiting {
+                glyph: row["glyph"].as_str()?.to_owned(),
+                layer: row["layer"].as_str()?.to_owned(),
+                component: usize::try_from(row["component"].as_u64()?).ok()?,
+                form: form.to_owned(),
+            })
+        };
+        rows.into_iter().flatten().filter_map(one).collect()
     }
 
     fn before(&self, cx: &Cx<'_>) -> Option<Arc<Font>> {
@@ -278,7 +313,7 @@ fn parts_of(font: &Font, glyph: &str, base: &str, master: &str) -> Vec<usize> {
 }
 
 /// The cells in lines, and under a heading of their own those the link does not reach. Only those seen are drawn.
-fn list(ui: &mut Ui, cx: &Cx<'_>, draws: &Draws, cells: &[Cell], elsewhere: &[Cell]) {
+fn list(ui: &mut Ui, cx: &Cx<'_>, draws: &Draws, cells: &[Cell], elsewhere: &[Cell], waiting: &[Waiting]) {
     ScrollArea::vertical().id_salt("used in").auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
         let look = Look::of(ui);
         let width = ui.available_width();
@@ -314,6 +349,12 @@ fn list(ui: &mut Ui, cx: &Cx<'_>, draws: &Draws, cells: &[Cell], elsewhere: &[Ce
                     stand.used_in.out.insert(name);
                 }
             }),
+            Some(cell::Did::Take(name)) => {
+                if let Some(one) = waiting.iter().find(|one| one.glyph == name) {
+                    let params = json!({ "glyph": one.glyph, "layer": one.layer, "components": [one.component], "form": one.form });
+                    cx.run("component.setForm", params);
+                }
+            }
             None => {}
         }
     });

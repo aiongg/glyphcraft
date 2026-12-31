@@ -9,6 +9,7 @@ pub mod clipboard_route;
 pub mod clipboard_scale;
 pub mod component;
 pub mod component_describe;
+pub mod component_forms;
 pub mod component_instance;
 pub mod construction;
 pub mod decompose;

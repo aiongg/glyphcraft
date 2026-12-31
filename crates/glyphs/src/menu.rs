@@ -238,7 +238,17 @@ fn menu_rows(ui: &mut Ui, cx: &Cx<'_>, list: &List, facts: &Facts, opened: &dyn 
             "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, facts)),
             "add-form" => submenu(ui, row.label, |ui| {
                 let Some(font) = cx.font().filter(|_| any) else { return };
-                if let Some(form) = draw(ui, cx, &Right::default(), &forms::rows(font, glyphs)) {
+                // A letter that glyphs are built of has places; other glyphs have their usual forms.
+                thread_local! {
+                    static PLACES: glyphcraft_widgets::Asked = Default::default();
+                }
+                let mut right = Right::default();
+                if let [glyph] = glyphs {
+                    right = Right { number: "21.2.11", glyph: glyph.clone(), ..right };
+                    PLACES.with(|places| forms::places(places, ui, cx, &mut right));
+                }
+                let rows = forms::place_rows(&right.forms).unwrap_or_else(|| forms::rows(font, glyphs));
+                if let Some(form) = draw(ui, cx, &right, &rows) {
                     forms::add_and_pick(cx, glyphs.to_vec(), form);
                 }
             }),

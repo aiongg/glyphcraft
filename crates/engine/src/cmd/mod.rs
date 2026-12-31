@@ -44,6 +44,7 @@ mod compat_view;
 pub(crate) use glyphcraft_engine_export::cmd::compile;
 use glyphcraft_engine_export::cmd::compile_export;
 use glyphcraft_engine_glyphs::cmd::component;
+use glyphcraft_engine_glyphs::cmd::component_forms;
 mod crash_reports;
 use glyphcraft_engine_glyphs::cmd::decompose;
 use glyphcraft_engine_masters::cmd::custom_param_editor;
@@ -677,6 +678,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     tt_debug::specs,
     metrics_files::specs,
     component::specs,
+    component_forms::specs,
     replace_part::specs,
     mark_places::specs,
     overlay::specs,

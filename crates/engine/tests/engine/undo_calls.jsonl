@@ -876,3 +876,7 @@
 {"run":["dimensions.fillTargets",{}],"after":[["path.addPath",{"glyph":"A","nodes":[{"x":100,"y":0},{"x":200,"y":0},{"x":200,"y":700},{"x":100,"y":700}]}],["dimensions.addCut",{"glyph":"A","from":[-50,350],"to":[600,350]}]]}
 {"run":["dimensions.clearTargets",{}],"after":[["path.addPath",{"glyph":"A","nodes":[{"x":100,"y":0},{"x":200,"y":0},{"x":200,"y":700},{"x":100,"y":700}]}],["dimensions.addCut",{"glyph":"A","from":[-50,350],"to":[600,350]}],["dimensions.fillTargets",{}]]}
 {"run":["colorPalette.moveColor",{"index":1,"to":0}],"after":[["colorPalette.addColor",{"color":"#FF0000"}],["colorPalette.addColor",{"color":"#00FF00"}]]}
+{"font":"korean","made":[["glyph.newGlyph",{"name":"uni3131","unicodes":[12593]}],["path.addPath",{"glyph":"uni3131","nodes":[{"x":200,"y":100},{"x":520,"y":100},{"x":520,"y":700},{"x":200,"y":700}]}],["glyph.newGlyph",{"name":"uni314F","unicodes":[12623]}],["path.addPath",{"glyph":"uni314F","nodes":[{"x":200,"y":100},{"x":520,"y":100},{"x":520,"y":700},{"x":200,"y":700}]}],["glyph.newGlyph",{"name":"uniAC00","unicodes":[44032]}],["glyph.createComposite",{"glyph":"uniAC00"}]]}
+{"run":["glyph.addForm",{"glyph":"uniAC00","component":0,"place":"initial/right"}],"on":"korean"}
+{"run":["glyph.setFormPlaces",{"glyph":"uni3131.right","places":[]}],"on":"korean","after":[["glyph.addForm",{"glyph":"uniAC00","component":0,"place":"initial/right"}]]}
+{"run":["component.setForm",{"glyph":"uniAC00","components":[0],"form":"uni3131"}],"on":"korean","after":[["glyph.addForm",{"glyph":"uniAC00","component":0,"place":"initial/right"}]]}

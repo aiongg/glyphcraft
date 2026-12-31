@@ -20,11 +20,12 @@ use glyphcraft_kit::engine::model::shown_metrics::glyph_slant;
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::list::{self, Node};
-use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, menu_row_why, submenu};
+use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, menu_row_why, menu_valued, submenu};
 use glyphcraft_kit::{Cx, Fit, Front, Tool, Value, json, plain};
 use glyphcraft_tools::guide_drag::italic_guide_angle;
 use glyphcraft_tools::{Selection, side_view};
 
+use crate::Asked;
 use crate::acting::{masters_left_out, users};
 use crate::code_place::show_languages;
 use crate::color_rows::color_rows;
@@ -71,6 +72,8 @@ pub struct Right {
     pub line: Option<To>,
     /// What the engine says about the rows: [`Right::ask`] fills it in.
     pub items: Value,
+    /// The answer of `glyph.formPlaces` about it: [`forms::places`] asks.
+    pub forms: Value,
 }
 
 impl Right {
@@ -149,6 +152,9 @@ pub enum Act {
     /// The color labels, for these glyphs.
     Colors(Vec<String>),
     Rows(Vec<Option<Line>>),
+    /// The form for one place of a letter (`glyph.addForm`): its parameters, how many glyphs have the letter there and
+    /// whether the font has the form.
+    Form(Value, u64, bool),
     /// What only the one that shows the menu can do: [`draw`] gives it back.
     Own(&'static str),
 }
@@ -430,6 +436,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             )
         }
         "show-in-glyphs-view" => line(row.label, Some(Act::Show(vec![glyph.clone()]))),
+        "add-form" if right.number == "21.2.3" => forms::place_line(row.label, right),
         "add-form" => line(row.label, Some(Act::Rows(forms::rows(font, std::slice::from_ref(glyph))))),
         "open-in-new-tab" if right.number == "21.2.10" => line(row.label, Some(Act::Open(vec![glyph.clone()]))),
         "open-in-new-tab" => {
@@ -596,6 +603,11 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                     }
                 }
             }),
+            Some(act @ Act::Form(_, count, made)) => {
+                if menu_valued(ui, &line.label, *made, &count.to_string()) {
+                    carry_out(cx, right, act);
+                }
+            }
             act => {
                 let picked = match line.checked {
                     Some(on) => menu_check(ui, &line.label, Some(on)),
@@ -658,6 +670,7 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
             cx.work(move |session, desk, stand| run_steps(session, desk, stand, &step));
         }
         Act::Open(names) => open(cx, names.clone(), right.master.clone()),
+        Act::Form(params, ..) => forms::add_form(cx, params.clone()),
         Act::Show(names) => show_in_glyphs(cx, names.clone()),
         Act::Inside(shape, glyph) => {
             let (shape, glyph) = (*shape, glyph.clone());
@@ -755,6 +768,7 @@ pub enum What {
 #[derive(Default)]
 pub struct ShapeMenu {
     right: Rc<RefCell<Option<(egui::Id, Right)>>>,
+    places: Asked,
 }
 
 impl ShapeMenu {
@@ -784,8 +798,9 @@ impl ShapeMenu {
             }
         }
         let right = self.right.borrow().as_ref().filter(|(id, _)| *id == on.id).map(|(_, right)| right.clone());
-        let Some(right) = right else { return };
+        let Some(mut right) = right else { return };
         context_menu(ui, on, "Row in Layers", |ui| {
+            forms::places(&self.places, ui, cx, &mut right);
             let alt = ui.input(|input| input.modifiers.alt);
             draw(ui, cx, &right, &rows(cx, &right, alt));
             if let What::Shape(index) = what

@@ -49,6 +49,8 @@ pub(crate) struct LockedCut {
 
 #[derive(Default)]
 pub(crate) struct Hand {
+    /// The places of the letter the menu is about.
+    pub places: glyphcraft_widgets::Asked,
     tools: ToolSession,
     /// The tool the session was last given.
     given: Option<&'static str>,

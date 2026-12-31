@@ -144,7 +144,7 @@ mod compared {
 }
 
 /// One query of a part, with its last answer.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Asked(Rc<RefCell<Slot>>);
 
 impl Asked {

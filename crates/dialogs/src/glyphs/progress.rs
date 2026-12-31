@@ -24,6 +24,11 @@ const LOOK: Duration = Duration::from_millis(60);
 /// The name of the step, that of the command for all masters.
 const STEP: &str = "Create Composite (all masters)";
 
+/// The share of the bar for the glyphs as they are counted. The rest is the step that takes them into the font, which isn't
+/// counted and takes about a quarter longer.
+const COUNTED: f64 = 0.45;
+const AFTER: f64 = 1.25;
+
 /// The font with the glyphs built, and the answer of the command.
 type Worked = Result<(Arc<Font>, Value), EngineError>;
 
@@ -42,6 +47,9 @@ struct Running {
     token: Arc<Token>,
     far: Arc<Far>,
     result: Receiver<Worked>,
+    /// When it began, and when the last glyph was counted, in seconds of the window.
+    since: Option<f64>,
+    counted: Option<f64>,
 }
 
 impl Drop for Running {
@@ -70,7 +78,7 @@ impl Running {
             let _ = send.send(answer.and_then(|answer| Ok((made?, answer))));
         };
         std::thread::Builder::new().name("create composite".to_owned()).spawn(work).map_err(|e| e.to_string())?;
-        Ok(Running { id, was, token, far, result })
+        Ok(Running { id, was, token, far, result, since: None, counted: None })
     }
 }
 
@@ -81,6 +89,20 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// How far the whole work is, from 0 to 1: after the last glyph by the time the glyphs took.
+    fn share(&self, now: f64, done: u64, of: u64) -> f64 {
+        let glyphs = (done as f64 / of as f64).clamp(0.0, 1.0);
+        let mut running = self.running.borrow_mut();
+        let Some(running) = running.as_mut() else { return 1.0 };
+        let since = *running.since.get_or_insert(now);
+        if done < of {
+            return glyphs * COUNTED;
+        }
+        let counted = *running.counted.get_or_insert(now);
+        let after = (now - counted) / ((counted - since).max(0.5) * AFTER);
+        COUNTED + (1.0 - COUNTED) * after.clamp(0.0, 0.97)
+    }
+
     /// Gives the font what was built, when the work has ended.
     fn end(&self, cx: &Cx<'_>) {
         let mut running = self.running.borrow_mut();
@@ -140,7 +162,7 @@ impl Part for Progress {
         let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
         ui.painter().rect_filled(all, 3.0, look.track);
         if done > 0 && of > 0 {
-            let share = (done as f64 / of as f64).clamp(0.0, 1.0) as f32;
+            let share = self.share(ui.input(|input| input.time), done, of) as f32;
             let part = all.with_max_x(all.min.x + (all.width() * share).max(6.0));
             ui.painter().rect_filled(part, 3.0, look.fill);
         }

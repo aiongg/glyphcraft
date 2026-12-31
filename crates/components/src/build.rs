@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::{BezPath, Rect, Shape as _};
 use glyphcraft_model::fc_keys::FORM_FOR;
-use glyphcraft_model::plist::Value;
+use glyphcraft_model::plist::{Array, Dict, Value};
 use glyphcraft_model::shown_metrics::{param_number, script_param};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, Master, Review, Shape, Transform, metric};
 
@@ -61,6 +61,8 @@ pub struct Part {
     pub kin: &'static str,
     /// Its place, from the general to the specific: `initial`, `initial/right`, `initial/right/final`.
     pub places: Vec<String>,
+    /// Places that the parts of a [`Made::Shared`] glyph are in too, when it stands here.
+    pub passed: Vec<String>,
     /// The proposed box.
     pub frame: Rect,
     /// The glyph that stands there where nothing is drawn: its name, and its code point when it is the normal drawing.
@@ -86,6 +88,21 @@ pub struct Form {
     pub letter: String,
     /// The places it is drawn for; none for the normal drawing.
     pub places: Vec<String>,
+    /// For a glyph built of a form: that form. It serves no place the form doesn't serve.
+    pub from: Option<String>,
+}
+
+/// A place a letter can have a form for, with what a source says of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offered {
+    pub place: String,
+    pub name: String,
+    /// The ending of a form's glyph name.
+    pub ending: String,
+    /// The many places of one kind, which a menu keeps together: the name of their submenu, else empty.
+    pub group: &'static str,
+    /// How many glyphs of the script have the letter there.
+    pub count: usize,
 }
 
 /// Says what glyphs of one kind consist of.
@@ -95,6 +112,11 @@ pub trait Source {
 
     /// What a glyph is for that doesn't store it: by its code points, or as another app names forms.
     fn stands_for(&self, font: &Font, glyph: &Glyph) -> Vec<Form>;
+
+    /// The places `letter` can have a form for, from the general to the specific.
+    fn places_of(&self, _letter: &str) -> Vec<Offered> {
+        Vec::new()
+    }
 }
 
 /// The sources that come with the app.
@@ -107,7 +129,20 @@ pub fn stored_form(glyph: &Glyph) -> Option<Form> {
     let stored = glyph.info.user_data.get(FORM_FOR)?.as_dict()?;
     let letter = stored.get("letter")?.as_str()?.to_string();
     let places = stored.get("places").and_then(Value::as_array).into_iter().flat_map(|places| places.items.iter());
-    Some(Form { letter, places: places.take(MAX_PLACES).filter_map(Value::as_str).map(str::to_string).collect() })
+    let places = places.take(MAX_PLACES).filter_map(Value::as_str).map(str::to_string).collect();
+    Some(Form { letter, places, from: stored.get("from").and_then(Value::as_str).map(str::to_string) })
+}
+
+/// Stores on a glyph what it is a form for.
+pub fn store_form(glyph: &mut Glyph, form: &Form) {
+    let text = |words: &str| Value::String(words.into());
+    let mut stored = Dict::new();
+    stored.insert("letter", text(&form.letter));
+    stored.insert("places", Value::Array(Array { items: form.places.iter().map(|place| text(place)).collect(), ..Array::default() }));
+    if let Some(from) = &form.from {
+        stored.insert("from", text(from));
+    }
+    glyph.info.user_data.0.insert(FORM_FOR, Value::Dict(stored));
 }
 
 /// One component of a glyph: which glyph, and where it is proposed to stand.
@@ -116,11 +151,15 @@ pub struct Piece {
     pub glyph: String,
     /// The code point of the glyph, when the font lacks it.
     pub code_point: Option<u32>,
-    letter: String,
+    pub letter: String,
+    /// The places of the part it is for.
+    pub places: Vec<String>,
     kin: &'static str,
     frame: Rect,
     /// What to build the glyph of, when nothing is drawn in it.
     pub build: Option<Recipe>,
+    /// What to store on it when it is built: it is a form because a part of it has one.
+    pub form: Option<Form>,
 }
 
 /// The components of one glyph.
@@ -160,10 +199,23 @@ fn components(layer: &Layer) -> impl Iterator<Item = &Component> {
 impl<'a> Builder<'a> {
     pub fn new(font: &'a Font, sources: Vec<Box<dyn Source + 'a>>) -> Self {
         let mut out = Builder { font, sources, forms: HashMap::new(), normal: HashMap::new(), letters: HashMap::new(), models: HashMap::new() };
+        let stored: HashMap<&str, Form> = font.glyphs.as_arcs().iter().filter_map(|g| Some((g.name.as_str(), stored_form(g)?))).collect();
         for glyph in font.glyphs.as_arcs() {
             let name = glyph.name.as_str();
-            let known = match stored_form(glyph) {
-                Some(form) => vec![form],
+            let known = match stored.get(name) {
+                Some(form) => {
+                    let mut form = form.clone();
+                    if let Some(from) = &form.from {
+                        let served = stored.get(from.as_str()).map(|from| from.places.as_slice()).unwrap_or_default();
+                        form.places.retain(|place| served.contains(place));
+                        // Without a place it would count as the normal drawing.
+                        if form.places.is_empty() {
+                            out.letters.entry(name).or_default().push(form.letter);
+                            continue;
+                        }
+                    }
+                    vec![form]
+                }
                 None => out.sources.iter().flat_map(|source| source.stands_for(font, glyph)).collect(),
             };
             for form in known {
@@ -193,6 +245,26 @@ impl<'a> Builder<'a> {
 
     fn recipe(&self, glyph: &Glyph) -> Option<Recipe> {
         self.sources.iter().find_map(|source| source.recipe(glyph))
+    }
+
+    /// What `name` is a drawing of.
+    pub fn letter_of(&self, name: &str) -> Option<&str> {
+        self.letters.get(name)?.first().map(String::as_str)
+    }
+
+    /// The places a letter can have a form for.
+    pub fn places_of(&self, letter: &str) -> Vec<Offered> {
+        self.sources.iter().map(|source| source.places_of(letter)).find(|places| !places.is_empty()).unwrap_or_default()
+    }
+
+    /// The drawn form of a letter for a place.
+    pub fn form_at(&self, letter: &str, place: &str) -> Option<&'a str> {
+        self.first_drawn(self.forms.get(&(letter.to_string(), place.to_string())))
+    }
+
+    /// The normal drawing of a letter.
+    pub fn normal_of(&self, letter: &str) -> Option<&'a str> {
+        self.normal.get(letter).and_then(|names| names.first()).copied()
     }
 
     /// The components of `glyph`; `None` where they are not known.
@@ -225,10 +297,19 @@ impl<'a> Builder<'a> {
             glyph,
             code_point,
             letter: part.letter.clone(),
+            places: part.places.clone(),
             kin: part.kin,
             frame: part.frame,
             build,
+            form: None,
         };
+        if form.is_none()
+            && let Some((name, recipe, of)) = self.derived(part)
+        {
+            let there = self.font.glyph(&name).is_some_and(|g| drawn(g));
+            out.push(Piece { form: Some(of), ..piece(name, None, (!there).then_some(recipe)) });
+            return Some(());
+        }
         match (found, &part.made) {
             (Some(name), _) => out.push(piece(name.to_string(), None, None)),
             (None, Made::Apart(parts)) => {
@@ -244,6 +325,22 @@ impl<'a> Builder<'a> {
             }
         }
         Some(())
+    }
+
+    /// The glyph to build where a part of a shared glyph has a form for a place the glyph itself stands in: its name, what
+    /// it is built of, and what it is a form for.
+    fn derived(&self, part: &Part) -> Option<(String, Recipe, Form)> {
+        let Made::Shared(recipe) = &part.made else { return None };
+        let (place, from) =
+            part.passed.iter().rev().find_map(|place| recipe.parts.iter().find_map(|inner| Some((place, self.form_at(&inner.letter, place)?))))?;
+        let mut recipe = Recipe::clone(recipe);
+        for inner in &mut recipe.parts {
+            inner.places.extend(part.passed.iter().cloned());
+        }
+        let base = self.normal_of(&part.letter).unwrap_or(&part.blank.0);
+        let ending = from.split_once('.').map_or("form", |(_, ending)| ending);
+        let of = Form { letter: part.letter.clone(), places: vec![place.clone()], from: Some(from.to_string()) };
+        Some((format!("{base}.{ending}"), recipe, of))
     }
 
     /// The glyphs among the components of `plan` that have to be built first, each before those that hold it.

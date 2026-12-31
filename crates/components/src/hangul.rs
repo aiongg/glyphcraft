@@ -2,12 +2,15 @@
 //! sides, each without and with a final. ㄲ, ㅐ and ㄺ are glyphs of their own, made of the 24 letters; ㅘ and its kind stand
 //! in two places.
 
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+
 use glyphcraft_geom::Rect;
 use glyphcraft_glyphdata::hangul::{self, Role};
 use glyphcraft_glyphdata::{GlyphData, code_point_name, parse_code_point_name};
 use glyphcraft_model::{Font, Glyph};
 
-use crate::build::{Form, Made, Part, Recipe, Source};
+use crate::build::{Form, Made, Offered, Part, Recipe, Source};
 
 /// The box all boxes here are measured in, with the same room at its left and right: the largest syllables fill it, and only the
 /// branch of ㅏ reaches a little further.
@@ -49,7 +52,13 @@ fn places(role: Role, vowel: u32, closed: bool) -> Vec<String> {
     let end = if closed { "final" } else { "open" };
     let letter = char::from_u32(vowel).unwrap_or_default();
     match role {
-        Role::Initial => vec!["initial".into(), format!("initial/{side}"), format!("initial/{side}/{end}"), format!("initial/{side}/{end}/{letter}")],
+        Role::Initial => vec![
+            "initial".into(),
+            format!("initial/{side}"),
+            format!("initial/{side}/{end}"),
+            format!("initial/{side}/{letter}"),
+            format!("initial/{side}/{end}/{letter}"),
+        ],
         Role::Vowel => vec!["vowel".into(), format!("vowel/{side}"), format!("vowel/{side}/{end}")],
         Role::Final => vec!["final".into(), format!("final/{side}"), format!("final/{side}/{letter}")],
     }
@@ -245,7 +254,8 @@ impl<'d> Hangul<'d> {
 
     fn part(&self, letter: u32, frame: Rect, places: Vec<String>) -> Part {
         let made = hangul::made_of(letter).map_or(Made::Drawn, |two| Made::Shared(Box::new(self.pair(two))));
-        Part { letter: code_point_name(letter), kin: kin(letter), places, frame, blank: (self.data.nice_name(letter), Some(letter)), made }
+        let blank = (self.data.nice_name(letter), Some(letter));
+        Part { letter: code_point_name(letter), kin: kin(letter), places, passed: Vec::new(), frame, blank, made }
     }
 
     /// A letter made of two that stand beside each other.
@@ -260,7 +270,9 @@ impl<'d> Hangul<'d> {
             [frame(65.0, 445.0, first), frame(475.0, 855.0, second)]
         };
         let layout = Some("hangul/pair".to_string());
-        let parts = [first, second].into_iter().zip(frames).map(|(letter, frame)| self.part(letter, frame, Vec::new())).collect();
+        let places = [format!("pair/left/{}", shown(second)), format!("pair/right/{}", shown(first))];
+        let parts =
+            [first, second].into_iter().zip(frames).zip(places).map(|((letter, frame), place)| self.part(letter, frame, vec![place])).collect();
         Recipe { layout, script: "hangul", face: FACE, parts }
     }
 
@@ -304,7 +316,11 @@ impl<'d> Hangul<'d> {
         });
         match (low.zip(below), right.zip(beside)) {
             (Some((low, below)), Some((right, beside))) => {
-                let two = vec![self.part(low, below, of_vowel.clone()), self.part(right, beside, of_vowel.clone())];
+                let with = format!("vowel/both/{}", shown(low));
+                let mut beside_low = self.part(right, beside, of_vowel.clone());
+                beside_low.places.push(with.clone());
+                beside_low.passed.push(with);
+                let two = vec![self.part(low, below, of_vowel.clone()), beside_low];
                 parts.push(Part { made: Made::Apart(two), ..self.part(of.vowel, below.union(beside), of_vowel) });
             }
             (one, other) => parts.extend(one.or(other).map(|(_, frame)| self.part(of.vowel, frame, of_vowel))),
@@ -323,7 +339,9 @@ impl<'d> Hangul<'d> {
             _ => (125.0, 194.0),
         };
         let below = self.part(low, Rect::new(45.0, foot, x0 - 45.0, top), Vec::new());
-        let beside = self.part(right, Rect::new(x0, -78.0, x1, 827.0), Vec::new());
+        let with = format!("vowel/both/{}", shown(low));
+        let mut beside = self.part(right, Rect::new(x0, -78.0, x1, 827.0), vec![with.clone()]);
+        beside.passed.push(with);
         Recipe { layout: Some("hangul/vowel on both sides".into()), script: "hangul", face: FACE, parts: vec![below, beside] }
     }
 }
@@ -342,7 +360,7 @@ impl Source for Hangul<'_> {
     /// A jamo of the block Hangul Jamo is the form for its role: `kiyeokCho-ko` that of every initial ㄱ. An ending that is an
     /// example syllable says more: `kiyeokCho-ko.man` is the initial ㄱ of syllables like 만.
     fn stands_for(&self, _font: &Font, glyph: &Glyph) -> Vec<Form> {
-        let form = |letter: u32, places: Vec<String>| vec![Form { letter: code_point_name(letter), places }];
+        let form = |letter: u32, places: Vec<String>| vec![Form { letter: code_point_name(letter), places, from: None }];
         let role_place = |role: Role| match role {
             Role::Initial => "initial".to_string(),
             Role::Vowel => "vowel".to_string(),
@@ -364,10 +382,119 @@ impl Source for Hangul<'_> {
                 let Some(example) = example.filter(|of| role != Role::Final || of.last.is_some()) else { return Vec::new() };
                 // For the layout of the example, and more so for the vowel it has.
                 let of_example = places(role, example.vowel, example.last.is_some());
-                let general = if role == Role::Final { 1 } else { 2 };
-                form(letter, of_example.into_iter().skip(general).collect())
+                let places = match role {
+                    Role::Final => of_example.into_iter().skip(1).collect(),
+                    // The layout with and without its vowel; not the vowel in both kinds of syllable.
+                    _ => of_example.into_iter().skip(2).filter(|place| place.contains("/open") || place.contains("/final")).collect(),
+                };
+                form(letter, places)
             }
             (None, Some(_)) => Vec::new(),
         }
+    }
+
+    fn places_of(&self, letter: &str) -> Vec<Offered> {
+        static OFFERED: OnceLock<HashMap<String, Vec<Offered>>> = OnceLock::new();
+        OFFERED.get_or_init(|| self.offered()).get(letter).cloned().unwrap_or_default()
+    }
+}
+
+/// A vowel or consonant as it stands in a place.
+fn shown(letter: u32) -> char {
+    char::from_u32(letter).unwrap_or_default()
+}
+
+/// Counts `part` and what it consists of: `passed` are places of the glyph that holds it.
+fn count(part: &Part, passed: &[String], found: &mut HashSet<(String, String)>) {
+    for place in part.places.iter().chain(passed) {
+        found.insert((part.letter.clone(), place.clone()));
+    }
+    match &part.made {
+        Made::Drawn => {}
+        Made::Shared(recipe) => recipe.parts.iter().for_each(|inner| count(inner, &part.passed, found)),
+        Made::Apart(parts) => parts.iter().for_each(|inner| count(inner, passed, found)),
+    }
+}
+
+/// Where a place sorts among those of its letter, what it is called and how the name of a form ends. `None` for one that
+/// isn't offered.
+fn offer(place: &str) -> Option<((u8, u8, u8, String), String, String)> {
+    let mut steps = place.split('/');
+    let role = steps.next()?;
+    let (side, third, fourth) = (steps.next(), steps.next(), steps.next());
+    let code = |letter: &str| letter.chars().next().map_or_else(String::new, |c| code_point_name(u32::from(c)));
+    if role == "pair" {
+        let other = third?;
+        let (at, word, ending) = if side? == "left" { (0, "Left of", "left") } else { (1, "Right of", "right") };
+        return Some(((3, at, 0, other.into()), format!("{word} {other}"), format!("{ending}_{}", code(other))));
+    }
+    // The vowel together with the end of the syllable is too narrow to offer.
+    if fourth.is_some() {
+        return None;
+    }
+    let order = match role {
+        "initial" => 0,
+        "vowel" => 1,
+        "final" => 2,
+        _ => return None,
+    };
+    let Some(side) = side else {
+        // Every initial or vowel is as good as every one of its places.
+        return (role == "final").then(|| ((order, 0, 0, String::new()), "As Final".into(), "last".into()));
+    };
+    let (at, words) = match (side, role) {
+        ("right", "vowel") => (1, "At the Right"),
+        ("below", "vowel") => (2, "Below"),
+        ("both", "vowel") => (3, "On Both Sides"),
+        ("right", _) => (1, "Vowel at Right"),
+        ("below", _) => (2, "Vowel Below"),
+        ("both", _) => (3, "Vowel on Both Sides"),
+        _ => return None,
+    };
+    let (depth, name, ending, with) = match third {
+        None => (0, words.to_string(), side.to_string(), String::new()),
+        Some("open") => (1, format!("{words}, No Final"), format!("{side}_open"), String::new()),
+        Some("final") => (2, format!("{words}, with Final"), format!("{side}_final"), String::new()),
+        Some(letter) => (3, format!("With {letter}"), format!("with_{}", code(letter)), letter.to_string()),
+    };
+    Some(match role {
+        "final" => ((order, at, depth, with.clone()), format!("As Final, {name}").replace(", With ", ", with "), format!("last_{ending}")),
+        _ => ((order, at, depth, with), name, ending),
+    })
+}
+
+impl Hangul<'_> {
+    /// The places of every letter in all syllables, with how many have it there.
+    fn offered(&self) -> HashMap<String, Vec<Offered>> {
+        let mut counts: HashMap<(String, String), usize> = HashMap::new();
+        let mut found = HashSet::new();
+        for code in 0xac00..=0xd7a3_u32 {
+            let Some(of) = hangul::syllable(code) else { continue };
+            found.clear();
+            self.syllable(of).parts.iter().for_each(|part| count(part, &[], &mut found));
+            for key in found.drain() {
+                let n = counts.entry(key).or_default();
+                *n = n.saturating_add(1);
+            }
+        }
+        let mut sorted: HashMap<String, Vec<_>> = HashMap::new();
+        for ((letter, place), count) in counts {
+            if let Some((order, name, ending)) = offer(&place) {
+                let group = if order.2 == 3 || order.0 == 3 { "With" } else { "" };
+                let group = if place.starts_with("pair/") {
+                    ""
+                } else if order.0 == 2 && order.2 == 3 {
+                    "As Final, with"
+                } else {
+                    group
+                };
+                sorted.entry(letter).or_default().push((order, Offered { place, name, ending, group, count }));
+            }
+        }
+        let in_order = |(letter, mut places): (String, Vec<((u8, u8, u8, String), Offered)>)| {
+            places.sort_by(|a, b| a.0.cmp(&b.0));
+            (letter, places.into_iter().map(|(_, offered)| offered).collect())
+        };
+        sorted.into_iter().map(in_order).collect()
     }
 }

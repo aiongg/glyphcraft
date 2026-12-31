@@ -5,11 +5,12 @@ use std::cell::Cell;
 
 use glyphcraft_kit::controls::{Slide, check, slider_in_row, words};
 use glyphcraft_kit::engine::model::{Layer, Shape};
+use glyphcraft_kit::menu::{menu_letter, menu_words};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Look, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::line as rule;
-use glyphcraft_widgets::fields::Num;
+use glyphcraft_widgets::fields::{Num, SEVERAL};
 
 use super::choice;
 use crate::head::{NUMBER, plain_row, row};
@@ -32,6 +33,7 @@ pub struct Chosen<'a> {
 pub struct Components {
     about: Asked,
     axes: Asked,
+    forms: Asked,
     /// Where the slider of several components stands while it is dragged.
     dragged: Cell<f64>,
 }
@@ -57,6 +59,13 @@ impl Components {
                 anchor(ui, cx, chosen, about);
             }
             strokes(ui, cx, chosen, about);
+        }
+        if chosen.side == "foreground" {
+            let answer =
+                self.forms.get(ui, cx, "component.forms", &json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts}));
+            if let Some(answer) = answer {
+                form(ui, cx, chosen, &answer);
+            }
         }
     }
 
@@ -160,6 +169,28 @@ fn strokes(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
         if let Some(got) = about["scaleStrokesGot"].as_f64() {
             ui.label(egui::RichText::new(format!("→ {got:.0} %")).color(Look::of(ui).quiet));
         }
+    });
+}
+
+/// The drawing of the letter the components show, with a menu of its others, each with its picture.
+fn form(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, answer: &Value) {
+    let forms: Vec<&str> = answer["forms"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let (Some(font), Some(master)) = (cx.font(), cx.master()) else { return };
+    if forms.len() < 2 {
+        return;
+    }
+    let now = answer["now"].as_str();
+    row(ui, "component", "Form", |ui| {
+        let width = ui.available_width().max(size::control());
+        menu_words(ui, "Form", now.unwrap_or(SEVERAL), width, |ui| {
+            for name in &forms {
+                let outline = font.outline(name, master).ok().map(std::sync::Arc::new);
+                if menu_letter(ui, name, now == Some(name), outline, f32::from(font.units_per_em)) && now != Some(name) {
+                    let params = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts, "form": name});
+                    cx.run("component.setForm", params);
+                }
+            }
+        });
     });
 }
 

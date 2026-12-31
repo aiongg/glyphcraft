@@ -647,7 +647,7 @@ fn rounded(number: f64) -> f64 {
 
 /// The place in another master's layer of the component that is at `at` in one: the same place, or that of the only component
 /// with this base.
-fn alike(layer: &Layer, base: &str, at: usize) -> Option<usize> {
+pub(super) fn alike(layer: &Layer, base: &str, at: usize) -> Option<usize> {
     let is = |at: &usize| component_at(layer, *at).is_some_and(|component| component.glyph == base);
     if is(&at) {
         return Some(at);

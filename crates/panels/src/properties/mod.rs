@@ -5,6 +5,7 @@ mod anchor;
 mod attached;
 mod background;
 mod component;
+mod form;
 mod handle;
 mod image;
 mod line;
@@ -14,6 +15,7 @@ mod width;
 use egui::{Rect, ScrollArea, Stroke, StrokeKind, vec2};
 use glyphcraft_kit::controls::pick;
 use glyphcraft_kit::engine::model::backgrounds::BACKGROUND_SOURCE;
+use glyphcraft_kit::engine::model::fc_keys::FORM_FOR;
 use glyphcraft_kit::engine::model::{Layer, Shape, node_width, width_points};
 use glyphcraft_kit::letters::{BezPath, fit};
 use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, gap, icons, size};
@@ -34,6 +36,7 @@ const PICTURED: usize = 8;
 #[derive(Default)]
 pub struct Properties {
     component: component::Components,
+    places: form::Places,
     attached: attached::Attached,
     image: image::Images,
     background: background::Source,
@@ -53,6 +56,8 @@ enum About<'a> {
     Attached(&'a Layer),
     Picture,
     Anchors,
+    /// Nothing selected in a form of a letter.
+    Form(&'a str),
     /// A background that came from a font.
     Background(&'a Layer),
     /// Something without a field here, with its icon and its name.
@@ -100,6 +105,7 @@ impl Properties {
         let selection = &tab.selection;
         match about {
             About::Nothing | About::Line => {}
+            About::Form(name) => self.places.show(ui, cx, name),
             About::Path(chosen) => {
                 path_head(ui, chosen);
                 self.handle.show(ui, cx, chosen);
@@ -278,6 +284,11 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
     }
     if layer.is_background_layer() && layer.info.user_data.get(BACKGROUND_SOURCE).is_some() {
         return About::Background(layer);
+    }
+    // One that is built of a form has that form's places.
+    let form = cx.font().and_then(|font| font.glyph(glyph)).and_then(|glyph| glyph.info.user_data.get(FORM_FOR)?.as_dict());
+    if form.is_some_and(|form| form.get("from").is_none()) {
+        return About::Form(glyph);
     }
     About::Nothing
 }

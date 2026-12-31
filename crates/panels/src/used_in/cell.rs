@@ -22,12 +22,16 @@ pub struct Cell {
     pub open: bool,
     /// The link can reach it, so it has a link of its own.
     pub linked: bool,
+    /// It doesn't show the form yet: its sign links it.
+    pub take: bool,
 }
 
 pub enum Did {
     Open(String),
     /// Its link was clicked.
     Turn(String),
+    /// The sign of one that waits was clicked.
+    Take(String),
 }
 
 /// What all cells are drawn with.
@@ -149,12 +153,12 @@ impl Cell {
 
         let corner = Rect::from_min_size(rect.right_bottom() - vec2(SIGN + 3.0, SIGN + 3.0), vec2(SIGN, SIGN));
         let over = ui.rect_contains_pointer(rect);
-        let sign = match (locked, out) {
+        let sign = match (locked, out || self.take) {
             (true, _) => Some(("lock", look.quiet)),
             (false, true) => Some(("link-broken", look.warn)),
             (false, false) => (self.linked && over).then_some(("link", look.quiet)),
         };
-        let turns = self.linked && !locked && sign.is_some();
+        let turns = (self.linked || self.take) && !locked && sign.is_some();
         if let Some((icon, color)) = sign {
             ui.painter().rect_filled(corner.expand(1.0), 3.0, ground);
             glyphcraft_kit::icons::paint(ui.painter(), corner.center(), icon, SIGN, color);
@@ -165,7 +169,7 @@ impl Cell {
         // Why the link leaves it as it is.
         let why = if locked {
             Some("Locked")
-        } else if out && glyph.info.review() == Some(Review::Reviewed) {
+        } else if (out || self.take) && glyph.info.review() == Some(Review::Reviewed) {
             Some("Reviewed")
         } else {
             out.then_some("Left Out")
@@ -173,7 +177,9 @@ impl Cell {
         if let Some(why) = why {
             hint = format!("{hint}  {why}");
         }
-        let did = if response.clicked() && on_sign {
+        let did = if response.clicked() && on_sign && self.take {
+            Some(Did::Take(self.name.clone()))
+        } else if response.clicked() && on_sign {
             Some(Did::Turn(self.name.clone()))
         } else if response.double_clicked() && !self.open {
             Some(Did::Open(self.name.clone()))

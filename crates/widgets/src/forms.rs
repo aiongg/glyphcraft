@@ -3,14 +3,15 @@
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::list::Node;
-use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Tool, json, plain};
+use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Tool, Ui, Value, json, plain};
 
+use crate::Asked;
 use crate::acting;
 use crate::code_place::show_languages;
 use crate::offer::ADD_GLYPHS;
-use crate::shape_menu::{Act, Line, line, rows_of, tidy};
+use crate::shape_menu::{Act, Line, Right, line, rows_of, tidy};
 
 /// The ending of a form that starts as a copy of the letter, by its row.
 const COPIES: [(&str, &str); 15] = [
@@ -30,6 +31,9 @@ const COPIES: [(&str, &str); 15] = [
     ("middle", "middle"),
     ("around", "around"),
 ];
+
+/// The most places a menu lists without submenus.
+const MANY: usize = 8;
 
 /// The small figures: their ending, which is also their feature.
 const SMALL: [(&str, &str); 4] =
@@ -78,6 +82,90 @@ fn can(font: &Font, glyphs: &[String], slug: &str) -> bool {
             ending.is_some_and(|ending| lacking(font, glyphs, ending).next().is_some())
         }
     }
+}
+
+/// Asks for the places a form can be added for, of the component or the letter `right` is about.
+pub fn places(asked: &Asked, ui: &Ui, cx: &Cx<'_>, right: &mut Right) {
+    let question = match (right.number, right.shape) {
+        ("21.2.3", Some(shape)) => json!({ "glyph": right.glyph, "layer": right.layer, "component": shape }),
+        ("21.2.11", _) => json!({ "glyph": right.glyph }),
+        _ => return,
+    };
+    let answer = asked.get(ui, cx, "glyph.formPlaces", &question).filter(|answer| *answer.asked == question);
+    right.forms = answer.map_or(Value::Null, |answer| json!({ "question": question, "rows": answer["rows"] }));
+}
+
+/// The rows for the places of a letter, from [`places`]; `None` where it has none.
+pub fn place_rows(forms: &Value) -> Option<Vec<Option<Line>>> {
+    let rows = forms.get("rows")?.as_array().filter(|rows| !rows.is_empty())?;
+    let one = |row: &Value, label: &str| {
+        let mut params = forms.get("question")?.clone();
+        params.as_object_mut()?.insert("place".to_owned(), row.get("place")?.clone());
+        let form = Act::Form(params, row["count"].as_u64().unwrap_or(0), row["form"].is_string());
+        line(label, Some(form))
+    };
+    // Where there are many, those of a kind go into a submenu of their own.
+    let many = rows.len() > MANY;
+    let mut out: Vec<Option<Line>> = Vec::new();
+    let mut groups: Vec<(&str, Vec<Option<Line>>)> = Vec::new();
+    for row in rows {
+        let (Some(name), group) = (row["name"].as_str(), row["group"].as_str().unwrap_or("")) else { continue };
+        if !many || group.is_empty() {
+            out.extend(one(row, name).map(Some));
+            continue;
+        }
+        // Without the words the submenu says.
+        let short = name.strip_prefix(group).map_or(name, str::trim_start);
+        let Some(entry) = one(row, short) else { continue };
+        match groups.iter_mut().find(|(own, _)| *own == group) {
+            Some((_, rows)) => rows.push(Some(entry)),
+            None => groups.push((group, vec![Some(entry)])),
+        }
+    }
+    out.extend(groups.into_iter().map(|(group, rows)| line(group, Some(Act::Rows(rows)))));
+    Some(out)
+}
+
+/// The row of a component: a submenu of its places, or the only one as a row of its own.
+pub fn place_line(label: &str, right: &Right) -> Option<Line> {
+    let mut rows = place_rows(&right.forms)?;
+    match rows.as_mut_slice() {
+        [Some(only)] if matches!(only.act, Some(Act::Form(..))) => {
+            only.label = format!("{label} for {}", only.label);
+            rows.pop().flatten()
+        }
+        _ => line(label, Some(Act::Rows(rows))),
+    }
+}
+
+/// Adds the form, or finds the one there is, and opens it: in place where the component shows it now, else in a new tab.
+pub fn add_form(cx: &Cx<'_>, params: Value) {
+    cx.work(move |session, desk, stand| {
+        let reply = match session.execute("glyph.addForm", &params) {
+            Ok(reply) => reply,
+            Err(e) => return Some(plain(&e)),
+        };
+        let form = reply["form"].as_str()?.to_owned();
+        let shape = params["component"].as_u64().and_then(|at| usize::try_from(at).ok()).filter(|at| {
+            let glyph = session.font().ok().zip(params["glyph"].as_str()).and_then(|(font, name)| font.glyph(name));
+            let layer = glyph.and_then(|glyph| glyph.layers.iter().find(|layer| Some(layer.id.as_str()) == params["layer"].as_str()));
+            matches!(layer.and_then(|layer| layer.shapes.get(*at)), Some(Shape::Component(own)) if own.glyph == form)
+        });
+        match (shape, stand.front) {
+            (Some(shape), Front::Tab(id)) => {
+                if let Some(tab) = desk.tab_mut(id) {
+                    tab.go_inside(shape, form.clone());
+                }
+            }
+            _ => {
+                if let Some(id) = desk.open(std::slice::from_ref(&form)) {
+                    stand.front = Front::Tab(id);
+                }
+            }
+        }
+        let count = reply["glyphs"].as_array().map_or(0, Vec::len);
+        (reply["added"].as_bool() == Some(true)).then(|| format!("Added {form}: {count} glyphs use it"))
+    });
 }
 
 /// A row of Add Form in the menu Glyph.

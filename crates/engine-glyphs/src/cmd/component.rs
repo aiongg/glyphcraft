@@ -557,6 +557,8 @@ fn compose_characters(
     let mut wanted = Vec::with_capacity(names.len());
     let mut lacking: HashMap<String, Option<u32>> = HashMap::new();
     let mut first: Vec<(String, build::Plan)> = Vec::new();
+    // Those that are forms because of their parts.
+    let mut forms: HashMap<String, build::Piece> = HashMap::new();
     let mut seen: HashSet<String> = HashSet::new();
     for name in names {
         crate::work::check()?;
@@ -583,6 +585,9 @@ fn compose_characters(
             // One that is locked, or that the selection builds anyway, is not built for it.
             let open = font.glyph(&piece.glyph).is_none_or(|g| !g.info.locked) && builder.cycle(&piece.glyph, &inner).is_none();
             if open && seen.insert(piece.glyph.clone()) {
+                if piece.form.is_some() {
+                    forms.insert(piece.glyph.clone(), piece.clone());
+                }
                 first.push((piece.glyph, inner));
             }
         }
@@ -602,7 +607,10 @@ fn compose_characters(
             crate::work::advance(1, "characters");
         }
         let Some(mut glyph) = ready.glyph(&name).map(|g| Glyph::clone(g)) else { continue };
-        builder.compose(ready, &mut inks, &mut glyph, &plan);
+        match forms.get(&name).and_then(|piece| super::component_forms::derived(ready, builder, &mut inks, data, piece, &plan)) {
+            Some(made) => glyph = made,
+            None => builder.compose(ready, &mut inks, &mut glyph, &plan),
+        }
         if at < shared {
             // What holds it is placed by its drawing.
             *ready.glyph_mut(&name)? = glyph.clone();

@@ -61,9 +61,13 @@ pub(crate) fn show(ui: &mut Ui, response: &Response, page: &Page<'_>, held: &Hel
         ui.ctx().request_repaint();
     }
     let right = held.borrow().right.clone();
-    let Some(Clicked { right, place, several }) = right else { return };
+    let Some(Clicked { mut right, place, several }) = right else { return };
+    let asked = held.borrow().places.clone();
     let ctx = ui.ctx().clone();
     context_menu(ui, response, "Canvas", |ui| {
+        if several.is_empty() {
+            forms::places(&asked, ui, cx, &mut right);
+        }
         let text = matches!(right.number, "21.2.11" | "21.2.12");
         let lines = if text { text_rows(cx, &right, &several) } else { shape_menu::rows(cx, &right, ui.input(|input| input.modifiers.alt)) };
         match draw(ui, cx, &right, &lines) {
@@ -431,7 +435,10 @@ fn text_row(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow) -> Option<L
         "delete" => line(row.label, Some(Act::Own("delete"))),
         // The clipboard goes to the cursor, which only the Text tool has.
         "paste" => line(row.label, (cx.tool() == Tool::Text).then_some(Act::Own("paste"))),
-        "add-form" => line(row.label, Some(Act::Rows(forms::rows(font, std::slice::from_ref(glyph))))),
+        "add-form" => {
+            let rows = forms::place_rows(&right.forms).unwrap_or_else(|| forms::rows(font, std::slice::from_ref(glyph)));
+            line(row.label, Some(Act::Rows(rows)))
+        }
         "add-guides-on-all-stems" => stem_guides(font, right, std::slice::from_ref(glyph), row.label),
         "open-in-new-tab" => line(row.label, Some(Act::Open(vec![glyph.clone()]))),
         "show-in-glyphs-view" => line(row.label, Some(Act::Show(vec![glyph.clone()]))),

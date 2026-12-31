@@ -484,6 +484,7 @@ rows = [
   { label = "Disable Automatic Alignment", serves = ["5.1.4"], note = "becomes *Enable Automatic Alignment*" },
   { label = "Decompose", serves = ["5.2.8"], note = "one level" },
   { label = "Show All Glyphs That Use This", serves = ["5.2.7"], note = "in a new tab, all in one line" },
+  { label = "Add Form", serves = ["5.5.3"], note = "for a letter that glyphs are built of: a form for one of its places" },
   { line = true },
   { label = "Lock", serves = ["5.2.4", "1.3.8"], note = "becomes *Unlock*" },
 ]
