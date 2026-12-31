@@ -340,7 +340,11 @@ impl<'a> Builder<'a> {
         let base = self.normal_of(&part.letter).unwrap_or(&part.blank.0);
         let ending = from.split_once('.').map_or("form", |(_, ending)| ending);
         let of = Form { letter: part.letter.clone(), places: vec![place.clone()], from: Some(from.to_string()) };
-        Some((format!("{base}.{ending}"), recipe, of))
+        // A drawn glyph of that name that is not this form keeps it.
+        let free = std::iter::once(String::new()).chain((2..100).map(|n| format!("_{n}")));
+        let ours = |name: &String| self.font.glyph(name).is_none_or(|g| !drawn(g) || stored_form(g).is_some_and(|f| f.from.as_deref() == Some(from)));
+        let name = free.map(|n| format!("{base}.{ending}{n}")).find(ours)?;
+        Some((name, recipe, of))
     }
 
     /// The glyphs among the components of `plan` that have to be built first, each before those that hold it.

@@ -170,6 +170,13 @@ several. The name decides only where nothing is stored, and only by the conventi
 `kiyeokJong-ko` are the initial, the vowel and the final; `kiyeokCho-ko.man` is the initial for the place it has in 만. Any other
 ending says nothing.
 
+**Adding a form** (`glyph.addForm`). The source says which places a letter stands in and in how many characters each
+(`glyph.formPlaces`); the commands and the window know none of them. The new glyph is named after the letter and the place, is
+not exported and starts as the letter stands in the glyph it was asked for. A component that showed what the build step chose
+before the new form existed shows what it chooses afterwards, in the box it has; a form chosen by hand (`component.setForm`)
+and *Reviewed* glyphs stay. A glyph made of parts that all share (ㅔ) gets a form of its own when one of its parts (ㅓ) has one
+for the place the glyph is in. `glyph.setFormPlaces` adds and removes places, by the same rule.
+
 **What is replaced.** An empty glyph, and one To Review that holds components alone. Reviewed glyphs and those with a path stay
 and are named in `kept`. What is built is marked To Review.
 

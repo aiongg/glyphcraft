@@ -5,7 +5,7 @@ use std::cell::Cell;
 
 use glyphcraft_kit::controls::{Slide, check, slider_in_row, words};
 use glyphcraft_kit::engine::model::{Layer, Shape};
-use glyphcraft_kit::menu::{menu_letter, menu_words};
+use glyphcraft_kit::menu::{menu_pictured, menu_pictured_words};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Look, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
@@ -180,12 +180,13 @@ fn form(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, answer: &Value) {
         return;
     }
     let now = answer["now"].as_str();
-    row(ui, "component", "Form", |ui| {
+    let em = f32::from(font.units_per_em);
+    let outline = |name: &str| font.outline(name, master).ok().map(std::sync::Arc::new);
+    plain_row(ui, size::control(), |ui| {
         let width = ui.available_width().max(size::control());
-        menu_words(ui, "Form", now.unwrap_or(SEVERAL), width, |ui| {
+        menu_pictured_words(ui, "Form", now.unwrap_or(SEVERAL), now.and_then(outline), em, width, |ui| {
             for name in &forms {
-                let outline = font.outline(name, master).ok().map(std::sync::Arc::new);
-                if menu_letter(ui, name, now == Some(name), outline, f32::from(font.units_per_em)) && now != Some(name) {
+                if menu_pictured(ui, name, now == Some(name), outline(name), em, width) && now != Some(name) {
                     let params = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts, "form": name});
                     cx.run("component.setForm", params);
                 }

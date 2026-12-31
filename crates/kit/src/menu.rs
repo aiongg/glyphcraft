@@ -136,6 +136,53 @@ pub fn menu_letter(ui: &mut Ui, label: &str, on: bool, outline: Option<Arc<BezPa
     row.sample(ThumbAspect::SQUARE, face).show(ui).ran
 }
 
+/// How large a letter is painted, as a share of the height of a line.
+fn paint_letter(painter: &egui::Painter, outline: &BezPath, room: Rect, em: f32, ink: egui::Color32) {
+    let scale = room.height() * 1.2 / em.max(1.0);
+    let bounds = outline.bounding_box();
+    let middle = ((bounds.x0 + bounds.x1) / 2.0) as f32;
+    let at = pos2(room.center().x - middle * scale, room.bottom() - room.height() * 0.2);
+    crate::letters::fill(painter, outline, at, scale, ink);
+}
+
+/// A row with the letter before its name, for a menu `width` wide. `true` when picked.
+pub fn menu_pictured(ui: &mut Ui, label: &str, on: bool, outline: Option<Arc<BezPath>>, em: f32, width: f32) -> bool {
+    let row = MenuItem::new(label.to_owned()).check(on);
+    let Some(outline) = outline else { return row.show(ui).ran };
+    let name = label.to_owned();
+    let face = FacePaint::new(Arc::as_ptr(&outline) as u64, move |cx, room| {
+        let picture = Rect::from_min_size(room.min, vec2(room.height(), room.height()));
+        paint_letter(&cx.painter, &outline, picture, em, cx.ink());
+        let at = pos2(picture.right() + gap::s(), room.center().y);
+        cx.painter.text(at, Align2::LEFT_CENTER, &name, FontId::proportional(size::WORDS), cx.ink());
+    });
+    // The check mark and the edges of the menu take the rest of the width.
+    let ratio = (width - 3.0 * size::control()) / size::WORDS / 1.4;
+    row.sample(ThumbAspect::from_ratio(ratio), face).sample_only().show(ui).ran
+}
+
+/// [`menu_words`] with the letter before the words.
+pub fn menu_pictured_words(ui: &mut Ui, name: &str, words: &str, outline: Option<Arc<BezPath>>, em: f32, width: f32, mut rows: impl FnMut(&mut Ui)) {
+    let (rect, button) = ui.allocate_exact_size(vec2(width, size::control()), Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let look = Look::of(ui);
+    let ground = if button.hovered() { look.hover } else { look.paper };
+    ui.painter().rect(rect, size::RADIUS, ground, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+    let arrow = pos2(rect.right() - gap::s() - 4.0, rect.center().y);
+    crate::icons::paint(ui.painter(), arrow, "chevron-down", 12.0, look.icon);
+    let mut left = rect.left() + gap::s();
+    if let Some(outline) = outline {
+        let side = size::control() * 0.7;
+        let picture = Rect::from_center_size(pos2(left + side / 2.0, rect.center().y), vec2(side, side));
+        paint_letter(ui.painter(), &outline, picture, em, look.text);
+        left = picture.right() + gap::s();
+    }
+    let room = Rect::from_min_max(pos2(left, rect.top()), pos2(arrow.x - gap::s(), rect.bottom()));
+    crate::controls::words_in(ui, room, words, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+    let button = button.on_hover_text(name);
+    let _ = Menu::new(name.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));
+}
+
 /// A row with a small drawing after its name: lines in a square whose sides go from 0 to 1. `true` when it was picked.
 pub fn menu_drawing(ui: &mut Ui, label: &str, lines: Vec<Vec<Pos2>>) -> bool {
     let mut key = DefaultHasher::new();

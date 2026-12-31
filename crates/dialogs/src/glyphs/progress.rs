@@ -95,7 +95,8 @@ impl Progress {
         let mut running = self.running.borrow_mut();
         let Some(running) = running.as_mut() else { return 1.0 };
         let since = *running.since.get_or_insert(now);
-        if done < of {
+        // The last report comes before the last glyph.
+        if done.saturating_add(1) < of {
             return glyphs * COUNTED;
         }
         let counted = *running.counted.get_or_insert(now);

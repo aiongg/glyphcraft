@@ -494,17 +494,18 @@ details = [
 [[group.f]]
 id = "5.5.3"
 name = "Form for a place"
-what = "A drawing of its own for each place, such as 木 at the left."
-how = "Right-click the component › *Add Form › For a Place › Left*"
+what = "A drawing of its own for each place, such as ㄱ beside a vowel."
+how = "Right-click the component › *Add Form › Vowel at Right*"
 when = "v1"
 ref = "ours"
 details = [
-  "The form starts as the component stands there, with its normal stroke thickness.",
-  "The app asks once whether the characters with it at that place take the new form. Those marked *Reviewed* stay unless you tick them.",
-  "*Create Composite* takes the form for the place from then on.",
-  "*Properties* shows which form a component is, with a menu for another one. Its box stays.",
-  "If a form is missing and the drawing had to shrink a lot, the character says so.",
-  "For any component, not only Chinese ones.",
+  "One row for each place the letter stands in, from the general to the specific, with the number of glyphs.",
+  "The form opens in place. It starts as the component stands there, with its normal stroke thickness.",
+  "All glyphs with the letter at that place take it at once, each in its own box, with no question; one Undo. *Reviewed* ones stay: *Used In* lists them, and a click links one.",
+  "*Create Composite* takes the most specific form there is.",
+  "*Properties* of a component has a menu of its forms; its box stays. *Properties* of a form adds and removes its places.",
+  "In the Glyphs view, *Add Form* lists the places of the chosen letter.",
+  "For any script whose source names places. Chinese characters have none yet.",
 ]
 
 [[group.f]]
@@ -520,6 +521,6 @@ details = [
   "Six layouts: the vowel at the right, below or on both sides, each with and without a final.",
   "Correct a layout in one syllable and mark it *Reviewed*: the others follow. *(ours)*",
   "ㄲ, ㅐ, ㅘ and ㄺ are put together from the 24, unless they have a drawing of their own.",
-  "More forms of a letter: *Add Form › For a Place*, such as *Vowel Below*.",
+  "More forms of a letter: *Add Form*, such as *Vowel Below* (5.5.3).",
   "Reviewed syllables and those drawn by hand stay. All at once: progress with *Cancel*, one Undo.",
 ]
