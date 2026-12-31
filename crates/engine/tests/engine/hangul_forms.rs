@@ -106,8 +106,9 @@ fn a_form_of_eo_for_its_place_after_u_reaches_the_syllables_that_hold_it_in_e() 
 }
 
 /// The first place the letter in `component` of `syllable` can have a form for.
-fn place(s: &Session, syllable: char, component: usize) -> String {
-    let rows = s.query("glyph.formPlaces", &json!({"glyph": named(s, syllable), "component": component})).unwrap();
+fn place(s: &mut Session, syllable: char, component: usize) -> String {
+    let glyph = named(s, syllable);
+    let rows = s.query("glyph.formPlaces", &json!({"glyph": glyph, "component": component})).unwrap();
     rows["rows"][0]["place"].as_str().unwrap().to_owned()
 }
 
@@ -129,7 +130,7 @@ fn a_letter_that_is_there_twice_takes_the_form_where_it_stands_whatever_the_orde
     })
     .unwrap();
     set_reviewed(&mut s, &gok);
-    let at = place(&s, '고', 0);
+    let at = place(&mut s, '고', 0);
     let form = add(&mut s, '고', 0, &at)["form"].as_str().unwrap().to_owned();
     let waiting = s.query("glyph.formWaiting", &json!({"glyph": form})).unwrap();
     assert_eq!(waiting["glyphs"][0]["component"], json!(2), "{waiting}");
@@ -148,7 +149,7 @@ fn what_a_form_draws_beyond_the_box_it_was_begun_with_shows_in_every_syllable() 
     let gam = named(&s, '감');
     set_reviewed(&mut s, &gam);
     set_reviewed(&mut plain, &gam);
-    let at = place(&s, '가', 0);
+    let at = place(&mut s, '가', 0);
     let form = add(&mut s, '가', 0, &at)["form"].as_str().unwrap().to_owned();
     s.edit("longer", |f| {
         let mut glyph = f.glyph_mut(&form)?;
@@ -161,8 +162,8 @@ fn what_a_form_draws_beyond_the_box_it_was_begun_with_shows_in_every_syllable() 
     })
     .unwrap();
     run(&mut s, "component.setForm", json!({"glyph": gam, "components": [0], "form": form}));
-    let gan = format!("uni{:04X}", u32::from('간'));
-    run(&mut s, "glyph.addGlyphs", json!({"text": gan}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "간"}));
+    let gan = named(&s, '간');
     run(&mut s, "glyph.createComposite", json!({"glyphs": [gan], "allMasters": true}));
     for c in ['가', '감', '간'] {
         let part = parts(&s, c)[0].clone();
