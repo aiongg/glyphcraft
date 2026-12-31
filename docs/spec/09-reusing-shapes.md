@@ -177,6 +177,16 @@ before the new form existed shows what it chooses afterwards, in the box it has;
 and *Reviewed* glyphs stay. A glyph made of parts that all share (ㅔ) gets a form of its own when one of its parts (ㅓ) has one
 for the place the glyph is in. `glyph.setFormPlaces` adds and removes places, by the same rule.
 
+**The box of a form.** `formFor` also keeps, per master, the box the form was begun with (`boxes`, in the form's own
+coordinates). Building, linking and choosing a form bring that box, not the ink, to the box of the component, so what is drawn
+beyond it, such as a longer branch, shows in every syllable. A glyph built of a form keeps the box of its components.
+- A master without a box, such as one added later, or a form without any, such as one made in another app, goes by its ink.
+- A change of units per em scales the boxes. Transforming the drawing of a form does not move them: it changes what is drawn.
+- A reviewed glyph that shows a form is measured by the same box, so its corrections carry over as with the normal drawing.
+
+A letter that a glyph holds twice (the two ㄱ of 곡) is told apart by where its components stand, each going with the part
+whose proposed box is nearest, in any order of the shapes.
+
 **What is replaced.** An empty glyph, and one To Review that holds components alone. Reviewed glyphs and those with a path stay
 and are named in `kept`. What is built is marked To Review.
 
