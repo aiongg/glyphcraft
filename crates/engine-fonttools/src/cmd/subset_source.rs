@@ -69,7 +69,7 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
         return Err(EngineError::Unsupported(format!("subsetting {}: give a compiled font file or a source", input.display())));
     }
     let output = file_io::output_path(input, request, ".subset", None)?;
-    let format = SaveFormat::of_path(&output)
+    let format = SaveFormat::named(&output, file_format)
         .or_else(|| SaveFormat::of_source(file_format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
     if format == SaveFormat::Designspace && !request.in_place {

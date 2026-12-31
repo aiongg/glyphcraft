@@ -831,23 +831,23 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
 /// have no place on disk.
 fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<(Arc<Font>, usize)> {
     if let Some(d) = super::shared::open_document(s, p, what, r)? {
-        return Ok(with_images_on_disk(&d.font, ImageBase::of(d)));
+        return Ok(with_images_on_disk(&d.font, &ImageBase::of(d)));
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let path = std::path::Path::new(r);
         let (font, _) = crate::io::open(path, None)?;
-        let from = ImageBase { path: Some(path), in_ufo: glyphcraft_model::is_ufo_family(font.source.format) };
-        Ok(with_images_on_disk(&font, from))
+        let from = ImageBase::of_file(path, &font);
+        Ok(with_images_on_disk(&font, &from))
     }
     #[cfg(target_arch = "wasm32")]
     Err(crate::EngineError::Io(format!("no open document is called `{r}`")))
 }
 
-fn with_images_on_disk(font: &Font, from: ImageBase<'_>) -> (Arc<Font>, usize) {
+fn with_images_on_disk(font: &Font, from: &ImageBase) -> (Arc<Font>, usize) {
     let mut out = crate::image_carry::keyed(font).unwrap_or_else(|| font.clone());
-    let unfiled = crate::image_carry::settle_on_disk(&mut out, from.path);
-    crate::assets::carry_image_paths(&mut out, from, ImageBase { path: None, in_ufo: false });
+    let unfiled = crate::image_carry::settle_on_disk(&mut out, from.path.as_deref());
+    crate::assets::carry_image_paths(&mut out, from, &ImageBase { path: None, in_ufo: false });
     (Arc::new(out), unfiled)
 }
 

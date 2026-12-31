@@ -473,7 +473,7 @@ fn inspect_source(path: &str, font: &glyphcraft_model::Font, wanted: &[&str]) ->
     out.insert("path".into(), json!(path));
     section(&mut out, wanted, "format", || {
         let kind = match font.source.format {
-            SourceFormat::Native => "glyphcraft",
+            SourceFormat::Native | SourceFormat::NativeFolder => "glyphcraft",
             SourceFormat::Glyphs => "glyphs",
             SourceFormat::GlyphsPackage => "glyphspackage",
             SourceFormat::Ufo => "ufo",

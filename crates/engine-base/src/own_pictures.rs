@@ -3,8 +3,8 @@
 //!
 //! | The font | Where the files go |
 //! |---|---|
-//! | is saved | `<name> images/` beside it |
-//! | was never saved | a folder of the app's own ([`folder`]); a save carries them to `<name> images/` ([`carry`]) |
+//! | is saved | `<name> images/` beside it, or `images/` in it when it is a folder |
+//! | was never saved | a folder of the app's own ([`folder`]); a save carries them there ([`carry`]) |
 //! | is a UFO | its `images/` ([`crate::image_carry::settle`]) |
 //!
 //! Undo takes the layers back and leaves the files, for Redo. The app's own folder is not emptied: steps of Undo and
@@ -42,8 +42,12 @@ pub fn holds(file: &Path) -> bool {
     file.is_absolute() && !file.components().any(|c| c == Component::ParentDir) && file.starts_with(folder())
 }
 
-/// The folder for the images of the font at `path`.
+/// The folder for the images of the font whose image paths start from the folder of `path`
+/// ([`crate::DocState::image_base`]).
 pub fn beside(path: &Path) -> PathBuf {
+    if path.file_name().is_some_and(|name| name == glyphcraft_format::folder::MAIN) {
+        return path.with_file_name(glyphcraft_format::folder::IMAGES);
+    }
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     path.parent().unwrap_or(Path::new("")).join(format!("{stem} images"))
 }
@@ -111,8 +115,8 @@ impl Session {
     /// Nothing is written yet: [`Session::write_pictures`].
     pub fn place_pictures<'p>(&self, pictures: impl IntoIterator<Item = (&'p str, &'p Arc<[u8]>)>) -> Result<(Writes, Vec<String>)> {
         static NUMBER: AtomicU64 = AtomicU64::new(0);
-        let folder = match self.active().and_then(|doc| doc.path.as_deref()) {
-            Some(path) => beside(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())),
+        let folder = match self.active().and_then(|doc| doc.image_base()) {
+            Some(path) => beside(&std::path::absolute(&path).unwrap_or(path)),
             None if cfg!(target_arch = "wasm32") => PathBuf::new(),
             None => {
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
@@ -158,8 +162,8 @@ impl Session {
     }
 }
 
-/// Before `font` is written to `to`, with its image paths told from there: its pictures in [`folder`] go beside it, in
-/// `writes`, and it names them there.
+/// Before `font` is written with its image paths told from the folder of `to`: its pictures in [`folder`] go to its own
+/// folder for images ([`beside`]), in `writes`, and it names them there.
 pub fn carry(font: &mut Font, to: &Path, writes: &mut Writes) -> Result<()> {
     let base = std::path::absolute(to).ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let Some(base) = base else { return Ok(()) };

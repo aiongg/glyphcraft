@@ -64,7 +64,7 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
     if !req.in_place && file_io::resolved(&output) == file_io::resolved(input) {
         return Err(EngineError::Io(format!("the output {} is the input: pass inPlace to replace it", output.display())));
     }
-    let format = if req.in_place { SaveFormat::of_source(file_format) } else { SaveFormat::of_path(&output) }.ok_or_else(|| {
+    let format = if req.in_place { SaveFormat::of_source(file_format) } else { SaveFormat::named(&output, file_format) }.ok_or_else(|| {
         p.bad(format!(
             "{} is not in a format a source is saved in: give an `output` ending in .glyphcraft, .glyphs, .glyphspackage, .ufo or .ufoz",
             output.display()
@@ -116,7 +116,7 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
             std::sync::Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = alignment;
         }
         if !req.in_place && !format.is_ufo() {
-            crate::assets::rebase_image_paths(&mut font, Some(input), &output);
+            crate::assets::rebase_image_paths(&mut font, Some(&crate::io::image_base(input)), &format.image_base(&output));
         }
         let created = file_io::create_output_dir(&req)?;
         let saved = match crate::io::save(&font, &output, format) {

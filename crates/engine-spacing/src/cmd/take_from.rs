@@ -56,16 +56,16 @@ fn version_file(_: &Session, _: &Params, _: &str) -> Result<PathBuf> {
 }
 
 /// `then`, a font of another document, with its images and masks written as `into` reads them.
-fn for_document(then: Arc<Font>, from: ImageBase<'_>, into: &crate::DocState) -> Arc<Font> {
+fn for_document(then: Arc<Font>, from: &ImageBase, into: &crate::DocState) -> Arc<Font> {
     let mut copy = None;
     if !is_ufo_family(into.font.source.format)
         && let Some(mut keyed) = crate::image_carry::keyed(&then)
     {
-        crate::image_carry::settle_on_disk(&mut keyed, from.path);
+        crate::image_carry::settle_on_disk(&mut keyed, from.path.as_deref());
         copy = Some(keyed);
     }
     let mut out = copy.unwrap_or_else(|| Font::clone(&then));
-    carry_image_paths(&mut out, from, ImageBase::of(into));
+    carry_image_paths(&mut out, from, &ImageBase::of(into));
     super::paste_scale::keep_masks(&mut out, &into.font);
     Arc::new(out)
 }
@@ -94,13 +94,13 @@ fn other(s: &Session, p: &Params) -> Result<(Arc<Font>, bool)> {
             return Err(p.bad("`sourceDocument` is the font the glyphs would go into: name another open one"));
         }
         let then = at_units_per_em(Arc::clone(&there.font), units)?.0;
-        return Ok((numbered(for_document(then, ImageBase::of(there), doc), false), false));
+        return Ok((numbered(for_document(then, &ImageBase::of(there), doc), false), false));
     }
     match (path, version) {
         (Some(path), _) => {
             let then = s.other_font(Path::new(path), units)?.font;
-            let from = ImageBase { path: Some(Path::new(path)), in_ufo: is_ufo_family(then.source.format) };
-            Ok((numbered(for_document(then, from, doc), false), false))
+            let from = ImageBase::of_file(Path::new(path), &then);
+            Ok((numbered(for_document(then, &from, doc), false), false))
         }
         (None, Some(id)) => Ok((numbered(s.other_font(&version_file(s, p, id)?, units)?.font, false), true)),
         (None, None) => Ok((numbered(at_units_per_em(Arc::clone(&doc.saved), units)?.0, true), true)),

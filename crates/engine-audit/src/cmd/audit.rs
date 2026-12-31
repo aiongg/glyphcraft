@@ -1022,7 +1022,7 @@ fn load_paths(paths: &[String]) -> Result<Target> {
     let mut files: Vec<std::path::PathBuf> = Vec::new();
     for raw in paths {
         let path = Path::new(raw);
-        let package = ["metainfo.plist", "fontinfo.plist", "font.props"].iter().any(|f| crate::io::is_file(&path.join(f)));
+        let package = crate::io::is_source_folder(path);
         if crate::io::is_folder(path) && !package {
             let mut entries: Vec<std::path::PathBuf> = Vec::new();
             let too_many = || EngineError::Input(format!("the folder {raw} holds more than {MAX_FOLDER_ENTRIES} entries"));

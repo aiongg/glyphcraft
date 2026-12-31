@@ -1,4 +1,4 @@
-//! Saving a font that is a folder of many files: a UFO, a `.glyphspackage`, a designspace with its UFOs.
+//! Saving a font that is a folder of many files: a native one, a UFO, a `.glyphspackage`, a designspace with its UFOs.
 //!
 //! No file system changes many files as one. So a save goes in steps ([`write`]):
 //!
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use glyphcraft_format::output;
 
 use crate::cmd::file_io::resolved;
-use crate::io::{Created, UfoFiles, io_err, safe_join};
+use crate::io::{Created, Look, UfoFiles, io_err, safe_join};
 use crate::{EngineError, Result};
 
 /// What a save does in one folder.
@@ -41,12 +41,19 @@ pub struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    /// The changes that give the folder `root` the `files`: those whose bytes differ, the ones `last` answers yes to after
+    /// The changes that give the folder `root` the `files`; `look` finds those that are there. It is those whose bytes differ, the ones `last` answers yes to after
     /// the others, then the removal of those `stale` answers yes to. Makes the folder.
-    pub fn new(root: &Path, new: bool, files: &'a UfoFiles, last: impl Fn(&str) -> bool, stale: impl Fn(&str) -> bool) -> Result<Plan<'a>> {
+    pub(crate) fn new(
+        root: &Path,
+        new: bool,
+        files: &'a UfoFiles,
+        look: Look,
+        last: impl Fn(&str) -> bool,
+        stale: impl Fn(&str) -> bool,
+    ) -> Result<Plan<'a>> {
         let mut created = Created::default();
         created.folder(root)?;
-        let mut left = crate::io::folder_files(root)?;
+        let mut left = crate::io::folder_files(root, look)?;
         let mut changed = Vec::new();
         for pass in [false, true] {
             let these = files.iter().filter(|(path, bytes)| last(path) == pass && left.get(*path) != Some(*bytes));
@@ -134,6 +141,46 @@ pub fn write(plans: &mut [Plan<'_>], document: Option<(&Path, &[u8])>, keep: &mu
         }
     }
     done.map(|()| document.is_some())
+}
+
+/// Puts a new folder with `files` in the place of the file `path`. The folder is made whole beside it, so the file is there
+/// until the folder is, and comes back when the run around the save fails.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn replace_file(path: &Path, files: &UfoFiles, keep: &mut dyn FnMut()) -> Result<()> {
+    static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if output::diverted(path) {
+        return Ok(output::plan_folder(path, files)?);
+    }
+    let n = NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let temp = path.with_file_name(format!(".{name}.{}-{n}.tmp", std::process::id()));
+    crate::io::write_allowed(&temp)?;
+    let mut created = Created::default();
+    created.folder(&temp)?;
+    let mut batch = glyphcraft_format::Batch::default();
+    let mut written = Vec::new();
+    for (rel, bytes) in files {
+        step();
+        let target = safe_join(&temp, rel)?;
+        if let Some(folder) = target.parent() {
+            created.folder(folder)?;
+        }
+        batch.add(&target, bytes)?;
+        written.push(target);
+    }
+    batch.put(step)?;
+    glyphcraft_format::flush_folders(&written)?;
+    keep();
+    step();
+    output::put(&temp, path).map_err(|e| io_err("write", path, e))?;
+    glyphcraft_format::written::record(path);
+    Ok(glyphcraft_format::flush_folders(&[path.to_path_buf()])?)
+}
+
+/// The browser has no disk.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn replace_file(path: &Path, _: &UfoFiles, _: &mut dyn FnMut()) -> Result<()> {
+    Err(EngineError::Io(format!("cannot write a font folder to {}: a file is there", path.display())))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

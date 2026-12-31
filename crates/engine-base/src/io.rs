@@ -5,7 +5,7 @@
 //! A source is recognised by its content, never by its file name: a folder with `metainfo.plist`
 //! is a UFO and one with `fontinfo.plist` a `.glyphspackage`, a file that starts with an sfnt,
 //! collection, WOFF or WOFF2 signature is a compiled font, a JSON file whose `format` is
-//! `glyphcraft` is a native file, XML whose root is `<designspace>` a designspace (opened with the
+//! `glyphcraft` is a native file, a folder with a [`FOLDER_MAIN`] a native font as a folder, XML whose root is `<designspace>` a designspace (opened with the
 //! UFOs it names, relative to its folder), a ZIP archive a UFOZ, a bitmap font file (BDF, PCF,
 //! Windows FNT or FON, TeX PK or GF, a Mac bitmap font, or a `.pcf.gz` or `.bdf.gz`) a
 //! bitmap-only font (module `bitmap_font`), and other text that starts with `{` is a `.glyphs`
@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
+use glyphcraft_format::folder;
 use glyphcraft_geom::parallel::{Failure, map};
 use glyphcraft_io_ufo::ufo::FilesFrom;
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
@@ -39,9 +40,18 @@ use crate::{EngineError, Result, folder_save};
 /// Most files read from one package.
 pub const MAX_PACKAGE_FILES: usize = 200_000;
 
+/// The file that makes a folder a native font.
+pub const FOLDER_MAIN: &str = folder::MAIN;
+
+/// The files that make a folder a font.
+const MAINS: [&str; 4] = [FOLDER_MAIN, "metainfo.plist", "fontinfo.plist", "font.props"];
+
 /// The formats a document can be saved in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveFormat {
+    /// A native font as a folder ([`glyphcraft_format::folder`]).
+    Folder,
+    /// A native font as a single file.
     Native,
     Glyphs,
     GlyphsPackage,
@@ -54,6 +64,7 @@ pub enum SaveFormat {
 impl SaveFormat {
     pub fn name(self) -> &'static str {
         match self {
+            SaveFormat::Folder => "glyphcraftfolder",
             SaveFormat::Native => "glyphcraft",
             SaveFormat::Glyphs => "glyphs",
             SaveFormat::GlyphsPackage => "glyphspackage",
@@ -63,8 +74,19 @@ impl SaveFormat {
         }
     }
 
+    /// The ending of its files and folders.
+    pub fn extension(self) -> &'static str {
+        if self == SaveFormat::Folder { SaveFormat::Native.name() } else { self.name() }
+    }
+
+    /// Whether it is GlyphCraft's own, as a single file or as a folder.
+    pub fn is_native(self) -> bool {
+        matches!(self, SaveFormat::Folder | SaveFormat::Native)
+    }
+
     pub fn parse(s: &str) -> Option<Self> {
         match s {
+            "glyphcraftfolder" => Some(SaveFormat::Folder),
             "glyphcraft" => Some(SaveFormat::Native),
             "glyphs" => Some(SaveFormat::Glyphs),
             "glyphspackage" => Some(SaveFormat::GlyphsPackage),
@@ -75,15 +97,38 @@ impl SaveFormat {
         }
     }
 
-    /// The format a path's extension names, in any case: a name typed as `Font.UFO` is a UFO.
+    /// The format a path's extension names, in any case: a name typed as `Font.UFO` is a UFO. Of the two native ones, which
+    /// share theirs, it is the one of a folder where a folder is.
     pub fn of_path(path: &Path) -> Option<Self> {
-        Self::parse(&path.extension()?.to_str()?.to_ascii_lowercase())
+        let format = Self::parse(&path.extension()?.to_str()?.to_ascii_lowercase()).filter(|format| *format != SaveFormat::Folder)?;
+        Some(if format == SaveFormat::Native && is_folder(path) { SaveFormat::Folder } else { format })
+    }
+
+    /// [`SaveFormat::of_path`] for a font whose file has the format `own`: where nothing is yet, a native font keeps its form.
+    pub fn named(path: &Path, own: SourceFormat) -> Option<Self> {
+        let format = Self::of_path(path)?;
+        let keeps = format == SaveFormat::Native && own == SourceFormat::NativeFolder && !glyphcraft_format::output::exists(path);
+        Some(if keeps { SaveFormat::Folder } else { format })
+    }
+
+    /// The format Save As starts with for `doc`: its own, and a folder for a font without a file.
+    pub fn first_for(doc: &crate::DocState) -> Self {
+        // The browser has no folders.
+        let new = if cfg!(target_arch = "wasm32") { SaveFormat::Native } else { SaveFormat::Folder };
+        Self::of_source(doc.file_format()).filter(|own| *own != SaveFormat::Native || doc.path.is_some()).unwrap_or(new)
+    }
+
+    /// The file whose folder the relative image paths of a font at `path` start from: for a font that is a folder itself, the
+    /// folder, so that its images go where it goes.
+    pub fn image_base(self, path: &Path) -> PathBuf {
+        if self == SaveFormat::Folder { path.join(FOLDER_MAIN) } else { path.to_path_buf() }
     }
 
     /// The format a document read from `source` is saved in by default.
     pub fn of_source(source: SourceFormat) -> Option<Self> {
         match source {
             SourceFormat::Native => Some(SaveFormat::Native),
+            SourceFormat::NativeFolder => Some(SaveFormat::Folder),
             SourceFormat::Glyphs => Some(SaveFormat::Glyphs),
             SourceFormat::GlyphsPackage => Some(SaveFormat::GlyphsPackage),
             SourceFormat::Ufo => Some(SaveFormat::Ufo),
@@ -96,14 +141,18 @@ impl SaveFormat {
     /// The formats a person chooses from in Save As, `first` before the others: a save panel starts with the first type and
     /// gives the file its ending.
     pub fn offered(first: SaveFormat) -> Vec<SaveFormat> {
-        let all = [SaveFormat::Native, SaveFormat::Glyphs, SaveFormat::GlyphsPackage, SaveFormat::Ufo, SaveFormat::Ufoz, SaveFormat::Designspace];
-        std::iter::once(first).chain(all.into_iter().filter(|format| *format != first)).collect()
+        use SaveFormat::*;
+        let all = [Folder, Native, Glyphs, GlyphsPackage, Ufo, Ufoz, Designspace];
+        // The browser has no folders.
+        let there = all.into_iter().filter(|format| *format != Folder || cfg!(not(target_arch = "wasm32")));
+        std::iter::once(first).chain(there.filter(|format| *format != first)).collect()
     }
 
     /// What Save As calls the format.
     pub fn label(self) -> &'static str {
         match self {
-            SaveFormat::Native => "GlyphCraft",
+            SaveFormat::Folder => "GlyphCraft",
+            SaveFormat::Native => "GlyphCraft, Single File",
             SaveFormat::Glyphs => "Glyphs",
             SaveFormat::GlyphsPackage => "Glyphs Package",
             SaveFormat::Ufo => "UFO",
@@ -131,6 +180,7 @@ impl SaveFormat {
     /// The model's source format for a document saved in this format.
     pub fn source(self) -> SourceFormat {
         match self {
+            SaveFormat::Folder => SourceFormat::NativeFolder,
             SaveFormat::Native => SourceFormat::Native,
             SaveFormat::Glyphs => SourceFormat::Glyphs,
             SaveFormat::GlyphsPackage => SourceFormat::GlyphsPackage,
@@ -143,7 +193,7 @@ impl SaveFormat {
     /// The format families whose kept data this format writes back.
     fn families(self) -> &'static [Family] {
         match self {
-            SaveFormat::Native => &[Family::Native],
+            SaveFormat::Folder | SaveFormat::Native => &[Family::Native],
             SaveFormat::Glyphs | SaveFormat::GlyphsPackage => &[Family::Glyphs],
             SaveFormat::Ufo | SaveFormat::Ufoz => &[Family::Ufo],
             SaveFormat::Designspace => &[Family::Ufo, Family::Designspace],
@@ -184,6 +234,11 @@ impl Stamp {
             (a, b) => a == b,
         };
         near && self.files == other.files && self.bytes == other.bytes
+    }
+
+    /// When the last of its files was written.
+    pub fn modified(&self) -> Option<SystemTime> {
+        self.modified
     }
 
     /// Whether something in it was written after everything in `other`.
@@ -275,7 +330,9 @@ fn walk(path: &Path, unreadable: fn(std::io::Error) -> std::io::Result<()>) -> s
         return Ok(Stamp { files: 1, bytes: meta.len(), modified: meta.modified().ok() });
     }
     let mut s = Stamp { files: 0, bytes: 0, modified: None };
+    let look = if std::fs::metadata(path.join(FOLDER_MAIN)).is_ok_and(|main| main.is_file()) { FONT } else { EVERYTHING };
     let mut stack = vec![path.to_path_buf()];
+    let root = path;
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir)? {
             let (path, m) = match entry.and_then(|entry| Ok((entry.path(), std::fs::symlink_metadata(entry.path())?))) {
@@ -285,9 +342,12 @@ fn walk(path: &Path, unreadable: fn(std::io::Error) -> std::io::Result<()>) -> s
                     continue;
                 }
             };
+            let of_font = |look: fn(&str) -> bool| relative(root, &path).is_none_or(|rel| look(&rel));
             if m.is_dir() {
-                stack.push(path);
-            } else if m.is_file() {
+                if of_font(look.folder) {
+                    stack.push(path);
+                }
+            } else if m.is_file() && of_font(look.file) {
                 s.files += 1;
                 s.bytes += m.len();
                 s.modified = s.modified.max(m.modified().ok());
@@ -336,8 +396,30 @@ pub fn is_folder(path: &Path) -> bool {
 /// Every regular file in a folder, by path relative to it with `/`. Symlinks are not followed. A
 /// folder in the memory store is read from there.
 pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    read_folder_of(root, EVERYTHING)
+}
+
+/// What a look into a folder takes, by paths relative to it with `/`: which files, and the files of which folders in it.
+#[derive(Clone, Copy)]
+pub(crate) struct Look {
+    file: fn(&str) -> bool,
+    folder: fn(&str) -> bool,
+}
+
+pub(crate) const EVERYTHING: Look = Look { file: |_| true, folder: |_| true };
+/// What a native font that is a folder is read from. Whatever else a person keeps there, such as `.git`, is no part of it.
+pub(crate) const FONT: Look = Look { file: folder::reads, folder: folder::reads_in };
+
+/// `path` in the folder `root`, with `/`; `None` when that is no text.
+fn relative(root: &Path, path: &Path) -> Option<String> {
+    Some(path.strip_prefix(root).ok()?.to_str()?.replace('\\', "/"))
+}
+
+/// [`read_folder`] of the files `look` takes.
+pub(crate) fn read_folder_of(root: &Path, look: Look) -> Result<BTreeMap<String, Vec<u8>>> {
     if glyphcraft_format::output::held_dir(root) {
-        let files = glyphcraft_format::output::held_under(root);
+        let mut files = glyphcraft_format::output::held_under(root);
+        files.retain(|path, _| (look.file)(path));
         if files.len() > MAX_PACKAGE_FILES {
             return Err(EngineError::Input(format!("{} holds more than {MAX_PACKAGE_FILES} files", root.display())));
         }
@@ -355,9 +437,20 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
         for entry in crate::file_access::read_dir(&dir).map_err(|e| read_err("read the folder", &dir, e))? {
             let entry = entry.map_err(|e| read_err("read the folder", &dir, e))?;
             let path = entry.path();
+            let rel = relative(root, &path);
+            // A name that is no text is one of no font of ours, and stops the others.
+            let taken = |look: fn(&str) -> bool| rel.as_deref().map_or_else(|| look("\u{fffd}"), look);
+            if !taken(look.file) && !taken(look.folder) {
+                continue;
+            }
             let meta = std::fs::symlink_metadata(&path).map_err(|e| read_err("read", &path, e))?;
             if meta.is_dir() {
-                stack.push(path);
+                if taken(look.folder) {
+                    stack.push(path);
+                }
+                continue;
+            }
+            if !taken(look.file) {
                 continue;
             }
             // What a killed save left half-written is no part of the font.
@@ -371,8 +464,7 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
             if listed > glyphcraft_format::MAX_BYTES as u64 {
                 return Err(glyphcraft_format::FormatError::TooLarge(usize::try_from(listed).unwrap_or(usize::MAX)).into());
             }
-            let rel = path.strip_prefix(root).map_err(|e| EngineError::Internal(e.to_string()))?;
-            let rel = rel.to_str().ok_or_else(|| EngineError::Input(format!("{}: a file name is not UTF-8", path.display())))?.replace('\\', "/");
+            let rel = rel.ok_or_else(|| EngineError::Input(format!("{}: a file name is not UTF-8", path.display())))?;
             found.push((rel, path));
         }
     }
@@ -427,8 +519,67 @@ pub fn open_with_format(path: &Path, face: Option<u32>, warnings: &mut Vec<Strin
     let mut native = false;
     let (font, read) = open_source(path, face, &mut native)?;
     warnings.extend(read);
-    let format = if native { SourceFormat::Native } else { font.source.format };
+    let format = if native { native_format(path) } else { font.source.format };
     Ok((font, format))
+}
+
+/// The format of the native font at `path`: a folder or a single file.
+pub fn native_format(path: &Path) -> SourceFormat {
+    if is_folder(path) { SourceFormat::NativeFolder } else { SourceFormat::Native }
+}
+
+/// The font `path` is of: the folder, when `path` is the main file in a native font that is one.
+pub fn font_path(path: PathBuf) -> PathBuf {
+    let main = path.file_name().is_some_and(|name| name.eq_ignore_ascii_case(FOLDER_MAIN)) && is_file(&path);
+    let folder = main.then(|| glyphcraft_format::output::absolute(&path).ok()?.parent().map(Path::to_path_buf)).flatten();
+    folder.filter(|folder| is_font_folder(folder)).unwrap_or(path)
+}
+
+/// The first bytes of the file `path`; none when it cannot be read.
+fn head(path: &Path) -> Vec<u8> {
+    const HEAD: usize = 4096;
+    if let Some(mut bytes) = glyphcraft_format::output::held(path) {
+        bytes.truncate(HEAD);
+        return bytes;
+    }
+    let mut bytes = Vec::new();
+    match crate::file_access::open(path).and_then(|file| file.take(HEAD as u64).read_to_end(&mut bytes)) {
+        Ok(_) => bytes,
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Whether the folder `path` is a native font, also one whose main file is damaged. One that holds a single-file font by the
+/// name of the main file is none.
+pub fn is_font_folder(path: &Path) -> bool {
+    let main = path.join(FOLDER_MAIN);
+    if !is_file(&main) {
+        return false;
+    }
+    let head = head(&main);
+    folder::is_main(&head) || !is_single_native(&head)
+}
+
+/// Whether a file that starts with `head` is a native font in one file.
+fn is_single_native(head: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(head);
+    glyphcraft_format::is_compressed(head) || (is_native(text.trim_start_matches('\u{feff}').trim_start()) && !folder::is_main(head))
+}
+
+/// Whether the folder `path` is a font of any format that is a folder.
+pub fn is_source_folder(path: &Path) -> bool {
+    MAINS.iter().any(|main| is_file(&path.join(main)))
+}
+
+/// [`SaveFormat::image_base`] of the font that is at `path`.
+pub fn image_base(path: &Path) -> PathBuf {
+    if is_font_folder(path) { path.join(FOLDER_MAIN) } else { path.to_path_buf() }
+}
+
+/// The version of the native font at `path`, where that is newer than this build knows.
+pub fn newer_version_at(path: &Path) -> Option<u32> {
+    let main = path.join(FOLDER_MAIN);
+    glyphcraft_format::newer_version(&read_file(if is_file(&main) { &main } else { path }).ok()?)
 }
 
 /// Adds to `reply`, the answer of a command that wrote a source, what its reader left out (`warnings`, before those that
@@ -451,7 +602,7 @@ pub fn report_source(reply: &mut Value, mut read: Vec<String>, losses: Vec<Value
 /// Refuses a file whose extension names another format than its content.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn file_format_of(path: &Path, font: &Font, native: bool) -> Result<SourceFormat> {
-    let format = if native { SourceFormat::Native } else { font.source.format };
+    let format = if native { native_format(path) } else { font.source.format };
     if let (Some(named), Some(read)) = (SaveFormat::of_path(path), SaveFormat::of_source(format))
         && named != read
     {
@@ -489,6 +640,10 @@ fn read_source(
     let held = glyphcraft_format::output::held(path).is_some();
     let held_folder = !held && glyphcraft_format::output::held_dir(path);
     if held_folder || (!held && std::fs::metadata(path).map_err(|e| read_err("open", path, e))?.is_dir()) {
+        if is_font_folder(path) {
+            *native = true;
+            return folder_font(&read_folder_of(path, FONT)?, newer.take());
+        }
         if is_file(&path.join("metainfo.plist")) {
             return ufo_font(&read_folder(path)?);
         }
@@ -501,6 +656,10 @@ fn read_source(
             return sfd_source(path, glyphcraft_io_sfd::read_sfdir(&files));
         }
         return Err(EngineError::Io(format!("{} is a folder but not a font source", path.display())));
+    }
+    let whole = font_path(path.to_path_buf());
+    if whole != path {
+        return read_source(&whole, face, native, metrics_from, newer);
     }
     let bytes = read_file(path)?;
     if glyphcraft_io_ufo::zip::is_zip(&bytes) {
@@ -612,12 +771,25 @@ pub fn turn_truetype_contours(font: &mut Font) {
 /// understands it and `newer` gets that version; without, it is refused.
 fn open_native(bytes: &[u8], newer: Option<&mut Option<u32>>) -> Result<(Font, Vec<String>)> {
     let Some(newer) = newer else { return Ok(glyphcraft_format::load_reporting(bytes)?) };
-    let (font, mut warnings, version) = glyphcraft_format::load_any_version(bytes)?;
+    Ok(noted_version(glyphcraft_format::load_any_version(bytes)?, newer))
+}
+
+/// [`open_native`] for the `files` of a native font that is a folder.
+fn folder_font(files: &folder::Files, newer: Option<&mut Option<u32>>) -> Result<(Font, Vec<String>)> {
+    let read = folder::read(files, newer.is_some())?;
+    Ok(match newer {
+        Some(newer) => noted_version(read, newer),
+        None => (read.0, read.1),
+    })
+}
+
+/// Puts the version of a font that a newer build wrote in `newer`, with a warning.
+fn noted_version((font, mut warnings, version): (Font, Vec<String>, Option<u32>), newer: &mut Option<u32>) -> (Font, Vec<String>) {
     if let Some(version) = version {
         warnings.insert(0, format!("{}; it is view-only: Save As writes another file", newer_than_this(version)));
     }
     *newer = version;
-    Ok((font, warnings))
+    (font, warnings)
 }
 
 /// What a newer native file is told as, naming both versions.
@@ -964,7 +1136,7 @@ impl ParkedFiles {
 /// taken out, to park. The caller then makes `font` one of `format`.
 pub fn place_files(font: &mut Font, format: SaveFormat, parked: Option<&ParkedFiles>) -> (Vec<Value>, Option<ParkedFiles>) {
     let from = font.source.format;
-    let to = if format == SaveFormat::Native { from } else { format.source() };
+    let to = if format.is_native() { from } else { format.source() };
     let (mut losses, mut out, mut keyed) = (Vec::new(), None, from);
     if !font.files.is_empty() && glyphcraft_model::is_ufo_family(from) != glyphcraft_model::is_ufo_family(to) {
         let taken = ParkedFiles { format: from, files: std::mem::take(&mut font.files) };
@@ -1023,7 +1195,7 @@ pub fn keep_advances(font: &mut Font, format: SaveFormat) -> bool {
 /// designspace, which pass them on only where their filter list says so ([`glyphcraft_compile::keep_passed_anchors`]).
 /// The caller then makes `font` one of `format`. Whether anything changed.
 pub fn keep_anchors(font: &mut Font, format: SaveFormat) -> bool {
-    format != SaveFormat::Native && glyphcraft_compile::keep_passed_anchors(font, format.is_ufo())
+    !format.is_native() && glyphcraft_compile::keep_passed_anchors(font, format.is_ufo())
 }
 
 /// Keeps what each master's lists of several parts say (the code pages, the selection bits, the name records) when a
@@ -1048,7 +1220,7 @@ pub fn keep_lists(font: &mut Font, format: SaveFormat) -> bool {
 /// `format`. Whether anything was stated.
 pub fn keep_heights(font: &mut Font, format: SaveFormat) -> bool {
     use glyphcraft_model::is_ufo_family;
-    let changes = format != SaveFormat::Native && is_ufo_family(font.source.format) != is_ufo_family(format.source());
+    let changes = !format.is_native() && is_ufo_family(font.source.format) != is_ufo_family(format.source());
     changes && font.units_per_em != 1000 && font.state_left_out_heights(false)
 }
 
@@ -1056,7 +1228,7 @@ pub fn keep_heights(font: &mut Font, format: SaveFormat) -> bool {
 /// advances, heights, the anchors of its composites and its masters' lists kept ([`keep_advances`],
 /// [`keep_heights`], [`keep_anchors`], [`keep_lists`]), and the losses of that; `None` when nothing changes.
 fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
-    if format == SaveFormat::Native || font.source.format == format.source() {
+    if format.is_native() || font.source.format == format.source() {
         return None;
     }
     let mut font = font.clone();
@@ -1264,11 +1436,11 @@ fn loss_report(font: &Font, format: SaveFormat) -> Vec<Value> {
 
 /// The part of [`loss_report`] that comes before the font information: keys, shapes and layers.
 fn contents_losses(font: &Font, format: SaveFormat) -> Vec<Value> {
-    let mut losses = if format == SaveFormat::Native { Vec::new() } else { losses(font, format.families()) };
+    let mut losses = if format.is_native() { Vec::new() } else { losses(font, format.families()) };
     if format.is_ufo() {
         losses.extend(ufo_layer_losses(font, format == SaveFormat::Designspace));
     }
-    if format != SaveFormat::Native {
+    if !format.is_native() {
         losses.extend(kept_stroke_loss(font));
     }
     losses
@@ -1284,9 +1456,9 @@ fn kept_stroke_loss(font: &Font) -> Option<Value> {
 }
 
 /// The files already in the folder `path`; none when a dry run has not created it.
-pub(crate) fn folder_files(path: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
-    // Both callers write there next, and were allowed to.
-    if is_folder(path) { crate::file_access::unguarded(|| read_folder(path)) } else { Ok(BTreeMap::new()) }
+pub(crate) fn folder_files(path: &Path, look: Look) -> Result<BTreeMap<String, Vec<u8>>> {
+    // The callers write there next, and were allowed to.
+    if is_folder(path) { crate::file_access::unguarded(|| read_folder_of(path, look)) } else { Ok(BTreeMap::new()) }
 }
 
 /// Which files and UFOs that are already there a designspace save may replace. The other formats
@@ -1382,6 +1554,8 @@ pub struct PreparedSave {
 pub enum Body {
     /// A `.glyphcraft` file, made as it is written.
     Native(Box<Font>),
+    /// The files of a native font that is a folder.
+    Folder(folder::Files),
     /// One file, written atomically.
     File(Vec<u8>),
     Ufoz(Vec<u8>),
@@ -1452,6 +1626,10 @@ pub fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: SaveForm
             let pruned = glyphcraft_io_glyphs::without_stale_layouts(font);
             Body::Native(Box::new(pruned.unwrap_or_else(|| font.clone())))
         }
+        SaveFormat::Folder => {
+            let pruned = glyphcraft_io_glyphs::without_stale_layouts(font);
+            Body::Folder(folder::write(pruned.as_ref().unwrap_or(font))?)
+        }
         SaveFormat::Glyphs => Body::File(glyphcraft_io_glyphs::write(&crate::stated_placement::without_notes(font.clone()))?.into_bytes()),
         SaveFormat::GlyphsPackage => Body::Package(glyphcraft_io_glyphs::write_package(&crate::stated_placement::without_notes(font.clone()))?),
         SaveFormat::Ufo => Body::Ufo(ufo()?),
@@ -1489,6 +1667,16 @@ impl PreparedSave {
         matches!(self.body, Body::Native(_) | Body::File(_) | Body::Ufoz(_))
     }
 
+    /// Has the save of a folder write `images` with the font, those that go into it. The others stay in the list.
+    pub fn take_images(&mut self, path: &Path, images: &mut crate::own_pictures::Writes) {
+        let Body::Folder(files) = &mut self.body else { return };
+        images.retain(|(file, bytes)| {
+            let Some(rel) = relative(path, file) else { return true };
+            files.insert(rel, bytes.to_vec());
+            false
+        });
+    }
+
     /// The files, packages and UFOs a save to `path` writes.
     pub fn targets(&self, path: &Path) -> Vec<PathBuf> {
         let dir = path.parent().unwrap_or(Path::new("."));
@@ -1499,7 +1687,12 @@ impl PreparedSave {
     /// data for two spellings of one place, or that would replace a file or UFO `replace` does not cover. [`PreparedSave::write`] checks what the other
     /// formats write.
     pub fn check(&self, path: &Path, replace: &Replace<'_>) -> Result<()> {
-        let Body::Designspace(_, ufos) = &self.body else { return Ok(()) };
+        let ufos = match &self.body {
+            Body::Designspace(_, ufos) => ufos,
+            Body::Folder(_) => return check_font_folder(path),
+            Body::Native(_) => return check_single_native(path),
+            _ => return Ok(()),
+        };
         glyphcraft_format::output::check_clobber(path)?;
         if is_folder(path) {
             return Err(EngineError::Io(format!("cannot write a designspace to {}: it is a folder", path.display())));
@@ -1538,7 +1731,23 @@ impl PreparedSave {
     pub fn write_keeping(self, path: &Path, keep: &mut dyn FnMut()) -> Result<Saved> {
         let losses = self.losses;
         match self.body {
+            Body::Folder(mut files) => {
+                check_font_folder(path)?;
+                let new = !is_font_folder(path);
+                let (ignore, text) = folder::IGNORE;
+                if new && std::fs::symlink_metadata(path.join(ignore)).is_err() {
+                    files.insert(ignore.into(), text.into());
+                }
+                let bytes = files.values().map(Vec::len).sum();
+                if is_file(path) {
+                    folder_save::replace_file(path, &files, keep)?;
+                    return Ok(Saved { bytes, files_written: files.len(), files_removed: 1, losses, left: LeftFiles::default() });
+                }
+                let (written, removed, left) = write_folder(font_plan(path, new, &files)?, keep)?;
+                Ok(Saved { bytes, files_written: written, files_removed: removed, losses, left: LeftFiles::of(left) })
+            }
             Body::Native(font) => {
+                check_single_native(path)?;
                 let bytes = glyphcraft_format::write_atomic_with(path, |out| glyphcraft_format::write_to(&font, out))?;
                 let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
                 Ok(Saved { bytes, files_written: 1, files_removed: 0, losses, left: LeftFiles::default() })
@@ -1596,6 +1805,7 @@ impl PreparedSave {
     pub fn read_back(self, left: &LeftFiles) -> Result<(Font, bool)> {
         let ((font, _), native) = match self.body {
             Body::Native(font) => (open_native(&glyphcraft_format::save(&font)?, None)?, true),
+            Body::Folder(files) => (folder_font(&files, None)?, true),
             Body::File(bytes) => {
                 let text = std::str::from_utf8(&bytes).ok().filter(|_| !glyphcraft_format::is_compressed(&bytes));
                 match text.filter(|text| !is_native(text)) {
@@ -1688,6 +1898,54 @@ pub fn named_ufos(path: &Path) -> Vec<PathBuf> {
     named_ufo_files(path).iter().map(|name| dir.join(name)).collect()
 }
 
+/// Whether the folder `path` holds nothing a person would look for in it: nothing at all, or hidden entries such as `.git`.
+fn is_free(path: &Path) -> bool {
+    let hidden = |entry: std::io::Result<std::fs::DirEntry>| entry.is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with('.'));
+    holds_nothing(path, MAX_EMPTY_DEPTH) || std::fs::read_dir(path).is_ok_and(|mut entries| entries.all(hidden))
+}
+
+/// Refuses to write a native font as a folder to `path` where something else is than such a font, a free folder or a native
+/// font in one file, or where writing is not allowed.
+fn check_font_folder(path: &Path) -> Result<()> {
+    let refuse = |why: &str| Err(EngineError::Io(format!("cannot write a font folder to {}: {why}", path.display())));
+    if glyphcraft_format::output::held_file(path) {
+        return refuse("a file is there");
+    }
+    if is_folder(path) {
+        if !is_font_folder(path) && (glyphcraft_format::output::held_dir(path) || !is_free(path)) {
+            return refuse("the folder is not empty and not a GlyphCraft font");
+        }
+    } else if std::fs::symlink_metadata(path).is_ok() && !(is_file(path) && is_single_native(&crate::file_access::unguarded(|| head(path)))) {
+        return refuse("a file that is no GlyphCraft font is there");
+    }
+    write_allowed(path)?;
+    Ok(glyphcraft_format::output::check_clobber(path)?)
+}
+
+/// Refuses to write a native font in one file over one that is a folder, which can hold more than the font, or over the main
+/// file in one.
+fn check_single_native(path: &Path) -> Result<()> {
+    if is_folder(path) {
+        return Err(EngineError::Io(format!("cannot write a single file to {}: a folder is there; give another name", path.display())));
+    }
+    let whole = crate::file_access::unguarded(|| font_path(path.to_path_buf()));
+    if whole == path {
+        return Ok(());
+    }
+    Err(EngineError::Io(format!("{} is a part of the font {}: give the folder, or another name", path.display(), whole.display())))
+}
+
+/// What gives the native font at the folder `path` its files. The main file, which names others, goes last into a font and
+/// first into a new folder: one without it is no font, and the next save would refuse it after this one was killed.
+fn font_plan<'a>(path: &Path, new: bool, files: &'a UfoFiles) -> Result<folder_save::Plan<'a>> {
+    let named = folder::named_in(&crate::file_access::unguarded(|| read_file(&path.join(FOLDER_MAIN))).unwrap_or_default());
+    let mut plan = folder_save::Plan::new(path, new, files, FONT, |rel| rel == FOLDER_MAIN, |rel| folder::is_stale(rel, &named))?;
+    if new {
+        plan.first(FOLDER_MAIN);
+    }
+    Ok(plan)
+}
+
 /// What gives the `.glyphspackage` at `path` its files: the writing of those whose bytes differ, and the removal of the
 /// glyph files the document no longer has.
 fn package_plan<'a>(path: &Path, files: &'a UfoFiles) -> Result<folder_save::Plan<'a>> {
@@ -1698,7 +1956,7 @@ fn package_plan<'a>(path: &Path, files: &'a UfoFiles) -> Result<folder_save::Pla
     glyphcraft_format::output::check_clobber(path)?;
     let new = !is_file(&path.join("fontinfo.plist"));
     let stale = |rel: &str| rel.starts_with("glyphs/") && rel.ends_with(".glyph");
-    folder_save::Plan::new(path, new, files, |_| false, stale)
+    folder_save::Plan::new(path, new, files, EVERYTHING, |_| false, stale)
 }
 
 /// Does what `plan` says: how many files it wrote and removed, and the other files that are there.
@@ -1808,7 +2066,7 @@ fn ufo_plan<'a>(path: &Path, files: &'a UfoFiles) -> Result<folder_save::Plan<'a
         in_layer && layer_file || strike || STANDARD.contains(&rel)
     };
     let new = !is_file(&path.join("metainfo.plist"));
-    let mut plan = folder_save::Plan::new(path, new, files, is_index, stale)?;
+    let mut plan = folder_save::Plan::new(path, new, files, EVERYTHING, is_index, stale)?;
     if new {
         // A folder without it is no UFO: after a save that was killed the next one would refuse the folder.
         plan.first("metainfo.plist");

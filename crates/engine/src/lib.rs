@@ -104,5 +104,7 @@ fn padded(tag: &str) -> Option<[u8; 4]> {
 #[cfg(not(target_arch = "wasm32"))]
 fn format_named(name: &str) -> Option<glyphcraft_model::SourceFormat> {
     use glyphcraft_model::SourceFormat as F;
-    [F::Native, F::Glyphs, F::GlyphsPackage, F::Ufo, F::Ufoz, F::Designspace, F::Binary].into_iter().find(|f| format_name(*f) == name)
+    [F::Native, F::NativeFolder, F::Glyphs, F::GlyphsPackage, F::Ufo, F::Ufoz, F::Designspace, F::Binary]
+        .into_iter()
+        .find(|f| format_name(*f) == name)
 }

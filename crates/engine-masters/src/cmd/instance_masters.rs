@@ -639,7 +639,7 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         } else {
             crate::image_carry::settle_on_disk(&mut copy, from.path.as_deref())
         };
-        crate::assets::carry_image_paths(&mut copy, ImageBase::of(from), ImageBase::of(into));
+        crate::assets::carry_image_paths(&mut copy, &ImageBase::of(from), &ImageBase::of(into));
         let (their_upm, upm) = (copy.units_per_em, into.font.units_per_em);
         if their_upm != upm {
             copy = glyphcraft_fontinfo::scale::scale_font(&copy, upm).map_err(|e| p.bad(format!("`sources[{n}]`: {e}")))?;
@@ -889,7 +889,11 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     for ((_, f, _), path) in made.iter_mut().zip(&paths) {
-        crate::assets::carry_image_paths(f, from, ImageBase { path: path.as_deref(), in_ufo: from.in_ufo || as_ufo });
+        #[cfg(not(target_arch = "wasm32"))]
+        let path = path.as_deref().zip(format).map(|(path, format)| format.image_base(path));
+        #[cfg(target_arch = "wasm32")]
+        let path = path.clone();
+        crate::assets::carry_image_paths(f, &from, &ImageBase { path, in_ufo: from.in_ufo || as_ufo });
     }
     #[cfg(not(target_arch = "wasm32"))]
     let losses = match (&destination, format) {
@@ -960,7 +964,7 @@ fn target_paths(s: &Session, p: &Params, dir: &std::path::Path, made: &[(String,
     let mut out = Vec::with_capacity(made.len());
     for (name, f, _) in made {
         let stem = file_stem(f, name, &mut taken);
-        let path = dir.join(format!("{stem}.{}", format.name()));
+        let path = dir.join(format!("{stem}.{}", format.extension()));
         let at = resolved(&path);
         if let Some(file) = held.iter().find(|h| at.starts_with(h) || h.starts_with(&at)) {
             return Err(p.bad(format!(

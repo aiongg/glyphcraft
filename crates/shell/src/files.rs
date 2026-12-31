@@ -87,15 +87,15 @@ impl Files {
 /// The dialog has asked about a file that is there already, so that one is replaced; not one whose name was changed here.
 fn saved(path: PathBuf, chosen: Option<SaveFormat>) -> Value {
     let Some(format) = chosen else { return json!({ "path": path, "force": "path" }) };
-    if SaveFormat::of_path(&path) == Some(format) {
+    if SaveFormat::of_path(&path).is_some_and(|named| named.extension() == format.extension()) {
         return json!({ "path": path, "format": format.name(), "force": "path" });
     }
     let named = if SaveFormat::of_path(&path).is_some() {
-        path.with_extension(format.name())
+        path.with_extension(format.extension())
     } else {
         let mut name = path.into_os_string();
         name.push(".");
-        name.push(format.name());
+        name.push(format.extension());
         PathBuf::from(name)
     };
     json!({ "path": named, "format": format.name() })
@@ -155,7 +155,7 @@ impl App {
         let name = format!("{}.{}", doc.file_name(), own.name());
         let request = PickRequest::save("document").title("Save As");
         self.files.offered = SaveFormat::offered(own).into_iter().filter(holds).collect();
-        let request = self.files.offered.iter().fold(request, |request, format| request.filter(format.label(), &[format.name()]));
+        let request = self.files.offered.iter().fold(request, |request, format| request.filter(format.label(), &[format.extension()]));
         let request = request.file_name(name).suggested_extension(own.name());
         self.files.ask(whose, request, For::Font);
     }

@@ -56,7 +56,7 @@ pub fn keep_at(dir: &Path, path: &Path, font: &Font, limits: &Limits, now: u64) 
     let file = folder.join(format!("{now:013}-{n:06}.{EXTENSION}"));
     glyphcraft_format::stage(&file, |out| glyphcraft_format::write_to(font, out)).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
     // The version is listed by the time its content was saved, not the time it was replaced.
-    if let Ok(was) = std::fs::metadata(path).and_then(|meta| meta.modified()) {
+    if let Some(was) = crate::io::stamp(path).and_then(|stamp| stamp.modified()) {
         let _ = std::fs::File::options().write(true).open(&file).and_then(|kept| kept.set_modified(was));
     }
     prune(&folder, limits, now);

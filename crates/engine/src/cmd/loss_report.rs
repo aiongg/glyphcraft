@@ -36,7 +36,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let format = match (export, p.opt_str("format")?) {
         (true, _) => SaveFormat::Ufo,
         (false, Some(f)) => SaveFormat::parse(f).ok_or_else(|| {
-            p.bad(format!("`format` must be \"glyphcraft\", \"glyphs\", \"glyphspackage\", \"ufo\", \"ufoz\" or \"designspace\", got \"{f}\""))
+            p.bad(format!("`format` must be \"glyphcraft\", \"glyphcraftfolder\", \"glyphs\", \"glyphspackage\", \"ufo\", \"ufoz\" or \"designspace\", got \"{f}\""))
         })?,
         (false, None) => own.ok_or_else(|| p.bad("this document is view-only: give the `format` to save it in"))?,
     };
@@ -77,7 +77,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     // The person's own choice, and what it keeps as components is in the private data.
     losses.extend(choice.losses);
     // Asked about by itself (`file.questions`), since the save needs `dropNewer` for it.
-    if !export && format == SaveFormat::Native {
+    if !export && format.is_native() {
         losses.extend(super::file::newer_loss(doc)?.map(|(entry, ..)| entry));
     }
     Ok(json!({

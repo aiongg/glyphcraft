@@ -417,10 +417,10 @@ impl Session {
         }
     }
 
-    /// The absolute folder of the active document, if it has been saved.
+    /// The absolute folder the image paths of the active document start from, if it has been saved.
     #[cfg(not(target_arch = "wasm32"))]
     fn document_folder(&self) -> Option<PathBuf> {
-        let path = self.active()?.path.as_deref()?;
+        let path = self.active()?.image_base()?;
         std::path::absolute(path).ok()?.parent().map(Path::to_path_buf)
     }
 
@@ -536,26 +536,32 @@ fn rebase(font: &mut glyphcraft_model::Font, old_path: Option<&Path>, new_path: 
 }
 
 /// A document's file and whether bare image names in it are files of its UFO's `images/` folder.
-#[derive(Clone, Copy)]
-pub struct ImageBase<'a> {
-    /// `None`: never saved.
-    pub path: Option<&'a Path>,
+#[derive(Clone)]
+pub struct ImageBase {
+    /// The file whose folder the image paths start from ([`crate::DocState::image_base`]). `None`: never saved.
+    pub path: Option<PathBuf>,
     pub in_ufo: bool,
 }
 
-impl<'a> ImageBase<'a> {
-    pub fn of(doc: &'a crate::DocState) -> Self {
+impl ImageBase {
+    pub fn of(doc: &crate::DocState) -> Self {
         let ufo = glyphcraft_model::is_ufo_family;
-        ImageBase { path: doc.path.as_deref(), in_ufo: ufo(doc.file_format()) && ufo(doc.font.source.format) }
+        ImageBase { path: doc.image_base(), in_ufo: ufo(doc.file_format()) && ufo(doc.font.source.format) }
+    }
+
+    /// The base of `font`, read from the file or folder at `path`.
+    pub fn of_file(path: &Path, font: &glyphcraft_model::Font) -> Self {
+        let in_ufo = glyphcraft_model::is_ufo_family(font.source.format);
+        ImageBase { path: Some(crate::io::image_base(path)), in_ufo }
     }
 }
 
 /// Keeps the images of `font`, copied out of the document `from`, naming the same files on disk in the document `to`:
 /// relative to its folder, or absolute when it was never saved. The names of files inside a UFO stay
 /// ([`crate::image_carry::keyed`] takes those along).
-pub fn carry_image_paths(font: &mut glyphcraft_model::Font, from: ImageBase<'_>, to: ImageBase<'_>) {
+pub fn carry_image_paths(font: &mut glyphcraft_model::Font, from: &ImageBase, to: &ImageBase) {
     let folder = |p: &Path| std::path::absolute(p).ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    let (old, new) = (from.path.and_then(folder), to.path.and_then(folder));
+    let (old, new) = (from.path.as_deref().and_then(folder), to.path.as_deref().and_then(folder));
     rewrite_image_paths(font, |stored| {
         if stored.is_empty() || stored.contains('\0') || (from.in_ufo && !crate::image_carry::on_disk(stored)) {
             return None;

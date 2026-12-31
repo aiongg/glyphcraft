@@ -294,7 +294,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
     read.extend(other_read);
     let format = SaveFormat::of_source(base_format)
         .ok_or_else(|| p.bad(format!("{} is in a format that cannot be written; convert it first", base_path.display())))?;
-    if let Some(named) = SaveFormat::of_path(&out_path)
+    if let Some(named) = SaveFormat::named(&out_path, base_format)
         && named != format
     {
         return Err(p.bad(format!(

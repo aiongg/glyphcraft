@@ -381,7 +381,7 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
     let output = file_io::output_path(input, request, ".transformed", None)?;
-    let format = SaveFormat::of_path(&output)
+    let format = SaveFormat::named(&output, file_format)
         .or_else(|| SaveFormat::of_source(file_format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
     if format == SaveFormat::Designspace && !request.in_place {

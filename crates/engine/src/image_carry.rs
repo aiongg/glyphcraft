@@ -22,16 +22,16 @@ pub(crate) struct Carried {
     pub keys: BTreeSet<String>,
 }
 
-/// Writes the images `font`'s layers name in its UFO's `images/` folder into `<name> images/`
-/// beside `to`, and names them there: the changes to `font`, and the files still to write
+/// Writes the images `font`'s layers name in its UFO's `images/` folder into the folder for images that goes with `to`
+/// ([`crate::own_pictures::beside`]), and names them there: the changes to `font`, and the files still to write
 /// ([`write`]). Without `to`, only says which files would leave the UFO. An error when a file would
 /// be written outside the automation write root; nothing is written here.
 pub(crate) fn out_of_ufo(font: &mut Font, to: Option<&Path>) -> Result<Carried> {
     let mut out = Carried::default();
     let folder = to.map(|to| {
-        let stem = to.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let name = format!("{stem} images");
-        (to.parent().unwrap_or(Path::new("")).join(&name), name)
+        let dir = crate::own_pictures::beside(to);
+        let name = dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        (dir, name)
     });
     // By the file's path in the store, its new path; by lower-case name, the file taking it.
     let mut placed: HashMap<String, String> = HashMap::new();

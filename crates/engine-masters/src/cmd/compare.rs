@@ -141,17 +141,16 @@ fn master_of(p: &Params, key: &str, font: &Font, want: Option<&Value>) -> Result
 struct Giving {
     font: Arc<Font>,
     master: String,
-    /// Where its document is, for the files its images name.
+    /// Where its document is.
     path: Option<PathBuf>,
-    in_ufo: bool,
+    images: ImageBase,
 }
 
 fn giving(s: &Session, p: &Params, key: &str) -> Result<Giving> {
     let Some(file) = p.opt_str("file")? else {
         let side = side(s, p, key)?;
         let doc = s.documents().get(side.index).ok_or(EngineError::NoDocument)?;
-        let base = ImageBase::of(doc);
-        return Ok(Giving { font: doc.font.clone(), master: side.master, path: base.path.map(Path::to_path_buf), in_ufo: base.in_ufo });
+        return Ok(Giving { font: doc.font.clone(), master: side.master, path: doc.path.clone(), images: ImageBase::of(doc) });
     };
     let (obj, field) = side_fields(p, key)?;
     if field(obj, "document").is_some() {
@@ -160,8 +159,8 @@ fn giving(s: &Session, p: &Params, key: &str) -> Result<Giving> {
     let path = Path::new(file);
     let font = crate::project::read_font_as_opened(s, path)?;
     let master = master_of(p, key, &font, field(obj, "master"))?;
-    let in_ufo = glyphcraft_model::is_ufo_family(font.source.format);
-    Ok(Giving { font: Arc::new(font), master, path: Some(path.to_path_buf()), in_ufo })
+    let images = ImageBase::of_file(path, &font);
+    Ok(Giving { font: Arc::new(font), master, path: Some(path.to_path_buf()), images })
 }
 
 fn side_json(s: &Session, side: &Side) -> Value {
@@ -668,13 +667,14 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
     if any_glyph {
         let into = s.documents().get(to.index).ok_or(EngineError::NoDocument)?;
         if let Some(mut keyed) = crate::image_carry::keyed(&source) {
-            if !glyphcraft_model::is_ufo_family(into.font.source.format) && crate::image_carry::settle_on_disk(&mut keyed, from.path.as_deref()) > 0 {
+            if !glyphcraft_model::is_ufo_family(into.font.source.format)
+                && crate::image_carry::settle_on_disk(&mut keyed, from.images.path.as_deref()) > 0
+            {
                 unfiled = rows.iter().filter(|row| row.category == Category::Glyph && lacks_file(&keyed, &from.master, &row.key)).collect();
             }
             source = Arc::new(keyed);
         }
-        let base = ImageBase { path: from.path.as_deref(), in_ufo: from.in_ufo };
-        crate::assets::carry_image_paths(Arc::make_mut(&mut source), base, ImageBase::of(into));
+        crate::assets::carry_image_paths(Arc::make_mut(&mut source), &from.images, &ImageBase::of(into));
     }
     let before = s.documents().get(to.index).map(|d| d.revision);
     let taken_from = from.path.as_deref().and_then(Path::file_stem).map_or_else(|| "Other Font".into(), |name| name.to_string_lossy());

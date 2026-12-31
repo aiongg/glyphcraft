@@ -336,7 +336,7 @@ fn push_numbered(
         step,
         label,
         font: before,
-        path: doc.path.clone(),
+        path: doc.image_base(),
         revision,
         renames,
         one_edit: false,
@@ -426,7 +426,7 @@ pub struct HistoryEntry {
     pub step: u64,
     pub label: Arc<str>,
     pub font: Arc<Font>,
-    /// Where the document was saved while `font` was current. Its relative image paths start
+    /// Where the document was saved while `font` was current ([`DocState::image_base`]). Its relative image paths start
     /// from that file's folder; undo and redo rewrite them when the document was saved into
     /// another folder since.
     pub path: Option<PathBuf>,
@@ -649,6 +649,13 @@ impl DocState {
         self.ext::<SavedAs>().map_or(self.font.source.format, |s| s.0)
     }
 
+    /// The file whose folder the relative image paths of the font start from ([`io::SaveFormat::image_base`]); `None` for a
+    /// document that was never saved.
+    pub fn image_base(&self) -> Option<PathBuf> {
+        let path = self.path.as_deref()?;
+        Some(if self.file_format() == glyphcraft_model::SourceFormat::NativeFolder { path.join(io::FOLDER_MAIN) } else { path.to_path_buf() })
+    }
+
     /// Records the format of the document's file, with what the file looks like now.
     pub fn set_file_format(&mut self, format: glyphcraft_model::SourceFormat) {
         self.set_ext(SavedAs(format));
@@ -701,6 +708,7 @@ pub fn format_name(format: glyphcraft_model::SourceFormat) -> &'static str {
     use glyphcraft_model::SourceFormat as F;
     match format {
         F::Native => "glyphcraft",
+        F::NativeFolder => "glyphcraftfolder",
         F::Glyphs => "glyphs",
         F::GlyphsPackage => "glyphspackage",
         F::Ufo => "ufo",
@@ -719,7 +727,7 @@ pub(crate) struct SavedAs(pub glyphcraft_model::SourceFormat);
 pub struct WrittenUfos(pub Vec<String>);
 
 /// Where a font carries the tabs of the window that shows it (11.9).
-pub const TABS_KEY: &str = "com.glyphcraft.tabs";
+pub use glyphcraft_format::folder::TABS_KEY;
 
 /// The tabs a window leaves with its document for the next save to write into the font; `None` when the font is to carry
 /// none. A document without this keeps what its font holds.
@@ -1360,7 +1368,7 @@ impl Session {
         }
         let Some(first) = steps.into_iter().next() else { return Ok(()) };
         let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
-        doc.font = assets::rebased(first.font, first.path.as_deref(), doc.path.as_deref(), ufo);
+        doc.font = assets::rebased(first.font, first.path.as_deref(), doc.image_base().as_deref(), ufo);
         doc.bump_revision();
         let id = doc.id;
         renamed.iter().for_each(|renames| self.font_changes.renamed(id, renames));

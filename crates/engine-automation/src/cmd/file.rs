@@ -13,7 +13,7 @@ use crate::params::Params;
 pub fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.open", p)?;
     let text = p.str("path")?;
-    let path = std::path::PathBuf::from(text);
+    let path = crate::io::font_path(std::path::PathBuf::from(text));
     if crate::project::is_project_file(&path) {
         return super::project::open_project(s, &json!({ "path": text }));
     }
@@ -86,7 +86,7 @@ pub fn open(s: &mut Session, p: &Value) -> Result<Value> {
     // Every reader checks the font it returns.
     s.push_document(font, Some(path.clone()));
     if native {
-        s.doc_mut()?.set_file_format(glyphcraft_model::SourceFormat::Native);
+        s.doc_mut()?.set_file_format(crate::io::native_format(&path));
     }
     if let Some(through) = through {
         s.doc_mut()?.set_ext(through);
@@ -134,7 +134,7 @@ pub fn open(s: &mut Session, p: &Value) -> Result<Value> {
         "unaligned": unaligned, "renamed": renamed,
     });
     if let (Some(version), Some(map)) = (newer, reply.as_object_mut()) {
-        map.insert("format".into(), json!(crate::io::SaveFormat::Native.name()));
+        map.insert("format".into(), json!(crate::format_name(crate::io::native_format(&path))));
         map.insert("newerVersion".into(), json!(version));
     }
     if let (Some(id), Some(map)) = (&module, reply.as_object_mut()) {

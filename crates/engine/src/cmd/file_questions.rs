@@ -205,7 +205,7 @@ fn format_of(doc: &crate::DocState, command: &str, p: &Params, path: Option<&Pat
         "file.exportUfo" => Some(SaveFormat::Ufo),
         "file.saveAs" => match p.opt_str("format")? {
             Some(f) => Some(SaveFormat::parse(f).ok_or_else(|| p.bad(format!("`format`: unknown format `{f}`")))?),
-            None => path.and_then(SaveFormat::of_path),
+            None => path.and_then(|path| SaveFormat::named(path, doc.file_format())),
         },
         _ => match path {
             Some(path) => super::file::named_format(doc, path),
@@ -216,7 +216,6 @@ fn format_of(doc: &crate::DocState, command: &str, p: &Params, path: Option<&Pat
 
 /// The questions before a Save, Save As or UFO export of the active document.
 fn saving(s: &mut Session, command: &str, given: &Map<String, Value>, checked: &Value) -> Result<Vec<Value>> {
-    use crate::io::SaveFormat;
     let p = Params::new("file.questions", checked)?;
     let doc = s.doc()?;
     let (id, title) = (doc.id, doc.title.clone());
@@ -271,7 +270,7 @@ fn saving(s: &mut Session, command: &str, given: &Map<String, Value>, checked: &
         }));
     }
     // Refused without the answer, whatever `strict` says. The newer file itself is never written over.
-    if format == SaveFormat::Native
+    if format.is_native()
         && target != doc.path
         && set(checked, "dropNewer") != Some(&Value::Bool(true))
         && let Some((_, keys, newer)) = super::file::newer_loss(doc)?

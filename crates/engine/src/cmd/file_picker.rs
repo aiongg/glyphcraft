@@ -122,7 +122,7 @@ pub const FONT_EXTENSIONS: [&str; 5] = ["glyphs", "glyphspackage", "ufo", "desig
 /// write back to (a compiled font).
 pub fn save_extension(source: SourceFormat) -> Option<&'static str> {
     match source {
-        SourceFormat::Native => Some(NATIVE_EXTENSION),
+        SourceFormat::Native | SourceFormat::NativeFolder => Some(NATIVE_EXTENSION),
         SourceFormat::Glyphs => Some("glyphs"),
         SourceFormat::GlyphsPackage => Some("glyphspackage"),
         SourceFormat::Ufo => Some("ufo"),
@@ -223,9 +223,10 @@ impl Picker {
 /// each format, its own first; `None` without a document.
 fn save_as(s: &Session, title: &str) -> Option<Picker> {
     let doc = s.active()?;
-    let own = SaveFormat::of_source(doc.file_format()).unwrap_or(SaveFormat::Native);
-    let picker = SaveFormat::offered(own).into_iter().fold(Picker::new("save", "document", title), |picker, f| picker.filter(f.label(), &[f.name()]));
-    Some(picker.named(format!("{}.{}", doc.file_name(), own.name()), own.name()))
+    let own = SaveFormat::first_for(doc);
+    let picker =
+        SaveFormat::offered(own).into_iter().fold(Picker::new("save", "document", title), |picker, f| picker.filter(f.label(), &[f.extension()]));
+    Some(picker.named(format!("{}.{}", doc.file_name(), own.extension()), own.extension()))
 }
 
 fn picker_request(s: &mut Session, raw: &Value) -> Result<Value> {

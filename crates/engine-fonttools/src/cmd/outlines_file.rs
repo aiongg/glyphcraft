@@ -209,8 +209,7 @@ fn expand_folders(p: &Params, inputs: &[&str]) -> Result<Vec<PathBuf>> {
 }
 
 fn is_source_folder(path: &Path) -> bool {
-    path.extension().is_some_and(|x| x.eq_ignore_ascii_case("ufo") || x.eq_ignore_ascii_case("glyphspackage"))
-        || ["metainfo.plist", "fontinfo.plist"].iter().any(|f| path.join(f).is_file())
+    path.extension().is_some_and(|x| x.eq_ignore_ascii_case("ufo") || x.eq_ignore_ascii_case("glyphspackage")) || crate::io::is_source_folder(path)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -536,7 +535,7 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
         font = super::file::with_layer(p, font, name, &mut Vec::new())?;
     }
     let output = file_io::output_path(input, &request, "", None)?;
-    let format = SaveFormat::of_path(&output)
+    let format = SaveFormat::named(&output, file_format)
         .or_else(|| SaveFormat::of_source(file_format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
     let mut glyphs = chosen_in_source(p, &font)?;
@@ -806,7 +805,7 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
         font = super::file::with_layer(p, font, name, &mut Vec::new())?;
     }
     let output = file_io::output_path(input, &request, suffix, None)?;
-    let format = SaveFormat::of_path(&output)
+    let format = SaveFormat::named(&output, file_format)
         .or_else(|| SaveFormat::of_source(file_format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
     let mut glyphs = chosen_in_source(p, &font)?;

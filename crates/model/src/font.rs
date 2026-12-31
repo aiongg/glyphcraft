@@ -111,6 +111,10 @@ pub enum SourceFormat {
     /// Made in GlyphCraft, or read from a `.glyphcraft` file.
     #[default]
     Native,
+    /// A native font whose file is a folder. Only the format of a document's file: a font that was read from one has
+    /// [`SourceFormat::Native`].
+    #[serde(skip)]
+    NativeFolder,
     Glyphs,
     GlyphsPackage,
     Ufo,
@@ -118,6 +122,13 @@ pub enum SourceFormat {
     Ufoz,
     Designspace,
     Binary,
+}
+
+impl SourceFormat {
+    /// Whether it is GlyphCraft's own, as a single file or as a folder.
+    pub fn is_native(self) -> bool {
+        matches!(self, SourceFormat::Native | SourceFormat::NativeFolder)
+    }
 }
 
 /// A font-level metric definition. The masters carry the values ([`Master::metric_values`]).

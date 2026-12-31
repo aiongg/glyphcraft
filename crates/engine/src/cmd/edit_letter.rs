@@ -55,10 +55,10 @@ pub(super) struct Own {
     redo: Vec<(u64, usize)>,
 }
 
-/// `font`, which was current while the document was saved at `path`, with its relative image paths as they are now.
+/// `font`, which was current while the images of the document were told from `path`, with its relative image paths as they are now.
 fn here(doc: &DocState, font: &Arc<Font>, path: Option<&Path>) -> Arc<Font> {
     let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
-    crate::assets::rebased(Arc::clone(font), path, doc.path.as_deref(), ufo)
+    crate::assets::rebased(Arc::clone(font), path, doc.image_base().as_deref(), ufo)
 }
 
 /// The font the entry at `index` of the undo list replaced.

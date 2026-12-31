@@ -216,7 +216,7 @@ pub fn in_folder(out: PathBuf, input: &Path, suffix: &str, extension: &str) -> R
 /// Whether `path` is a folder that holds files, rather than a font stored as a folder.
 fn is_plain_folder(path: &Path) -> bool {
     let font = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ufo") || e.eq_ignore_ascii_case("glyphspackage"));
-    !font && crate::io::is_folder(path) && !output::exists(&path.join("metainfo.plist"))
+    !font && crate::io::is_folder(path) && !crate::io::is_source_folder(path)
 }
 
 /// The file names of the master UFOs the designspace at `path` lists, relative to its folder.
