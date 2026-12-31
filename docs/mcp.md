@@ -178,8 +178,7 @@ next, previous, in a region, recall, path focus). Under `--read-only`, `--allow`
   `render` take no `path`: the server writes no file.
 - A window click is handed to the window over the next frames. Take a `screenshot` to see the
   result.
-- `elements` gives the ids that `click` and `set` take; [Control protocol](control-protocol.md#elements)
-  has the fields of an element and what each kind of element takes.
+- `elements` gives the ids that `click` and `set` take.
 - Open a dialog with `run_command` and `dialog.open`. Without the app the engine keeps the dialog: go on with
   `run_command` and `dialog.set`, `dialog.confirm` or `dialog.cancel`. Under `--allow` or `--deny`, `dialog.open` is
   refused when any command the dialog can run is.
