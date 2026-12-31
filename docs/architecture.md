@@ -298,8 +298,12 @@ source model
 ## File formats (L3)
 
 - **Native** `.glyphcraft`: JSON, `{format, version, generator, font}`, stable key order, two-space
-  indent, written atomically. Readers reject newer versions and oversized files. Planned: optional
-  gzip, an embedded preview, a package (folder) form for version control.
+  indent, written atomically. Readers reject newer versions and oversized files. Planned: an
+  embedded preview.
+- **A native font as a folder**, with the same ending, for version control: `font.glyphcraft`, `order.txt`, a file per
+  glyph, per master's kerning and per feature (`format::folder` lists them). It is the first choice for a new font. A save
+  writes only the files that changed, and leaves alone what isn't the font's. Opening takes the folder or its
+  `font.glyphcraft`.
 - **`.glyphs` 2, 3 and 4 and `.glyphspackage`:** our own reader and writer, on our `plist` crate.
   No Rust crate writes the format, and the one that reads it is lossy by design
   (`docs/spec/30-source-formats.md` § 4). Round trips are byte-exact where the format allows.

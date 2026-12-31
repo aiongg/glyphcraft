@@ -277,7 +277,7 @@
 "14.1.6" = { engine = "complete", window = "complete" }
 "14.1.7" = { engine = "complete", window = "complete" }
 "14.1.8" = { engine = "complete", window = "complete" }
-"14.1.9" = { engine = "none", window = "none" }
+"14.1.9" = { engine = "partial", window = "partial", missing = "Tried on Linux only: the folder as one document on a Mac, and Save As with the system's own file window on each system" }
 "14.2.1" = { engine = "complete", window = "complete" }
 "14.2.2" = { engine = "complete", window = "complete" }
 "14.2.3" = { engine = "complete", window = "complete" }
