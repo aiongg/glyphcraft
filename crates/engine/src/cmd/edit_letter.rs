@@ -336,9 +336,9 @@ fn components_hold(current: &Font, restored: &Font) -> bool {
 }
 
 /// `font` with the glyph called `name` in it replaced by the one `source` has, where `renames` lead from the names of
-/// `source` to those of `font`.
+/// `source` to those of `font`. A renamed glyph keeps the code points it has in `font`: they came with its name.
 fn with_glyph_of(font: &mut Font, name: &str, source: &Font, renames: &[Renamed]) -> Result<()> {
-    let glyph = if renames.is_empty() {
+    let mut glyph = if renames.is_empty() {
         source.glyph(name).map(|g| Glyph::clone(g))
     } else {
         // The component references follow the later renames too.
@@ -349,7 +349,11 @@ fn with_glyph_of(font: &mut Font, name: &str, source: &Font, renames: &[Renamed]
         renamed.glyph(name).map(|g| Glyph::clone(g))
     }
     .ok_or_else(|| EngineError::Disabled("edit.undo".into(), format!("the history holds no glyph `{name}` to put back")))?;
-    *font.glyph_mut(name)? = glyph;
+    let mut current = font.glyph_mut(name)?;
+    if renames.iter().any(|r| r.to == name) {
+        glyph.unicodes.clone_from(&current.unicodes);
+    }
+    *current = glyph;
     Ok(())
 }
 

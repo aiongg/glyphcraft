@@ -681,9 +681,9 @@ pub(super) fn map_glyph(g: &Glyph, mm: &MasterMap) -> Glyph {
     g
 }
 
-/// The shapes of the layers of the masters `ids` and the code points: equal for a glyph that was only renamed.
+/// The shapes of the layers of the masters `ids` and the code points, if any: equal for a glyph that was only renamed.
 /// `None` for an empty glyph without code points, which says nothing about a rename.
-fn fingerprint<'a>(g: &Glyph, ids: impl Iterator<Item = &'a str>) -> Result<Option<String>> {
+fn fingerprint<'a>(g: &Glyph, ids: impl Iterator<Item = &'a str>, codes: bool) -> Result<Option<String>> {
     let mut shapes = Vec::new();
     let mut drawn = false;
     for id in ids {
@@ -695,14 +695,15 @@ fn fingerprint<'a>(g: &Glyph, ids: impl Iterator<Item = &'a str>) -> Result<Opti
             None => shapes.push(Value::Null),
         }
     }
-    if !drawn && g.unicodes.is_empty() {
+    let codes: &[_] = if codes { &g.unicodes } else { &[] };
+    if !drawn && codes.is_empty() {
         return Ok(None);
     }
-    Ok(Some(json!([g.unicodes, shapes]).to_string()))
+    Ok(Some(json!([codes, shapes]).to_string()))
 }
 
-/// Glyphs matched by name, then (with `renames`) the rest by unchanged code points and outlines at the masters both
-/// fonts have: a master only one of them has says nothing about a rename.
+/// Glyphs matched by name, then (with `renames`) the rest by unchanged outlines at the masters both fonts have, and by
+/// unchanged code points where both glyphs have some. A master only one font has says nothing about a rename.
 pub(super) fn pair_glyphs(a: &Font, b: &Font, mm: &MasterMap, renames: bool) -> Result<Pairs> {
     let ka: Vec<String> = a.glyphs.iter().map(|g| g.name.clone()).collect();
     let kb: Vec<String> = b.glyphs.iter().map(|g| g.name.clone()).collect();
@@ -715,24 +716,29 @@ pub(super) fn pair_glyphs(a: &Font, b: &Font, mm: &MasterMap, renames: bool) -> 
     if shared.is_empty() {
         return Ok(pairs);
     }
-    let mut free: HashMap<String, VecDeque<usize>> = HashMap::new();
-    for &(_, ib) in pairs.iter().filter(|p| p.0.is_none()) {
-        let Some(j) = ib else { continue };
-        let Some(g) = glyph_at(b, j) else { continue };
-        if let Some(fp) = fingerprint(g, shared.iter().map(|(_, id)| *id))? {
-            free.entry(fp).or_default().push_back(j);
-        }
-    }
-    if free.is_empty() {
-        return Ok(pairs);
-    }
     let mut taken = BTreeSet::new();
-    for pair in pairs.iter_mut().filter(|p| p.0.is_some() && p.1.is_none()) {
-        let Some(g) = pair.0.and_then(|i| glyph_at(a, i)) else { continue };
-        let Some(fp) = fingerprint(g, shared.iter().map(|(id, _)| *id))? else { continue };
-        if let Some(j) = free.get_mut(&fp).and_then(VecDeque::pop_front) {
-            pair.1 = Some(j);
-            taken.insert(j);
+    // First with the code points, then by the outlines alone: a name that gets an ending (`A.alt`) loses them, and one that
+    // loses its ending gets some. So one of the two glyphs has none then.
+    for codes in [true, false] {
+        let mut free: HashMap<(String, bool), VecDeque<usize>> = HashMap::new();
+        for &(_, ib) in pairs.iter().filter(|p| p.0.is_none()) {
+            let Some(j) = ib.filter(|j| !taken.contains(j)) else { continue };
+            let Some(g) = glyph_at(b, j) else { continue };
+            if let Some(print) = fingerprint(g, shared.iter().map(|(_, id)| *id), codes)? {
+                free.entry((print, g.unicodes.is_empty())).or_default().push_back(j);
+            }
+        }
+        if free.is_empty() {
+            break;
+        }
+        for pair in pairs.iter_mut().filter(|p| p.0.is_some() && p.1.is_none()) {
+            let Some(g) = pair.0.and_then(|i| glyph_at(a, i)) else { continue };
+            let Some(print) = fingerprint(g, shared.iter().map(|(id, _)| *id), codes)? else { continue };
+            let without = g.unicodes.is_empty() == codes;
+            if let Some(j) = free.get_mut(&(print, without)).and_then(VecDeque::pop_front) {
+                pair.1 = Some(j);
+                taken.insert(j);
+            }
         }
     }
     pairs.retain(|p| !(p.0.is_none() && p.1.is_some_and(|j| taken.contains(&j))));

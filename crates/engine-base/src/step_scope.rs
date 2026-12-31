@@ -41,7 +41,7 @@ pub struct StepScope {
     through: Vec<String>,
 }
 
-/// The two glyphs differ in more than their names.
+/// The two glyphs differ in more than their names, and the code points a rename changes with them.
 pub fn drawn_differently(a: &Arc<Glyph>, b: &Arc<Glyph>) -> bool {
     if Arc::ptr_eq(a, b) {
         return false;
@@ -51,6 +51,7 @@ pub fn drawn_differently(a: &Arc<Glyph>, b: &Arc<Glyph>) -> bool {
     }
     let mut a = Glyph::clone(a);
     a.name.clone_from(&b.name);
+    a.unicodes.clone_from(&b.unicodes);
     a != **b
 }
 

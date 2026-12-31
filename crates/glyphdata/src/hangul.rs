@@ -235,7 +235,7 @@ mod tests {
         let letters = |i: char, v: char, f: Option<char>| Some((i as u32, v as u32, f.map(u32::from)));
         assert_eq!(of('가'), letters('ㄱ', 'ㅏ', None));
         assert_eq!(of('한'), letters('ㅎ', 'ㅏ', Some('ㄴ')));
-        assert_eq!(of('쳇'), letters('ㅊ', 'ㅖ', Some('ㅅ')));
+        assert_eq!(of('쳇'), letters('ㅊ', 'ㅔ', Some('ㅅ')));
         assert_eq!(of('힣'), letters('ㅎ', 'ㅣ', Some('ㅎ')));
         assert_eq!(syllable(LAST + 1), None);
         assert_eq!(jamo(0x11AB), Some(('ㄴ' as u32, Role::Final)));

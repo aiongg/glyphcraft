@@ -75,9 +75,11 @@ fn a_syllable_has_its_letters_in_their_layout_and_one_undo_takes_all_back() {
     let letter = |s: &Session, c: char| named(s, c);
     assert_eq!(names(&s, '한'), [letter(&s, 'ㅎ'), letter(&s, 'ㅏ'), letter(&s, 'ㄴ')]);
     let of: Vec<[f64; 4]> = parts(&s, '한').iter().map(|c| ink(&s, c)).collect();
-    assert!(of[0][2] <= of[1][0] && of[2][3] <= of[0][1] && of[2][3] <= of[1][1], "ㅏ beside ㅎ, ㄴ below both: {of:?}");
+    // The stem of ㄴ stands left of ㅏ, which may reach down beside it.
+    assert!(of[0][2] <= of[1][0] && of[2][3] <= of[0][1] && of[2][1] < of[1][1], "ㅏ beside ㅎ, ㄴ below both: {of:?}");
     let of: Vec<[f64; 4]> = parts(&s, '고').iter().map(|c| ink(&s, c)).collect();
-    assert!(of[1][3] <= of[0][1] && of[1][0] < of[0][0] && of[1][2] > of[0][2], "ㅗ below ㄱ and wider: {of:?}");
+    // The stem of ㅗ stands inside ㄱ.
+    assert!(of[1][3] < of[0][3] && of[1][1] < of[0][1] && of[1][0] < of[0][0] && of[1][2] > of[0][2], "ㅗ below ㄱ and wider: {of:?}");
     assert!(parts(&s, '한').iter().all(|c| c.scale_strokes() == 30.0));
     assert_eq!(s.font().unwrap().glyph(&named(&s, '한')).unwrap().info.review(), Some(Review::ToReview));
     // ㄲ is a glyph of its own, made of two ㄱ, and one component; ㅘ stands in two places.

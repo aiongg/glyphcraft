@@ -143,6 +143,7 @@ fn a_renamed_glyph_keeps_its_steps_and_a_font_wide_change_stands_in_the_way() {
     set_width(&mut s, "o", 320.0);
     run(&mut s, "edit.undo", json!({"glyph": "n.alt"}));
     assert_eq!((width(&s, "n.alt"), width(&s, "o")), (n, 320.0));
+    assert!(s.font().unwrap().glyph("n.alt").unwrap().unicodes.is_empty(), "the rename took the code point");
     set_width(&mut s, "n.alt", 330.0);
     run(&mut s, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2000}));
     let history = run(&mut s, "edit.history", json!({"glyph": "n.alt"}));
