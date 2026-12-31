@@ -188,6 +188,7 @@ mod fit_curve_context;
 mod font_convert;
 mod font_diff;
 mod font_fields;
+mod font_folder;
 mod font_record;
 mod font_view;
 mod font_view_rows;

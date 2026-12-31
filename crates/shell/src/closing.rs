@@ -365,6 +365,7 @@ fn saved_at(doc: &DocState) -> Option<String> {
         let Ok(found) = std::fs::metadata(&path) else { continue };
         if found.is_dir() {
             let inside = std::fs::read_dir(&path).into_iter().flatten().filter_map(Result::ok);
+            let inside = inside.filter(|entry| !entry.file_name().as_encoded_bytes().starts_with(b"."));
             left.extend(inside.filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_symlink())).map(|entry| entry.path()));
         } else {
             written = written.max(found.modified().ok());

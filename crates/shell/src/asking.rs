@@ -66,7 +66,7 @@ impl Asking {
                     "designspace" => "Designspace",
                     "glyphs" => ".glyphs",
                     "glyphspackage" => ".glyphspackage",
-                    "glyphcraft" => ".glyphcraft",
+                    "glyphcraft" | "glyphcraftfolder" => ".glyphcraft",
                     _ => "This format",
                 };
                 Dialog::question("losses", format!("{format} can’t keep everything"), WIDTH, buttons)
@@ -197,7 +197,7 @@ impl App {
                     self.file_command(whose, command, params);
                 }
             }
-            "ours" => self.ask_save(whose, Some(SaveFormat::Native)),
+            "ours" => self.ask_save(whose, Some(SaveFormat::for_new())),
             button => {
                 let shapes = asking
                     .body

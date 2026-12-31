@@ -113,9 +113,13 @@ impl SaveFormat {
 
     /// The format Save As starts with for `doc`: its own, and a folder for a font without a file.
     pub fn first_for(doc: &crate::DocState) -> Self {
-        // The browser has no folders.
-        let new = if cfg!(target_arch = "wasm32") { SaveFormat::Native } else { SaveFormat::Folder };
-        Self::of_source(doc.file_format()).filter(|own| *own != SaveFormat::Native || doc.path.is_some()).unwrap_or(new)
+        let own = Self::of_source(doc.file_format()).filter(|own| *own != SaveFormat::Native || doc.path.is_some());
+        own.unwrap_or_else(Self::for_new)
+    }
+
+    /// The native format for a font without a file: a folder. The browser has no folders.
+    pub fn for_new() -> Self {
+        if cfg!(target_arch = "wasm32") { SaveFormat::Native } else { SaveFormat::Folder }
     }
 
     /// The file whose folder the relative image paths of a font at `path` start from: for a font that is a folder itself, the

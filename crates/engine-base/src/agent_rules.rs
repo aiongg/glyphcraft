@@ -239,6 +239,8 @@ const CODE_PARAMS: [&str; 6] = ["Add Class", "Add Prefix", "Add Feature", "Repla
 /// added here and both checks of links see it.
 #[derive(Default)]
 struct Places<'a> {
+    /// The pictures, which have a folder of their own to start from.
+    images: Vec<&'a str>,
     paths: Vec<&'a str>,
     code: Vec<&'a str>,
 }
@@ -248,7 +250,7 @@ impl<'a> Places<'a> {
         let mut places = Places::default();
         for glyph in font.glyphs.as_arcs() {
             let images = glyph.layers.iter().flat_map(crate::assets::images_of);
-            places.paths.extend(images.filter_map(|image| image.path.as_deref()).filter(|p| !crate::assets::is_network_or_device(p)));
+            places.images.extend(images.filter_map(|image| image.path.as_deref()).filter(|p| !crate::assets::is_network_or_device(p)));
         }
         // Prefixes, classes, features and the masters' own code.
         places.code.extend(feature_code(font));
@@ -276,14 +278,12 @@ impl<'a> Places<'a> {
         }
     }
 
-    /// The files named, each by where it leads. A relative path stays relative where there is no `folder` yet. Included
-    /// files are read from `dir`.
-    fn files(&self, folder: Option<&Path>, dir: Option<PathBuf>, changed: &include_files::IncludeTexts) -> HashSet<PathBuf> {
-        let placed = |written: &Path| match folder {
-            Some(folder) => folder.join(written),
-            None => written.to_path_buf(),
-        };
-        let mut files: HashSet<PathBuf> = self.paths.iter().filter(|p| !p.is_empty()).map(|p| placed(Path::new(p))).collect();
+    /// The files named, each by where it leads. A relative path stays relative where there is no `folder` yet, or no `pictures`,
+    /// the folder of the images. Included files are read from `dir`.
+    fn files(&self, folder: Option<&Path>, pictures: Option<&Path>, dir: Option<PathBuf>, changed: &include_files::IncludeTexts) -> HashSet<PathBuf> {
+        let placed = |written: &str, folder: Option<&Path>| folder.map_or_else(|| PathBuf::from(written), |folder| folder.join(written));
+        let mut files: HashSet<PathBuf> = self.paths.iter().filter(|p| !p.is_empty()).map(|p| placed(p, folder)).collect();
+        files.extend(self.images.iter().filter(|p| !p.is_empty()).map(|p| placed(p, pictures)));
         // Read without the folders, so that a file outside them is seen to be linked. Piece by piece: one that does not
         // read hides nothing of the others.
         for code in &self.code {
@@ -310,15 +310,17 @@ pub(crate) type Links = HashMap<Owner, HashSet<PathBuf>>;
 
 fn font_links(doc: &DocState) -> HashSet<PathBuf> {
     let path = doc.path.as_deref().and_then(|p| std::path::absolute(p).ok());
+    let base = doc.image_base().and_then(|p| std::path::absolute(p).ok());
     let folder = path.as_deref().and_then(Path::parent);
+    let pictures = base.as_deref().and_then(Path::parent);
     let dir = path.as_deref().and_then(crate::cmd::source_feature_dir);
-    Places::of_font(&doc.font).files(folder, dir, doc.changed_includes())
+    Places::of_font(&doc.font).files(folder, pictures, dir, doc.changed_includes())
 }
 
 fn project_links(project: &ProjectDoc) -> HashSet<PathBuf> {
     let file = project.data.font.as_deref().or(project.path.as_deref());
     let dir = project.data.font.as_deref().and_then(crate::cmd::source_feature_dir);
-    Places::of_project(&project.data).files(file.and_then(Path::parent), dir, &Default::default())
+    Places::of_project(&project.data).files(file.and_then(Path::parent), None, dir, &Default::default())
 }
 
 /// The links of every open font and project that `of` picks.

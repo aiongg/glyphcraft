@@ -6,7 +6,7 @@ use std::sync::Arc;
 use craft::dialogs::service::{FilePanels, FileService};
 use craft::host::{Files as _, PickId, PickRequest, Picked, Wake};
 use glyphcraft_kit::cx::{FilesAsk, PickAsk};
-use glyphcraft_kit::engine::io::SaveFormat;
+use glyphcraft_kit::engine::io::{SaveFormat, font_path};
 use glyphcraft_kit::{FilePick, Value, json, plain};
 
 use crate::app::App;
@@ -85,8 +85,8 @@ impl Files {
 
 /// What Save As does with the place the system's dialog gave. The format chosen there decides, and the name ends in it.
 /// The dialog has asked about a file that is there already, so that one is replaced; not one whose name was changed here.
-fn saved(path: PathBuf, chosen: Option<SaveFormat>) -> Value {
-    let Some(format) = chosen else { return json!({ "path": path, "force": "path" }) };
+fn saved(path: PathBuf, chosen: Option<SaveFormat>, offered: &[SaveFormat]) -> Value {
+    let Some(format) = chosen.or_else(|| of_name(&path, offered)) else { return json!({ "path": path, "force": "path" }) };
     if SaveFormat::of_path(&path).is_some_and(|named| named.extension() == format.extension()) {
         return json!({ "path": path, "format": format.name(), "force": "path" });
     }
@@ -99,6 +99,16 @@ fn saved(path: PathBuf, chosen: Option<SaveFormat>) -> Value {
         PathBuf::from(name)
     };
     json!({ "path": named, "format": format.name() })
+}
+
+/// The format for a dialog that doesn't say which one was chosen: that of the font that is there, else the first one
+/// `offered` with the ending of the name, since a folder and a single file share theirs.
+fn of_name(path: &Path, offered: &[SaveFormat]) -> Option<SaveFormat> {
+    let named = SaveFormat::of_path(path)?;
+    if path.exists() {
+        return Some(named);
+    }
+    offered.iter().copied().find(|format| format.extension() == named.extension()).or(Some(named))
 }
 
 /// The file window with the title, the kinds of file and the name a part gave.
@@ -149,14 +159,14 @@ impl App {
     /// Asks where to save, with `format` or that of the font's own file chosen. A format that can't hold the font isn't offered.
     pub(crate) fn ask_save(&mut self, whose: Whose, format: Option<SaveFormat>) {
         let Some(doc) = whose.font.and_then(|font| self.doc_of(font)) else { return };
-        let own = format.or_else(|| SaveFormat::of_source(doc.file_format())).unwrap_or(SaveFormat::Native);
+        let own = format.unwrap_or_else(|| SaveFormat::first_for(doc));
         let holds = |format: &SaveFormat| format.check_font(&doc.font).is_ok();
         let own = if holds(&own) { own } else { SaveFormat::Designspace };
-        let name = format!("{}.{}", doc.file_name(), own.name());
+        let name = format!("{}.{}", doc.file_name(), own.extension());
         let request = PickRequest::save("document").title("Save As");
         self.files.offered = SaveFormat::offered(own).into_iter().filter(holds).collect();
         let request = self.files.offered.iter().fold(request, |request, format| request.filter(format.label(), &[format.extension()]));
-        let request = request.file_name(name).suggested_extension(own.name());
+        let request = request.file_name(name).suggested_extension(own.extension());
         self.files.ask(whose, request, For::Font);
     }
 
@@ -180,7 +190,7 @@ impl App {
 
     fn picked_for_part(&mut self, whose: Whose, picked: Picked, then: PickAsk) {
         let path = match picked {
-            Picked::Paths(paths) => paths.into_iter().next(),
+            Picked::Paths(paths) => paths.into_iter().next().map(font_path),
             Picked::Saved { path, .. } => Some(path),
             Picked::Failed(e) | Picked::Unavailable(e) => return self.say(whose.window, e),
             _ => None,
@@ -198,7 +208,7 @@ impl App {
 
     fn picked_files(&mut self, whose: Whose, picked: Picked, then: FilesAsk) {
         let files = match picked {
-            Picked::Paths(files) if !files.is_empty() => files,
+            Picked::Paths(files) if !files.is_empty() => files.into_iter().map(font_path).collect(),
             Picked::Failed(e) | Picked::Unavailable(e) => return self.say(whose.window, e),
             _ => return,
         };
@@ -231,7 +241,7 @@ impl App {
             }
             Picked::Saved { path, file_type } => {
                 let chosen = file_type.and_then(|at| self.files.offered.get(at)).copied();
-                self.file_command(whose, "file.saveAs", saved(path, chosen));
+                self.file_command(whose, "file.saveAs", saved(path, chosen, &self.files.offered));
             }
             Picked::Failed(e) | Picked::Unavailable(e) => {
                 self.save_given_up();
@@ -278,7 +288,11 @@ mod tests {
         }
         assert!(app.notices.is_empty(), "{:?}", app.notices);
         assert_ne!(std::fs::read(&path).unwrap(), b"not this");
-        assert_eq!(saved(path, Some(SaveFormat::Glyphs))["path"], json!(folder.join("Old.glyphs")));
+        assert_eq!(saved(path.clone(), Some(SaveFormat::Glyphs), &[])["path"], json!(folder.join("Old.glyphs")));
+        // A dialog that doesn't say which was chosen: the form that is there, else the first one offered.
+        let offered = SaveFormat::offered(SaveFormat::Folder);
+        assert_eq!(saved(path, None, &offered)["format"], json!("glyphcraft"));
+        assert_eq!(saved(folder.join("New.glyphcraft"), None, &offered)["format"], json!("glyphcraftfolder"));
         std::fs::remove_dir_all(folder).unwrap();
     }
 

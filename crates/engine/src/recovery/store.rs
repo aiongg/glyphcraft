@@ -17,7 +17,7 @@ use std::time::{Duration, SystemTime};
 use glyphcraft_format::FormatError;
 use glyphcraft_model::SourceFormat;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::OpenedThrough;
 
@@ -45,7 +45,7 @@ pub struct Meta {
     pub original: Option<PathBuf>,
     /// The format of the document's file; `None` for a project. This record and the next count as none when they make
     /// no sense, so the rest of the sidecar is still read.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "or_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "read_format", serialize_with = "write_format")]
     pub format: Option<SourceFormat>,
     /// The format module `original` was opened through.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "or_none")]
@@ -69,6 +69,24 @@ pub struct Entry {
     pub saved: SystemTime,
     /// The copy.
     pub path: PathBuf,
+}
+
+/// How the sidecar names the format of a font that is a folder, which the model gives no name.
+const FOLDER_FORMAT: &str = "nativeFolder";
+
+fn write_format<S: Serializer>(format: &Option<SourceFormat>, to: S) -> Result<S::Ok, S::Error> {
+    match format {
+        Some(SourceFormat::NativeFolder) => to.serialize_str(FOLDER_FORMAT),
+        format => format.serialize(to),
+    }
+}
+
+fn read_format<'de, D: Deserializer<'de>>(from: D) -> Result<Option<SourceFormat>, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    if value.as_str() == Some(FOLDER_FORMAT) {
+        return Ok(Some(SourceFormat::NativeFolder));
+    }
+    Ok(serde_json::from_value(value).ok())
 }
 
 fn or_none<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Option<T>, D::Error> {

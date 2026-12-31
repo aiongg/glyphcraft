@@ -305,11 +305,13 @@ fn reorder_source(font: &mut glyphcraft_model::Font, order: &[String]) -> Result
 fn save_source(p: &Params<'_>, path: &std::path::Path, font: &glyphcraft_model::Font, suffix: &str) -> Result<(String, Vec<Value>)> {
     use crate::io::SaveFormat;
     let req = OutputRequest::from_params(p)?;
+    let path = &crate::io::font_path(path.to_path_buf());
     let out = output_path(path, &req, suffix, None)?;
     if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
     }
-    let format = SaveFormat::of_path(&out)
+    let own = SaveFormat::of_path(path).map_or(font.source.format, SaveFormat::source);
+    let format = SaveFormat::named(&out, own)
         .or_else(|| SaveFormat::of_path(path))
         .ok_or_else(|| p.bad(format!("{} is not a source format that can be saved", out.display())))?;
     if format == SaveFormat::Designspace && font.source.format == glyphcraft_model::SourceFormat::Designspace && !req.in_place {

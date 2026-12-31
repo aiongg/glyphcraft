@@ -934,10 +934,11 @@ fn copy_tree(from: &Path, to: &Path) {
 fn a_save_of_a_folder_that_is_killed_anywhere_leaves_the_whole_font_to_recover() {
     use std::cell::RefCell;
     use std::rc::Rc;
-    for name in ["Font.ufo", "Font.glyphspackage", "Font.designspace"] {
+    for name in ["Font.ufo", "Font.glyphspackage", "Font.designspace", "Font.glyphcraft"] {
         let base = folder(&format!("killed-save-{name}"));
         let (world, kills) = (base.join("world"), base.join("kills"));
         std::fs::create_dir_all(world.join("fonts")).unwrap();
+        let format = if name.ends_with("glyphcraft") { "glyphcraftfolder" } else { name.split_once('.').unwrap().1 };
         let path = world.join("fonts").join(name);
         // The first save, one of a font that is there, and a font with a file of its own saved over another.
         for case in ["first", "again", "over another"] {
@@ -949,11 +950,11 @@ fn a_save_of_a_folder_that_is_killed_anywhere_leaves_the_whole_font_to_recover()
             std::fs::remove_dir_all(world.join("fonts")).unwrap();
             std::fs::create_dir_all(world.join("fonts")).unwrap();
             if case != "first" {
-                s.execute("file.saveAs", &json!({"path": path})).unwrap();
+                s.execute("file.saveAs", &json!({"path": path, "format": format})).unwrap();
                 s.recovery_tick(0.0, false);
                 if case == "over another" {
                     let own = world.join("fonts").join(format!("Own{name}"));
-                    s.execute("file.saveAs", &json!({"path": own})).unwrap();
+                    s.execute("file.saveAs", &json!({"path": own, "format": format})).unwrap();
                 }
                 s.execute("glyph.removeGlyph", &json!({"glyphs": ["gone"]})).unwrap();
                 if name.ends_with("designspace") {
@@ -973,7 +974,7 @@ fn a_save_of_a_folder_that_is_killed_anywhere_leaves_the_whole_font_to_recover()
             let saved = if case == "again" {
                 s.execute("file.save", &json!({"path": path}))
             } else {
-                s.execute("file.saveAs", &json!({"path": path, "force": true}))
+                s.execute("file.saveAs", &json!({"path": path, "format": format, "force": true}))
             };
             glyphcraft_engine::folder_save::watch(None);
             saved.unwrap();
