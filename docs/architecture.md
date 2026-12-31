@@ -72,16 +72,16 @@ Nothing below L6 may depend on a UI toolkit. Everything from L0 to L6 builds for
 | L3 | `proof` | today (M12.1a: skeleton) | proof sheets: page layout and the SVG, HTML and PDF (pdf-writer) writers. Same-layer order: uses `render` and `tables` |
 | L3 | `render` | today (M3.2) | glyph layers and lines of glyphs to RGBA images and PNG (tiny-skia, nonzero fill): `ui.render`, Edit View's filled glyphs, coverage measures |
 | L4 | `tools` | today (M3.3: Select, Lasso Select, Hand, Zoom) | pointer tools: events in, commands and overlays out; hit testing, snapping, the selection and the Edit View keys |
-| L4 | `window` | today | the state of a window: for each open font and side the place on the axes, the letter, the texts, what is held in them and open inside that; the tabs with their master and layers; the selection. The actions that change it, the one function that applies them, and the one that brings it in line with a changed font. No UI toolkit, no fonts, no shaped text. Same-layer order: keeps the selection type of `tools` |
 | L5 | `engine-core` | today | the session-free parts of the engine: `EngineError`, command parameters, user settings, the edit clock and the panic guard. Same-layer order: `engine-base` builds on it |
 | L5 | `engine-base` | today | what two or more command areas use: `Session` and `DocState` with all their methods, history, files, the type of a command and the registry, shared functions. Same-layer order: builds on `engine-core` |
 | L5 | `engine-layers`, `engine-spacing`, `engine-drawing`, `engine-color`, `engine-features`, `engine-glyphs`, `engine-export`, `engine-masters`, `engine-automation`, `engine-fonttools`, `engine-audit`, `engine-hinting` | today | the commands, one crate per area. Same-layer order: each builds on `engine-base` and on no other area, so an edit in one rebuilds that one and `engine` |
 | L5 | `engine` | today | puts the command tables of the areas together, holds the dialogs and the menus, and offers all of the engine under one path (`glyphcraft_engine::…`), which is what the UI, the CLI and the other hosts use. Its `Session` wraps the one of `engine-base` and installs the commands when it is made |
 | L5 | `editing` | today (H.draw.1) | editing state without a window: the edit target (glyph, layer, side, path focus) resolved against a font, the scene the tools work on, the command targets a selection supplies, and the selection's upkeep after edits. Same-layer order: builds on `engine` |
-| L6 | `ui` | today | the UI on the craft framework ([ui.md](ui.md)). Same-layer order: uses `craft-ext` and `host` |
-| L6 | `craft-ext` | today (UI.34) | framework pieces craft lacks, in craft-libs' layout and free of GlyphCraft code, used by `ui` ([decision 0009](decisions/0009-framework-gaps-staged-here.md)) |
+| L6 | `kit`, `widgets` | today | what every part of the window builds on: the interfaces of a part, the feature list, controls, colors and sizes, icons; and the blocks of dialogs and panels. Same-layer order: `craft-ext`, `kit`, `widgets`, then the parts |
+| L6 | `shell`, `bars`, `canvas`, `glyphs`, `panels`, `dialogs`, `windows`, `font-info`, `alternates`, `trace-pages` | today | the window on the craft framework, a crate for each part ([window.md](window.md)). No part uses another; `shell` uses `host` |
+| L6 | `craft-ext` | today (UI.34) | framework pieces craft lacks, in craft-libs' layout and free of GlyphCraft code, used by the crates of the window ([decision 0009](decisions/0009-framework-gaps-staged-here.md)) |
 | L6 | `mcp` | today | the MCP server |
-| L6 | `host` | today | what a front end runs beside its session, with no UI toolkit (`cargo layers` refuses one): one tick for the settings folder, recovery copies, extension folders, files changed on disk and External Preview; the launch rule; the preview web server and the TrueType preview page. Same-layer order: `ui` uses its preview types and page |
+| L6 | `host` | today | what a front end runs beside its session, with no UI toolkit (`cargo layers` refuses one): one tick for the settings folder, recovery copies, extension folders, files changed on disk and External Preview; the launch rule; the preview web server and the TrueType preview page. Same-layer order: `shell` uses its preview types and page |
 | – | `testkit` | today | fixtures, junk parameters, invariants |
 | L7 | `glyphcraft`, `glyphcraft-cli`, `xtask` | today | apps and tooling. `glyphcraft-web` (the same app in the browser) joins at M3 |
 
@@ -197,18 +197,16 @@ Rules for writing one ([decision 0004](decisions/0004-commands.md)):
   same commands with different targets. (Some pairs still have to be merged: [`spec/00-open-decisions.md`](spec/00-open-decisions.md), D2.)
 - **Dialogs are parameter editors.** A menu item with "…" opens a dialog that fills the command's
   parameters and previews by running it inside an interaction that is rolled back on Cancel.
-- **Shell commands** (`MODULES` in `crates/ui/src/shell/commands.rs`, one list per module)
-  change only view and window state: zoom, panels, selection, which tab shows. They are reachable from the control channel and MCP like any other.
+- **Commands of the window** (`crates/engine-automation/src/window_commands`)
+  change only view and window state: zoom, panels, selection, which tab shows.
 - Nested commands share the outer command's transaction. `command.batch` runs a list of commands
   as one transaction and one undo step per document it changed; actions and scripts build on it.
-  A window tells its session which commands it runs itself (`Session::set_host_steps`, `runs_itself` in
-  `crates/ui/src/shell/commands.rs`), and the engine refuses a batch, macro or script with such a step before
+  A window tells its session which commands it runs itself (`Session::set_host_steps`), and the engine refuses a batch, macro or script with such a step before
   the first one runs (`crates/engine-base/src/cmd/host_steps.rs`); hosts without a window run the engine's own.
 - **The tab that shows.** A command that works on the showing Edit View tab when its parameters name none has
   `.on_showing_tab(…)` in its table, and asks `Session::shown_tab` for the tab, which knows none for a command without
-  that. A window keeps its tabs itself: by itself such a command gets the window's (`ON_LIVE_TAB` in
-  `crates/ui/src/canvas/text/commands.rs`, `Session::lend_tab`) or is refused with the reason (`NOT_HERE`), and as a step
-  it is refused. A new one goes on one of these two lists. No command reads the engine's tab strip in another way
+  that. A window keeps its tabs itself: it lends the session the tab that shows for such a command
+  (`Session::lend_tab`) or refuses it with the reason, and refuses it as a step. No command reads the engine's tab strip in another way
   (`Session::showing_tab`, `edit_tabs`, `text_tabs`, `DEFAULT_TAB`) but those that a window runs itself: a test in
   `crates/engine/tests/engine/edit_tabs.rs` holds the list of the functions that do.
 
@@ -325,7 +323,7 @@ command's result, so an agent can read them.
 | Surface | Transport | Where | Today |
 |---|---|---|---|
 | CLI | process, JSON on stdout | `apps/glyphcraft-cli` | `commands`, `run`, `control`, `mcp`, and the font tools (`convert`, `info`, `compile`, `check`, `dump`, `tables`, `subset`, `woff`, `collection`, `autohint`, `features`, `variations` and more, one module each in `apps/glyphcraft-cli/src/sub/`). Options: [`cli-options.md`](cli-options.md) |
-| Control channel | JSON lines, loopback TCP | `crates/ui/src/control/` (window), `crates/mcp/src/control.rs` (`glyphcraft-cli control`, no window) | `engine.*`, `document.inspect`, `events.*`, `control.*`; with the window the `ui.*` methods (inspect, menus, pointer, keys, text, dialogs, elements, screenshots, renders), without one the `edit.*` tool methods ([`control-protocol.md`](control-protocol.md)) |
+| Control channel | JSON lines, loopback TCP | `crates/shell/src/agents.rs` and `control.rs` (window), `crates/mcp/src/control.rs` (`glyphcraft-cli control`, no window) | `engine.*`, `document.inspect`, `events.*`, `control.*`; without a window also the `edit.*` tool methods; with one, screenshots ([`control-protocol.md`](control-protocol.md)) |
 | MCP | stdio or HTTP JSON-RPC | `crates/mcp` | headless or attached to the app: the tools `list_commands`, `run_command`, `inspect_document`, `list_events`, four task tools, the window tools when attached, and renders; resources with subscriptions, prompts, completion, logging, progress and cancellation, permissions and automation roots ([`mcp.md`](mcp.md)) |
 
 The request and reply shapes are the sibling apps'. The conventional control port is 7985 (theirs
@@ -335,16 +333,15 @@ wire surfaces map onto them.
 
 ## The UI (L6)
 
-The crate `glyphcraft-ui` (`crates/ui`) on the craft framework (egui on wgpu through eframe), run by
-the desktop app `apps/glyphcraft`. `GlyphCraftApp` owns the `Session`, the view state and the
-view models; views read props and push messages, and only `drain()` runs commands. The menu bar is
-generated from the command catalog: a command with a menu path appears by itself. Tests run frames
-without a window. [`ui.md`](ui.md) is the contract for writing panels, dialogs and canvas layers.
+The window is made of small crates on the craft framework (egui on wgpu through eframe). The desktop app
+`apps/glyphcraft` registers the parts that stand in it (`registry.rs`) and starts `glyphcraft-shell`, which owns the
+`Session` and draws title bar, tabs, menus and docking. Titles, menu rows, keys and buttons are read from the feature
+list, so a row that nobody built is there and gray. [`window.md`](window.md) says how to add a part.
 
-Text is English in code and in everything the app keeps, and is translated where it is drawn, from
+Text is English in code and in everything the app keeps. Translations come from
 the catalogs in `i18n/locales` and the shared ones of craft-i18n
-([decision 0011](decisions/0011-interface-languages.md), `app/tongue.rs`). Command ids, the control channel, the CLI and MCP always use the English ids and
-labels. How to write a text that can be translated: [`ui.md`](ui.md) › Words.
+([decision 0011](decisions/0011-interface-languages.md), `crates/i18n`; the window does not use them yet). Command ids, the control channel, the CLI and MCP always use the English ids and
+labels.
 
 ## Plug-ins and scripting (planned, M13)
 

@@ -285,11 +285,6 @@ impl Text {
         }
     }
 
-    /// Takes every item's own layer away.
-    pub fn clear_layers(&mut self) {
-        self.layers.fill(None);
-    }
-
     /// The glyph after the cursor; at the end of the text or of a line, the glyph before it. When
     /// the cursor stands next to a placeholder, a missing character or nothing, the current glyph
     /// stays what it was. Placeholders show it.

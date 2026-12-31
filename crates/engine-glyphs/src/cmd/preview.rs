@@ -1,8 +1,6 @@
 //! The engine half of the preview of instances (M9.20): `preview.render` draws the preview line
 //! to an image, and `preview.toggleInstanceVisibility` shows or hides an instance in the
-//! preview of all instances. The Preview Area and the Preview Panel themselves are the shell's
-//! (`glyphcraft_ui::shell::preview`); they share the strip's edges ([`preview_range`]) and
-//! the blur ([`blur_pixels`]) with this module.
+//! preview of all instances.
 //!
 //! Rows: `preview.render`, `preview.toggleInstanceVisibility`, `preview.respectsInstanceData`.
 //!
@@ -163,11 +161,6 @@ const MAX_BLUR_PIXELS: f64 = 16.0 * MAX_BLUR;
 pub fn blur_radius(amount: f64) -> usize {
     let amount = if amount.is_finite() { amount.clamp(0.0, MAX_BLUR_PIXELS) } else { 0.0 };
     (amount / BLUR_PASSES as f64).ceil() as usize
-}
-
-/// Image pixels turned half a circle: the order of the pixels reversed.
-pub fn turn_pixels(pixels: &[u8]) -> Vec<u8> {
-    pixels.as_chunks::<4>().0.iter().rev().flatten().copied().collect()
 }
 
 enum Format {

@@ -246,12 +246,6 @@ impl Toolbox {
         out
     }
 
-    /// Whether [`Toolbox::modifiers`] has anything to do for `mods`: a gesture is in progress, or
-    /// a held tool would come or go.
-    pub fn reacts_to(&self, mods: Modifiers) -> bool {
-        self.busy() || (self.temporary.is_none() && held_tool(self.keyboard, self.active.id(), mods) != self.held.as_ref().map(|t| t.id()))
-    }
-
     /// The modifier keys changed without the pointer moving: a held tool may come or go, and a
     /// tool in a gesture hears of it.
     pub fn modifiers(&mut self, cx: &Context<'_>, mods: Modifiers) -> Output {

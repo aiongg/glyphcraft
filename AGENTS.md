@@ -49,8 +49,7 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   params doc, `enabled`, `run`) in `src/cmd/` of the crate of its area, `crates/engine-<area>`, and
   `crates/engine/src/cmd/mod.rs` lists its table. An area uses `engine-base` and no other area. Commands
   take explicit targets in their parameters; none depends on UI state. A command that fails
-  changes nothing. View and window state only: shell commands, each area's `Module` listed in
-  `MODULES` of `crates/ui/src/shell/commands.rs`.
+  changes nothing. View and window state only: `crates/engine-automation/src/window_commands`.
 - **List first.** What the app does and shows is in the feature list, `spec/features/*.toml`; what is
   built is in `spec/status.toml`, one line per number ([`spec/README.md`](spec/README.md)). The
   change that builds a feature changes its line; `cargo features` checks both files.
@@ -88,8 +87,7 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   `glyphcraft-cli commands`, `glyphcraft-cli mcp --headless` (`docs/mcp.md`).
 - For UI work, use the feature in the running app and look at the result (`ui.screenshot`). That
   is the test.
-- The window is being written new, in small crates. Nothing new goes into `crates/ui`; code that is
-  still good moves out of it.
+- The window is made of small crates, one for each part: [`docs/window.md`](docs/window.md).
 - Parallel agents: one `CARGO_TARGET_DIR` each, never two agents in one crate, new commands in
   a new `cmd/<area>.rs` module, manifests written atomically.
 

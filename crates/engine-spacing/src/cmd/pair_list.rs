@@ -1,6 +1,6 @@
 //! Kerning pair lists: the plain-text work lists that the Pairs and Phrases section of the
-//! Palette steps through (`kerning.loadPairList`, `kerning.stepPairList`; the shell commands live
-//! in `glyphcraft_ui::shell::kerning_review`). This module reads the files, holds the built-in
+//! Palette steps through (`kerning.loadPairList`, `kerning.stepPairList`, commands of
+//! the window). This module reads the files, holds the built-in
 //! lists, and answers two queries a window needs: where a step through a list lands and what it
 //! shows (`kerning.stepList`), and the glyphs a typed phrase stands for (`text.glyphsForString`).
 //!

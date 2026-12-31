@@ -134,12 +134,12 @@ Known not to be in the list:
 - names of copyright holders that stand only in source comments, in packages whose licence text is in the list
   (for example `ring`, `moxcms` and `kurbo`)
 
-The licences of the interface faces that a release embeds from craft-fonts are in `crates/ui/licenses` and
-`crates/shell/licenses`, and the list has them in every build, also in one without the faces.
+The licence of the interface face that a release embeds from craft-fonts is in `crates/shell/licenses`, and the list has
+it in every build, also in one without the face.
 
 ## Fonts and translations from other repositories
 
-A release embeds interface faces from craft-fonts and shared texts from craft-i18n
+A release embeds the interface face Source Sans 3 from craft-fonts and shared texts from craft-i18n
 ([`development.md`](development.md#languages-of-the-interface)). The shared workflow checks both out and
 stops when one is missing. The commits are in:
 
@@ -152,8 +152,7 @@ is written in craft's own face and shows the shared texts in English.
 The fonts for every script are taken along only when `GLYPHCRAFT_FONTS` names the folder `cargo fonts` made
 ([`development.md`](development.md#fonts-for-every-script)); the release workflow doesn't set it yet. Without them the app leaves every
 script but Latin, Greek and Cyrillic to the system's fonts.
-`CRAFT_FONTS_REQUIRED=1` and `CRAFT_I18N_REQUIRED=1` make a missing checkout an error. Every build needs a C++
-compiler, which cuts the faces and leaves nothing in the program.
+`CRAFT_FONTS_REQUIRED=1` and `CRAFT_I18N_REQUIRED=1` make a missing checkout an error.
 
 ## Checking the scripts
 

@@ -81,12 +81,6 @@ The licence text of each bundled third-party file sits next to it, and the file 
   SIL Open Font License 1.1 (crates/shell/licenses/OFL-Source-Sans-3.txt).
   assets/icons/kern-groups.svg is drawn from its outlines of @ and A, under the same licence.
 
-  A release embeds the interface faces Noto Sans Arabic, Noto Sans Devanagari and Noto Sans Hebrew, Copyright 2022
-  The Noto Project Authors, from https://github.com/storytold/craft-fonts at the commit in craft-fonts.rev.
-  SIL Open Font License 1.1 (crates/ui/licenses/OFL-Noto.txt). It also embeds interface faces for Japanese (BIZ UDPGothic,
-  Copyright 2022 The BIZ UDGothic Project Authors, OFL-BIZ-UDPGothic.txt) and Chinese (from Noto Sans CJK, The Noto Project
-  Authors, OFL-Noto-CJK.txt), cut to the characters the interface uses, under the same licence.
-
 Rust dependencies (kurbo, write-fonts, read-fonts, skrifa, egui, eframe, serde, …) are fetched
 through crates.io under their own permissive licences (MIT and/or Apache-2.0 for the ones named
 here; their own dependencies also include BSD, ISC, Zlib, Unicode-3.0 and, on Windows, BSL-1.0 for
@@ -114,8 +108,8 @@ craft-atomic, the Craft suite's atomic file writer, and craft-print, its system 
 fetched from git (https://github.com/storytold/craft-libs, at the commit pinned in Cargo.toml)
 under MIT OR Apache-2.0.
 
-crates/ui/src/control/agents.rs and apps/glyphcraft-cli/src/agents.rs, which follow the suite's link for AI agents, are after the
-agents.rs files of DesignCraft (https://github.com/storytold/designcraft), MIT OR Apache-2.0.
+apps/glyphcraft-cli/src/agents.rs, which follows the suite's link for AI agents, is after the
+agents.rs file of DesignCraft (https://github.com/storytold/designcraft), MIT OR Apache-2.0.
 
 References
 

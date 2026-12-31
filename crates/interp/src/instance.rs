@@ -178,20 +178,6 @@ pub fn master_weights(designspace: &Designspace, location: &Location, options: &
     master_weights_cached(designspace, location, options, &mut ModelCache::new())
 }
 
-/// The weight of each master for what a static instance at `location` takes from them: the ones `style`, the instance that
-/// stands there, states itself, as [`instance_font`] takes them, else [`master_weights`].
-pub fn style_weights(
-    designspace: &Designspace,
-    style: Option<&glyphcraft_model::Instance>,
-    location: &Location,
-    options: &InterpOptions,
-) -> Result<Vec<(String, f64)>, InterpError> {
-    match style.and_then(manual_weights) {
-        Some(manual) => Ok(stated_weights(designspace, &manual)),
-        None => master_weights(designspace, location, options),
-    }
-}
-
 /// [`master_weights`] for the values the masters have beside their glyphs: metrics, font information
 /// and kerning. A master that gives only its glyphs ([`Font::gives_only_glyphs`]) has weight 0 and does
 /// not shape the others' weights.

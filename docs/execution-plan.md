@@ -83,7 +83,7 @@ The layering makes crates independent; the shared files are few. Rules, as in th
 - A change to a crate that many others use is a commit of its own, pushed at once.
 - New commands go in a **new module** (`cmd/<area>.rs` with `specs()`), not into a shared file.
   The shared files get one-line edits, re-read before editing: `cmd/mod.rs` (the `v.extend` list),
-  `xtask/features/src/layers.rs` (the table), `crates/ui/src/shell/commands.rs` (`MODULES`), root `Cargo.toml`.
+  `xtask/features/src/layers.rs` (the table), `apps/glyphcraft/src/registry.rs`, root `Cargo.toml`.
 - In `spec/status.toml` an agent changes only the lines of its own features.
 - Create or rewrite a `Cargo.toml` atomically (write elsewhere, then move): one broken manifest
   breaks every build in the workspace.

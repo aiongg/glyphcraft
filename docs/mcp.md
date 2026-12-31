@@ -6,8 +6,7 @@ says how to set that up; the rest of this page is the reference.
 
 ## Let an agent work in the open window
 
-1. In GlyphCraft open Settings › AI Agents and turn on **Let AI agents use this window**. It is off until you do. (No such
-   page? It is in the new window: Settings › Appearance › New Window Design, then OK.) The line below the
+1. In GlyphCraft open Settings › AI Agents and turn on **Let AI agents use this window**. It is off until you do. The line below the
    switch says when agents can connect, or why they can't.
 2. Give your agent program this command, once. It needs no port and no password:
 
@@ -147,7 +146,7 @@ printf '%s\n' \
 ### Window tools
 
 Attached to the app, `tools/list` also offers tools that show and drive its window. Each calls
-one [control method](control-protocol.md#methods-today) and passes on only the arguments listed
+one control method of the window and passes on only the arguments listed
 here. Headless, they are not listed, and a call answers that the tool needs the running app; only
 `render` is offered there too, drawn by the same engine commands.
 

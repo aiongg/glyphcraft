@@ -148,16 +148,6 @@ pub fn derived_metrics(font: &Font, data: &GlyphData, glyph: &str, layer: &str) 
     Ok(Some(DerivedMetrics { width, lsb: ends.map(|[lo, _]| lo.0), rsb: ends.map(|[_, hi]| width - hi.0) }))
 }
 
-/// The glyphs the left and the right sidebearing of an aligned layer come from: the base parts that reach furthest to
-/// each side, or the first base part where none is drawn. `None` when the layer's metrics are not derived.
-pub fn side_sources(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Result<Option<[String; 2]>, ComponentsError> {
-    let (g, l) = find_layer(font, glyph, layer)?;
-    let Some((Reached { ends, .. }, names)) = reached(font, data, g, l)? else { return Ok(None) };
-    let first = names.first();
-    let ends = ends.map(|ends| ends.map(|(_, name)| name.to_string()));
-    Ok(ends.or_else(|| first.map(|name| [name.to_string(), name.to_string()])))
-}
-
 /// The outline the component `c` of `glyph`'s layer `layer` draws with `transform`, resolved as
 /// [`Font::outline`] resolves it: a smart component is interpolated at its values.
 fn placed_component_outline(font: &Font, glyph: &Glyph, layer: &Layer, c: &Component, transform: Transform) -> Result<BezPath, ComponentsError> {

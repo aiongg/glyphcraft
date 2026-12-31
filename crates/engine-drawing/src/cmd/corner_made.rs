@@ -119,11 +119,6 @@ pub fn is_corner(path: &Path, node: usize) -> bool {
     path.nodes.len() <= corner_sizes::MAX_POINTS && corner_fit(&to_contour(&path.settled()), node).is_some()
 }
 
-/// The nodes that `path.setCorner` selects once it made the corners at `nodes` of `path` into `kind`, sharp without one.
-pub fn nodes_after(font: &Font, path: &Path, nodes: Vec<usize>, kind: Option<CornerKind>, size: f64) -> Vec<usize> {
-    recut(path, nodes, kind, Vec2::new(size, size), grid(font)).ok().flatten().map(|(_, nodes)| nodes).unwrap_or_default()
-}
-
 /// A path one of whose corners is sharp again.
 pub(super) struct Sharp {
     pub(super) path: Path,

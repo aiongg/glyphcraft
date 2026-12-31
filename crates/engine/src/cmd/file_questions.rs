@@ -214,14 +214,6 @@ fn format_of(doc: &crate::DocState, command: &str, p: &Params, path: Option<&Pat
     })
 }
 
-/// Whether `command`, `file.save` or `file.saveAs`, refuses the active document whatever a person answers: its format
-/// cannot hold the font. Then there is nothing to ask, and the command says why.
-pub fn save_refused(s: &Session, command: &str, params: &Value) -> bool {
-    let (Ok(doc), Ok(p)) = (s.doc(), Params::new("file.questions", params)) else { return false };
-    let path = set(params, "path").and_then(Value::as_str).map(Path::new);
-    format_of(doc, command, &p, path).is_ok_and(|format| format.is_some_and(|f| f.check_font(&doc.font).is_err()))
-}
-
 /// The questions before a Save, Save As or UFO export of the active document.
 fn saving(s: &mut Session, command: &str, given: &Map<String, Value>, checked: &Value) -> Result<Vec<Value>> {
     use crate::io::SaveFormat;

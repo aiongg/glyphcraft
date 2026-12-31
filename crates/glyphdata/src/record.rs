@@ -32,13 +32,7 @@ pub struct Record {
     pub marks: Option<String>,
 }
 
-impl Record {
-    /// The name this record exports under: its production name, or its nice name when it has
-    /// none (05-font-view.md § 4.4, step 2).
-    pub fn export_name(&self) -> &str {
-        self.production.as_deref().unwrap_or(&self.name)
-    }
-}
+impl Record {}
 
 /// The attribute names of a glyph data file, in the order the writer emits them: the published
 /// files' order, then the five fields only custom files carry.

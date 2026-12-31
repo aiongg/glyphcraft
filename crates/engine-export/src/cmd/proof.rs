@@ -1040,11 +1040,6 @@ impl DocumentProof {
     }
 }
 
-/// Keeps the build a [`DocumentProof`] made, so the next proof of the unchanged document does not compile it again.
-pub fn keep_build(s: &mut Session, build: KeptBuild) {
-    *s.slot_mut::<KeptBuild>() = build;
-}
-
 /// A file name made of `label`, without the characters file systems refuse.
 fn file_stem(label: &str) -> String {
     let clean: String = label

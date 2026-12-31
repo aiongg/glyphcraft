@@ -283,31 +283,6 @@ impl<P> TabSet<P> {
         Ok(id)
     }
 
-    /// Keeps the tabs on the active document's set. The set shown until now goes back to its document while that
-    /// document is open and is dropped with it otherwise; sets of closed documents are dropped. Returns whether
-    /// another document's set shows now.
-    pub fn follow_document(&mut self, active: Option<u64>, open: &[u64]) -> bool {
-        self.others.retain(|id, _| open.contains(id));
-        let shown = self.document;
-        match (shown, active) {
-            (Some(shown), Some(now)) if shown == now => return false,
-            // The window's first set becomes the first document's.
-            (None, _) => {
-                self.document = active;
-                return false;
-            }
-            _ => {}
-        }
-        let away = std::mem::take(&mut self.shown);
-        if let Some(shown) = shown.filter(|s| open.contains(s)) {
-            self.others.insert(shown, away);
-        }
-        // A document shown for the first time opens on Font View.
-        self.shown = active.and_then(|now| self.others.remove(&now)).unwrap_or_default();
-        self.document = active;
-        true
-    }
-
     /// The glyphs a new tab opens with: the ones given, else the showing tab's edited glyph, else Font View's
     /// selection while Font View shows; no glyph at all is refused.
     pub fn new_tab_glyphs(&self, given: Option<Vec<String>>, edited: Option<String>, selection: &[String]) -> Result<Vec<String>, TabError> {

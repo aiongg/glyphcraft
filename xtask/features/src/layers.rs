@@ -100,7 +100,6 @@ pub const TABLE: &[(&str, Class)] = &[
     ("tables", Class::Layer(3)),
     ("proof", Class::Layer(3)),
     ("tools", Class::Layer(4)),
-    ("window", Class::Layer(4)),
     ("engine-core", Class::Layer(5)),
     ("engine-base", Class::Layer(5)),
     ("engine-layers", Class::Layer(5)),
@@ -117,7 +116,6 @@ pub const TABLE: &[(&str, Class)] = &[
     ("engine-hinting", Class::Layer(5)),
     ("engine", Class::Layer(5)),
     ("editing", Class::Layer(5)),
-    ("ui", Class::Layer(6)),
     ("craft-ext", Class::Layer(6)),
     ("state", Class::Layer(5)),
     ("kit", Class::Layer(6)),
@@ -138,7 +136,6 @@ pub const TABLE: &[(&str, Class)] = &[
     ("testkit", Class::Testkit),
     // L7: apps and tooling
     ("glyphcraft", Class::Exempt),
-    ("old", Class::Exempt),
     ("cli", Class::Exempt),
     ("web", Class::Exempt),
     ("xtask", Class::Exempt),
@@ -159,8 +156,8 @@ pub const TABLE: &[(&str, Class)] = &[
 /// decoders of `decompile`; `proof` draws through `render` and reads `tables`; `oracle` compares
 /// layout tables through the decompiler of `tables` and runs charstrings through the reader of `decompile`. `engine` builds on the session-free parts in
 /// `engine-core`; each command area (`engine-drawing`, `engine-glyphs`…) builds on `engine-base` and on no other area,
-/// `engine` puts them together, and `editing` builds on `engine`. `window` keeps the selection type of `tools`. The crates of the window build on `kit`, most of them also on `widgets`, and on the framework pieces in `craft-ext`; `shell` shows the parts it is given, and draws its own questions with the blocks of `widgets`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
-/// takes the preview types and pages from `host`; its tests reach the window with the client of `mcp`.
+/// `engine` puts them together, and `editing` builds on `engine`. The crates of the window build on `kit`, most of them also on `widgets`, and on the framework pieces in `craft-ext`; `shell` shows the parts it is given, and draws its own questions with the blocks of `widgets`, and
+/// takes the services outside the window from `host`.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["components", "spacing"],
     &["pathops", "spacing"],
@@ -181,7 +178,6 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["tables", "oracle"],
     &["decompile", "oracle"],
     &["render", "proof"],
-    &["tools", "window"],
     &["engine-core", "engine-base", "engine", "editing"],
     &["engine-core", "engine-base", "engine-layers", "engine"],
     &["engine-core", "engine-base", "engine-spacing", "engine"],
@@ -205,10 +201,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["craft-ext", "kit", "widgets", "alternates"],
     &["craft-ext", "kit", "widgets", "canvas", "trace-pages"],
     &["craft-ext", "kit", "widgets", "shell"],
-    &["craft-ext", "ui"],
-    &["host", "ui"],
     &["host", "shell"],
-    &["mcp", "ui"],
 ];
 
 /// External crates that are a UI toolkit, windowing or GPU dependency. A trailing `*` is a prefix.
@@ -217,7 +210,7 @@ pub const UI_CRATES: &[&str] =
 /// First layer allowed to use UI crates.
 pub const UI_MIN_LAYER: u8 = 6;
 /// Crates of the UI layer that serve every front end, so they use no UI crate either.
-pub const UI_FREE: &[&str] = &["host", "i18n"];
+pub const UI_FREE: &[&str] = &["host", "i18n", "mcp"];
 /// The layer the test kit counts as when checking what it depends on.
 const TESTKIT_LAYER: u8 = 6;
 
@@ -411,8 +404,8 @@ mod tests {
             krate("glyphcraft-model", &[("glyphcraft-geom", DepKind::Normal, true)]),
             krate("glyphcraft-engine", &[("glyphcraft-model", DepKind::Normal, true), ("glyphcraft-testkit", DepKind::Dev, true)]),
             krate("glyphcraft-testkit", &[("glyphcraft-engine", DepKind::Normal, true)]),
-            krate("glyphcraft-ui", &[("glyphcraft-engine", DepKind::Normal, true), ("egui", DepKind::Normal, false)]),
-            krate("glyphcraft", &[("glyphcraft-ui", DepKind::Normal, true), ("eframe", DepKind::Normal, false)]),
+            krate("glyphcraft-kit", &[("glyphcraft-engine", DepKind::Normal, true), ("egui", DepKind::Normal, false)]),
+            krate("glyphcraft", &[("glyphcraft-kit", DepKind::Normal, true), ("eframe", DepKind::Normal, false)]),
         ];
         assert_eq!(check(&crates), vec![]);
     }
@@ -424,7 +417,7 @@ mod tests {
             krate("glyphcraft-compile", &[("glyphcraft-format", DepKind::Normal, true)]),
             krate("glyphcraft-engine", &[("egui", DepKind::Normal, false), ("glyphcraft-testkit", DepKind::Normal, true)]),
             krate("glyphcraft-new", &[]),
-            krate("glyphcraft-mcp", &[("glyphcraft-ui", DepKind::Normal, true)]),
+            krate("glyphcraft-mcp", &[("glyphcraft-kit", DepKind::Normal, true)]),
             krate("glyphcraft-format", &[("glyphcraft-cli", DepKind::Normal, true)]),
             krate(
                 "glyphcraft-compile",
@@ -453,7 +446,7 @@ mod tests {
         assert!(v.contains(&Violation::Unregistered { krate: "glyphcraft-new".into() }));
         assert!(v.contains(&Violation::Upward {
             krate: "glyphcraft-mcp".into(),
-            dep: "glyphcraft-ui".into(),
+            dep: "glyphcraft-kit".into(),
             from: 6,
             to: 6,
             kind: DepKind::Normal

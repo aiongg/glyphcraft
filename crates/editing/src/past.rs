@@ -419,41 +419,10 @@ impl Past {
         now.image = *live.image;
     }
 
-    /// The window goes to what the last undo or redo changed: what was selected there then is selected again.
-    pub fn go_to_changed(&mut self) {
-        self.goes = self.back.is_some() || self.away.is_some();
-    }
-
     /// Another target is about to be edited.
     pub fn leave(&mut self, session: &Session, tab: Option<u64>) {
         self.read_steps(session, tab);
         self.now = None;
-    }
-
-    /// Another tab is about to show than `tab`, in which the steps up to now were made. `live` is what `tab` has selected;
-    /// while an interaction runs it becomes what was selected before the previews.
-    pub fn park(&mut self, session: &Session, tab: Option<u64>, live: Live<'_>) -> Parked {
-        self.read_steps(session, tab);
-        let held = self.held.take().or(self.ended.take());
-        (self.began, self.ended, self.back, self.open) = (None, None, None, None);
-        (self.away, self.goes) = (None, false);
-        let now = self.now.take();
-        let held = held.filter(|held| {
-            let same = |now: &Seen| now.document == held.document && now.target == held.target;
-            now.as_ref().is_some_and(|now| same(now) && now.next.is_none() && now.selection == *live.selection && now.focus == *live.focus)
-        });
-        let Some(held) = held else { return Parked(now) };
-        live.selection.clone_from(&held.selection);
-        live.focus.clone_from(&held.focus);
-        *live.image = held.image;
-        Parked(Some(held))
-    }
-
-    /// The placed image can't be selected any more: nobody selected something else.
-    pub fn image_gone(&mut self) {
-        if let Some(now) = &mut self.now {
-            now.image = false;
-        }
     }
 
     /// The tab that `parked` was taken from shows again.

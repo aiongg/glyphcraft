@@ -219,17 +219,6 @@ impl PreviewShaper {
         &self.features
     }
 
-    /// Whether a layout of `text` in one direction and with kerning finds its shaping kept.
-    pub fn is_shaped(&self, font: &Font, text: &Text, direction: Direction, active: &[Tag], localized: Option<(Tag, Tag)>) -> bool {
-        let shaping = Shaping { shaper: self, active, localized };
-        self.kept(&shaping.key(font, text, direction, None, true)).is_some()
-    }
-
-    /// Shapes `text` for the layouts in one direction and with kerning to come, which find it kept.
-    pub fn shape_ahead(&self, font: &Font, text: &Text, direction: Direction, active: &[Tag], localized: Option<(Tag, Tag)>) {
-        shape_items(font, text, (direction, None, &[]), None, &Shaping { shaper: self, active, localized }, true);
-    }
-
     fn kept(&self, key: &ShapeKey) -> Option<Arc<Shaped>> {
         // A poisoned store is only a cache.
         let mut kept = self.shaped.lock().ok()?;

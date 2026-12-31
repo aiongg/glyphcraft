@@ -163,20 +163,6 @@ pub fn left_out<'g>(font: &Font, glyph: &'g Glyph) -> Vec<&'g str> {
     glyph.layers.iter().filter(out).map(|layer| layer.id.as_str()).collect()
 }
 
-/// The ids of the sources of `glyph` that take part in its interpolation with the layer `own`, that one too: the layer alone
-/// when it is left out itself. `None` while no layer of the glyph is left out.
-pub fn used_with(font: &Font, glyph: &Glyph, own: &str) -> Option<Vec<String>> {
-    let out = left_out(font, glyph);
-    if out.is_empty() {
-        return None;
-    }
-    if out.contains(&own) {
-        return Some(vec![own.to_string()]);
-    }
-    let used = |layer: &&Layer| layer.is_source_layer() && !out.contains(&layer.id.as_str());
-    Some(glyph.layers.iter().filter(used).map(|layer| layer.id.clone()).collect())
-}
-
 /// Whether any layer of `font` is marked as left out of interpolation.
 pub fn has_inactive(font: &Font) -> bool {
     font.glyphs.iter().any(|g| g.layers.iter().any(is_inactive))

@@ -76,11 +76,6 @@ pub fn moved(ctx: &Context) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Said>(said()).moved = Some(window));
 }
 
-/// Says that a window of its own opens in this frame, which takes the keyboard. Call it once, before the window shows.
-pub fn opens_window(ctx: &Context) {
-    ctx.data_mut(|d| d.get_temp_mut_or_default::<Said>(said()).opens = true);
-}
-
 fn acted_id() -> Id {
     Id::unique("craft_ext.keys.gate.acts")
 }

@@ -46,12 +46,6 @@ fn tips_flicker(ctx: &Context, window: ViewportId) -> bool {
     cfg!(target_os = "linux") && WindowHost::of(ctx).positions_reported() && tool()
 }
 
-/// Whether the pointer, used after the last key press, rests on something with a tooltip in another window than the main
-/// one. Ask in the main window's pass, after its content.
-pub fn over_hint(ctx: &Context) -> bool {
-    ctx.data(|data| data.get_temp::<u64>(key())) == Some(frame(ctx))
-}
-
 impl Plugin for WindowHints {
     fn debug_name(&self) -> &'static str {
         "craft_ext window hints"

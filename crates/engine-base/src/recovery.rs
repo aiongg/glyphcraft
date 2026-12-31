@@ -268,13 +268,6 @@ impl Session {
         &self.recovery.pending
     }
 
-    /// The pending copy `key` is being asked about.
-    pub fn recovery_offered(&mut self, key: &str) {
-        if let Some(host) = self.recovery.host.as_mut() {
-            host.offered(key);
-        }
-    }
-
     /// Every document and project with unsaved changes, as a copy of it would hold it now.
     fn unsaved(&self) -> Vec<Snapshot> {
         let documents = self.docs.iter().filter(|d| d.font_modified()).map(|d| Snapshot {

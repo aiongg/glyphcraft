@@ -5,12 +5,10 @@ organisation.
 
 ## Context
 
-The window (`crates/ui`) is built on the craft framework from craft-libs, pinned to one commit
-(`8f2543c6`). The port keeps finding pieces the framework does not have: a strikethrough list row, edit
-commands (copy, paste) reaching a focused list, a highlight hook and caret access on text fields, an
-Up/Down stepper on number fields, open-URL and reveal-in-file-manager calls,
-alternate menu rows, an app-level paste event, modifiers on context-menu requests, a mixed mark on menu
-entries, a danger tone, and some icons.
+The window is built on the craft framework from craft-libs, pinned to one commit
+(`8f2543c6`). The window needs pieces the framework does not have: a highlight hook and
+caret access on text fields, an Up/Down stepper on number fields, open-URL and reveal-in-file-manager calls, and a runner that
+knows the monitors and holds back keys typed while a window opens.
 
 craft-libs is not taking outside changes at this stage, and GlyphCraft cannot wait for them.
 
@@ -21,14 +19,14 @@ craft-libs is not taking outside changes at this stage, and GlyphCraft cannot wa
 2. **Nothing GlyphCraft-specific goes in it.** It depends only on craft, egui and general-purpose
    crates craft already uses; never on a `glyphcraft-*` crate. Words, tokens and tests follow craft's
    conventions, so the code reads as if it were part of craft.
-3. **Its modules follow craft's layout.** `craft_ext::ui::widgets::list`, `craft_ext::platform::open`
+3. **Its modules follow craft's layout.** `craft_ext::ui::text`, `craft_ext::platform::open`
    and so on, mirroring where the piece belongs in craft-libs. Each module's doc names the craft crate
    and file it is meant for.
 4. **Extend from outside where craft allows it:** extension traits on craft types, wrappers that
    compose craft components, functions over craft's public API. Where craft's internals block that, the
    piece is a small component of its own, built the way craft builds its components (Props, Bind,
    events, tokens), not a copy of a craft component with one change.
-5. **`crates/ui` uses the staged pieces through `craft_ext`**, never by reaching into craft internals.
+5. **The crates of the window use the staged pieces through `craft_ext`**, never by reaching into craft internals.
    When a piece moves into craft-libs, the call sites change their import path and nothing else.
 6. **No repin for these pieces.** The craft pin moves only when GlyphCraft needs a change craft itself
    has made.
@@ -37,7 +35,7 @@ craft-libs is not taking outside changes at this stage, and GlyphCraft cannot wa
 
 - Moving into craft-libs later is mostly moving files: each module already sits at its target path
   and depends on nothing of GlyphCraft's.
-- Some pieces exist twice for a while (a staged list row beside craft's). The module doc says which
+- Some pieces exist twice for a while (a staged app runner beside craft's). The module doc says which
   craft piece it extends or stands in for.
 - Pieces that need changes deep inside craft (for example, the shell delivering a paste event) may need
   a narrower stand-in here; the module doc records what the full version in craft would do.

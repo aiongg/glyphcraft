@@ -126,13 +126,6 @@ pub fn runs_without_dialog(session: &glyphcraft_engine_base::Session, command: &
     export::runs_without_dialog(session, command)
 }
 
-/// Every command that has a dialog ([`for_command`]).
-pub fn commands_with_dialogs() -> Vec<&'static str> {
-    let mut out: Vec<&'static str> = specs().filter(|d| !d.follow_up).map(|d| d.command).collect();
-    out.extend(filters_with_params().into_iter().map(|(command, _)| command));
-    out
-}
-
 /// The follow-up dialog that `command`, run with `request` and returning `result`, asks, with the parameters to open
 /// it with; `None` when the result asks nothing.
 pub fn after(command: &str, request: &Value, result: &Value) -> Option<(DialogSpec, Map<String, Value>)> {

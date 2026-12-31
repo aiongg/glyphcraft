@@ -16,20 +16,6 @@ use serde_json::Value;
 use crate::Result;
 use crate::cmd::file_io::resolved;
 
-/// What the font or source at `path` looks like now, for one kept after it is read: taken before the read, it differs
-/// from a later one once the files changed. `None` when there is nothing there, and on the web, which reads no files.
-pub fn source_stamp(path: &Path) -> Option<Stamp> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        stamp_unread(path)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = path;
-        None
-    }
-}
-
 /// Puts the variation sequences that glyph names stand for into the font's list when a document of
 /// another format becomes a UFO or a designspace, where a name gives none. The caller then makes
 /// `font` one of `format`.

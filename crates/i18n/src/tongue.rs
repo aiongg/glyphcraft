@@ -197,7 +197,6 @@ pub const EXCEPTIONS: &[(&str, &str, ValueKind)] = &[
     ("{label}: select a glyph first", "label", ValueKind::Name),
     ("{label}: the components it moved are placed by hand from now on", "label", ValueKind::Name),
     ("{label}: the layer scope names no layer", "label", ValueKind::Name),
-    ("{title}: choose a file for {label} first", "label", ValueKind::Name),
     ("`{key}`: {label} is required", "label", ValueKind::Name),
     ("While closed, {label} takes the value of {label2}", "label", ValueKind::Name),
     ("While closed, {label} takes the value of {label2}", "label2", ValueKind::Name),

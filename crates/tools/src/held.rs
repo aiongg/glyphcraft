@@ -126,20 +126,8 @@ impl Held {
         layer.parts(side).shapes.iter().enumerate().filter(|(_, shape)| self.shapes.contains(&shape.id())).map(|(at, _)| at).collect()
     }
 
-    /// Whether both hold the same things, of one layer as it was at two times.
-    pub fn is_same_choice(&self, other: &Held) -> bool {
-        let Held { points, shapes, anchors, guides, annotations, hints, intersections, layer: _ } = self;
-        (points, shapes, anchors, guides, annotations, hints, intersections)
-            == (&other.points, &other.shapes, &other.anchors, &other.guides, &other.annotations, &other.hints, &other.intersections)
-    }
-
     pub fn is_empty(&self) -> bool {
         *self == Held::default()
-    }
-
-    /// How many nodes are held.
-    pub fn count_of_nodes(&self) -> usize {
-        self.points.len()
     }
 }
 

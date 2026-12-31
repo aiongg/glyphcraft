@@ -5,10 +5,7 @@
 //! Commands (all queries): `hint.tt.zonesList`, `hint.tt.zoneEdit`, `hint.ps.reviewState`, `font.defaultPreviewInstance`,
 //! `hint.tt.debugPlan`.
 //!
-//! Ported from the window: `crates/ui/src/dialogs/tt/zones.rs` (`List::read`, `read_family`, `delta_table`,
-//! `command`), `tt/deltas.rs` (`Cell::next`), `dialogs/review_hints.rs` with `canvas/hinting/commands.rs`
-//! (`hints_of`, `neighbour`), `tt/preview_address.rs` (`sample_text`, `default_instance`) and `tt/debugger.rs`
-//! (`command`). The queries change nothing: `hint.tt.zoneEdit` and `hint.tt.debugPlan` return the command to run.
+//! The queries change nothing: `hint.tt.zoneEdit` and `hint.tt.debugPlan` return the command to run.
 
 use glyphcraft_hinting::settings::{family_tt_zones, main_master};
 use glyphcraft_hinting::{DeltaDir, Deltas, HintSettings, PsHint, TtStem, TtZone, ps_hints};

@@ -1,6 +1,6 @@
 # 0011: Interface languages: English in the app, translated where it is drawn
 
-Status: accepted 2026-12-24; the sections Values, Numbers and From the right were revised while it was applied
+Status: accepted 2026-12-24, and not yet in the window: it shows English and stands from the left; the sections Values, Numbers and From the right were revised while it was applied
 
 ## Decision
 
@@ -20,15 +20,14 @@ A text without a row shows in English. Nothing fails or waits for a translation.
 | A name from a table of the app or the engine: commands, menu titles, tools, checks, settings, parameters, panels | `Tongue::name(english)`, `Tongue::command(id, english)` | plain; `@id` only where one command needs another word |
 | A finished message with values in it: refusals, errors, the status line, warnings, findings of checks | `Tongue::message(english)` | `@msg`; `@msgplural` where a count changes the sentence |
 
-`Tongue` (`crates/ui/src/app/tongue.rs`) holds the catalogs and the language of the window. A view gets it with
-`Tongue::of(ui)`, code without a `Ui` from `app.tongue`. In English it returns the text it was given.
+`Tongue` (`crates/i18n/src/tongue.rs`) holds the catalogs and the language of the window. In English it returns the text it was given.
 
-**Names.** The key is the name the window shows in English (after `app::names`), without a final "…": the ellipsis is
+**Names.** The key is the name the window shows in English, without a final "…": the ellipsis is
 taken off before the lookup and put back after it, so that one row serves the menu, the tooltip and the history.
 
 **Messages.** craft's `I18n::message_with` compares the finished English message with the templates of the `@msg` rows
 and puts the values into the translation. The engine keeps `Result<_, EngineError>` with English text and learns nothing
-of languages. `app::plain_text` prepares a refusal in this order:
+of languages. `glyphcraft_i18n::plain_text` prepares a refusal in this order:
 
 1. It takes the command's id off the front and takes out what only a request can use (steps, parameters to pass). The
    command and the reason stay apart until they are drawn, through the one row `{command}: {why}`.
@@ -52,7 +51,7 @@ text with a plain row, the kind that names have, counts only where the code know
 message, and for a value whose placeholder says so. A part found by its `: `, `; `, line or commas stays as it is when
 it has a plain row, also where an `@msg` row has the same text. In front of the first `: ` of the status line these
 are ours: the label of a command, the title of a dialog, which can be the words of the button that opens it, the label
-of an action of a dialog (`plain_text::is_ours`; all also with "in Bold Only" after them), and what a batch calls
+of an action of a dialog (`plain_text::is_ours`), and what a batch calls
 itself. They show translated (`plain_text::step_name`, as in the history), also in a template that has a placeholder
 there, whatever its kind: `{title}: done`. The name of the open font, and those of its masters, styles, axes and
 glyphs, stay even then.
@@ -81,7 +80,7 @@ message is then tried in parts. In a right-to-left language each value stands in
 computer does (`tongue::write_numbers`). `Tongue::count` and the count words of `words!` give the same digits. Values one
 works with, such as coordinates and kerning, stay as they are typed.
 
-**Notices** made from a command's reply (`app::notices`) need no comparing: the function that writes the notice takes the
+**Notices** made from a command's reply need no comparing: the function that writes the notice takes the
 words, and writes it once in English for the status line and once in the language of the window where it is drawn.
 
 **Counts.** A sentence with a count is an `@msgplural` row with both English sentences and the count as `{n}`. Sentences
@@ -146,20 +145,17 @@ also one without a template.)
 
 ## Faces
 
-A release embeds the faces that the window's languages need and craft's own face lacks, through craft-fonts-build as the sibling
-apps do: Arabic, Devanagari and Hebrew whole, Chinese and Japanese cut to the characters of the catalogs. The subsetter is
-C++ and runs in the build only. The system's faces draw what is left, and a language that nothing can draw is off in Settings.
-Sizes and what is still missing: [`development.md`](../development.md) › Faces of other scripts.
+The window's own face has Latin, Greek and Cyrillic; the faces of `cargo fonts` and those of the system draw the rest
+([`development.md`](../development.md#fonts-for-every-script)). A language that nothing can draw is off in Settings.
 
 ## From the right
 
 In Arabic and Hebrew the window mirrors: the first pane, the start of every row and the first button stand on the right.
-craft's own parts do that by themselves (`Env::view().direction()`). The places lay their parts out by hand, about 800
-lines that count from the left.
+craft's own parts do that by themselves (`Env::view().direction()`). The parts that lay themselves out by hand count from the left.
 
 ### Decision
 
-**Each part turns where it is laid out.** `places/kit/way.rs` holds the direction of the window. A part counts from the left in
+**Each part turns where it is laid out.** A type `Way` of the kit is to hold the direction of the window. A part counts from the left in
 every language, as before, and takes a rect, a point or an anchor through `Way::of(room)` where it draws it or lets it
 be pressed. In a window from the left `Way` gives back what it was given, to the bit.
 

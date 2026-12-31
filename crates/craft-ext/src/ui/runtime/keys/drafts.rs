@@ -120,11 +120,6 @@ pub fn entering(ctx: &Context) -> bool {
     with(ctx, |drafts| drafts.list.iter().any(|draft| matches!(&draft.stage, Stage::Enters(entering) if !entering.hidden())))
 }
 
-/// Whether a key of the person's enters it: beside the text, what comes of the key is the person's.
-pub fn entering_by_key(ctx: &Context) -> bool {
-    with(ctx, |drafts| drafts.list.iter().any(|draft| matches!(&draft.stage, Stage::Enters(entering) if entering.by_key && !entering.hidden())))
-}
-
 /// Has every text of a client's entered in the next passes, for the person did something that is no event of a window.
 pub fn enter(ctx: &Context) {
     let windows = with(ctx, |drafts| {

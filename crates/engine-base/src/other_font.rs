@@ -61,14 +61,6 @@ struct LentFont {
 }
 
 impl Session {
-    /// Tells the session of a font a window read on a thread of its own and still holds: a command that reads the same
-    /// file takes this one as long as the file has not changed since.
-    pub fn lend_font(&mut self, other: &OtherFont) {
-        let Some(stamp) = other.stamp.clone() else { return };
-        let lent = LentFont { path: other.path.clone(), scaled: other.scaled, stamp, font: Arc::downgrade(&other.font) };
-        self.slot_mut::<Lent>().0 = Some(lent);
-    }
-
     /// The font at `path` with `units_per_em`: the one lent, else read now.
     pub fn other_font(&self, path: &Path, units_per_em: u16) -> Result<OtherFont> {
         let lent = self.slot::<Lent>().and_then(|l| l.0.as_ref()).filter(|l| l.path == path);

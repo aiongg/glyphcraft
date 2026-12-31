@@ -91,7 +91,7 @@ blocks A and B), with their suffixed variants.
 - With Option (Cmd+Ctrl+Alt+C) it does so on all masters of the glyph.
 - A letter without components takes the drawn letter of the same shape in another script: Latin o for the
   Cyrillic and the Greek o (`glyphcraft_components::compose::twin_of`; ours).
-- In Properties an empty letter says what it can be built from (`crates/ui/src/places/edit/drawing/build.rs`; ours):
+- In Properties an empty letter says what it can be built from (ours):
   "Build from components", "Build from o" for a letter of the same shape in another script, or "Add acute accent and
   build", which adds the missing base glyphs empty and builds the letter in every master, in one undo step. Where nothing is
   known it says so and leaves "Add Component…". It offers no building while a master has an outline of the letter.
@@ -198,7 +198,7 @@ Click the glyph name in the component Info box and choose another glyph
 - Double-click a component, or press the arrow button of its Info box, to edit the base glyph
   (`component.editBaseGlyph`, 03b; `components.doubleClickOpensBase`). A base glyph that is a letter
   joins the tab text next to the composite and becomes the edited one.
-- Our difference from the reference app: in Edit of the window with places, a mark (other than a
+- Our difference from the reference app: in Edit, a mark (other than a
   Spacing Combining one, which has a width of its own in the text) and a glyph that is neither
   exported nor encoded open in place, over the letter that has the component and where it stands.
   A spacing accent (Mark, Spacing) opens in place too. A component of one that is scaled to nothing
@@ -521,7 +521,7 @@ neither cannot be resized by its bounding box.
 | Control | Command | Notes |
 |---|---|---|
 | name | `cornerComponent.setGlyph` | click to choose another corner glyph |
-| arrow button | `cornerComponent.editGlyph` | opens the corner glyph in the tab; in Edit of the window with places over the letter, where it stands there (section 3) |
+| arrow button | `cornerComponent.editGlyph` | opens the corner glyph in the tab; in Edit over the letter, where it stands there (section 3) |
 | horizontal / vertical scale | `cornerComponent.setScale` | negative flips (−100 mirrors); Palette mirror buttons do the same (`corner.mirrorViaPalette`), for caps too; with Fit on a horizontal flip leaves a cap's outline as it is (ours) |
 | alignment mode | `cornerComponent.setAlignment` | see below |
 

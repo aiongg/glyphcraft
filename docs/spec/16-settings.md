@@ -18,9 +18,9 @@ Source: Glyphs 4 Handbook, chapter "Settings".
   whole screen: the sections in order, and each preference's label, help line, group and order. It marks the preference that
   takes a restart and the ones stored without effect.
 
-### Settings in the window with places
+### Settings
 
-The window with places has its own Settings window (`crates/ui/src/dialogs/prefs/`); it reads and writes the same
+The window has its own Settings window; it reads and writes the same
 settings. The window without places keeps the one above.
 
 - 760 × 620. A search field and the list of sections at the left, the section at the right, Cancel and OK below. Below
@@ -85,7 +85,7 @@ beta builds should work on copies of their files.
 | Always use Light Mode (Edit View) | `appearance.alwaysLightModeEditView` | bool | same for Edit View |
 | Text View Width | `appearance.textViewWidth` | number | wrap width of Edit View text in 1/1000 em, independent of UPM |
 | Handle size | `appearance.handleSize` | choice | drawn size of nodes, handles and anchors |
-| Names of labels | `appearance.labelName.orange`, `.red`, `.green`, `.blue`, `.purple` | string, at most 40 characters | what the window with places calls the five color labels of glyphs; empty: To check, To redraw, Done, Blue, Purple in the language of the window. The font keeps the number of the color |
+| Names of labels | `appearance.labelName.orange`, `.red`, `.green`, `.blue`, `.purple` | string, at most 40 characters | what the window calls the five color labels of glyphs; empty: To check, To redraw, Done, Blue, Purple in the language of the window. The font keeps the number of the color |
 | Dimension Targets | `appearance.dimensionTargets` | bool | the panel Dimensions shows the targets below the measured numbers; off at first |
 | Display Mark Cloud | `appearance.displayMarkCloud` | bool | overlay of all attaching combining marks while an anchor is selected |
 
@@ -117,7 +117,7 @@ Colours: twelve colours, each stored for the light and for the dark appearance
 In GlyphCraft all 24 are live settings (`crates/engine-core/src/settings.rs`) that take `#rrggbb` or
 `#rrggbbaa` and refuse anything else with a message. Their defaults are the colours the canvas drew
 before the settings existed, the same for light and dark, except the dark canvas (`#1e1e1e`) and
-the dark foreground stroke (`#e6e6e6`). The canvas tokens (`crates/ui/src/canvas/tokens.rs`) read
+the dark foreground stroke (`#e6e6e6`). The canvas tokens read
 the set for the appearance content is drawn in, and scale node, handle, anchor and Extra Node
 sizes by the `appearance.handleSize` step (0.75, 1 and 1.5). `appearance.guideOpacity` (a number
 from 0 to 100) fades zones, guides and hint bands. Those item types and the metric lines also have
@@ -130,7 +130,7 @@ fade the metric lines. One of the other four that was never set reads as `appear
 `appearance.resolve {view, dark?, master?}` gives the colours, canvas, handle size and guide
 opacities a view is drawn with, by the rules below and the master's background parameters.
 
-Which appearance is in use (`crates/ui/src/app/appearance.rs`):
+Which appearance is in use:
 
 | Part | Light or dark |
 |---|---|
@@ -138,7 +138,7 @@ Which appearance is in use (`crates/ui/src/app/appearance.rs`):
 | Font View cells | the window's mode; light while `appearance.alwaysLightModeFontView` is on |
 | Edit View canvas | the window's mode, with that colour set; light, with the light set, while `appearance.alwaysLightModeEditView` is on |
 
-The theme comes from the choice the apps of the family share (`crates/ui/src/app/suite.rs`). The canvas, the foreground
+The theme comes from the choice the apps of the family share. The canvas, the foreground
 stroke and the words of the Kerning window have the theme's colours until the person chooses one; a chosen colour stays
 under every theme. `appearance.resolve` does not know the theme and answers with the defaults of the settings.
 
@@ -175,7 +175,7 @@ these strings for insertion (see the Edit View text notes).
 
 - Plus adds a group (`settings.addSampleStringGroup`), minus deletes the selected group
   (`settings.removeSampleStringGroup`).
-- The window with places names the shown group in a field above its strings
+- The window names the shown group in a field above its strings
   (`settings.renameSampleStringGroup`).
 - The text field shows the selected group, one string per line (`settings.setSampleStrings` headless).
 - Default (`settings.resetSampleStrings`) restores the built-in strings and keeps custom groups.

@@ -597,9 +597,7 @@ RoboFont and FontLab metrics pages. Questions 20 to 27 list where GlyphCraft dif
     `crates/engine/src/cmd/kerning_window.rs` puts one between all pairs (`kerning.expandPair`, used by `kerning.showAllGlyphs`).
 26. **Space Center keys** (RoboFont reference, edited 2021-09-01). **Answered (source):** with Alt,
     Left takes from and Right adds to the left margin; Ctrl+Shift shifts the outline by 10 and
-    Ctrl+Shift+Cmd by 100. Code change: `key_command` and `step` in
-    `crates/ui/src/shell/space_center/drag.rs` and its test (`spaceCenter.pointerAndKeys`). The same
+    Ctrl+Shift+Cmd by 100. The same
     page gives Up as -1 and Down as +1 in matrix cells, which an observation should confirm first.
-27. **Metrics beam height** (FontLab 8). **Answered (source):** one height per master. Code change:
-    `beam_heights` in `crates/ui/src/canvas/overlays/mod.rs` is per document; the Space Center's beam
+27. **Metrics beam height** (FontLab 8). **Answered (source):** one height per master. The Space Center's beam
     reads it too (`view.showMetricsBeam`).

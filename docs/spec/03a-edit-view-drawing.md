@@ -240,7 +240,7 @@ per toolbar group of `tool.list`, in its order; an ungrouped tool has a button o
   `tool.select`. A click outside the menu or `Escape` closes it.
 - Hover text: name and key, as in `Knife (E)`.
 - The buttons never take the keyboard focus, so the tool keys keep working after a click.
-- The icons come from the framework's icon catalog (`crates/ui/src/icons.rs`).
+- The icons come from the framework's icon catalog.
 
 ### How GlyphCraft builds the drawing tools (M3.13)
 
@@ -262,7 +262,7 @@ follow the handbook.
   keeps the direction the outgoing handle had when it went down. `Space` moves the node and both
   handles.
 - **Clicks on objects.** A click on a segment adds a node to its path there, without changing the
-  shape; in the window with places every weight gets it. While a path is being drawn, the click
+  shape; every weight gets it. While a path is being drawn, the click
   places its next node on the segment and leaves the clicked path alone (question 3). A click on an open end continues that path; while drawing, it joins the
   two paths. A click on a node of a path, while not drawing, opens a closed path there or splits
   an open one (`path.deleteAndBreak` on the segment ending there, then the segment added back
@@ -786,7 +786,7 @@ Curve's Make Stroke uses (`crates/pathops/src/stroker.rs`). A centred stroke wit
 height and round caps covers the same area as Make Stroke with equal distances, position 50 and
 round caps.
 
-How GlyphCraft's Stroke section works (`crates/ui/src/panels/stroke.rs`):
+How GlyphCraft's Stroke section works:
 
 - A path counts as selected when it is selected whole or one of its nodes or handles is. With
   several, a field shows a value only when every selected path has it.

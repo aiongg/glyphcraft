@@ -35,7 +35,6 @@ the repository. The address, version and SHA-256 of each stand in `xtask/fonts/f
 |---|---|---|---|---|
 | `assets/app-icon/` | The GlyphCraft app icon (an engraved ibis): the master SVGs and the PNG, `.ico` and `.icns` renders made from them by `packaging/icons.sh` | The project owner (drawn in ArtCraft, vectorised) | original, see `assets/app-icon/README.md` | MIT OR Apache-2.0 (`assets/app-icon/LICENSE.txt`) |
 | `packaging/macos/dmg/` | The macOS disk image's window: `background.svg` (the app icon, lines and an arrow), and `background.tiff` and `dmg-layout.DS_Store` written from it by `generate.py` | GlyphCraft and FontCraft contributors | adapted from `packaging/macos/dmg` of github.com/storytold/fontcraft at 891252d | MIT OR Apache-2.0 |
-| `crates/ui/src/panels/master_icons.rs` | The 25 built-in master icons (a lowercase n at five weights and five widths), drawn in code | GlyphCraft contributors | original | MIT OR Apache-2.0 |
 | `crates/glyphdata/data/glyphdata.bin` | The built-in glyph database: the records of GlyphsInfo's `GlyphData.xml` and `GlyphData_Ideographs.xml`, the Adobe Glyph List and AGLFN, and the Unicode 17.0 general categories, bidi classes, scripts, canonical decompositions and combining classes, compiled by `cargo xtask glyphdata --generate` | Georg Seifert (GlyphsInfo); Adobe (AGL, AGLFN); Unicode, Inc. (UCD) | GlyphsInfo commit 1f126bd, agl-aglfn commit 4036a9c, UCD 17.0.0 (pins in `xtask/glyphdata.toml`) | BSD-3-Clause (GlyphsInfo, `LICENSE-GlyphsInfo.txt`); BSD-3-Clause (AGL, `LICENSE-AGL.txt`); Unicode-3.0 (`LICENSE-Unicode.txt`) |
 | `crates/glyphdata/data/LICENSE-GlyphsInfo.txt` | GlyphsInfo's licence at the pinned commit, with the Adobe Glyph List notice of its README | Georg Seifert; Adobe | GlyphsInfo commit 1f126bd | BSD-3-Clause |
 | `crates/glyphdata/data/LICENSE-AGL.txt` | The notice of the Adobe Glyph List files | Adobe | agl-aglfn commit 4036a9c | BSD-3-Clause |
@@ -81,13 +80,10 @@ carries them.
 | Path | What | Author | Source | Licence |
 |---|---|---|---|---|
 | `crates/shell/licenses/OFL-Source-Sans-3.txt` | The licence of the face the window is written in, Source Sans 3 Regular and Semibold | Paul D. Hunt (Adobe) | [adobe-fonts/source-sans 3.052R](https://github.com/adobe-fonts/source-sans/releases/tag/3.052R) through craft-fonts | OFL-1.1 |
-| `crates/ui/licenses/OFL-Noto.txt` | The licence of the embedded interface faces for Arabic, Devanagari and Hebrew | The Noto Project Authors | Noto Sans Arabic (variable) from [google/fonts@7085eb8](https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/notosansarabic); Noto Sans Devanagari Regular from [notofonts/devanagari NotoSansDevanagari-v2.007](https://github.com/notofonts/devanagari/releases/tag/NotoSansDevanagari-v2.007); Noto Sans Hebrew Regular from [notofonts/hebrew NotoSansHebrew-v3.001](https://github.com/notofonts/hebrew/releases/tag/NotoSansHebrew-v3.001) | OFL-1.1 |
-| `crates/ui/licenses/OFL-BIZ-UDPGothic.txt` | The licence of the interface face for Japanese, BIZ UDPGothic, embedded cut to the characters of the catalogs | The BIZ UDGothic Project Authors | [googlefonts/morisawa-biz-ud-gothic](https://github.com/googlefonts/morisawa-biz-ud-gothic) through craft-fonts | OFL-1.1 |
-| `crates/ui/licenses/OFL-Noto-CJK.txt` | The licence of the interface faces for Chinese, Noto Sans SC UI and TC UI, embedded cut to the characters of the catalogs | The Noto Project Authors (Adobe, Google) | [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) through craft-fonts | OFL-1.1 |
 
 ## Icons of the interface
 
-The icon set (`crates/ui/src/icons/`): SVG on a 16-unit grid, stroke 1, in the style of DesignCraft's set
+The icon set (`assets/icons/`, named in `crates/kit/src/icons`): SVG on a 16-unit grid, stroke 1, in the style of DesignCraft's set
 (https://github.com/storytold/designcraft), from which the icons that mean the same there are taken. None is taken from,
 traced from or redrawn after an icon of a reference app. Letters in icons are outlines of Inter 4.001
 (https://github.com/rsms/inter, OFL-1.1, see `NOTICE`) or drawn by hand.

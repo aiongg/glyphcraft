@@ -2079,13 +2079,6 @@ fn inlined(doc: &crate::DocState, text: &str) -> std::result::Result<(String, Ve
     Ok((out, inliner.files))
 }
 
-/// Whether the feature code that `file.exportFeatures` writes for the font of `s` includes files.
-pub fn includes_files(s: &Session) -> bool {
-    let Ok(font) = s.font() else { return false };
-    let mut entries = font.features.prefixes.iter().chain(&font.features.features).filter(|entry| !entry.disabled);
-    entries.any(|entry| entry.code.contains("include") && include_paths(&entry.code).is_ok_and(|names| !names.is_empty()))
-}
-
 /// Where the export goes: `path`, or `destination` joined with `fileName` and `.fea`; `None`
 /// returns the text.
 fn output_path(p: &Params, font: &Font, master: &str, format: Format) -> Result<Option<PathBuf>> {

@@ -1,12 +1,12 @@
 # UI design
 
-What the interface is meant to look like and the rules it keeps. How the window is divided and how a
-place is built is in [`ui-places.md`](ui-places.md).
+What the interface is meant to look like and the rules it keeps. How a part of the window
+is built is in [`window.md`](window.md).
 
 ## Whose look
 
-- **The window is our own design**: places in one frame, each for one kind of work on the font
-  ([`ui-places.md`](ui-places.md)). What a thing is called and what it does follow the primary reference, so its users
+- **The window is our own design**: tabs in one frame, the letters in the middle and panels beside them
+  ([`window.md`](window.md)). What a thing is called and what it does follow the primary reference, so its users
   find their words again. Where it stands follows the pattern people know: from the sibling Crafting Apps first, then
   from font editors ([Where a thing stands](#where-a-thing-stands)).
 - **It is quiet.** The letters are the darkest thing in the window. Surfaces are flat and close to each other in tone,
@@ -16,11 +16,6 @@ place is built is in [`ui-places.md`](ui-places.md).
 
 Nothing is traced or measured from a reference's pixels; icons and cursors are original or openly
 licensed, generated in code where possible (`ASSETS.md`).
-
-## The window
-
-[`ui-places.md`](ui-places.md) has the frame, its sizes and the contract of a place. While places are being built, the
-window with panels ([`ui.md`](ui.md)) is what opens by default; it keeps every function and gets no new layout.
 
 ## Where a thing stands
 
@@ -43,11 +38,11 @@ window with panels ([`ui.md`](ui.md)) is what opens by default; it keeps every f
 
 - **The UI is thin.** A panel reads the session and acts through `app.run(id, params)`. If a
   control does something no command does, the command is missing: add it first.
-- **State is data.** A place keeps its state in itself, one value per slot; the arrangement of the
+- **State is data.** A part keeps its state in itself; the arrangement of the
   window is plain data that can be saved, read and set over the control channel. Document state never
   lives in the UI.
-- **Tokens only.** Colours, radii, sizes and fonts come from the tokens: `places/tokens.rs` in the window with
-  places, craft's theme in panels and dialogs. No colour literal anywhere else.
+- **Tokens only.** Colours, radii, sizes and fonts come from the kit (`crates/kit/src/look`) and
+  craft's theme. No colour literal anywhere else.
 - **Menus come from the registry.** A command with a menu path appears in its menu, with its
   shortcut and its enabled state and the reason when it is disabled.
 - **Every control has a name** that assistive technology and the control channel find it by
@@ -78,5 +73,5 @@ The primary reference exists only on macOS, so these are ours to define, followi
 
 ## Measuring the look
 
-Sizes and distances are the values in `places/tokens.rs`. A picture of the running window at 1440 × 900 and
-1180 × 760, light and dark, is looked at beside the design before a place counts as done.
+Sizes and distances are the values in `crates/kit/src/look`. A picture of the running window at 1440 × 900 and
+1180 × 760, light and dark, is looked at beside the design before a part counts as done.

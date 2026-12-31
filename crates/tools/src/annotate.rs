@@ -162,11 +162,6 @@ pub const SUB_TOOLS: &[(&str, &str, Option<&str>)] = &[
     ("minus", "annotationMinus", Some("minus")),
 ];
 
-/// The tool id of an `annotation.setTool` name.
-pub fn sub_tool_id(name: &str) -> Option<&'static str> {
-    SUB_TOOLS.iter().find(|(n, _, _)| *n == name).map(|(_, id, _)| *id)
-}
-
 /// What a press grabbed.
 #[derive(Clone, Debug, PartialEq)]
 enum Grab {

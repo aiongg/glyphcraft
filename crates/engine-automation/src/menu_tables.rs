@@ -1,7 +1,6 @@
 //! Which menu rows fold into others, for the menu bar the engine describes (`menus.bar`).
 //!
-//! These are the engine-command rows of the window's own tables in `crates/ui/src/app/menu_alternates.rs`. The window
-//! keeps its copy, which also pairs its own commands, until it is replaced; change both together. The pairs of window
+//! These are the rows of engine commands. The pairs of window
 //! commands are `alternate` in `crate::window_commands`.
 
 use serde_json::{Value, json};
@@ -57,7 +56,7 @@ impl Variants {
     }
 }
 
-/// The commands with a row per word, in both menu bars.
+/// The commands with a row per word.
 pub const VARIANTS: &[Variants] = &[
     Variants { command: "path.scaleToSameSize", param: "dimension", submenu: false, rows: &[("width", "Same Width"), ("height", "Same Height")] },
     Variants {

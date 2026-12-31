@@ -1,7 +1,6 @@
 //! The canvas context menu as a query (`contextMenu.items`): which items the menu of a click offers, in which sections,
 //! greyed out with which refusal, checked or not, and the parameters each item runs with. A window draws the answer;
-//! a headless caller runs the items it names. The window's own menu (`crates/ui/src/app/context_menu`) keeps its copy
-//! until the new UI replaces it.
+//! a headless caller runs the items it names.
 //!
 //! The click is hit-tested outside the engine (`glyphcraft_tools::hit_test`); the caller passes the object it found
 //! and the selection as JSON addresses. The engine holds no selection (decision 0004).

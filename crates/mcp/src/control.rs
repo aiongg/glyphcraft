@@ -4,7 +4,7 @@
 //! `engine.queries`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`, `events.subscribe`, `events.unsubscribe`,
 //! `control.cancel`, `control.methods` and the live previews (`interaction.*`).
 //! A headless backend also answers the `edit.*` methods of the pointer tools ([`glyphcraft_editing::METHODS`]). The `ui.*` methods answer that they need the running app. The wire format, line limit, `cancelKey`, `progress`
-//! and error replies are those of the window server (`crates/ui/src/control/server.rs`).
+//! and error replies are those of the window's control channel.
 //!
 //! Two layers, so the transport can be swapped (a token handshake, another socket):
 //! - [`Control`] turns one request into one reply. It knows nothing of sockets. It applies the [`Policy`] and the

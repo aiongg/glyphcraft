@@ -333,7 +333,7 @@
 "view.showMasterCompatibility" = "Shows the layers of a glyph side by side and marks where they would not interpolate."
 "view.animateAxis" = "Sweeps the previews back and forth along a design axis."
 "view.filterByEncodingFile" = "Lists glyphs in the order of a character encoding."
-"window.newWindow" = "Switches between the window with places and the one with panels."
+"window.newWindow" = "Changes nothing: there is one window."
 "view.featureCodes" = "Switches the feature buttons between names and four-letter codes."
 "places.go" = "Shows a place, such as Edit or Proof, at a glyph or a page."
 "places.arrange" = "Arranges the places and panels of the window, or keeps the arrangement as a workspace under a name."

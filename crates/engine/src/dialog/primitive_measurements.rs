@@ -31,14 +31,3 @@ fn fields(_: &glyphcraft_engine_base::Session) -> Vec<Field> {
         Field::number("height", "Height", 1.0, max, DEFAULT_SIZE, "The shape's height in font units, above the click"),
     ]
 }
-
-/// The dialog a click with the Primitives tool opens, with the parameters to open it with: the click's
-/// `{glyph, layer?, side?, x, y, shape: "rectangle" | "ellipse"}` without `shape`.
-pub fn for_click(params: &Value) -> Option<(DialogSpec, Map<String, Value>)> {
-    let mut m = params.as_object()?.clone();
-    let dialog = match m.remove("shape").as_ref().and_then(Value::as_str) {
-        Some("ellipse") => ELLIPSE,
-        _ => RECTANGLE,
-    };
-    Some((dialog, m))
-}

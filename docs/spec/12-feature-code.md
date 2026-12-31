@@ -496,7 +496,7 @@ without attachment, the prefix stays as in the reference's stored output. This i
 
 Code written by hand is left as it is; `check.layout.scriptWithoutLanguageSystem` reports a font that
 loses marks or kerning by it: one with Hebrew letters that has no `hebr` record, or one whose code
-writes rules for a script without listing it. Release in the window with places writes its files from a copy of the
+writes rules for a script without listing it. Release writes its files from a copy of the
 font, to which it gives the automatic prefix when the code lists no language systems.
 
 Figures without a suffix (`autoFeature.onum`, `autoFeature.lnum`): where a font has `.lf` forms, the

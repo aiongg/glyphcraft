@@ -40,12 +40,6 @@ pub struct Adapter {
 /// Where [`last_frame`] is kept.
 const LAST_FRAME: &str = "craft_ext.shell.lastFrame";
 
-/// How long the window's thread worked on the frame before this one, painting too and waiting for the screen left out, in
-/// seconds; `None` in the first frames and without a desktop window.
-pub fn last_frame(ctx: &Context) -> Option<f32> {
-    ctx.data(|data| data.get_temp(Id::unique(LAST_FRAME)))
-}
-
 /// An app that shows file panels on its window.
 pub trait WindowApp: ShellApp {
     /// The end of a frame, with the root window: here the waiting file panels show (`FilePanels::pump`). macOS shows a Save

@@ -24,21 +24,21 @@ pub const ROWS: &[WindowSpec] = &[
         "Zoom In",
         &["View"],
         Some("Cmd+Plus"),
-        "{} zoom in by one step (×√2); in the window with places, in the place that has the keys",
+        "{} zoom in by one step (×√2), in the part that has the keys",
     ),
     window(
         "view.zoomOut",
         "Zoom Out",
         &["View"],
         Some("Cmd+Minus"),
-        "{} zoom out by one step (÷√2); in the window with places, in the place that has the keys",
+        "{} zoom out by one step (÷√2), in the part that has the keys",
     ),
     window(
         "view.zoomToActiveLayer",
         "Zoom to Active Layer",
         &["View"],
         Some("Cmd+0"),
-        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys; in Edit the held letter fills the canvas, and once more goes back to the view before",
+        "{} fit the descender-to-ascender span of the edited glyph in the window, or back to the usual view of the part that has the keys; in Edit the held letter fills the canvas, and once more goes back to the view before",
     ),
     window(
         "view.fitAllLines",
@@ -59,21 +59,21 @@ pub const ROWS: &[WindowSpec] = &[
         "Set Zoom",
         &[],
         None,
-        "{size: number, center?: [x, y]} set the zoom value (screen points per 1000 units, 50 to 64000); `center` is the font point to show at the window's center; in the window with places, on the canvas of Edit, which must show, and as far as that zooms (5 to 6400 % of a line's size)",
+        "{size: number, center?: [x, y]} set the zoom value (screen points per 1000 units, 50 to 64000); `center` is the font point to show at the window's center; on the canvas of Edit, which must show, and as far as that zooms (5 to 6400 % of a line's size)",
     ),
     window(
         "view.zoomToRect",
         "Zoom to Rectangle",
         &[],
         None,
-        "{rect: [x, y, width, height]} zoom and scroll so this rectangle in font units fills the window; in the window with places, the canvas of Edit, which must show an open glyph",
+        "{rect: [x, y, width, height]} zoom and scroll so this rectangle in font units fills the window; the canvas of Edit must show an open glyph",
     ),
     window(
         "view.scrollTo",
         "Scroll Canvas",
         &[],
         None,
-        "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's center, then move the content by (dx, dy) screen points (right and down); in the window with places, on the canvas of Edit, which must show, and for (x, y) an open glyph",
+        "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's center, then move the content by (dx, dy) screen points (right and down); on the canvas of Edit, which must show, and for (x, y) an open glyph",
     ),
     window(
         "fontView.setSelection",
@@ -136,7 +136,7 @@ pub const ROWS: &[WindowSpec] = &[
         "Font Info…",
         &["File"],
         Some("Cmd+I"),
-        "{page?: 'font'|'names'|'credits'|'lines'|'files'|'notes'|'more', key?: the field or parameter to go to, scope?: 'font'|'master'|'instance' and target?: index of the master or style (more), find?: text for the search over all fields, field?: a field as a check names it, tab?: 'font'|'masters'|'exports'|'features'|'other'|'notes'} show Font Info of the current font, where it was left when nothing is given. The window with places has pages, and shows the panel with tabs for `masters`, `exports` and `features`; the window with panels has the panel, which reads `tab` alone",
+        "{page?: 'font'|'names'|'credits'|'lines'|'files'|'notes'|'more', key?: the field or parameter to go to, scope?: 'font'|'master'|'instance' and target?: index of the master or style (more), find?: text for the search over all fields, field?: a field as a check names it, tab?: 'font'|'masters'|'exports'|'features'|'other'|'notes'} show Font Info of the current font, where it was left when nothing is given.",
     ),
     window(
         "font.info.selectTab",
@@ -439,7 +439,7 @@ pub const ROWS: &[WindowSpec] = &[
         "Commands…",
         &["Help"],
         Some("Cmd+Shift+P"),
-        "{} open the search over the commands in the menus, in the window with places over everything; Return runs the one picked",
+        "{} open the search over the commands in the menus, over everything; Return runs the one picked",
     ),
     window(
         "app.about",
@@ -824,7 +824,7 @@ pub const ROWS: &[WindowSpec] = &[
         "Start Window",
         &["Window"],
         None,
-        "{open?: bool (default true), chooser?: bool, script?: id, include?: bool, glyphSet?: id, on?: bool, search?: string, selected?: path} show or hide the Start Window (in the window with places: go to Start): the recent documents, or with chooser the script and glyph-set chooser that creates a document (it also shows when there are no recent documents). Opening the window restores the last picks of file.newFromGlyphSets. script shows that script's glyph sets; include takes it into the new document or leaves it out; glyphSet with on checks or clears one of its glyph sets; search filters the script list; selected marks a recent document. ui.inspect reports the window as startWindow: {open, chooser, recent, picks, script, error}",
+        "{open?: bool (default true), chooser?: bool, script?: id, include?: bool, glyphSet?: id, on?: bool, search?: string, selected?: path} show or hide Start: the recent documents, or with chooser the script and glyph-set chooser that creates a document (it also shows when there are no recent documents). Opening the window restores the last picks of file.newFromGlyphSets. script shows that script's glyph sets; include takes it into the new document or leaves it out; glyphSet with on checks or clears one of its glyph sets; search filters the script list; selected marks a recent document. ui.inspect reports the window as startWindow: {open, chooser, recent, picks, script, error}",
     ),
     window(
         "file.showInFinder",
@@ -845,7 +845,7 @@ pub const ROWS: &[WindowSpec] = &[
         "Settings…",
         &["Edit"],
         Some("Cmd+Comma"),
-        "{section?: \"userSettings\" | \"theme\" | \"appearance\" | \"canvas\" | \"editing\" | \"export\" | \"sampleStrings\" | \"languages\" | \"wordLists\" | \"sharing\" | \"agents\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id, newWindow?: bool} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused, and theme, canvas and agents exist only in the window with places, agents not on the web. group marks a group of the Sample Strings section, list a list of the Word Lists section, language a language of the Languages section. newWindow chooses the window with places (true) or the one with panels (false) while the window is open: closing it with its changes stores the choice and changes the window. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, language, shortcutsOpen}",
+        "{section?: \"userSettings\" | \"theme\" | \"appearance\" | \"canvas\" | \"editing\" | \"export\" | \"sampleStrings\" | \"languages\" | \"wordLists\" | \"sharing\" | \"agents\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id, newWindow?: bool} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused, and agents does not exist on the web. group marks a group of the Sample Strings section, list a list of the Word Lists section, language a language of the Languages section. newWindow stores the setting `appearance.newWindow`, which changes nothing. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, language, shortcutsOpen}",
     ),
     window(
         "app.appearance",
@@ -859,7 +859,7 @@ pub const ROWS: &[WindowSpec] = &[
         "Keyboard Shortcuts…",
         &["Help"],
         None,
-        "{open?: bool (default true), command?: id} open or close the Keyboard Shortcuts dialog, on a command when one is named; while the Settings of the window with places are open, open shows their section Keyboard Shortcuts instead. ui.inspect reports it as settings.shortcutsOpen",
+        "{open?: bool (default true), command?: id} open or close the Keyboard Shortcuts dialog, on a command when one is named; while the Settings are open, open shows their section Keyboard Shortcuts instead. ui.inspect reports it as settings.shortcutsOpen",
     ),
     window(
         "tableViewer.openFont",
@@ -1198,28 +1198,28 @@ pub const ROWS: &[WindowSpec] = &[
         "Edit Base Glyph",
         &[],
         None,
-        "{component?: index, glyph?: name, in?: name (default the edited glyph), layer?: id (default the layer shown), side?: \"foreground\" | \"background\" (default the side that is edited)} edit a base glyph. `in`, `layer` and `side` name the drawing that has the component. `component` is an index among its shapes; `glyph` names the base instead, for the selected component of that base, else the first; without both it is the only selected component. In Edit of the window with places the base opens where the component stands when it is a mark, but not a spacing combining one, or neither exported nor encoded; scaled to nothing, it opens alone at that place. Any other base, and one the layer has no component of, open as a letter of the text",
+        "{component?: index, glyph?: name, in?: name (default the edited glyph), layer?: id (default the layer shown), side?: \"foreground\" | \"background\" (default the side that is edited)} edit a base glyph. `in`, `layer` and `side` name the drawing that has the component. `component` is an index among its shapes; `glyph` names the base instead, for the selected component of that base, else the first; without both it is the only selected component. In Edit the base opens where the component stands when it is a mark, but not a spacing combining one, or neither exported nor encoded; scaled to nothing, it opens alone at that place. Any other base, and one the layer has no component of, open as a letter of the text",
     ),
     window(
         "cornerComponent.editGlyph",
         "Edit Corner Glyph",
         &[],
         None,
-        "{corner?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a corner or cap component; without `corner` it is the only selected one. In Edit of the window with places it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else alone, as it is drawn, with its origin at the node the copy is on. Only one whose hint names no node opens as a letter of the text",
+        "{corner?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a corner or cap component; without `corner` it is the only selected one. In Edit it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else alone, as it is drawn, with its origin at the node the copy is on. Only one whose hint names no node opens as a letter of the text",
     ),
     window(
         "segmentComponent.editGlyph",
         "Edit Segment Glyph",
         &[],
         None,
-        "{segmentComponent?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a segment component; without `segmentComponent` it is the only selected one. In Edit of the window with places it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else alone, as it is drawn, with its origin at the node the copy is on. Only one whose hint names no node opens as a letter of the text",
+        "{segmentComponent?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a segment component; without `segmentComponent` it is the only selected one. In Edit it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else alone, as it is drawn, with its origin at the node the copy is on. Only one whose hint names no node opens as a letter of the text",
     ),
     window(
         "brush.editGlyph",
         "Edit Brush Glyph",
         &[],
         None,
-        "{brush?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a brush; without `brush` it is the only selected one. In Edit of the window with places it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else alone, as it is drawn, with its origin at the node the copy is on. Only one whose hint names no node opens as a letter of the text",
+        "{brush?: index (in the layer's hint list), glyph?: name (default the edited glyph), layer?: id (default the edited layer)} edit the glyph of a brush; without `brush` it is the only selected one. In Edit it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else alone, as it is drawn, with its origin at the node the copy is on. Only one whose hint names no node opens as a letter of the text",
     ),
     window(
         "glyph.showGlyphsUsingAsComponent",
@@ -1247,7 +1247,7 @@ pub const ROWS: &[WindowSpec] = &[
         "Choose Glyph",
         &[],
         None,
-        "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, everywhere?: bool, pick?: bool, new?: bool, open?: bool (default true)} show the glyph picker of a component command. Component purposes search the font as glyph.search does; the corner, cap, segment and brush purposes list the glyphs named _corner.…, _cap.…, _segment.… or _brush.… whose names hold every word of the query. The purpose and its targets are fixed when the picker opens: glyph and layer default to the edited ones, the components to the selected ones, points and extraNodes to the selected nodes and extra nodes, segments to the selected segments (a brush falls back to the selected nodes), and corners, caps, segment components and brushes to the selected ones or those on the selected nodes. title stands over the picker in place of its own: the words of the button that opened it. select highlights a result; everywhere, in the window with places and for parts that all draw with one glyph, opens the panel Batch Edit and its view with the step that replaces that glyph with the highlighted one in every glyph, changes nothing by itself and closes the picker; pick runs the purpose's command with the highlighted glyph and closes the picker; new (corner, cap, segment and brush purposes) makes an empty glyph instead, named by the query behind the prefix of its kind, opens it and closes the picker",
+        "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, everywhere?: bool, pick?: bool, new?: bool, open?: bool (default true)} show the glyph picker of a component command. Component purposes search the font as glyph.search does; the corner, cap, segment and brush purposes list the glyphs named _corner.…, _cap.…, _segment.… or _brush.… whose names hold every word of the query. The purpose and its targets are fixed when the picker opens: glyph and layer default to the edited ones, the components to the selected ones, points and extraNodes to the selected nodes and extra nodes, segments to the selected segments (a brush falls back to the selected nodes), and corners, caps, segment components and brushes to the selected ones or those on the selected nodes. title stands over the picker in place of its own: the words of the button that opened it. select highlights a result; everywhere, for parts that all draw with one glyph, opens the panel Batch Edit and its view with the step that replaces that glyph with the highlighted one in every glyph, changes nothing by itself and closes the picker; pick runs the purpose's command with the highlighted glyph and closes the picker; new (corner, cap, segment and brush purposes) makes an empty glyph instead, named by the query behind the prefix of its kind, opens it and closes the picker",
     ),
     window(
         "font.info.masters.select",
@@ -1268,7 +1268,7 @@ pub const ROWS: &[WindowSpec] = &[
         "Show All Masters",
         &["Edit"],
         None,
-        "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers. In the window with places the text stays as it is: the glyph stands over it once for each master or instance of the row that has a drawing, in a line of its own",
+        "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers. In the window the text stays as it is: the glyph stands over it once for each master or instance of the row that has a drawing, in a line of its own",
     ),
     window(
         "editView.toggleFeature",
@@ -1522,7 +1522,7 @@ pub const ROWS: &[WindowSpec] = &[
         "New Window Design",
         &[],
         None,
-        "{on?: bool (default: the other one)} shows the window with places, or the one with panels; the choice is kept in the setting `appearance.newWindow`",
+        "{on?: bool (default: the other one)} stores the setting `appearance.newWindow`, which changes nothing: there is one window",
     ),
     window(
         "view.featureCodes",
@@ -1557,7 +1557,7 @@ pub const ROWS: &[WindowSpec] = &[
         "Left Pane",
         &["View"],
         None,
-        "{on?: bool} show or hide the pane at the left of the place that has the keys (omitted: toggle); refused while the window with panels shows",
+        "{on?: bool} show or hide the pane at the left of the place that has the keys (omitted: toggle)",
     )
     .switch("leftPane", true),
     window(
@@ -1565,7 +1565,7 @@ pub const ROWS: &[WindowSpec] = &[
         "Right Pane",
         &["View"],
         None,
-        "{on?: bool} show or hide the pane at the right of the place that has the keys (omitted: toggle); refused while the window with panels shows",
+        "{on?: bool} show or hide the pane at the right of the place that has the keys (omitted: toggle)",
     )
     .switch("rightPane", true),
     window(
@@ -1573,7 +1573,7 @@ pub const ROWS: &[WindowSpec] = &[
         "Split Window",
         &["View"],
         None,
-        "{on?: bool (default: the other one), place?: glyphs | edit | marks | features | weights | proof | release (default: Glyphs, or Edit beside Glyphs)} show or hide a second place beside the one that shows; a place that is named changes the one that stands there; refused while no font is open or the window with panels shows",
+        "{on?: bool (default: the other one), place?: glyphs | edit | marks | features | weights | proof | release (default: Glyphs, or Edit beside Glyphs)} show or hide a second place beside the one that shows; a place that is named changes the one that stands there; refused while no font is open",
     )
     .switch("splitWindow", false),
     window(
@@ -1603,35 +1603,35 @@ pub const ROWS: &[WindowSpec] = &[
         "Reset Window",
         &["View"],
         None,
-        "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
+        "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows",
     ),
     window(
         "transform.show",
         "Transform",
         &["Path", "Transform"],
         None,
-        "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them; refused while the window with panels shows",
+        "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them",
     ),
     window(
         "places.makeShape",
         "Make Shape",
         &["Glyph"],
         None,
-        "{} makes a shared part of the drawing selected in Edit and selects it there: a corner shape of nodes at a corner, a stroke end of nodes across the end of a stroke, a component of whole paths; equal drawings of the glyph become the same part, in every master that matches, and the glyph looks as before. glyph.shapeFromSelection says beforehand what it gives; the three commands it names take the drawing as parameters. Refused with the reason where nothing can be made, and while the window with panels shows",
+        "{} makes a shared part of the drawing selected in Edit and selects it there: a corner shape of nodes at a corner, a stroke end of nodes across the end of a stroke, a component of whole paths; equal drawings of the glyph become the same part, in every master that matches, and the glyph looks as before. glyph.shapeFromSelection says beforehand what it gives; the three commands it names take the drawing as parameters. Refused with the reason where nothing can be made",
     ),
     window(
         "places.addToOthers",
         "Add to Other Glyphs",
         &["Glyph"],
         None,
-        "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes and stroke ends, by their place among the hints of the layer)} opens the panel Batch Edit and its view with the step that adds a corner shape, a stroke end or an accent to other glyphs, at the height it has here, a corner shape on the side it has here at the x-height and the ascender and on both sides elsewhere; the font stays as it is. Without components and hints it takes the part that is selected in Edit. Refused for other parts, for several that draw with different glyphs, and while the window with panels shows",
+        "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes and stroke ends, by their place among the hints of the layer)} opens the panel Batch Edit and its view with the step that adds a corner shape, a stroke end or an accent to other glyphs, at the height it has here, a corner shape on the side it has here at the x-height and the ascender and on both sides elsewhere; the font stays as it is. Without components and hints it takes the part that is selected in Edit. Refused for other parts, for several that draw with different glyphs",
     ),
     window(
         "places.replacePart",
         "Replace Part",
         &["Glyph"],
         None,
-        "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes, stroke ends, segment components and brushes, by their place among the hints of the layer)} opens the glyph picker for a part: This Glyph replaces it in this glyph, All Glyphs opens the panel Batch Edit and its view with the step that replaces it everywhere; the font stays as it is until one is chosen. Without components and hints it takes the part that is selected in Edit. Parts that draw with different glyphs are only replaced in this glyph. Refused in a locked glyph, for parts of different kinds, and while the window with panels shows",
+        "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes, stroke ends, segment components and brushes, by their place among the hints of the layer)} opens the glyph picker for a part: This Glyph replaces it in this glyph, All Glyphs opens the panel Batch Edit and its view with the step that replaces it everywhere; the font stays as it is until one is chosen. Without components and hints it takes the part that is selected in Edit. Parts that draw with different glyphs are only replaced in this glyph. Refused in a locked glyph, for parts of different kinds",
     ),
     window(
         "places.makeLigature",

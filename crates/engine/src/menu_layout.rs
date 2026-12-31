@@ -1,9 +1,6 @@
 //! The menu bar's order: which row stands where, in which group and in which submenu.
 //!
-//! [`MENUS`] is the one table both menu bars are drawn from: the window's (`crates/ui/src/app/catalog.rs`, which the
-//! Mac's own menu bar is made of as well) and the engine's query `menus.bar`. A command's `menu` path says the same
-//! place; a test in `crates/ui/src/app/menu_order_tests.rs` fails when the two differ or a menu command is not in the
-//! table once. A command that is not in the table still shows, after the last row of its menu.
+//! [`MENUS`] is the table of the engine's query `menus.bar`. A command's `menu` path says the same place. A command that is not in the table still shows, after the last row of its menu.
 
 use std::collections::HashMap;
 

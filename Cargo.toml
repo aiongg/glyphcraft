@@ -2,8 +2,7 @@
 resolver = "3"
 members = ["crates/*", "apps/*", "packaging/licenses", "xtask", "xtask/features", "xtask/fonts", "xtask/han", "xtask/trace-bench"]
 exclude = ["xtask/glyphdata-oracle", "vendor/linesweeper"]
-# What a plain `cargo build` or `cargo check` compiles, with what it needs. The window before this one
-# (`crates/ui`, `apps/glyphcraft-old`) is left out.
+# What a plain `cargo build` or `cargo check` compiles, with what it needs.
 default-members = ["apps/glyphcraft", "apps/glyphcraft-cli"]
 
 [workspace.package]
@@ -50,7 +49,6 @@ glyphcraft-editing = { path = "crates/editing" }
 glyphcraft-mcp = { path = "crates/mcp" }
 glyphcraft-host = { path = "crates/host" }
 glyphcraft-i18n = { path = "crates/i18n" }
-glyphcraft-ui = { path = "crates/ui" }
 glyphcraft-state = { path = "crates/state" }
 glyphcraft-kit = { path = "crates/kit" }
 glyphcraft-shell = { path = "crates/shell" }
@@ -66,7 +64,6 @@ glyphcraft-alternates = { path = "crates/alternates" }
 glyphcraft-trace-pages = { path = "crates/trace-pages" }
 glyphcraft-craft-ext = { path = "crates/craft-ext" }
 glyphcraft-tools = { path = "crates/tools" }
-glyphcraft-window = { path = "crates/window" }
 glyphcraft-testkit = { path = "crates/testkit" }
 glyphcraft-medial = { path = "crates/medial" }
 glyphcraft-pathops = { path = "crates/pathops" }
@@ -102,11 +99,10 @@ craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "8f254
 craft-control = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083", features = ["agents"] }
 # The client that signs in to an open window, for the command line tool (no egui without its feature `ui`).
 craft-automation = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
-# The craft framework through its facade (`craft::ui::…`), for `glyphcraft-ui`. The egui and winit
+# The craft framework through its facade (`craft::ui::…`), for the crates of the window. The egui and winit
 # `[patch.crates-io]` below must equal `craft::egui_fork::REV` at this rev.
 craft = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083", default-features = false }
-# Embed the optional translation catalogs and interface faces (build dependencies of `glyphcraft-ui`).
-craft-fonts-build = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
+# Embeds the optional translation catalogs (build dependency of `glyphcraft-i18n`).
 craft-i18n-build = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
 
 # foundation (all MIT OR Apache-2.0 unless noted)

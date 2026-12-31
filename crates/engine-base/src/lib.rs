@@ -1320,18 +1320,6 @@ impl Session {
         doc.history.undo.last().map(|h| (h.label.as_ref(), h.font.as_ref(), doc.revision))
     }
 
-    /// Calls the active document's newest undo step `label`, when it is the one that began at `revision`: what the person
-    /// pressed may say it better than the command. Not while a batch or an interaction is open.
-    pub fn name_newest_step(&mut self, revision: u64, label: &str) {
-        if self.batch.is_some() || self.interaction.is_some() {
-            return;
-        }
-        let step = self.doc_mut().ok().and_then(|doc| doc.history.undo.last_mut());
-        if let Some(step) = step.filter(|step| step.revision == revision) {
-            step.label = label.into();
-        }
-    }
-
     /// Puts the message about dropped undo steps ([`push_undo`]) in the event log: at once outside a command, else
     /// when the running command is kept.
     pub fn note_dropped(&mut self, message: String) {
@@ -1708,17 +1696,6 @@ impl Session {
 
     pub fn docs_mut(&mut self) -> &mut [DocState] {
         &mut self.docs
-    }
-
-    /// Makes the open document `id` the active one, for a host that lets a part of its window read that one while another
-    /// is in front, and returns the id of the one that was active. It is no `document.activate`: nothing is journaled or
-    /// logged, so the host puts the other one back before a command runs. `None`, changing nothing, when `id` is not open
-    /// or no document is active.
-    pub fn lend(&mut self, id: u64) -> Option<u64> {
-        let at = self.position_of(id)?;
-        let was = self.active().map(|doc| doc.id)?;
-        self.active = Some(at);
-        Some(was)
     }
 
     pub fn set_active(&mut self, i: usize) -> Result<()> {
@@ -2203,12 +2180,6 @@ impl Session {
     /// The label of the running interaction, if one runs.
     pub fn interaction(&self) -> Option<&str> {
         self.interaction.as_ref().map(|i| i.label.as_ref())
-    }
-
-    /// The number of the undo step a commit of the running interaction makes, if one runs. What happens while it is open
-    /// comes after that step.
-    pub fn interaction_step(&self) -> Option<u64> {
-        self.interaction.as_ref().map(|i| i.step)
     }
 
     /// The font the running interaction began from, which cancelling it gives back.

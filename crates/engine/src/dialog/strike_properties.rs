@@ -152,15 +152,6 @@ fn check(field: &Field, value: &Value) -> Result<Value, String> {
     properties(value).map(|list| to_value(&list)).map_err(|e| format!("`{}`: {e}", field.key))
 }
 
-/// A property's value as its cell shows it: text that reads as a whole number or stands in quotes gets quotes.
-pub fn cell_text(value: &StrikeValue) -> String {
-    match value {
-        StrikeValue::Integer(n) => n.to_string(),
-        StrikeValue::Text(t) if parse_cell(t) != StrikeValue::Text(t.clone()) => format!("\"{t}\""),
-        StrikeValue::Text(t) => t.clone(),
-    }
-}
-
 /// The value a cell's text stands for: a whole number, text in quotes, or the text itself.
 pub fn parse_cell(text: &str) -> StrikeValue {
     let text = text.trim();

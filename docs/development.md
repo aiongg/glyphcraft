@@ -11,7 +11,7 @@ cargo cli                                        # builds the command line tool:
 cargo engine-test kerning_pairs::                # one module of the engine's integration tests
 cargo nextest run -p glyphcraft-engine kerning_pairs::          # the same with nextest (name filter; -E 'test(/regex/)' for more)
 cargo test --profile measure -p glyphcraft-oracle --features oracle --test kern -- --ignored   # speed measures and oracle runs
-cargo run -p glyphcraft                           # the desktop app (docs/ui.md), with a new font
+cargo run -p glyphcraft                           # the desktop app (docs/window.md), with a new font
 cargo run -p glyphcraft -- file.glyphcraft --control 7985   # + the JSON control channel
 cargo run -p glyphcraft-cli -- commands           # the command catalog as JSON
 cargo run -p glyphcraft-cli -- run --cmd glyph.newGlyph --params '{"name":"A.alt"}' --export out.ttf
@@ -53,35 +53,9 @@ app and to the packaging scripts, which take it along as `fonts`. The files and 
 
 The app reads a file when a character first needs it (`crates/kit/src/faces`). Without the folder it uses the installed fonts.
 
-### Faces of other scripts
-
-The font the window is drawn with has Latin, Greek and Cyrillic. A build with `CRAFT_FONTS_DIR` embeds faces for the other
-scripts of the window's languages (`crates/ui/build.rs`):
-
-| Script | Face | Size |
-|---|---|---|
-| Arabic | Noto Sans Arabic (weights 100 to 900) | 825 KB |
-| Devanagari | Noto Sans Devanagari Regular | 271 KB |
-| Hebrew | Noto Sans Hebrew Regular | 65 KB |
-| Japanese, Chinese | craft-fonts' interface faces, cut to the characters of the catalogs: BIZ UDPGothic, Noto Sans SC UI and TC UI | grows with the catalogs |
-
-craft-fonts also has faces for Hong Kong (`Hant-HK`) and Korean. The build leaves them out: a reader in Hong Kong gets the
-catalog and the face for Traditional Chinese. A catalog `zh-hant-hk` or `ko` needs its script in `SCRIPTS` of `build.rs`.
-
-A build without the faces lets the system draw Chinese and Japanese: PingFang and Hiragino on macOS; Microsoft YaHei, JhengHei,
-Yu Gothic or Meiryo on Windows; Noto Sans CJK, WenQuanYi, IPA Gothic or Takao on Linux. craft looks for the system's faces by
-itself, also for a character that a cut face lacks and for names in any other script.
-
-A language that no face can show, such as Japanese on a Linux system without a Japanese font, is off in Settings and says
-that it needs a font; a window that would open in it is in English (`app::tongue::drawable`).
-
-Every build of the window needs a C++ compiler, also one without `CRAFT_FONTS_DIR`: craft-font-subset, which cuts the faces,
-compiles HarfBuzz's subsetter from source. Nothing of it is in the program. On Linux that is `g++` or `clang++`; Xcode's
-tools and Visual Studio's have one.
-
 ## Fast builds
 
-- Never build or test the whole workspace: it takes in `crates/ui`, the largest crate.
+- Never build or test the whole workspace: `cargo app` and `cargo cli` build what the two programs need.
 - Development builds don't optimise our own crates, except those that calculate much and change seldom
   (`Cargo.toml`). For an app that is quick in daily use: `CARGO_PROFILE_DEV_OPT_LEVEL=1 cargo app`, or `--release`.
 - Build with `cargo app`, `cargo cli` and `cargo engine-test` (`.cargo/config.toml`). All three name the same
@@ -150,7 +124,7 @@ AGENTS.md  CLAUDE.md      rules for agents (short; read first)
 README.md  ROADMAP.md     what it is; where it stands
 ASSETS.md  NOTICE         every asset's origin and licence; third-party notices
 crates/                   libraries, by layer (docs/architecture.md)
-apps/glyphcraft            the desktop app: the window of crates/ui (docs/ui.md)
+apps/glyphcraft            the desktop app: what stands in its window (docs/window.md)
 apps/glyphcraft-cli        the command-line tool and MCP entry point
 xtask/                    the gate, the check of the feature list, the corpus fetcher
 vendor/                   third-party crates carried with a change of ours; each has a VENDORED.md

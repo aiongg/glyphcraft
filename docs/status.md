@@ -19,7 +19,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   glyphs, and gives Han characters the forms of the font's language. No font has 9,761 Seal characters: their code stands there.
   Open: the release workflow sets no `GLYPHCRAFT_FONTS`, so its packages lack them; the packages are not built with them yet.
 - **CTRL.1 (agents in the open window): written on branch `agents-window`, not built or tested yet.** Settings › AI Agents
-  (`crates/ui/src/dialogs/prefs/agents.rs`), the link to the suite's server (`crates/ui/src/control/agents.rs`, `calls.rs`), the
+  (`crates/windows/src/settings`), the link to the suite's server (`crates/shell/src/agents.rs`), the
   settings both programs read (`crates/host/src/agents.rs`), the command line's routes (`apps/glyphcraft-cli/src/agents.rs`,
   `crates/mcp/src/window.rs`), and texts that are only typed (`crates/engine-base/src/held_texts.rs`). It goes in together with
   the rule that a confined request learns nothing of files outside its folders. To try: the macOS package with
@@ -30,15 +30,13 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   nothing outside `storytold` and has never run. The version is
   0.1.0-alpha.1. The window's id is `ai.storyteller.glyphcraft`, files opened from the Finder reach the app, and a release
   build for Windows opens no console window; the last two are not tried on their platforms.
-- **LIG.1 (Make Ligature): engine and window.** `crates/engine-features/src/cmd/ligature.rs`, `crates/ui/src/places/edit/ligature.rs` and
-  `places/properties/ligature.rs`; how it behaves is in `docs/spec/12-feature-code.md` and `docs/ui-canvas.md` › Ligatures. Not done:
+- **LIG.1 (Make Ligature): engine and window.** `crates/engine-features/src/cmd/ligature.rs`; how it behaves is in
+  `docs/spec/12-feature-code.md`. Not done:
   caret positions.
-- **ALT.1 (Make Alternate in the line): written, not built or tested yet.** `crates/ui/src/places/edit/alternate.rs`,
-  `places/properties/alternate.rs` and the query `glyph.alternate`; `docs/ui-canvas.md` › Alternates. Not done: moving a form to
+- **ALT.1 (Make Alternate in the line): in the engine.** The query `glyph.alternate`. Not done: moving a form to
   another set.
 - **WEB.1 (a page to try the exported fonts in a browser): works in the app, Chromium and Firefox.** `crates/proof/src/web_page.rs`,
-  `file.exportWebPage` (`crates/engine-export/src/cmd/web_page.rs`) and the option "Test page for the web" in Export;
-  `docs/ui-places.md` › The test page of an export. To try: Safari with fonts from the disk, the list for more than nine
+  `file.exportWebPage` (`crates/engine-export/src/cmd/web_page.rs`) and the option "Test page for the web" in Export. To try: Safari with fonts from the disk, the list for more than nine
   styles, the text field that grows.
 - **ENG.1 (one shape in many glyphs): engine part done.** `glyph.shapePlaces` and `glyph.addShape`
   (`crates/engine-drawing/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window, and
@@ -56,16 +54,11 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   operations. Limits: Reshape Segment is one pass, so the point can land slightly off the pointer beside a marked node; a component
   with fitted corners is decomposed to ordinary nodes; a handle length set on both sides of a marked node slides its handles along
   their line; the marks of a background are lost in an interpolated layer.
-- **UI.20 (the new window): built, behind `--new-window` and the setting `appearance.newWindow`.** The window with panels stays
-  the default until the owner has worked with the new one.
-  - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the
-    drawing tools, Spacing, Kerning and Hint on one canvas, with docked panels (Glyphs, Kerning, Properties, Layers and a column of
-    icons). How a screen or a panel is built: `docs/ui-places.md`; how the canvas behaves: `docs/ui-canvas.md`.
-  - One glyph of a line shows alone after a double click (`crates/ui/src/places/edit/alone.rs`, `docs/ui-canvas.md` › One glyph
-    alone).
+- **The window** (`apps/glyphcraft`): small crates, one for each part; how a part is built is in `docs/window.md`. `window` in
+  `spec/status.toml` says what works of each feature.
   - Rules the code keeps: a value typed in a field goes to the thing it was typed for, so a press on the canvas reaches the tool
-    after every field was drawn (`Place::after`); Escape belongs to what is open over the window before it is the canvas's.
-  - Delete and Backspace belong to the part of the window used last (`crates/ui/src/places/used.rs`): in a panel they take only
+    after every field was drawn; Escape belongs to what is open over the window before it is the canvas's.
+  - Delete and Backspace belong to the part of the window used last: in a panel they take only
     what was picked there, and never go on to the canvas.
   - A closed path is compared and blended from its first on-curve node, wherever a master's list begins; of anchors that stand
     twice in a layer the last one counts, with a warning. Newsreader (upright and italic) exports as a variable font with the
@@ -76,9 +69,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     its own. An edit in all masters skips a master whose path begins at another node. After a number typed in Properties for
     selected nodes, Delete does nothing until the canvas is used. On the canvas, a drag on an intermediate drawing moves the
     matching masters too while Edit All Masters is on.
-- **SPACE.1 (first spacing with a preview): on branch `first-spacing`, not built or tested yet.** The step Auto Space of Batch Edit
-  (`Kind::Space` in `crates/ui/src/places/change/steps.rs`, its fields in `space` of `edit/panels/batch.rs`), to which
-  Glyph > Auto Space… leads.
+- **SPACE.1 (first spacing with a preview): on branch `first-spacing`, not built or tested yet.** The step Auto Space of Batch Edit: Glyph > Auto Space… leads
+  to it.
 - **ENG.3 (one part in many glyphs): built in the engine.** `component.replaceInGlyphs` (`cmd/replace_part.rs`), `glyph.markPlaces`
   and `glyph.addMark` (`cmd/mark_places.rs`, `cmd/mark_decision.rs`, `cmd/mark_giving.rs`), and `distance` on `spacing.autoSpace`. The
   replacing and the adding command judge a glyph by its result: `cmd/holds.rs` compares what stands on an anchor before and after, also in
@@ -128,11 +120,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   - Open: glyph data loaded by a command aligns nothing again until the next edit.
 - **The window (UI.1 to UI.14, on craft-libs 8f2543c): the technical base for a redesign.** The owner wants a design pass
   over the whole window before outside users see it. What was built is in `ROADMAP.md`, Shipped so far.
-  - Rules the code keeps: a dialog closes with Escape, its × and its cancel button (module doc of
-    `crates/ui/src/dialogs/mod.rs`; every dialog has a row in `dialogs/closing_tests.rs`); a menu item's place is in
-    `crates/engine/src/menu_layout.rs`; `crates/ui/src/app/menu_labels.rs` decides which items end in an ellipsis.
-  - Not merged: branch `ui-13` (3c36c8e: button rows that wrap, buttons that stay under their list, Space Center's heights).
-    It was never compiled, and the redesign replaces those layouts.
+  - A dialog closes with Escape, its × and its cancel button. A menu item's place is in `crates/engine/src/menu_layout.rs`.
   - Open: a macro recording cannot be stopped while no font is open; the merge list of two fonts was not timed with tens of
     thousands of rows; the gaps listed in `README.md`.
 - **plan36 (headless depth, 14 lanes landing on master): where it stands.** What each package does is in `ROADMAP.md`,
@@ -532,8 +520,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     command reply with `fonts[].files[].path` (hooked in `app/mod.rs` after each engine command).
     `app/models/text_preview/exported.rs` reads files on host jobs (`io::read_file`, `io::open`, `check`, a
     `PreviewShaper` from the file's bytes), at most 64, once a second, again only when size or mtime changed;
-    `project_exported` draws the chosen file without the document's kerning or colour. `crates/ui` depends on
-    `glyphcraft-decompile` (for `to_sfnt`). Test
+    `project_exported` draws the chosen file without the document's kerning or colour. Test
     `the_preview_shows_the_last_export_and_a_folder_and_follows_changes` (writes into the temp folder).
   - Left: no folder chooser in the Text Preview (a folder comes only through the command); the waterfall picks the
     nearest master by optical size, it does not interpolate.
@@ -757,7 +744,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   the control channel: `settings.set` takes `appearance.guideOpacity` 50, refuses 150 and refuses a kerning colour
   that is not `#rrggbb` or `#rrggbbaa`. Most of the package was already in the window from the port: `Kind::Color`
   in `crates/engine-core/src/settings.rs` with the 14 node, stroke, zone and canvas colours and
-  `appearance.handleSize`, the canvas tokens reading them (`crates/ui/src/canvas/tokens.rs`) with node, handle,
+  `appearance.handleSize`, the canvas tokens reading them with node, handle,
   anchor and Extra Node sizes scaled by the step, and the Extra Nodes rings with a frame test over two squares and a
   plus. M3.23 adds:
   - The four `appearance.color.kerning{Negative,Positive}.{light,dark}` settings; text mode tints kerned gaps from
@@ -774,8 +761,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 - **Where M7.22 stands.** Merged, built, gate green. Checked headless over the control channel on a new font:
   `font.customParameters.add` and `.set` of Use Typo Metrics read back through `.list`, a text value is refused with
   "takes a boolean", and `window.ttfZones {"master": 0}` opens "TTFZones: Regular" with the five default zones;
-  master 5 is refused. Most of the package was already in the window from UI.10: the editors by kind in
-  `crates/ui/src/panels/font_info/param_value.rs` (a menu for a fixed list, check boxes for a list of fixed values,
+  master 5 is refused. Most of the package was already in the window from UI.10: the editors by kind
+  (a menu for a fixed list, check boxes for a list of fixed values,
   a menu of masters for Variable Font Origin, Get Hints From Master and Link Metrics With Master), the OS/2 bits and
   PANOSE dialogs (`dialogs/os2_bits.rs`, `dialogs/panose.rs`) and the frame tests for Post Table Type, Variable Font
   Origin and a refused text. M7.22 adds:
@@ -793,7 +780,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   `{tool: "draw", previous: "select"}`, `tool.list` reports `draw` active, and an unknown tool id is refused with the
   list of tool ids. It has:
   - Placed PDF images drawn from their first page in Edit View and Font View cells (`canvas/images/files.rs`):
-    `glyphcraft-io-pdf` is a dependency of `crates/ui`; the page is drawn on the host's jobs once per file and read
+    the page is drawn on the host's jobs once per file and read
     revision, at 4 pixels per point and at most 4,096 pixels on a side, and a file io-pdf refuses shows the
     missing-image marker.
   - `palette.toggleSection` (`shell/window.rs`): minimizes or expands the dock group of a Palette panel.
@@ -811,7 +798,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   commands were live at that merge.
 - **Where the seventeenth and eighteenth batches stand.** Every branch is merged on `master` and pushed; the gate (`cargo xtask ci`) is green
   on `f99ee43` with 5,382 tests. The writers ran no builds; one integrator built several branches at once (X.integ81
-  to X.integ97). The new window (`crates/ui`) gained:
+  to X.integ97). The window gained:
   - Font Info field warnings, the Number Values editor and the Features sidebar menu (UI.30a); multi-glyph Info box
     fields, `.ufoz` saving with format warnings, reply notices in the status line, the Glyph as Image and Overlay
     Fonts dialogs (UI.30b).
@@ -847,18 +834,14 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   | Command ids blessed, generated lists (`cli-options`, guesses, observe, parity), fmt | done (X.integ78 to X.integ80) |
   | First full test run (cargo nextest) | 5,304 run, 5,271 passed, 33 failed |
   | The 24 failures outside the window crates (tables, compile, io-ufo, proof, engine, cli) | fixed by X.fix86; a filtered run of them passes |
-  | The 9 failures in `crates/ui` and the two desktop apps | fixed by X.fix87 (three were code bugs: the Instructor's Delete, dialogs targeting `.notdef`, a zero-height Preview Area strip) |
+  | The 9 failures in the window and the desktop app | fixed by X.fix87 (three were code bugs: the Instructor's Delete, dialogs targeting `.notdef`, a zero-height Preview Area strip) |
   | Review pass | 7 findings, fixed by X.fix88 (CFF2 region cap, revisions never reused after a rollback, CLI `@` values, palette round trip) and X.fix89 (`ui.menu.invoke` plays as a click, dialogs target the view in front, Preview Area height) |
-  | The gate, `cargo xtask ci` | green: 5,310 tests pass; wasm after X.fix90 (craft's OS clipboard is native-only in `crates/ui`). `pathops` `random_paths_through_every_operation_never_panic` can miss its one-second limit on a loaded machine |
+  | The gate, `cargo xtask ci` | green: 5,310 tests pass; wasm after X.fix90 (craft's OS clipboard is native-only). `pathops` `random_paths_through_every_operation_never_panic` can miss its one-second limit on a loaded machine |
 
   The writers ran no builds and most branches were merged without one, so most of this code has been run only by its
   tests, not in the app. Built and run on Linux x86-64 and on macOS 15 (Apple Silicon:
   the window builds with no changes and opens; a font opens). Windows was not compiled. Still to check on the Mac:
   the quit prompt with unsaved work, the Open chooser and drop, X.pdf3's pasteboard PDF.
-- **The window.** `apps/glyphcraft` on `crates/ui`, built on the Craft suite's craft framework (pinned at
-  `8f2543c6`, craft-libs main; egui 0.37 from the suite's fork). Its parts have headless tests only, and none has been tried in the
-  running window. Conventions for writing it are in `docs/ui.md`. UI.49 (on `w-UI.49`, not yet built) removes
-  `crates/ui-egui`, its desktop app and the vendored egui-winit 0.36.
 - CLI option coverage: 709 of
   753 reference options present, 55 more refused with a reason (`docs/cli-options.md`).
 - Packages built (done of total, counted from commit subjects; the totals include the depth packages that carry a
@@ -1220,7 +1203,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   HTTPS downloads in the desktop app only. `craft-print` is a workspace dependency and is not in the
   lock file until M12.36 uses it (that needs network).
 - **Known failures:** none in the gate.
-- **New crates and dependencies of the sixteenth batch:** `crates/engine-core` (errors, guard, clock, parameters, settings) and `crates/ui` (the new window), with `apps/glyphcraft`; the craft-next framework from the suite's craft-libs, pinned by git commit; icu 2.3.0 across the workspace, with the glyph-data comparison against glyphs-reader moved into an excluded crate under `xtask`; `tools` depends on `components` and `pathops`, `proof` on `decompile` (and lopdf), `engine` on `textlayout`, `ui` on `spacing` and `textlayout`; `apps/glyphcraft` takes clipboard-win on Windows and objc2-app-kit and objc2-foundation on macOS (X.pdf3); the CLI takes `log`.
+- **New crates and dependencies of the sixteenth batch:** `crates/engine-core` (errors, guard, clock, parameters, settings) and the window, `apps/glyphcraft`; the craft-next framework from the suite's craft-libs, pinned by git commit; icu 2.3.0 across the workspace, with the glyph-data comparison against glyphs-reader moved into an excluded crate under `xtask`; `tools` depends on `components` and `pathops`, `proof` on `decompile` (and lopdf), `engine` on `textlayout`, `ui` on `spacing` and `textlayout`; `apps/glyphcraft` takes clipboard-win on Windows and objc2-app-kit and objc2-foundation on macOS (X.pdf3); the CLI takes `log`.
 - Test layout: the gate runs the tests with cargo nextest (all test binaries in parallel,
   doctests apart). The command sweep is 16 tests (4 states times 4 chunks, chunked by a stable
   hash of the command id), and one randomised pathops test reserves 8 threads
@@ -1702,10 +1685,6 @@ lose data.
 | The vendor-names scanner does not see through `concat!` or string escapes | `xtask/src/brands.rs` | when it matters |
 | No font-wide work budget for rasterising in the file checks, for drawing every glyph in the static-instancing check, or for the CFF glyph reading each hinting check repeats | `crates/audit` | a check package |
 | An embedded image or SVG file is not checked to be the format its table expects | `crates/engine` (assets) | M11.8, M11.10 |
-| After Fix All, "New" leaves out a check with a cap that finds more than 100 results: its one summary is a note | `crates/ui` (`places/edit/checks/digest.rs`) | when it matters |
-| A repair that changes a glyph and settles none of its faults counts in "Fixed in N glyphs"; "Faults left" is told as well | `crates/ui` (`places/edit/checks/digest.rs`), `audit.fix` | when it matters |
-| Each new theme look is leaked (about 200 bytes), also one that was made before once 256 others came between: `Look::of` hands out `&'static Look` | `crates/ui/src/places/looks.rs` | after the batch of GL-1.614 is joined |
-| A font behind a glyph that is a folder (UFO) is read once, and a designspace again only when its own file changes: the look at the disk is of single files (`kept_files`) | `crates/ui/src/places/edit/layers/behind.rs` | when it matters |
 
 ## Waiting on the owner
 

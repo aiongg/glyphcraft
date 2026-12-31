@@ -426,13 +426,7 @@ pub const SCREEN: &[ScreenDef] = &[
     screen("appearance.textSize", "Text Size", "The size of the window's words and controls.", "Window", "appearance"),
     screen("appearance.density", "Density", "How high the rows and fields of the window are, and the room between them.", "Window", "appearance"),
     screen("appearance.lessMotion", "Less Motion", "No animations; without it the window does as the computer is set.", "Window", "appearance"),
-    screen(
-        "appearance.newWindow",
-        "New Window Design",
-        "The window with places (Glyphs, Draw, Space) instead of the one with panels. It changes when you choose OK.",
-        "Window",
-        "appearance",
-    ),
+    screen("appearance.newWindow", "New Window Design", "Changes nothing: there is one window.", "Window", "appearance"),
     screen(
         "appearance.featureCodes",
         "Show Feature Codes",

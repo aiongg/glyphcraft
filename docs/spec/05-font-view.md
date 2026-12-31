@@ -910,8 +910,7 @@ GlyphCraft differs.
     its data is `glyphData.characterInfo`), the option
     that hides sidebar counts (3852), the smart filter rules
     Metrics Keys Invalid (3315) and Has Background Image (3328), production names as a seventh format of Copy Glyph Names (3330; code change:
-    `COPY_FORMATS` in `crates/engine/src/cmd/glyph_info.rs` and the menu in
-    `crates/ui/src/app/context_menu/glyph_menu.rs`), newly added glyphs shown whatever the filter
+    `COPY_FORMATS` in `crates/engine/src/cmd/glyph_info.rs`), newly added glyphs shown whatever the filter
     (3826), the dialog about uses of a renamed glyph (3854; the commands
     rename without asking, and `dryRun` and `updateFeatureCode` are there for a dialog), and Find filled with the glyph
     names in Find and Replace (3854). Each needs a row, or a change of one, when it is built.

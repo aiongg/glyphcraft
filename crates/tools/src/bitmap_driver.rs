@@ -195,10 +195,6 @@ impl BitmapDriver {
         action
     }
 
-    pub fn set_level(&mut self, level: u8) {
-        self.level = Some(level);
-    }
-
     /// The level the tools draw with at `depth` bits a pixel.
     pub fn draw_level(&self, depth: u8) -> u8 {
         self.level.map_or(max_level(depth), |l| l.min(max_level(depth)))
