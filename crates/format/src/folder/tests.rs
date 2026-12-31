@@ -7,7 +7,7 @@ use super::*;
 fn full() -> Font {
     let mut font = Font::new("Full");
     let master = font.masters[0].id.clone();
-    for name in ["n", "n.alt", "a_", "con", "f_i", "Fi"] {
+    for name in ["n.alt", "a_", "con", "f_i", "Fi"] {
         let mut glyph = Glyph::new(name);
         glyph.layers.push(Layer::new(master.clone(), 500.0));
         font.glyphs.push(glyph);
