@@ -3,7 +3,7 @@
 pub use glyphcraft_engine_masters::image_carry::*;
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_format::output;

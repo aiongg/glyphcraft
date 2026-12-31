@@ -1,12 +1,13 @@
 //! The rows of Change Weight above *Keep*: Light and Bold of a Regular, and how thick the thick and the thin strokes are to be.
 //! For one master a field holds the thickness that is wanted, beside that of now; for all masters the units to add.
 
-use egui::{Align2, FontId, Rect, Sense, Ui, vec2};
+use egui::Ui;
 use glyphcraft_kit::controls::icon_toggle;
-use glyphcraft_kit::{Look, Value, icons, json, size};
+use glyphcraft_kit::{Value, json, size};
 use glyphcraft_widgets::blocks::{Tabs, warning};
 use glyphcraft_widgets::fields::{Cursor, Num};
 use glyphcraft_widgets::form;
+use glyphcraft_widgets::now_to::{now_to, sign};
 use serde_json::Map;
 
 use super::kinds::{ADD_THICK, ADD_THIN, THICK, THIN, Values};
@@ -117,9 +118,9 @@ pub fn show(ui: &mut Ui, values: &mut Values, measured: Measured, all: bool, flo
         let least = floor.map_or(least, |floor| least.max(floor));
         let value = shown.get(at).copied().flatten().map(|value| value.clamp(least, MOST));
         let entered = form::row(ui, name, |ui| {
-            let sign = picture(ui, icon, tip, was.is_some());
+            let sign = sign(ui, icon, tip, was.is_some());
             if !add {
-                number_now(ui, was);
+                now_to(ui, was);
             }
             let number = Num::maybe(tip, value).held(sign).enabled(was.is_some()).between(least, MOST);
             let number = if add { number.signed() } else { number };
@@ -146,24 +147,4 @@ pub fn show(ui: &mut Ui, values: &mut Values, measured: Measured, all: bool, flo
             values.remove(PRESET);
         }
     }
-}
-
-/// The picture of a stroke before its row.
-fn picture(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> Rect {
-    let (place, response) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
-    let look = Look::of(ui);
-    let ink = if enabled { look.icon } else { look.quiet.gamma_multiply(0.6) };
-    icons::paint(ui.painter(), place.center(), icon, size::ICON, ink);
-    response.on_hover_text(tip);
-    place
-}
-
-/// How thick the stroke is now, and the arrow to what is wanted.
-fn number_now(ui: &mut Ui, now: Option<f64>) {
-    let look = Look::of(ui);
-    let (place, _) = ui.allocate_exact_size(vec2(2.0 * size::ICON, size::control()), Sense::hover());
-    let words = now.map_or_else(|| "\u{2014}".to_owned(), |now| format!("{now}"));
-    ui.painter().text(place.left_center(), Align2::LEFT_CENTER, words, FontId::proportional(size::WORDS), look.quiet);
-    let (arrow, _) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
-    icons::paint(ui.painter(), arrow.center(), "becomes", size::ICON, look.quiet);
 }

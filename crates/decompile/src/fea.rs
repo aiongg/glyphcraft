@@ -531,7 +531,7 @@ fn rebuild_once(
     // The mark attachment that stays code ahead of the features, which decides what anchors can give back, and that where
     // the code goes.
     let mut ahead: HashSet<u16> = HashSet::new();
-    let (mark_dropped, users, aalt_rules, omitted, positions, plan) = loop {
+    let (mark_dropped, aalt_rules, omitted, positions, plan) = loop {
         let mark_dropped: HashSet<Id> = anchored.regenerated(usable.clone(), &ahead).into_iter().map(|i| (GPOS, i)).collect();
         let drops = |tag: T4, id: &Id| (tag == KERN && dropped.contains(id)) || mark_dropped.contains(id);
 
@@ -635,7 +635,7 @@ fn rebuild_once(
         let first = plan.seqs.get(1).into_iter().flatten().take(plan.splits.get(1).copied().unwrap_or(0));
         ahead.extend(first.map(|id| id.1).filter(|i| anchored.places_marks(*i)));
         if ahead.len() == before || mark_dropped.is_empty() {
-            break (mark_dropped, users, aalt_rules, omitted, positions, plan);
+            break (mark_dropped, aalt_rules, omitted, positions, plan);
         }
     };
     let drops = |tag: T4, id: &Id| (tag == KERN && dropped.contains(id)) || mark_dropped.contains(id);

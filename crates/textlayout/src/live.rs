@@ -5,7 +5,7 @@
 //! the descender, and one without a vertical origin hangs from the ascender.
 
 use glyphcraft_components::undrawn::stand_in;
-use glyphcraft_model::{Font, Layer, metric};
+use glyphcraft_model::{Font, Layer};
 use glyphcraft_shaping::VerticalMetrics;
 use glyphcraft_spacing::metrics_source;
 

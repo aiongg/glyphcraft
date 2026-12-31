@@ -216,7 +216,7 @@ fn a_line_follows_an_included_file_after_a_look() {
     assert_eq!(shown_for_a(&mut s).as_deref(), Some("c"));
     std::fs::remove_file(dir.join(RULES)).unwrap();
     s.look_again();
-    assert_eq!(shown_for_a(&mut s), None, "the code no longer compiles");
+    assert_eq!(shown_for_a(&mut s).as_deref(), Some("a"), "the rules of the missing file are gone, the line is shaped with the rest");
     std::fs::write(dir.join(RULES), rules(2)).unwrap();
     s.look_again();
     assert_eq!(shown_for_a(&mut s).as_deref(), Some("d"));

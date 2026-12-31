@@ -27,7 +27,7 @@ use std::borrow::Cow;
 
 use serde::Serializer;
 
-use crate::{Extra, ExtraEntry, Family, Font, Guide, Layer, MAX_COORDINATE};
+use crate::{Extra, ExtraEntry, Family, Guide, Layer, MAX_COORDINATE};
 
 /// The `.glyphs` keys of a guide's reference: version 2's, then the later versions'.
 pub const REFERENCE_KEYS: [&str; 2] = ["alignment", "orientation"];

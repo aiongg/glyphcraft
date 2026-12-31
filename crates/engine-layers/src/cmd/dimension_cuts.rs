@@ -4,7 +4,7 @@
 //! drawing or an exported font.
 
 use glyphcraft_engine_base::dimension_cuts::{Cut, MAX_CUTS, Outline, Places, cuts_of, glyph_list, read_number, set_cuts, set_glyph_list};
-use glyphcraft_geom::{Point, Rect, Vec2};
+use glyphcraft_geom::{Point, Vec2};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::Value as PValue;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, Shape, shown_metrics};

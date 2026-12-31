@@ -7,7 +7,6 @@
 //! and `path.addEllipse` without `fromCenter`.
 
 use glyphcraft_model::MAX_COORDINATE;
-use serde_json::{Map, Value};
 
 use super::fields::Field;
 use super::spec::{DialogSpec, Fields};

@@ -2,12 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use glyphcraft_model::axes::mapping;
 use glyphcraft_model::{Font, Master};
 
-use crate::io::Stamp;
 use crate::{EngineError, Result, Session};
 
 /// How far two values lie apart that count as one, in units: between sources, and with a compiled font, which rounds.
@@ -22,8 +21,6 @@ pub struct OtherFont {
     pub font: Arc<Font>,
     /// The units per em the file has, when the font was brought to other ones.
     pub scaled: Option<u16>,
-    /// The files as they were read; `None` when they cannot be told from later ones.
-    stamp: Option<Stamp>,
 }
 
 /// `font` with `units_per_em`, and the ones it had when they were others.
@@ -40,36 +37,15 @@ pub fn at_units_per_em(font: Arc<Font>, units_per_em: u16) -> Result<(Arc<Font>,
 impl OtherFont {
     /// Reads the font at `path`, a source or a compiled font, and brings it to `units_per_em`.
     pub fn read(path: &Path, units_per_em: u16) -> Result<OtherFont> {
-        let before = crate::io::stamp(path);
         let (font, _) = crate::io::open(path, None)?;
-        // A file that changed while it was read cannot be told apart from a later one.
-        let stamp = crate::io::document_stamp(path, &font, font.source.format).filter(|_| before == crate::io::stamp(path));
         let (font, scaled) = at_units_per_em(Arc::new(font), units_per_em)?;
-        Ok(OtherFont { path: path.to_path_buf(), font, scaled, stamp })
+        Ok(OtherFont { path: path.to_path_buf(), font, scaled })
     }
 }
 
-/// The font lent last ([`Session::lend_font`]).
-#[derive(Default)]
-struct Lent(Option<LentFont>);
-
-struct LentFont {
-    path: PathBuf,
-    scaled: Option<u16>,
-    stamp: Stamp,
-    font: Weak<Font>,
-}
-
 impl Session {
-    /// The font at `path` with `units_per_em`: the one lent, else read now.
+    /// The font at `path` with `units_per_em`.
     pub fn other_font(&self, path: &Path, units_per_em: u16) -> Result<OtherFont> {
-        let lent = self.slot::<Lent>().and_then(|l| l.0.as_ref()).filter(|l| l.path == path);
-        if let Some((lent, font)) = lent.and_then(|l| Some((l, l.font.upgrade()?)))
-            && font.units_per_em == units_per_em
-            && crate::io::document_stamp(path, &font, font.source.format).as_ref() == Some(&lent.stamp)
-        {
-            return Ok(OtherFont { path: path.to_path_buf(), font, scaled: lent.scaled, stamp: Some(lent.stamp.clone()) });
-        }
         OtherFont::read(path, units_per_em)
     }
 }
