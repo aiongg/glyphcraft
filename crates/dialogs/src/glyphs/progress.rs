@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use egui::{Label, RichText, Sense, vec2};
+use egui::{Label, RichText};
 use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::work::{self, Token};
@@ -16,7 +16,7 @@ use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::look::size;
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, plain};
-use glyphcraft_widgets::blocks::grouped;
+use glyphcraft_widgets::blocks::{bar, grouped};
 use glyphcraft_widgets::composite::{COMMAND, PROGRESS, built};
 
 /// How long until the window looks again how far the work is.
@@ -160,13 +160,8 @@ impl Part for Progress {
         let look = Look::of(ui);
         let words = if of == 0 { String::new() } else { format!("{} / {}", grouped(done), grouped(of)) };
         ui.add(Label::new(RichText::new(words).size(size::WORDS).color(look.text)));
-        let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
-        ui.painter().rect_filled(all, 3.0, look.track);
-        if done > 0 && of > 0 {
-            let share = self.share(ui.input(|input| input.time), done, of) as f32;
-            let part = all.with_max_x(all.min.x + (all.width() * share).max(6.0));
-            ui.painter().rect_filled(part, 3.0, look.fill);
-        }
+        let share = (done > 0 && of > 0).then(|| self.share(ui.input(|input| input.time), done, of) as f32);
+        bar(ui, share);
         ui.ctx().request_repaint_after(LOOK);
     }
 
