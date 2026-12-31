@@ -1,7 +1,7 @@
 # Translations of the interface
 
-One catalog per language: `locales/<language>/glyphcraft.tsv`, such as `locales/pt-br/glyphcraft.tsv`. A build embeds
-every catalog here (`crates/ui/build.rs`).
+One catalog per language: `locales/<language>/glyphcraft.tsv`, such as `locales/pt-br/glyphcraft.tsv`. The crate
+`glyphcraft-i18n` embeds every catalog here (`crates/i18n/build.rs`).
 
 The format is that of [craft-i18n](https://github.com/storytold/craft-i18n/blob/main/docs/catalog-format.md), the
 catalogs the Craft apps share: `context <TAB> English source text <TAB> translation`, with the same header, escapes,
@@ -23,7 +23,7 @@ Rules:
 - A build with a checkout of craft-i18n also has its `common.tsv`, with texts that several apps show, such as Save. A
   row here wins over it. Leave out a row that says the same as the shared one.
 - `cargo xtask i18n-report` writes the list of English texts, and what each language lacks. A text without a row shows
-  in English; nothing fails for it. A row that craft can't read fails a test of `glyphcraft-ui`.
+  in English; nothing fails for it. A row that craft can't read fails a test of `glyphcraft-i18n`.
 - Write every translation from the plain meaning of the English, never from another product's
   ([`docs/clean-room.md`](../docs/clean-room.md)).
 - A translation that nobody who speaks the language has read is listed in `drafts/<language>/glyphcraft.tsv`: its

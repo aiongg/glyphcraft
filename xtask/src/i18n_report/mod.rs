@@ -2,11 +2,10 @@
 //! (docs/decisions/0011-interface-languages.md, "The list of texts").
 //!
 //! The texts come from the sources of the crates the app is built from ([`sources`]) and from the tables it has at run
-//! time ([`tables`]), which xtask reads through the crate of the window it depends on for the other reports. The report
+//! time ([`tables`]): those of the engine, and the feature list that names the menus, panels, windows and dialogs. The report
 //! never fails: a missing translation shows in English and stops nothing.
 
 mod known;
-mod reach;
 mod sources;
 mod tables;
 mod template;
@@ -21,18 +20,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use craft::i18n::{catalog, plural_forms};
-use glyphcraft_ui::app::tongue;
+use glyphcraft_features_check::layers;
+use glyphcraft_i18n::tongue;
 use serde_json::Value;
 
 use known::Known;
-use reach::Reach;
 use sources::{Context, Kind, Why};
 
 /// The app's catalog in the folder of a language.
 const CATALOG: &str = "glyphcraft.tsv";
 /// The package whose dependencies the texts are read from.
 const APP: &str = "glyphcraft";
-const WINDOW: &str = "glyphcraft-ui";
 /// The catalogs of this repository, a folder per language.
 const OWN: &str = "i18n/locales";
 /// The checkout of craft-i18n with the shared texts, where `--dir` names none. The build of the app reads it too.
@@ -55,8 +53,6 @@ pub struct Entry {
     source: String,
     /// `file:line`, or the row of a table.
     places: Vec<String>,
-    /// Only the window with panels shows it.
-    old: bool,
 }
 
 impl Context {
@@ -130,7 +126,7 @@ fn report(root: &Path, args: &[&str]) -> Result<(), String> {
     write(&out.join("placeholders.tsv"), &list.placeholders())?;
     for (code, file) in &options.test_languages {
         write(file, &test_language::catalog(&list.entries, code))?;
-        println!("i18n-report: test language: --language-file {code}={}", file.display());
+        println!("i18n-report: test language {code}: {}", file.display());
     }
     print!("{}", list.summary());
     let shared = options.catalogs.or_else(|| std::env::var_os(CATALOGS_VARIABLE).filter(|dir| !dir.is_empty()).map(PathBuf::from));
@@ -171,6 +167,12 @@ struct Source {
     path: PathBuf,
     /// Below the crate's `src`.
     inner: String,
+}
+
+/// Whether the package `krate` draws a part of the window.
+fn is_window(krate: &str) -> bool {
+    let toolkit_free = layers::UI_FREE.contains(&layers::short_name(krate));
+    !toolkit_free && layers::classify(krate) == Some(layers::Class::Layer(layers::UI_MIN_LAYER))
 }
 
 fn source_files(crates: &[Crate]) -> Vec<Source> {
@@ -301,16 +303,13 @@ impl List {
     fn read(root: &Path, crates: &[Crate]) -> List {
         let mut files = source_files(crates);
         let mut known = Known::default();
-        let mut modules = Vec::new();
         let mut of_tests = Vec::new();
-        for (at, (one, module, tests)) in each(&files, |source, file| {
+        for (at, (one, tests)) in each(&files, |source, file| {
             let mut known = Known::default();
             known.read(&source.krate, file);
-            let module = (source.krate == WINDOW).then(|| reach::read(reach::module_path(&source.inner), file));
-            (known, module, test_modules(&source.inner, file))
+            (known, test_modules(&source.inner, file))
         }) {
             known.merge(one);
-            modules.extend(module);
             if let Some(source) = files.get(at) {
                 of_tests.extend(tests.into_iter().map(|test| (source.krate.clone(), test)));
             }
@@ -321,23 +320,20 @@ impl List {
                 *krate == source.krate && stem.strip_prefix(test.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
             })
         });
-        let reach = Reach::new(modules);
 
         let mut rows = Rows::default();
         let mut in_english: HashSet<String> = HashSet::new();
         let mut words = Vec::new();
-        for (at, texts) in each(&files, |source, file| sources::read(&source.krate, file, &known, source.krate == WINDOW)) {
+        for (at, texts) in each(&files, |source, file| sources::read(&source.krate, file, &known, is_window(&source.krate))) {
             let Some(source) = files.get(at) else { continue };
             let file = source.path.strip_prefix(root).unwrap_or(&source.path).to_string_lossy().replace('\\', "/");
-            let module = reach::module_path(&source.inner);
             in_english.extend(texts.in_english);
             for found in texts.found {
                 let place = format!("{file}:{}", found.line);
-                let old = source.krate == WINDOW && reach.is_old(&module, &found.item);
                 if found.kind == Kind::Word {
-                    words.push((found.item.clone(), found.context.clone(), found.source.clone(), place.clone(), old));
+                    words.push((found.item.clone(), found.context.clone(), found.source.clone(), place.clone()));
                 }
-                rows.add(found.kind, found.context, found.source, place, old);
+                rows.add(found.kind, found.context, found.source, place);
             }
             for left in texts.left {
                 let why = match left.why {
@@ -349,10 +345,10 @@ impl List {
             }
         }
         for name in tables::read() {
-            rows.add(Kind::Name, Context::Plain(String::new()), name.text, name.place, name.old);
+            rows.add(Kind::Name, Context::Plain(String::new()), name.text, name.place);
         }
         // A word the app writes into a message in English comes back as a part of the message.
-        for (item, context, source, place, old) in words {
+        for (item, context, source, place) in words {
             // `{a} and {b}` would fit the names of files and styles.
             if tongue::own_words(&source) == 0 {
                 continue;
@@ -363,7 +359,7 @@ impl List {
                 _ => continue,
             };
             if in_english.contains(&item) {
-                rows.add(Kind::Word, context, source, place, old);
+                rows.add(Kind::Word, context, source, place);
             }
         }
         rows.finish()
@@ -374,7 +370,6 @@ impl List {
         let mut out = String::from(
             "# Every English text of GlyphCraft, by cargo xtask i18n-report. The third column is for the translation;\n\
              # leave a row out rather than empty. Above each row: what it is, and where it stands.\n\
-             #   old window         only the window with panels shows it\n\
              #   names a parameter  it answers a request, and a person rarely sees it\n\
              #   perhaps a name     it reads like one, but the report cannot tell that the window draws it\n\
              # Columns, separated by a TAB:  context <TAB> English source text <TAB> translation\n\n",
@@ -387,11 +382,10 @@ impl List {
                 Kind::Message => "message",
                 Kind::Perhaps => "perhaps a name",
             };
-            let old = if entry.old { ", old window" } else { "" };
             let parameter = if entry.is_message() && names_a_parameter(&entry.source) { ", names a parameter" } else { "" };
             let more = entry.places.len().checked_sub(PLACES).filter(|more| *more > 0).map(|more| format!(", {more} more")).unwrap_or_default();
             let places = entry.places.iter().take(PLACES).map(|place| place.replace(['\n', '\t'], " ")).collect::<Vec<_>>().join(", ");
-            let _ = writeln!(out, "# {kind}{old}{parameter}: {places}{more}");
+            let _ = writeln!(out, "# {kind}{parameter}: {places}{more}");
             let _ = writeln!(out, "{}\t{}\t", entry.context.column(), catalog::escape(&entry.source));
         }
         out
@@ -434,8 +428,7 @@ impl List {
 
     fn summary(&self) -> String {
         let count = |test: &dyn Fn(&Entry) -> bool| self.entries.iter().filter(|entry| test(entry)).count();
-        let line = |kind: Kind| (count(&|e| e.kind == kind), count(&|e| e.kind == kind && e.old));
-        let mut out = format!("i18n-report: {} texts, {} of them only in the window with panels\n", self.entries.len(), count(&|e| e.old));
+        let mut out = format!("i18n-report: {} texts\n", self.entries.len());
         for (name, kind) in [
             ("words of the window", Kind::Word),
             ("names from tables", Kind::Name),
@@ -443,8 +436,7 @@ impl List {
             ("messages", Kind::Message),
             ("perhaps names", Kind::Perhaps),
         ] {
-            let (all, old) = line(kind);
-            let _ = writeln!(out, "  {name}: {all} ({old} old)");
+            let _ = writeln!(out, "  {name}: {}", count(&|e| e.kind == kind));
         }
         let _ = writeln!(out, "  with both sentences of a count: {}", count(&|e| matches!(e.context, Context::Plural | Context::MessagePlural)));
         let _ = writeln!(out, "  messages that name a parameter of a request: {}", count(&|e| e.is_message() && names_a_parameter(&e.source)));
@@ -554,7 +546,7 @@ struct Rows {
 }
 
 impl Rows {
-    fn add(&mut self, kind: Kind, context: Context, source: String, place: String, old: bool) {
+    fn add(&mut self, kind: Kind, context: Context, source: String, place: String) {
         let forms = if matches!(context, Context::Plural | Context::MessagePlural) { 2 } else { 1 };
         let row = format!("{}\t{}\t{}", context.column(), catalog::escape(&source), catalog::escape(&source));
         if let Err(e) = catalog::parse_row(&row, forms) {
@@ -565,10 +557,9 @@ impl Rows {
         match alike.iter_mut().find(|entry| entry.source == source) {
             Some(entry) => {
                 entry.kind = entry.kind.min(kind);
-                entry.old &= old;
                 entry.places.push(place);
             }
-            None => alike.push(Entry { kind, context, source, places: vec![place], old }),
+            None => alike.push(Entry { kind, context, source, places: vec![place] }),
         }
     }
 
@@ -587,7 +578,6 @@ impl Rows {
                 for message in messages {
                     // A message is more than what only looks like a name.
                     entry.kind = entry.kind.min(message.kind);
-                    entry.old &= message.old;
                     entry.places.extend(message.places);
                 }
             }
@@ -597,22 +587,25 @@ impl Rows {
             .into_values()
             .filter_map(|alike| {
                 // Of several names for the values of one text, the one most places have stands in the list.
-                let old = alike.iter().all(|entry| entry.old);
                 let kind = alike.iter().map(|entry| entry.kind).min()?;
                 let mut alike = alike;
                 alike.sort_by_key(|entry| std::cmp::Reverse(entry.places.len()));
                 let mut places: Vec<String> = alike.iter().flat_map(|entry| entry.places.iter().cloned()).collect();
                 let mut seen = HashSet::new();
                 places.retain(|place| seen.insert(place.clone()));
-                alike.into_iter().next().map(|entry| Entry { kind, places, old, ..entry })
+                alike.into_iter().next().map(|entry| Entry { kind, places, ..entry })
             })
             .collect();
         entries.sort_by_cached_key(|entry| {
             let place = entry.places.first().cloned().unwrap_or_default();
             let (file, line) =
                 place.rsplit_once(':').and_then(|(file, line)| Some((file.to_owned(), line.parse::<usize>().ok()?))).unwrap_or((place, 0));
-            let layer = ["crates/ui/", "apps/", "crates/engine"].iter().position(|start| file.starts_with(start)).unwrap_or(3);
-            (entry.old, entry.kind.min(Kind::Error), layer, file, line, entry.source.clone())
+            // A crate has the name of its folder, with `-` for `_`.
+            let folder = file.strip_prefix("crates/").and_then(|rest| rest.split('/').next()).map(|folder| folder.replace('_', "-"));
+            let of_window = folder.is_some_and(|folder| is_window(&folder));
+            let layer =
+                if of_window { 0 } else { ["apps/", "crates/engine"].iter().position(|start| file.starts_with(start)).map_or(3, |at| at + 1) };
+            (entry.kind.min(Kind::Error), layer, file, line, entry.source.clone())
         });
         self.without.sort_by(|a, b| (&a.why, &a.place).cmp(&(&b.why, &b.place)));
         List { entries, without: self.without }

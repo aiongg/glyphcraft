@@ -4124,6 +4124,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyphcraft-i18n"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "craft",
+ "craft-i18n-build",
+ "glyphcraft-engine",
+ "log",
+ "serde_json",
+]
+
+[[package]]
 name = "glyphcraft-imagery"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -9708,13 +9719,14 @@ dependencies = [
  "glyphcraft-features-check",
  "glyphcraft-geom",
  "glyphcraft-glyphdata",
+ "glyphcraft-i18n",
  "glyphcraft-io-glyphs",
  "glyphcraft-io-ufo",
+ "glyphcraft-kit",
  "glyphcraft-oracle",
  "glyphcraft-pathops",
  "glyphcraft-plist",
  "glyphcraft-tools",
- "glyphcraft-ui",
  "image",
  "proc-macro2",
  "quote",

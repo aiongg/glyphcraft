@@ -1,6 +1,5 @@
 //! The rows of [`super::WINDOW_COMMANDS`], in the order the window lists them. The menus have the order of
 //! [`crate::menu_layout`].
-//! `cargo xtask panels` compares them with the tables of the window in `crates/ui`.
 
 use super::{WindowSpec, window};
 

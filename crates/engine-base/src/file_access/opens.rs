@@ -1,4 +1,4 @@
-//! Every file of the engine and the window that opens files past [`super::open`] and its like, or writes them past
+//! Every file of the engine and the catalogs that opens files past [`super::open`] and its like, or writes them past
 //! [`glyphcraft_format::output`], with the reason.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -48,7 +48,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("engine/src/recovery/copies.rs", 2, OWN),
     ("engine/src/recovery/store.rs", 16, OWN),
     ("engine/src/settings_file.rs", 4, OWN),
-    ("ui/src/app/tongue.rs", 1, "the catalog named on the command line (`--language-file`), which no request reaches"),
+    ("i18n/src/tongue.rs", 1, "a catalog named on the command line, which no request reaches"),
 ];
 
 const OPENS: &[&str] = &[
@@ -122,7 +122,7 @@ fn files_are_opened_where_the_roots_are_asked() {
     let mut files = Vec::new();
     for folder in std::fs::read_dir(crates).unwrap() {
         let name = folder.unwrap().file_name().to_string_lossy().into_owned();
-        if name == "engine" || name.starts_with("engine-") || name == "ui" {
+        if name == "engine" || name.starts_with("engine-") || name == "i18n" {
             sources(&crates.join(name).join("src"), &mut files);
         }
     }

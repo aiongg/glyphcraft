@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
-use craft::host::Host;
+use craft::host::{AppInfo, Host};
 use craft::i18n::{Digits, Region};
-use glyphcraft_ui::app::tongue::{Extra, OF_COMMAND, Tongue, catalogs};
-use glyphcraft_ui::app::{APP, names, plain_text};
+use glyphcraft_i18n::plain_text;
+use glyphcraft_i18n::tongue::{Extra, OF_COMMAND, Tongue, catalogs};
 
 use super::*;
+
+const IDENTITY: AppInfo = AppInfo { id: "glyphcraft", name: "GlyphCraft", version: "0" };
 
 /// The names of the crates of the engine: the one with that name and those of its parts.
 fn engine() -> Vec<String> {
@@ -32,7 +34,7 @@ fn tongue(list: &List, code: &str) -> Tongue {
     let i18n = catalogs(vec![Extra { code: code.into(), text: test_language::catalog(&list.entries, code) }]);
     i18n.set_region(&Region::from_tag("en-US"), Digits::Latin);
     let lang = i18n.from_code(code).expect("the catalog is offered");
-    Tongue::new(&Host::builder(APP).i18n(Arc::new(i18n)).lang(lang).build())
+    Tongue::new(&Host::builder(IDENTITY).i18n(Arc::new(i18n)).lang(lang).build())
 }
 
 /// `template` with `values` in its placeholders, in order, and its `{{` and `}}` as the signs they stand for.
@@ -119,12 +121,12 @@ fn messages_of_the_engine_show_in_the_test_language() {
         let shown = quoted(&filled(&test_language::marked(template, false, *form), values));
         let behind = filled(&test_language::marked(OF_COMMAND, false, None), &[&command, &shown]);
         for (text, expected) in [((*message).to_owned(), shown), (format!("path.makeArc: {message}"), behind)] {
-            let said = plain_text::said(&two_forms, &text, None, names::step);
+            let said = plain_text::said(&two_forms, &text, None);
             if said != expected {
                 wrong.push(format!("{text}\n  shows     {said}\n  should be {expected}"));
             }
         }
-        let said = craft::i18n::strip_isolates(&plain_text::said(&six_forms, message, None, names::step)).to_string();
+        let said = craft::i18n::strip_isolates(&plain_text::said(&six_forms, message, None)).to_string();
         if !(said.starts_with("[نص ") && said.ends_with(']') && values.iter().all(|value| said.contains(value))) {
             wrong.push(format!("from the right: {message}\n  shows     {said}"));
         }
@@ -147,31 +149,20 @@ fn a_region_has_the_rows_of_its_language() {
 fn the_list_has_the_tables_and_no_kept_text() {
     let mut rows = Rows::default();
     for name in tables::read() {
-        rows.add(Kind::Name, Context::Plain(String::new()), name.text, name.place, name.old);
+        rows.add(Kind::Name, Context::Plain(String::new()), name.text, name.place);
     }
-    rows.add(Kind::Message, Context::Message, "{a}{b} is not there".into(), "a.rs:1".into(), false);
-    rows.add(Kind::Message, Context::Message, "{name} is locked".into(), "a.rs:2".into(), false);
-    rows.add(Kind::Message, Context::Message, "{glyph} is locked".into(), "a.rs:3".into(), true);
-    rows.add(Kind::Error, Context::Message, "{glyph} is locked".into(), "a.rs:4".into(), true);
-    rows.add(Kind::Message, Context::Message, "Select".into(), "a.rs:5".into(), false);
+    rows.add(Kind::Message, Context::Message, "{a}{b} is not there".into(), "a.rs:1".into());
+    rows.add(Kind::Message, Context::Message, "{name} is locked".into(), "a.rs:2".into());
+    rows.add(Kind::Message, Context::Message, "{glyph} is locked".into(), "a.rs:3".into());
+    rows.add(Kind::Error, Context::Message, "{glyph} is locked".into(), "a.rs:4".into());
+    rows.add(Kind::Message, Context::Message, "Select".into(), "a.rs:5".into());
     let list = rows.finish();
     let by_source = by_source(&list);
-    for (text, old) in [
-        ("Select", false),
-        ("File", false),
-        ("Fix Problems", false),
-        ("Language", false),
-        ("Vendor ID", false),
-        ("Standard Ligatures", false),
-        ("Hausa", false),
-        ("Small letters", false),
-        ("flat", false),
-        (OF_COMMAND, false),
-    ] {
-        assert_eq!(by_source.get(text).map(|entry| (entry.old, entry.is_message())), Some((old, false)), "{text}");
+    for text in ["Select", "File", "Remove Overlap", "Language", "Vendor ID", "Standard Ligatures", "Hausa", "Small letters", "flat", OF_COMMAND] {
+        assert_eq!(by_source.get(text).map(|entry| entry.is_message()), Some(false), "{text}");
     }
     let locked = by_source.get("{glyph} is locked").expect("the name most places have");
-    assert_eq!((locked.kind, locked.old, locked.places.len()), (Kind::Error, false, 3));
+    assert_eq!((locked.kind, locked.places.len()), (Kind::Error, 3));
     assert!(!list.entries.iter().any(|entry| entry.source.ends_with('…') || tongue::kept(&entry.source)));
     assert_eq!(list.without.len(), 1, "a text craft cannot tell apart is listed by itself");
     let text = list.catalog();
@@ -182,47 +173,8 @@ fn the_list_has_the_tables_and_no_kept_text() {
 #[test]
 fn every_exception_is_a_row() {
     let root = crate::root();
-    let list = List::read(&root, &crates(&[vec!["ui".to_owned()], engine()].concat()));
+    let list = List::read(&root, &super::crates(&crate::metadata().expect("the workspace"), super::APP).expect("the crates of the app"));
     let rows: std::collections::HashSet<&str> = list.entries.iter().flat_map(|entry| entry.source.split('|')).collect();
     let gone: Vec<&str> = tongue::EXCEPTIONS.iter().map(|(template, ..)| *template).filter(|template| !rows.contains(template)).collect();
     assert!(gone.is_empty(), "{gone:?}");
-}
-
-/// The words behind `{n}` in `text`, up to the first that begins with a sign; values are passed over.
-fn behind_the_number(text: &str) -> Vec<&str> {
-    let Some((_, rest)) = text.split_once("{n} ") else { return Vec::new() };
-    let words = rest.split_whitespace().filter(|word| !word.starts_with('{'));
-    words.take_while(|word| word.starts_with(char::is_alphabetic)).map(|word| word.trim_end_matches(|c: char| !c.is_alphabetic())).collect()
-}
-
-/// Whether the one text of a count word is written for several things: with one it would read "1 glyphs" or "1 keep".
-fn is_for_many(text: &str) -> bool {
-    behind_the_number(text).iter().any(|word| word.ends_with('s') || ["are", "were", "have", "keep", "exist"].contains(word))
-}
-
-/// "1 glyph", not "1 glyphs". Both sentences of a count word are alike only where no word goes with the number.
-#[test]
-fn every_count_word_has_a_singular() {
-    for (text, many) in [
-        ("{n} glyphs", true),
-        ("Add {n} Glyphs", true),
-        ("{n} of {total} glyphs are listed.", true),
-        ("Path ({n} nodes)", true),
-        ("{n} keep their value", true),
-        ("(+{n} more warnings)", true),
-        ("{n} added", false),
-        ("{names} and {n} more", false),
-        ("{n} already in the font", false),
-        ("{n} (pairs of {glyph})", false),
-        ("Add all {n}", false),
-    ] {
-        assert_eq!(is_for_many(text), many, "{text}");
-    }
-    let root = crate::root();
-    let list = List::read(&root, &["ui", "craft-ext"].map(|name| (format!("glyphcraft-{name}"), root.join("crates").join(name))));
-    let counts: Vec<(&str, &str)> =
-        list.entries.iter().filter(|entry| matches!(entry.context, Context::Plural)).filter_map(|entry| entry.source.split_once('|')).collect();
-    assert!(counts.contains(&("{n} node", "{n} nodes")), "the tables were read");
-    let wrong: Vec<&str> = counts.iter().filter(|(one, many)| one == many && is_for_many(many)).map(|(one, _)| *one).collect();
-    assert!(wrong.is_empty(), "{wrong:?}");
 }

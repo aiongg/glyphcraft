@@ -134,6 +134,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("trace-pages", Class::Layer(6)),
     ("mcp", Class::Layer(6)),
     ("host", Class::Layer(6)),
+    ("i18n", Class::Layer(6)),
     ("testkit", Class::Testkit),
     // L7: apps and tooling
     ("glyphcraft", Class::Exempt),
@@ -216,7 +217,7 @@ pub const UI_CRATES: &[&str] =
 /// First layer allowed to use UI crates.
 pub const UI_MIN_LAYER: u8 = 6;
 /// Crates of the UI layer that serve every front end, so they use no UI crate either.
-pub const UI_FREE: &[&str] = &["host"];
+pub const UI_FREE: &[&str] = &["host", "i18n"];
 /// The layer the test kit counts as when checking what it depends on.
 const TESTKIT_LAYER: u8 = 6;
 

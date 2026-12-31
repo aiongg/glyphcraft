@@ -10,8 +10,7 @@
 //! Answered by `menus.bar {window: true}`, `commands.list {host: true}`, and, while no window has handed its own list
 //! over (`Session::set_window_commands`), `commands.search` and `settings.listShortcuts`.
 //!
-//! The commands of one toolkit's docking (`window.togglePanel`, `window.resetLayout`) are not in the table. The window
-//! in `crates/ui` keeps tables of its own until it is replaced; `cargo xtask panels` fails when the two disagree.
+//! The commands of one toolkit's docking (`window.togglePanel`, `window.resetLayout`) are not in the table.
 
 pub mod table;
 

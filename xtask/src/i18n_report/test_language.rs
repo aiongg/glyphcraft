@@ -96,7 +96,7 @@ mod tests {
     /// craft takes every row, for a language with one plural form, with two and with six.
     #[test]
     fn every_row_is_a_good_one() {
-        let entry = |context: Context, source: &str| Entry { kind: Kind::Message, context, source: source.into(), places: Vec::new(), old: false };
+        let entry = |context: Context, source: &str| Entry { kind: Kind::Message, context, source: source.into(), places: Vec::new() };
         let entries = [
             entry(Context::Plain(String::new()), "Two\nlines\tand a \\"),
             entry(Context::Plain("menu".into()), "Open…"),

@@ -33,5 +33,6 @@ glyphcraft-plist.workspace = true
 glyphcraft-io-glyphs.workspace = true
 glyphcraft-io-ufo.workspace = true
 glyphcraft-tools.workspace = true
-glyphcraft-ui.workspace = true
+glyphcraft-i18n.workspace = true
+glyphcraft-kit.workspace = true
 skrifa.workspace = true

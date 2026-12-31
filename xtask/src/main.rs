@@ -17,7 +17,6 @@ mod ico;
 mod offset;
 mod overlap;
 mod overlap_check;
-mod panels;
 mod pathops_noop;
 mod perf;
 mod roundtrip;
@@ -47,10 +46,6 @@ commands:
                   write docs/commands.md, the reference of every engine command: menu, shortcut, parameter
                   table and result keys from the params doc (--check: fail if the file is out of date;
                   not part of ci)
-  panels [--check]
-                  check spec/panels.toml against the command registry, warn about engine ids in a panel's
-                  window modules that it does not list, and write docs/panels.md
-                  (--check: fail if the file is out of date)
   assets          check that every asset has a row in ASSETS.md and that no font binary is in the repository
   brands          check that user-visible text names no other vendor's products
   layers          enforce the crate dependency layering (docs/architecture.md) and dialogs built from
@@ -60,7 +55,7 @@ commands:
   i18n-report [--out DIR] [--dir CRAFT_I18N] [--test-language CODE=FILE]...
                   list every English text of the app as a catalog without translations (default
                   target/i18n-report), what each language lacks in i18n/locales and in the shared
-                  catalogs of a craft-i18n checkout (--dir or CRAFT_I18N_DIR), and write a catalog in a test language for the app's --language-file;
+                  catalogs of a craft-i18n checkout (--dir or CRAFT_I18N_DIR), and write a catalog in a test language;
                   always succeeds
   trace-bench [--out DIR] [--folder DIR] [--pages DIR] [--fonts DIR] [--only letters|pages|changes]
                   trace letters drawn from the craft fonts, measure the outlines against the true ones and
@@ -133,7 +128,6 @@ fn main() -> ExitCode {
         Some("features") => glyphcraft_features_check::run(&root()),
         Some("cli-options") => cli_options::run(&root(), &rest),
         Some("commands-doc") => commands_doc::run(&root(), rest.contains(&"--check")),
-        Some("panels") => panels::run(&root(), rest.contains(&"--check")),
         Some("assets") => assets::run(&root()),
         Some("brands") => brands::run(&root()),
         Some("layers") => layers::run(&root()),

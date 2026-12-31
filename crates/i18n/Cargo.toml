@@ -1,0 +1,22 @@
+[package]
+name = "glyphcraft-i18n"
+description = "The catalogs of the interface languages, and the way from an English text of the app to its translation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-engine.workspace = true
+craft.workspace = true
+log.workspace = true
+
+[build-dependencies]
+craft-i18n-build.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

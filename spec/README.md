@@ -7,7 +7,6 @@ Everything GlyphCraft is meant to do, for a person who designs fonts, and every 
 | `features/*.toml` | The list, one file per area. Areas 1 to 17 are features, 18 to 24 the parts of the window |
 | `status.toml` | What is built, one line per number |
 | `help.toml` | The help text of each command, compiled into the app |
-| `panels.toml` | The queries and commands behind each panel (`cargo xtask panels`) |
 
 `cargo features` checks the list and the status file. How a feature behaves in detail, with sources, is in
 `docs/spec/*.md`.

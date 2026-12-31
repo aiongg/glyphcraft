@@ -26,20 +26,17 @@ Shipping builds use `--release`.
 
 ## Languages of the interface
 
-The window can show in every language with a catalog in [`i18n/locales`](../i18n/README.md); a build
-embeds them. The texts that the Craft apps share, and the interface faces of other scripts, come from
-checkouts of [craft-i18n](https://github.com/storytold/craft-i18n) and craft-fonts, when the build is
-told where they are:
+The window is in English. The translations are in [`i18n/locales`](../i18n/README.md), one catalog per language. The crate
+`glyphcraft-i18n` embeds them and finds the translation of an English text
+([decision 0011](decisions/0011-interface-languages.md)). The texts that the Craft apps share come from a checkout of
+[craft-i18n](https://github.com/storytold/craft-i18n), when the build is told where it is:
 
 ```sh
-CRAFT_I18N_DIR=/abs/craft-i18n CRAFT_FONTS_DIR=/abs/craft-fonts cargo build --release -p glyphcraft
-cargo xtask i18n-report                           # every English text, what each language lacks, a test language; never fails
-glyphcraft --language-file de=/abs/glyphcraft.tsv # try a translation without a build
+CRAFT_I18N_DIR=/abs/craft-i18n cargo build -p glyphcraft-i18n
+cargo xtask i18n-report    # every English text, what each language lacks, a test language; never fails
 ```
 
-`craft-i18n.rev` and `craft-fonts.rev` name the commits a release takes. `CRAFT_I18N_REQUIRED=1`
-and `CRAFT_FONTS_REQUIRED=1` make a missing checkout an error. Settings › General › Language
-chooses the language. How to write a text that can be translated: [`ui.md`](ui.md) › Words.
+`craft-i18n.rev` names the commit a release takes. `CRAFT_I18N_REQUIRED=1` makes a missing checkout an error.
 
 ### The face of the window
 
