@@ -5,11 +5,13 @@
 //! already has may stay: saving a font that has one adds nothing.
 
 use std::collections::BTreeSet;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 /// Longest text between `include` and the closing bracket that is read.
 const MAX_STATEMENT: usize = 8192;
+/// How much of a file tells whether it is a font in one file.
+const HEAD: usize = 4096;
 /// Most different includes of one file.
 const MAX_INCLUDES: usize = 10_000;
 
@@ -24,6 +26,8 @@ struct Includes {
     started: bool,
     /// The file is the main one of a font that is a folder.
     main: bool,
+    /// The file is a font by itself, so its folder is none by it, whatever its name.
+    single: bool,
 }
 
 impl Includes {
@@ -47,7 +51,7 @@ impl Includes {
 
     /// The includes of a whole file, compressed or not.
     fn of(bytes: &[u8]) -> io::Result<Includes> {
-        let mut includes = Includes::default();
+        let mut includes = Includes { single: crate::folder::is_single(bytes.get(..HEAD).unwrap_or(bytes)), ..Includes::default() };
         if crate::gzip::is_gzip(bytes) {
             let text = crate::gzip::decompress(bytes).map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e.to_string()))?;
             includes.feed(&text, true);
@@ -116,7 +120,8 @@ fn judge(path: &Path, includes: &Includes) -> io::Result<()> {
         return Err(refused("too many includes in one file"));
     }
     let place = place(path)?;
-    let fonts: Vec<&Path> = place.ancestors().skip(1).filter(|folder| is_main_of(&place, folder) || holds_main(folder)).collect();
+    let fonts: Vec<&Path> =
+        place.ancestors().skip(1).filter(|folder| (is_main_of(&place, folder) && !includes.single) || holds_main(folder)).collect();
     // What stands in a folder that is no font yet is not what a person gave the font.
     let counts = fonts.first().is_none_or(|font| is_font(font));
     let there = if counts {
@@ -148,21 +153,31 @@ fn place(path: &Path) -> io::Result<PathBuf> {
 
 /// Whether the file `path` has the place and the name of the main file of a font that is `folder`.
 fn is_main_of(path: &Path, folder: &Path) -> bool {
-    path.parent() == Some(folder) && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case(crate::folder::MAIN))
+    path.parent() == Some(folder) && path.file_name().is_some_and(is_main_name)
 }
 
-/// Whether `folder` has a file with the name of a font's main file, whatever is in it.
+fn is_main_name(name: &std::ffi::OsStr) -> bool {
+    name.eq_ignore_ascii_case(crate::folder::MAIN)
+}
+
+/// Whether `folder` has a file with the name of a font's main file, whatever is in it but a font in one file.
 fn holds_main(folder: &Path) -> bool {
-    crate::access::unguarded(|| folder.join(crate::folder::MAIN).is_file())
+    let main = folder.join(crate::folder::MAIN);
+    crate::access::unguarded(|| {
+        let mut head = Vec::new();
+        let read = std::fs::File::open(&main).and_then(|file| file.take(HEAD as u64).read_to_end(&mut head));
+        // One that can't be read counts.
+        main.is_file() && (read.is_err() || !crate::folder::is_single(&head))
+    })
 }
 
-/// Whether `folder` is a font.
+/// Whether `folder` is a font: one of those that [`holds_main`] finds, so that no main file counts in one place only.
 fn is_font(folder: &Path) -> bool {
-    crate::access::unguarded(|| std::fs::read(folder.join(crate::folder::MAIN))).is_ok_and(|bytes| crate::folder::strings(&bytes).is_some())
+    holds_main(folder)
+        && crate::access::unguarded(|| std::fs::read(folder.join(crate::folder::MAIN))).is_ok_and(|bytes| crate::folder::strings(&bytes).is_some())
 }
 
-/// Refuses to make a font of the very folder that everything is kept to: files written there before were not judged as those
-/// of a font. `font` is a [`place`].
+/// Refuses to make a font of the very folder that everything is kept to. `font` is a [`place`].
 fn check_new_font(font: &Path) -> io::Result<()> {
     let out = |beside: &Path| crate::access::check_read(beside).is_err() && crate::access::check_write(beside).is_err();
     if font.parent().is_none_or(out) && !is_font(font) {
@@ -177,10 +192,15 @@ pub fn check(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return Ok(());
     }
     let includes = Includes::of(bytes)?;
-    if includes.main {
+    // The reader takes a folder for a font by any main file that is not a font by itself.
+    if includes.main || path.file_name().is_some_and(is_main_name) && !includes.single {
         let place = place(path)?;
         if let Some(font) = place.parent().filter(|font| is_main_of(&place, font)) {
             check_new_font(font)?;
+            // What was written there before was judged by its own place, not as a file of a font.
+            if !is_font(font) && !crate::access::unguarded(|| crate::output::is_free(font)) {
+                return Err(refused(format!("the folder is not empty and no font: {}", font.display())));
+            }
         }
     }
     judge(path, &includes)
@@ -194,10 +214,14 @@ pub fn check_folder(font: &Path, files: &crate::folder::Files) -> io::Result<()>
     let font = place(font)?;
     check_new_font(&font)?;
     let font_is_there = is_font(&font);
+    // A path below a file can't be followed: the folder that replaces a font in one file is judged by a name beside it, as it is
+    // made there.
+    let replaces = crate::access::unguarded(|| font.is_file());
+    let made = if replaces { font.with_file_name(format!(".{}.new", font.file_name().unwrap_or_default().to_string_lossy())) } else { font.clone() };
     let beside_is_open = font.parent().is_some_and(|beside| crate::access::check_read(beside).is_ok());
     for (path, bytes) in files.iter().filter(|(path, _)| *path == crate::folder::MAIN || path.ends_with(".fea")) {
         let includes = Includes::of(bytes)?;
-        judge(&font.join(path), &includes)?;
+        judge(&made.join(path), &includes)?;
         // The folder is no font on the disk yet, so its files are judged beside it here.
         if !font_is_there {
             let leads_out = |include: &&String| {
@@ -232,6 +256,8 @@ impl<W: Write> Checked<W> {
             Some(packed) => judge(path, &Includes::of(&packed)?),
             None => {
                 includes.feed(&[], true);
+                // Only fonts in one file are written piece by piece.
+                includes.single = true;
                 judge(path, &includes)
             }
         }
@@ -294,7 +320,12 @@ mod tests {
                 assert!(check(&dir.join(crate::folder::MAIN), text.as_bytes()).is_err());
             }
             assert!(check_folder(&dir, &files).is_err() && check_folder(&dir.join("sub/.."), &files).is_err());
+            let mut files = files.clone();
+            files.insert("features/liga.fea".to_string(), b"include(near.fea);".to_vec());
             assert!(check_folder(&dir.join("Font.glyphcraft"), &files).is_ok());
+            // In the place of a font in one file.
+            std::fs::write(dir.join("One.glyphcraft"), "{}").unwrap();
+            assert!(check_folder(&dir.join("One.glyphcraft"), &files).is_ok());
         });
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -326,6 +357,32 @@ mod tests {
         // One the file has already may stay.
         std::fs::write(font.join("features/old.fea"), "include(secret.fea);").unwrap();
         assert!(!refused(&font.join("features/old.fea")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Red when files written into a folder that is no font come into one with a main file written after them, or when a font
+    /// in one file that has the name of a main file can't be saved with the include it has.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_main_file_makes_no_font_of_a_folder_with_files() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-includes-steps-{}", std::process::id()));
+        let font = dir.join("F");
+        std::fs::create_dir_all(font.join("features")).unwrap();
+        // It may write the folder beside the font, but not read it.
+        let roots = crate::access::AutomationRoots::new(Some(&font), Some(&dir)).unwrap();
+        let ok = |path: &Path, text: &str| crate::access::confine(roots.as_ref(), || check(path, text.as_bytes()).is_ok());
+        let (main, code) = (font.join(crate::folder::MAIN), font.join("features/x.fea"));
+        assert!(ok(&main, MAIN_FILE), "an empty folder");
+        assert!(ok(&code, "include(secret.fea);"));
+        std::fs::write(&code, "include(secret.fea);").unwrap();
+        assert!(!ok(&main, MAIN_FILE) && !ok(&main, "{}"));
+        let single = r#"{"format": "glyphcraft", "version": 3, "font": {"code": "include(common.fea);"}}"#;
+        std::fs::write(&main, single).unwrap();
+        assert!(ok(&main, single) && ok(&font.join("Other.glyphcraft"), single));
+        assert!(!ok(&main, MAIN_FILE));
+        // A folder font by its keys, one in a single file by its first bytes.
+        std::fs::write(&main, MAIN_FILE.replace("folder", "f\\u006flder")).unwrap();
+        assert!(!ok(&main, MAIN_FILE));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

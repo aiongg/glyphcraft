@@ -204,6 +204,32 @@ pub fn release_under(place: &Path) {
     s.drop_held(&key);
 }
 
+/// How deep [`holds_nothing`] looks.
+const MAX_EMPTY_DEPTH: usize = 4;
+
+/// Whether the folder `dir` holds no file but the partial ones of saves, those of a killed process too, which are nobody's.
+pub fn holds_nothing(dir: &Path) -> bool {
+    fn nothing_in(dir: &Path, depth: usize) -> bool {
+        let nothing = |entry: io::Result<std::fs::DirEntry>| {
+            let Ok(entry) = entry else { return false };
+            let partial = || entry.file_name().to_str().is_some_and(crate::is_partial_name);
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => depth > 0 && nothing_in(&entry.path(), depth.saturating_sub(1)),
+                Ok(kind) => kind.is_file() && partial(),
+                Err(_) => false,
+            }
+        };
+        std::fs::read_dir(dir).is_ok_and(|mut entries| entries.all(nothing))
+    }
+    nothing_in(dir, MAX_EMPTY_DEPTH)
+}
+
+/// Whether the folder `path` holds nothing a person would look for in it: nothing at all, or hidden entries such as `.git`.
+pub fn is_free(path: &Path) -> bool {
+    let hidden = |entry: io::Result<std::fs::DirEntry>| entry.is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with('.'));
+    holds_nothing(path) || std::fs::read_dir(path).is_ok_and(|mut entries| entries.all(hidden))
+}
+
 /// Whether a file is held at `path`.
 pub fn held_file(path: &Path) -> bool {
     has_roots() && state().held.contains_key(&key(path))

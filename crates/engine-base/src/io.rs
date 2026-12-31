@@ -561,13 +561,7 @@ pub fn is_font_folder(path: &Path) -> bool {
         return false;
     }
     let head = head(&main);
-    folder::is_main(&head) || !is_single_native(&head)
-}
-
-/// Whether a file that starts with `head` is a native font in one file.
-fn is_single_native(head: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(head);
-    glyphcraft_format::is_compressed(head) || (is_native(text.trim_start_matches('\u{feff}').trim_start()) && !folder::is_main(head))
+    folder::is_main(&head) || !folder::is_single(&head)
 }
 
 /// Whether the folder `path` is a font of any format that is a folder.
@@ -728,7 +722,7 @@ fn read_source(
     if !body.starts_with('{') {
         return Err(EngineError::Io(format!("{} is not a font source this build can read", path.display())));
     }
-    if is_native(body) {
+    if folder::is_native(body) {
         *native = true;
         return open_native(&bytes, newer.take());
     }
@@ -940,15 +934,6 @@ fn follow_references(
 fn is_image(head: &[u8]) -> bool {
     const MAGIC: [&[u8]; 8] = [b"\x89PNG\r\n\x1a\n", b"\xFF\xD8\xFF", b"II*\0", b"MM\0*", b"%PDF-", b"8BPS", b"GIF87a", b"GIF89a"];
     MAGIC.iter().any(|m| head.starts_with(m))
-}
-
-/// Whether text that starts with `{` is a native file: JSON whose first key is a quoted string
-/// followed by `:` and which names the `glyphcraft` format near the start.
-fn is_native(body: &str) -> bool {
-    let after = body.trim_start_matches('{').trim_start();
-    let json_key = after.starts_with('"')
-        && after.split_once('"').and_then(|(_, rest)| rest.split_once('"')).is_some_and(|(_, rest)| rest.trim_start().starts_with(':'));
-    json_key && body.get(..body.len().min(4096)).unwrap_or(body).contains("\"glyphcraft\"")
 }
 
 /// Most glyphs one entry of a loss report names.
@@ -1813,7 +1798,7 @@ impl PreparedSave {
             Body::Folder(files) => (folder_font(&files, None)?, true),
             Body::File(bytes) => {
                 let text = std::str::from_utf8(&bytes).ok().filter(|_| !glyphcraft_format::is_compressed(&bytes));
-                match text.filter(|text| !is_native(text)) {
+                match text.filter(|text| !folder::is_native(text)) {
                     Some(text) => (glyphcraft_io_glyphs::read_reporting(text)?, false),
                     None => (open_native(&bytes, None)?, true),
                 }
@@ -1859,23 +1844,6 @@ pub fn unread<'a>(targets: &'a [PathBuf], own: &[PathBuf]) -> Vec<&'a PathBuf> {
     targets.iter().filter(|t| occupied(t) && !own.contains(&resolved(t))).collect()
 }
 
-/// How deep [`holds_nothing`] looks.
-const MAX_EMPTY_DEPTH: usize = 4;
-
-/// Whether the folder `dir` holds no file but the partial ones a save left whose process was killed, which are nobody's.
-fn holds_nothing(dir: &Path, depth: usize) -> bool {
-    let nothing = |entry: std::io::Result<std::fs::DirEntry>| {
-        let Ok(entry) = entry else { return false };
-        let partial = || entry.file_name().to_str().is_some_and(glyphcraft_format::is_partial_name);
-        match entry.file_type() {
-            Ok(kind) if kind.is_dir() => depth > 0 && holds_nothing(&entry.path(), depth.saturating_sub(1)),
-            Ok(kind) => kind.is_file() && partial(),
-            Err(_) => false,
-        }
-    };
-    std::fs::read_dir(dir).is_ok_and(|mut entries| entries.all(nothing))
-}
-
 /// Whether something is at `path` that a write there would replace: anything but a folder without files.
 pub fn occupied(path: &Path) -> bool {
     use glyphcraft_format::output;
@@ -1884,7 +1852,7 @@ pub fn occupied(path: &Path) -> bool {
     }
     match std::fs::symlink_metadata(path) {
         Err(_) => false,
-        Ok(meta) if meta.is_dir() => !holds_nothing(path, MAX_EMPTY_DEPTH),
+        Ok(meta) if meta.is_dir() => !output::holds_nothing(path),
         Ok(_) => true,
     }
 }
@@ -1903,12 +1871,6 @@ pub fn named_ufos(path: &Path) -> Vec<PathBuf> {
     named_ufo_files(path).iter().map(|name| dir.join(name)).collect()
 }
 
-/// Whether the folder `path` holds nothing a person would look for in it: nothing at all, or hidden entries such as `.git`.
-fn is_free(path: &Path) -> bool {
-    let hidden = |entry: std::io::Result<std::fs::DirEntry>| entry.is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with('.'));
-    holds_nothing(path, MAX_EMPTY_DEPTH) || std::fs::read_dir(path).is_ok_and(|mut entries| entries.all(hidden))
-}
-
 /// Refuses to write a native font as a folder to `path` where something else is than such a font, a free folder or a native
 /// font in one file, or where writing is not allowed.
 fn check_font_folder(path: &Path) -> Result<()> {
@@ -1917,10 +1879,10 @@ fn check_font_folder(path: &Path) -> Result<()> {
         return refuse("a file is there");
     }
     if is_folder(path) {
-        if !is_font_folder(path) && (glyphcraft_format::output::held_dir(path) || !is_free(path)) {
+        if !is_font_folder(path) && (glyphcraft_format::output::held_dir(path) || !glyphcraft_format::output::is_free(path)) {
             return refuse("the folder is not empty and not a GlyphCraft font");
         }
-    } else if std::fs::symlink_metadata(path).is_ok() && !(is_file(path) && is_single_native(&crate::file_access::unguarded(|| head(path)))) {
+    } else if std::fs::symlink_metadata(path).is_ok() && !(is_file(path) && folder::is_single(&crate::file_access::unguarded(|| head(path)))) {
         return refuse("a file that is no GlyphCraft font is there");
     }
     write_allowed(path)?;
@@ -2009,7 +1971,7 @@ pub fn check_ufo_target(path: &Path) -> Result<()> {
     if glyphcraft_format::output::held_dir(path) && !is_file(&path.join("metainfo.plist")) {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: the folder is not empty and not a UFO", path.display())));
     }
-    if path.is_dir() && !path.join("metainfo.plist").is_file() && !holds_nothing(path, MAX_EMPTY_DEPTH) {
+    if path.is_dir() && !path.join("metainfo.plist").is_file() && !glyphcraft_format::output::holds_nothing(path) {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: the folder is not empty and not a UFO", path.display())));
     }
     write_allowed(path)?;
@@ -2146,9 +2108,9 @@ mod tests {
 
     #[test]
     fn native_files_are_told_from_glyphs_files() {
-        assert!(is_native("{\n  \"format\": \"glyphcraft\",\n  \"version\": 2"));
-        assert!(!is_native("{\n.appVersion = \"3343\";\n.formatVersion = 3;"));
-        assert!(!is_native("{\n\"Some Key\" = \"glyphcraft\";"));
+        assert!(folder::is_native("{\n  \"format\": \"glyphcraft\",\n  \"version\": 2"));
+        assert!(!folder::is_native("{\n.appVersion = \"3343\";\n.formatVersion = 3;"));
+        assert!(!folder::is_native("{\n\"Some Key\" = \"glyphcraft\";"));
     }
 
     #[test]

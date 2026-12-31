@@ -608,7 +608,8 @@ fn keep_version(s: &Session, path: &std::path::Path, next: &Font) -> Option<Stri
     if previous_read.as_file().same_as(&next_read.as_file()) {
         return None;
     }
-    crate::versions::keep(dir, path, &previous, &crate::versions::Limits::default()).err()
+    // What was on the disk goes into the app's own folder.
+    crate::file_access::unguarded(|| crate::versions::keep(dir, path, &previous, &crate::versions::Limits::default())).err()
 }
 
 /// The font a save with `layer` writes: the document's file as it is on disk, its default layer

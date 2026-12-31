@@ -88,6 +88,21 @@ pub fn is_main(head: &[u8]) -> bool {
     has(b"\"format\":\"glyphcraft\"") && has(b"\"folder\":true")
 }
 
+/// Whether a file that starts with `head` is a native font in one file.
+pub fn is_single(head: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(head);
+    crate::is_compressed(head) || (is_native(text.trim_start_matches('\u{feff}').trim_start()) && !is_main(head))
+}
+
+/// Whether text that starts with `{` is a native file: JSON whose first key is a quoted string
+/// followed by `:` and which names the `glyphcraft` format near the start.
+pub fn is_native(body: &str) -> bool {
+    let after = body.trim_start_matches('{').trim_start();
+    let json_key = after.starts_with('"')
+        && after.split_once('"').and_then(|(_, rest)| rest.split_once('"')).is_some_and(|(_, rest)| rest.trim_start().starts_with(':'));
+    json_key && body.get(..body.len().min(4096)).unwrap_or(body).contains("\"glyphcraft\"")
+}
+
 /// Whether the file `path` of a font's folder is one the font is read from.
 pub fn reads(path: &str) -> bool {
     let one = |folder: &str, ending: &str| {
