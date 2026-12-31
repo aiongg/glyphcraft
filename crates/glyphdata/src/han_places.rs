@@ -53,6 +53,20 @@ impl Places {
         self.characters.get(&code).map(Vec::as_slice)
     }
 
+    /// Where the components `numbers` usually stand at `side`: the middle of all their boxes there, in the characters that
+    /// have one of them.
+    pub fn usual(&self, numbers: &[u16], side: u8) -> Option<Frame> {
+        let there = |p: &&Placed| p.side == Some(side) && numbers.contains(&p.number);
+        let all: Vec<Frame> = self.characters.values().flatten().filter(there).map(|p| p.frame).collect();
+        let mut out = [0.0; 4];
+        for (i, to) in out.iter_mut().enumerate() {
+            let mut values: Vec<f32> = all.iter().filter_map(|frame| frame.get(i).copied()).collect();
+            values.sort_by(f32::total_cmp);
+            *to = *values.get(values.len() / 2)?;
+        }
+        Some(out)
+    }
+
     pub fn len(&self) -> usize {
         self.characters.len()
     }

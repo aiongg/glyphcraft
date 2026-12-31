@@ -11,6 +11,7 @@ use glyphcraft_model::shown_metrics::{param_number, script_param};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, Master, Shape, Transform, metric};
 
 use crate::compose::path_to;
+use crate::places::place_among;
 
 /// The share of a component's scale its strokes take, in percent, for a new component in a Han character or a Hangul
 /// syllable.
@@ -77,9 +78,11 @@ impl<'a> Builder<'a> {
     /// stands there empty until it is.
     pub fn parts(&self, code: u32) -> Option<Vec<Part>> {
         let places = han_places::places().of(code)?;
+        let boxes: Vec<Rect> = places.iter().map(|p| rect(p.frame)).collect();
         places
             .iter()
-            .map(|placed| {
+            .enumerate()
+            .map(|(at, placed)| {
                 let component = self.components.get(&placed.number)?;
                 let (character, side) = match component.kind {
                     Kind::Character(c) => (Some(c), placed.side),
@@ -89,8 +92,10 @@ impl<'a> Builder<'a> {
                 let mut found = None;
                 if let Some(c) = character {
                     let base = self.base(c);
+                    // Where the list names no side, such as for a part within another, the boxes say it.
                     let forms = side
-                        .and_then(|s| han_parts::PLACES.get(usize::from(s)))
+                        .and_then(|s| han_parts::PLACES.get(usize::from(s)).copied())
+                        .or_else(|| place_among(&boxes, at))
                         .map(|end| [format!("{base}.{end}"), format!("{}.{end}", code_point_name(c))]);
                     found = forms.into_iter().flatten().chain([base]).find(|name| self.has_drawn(name));
                 }
@@ -112,7 +117,7 @@ impl<'a> Builder<'a> {
 }
 
 /// The face box of the font in a master, in font units, for a glyph of this width.
-fn face_box(font: &Font, master: &Master, width: f64) -> Rect {
+pub(crate) fn face_box(font: &Font, master: &Master, width: f64) -> Rect {
     let em = f64::from(font.units_per_em);
     let text = |name: &str| script_param(font, master, name, Some("han"), true);
     let number = |name: &str| text(name).as_deref().and_then(param_number);
@@ -131,8 +136,12 @@ fn face_box(font: &Font, master: &Master, width: f64) -> Rect {
     Rect::new(center.0 - wide / 2.0, center.1 - high / 2.0, center.0 + wide / 2.0, center.1 + high / 2.0)
 }
 
+fn rect([x0, y0, x1, y1]: Frame) -> Rect {
+    Rect::new(f64::from(x0), f64::from(y0), f64::from(x1), f64::from(y1))
+}
+
 /// The box of `frame`, measured in the face box `from`, in the face box `to`.
-fn brought(frame: Frame, from: Frame, to: Rect) -> Rect {
+pub(crate) fn brought(frame: Frame, from: Frame, to: Rect) -> Rect {
     let [l, b, r, t] = from.map(f64::from);
     let x = |v: f32| to.x0 + (f64::from(v) - l) / (r - l).max(1.0) * to.width();
     let y = |v: f32| to.y0 + (f64::from(v) - b) / (t - b).max(1.0) * to.height();
@@ -140,7 +149,7 @@ fn brought(frame: Frame, from: Frame, to: Rect) -> Rect {
 }
 
 /// The scale and the move that bring the drawing `ink` into `target`.
-fn fit(ink: Rect, target: Rect, em: f64) -> Transform {
+pub(crate) fn fit(ink: Rect, target: Rect, em: f64) -> Transform {
     let scale = |have: f64, want: f64| {
         let scale = (want / have.max(1.0)).clamp(0.05, 20.0);
         if have < THIN * em { scale.clamp(0.8, 1.0) } else { scale }
@@ -158,7 +167,8 @@ fn fit(ink: Rect, target: Rect, em: f64) -> Transform {
 pub struct Inks(HashMap<(String, String), Option<Rect>>);
 
 impl Inks {
-    fn of(&mut self, font: &Font, glyph: &str, master: &str) -> Option<Rect> {
+    /// The box of the drawing of `glyph` in `master`; `None` where it draws nothing.
+    pub fn of(&mut self, font: &Font, glyph: &str, master: &str) -> Option<Rect> {
         *self.0.entry((glyph.to_string(), master.to_string())).or_insert_with(|| {
             let outline: BezPath = font.outline(glyph, master).ok()?;
             let ink = (!outline.elements().is_empty()).then(|| outline.bounding_box())?;

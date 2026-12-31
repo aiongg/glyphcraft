@@ -49,6 +49,7 @@ pub mod marks;
 pub mod metrics;
 pub mod own_names;
 pub mod placed;
+pub mod places;
 pub mod propagate;
 pub mod recipe;
 mod row_kerning;
