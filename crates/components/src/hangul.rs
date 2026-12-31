@@ -360,7 +360,7 @@ impl Source for Hangul<'_> {
     /// A jamo of the block Hangul Jamo is the form for its role: `kiyeokCho-ko` that of every initial ㄱ. An ending that is an
     /// example syllable says more: `kiyeokCho-ko.man` is the initial ㄱ of syllables like 만.
     fn stands_for(&self, _font: &Font, glyph: &Glyph) -> Vec<Form> {
-        let form = |letter: u32, places: Vec<String>| vec![Form { letter: code_point_name(letter), places, from: None }];
+        let form = |letter: u32, places: Vec<String>| vec![Form { letter: code_point_name(letter), places, from: None, boxes: Vec::new() }];
         let role_place = |role: Role| match role {
             Role::Initial => "initial".to_string(),
             Role::Vowel => "vowel".to_string(),

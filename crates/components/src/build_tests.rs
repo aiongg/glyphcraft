@@ -30,7 +30,7 @@ impl Source for Houses {
     }
 
     fn stands_for(&self, _: &Font, glyph: &Glyph) -> Vec<Form> {
-        vec![Form { letter: glyph.name.to_string(), places: Vec::new(), from: None }]
+        vec![Form { letter: glyph.name.to_string(), places: Vec::new(), from: None, boxes: Vec::new() }]
     }
 }
 

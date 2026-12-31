@@ -47,6 +47,7 @@ use std::sync::Arc;
 use glyphcraft_geom::{Affine, grid_step, round_to_grid};
 use glyphcraft_model::attach::map_cap_place;
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
+use glyphcraft_model::fc_keys::FORM_FOR;
 use glyphcraft_model::{
     Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, MetricsKeys, Params, RawShape, ShapeAttrs, Transform,
     UserData, cid, guide_data, hint_place, metric, node_width,
@@ -289,6 +290,15 @@ impl Scaler {
         if g.info.user_data.get(MATH_VARIANTS).is_some() {
             let what = format!("glyph `{}`", g.name);
             self.assemblies(&mut g.info.user_data, &what)?;
+        }
+        // The box a form of a letter was begun with.
+        if g.info.user_data.get(FORM_FOR).is_some() {
+            let what = format!("glyph `{}`", g.name);
+            if let Some(Value::Dict(form)) = g.info.user_data.0.get_mut(FORM_FOR)
+                && let Some(boxes) = form.get_mut("boxes")
+            {
+                self.number(boxes, &what, 0)?;
+            }
         }
         for l in &mut g.layers {
             let what = format!("glyph `{}`, layer `{}`", g.name, l.id);

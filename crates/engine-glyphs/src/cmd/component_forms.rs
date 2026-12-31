@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use glyphcraft_components::build::{self, Builder, Form, Inks, Piece, Plan, store_form, stored_form};
 use glyphcraft_components::compose::path_to;
-use glyphcraft_components::same_box::in_same_box;
+use glyphcraft_components::same_box::{component_box, in_same_box};
 use glyphcraft_geom::{Rect, Shape as _};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Anchor, Component, Font, Glyph, Layer, Review, Shape, Transform};
@@ -95,26 +95,6 @@ fn component_at(layer: &Layer, at: usize) -> Option<&Component> {
     }
 }
 
-/// For each piece the component of `layer` that shows its drawing, else one of its letter.
-fn matched(builder: &Builder<'_>, layer: &Layer, pieces: &[Piece]) -> Vec<Option<usize>> {
-    let mut out: Vec<Option<usize>> = vec![None; pieces.len()];
-    let mut taken = HashSet::new();
-    for by_letter in [false, true] {
-        for (piece, slot) in pieces.iter().zip(&mut out) {
-            if slot.is_some() {
-                continue;
-            }
-            let is = |name: &str| if by_letter { builder.letter_of(name) == Some(piece.letter.as_str()) } else { name == piece.glyph };
-            let found = (0..layer.shapes.len()).find(|at| !taken.contains(at) && component_at(layer, *at).is_some_and(|c| is(&c.glyph)));
-            if let Some(at) = found {
-                taken.insert(at);
-                *slot = Some(at);
-            }
-        }
-    }
-    out
-}
-
 /// Shows `form` in the component of `layer` at `at`, in its box.
 fn show(font: &Font, layer: &mut Layer, at: usize, form: &str) -> std::result::Result<(), String> {
     let Some(Shape::Component(c)) = layer.shapes.get(at) else { return Ok(()) };
@@ -129,15 +109,13 @@ fn show(font: &Font, layer: &mut Layer, at: usize, form: &str) -> std::result::R
 }
 
 /// Takes `glyph` from the drawings of `old` to those of `new`, the plans of its pieces before and after. Components that show
-/// something else stay. Whether anything changed.
-fn exchange(font: &Font, glyph: &mut Glyph, old: &[Piece], new: &[Piece]) -> std::result::Result<bool, String> {
+/// something else stay. Whether anything changed. `builder` is the one `old` is of.
+fn exchange(builder: &Builder<'_>, inks: &mut Inks, font: &Font, glyph: &mut Glyph, old: &Plan, new: &[Piece]) -> std::result::Result<bool, String> {
     let mut any = false;
     for layer in glyph.layers.iter_mut().filter(|l| !l.is_backup_layer()) {
-        let mut taken = HashSet::new();
-        for (was, is) in old.iter().zip(new) {
-            let shows = |at: &usize| !taken.contains(at) && component_at(layer, *at).is_some_and(|c| c.glyph == was.glyph);
-            let Some(at) = (0..layer.shapes.len()).find(shows) else { continue };
-            taken.insert(at);
+        let paired = builder.pair(font, inks, old, layer);
+        for ((was, is), at) in old.pieces.iter().zip(new).zip(paired) {
+            let Some(at) = at.filter(|at| component_at(layer, *at).is_some_and(|c| c.glyph == was.glyph)) else { continue };
             if was.glyph != is.glyph && is.glyph != glyph.name && path_to(font, &is.glyph, &glyph.name).is_none() {
                 show(font, layer, at, &is.glyph)?;
                 any = true;
@@ -158,7 +136,7 @@ pub(super) fn derived(font: &Font, builder: &Builder<'_>, inks: &mut Inks, data:
         glyph.name = piece.glyph.clone().into();
         glyph.unicodes.clear();
         glyph.file_name = None;
-        exchange(font, &mut glyph, &was.pieces, &inner.pieces).ok().filter(|any| *any)?;
+        exchange(builder, inks, font, &mut glyph, &was, &inner.pieces).ok().filter(|any| *any)?;
         Some(glyph)
     });
     let mut glyph = copied.unwrap_or_else(|| {
@@ -166,7 +144,14 @@ pub(super) fn derived(font: &Font, builder: &Builder<'_>, inks: &mut Inks, data:
         builder.compose(font, inks, &mut glyph, inner);
         glyph
     });
-    marked(&mut glyph, of);
+    // It has the box of what it is made of, so that what a form in it draws beyond its box shows here too.
+    let boxes = glyph.layers.iter().filter(|l| l.is_master_layer()).filter_map(|layer| {
+        let parts =
+            layer.shapes.iter().filter_map(|shape| if let Shape::Component(c) = shape { component_box(font, c, &layer.master) } else { None });
+        Some((layer.id.to_string(), parts.reduce(|all, one| all.union(one))?))
+    });
+    let of = Form { boxes: boxes.collect(), ..of.clone() };
+    marked(&mut glyph, &of);
     Some(glyph)
 }
 
@@ -218,7 +203,7 @@ fn follow(font: &mut Font, data: &GlyphData, old: &Font, include: Option<&str>) 
     let mut out = Followed::default();
     let changed: Vec<Glyph> = {
         let now = Builder::new(font, build::sources(data));
-        let mut changed = Vec::new();
+        let (mut inks, mut changed) = (Inks::default(), Vec::new());
         for glyph in font.glyphs.as_arcs() {
             crate::work::check()?;
             if stored_form(glyph).is_some() {
@@ -230,7 +215,7 @@ fn follow(font: &mut Font, data: &GlyphData, old: &Font, include: Option<&str>) 
                 continue;
             }
             let mut new = Glyph::clone(glyph);
-            match exchange(font, &mut new, &a.pieces, &b.pieces) {
+            match exchange(&was, &mut inks, font, &mut new, &a, &b.pieces) {
                 Ok(false) => {}
                 Ok(true) if glyph.info.review() == Some(Review::Reviewed) && include != Some(glyph.name.as_str()) => {
                     out.waiting.push(glyph.name.to_string());
@@ -283,7 +268,7 @@ fn places(s: &mut Session, v: &Value) -> Result<Value> {
     // The places the component stands in, where it is one of a glyph whose parts are known.
     let here: Option<Vec<String>> = part.and_then(|(layer, at, _)| {
         let plan = builder.plan(glyph)?;
-        let index = matched(&builder, layer, &plan.pieces).iter().position(|own| *own == Some(at))?;
+        let index = builder.pair(font, &mut Inks::default(), &plan, layer).iter().position(|own| *own == Some(at))?;
         plan.pieces.get(index).map(|piece| piece.places.clone())
     });
     let own = font.glyph(drawing).and_then(|g| stored_form(g));
@@ -301,6 +286,7 @@ fn places(s: &mut Session, v: &Value) -> Result<Value> {
 /// Of the components that show what the builder takes for `letter` at `place`, the one of middle size.
 fn typical<'f>(font: &'f Font, builder: &Builder<'_>, letter: &str, place: &str) -> Result<Option<(&'f Component, &'f Layer)>> {
     let mut found: Vec<(f64, &Component, &Layer)> = Vec::new();
+    let mut inks = Inks::default();
     for host in font.glyphs.as_arcs() {
         crate::work::check()?;
         let Some(layer) = font.masters.iter().find_map(|m| host.layer(&m.id)) else { continue };
@@ -308,7 +294,7 @@ fn typical<'f>(font: &'f Font, builder: &Builder<'_>, letter: &str, place: &str)
             continue;
         }
         let Some(plan) = builder.plan(host) else { continue };
-        for (piece, at) in plan.pieces.iter().zip(matched(builder, layer, &plan.pieces)) {
+        for (piece, at) in plan.pieces.iter().zip(builder.pair(font, &mut inks, &plan, layer)) {
             let Some(c) = at.and_then(|at| component_at(layer, at)) else { continue };
             if piece.letter == letter && c.glyph == piece.glyph && piece.places.iter().any(|own| own == place) {
                 let [a, b, c_, d, ..] = c.affine().as_coeffs();
@@ -343,7 +329,8 @@ fn begun(font: &Font, base: &Glyph, begin: Option<(&Component, &Layer)>) -> std:
         let there = begin.and_then(|(c, layer)| {
             let host = font.glyphs.as_arcs().iter().find(|g| g.layers.iter().any(|l| std::ptr::eq(l, layer)))?;
             let own = host.layer(&master.id);
-            let found = own.and_then(|own| Some((component_at(own, alike(own, &c.glyph, 0)?)?, own)));
+            let index = layer.shapes.iter().position(|shape| matches!(shape, Shape::Component(one) if std::ptr::eq(one, c)))?;
+            let found = own.and_then(|own| Some((component_at(own, alike(own, &c.glyph, index)?)?, own)));
             Some(if layer.id == master.id { (c, layer) } else { found.unwrap_or((c, layer)) })
         });
         // The drawing alone first: what is inside it, and the values of a smart glyph, become paths.
@@ -359,7 +346,7 @@ fn begun(font: &Font, base: &Glyph, begin: Option<(&Component, &Layer)>) -> std:
             let [a, b, c_, d, ..] = c.affine().as_coeffs();
             let (x, y) = (a.hypot(b), c_.hypot(d));
             placed.transform = Transform::Decomposed { pos: (0.0, 0.0), scale: (x, y), angle: 0.0, slant: (0.0, 0.0) };
-            let seen = font.component_outline(c, &layer.master).ok().filter(|o| !o.elements().is_empty()).map(|o| o.bounding_box());
+            let seen = component_box(font, c, &layer.master);
             // A glyph that isn't as wide as the component's own square: the form keeps its own left side.
             if !square {
                 blank.width = on_grid(blank.width * x, step);
@@ -427,7 +414,8 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         None => typical(&font, &builder, letter, place)?,
     };
     let layers = begun(&font, base_glyph, begin).map_err(|e| p.bad(format!("`{base}`: {e}")))?;
-    let of = Form { letter: letter.to_owned(), places: vec![place.to_owned()], from: None };
+    let boxes = layers.iter().filter_map(|l| Some((l.id.to_string(), bounds(&l.shapes)?))).collect();
+    let of = Form { letter: letter.to_owned(), places: vec![place.to_owned()], from: None, boxes };
     let include = part.map(|_| glyph.name.to_string());
     let out = s.edit("Add Form", |f| {
         put_copies(f, &data, &[(base.to_owned(), name.clone())])?;
@@ -493,11 +481,12 @@ fn waiting(s: &mut Session, v: &Value) -> Result<Value> {
     let mut out = Vec::new();
     if stored_form(form).is_some() {
         let builder = Builder::new(font, build::sources(&data));
+        let mut inks = Inks::default();
         for glyph in font.glyphs.as_arcs().iter().filter(|g| g.info.review() == Some(Review::Reviewed)) {
             crate::work::check()?;
             let Some(layer) = font.masters.iter().find_map(|m| glyph.layer(&m.id)) else { continue };
             let Some(plan) = builder.plan(glyph) else { continue };
-            for (piece, at) in plan.pieces.iter().zip(matched(&builder, layer, &plan.pieces)) {
+            for (piece, at) in plan.pieces.iter().zip(builder.pair(font, &mut inks, &plan, layer)) {
                 let Some(at) = at else { continue };
                 if piece.glyph == form.name && component_at(layer, at).is_some_and(|c| c.glyph != form.name) {
                     out.push(json!({ "glyph": glyph.name.as_str(), "layer": layer.id, "component": at }));

@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::{BezPath, Rect, Shape as _};
 use glyphcraft_model::fc_keys::FORM_FOR;
-use glyphcraft_model::plist::{Array, Dict, Value};
+use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::shown_metrics::{param_number, script_param};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, Master, Review, Shape, Transform, metric};
 
@@ -83,13 +83,16 @@ pub enum Made {
 }
 
 /// What the glyph of a part is for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Form {
     pub letter: String,
     /// The places it is drawn for; none for the normal drawing.
     pub places: Vec<String>,
     /// For a glyph built of a form: that form. It serves no place the form doesn't serve.
     pub from: Option<String>,
+    /// By master id, the box a form was begun with, in its own coordinates. A component is placed by this box, so what is
+    /// drawn beyond it shows. A master without an entry (one added later, a form of another app) goes by the ink.
+    pub boxes: Vec<(String, Rect)>,
 }
 
 /// A place a letter can have a form for, with what a source says of it.
@@ -130,7 +133,23 @@ pub fn stored_form(glyph: &Glyph) -> Option<Form> {
     let letter = stored.get("letter")?.as_str()?.to_string();
     let places = stored.get("places").and_then(Value::as_array).into_iter().flat_map(|places| places.items.iter());
     let places = places.take(MAX_PLACES).filter_map(Value::as_str).map(str::to_string).collect();
-    Some(Form { letter, places, from: stored.get("from").and_then(Value::as_str).map(str::to_string) })
+    let entries = stored.get("boxes").and_then(Value::as_dict).into_iter().flat_map(|boxes| boxes.entries.iter());
+    let boxes = entries.take(MAX_PLACES).filter_map(|(master, sides)| Some((master.as_str().to_string(), stored_box(sides)?))).collect();
+    Some(Form { letter, places, from: stored.get("from").and_then(Value::as_str).map(str::to_string), boxes })
+}
+
+fn stored_box(sides: &Value) -> Option<Rect> {
+    let side = |i: usize| match sides.as_array()?.items.get(i)? {
+        Value::Number(n) => Some(n.value().as_f64()).filter(|v| v.is_finite()),
+        _ => None,
+    };
+    let found = Rect::new(side(0)?, side(1)?, side(2)?, side(3)?);
+    (found.width() > 0.0 && found.height() > 0.0).then_some(found)
+}
+
+/// The box `glyph` was begun with in a master, if it is a form that remembers one.
+pub fn begun_box(font: &Font, glyph: &str, master: &str) -> Option<Rect> {
+    stored_form(font.glyph(glyph)?)?.boxes.into_iter().find(|(id, _)| id == master).map(|(_, found)| found)
 }
 
 /// Stores on a glyph what it is a form for.
@@ -141,6 +160,16 @@ pub fn store_form(glyph: &mut Glyph, form: &Form) {
     stored.insert("places", Value::Array(Array { items: form.places.iter().map(|place| text(place)).collect(), ..Array::default() }));
     if let Some(from) = &form.from {
         stored.insert("from", text(from));
+    }
+    if !form.boxes.is_empty() {
+        let number =
+            |v: f64| Value::Number(if v.fract() == 0.0 { Number::int(v as i64) } else { Number::float(v).unwrap_or_else(|| Number::int(0)) });
+        let mut boxes = Dict::new();
+        for (master, b) in &form.boxes {
+            let items = [b.x0, b.y0, b.x1, b.y1].into_iter().map(number).collect();
+            boxes.insert(master.as_str(), Value::Array(Array { items, ..Array::default() }));
+        }
+        stored.insert("boxes", Value::Dict(boxes));
     }
     glyph.info.user_data.0.insert(FORM_FOR, Value::Dict(stored));
 }
@@ -339,7 +368,7 @@ impl<'a> Builder<'a> {
         }
         let base = self.normal_of(&part.letter).unwrap_or(&part.blank.0);
         let ending = from.split_once('.').map_or("form", |(_, ending)| ending);
-        let of = Form { letter: part.letter.clone(), places: vec![place.clone()], from: Some(from.to_string()) };
+        let of = Form { letter: part.letter.clone(), places: vec![place.clone()], from: Some(from.to_string()), boxes: Vec::new() };
         // A drawn glyph of that name that is not this form keeps it.
         let free = std::iter::once(String::new()).chain((2..100).map(|n| format!("_{n}")));
         let ours = |name: &String| self.font.glyph(name).is_none_or(|g| !drawn(g) || stored_form(g).is_some_and(|f| f.from.as_deref() == Some(from)));
@@ -389,16 +418,48 @@ impl<'a> Builder<'a> {
         best.map(|(_, model)| model)
     }
 
-    /// The components of a layer of `model`, in the order of its pieces: each the first of its letter that is left.
-    fn stood<'l>(&self, model: &Model<'_>, layer: &'l Layer) -> Option<Vec<&'l Component>> {
-        let mut left: Vec<&Component> = components(layer).collect();
-        if left.len() != model.plan.pieces.len() {
+    /// For each piece of `plan` the component of `layer`, by its place among the shapes, that shows a drawing of the
+    /// piece's letter and stands nearest to the box proposed for the piece. So two pieces of one letter each find their own,
+    /// in whatever order the shapes are.
+    pub fn pair(&self, font: &Font, inks: &mut Inks, plan: &Plan, layer: &Layer) -> Vec<Option<usize>> {
+        let mut out = vec![None; plan.pieces.len()];
+        let Some(master) = font.masters.iter().find(|m| m.id == layer.master).or_else(|| font.masters.first()) else { return out };
+        let face = face_box(font, master, layer.width, plan.script);
+        let proposed: Vec<_> = plan.pieces.iter().map(|piece| brought(piece.frame, plan.face, face).center()).collect();
+        let mut near: Vec<(f64, usize, usize)> = Vec::new();
+        for (at, shape) in layer.shapes.iter().enumerate() {
+            let Shape::Component(component) = shape else { continue };
+            let letters = self.letters.get(component.glyph.as_str());
+            let fits = |piece: &Piece| component.glyph == piece.glyph || letters.is_some_and(|letters| letters.contains(&piece.letter));
+            let mut center = None;
+            for (i, (_, goal)) in plan.pieces.iter().zip(&proposed).enumerate().filter(|(_, (piece, _))| fits(piece)) {
+                let center = *center.get_or_insert_with(|| {
+                    let ink = inks.of(font, &component.glyph, &master.id).unwrap_or(face);
+                    component.affine().transform_rect_bbox(ink).center()
+                });
+                near.push(((center - *goal).hypot2(), i, at));
+            }
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        let mut taken = HashSet::new();
+        for (_, i, at) in near {
+            if let Some(slot) = out.get_mut(i)
+                && slot.is_none()
+                && taken.insert(at)
+            {
+                *slot = Some(at);
+            }
+        }
+        out
+    }
+
+    /// The components of a layer of `model`, in the order of its pieces.
+    fn stood<'l>(&self, font: &Font, inks: &mut Inks, model: &Model<'_>, layer: &'l Layer) -> Option<Vec<&'l Component>> {
+        if components(layer).count() != model.plan.pieces.len() {
             return None;
         }
-        let of = |component: &Component, piece: &Piece| {
-            component.glyph == piece.glyph || self.letters.get(component.glyph.as_str()).is_some_and(|letters| letters.contains(&piece.letter))
-        };
-        model.plan.pieces.iter().map(|piece| Some(left.remove(left.iter().position(|component| of(component, piece))?))).collect()
+        let at = self.pair(font, inks, &model.plan, layer);
+        at.into_iter().map(|at| if let Shape::Component(c) = layer.shapes.get(at?)? { Some(c) } else { None }).collect()
     }
 
     /// Where the pieces of `plan` stand in a master, in a glyph of this width. A piece stands as the one in its place in the
@@ -413,7 +474,7 @@ impl<'a> Builder<'a> {
         let Some((model, layer)) = model.and_then(|model| Some((model, model.glyph.layers.iter().find(|l| l.id == master.id)?))) else {
             return placed;
         };
-        let Some(stood) = self.stood(model, layer) else { return placed };
+        let Some(stood) = self.stood(font, inks, model, layer) else { return placed };
         let its_face = face_box(font, master, layer.width, model.plan.script);
         for (((place, ink), piece), component) in placed.iter_mut().zip(&drawings).zip(&model.plan.pieces).zip(stood) {
             let Some(its_ink) = inks.of(font, &component.glyph, &master.id) else { continue };
@@ -533,7 +594,8 @@ impl Inks {
         *self.0.entry((glyph.to_string(), master.to_string())).or_insert_with(|| {
             let outline: BezPath = font.outline(glyph, master).ok()?;
             let ink = (!outline.elements().is_empty()).then(|| outline.bounding_box())?;
-            [ink.x0, ink.y0, ink.x1, ink.y1].iter().all(|v| v.is_finite()).then_some(ink)
+            let ink = [ink.x0, ink.y0, ink.x1, ink.y1].iter().all(|v| v.is_finite()).then_some(ink)?;
+            Some(begun_box(font, glyph, master).unwrap_or(ink))
         })
     }
 }

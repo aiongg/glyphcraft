@@ -65,7 +65,7 @@ impl Source for Han {
             glyph.unicodes.iter().copied().chain(named).filter(|code| self.characters.contains(code)).collect()
         };
         if glyph.name.starts_with("_part.cns") {
-            return vec![Form { letter: glyph.name.clone(), places: Vec::new(), from: None }];
+            return vec![Form { letter: glyph.name.clone(), places: Vec::new(), from: None, boxes: Vec::new() }];
         }
         if let Some((base, end)) = glyph.name.rsplit_once('.')
             && han_parts::PLACES.contains(&end)
@@ -74,8 +74,11 @@ impl Source for Han {
                 Some(base) => codes(base),
                 None => parse_code_point_name(base).into_iter().collect(),
             };
-            return of.into_iter().map(|code| Form { letter: code_point_name(code), places: vec![end.to_string()], from: None }).collect();
+            return of
+                .into_iter()
+                .map(|code| Form { letter: code_point_name(code), places: vec![end.to_string()], from: None, boxes: Vec::new() })
+                .collect();
         }
-        codes(glyph).into_iter().map(|code| Form { letter: code_point_name(code), places: Vec::new(), from: None }).collect()
+        codes(glyph).into_iter().map(|code| Form { letter: code_point_name(code), places: Vec::new(), from: None, boxes: Vec::new() }).collect()
     }
 }

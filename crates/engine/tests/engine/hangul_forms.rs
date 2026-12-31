@@ -104,3 +104,71 @@ fn a_form_of_eo_for_its_place_after_u_reaches_the_syllables_that_hold_it_in_e() 
     assert!(layer.shapes.iter().any(|shape| matches!(shape, Shape::Component(c) if c.glyph == form)));
     assert_eq!(parts(&s, '게')[1].glyph, named(&s, 'ㅔ'), "another place");
 }
+
+/// The first place the letter in `component` of `syllable` can have a form for.
+fn place(s: &Session, syllable: char, component: usize) -> String {
+    let rows = s.query("glyph.formPlaces", &json!({"glyph": named(s, syllable), "component": component})).unwrap();
+    rows["rows"][0]["place"].as_str().unwrap().to_owned()
+}
+
+fn set_reviewed(s: &mut Session, glyph: &str) {
+    s.edit("reviewed", |f| {
+        f.glyph_mut(glyph)?.info.set_review(Some(Review::Reviewed));
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_letter_that_is_there_twice_takes_the_form_where_it_stands_whatever_the_order_of_the_shapes() {
+    let mut s = built("ㄱㅗ", "고곡");
+    let gok = named(&s, '곡');
+    s.edit("reorder", |f| {
+        f.glyph_mut(&gok)?.layers[0].shapes.reverse();
+        Ok(())
+    })
+    .unwrap();
+    set_reviewed(&mut s, &gok);
+    let at = place(&s, '고', 0);
+    let form = add(&mut s, '고', 0, &at)["form"].as_str().unwrap().to_owned();
+    let waiting = s.query("glyph.formWaiting", &json!({"glyph": form})).unwrap();
+    assert_eq!(waiting["glyphs"][0]["component"], json!(2), "{waiting}");
+    // Add Form on the glyph itself.
+    run(&mut s, "edit.undo", json!({}));
+    let form = add(&mut s, '곡', 2, &at)["form"].as_str().unwrap().to_owned();
+    let shown: Vec<String> = parts(&s, '곡').iter().map(|c| c.glyph.to_string()).collect();
+    assert_eq!((&shown[0], &shown[2]), (&named(&s, 'ㄱ'), &form));
+}
+
+#[test]
+fn what_a_form_draws_beyond_the_box_it_was_begun_with_shows_in_every_syllable() {
+    // Without a form: where the letter stands in each syllable.
+    let mut plain = built("ㄱㅏㅁㄴ", "가감간");
+    let mut s = built("ㄱㅏㅁㄴ", "가감");
+    let gam = named(&s, '감');
+    set_reviewed(&mut s, &gam);
+    set_reviewed(&mut plain, &gam);
+    let at = place(&s, '가', 0);
+    let form = add(&mut s, '가', 0, &at)["form"].as_str().unwrap().to_owned();
+    s.edit("longer", |f| {
+        let mut glyph = f.glyph_mut(&form)?;
+        for shape in &mut glyph.layers[0].shapes {
+            let Shape::Path(path) = shape else { continue };
+            let low = path.nodes.iter().map(|n| n.y).fold(f64::MAX, f64::min);
+            path.nodes.iter_mut().filter(|n| n.y == low).for_each(|n| n.y -= 100.0);
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "component.setForm", json!({"glyph": gam, "components": [0], "form": form}));
+    let gan = format!("uni{:04X}", u32::from('간'));
+    run(&mut s, "glyph.addGlyphs", json!({"text": gan}));
+    run(&mut s, "glyph.createComposite", json!({"glyphs": [gan], "allMasters": true}));
+    for c in ['가', '감', '간'] {
+        let part = parts(&s, c)[0].clone();
+        assert_eq!(part.glyph, form, "{c}");
+        let (now, was) = (boxed(&s, &part), boxed(&plain, &parts(&plain, c)[0]));
+        let longer = 100.0 * part.affine().as_coeffs()[3];
+        assert!((now[3] - was[3]).abs() <= 3.0 && (was[1] - now[1] - longer).abs() <= 3.0, "{c}: {now:?} {was:?}");
+    }
+}
