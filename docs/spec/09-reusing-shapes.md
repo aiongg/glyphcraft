@@ -162,8 +162,8 @@ Steps 2 and 3 know no script. `build::sources` lists the sources: `han.rs` and `
 
 **Reviewed glyphs.** Of several with the same layout the one with the most similar letters counts: 3 points for the same letter
 in a place, 2 for one of its kin; the first of equals. A part takes over how far each side of the box in the reviewed glyph
-is from the proposed one. The same letter, or one with the same proposed box and size, stands exactly as there; ㅡ in the
-place of ㅗ keeps its own height. A reviewed glyph whose components are not those of its recipe gives no places.
+is from the proposed one: the same letter stands exactly as there, ㄴ in the place of ㄱ is corrected by as much from its own
+proposed box, and ㅡ in the place of ㅗ keeps its own height. A reviewed glyph whose components are not those of its recipe gives no places.
 
 **What a form is for** is stored with its glyph, `com.glyphcraft.formFor`: the letter, and the places, of which there can be
 several. The name decides only where nothing is stored, and only by the convention of the source: `kiyeokCho-ko`, `aJung-ko` and
@@ -175,7 +175,8 @@ and are named in `kept`. What is built is marked To Review.
 
 **Korean.** A syllable is split by the formula of the Unicode standard (3.12). Six layouts: the vowel at the right, below or on
 both sides, each without and with a final. Letters made of two stand side by side in a layout of their own, so a reviewed ㄲ
-gives ㄸ its places. The set *Hangul › Components* lists the 24 letters everything is made of.
+gives ㄸ its places. The proposed boxes go by the layout, by the kind of letter (ㄱㅋ, ㄴㄷㄹㅌ, ㅁㅂ, ㅍ, ㅅㅈ, ㅇ, ㅊㅎ, two in one)
+and by how many strokes a final has one above the other; they were measured in an open-source font. The set *Hangul › Components* lists the 24 letters everything is made of.
 
 ## 3. Editing components
 

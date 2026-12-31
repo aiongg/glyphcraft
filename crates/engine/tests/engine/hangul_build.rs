@@ -93,7 +93,8 @@ fn a_syllable_has_its_letters_in_their_layout_and_one_undo_takes_all_back() {
 fn a_reviewed_syllable_stays_and_gives_the_others_its_places() {
     let mut s = font_with("ㄱㅏㄴㅗ", "가나노");
     build(&mut s, "가나노");
-    let below = parts(&s, '노');
+    let boxes = |s: &Session, c: char| parts(s, c).iter().map(|part| ink(s, part)).collect::<Vec<_>>();
+    let before = ['가', '나', '노'].map(|c| boxes(&s, c));
     review(&mut s, '가', |c| {
         if let Transform::Decomposed { pos, scale, .. } = &mut c.transform {
             *pos = (pos.0 - 31.0, pos.1 + 17.0);
@@ -104,13 +105,14 @@ fn a_reviewed_syllable_stays_and_gives_the_others_its_places() {
     let out = build(&mut s, "가나노");
     assert_eq!(out["kept"], json!([named(&s, '가')]), "{out}");
     assert_eq!(s.font().unwrap().glyph(&named(&s, '가')).unwrap(), &reviewed);
-    for (as_in, now) in parts(&s, '가').iter().zip(&parts(&s, '나')) {
-        let (as_in, now) = (ink(&s, as_in), ink(&s, now));
-        assert!(as_in.iter().zip(now).all(|(a, b)| (a - b).abs() <= 1.0), "{as_in:?} {now:?}");
+    // ㄴ starts in another box than ㄱ and is corrected by as much; ㅏ stands in both exactly alike.
+    let now = ['가', '나', '노'].map(|c| boxes(&s, c));
+    for part in 0..2 {
+        for side in 0..4 {
+            let by = |syllable: usize| now[syllable][part][side] - before[syllable][part][side];
+            assert!((by(0) - by(1)).abs() <= 2.0, "part {part}, side {side}: {before:?} {now:?}");
+        }
     }
-    assert_eq!(
-        parts(&s, '노').iter().map(|c| ink(&s, c)).collect::<Vec<_>>(),
-        below.iter().map(|c| ink(&s, c)).collect::<Vec<_>>(),
-        "another layout"
-    );
+    assert!(before[0][0] != now[0][0] && now[0][1].iter().zip(now[1][1]).all(|(a, b)| (a - b).abs() <= 1.0), "{now:?}");
+    assert_eq!(before[2], now[2], "another layout");
 }

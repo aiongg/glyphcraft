@@ -9,8 +9,9 @@ use glyphcraft_model::{Font, Glyph};
 
 use crate::build::{Form, Made, Part, Recipe, Source};
 
-/// The box the largest syllables fill, in thousandths of the em. All boxes here are measured in it.
-const FACE: Rect = Rect::new(40.0, -80.0, 930.0, 830.0);
+/// The box all boxes here are measured in, with the same room at its left and right: the largest syllables fill it, and only the
+/// branch of ㅏ reaches a little further.
+const FACE: Rect = Rect::new(37.0, -80.0, 883.0, 830.0);
 
 pub(crate) struct Hangul<'d> {
     data: &'d GlyphData,
@@ -75,43 +76,166 @@ fn kin(letter: u32) -> &'static str {
     }
 }
 
-fn is_tall(letter: u32) -> bool {
-    kin(letter) == "tall"
-}
-
-/// From where to where a vowel at the right reaches across.
-fn across(vowel: u32) -> (f64, f64) {
-    match kin(vowel) {
-        "branch right" => (670.0, 925.0),
-        "branch left" => (635.0, 860.0),
-        "two stems, joined" => (585.0, 860.0),
-        "two stems" => (533.0, 860.0),
-        _ => (788.0, 860.0),
+/// The consonants as they fill a box, for the tables below: ㄱㅋ, ㄴㄷㄹㅌ, ㅁㅂ, ㅍ, ㅅㅈ, ㅇ, ㅊㅎ, and those made of two.
+fn class(letter: u32) -> usize {
+    match (kin(letter), char::from_u32(letter)) {
+        ("open below", _) => 0,
+        ("flat below", _) => 1,
+        (_, Some('ㅍ')) => 3,
+        ("square", _) => 2,
+        ("legs", _) => 4,
+        ("round", _) => 5,
+        ("tall", _) => 6,
+        _ => 7,
     }
 }
 
-/// From where to where the initial and a vowel below it reach in height, by the layout.
-fn heights(low: u32, side: Side, closed: bool, tall: bool) -> ((f64, f64), (f64, f64)) {
-    let (initial, vowel) = match (kin(low), side, closed) {
-        ("branch up", Side::Below, false) => ((305.0, 770.0), (45.0, 290.0)),
-        ("branch up", Side::Below, true) => ((450.0, 790.0), (275.0, 435.0)),
-        ("branch up", _, false) => ((330.0, 745.0), (95.0, 310.0)),
-        ("branch up", _, true) => ((470.0, 785.0), (290.0, 455.0)),
-        ("branch down", Side::Below, false) => ((385.0, 785.0), (-75.0, 350.0)),
-        ("branch down", Side::Below, true) => ((455.0, 795.0), (215.0, 425.0)),
-        ("branch down", _, false) => ((345.0, 760.0), (-65.0, 310.0)),
-        ("branch down", _, true) => ((475.0, 790.0), (225.0, 445.0)),
-        (_, Side::Below, false) => ((200.0, 750.0), (60.0, 128.0)),
-        (_, Side::Below, true) => ((395.0, 785.0), (285.0, 353.0)),
-        (_, _, false) => ((235.0, 745.0), (90.0, 158.0)),
-        (_, _, true) => ((410.0, 780.0), (300.0, 368.0)),
+type ByClass = [f64; 8];
+
+fn at(table: ByClass, class: usize) -> f64 {
+    table.get(class).copied().unwrap_or_default()
+}
+
+/// From where to where an initial reaches across, beside a vowel at the right, above one below it, and above ㅘ and its kind.
+fn initial_across(right: Option<&str>, low: bool, class: usize) -> (f64, f64) {
+    const LEFT_ALONE: ByClass = [136.0, 153.0, 150.0, 125.0, 92.0, 138.0, 96.0, 113.0];
+    const RIGHT_ALONE: ByClass = [764.0, 776.0, 765.0, 791.0, 824.0, 778.0, 820.0, 804.0];
+    const LEFT: ByClass = [60.0, 88.0, 86.0, 43.0, 40.0, 63.0, 46.0, 48.0];
+    const LEFT_ABOVE: ByClass = [85.0, 105.0, 100.0, 75.0, 58.0, 82.0, 58.0, 62.0];
+    let Some(right) = right else { return (at(LEFT_ALONE, class), at(RIGHT_ALONE, class)) };
+    let to: ByClass = match (right, low) {
+        ("branch right", false) => [512.0, 545.0, 504.0, 605.0, 585.0, 517.0, 575.0, 610.0],
+        // The branch of ㅓ points into the letter, or to it.
+        ("branch left", false) => [500.0, 520.0, 499.0, 595.0, 590.0, 505.0, 585.0, 520.0],
+        ("two stems, joined", false) => [442.0, 478.0, 430.0, 500.0, 505.0, 447.0, 500.0, 500.0],
+        ("two stems", false) => [437.0, 455.0, 428.0, 500.0, 500.0, 440.0, 498.0, 455.0],
+        (_, false) => [528.0, 590.0, 520.0, 635.0, 613.0, 542.0, 616.0, 640.0],
+        ("branch right" | "branch left", true) => [547.0, 563.0, 550.0, 588.0, 590.0, 560.0, 594.0, 606.0],
+        ("two stems, joined" | "two stems", true) => [463.0, 480.0, 460.0, 494.0, 505.0, 477.0, 503.0, 515.0],
+        (_, true) => [565.0, 585.0, 570.0, 610.0, 615.0, 582.0, 620.0, 630.0],
     };
-    // The stroke on top of ㅊ and ㅎ takes height, which the letter gets from above and below.
-    if !tall {
-        return (initial, vowel);
+    let more = match (right, low) {
+        ("stem", false) => 12.0,
+        ("stem", true) => 18.0,
+        ("two stems, joined" | "two stems", true) => -10.0,
+        _ => 0.0,
+    };
+    (at(if low { LEFT_ABOVE } else { LEFT }, class) + more, at(to, class))
+}
+
+/// From where to where an initial reaches in height. `low` is the vowel below it; over a `dense` final it stands higher.
+fn initial_high(low: Option<u32>, side: Side, closed: bool, dense: bool, class: usize) -> (f64, f64) {
+    // How far ㅁ reaches, and how far the leg of ㄱ comes down.
+    let (y0, y1, leg) = match (low.map(kin), side, closed) {
+        (Some("branch up"), Side::Below, false) => (313.0, 757.0, 230.0),
+        (Some("branch down"), Side::Below, false) => (411.0, 780.0, 335.0),
+        (Some(_), Side::Below, false) => (305.0, 755.0, 200.0),
+        (Some("branch up"), Side::Below, true) => (474.0, 798.0, 448.0),
+        (Some("branch down"), Side::Below, true) => (475.0, 798.0, 422.0),
+        (Some(_), Side::Below, true) => (477.0, 800.0, 408.0),
+        (Some("branch up"), _, false) => (357.0, 747.0, 318.0),
+        (Some("branch down"), _, false) => (440.0, 777.0, 384.0),
+        (Some(_), _, false) => (372.0, 750.0, 315.0),
+        (Some("branch up"), _, true) => (476.0, 784.0, 450.0),
+        (Some("branch down"), _, true) => (486.0, 784.0, 440.0),
+        (Some(_), _, true) => (477.0, 785.0, 405.0),
+        (None, _, false) => (147.0, 745.0, 95.0),
+        (None, _, true) => (352.0, 764.0, 300.0),
+    };
+    // By how much the others go beyond ㅁ.
+    let down: ByClass = match (low, closed) {
+        (Some(_), true) => [0.0, -15.0, 0.0, -10.0, -16.0, -19.0, -68.0, -4.0],
+        (_, true) => [0.0, -8.0, 0.0, -16.0, -40.0, -6.0, -60.0, -16.0],
+        _ => [0.0, -15.0, 0.0, 0.0, -20.0, -17.0, -65.0, 0.0],
+    };
+    let up: ByClass = [-6.0, 3.0, 0.0, -9.0, 5.0, 10.0, 54.0, -5.0];
+    let rise = if dense { (46.0, 8.0) } else { (0.0, 0.0) };
+    let foot = if class == 0 { leg } else { y0 + at(down, class) };
+    (foot + rise.0, (y1 + at(up, class) + rise.1).min(828.0))
+}
+
+/// From where to where the vowel `low` reaches in height, under the initial `letter` from `y0` to `y1` and over a final up to
+/// `last`.
+fn low_high(low: u32, side: Side, (letter, y0, y1): (u32, f64, f64), last: Option<f64>, dense: bool) -> (f64, f64) {
+    let both = side == Side::Both;
+    // What ㄱ leaves open below lets the vowel come up, and ㅊ and ㅎ press it down.
+    let by_class = |open: f64, tall: f64| match kin(letter) {
+        "open below" => open,
+        "tall" => tall,
+        _ => 0.0,
+    };
+    let rise = if dense { 50.0 } else { 0.0 };
+    match kin(low) {
+        "branch up" => {
+            let foot = match (last, both) {
+                (Some(last), false) => last + 82.0 + by_class(26.0, -30.0),
+                (Some(last), true) => last + 92.0 + by_class(12.0, -28.0),
+                (None, true) => 110.0,
+                (None, false) => 38.0,
+            };
+            // It meets the letter, and goes up beside the leg of ㄱ.
+            let into = match char::from_u32(letter) {
+                Some('ㄱ') => 0.36 * (y1 - y0),
+                Some('ㅋ') => 0.18 * (y1 - y0),
+                _ => 10.0,
+            };
+            (foot, y0 + into)
+        }
+        "branch down" => {
+            let top = match (last.is_some(), both) {
+                (false, false) => 302.0 + by_class(56.0, -40.0),
+                (false, true) => 360.0 + by_class(44.0, -44.0),
+                (true, false) => 386.0 + by_class(54.0, -34.0),
+                (true, true) => 408.0 + by_class(52.0, -28.0),
+            };
+            (last.map_or(if both { -50.0 } else { -78.0 }, |last| last - 10.0), top + rise)
+        }
+        _ => {
+            let foot = match (last.is_some(), both) {
+                (false, false) => 42.0 + by_class(9.0, -7.0),
+                (false, true) => 125.0 + by_class(20.0, -15.0),
+                (true, false) => 313.0 + by_class(44.0, -35.0),
+                (true, true) => 325.0 + by_class(33.0, -33.0),
+            };
+            (foot + rise, foot + rise + 69.0)
+        }
     }
-    let gap = if kin(low) == "branch up" { 35.0 } else { 0.0 };
-    ((initial.0 - 40.0, (initial.1 + 60.0).min(828.0)), (vowel.0, vowel.1 - gap))
+}
+
+/// From where to where a vowel at the right reaches across, by itself and beside one below the initial.
+fn right_across(vowel: u32, low: bool) -> (f64, f64) {
+    match (kin(vowel), low) {
+        ("branch right", _) => (662.0, 891.0),
+        ("branch left", false) => (532.0, 794.0),
+        ("branch left", true) => (640.0, 794.0),
+        ("two stems, joined", false) => (540.0, 819.0),
+        ("two stems, joined", true) => (548.0, 814.0),
+        ("two stems", false) => (478.0, 819.0),
+        ("two stems", true) => (536.0, 815.0),
+        (_, false) => (708.0, 791.0),
+        (_, true) => (705.0, 788.0),
+    }
+}
+
+/// Whether a final has so many strokes one above the other that it gets more height.
+fn is_dense(last: u32) -> bool {
+    hangul::basics(last).iter().any(|at| hangul::BASIC.get(*at).copied().and_then(char::from_u32).is_some_and(|c| "ㄹㅂㅌㅎㅊ".contains(c)))
+}
+
+/// The box of a final.
+fn final_box(last: u32, side: Side, right: Option<&str>) -> Rect {
+    const LEFT: ByClass = [164.0, 184.0, 184.0, 151.0, 138.0, 166.0, 146.0, 128.0];
+    const RIGHT: ByClass = [752.0, 782.0, 752.0, 777.0, 812.0, 761.0, 797.0, 812.0];
+    const FOOT: ByClass = [-78.0, -64.0, -66.0, -69.0, -74.0, -76.0, -76.0, -78.0];
+    const TOP: ByClass = [244.0, 246.0, 256.0, 262.0, 262.0, 264.0, 288.0, 266.0];
+    let class = class(last);
+    let (x0, x1) = match right {
+        None => (at(LEFT, class) - 24.0, at(RIGHT, class) + 6.0),
+        Some("branch right") => (at(LEFT, class), at(RIGHT, class)),
+        Some(_) => (at(LEFT, class) + 20.0, at(RIGHT, class) + 24.0),
+    };
+    let top = if is_dense(last) { 314.0 } else { at(TOP, class) };
+    Rect::new(x0, at(FOOT, class), x1, if side == Side::Right { top } else { top - 28.0 })
 }
 
 impl<'d> Hangul<'d> {
@@ -128,12 +252,12 @@ impl<'d> Hangul<'d> {
     fn pair(&self, [first, second]: [u32; 2]) -> Recipe {
         let frames = if Side::of(first) == Side::Right && first >= 'ㅏ' as u32 {
             // The branch of ㅏ meets the stem of ㅣ; that of ㅓ points away from it.
-            let (x1, stem) = if kin(first) == "branch right" { (545.0, 530.0) } else { (520.0, 585.0) };
-            [Rect::new(330.0, -38.0, x1, 805.0), Rect::new(stem, -78.0, stem + 72.0, 827.0)]
+            let (x0, x1) = if kin(first) == "branch right" { (538.0, 746.0) } else { (455.0, 638.0) };
+            [Rect::new(x0, -32.0, x1, 806.0), Rect::new(739.0, -78.0, 819.0, 827.0)]
         } else {
-            let high = |letter: u32| if is_tall(letter) { (30.0, 770.0) } else { (60.0, 700.0) };
+            let high = |letter: u32| if kin(letter) == "tall" { (60.0, 770.0) } else { (60.0, 700.0) };
             let frame = |x0: f64, x1: f64, letter: u32| Rect::new(x0, high(letter).0, x1, high(letter).1);
-            [frame(75.0, 470.0, first), frame(500.0, 895.0, second)]
+            [frame(65.0, 445.0, first), frame(475.0, 855.0, second)]
         };
         let layout = Some("hangul/pair".to_string());
         let parts = [first, second].into_iter().zip(frames).map(|(letter, frame)| self.part(letter, frame, Vec::new())).collect();
@@ -142,62 +266,63 @@ impl<'d> Hangul<'d> {
 
     fn syllable(&self, of: hangul::Syllable) -> Recipe {
         let (side, closed) = (Side::of(of.vowel), of.last.is_some());
-        let (tall, double) = (is_tall(of.initial), hangul::made_of(of.initial).is_some());
         let of_vowel = places(Role::Vowel, of.vowel, closed);
-        let mut parts = Vec::new();
-        let left = |from: f64| if double { from - 20.0 } else { from };
-        let upright = (if closed { 300.0 } else { -78.0 }, 827.0);
-        match (side, hangul::made_of(of.vowel)) {
-            (Side::Both, Some([low, right])) => {
-                let (x0, x1) = across(right);
-                let (high, wide) = heights(low, side, closed, tall);
-                let below = Rect::new(45.0, wide.0, x0 - 35.0, wide.1);
-                let beside = Rect::new(x0, upright.0, x1, upright.1);
+        let (low, right) = match (side, hangul::made_of(of.vowel)) {
+            (Side::Both, Some([low, right])) => (Some(low), Some(right)),
+            (Side::Below, _) => (Some(of.vowel), None),
+            _ => (None, Some(of.vowel)),
+        };
+        let right_kin = right.map(kin);
+        let last = of.last.map(|last| (last, final_box(last, side, right_kin)));
+        let dense = of.last.is_some_and(is_dense);
+        let shape = class(of.initial);
+        let (x0, x1) = initial_across(right_kin, low.is_some(), shape);
+        let (y0, y1) = initial_high(low, side, closed, dense, shape);
+        let mut parts = vec![self.part(of.initial, Rect::new(x0, y0, x1, y1), places(Role::Initial, of.vowel, closed))];
+        let below = low.map(|low| {
+            let (foot, top) = low_high(low, side, (of.initial, y0, y1), last.map(|(_, frame)| frame.y1), dense);
+            // The stem of ㅜ stands close to that of ㄴ, so it ends above it.
+            let near = right.is_some() && kin(low) == "branch down" && of.last.and_then(char::from_u32) == Some('ㄴ');
+            let foot = if near { foot + 25.0 } else { foot };
+            let to = match right_kin {
+                None => 870.0,
+                Some("branch right" | "branch left") => 612.0,
+                Some("stem") => 652.0,
+                Some(_) => 515.0,
+            };
+            Rect::new(if right.is_some() { 45.0 } else { 50.0 }, foot, to, top)
+        });
+        let beside = right.map(|right| {
+            let (x0, x1) = right_across(right, low.is_some());
+            let foot = match last {
+                None => -78.0,
+                // ㄴ is open where the vowel comes down.
+                Some((last, _)) if char::from_u32(last) == Some('ㄴ') => 165.0,
+                Some((_, frame)) => frame.y1 + 42.0,
+            };
+            Rect::new(x0, foot, x1, 827.0)
+        });
+        match (low.zip(below), right.zip(beside)) {
+            (Some((low, below)), Some((right, beside))) => {
                 let two = vec![self.part(low, below, of_vowel.clone()), self.part(right, beside, of_vowel.clone())];
-                parts.push(self.part(of.initial, Rect::new(left(85.0), high.0, x0 - 60.0, high.1), Vec::new()));
                 parts.push(Part { made: Made::Apart(two), ..self.part(of.vowel, below.union(beside), of_vowel) });
             }
-            (Side::Below, _) => {
-                let (high, wide) = heights(of.vowel, side, closed, tall);
-                parts.push(self.part(of.initial, Rect::new(left(130.0), high.0, 800.0, high.1), Vec::new()));
-                parts.push(self.part(of.vowel, Rect::new(50.0, wide.0, 870.0, wide.1), of_vowel));
-            }
-            _ => {
-                let (x0, x1) = across(of.vowel);
-                let high = match (closed, tall) {
-                    (false, false) => (100.0, 745.0),
-                    (false, true) => (120.0, 815.0),
-                    (true, false) => (315.0, 775.0),
-                    (true, true) => (275.0, 827.0),
-                };
-                // The branch of ㅓ points into the room beside the initial.
-                let gap = if kin(of.vowel) == "branch left" { 40.0 } else { 60.0 };
-                parts.push(self.part(of.initial, Rect::new(left(85.0), high.0, x0 - gap, high.1), Vec::new()));
-                parts.push(self.part(of.vowel, Rect::new(x0, upright.0, x1, upright.1), of_vowel));
-            }
+            (one, other) => parts.extend(one.or(other).map(|(_, frame)| self.part(of.vowel, frame, of_vowel))),
         }
-        if let Some(initial) = parts.first_mut() {
-            initial.places = places(Role::Initial, of.vowel, closed);
-        }
-        if let Some(last) = of.last {
-            let top = match side {
-                Side::Right => 245.0,
-                Side::Below => 200.0,
-                Side::Both => 208.0,
-            };
-            let (x0, x1) = if side == Side::Below { (135.0, 785.0) } else { (165.0, 815.0) };
-            let more = if hangul::made_of(last).is_some() { 30.0 } else { 0.0 };
-            parts.push(self.part(last, Rect::new(x0 - more, -75.0, x1 + more, top), places(Role::Final, of.vowel, closed)));
-        }
+        parts.extend(last.map(|(last, frame)| self.part(last, frame, places(Role::Final, of.vowel, closed))));
         let layout = Some(format!("hangul/{}/{}", side.name(), if closed { "final" } else { "open" }));
         Recipe { layout, script: "hangul", face: FACE, parts }
     }
 
     /// ㅘ or one of its kind by itself.
     fn both(&self, [low, right]: [u32; 2]) -> Recipe {
-        let (x0, x1) = across(right);
-        let (_, wide) = heights(low, Side::Both, false, false);
-        let below = self.part(low, Rect::new(45.0, wide.0, x0 - 35.0, wide.1 + 60.0), Vec::new());
+        let (x0, x1) = right_across(right, true);
+        let (foot, top) = match kin(low) {
+            "branch up" => (110.0, 425.0),
+            "branch down" => (-50.0, 360.0),
+            _ => (125.0, 194.0),
+        };
+        let below = self.part(low, Rect::new(45.0, foot, x0 - 45.0, top), Vec::new());
         let beside = self.part(right, Rect::new(x0, -78.0, x1, 827.0), Vec::new());
         Recipe { layout: Some("hangul/vowel on both sides".into()), script: "hangul", face: FACE, parts: vec![below, beside] }
     }
