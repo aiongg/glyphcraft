@@ -5,22 +5,13 @@
 //! originals. Each new layer is the source layer scaled about the origin (and, for subscripts and
 //! superscripts, shifted up or down).
 //!
-//! The strokes of a small capital are kept along the medial axis (`glyphcraft_pathops::medial`), at the thickness of the
-//! small letters: uprights as in n, level strokes as in e. It is a little wider than its height calls for, by the
-//! thickness its stems gain. Where the font has small capitals already, a new one takes their height, width and strokes.
+//! The strokes are kept along the medial axis (`glyphcraft_pathops::medial`). Those of a small capital are as thick as in
+//! the small letters: uprights as in n, level strokes as in e. It is a little wider than its height calls for, by the
+//! thickness its stems gain. Small figures are [`SMALL_HEIGHT`] high and [`SMALL_WIDTH`] wide in every weight, with
+//! [`SMALL_UPRIGHT`] and [`SMALL_LEVEL`] of the strokes: nearly all of a thin stroke, and less the heavier the stems are. That is
+//! what the superiors of 33 fonts have in the middle.
 //!
-//! The stems of subscripts and superscripts are made thicker or thinner by the stem filters' code
-//! (`glyphcraft_pathops::stem_filters`):
-//!
-//! 1. Change Weight, method lcg, by the vertical stems' change, so the new glyph's zones (its
-//!    baseline and top) stay where the scaling put them.
-//! 2. Adjust Stems on the horizontal stems, when they should change by a different amount than
-//!    the vertical ones; edges on the new glyph's zones stay.
-//!
-//! A stem scale is the ratio of a new stem's width to the source stem's width. The amount each
-//! stem changes is measured on reference glyphs of each master: the vertical and horizontal stems
-//! of the capital H (else I) for capitals, figures and symbols, of the lowercase n (else l) for
-//! lowercase sources. A master without reference stems gets no stem change, with a warning.
+//! Where the font has such forms already, new ones take their height, width and strokes ([`own_forms`]).
 //!
 //! A glyph that already exists under the new name gets new layers for the masters the command
 //! works on; its other layers stay. The substitutions go into the font's features: lines missing
@@ -30,7 +21,8 @@
 //!
 //! Paths are scaled node by node; components are scaled with them, and a component whose base
 //! glyph has a derived glyph (made in the same run or already in the font) points at that glyph
-//! instead. Images and shapes the model keeps unread are left out.
+//! instead. A glyph built only of glyphs without a derived one, as a figure of its lining form, is copied as their
+//! outlines, so that its strokes are kept too ([`outlines_of_parts`]); a letter with an accent is not. Images and shapes the model keeps unread are left out.
 //!
 //! What sits beside the changed outline follows it: anchors and components move with the stems
 //! next to them. A layer built on derived glyphs has the width they give it: each of its bases
@@ -41,28 +33,29 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::ComponentIndex;
+use glyphcraft_components::propagate::effective_anchors_with;
 use glyphcraft_features::auto::{self, AutoContext};
 use glyphcraft_features::{EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES};
-use glyphcraft_geom::{Affine, Point, Shape as _};
+use glyphcraft_geom::{Affine, Point, Rect, Shape as _, Vec2};
 use glyphcraft_model::glyphdata::{Category, GlyphData, validate};
 use glyphcraft_model::plist::Value as PValue;
 use glyphcraft_model::shown_metrics;
 use glyphcraft_model::{
-    Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, Master, Metrics, ModelError, NodeKind, Shape, Snippet, Transform,
+    Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, Master, ModelError, NodeKind, Shape, Snippet, Transform,
     insert_by_sort_key, metric,
 };
 use glyphcraft_pathops::medial::{self, Measured, Scaling, Shares};
-use glyphcraft_pathops::stem_filters::{self as sf, AdjustStems, ChangeWeight, CounterMode, PositionMap, StemRule, WeightMethod};
-use glyphcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
+use glyphcraft_pathops::stem_filters::PositionMap;
 use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::json;
 
 use super::common::{grid, in_range, master_metrics};
+use super::decompose::{CallBudget, decompose_where, decompose_with_pens, outline_strokes, passed_anchors};
 use super::keep_marks::follow;
-use super::stem_filters::MAX_STEM_FILTER_WORK;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
+use glyphcraft_engine_base::stem_width;
 
 /// Most bytes of a suffix.
 const MAX_SUFFIX_BYTES: usize = 64;
@@ -72,12 +65,22 @@ const MAX_FACTOR: f64 = 10.0;
 const MAX_MASTER_IDS: usize = 1024;
 /// Most derived bases side by side on one composite; a layer with more keeps its scaled width.
 const MAX_BASES: usize = 1024;
-/// A stem change smaller than this, in font units, is not made.
-const MIN_STEM_CHANGE: f64 = 0.5;
-/// The reference's default size of subscripts and superscripts.
-const DEFAULT_SUB_SUPER_SCALE: f64 = 2.0 / 3.0;
-/// The reference's default stem scale of subscripts and superscripts.
-const DEFAULT_SUB_SUPER_STEMS: f64 = 0.75;
+/// How high and how wide superiors, inferiors and the figures of fractions are, in parts of the figure.
+const SMALL_HEIGHT: f64 = 0.6;
+const SMALL_WIDTH: f64 = 0.65;
+/// How thick their upright and level strokes are, in parts of the figure's: in the lightest weight, and in those whose stems are
+/// [`HEAVY_STEM`] of the em or more.
+const SMALL_UPRIGHT: (f64, f64) = (1.0, 0.73);
+const SMALL_LEVEL: (f64, f64) = (0.98, 0.71);
+const HEAVY_STEM: f64 = 0.14;
+/// The stem, in parts of the em, of a font without one to measure.
+const USUAL_STEM: f64 = 0.085;
+/// The characters of the superior figures zero to nine.
+const SUPERIORS: [u32; 10] = [0x2070, 0xB9, 0xB2, 0xB3, 0x2074, 0x2075, 0x2076, 0x2077, 0x2078, 0x2079];
+/// How far the proportions of a small form and its figure may differ: an old-style one is no measure for a lining superior.
+const MAX_UNLIKE: f64 = 1.35;
+/// The character of the inferior figure zero; those to nine follow.
+const INFERIOR_ZERO: u32 = 0x2080;
 /// The reference's default raise, in units of a 1000-unit em.
 const DEFAULT_RAISE: f64 = 450.0;
 /// Our default drop for subscripts and scientific inferiors, in units of a 1000-unit em.
@@ -90,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Small Caps…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else that of the small capitals the font has, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default: as in the small capitals the font has, else `v` the lowercase n's stem ÷ the capital H's, `h` the bar of e ÷ that of H; `h` is the same as `v` when only `v` is given), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, with strokes as thick as in the small letters (along the medial axis: no node is added or removed) and as much wider as the stems of an H gain, or as wide as the small capitals the font has. An italic keeps its angle. A letter built from components takes the width of its base's small capital, with its accents centered on it again. A new one that is drawn gets kerning groups of its own on the left and right, named after the capital's plus the suffix (H in the group H gives h.sc the group H.sc); one built of components joins the groups of its parts. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, regenerated when that feature is automatic, or added as a new feature, which is automatic where the glyph names alone give the substitutions. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\" | \"notRegenerated\" (an automatic feature that could not be regenerated keeps its code, with a warning), lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else that of the small capitals the font has, else its x-height), stemScale?: number or {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones, a number for both; default: as in the small capitals the font has, else `v` the lowercase n's stem ÷ the capital H's, `h` the bar of e ÷ that of H; `h` is the same as `v` when only `v` is given), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, with strokes as thick as in the small letters (along the medial axis: no node is added or removed) and as much wider as the stems of an H gain, or as wide as the small capitals the font has. An italic keeps its angle. A letter built from components takes the width of its base's small capital, with its accents centered on it again; one built only of glyphs without a small capital gets their outlines, unless a part is an accent. A new one that is drawn gets kerning groups of its own on the left and right, named after the capital's plus the suffix (H in the group H gives h.sc the group H.sc); one built of components joins the groups of its parts. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, regenerated when that feature is automatic, or added as a new feature, which is automatic where the glyph names alone give the substitutions. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\" | \"notRegenerated\" (an automatic feature that could not be regenerated keeps its code, with a warning), lines}], warnings: [text]}",
             has_doc,
             add_small_caps
         )
@@ -100,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Subscripts / Superscripts…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf, numr and dnom; 150 per 1000 down for subs and sinf; 0 for dnom; for numr, on each master, what puts the numerators' top at the figures' top: the figures' height × (1 − scale), the height being the top of one, else of seven, else the cap height, and 450 per 1000 up without any of them)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. A glyph built from components takes the width of its base's copy, with its accents centered on it again. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, regenerated when that feature is automatic, or added as a new feature, which is automatic where the glyph names alone give the substitutions. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action (as for glyph.addSmallCaps), lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (height and width ÷ the source's; default: as in the small figures the font has, else 0.6 of the height and 0.65 of the width), height?: units (the height of the small figures, in place of what `scale` makes of the figures' height; without `scale`, and without small figures in the font, the width follows it), stemScale?: number or {h?: number, v?: number} (new stem width ÷ the source's: `v` for vertical stems, `h` for horizontal ones, a number for both; default: as in the small figures the font has, else by how thick the stem of one is on each master: `v` from 1 in the lightest weight down to 0.73 at 0.14 of the em, `h` from 0.98 down to 0.71; `h` is the same as `v` when only `v` is given), shiftY?: units (default: where the font's own small figures for the feature stand, if they are of the same style, as one.lf.sups for two.lf; else 450 units per 1000 of the em up for every feature but subs, sinf, numr and dnom; 150 per 1000 down for subs and sinf; 0 for dnom; for numr, on each master, what puts the numerators' top at the figures' top: the figures' height × (1 − the share of the height), the height being the top of one, else of seven, else the cap height, and 450 per 1000 up without any of them)} makes a smaller copy of each glyph, raised or lowered, under the suffixed name and maps each original to its copy in the feature. Its strokes are kept along the medial axis: no node is added or removed, and an italic keeps its angle. The small figures the font has are measured on each master, each beside its figure, without those this run makes again: for the feature, the names with the suffix or the feature's tag as ending, and for sups, subs and sinf also the characters ⁰ to ⁹ and ₀ to ₉; letters count where there is no figure. numr, dnom and sinf without any of their own take size and strokes, not the place, from those of another of the five features. A glyph built from components takes the width of its base's copy, with its accents centered on it again; one built only of glyphs without such a copy (two of two.lf) gets their outlines, unless a part is an accent. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, regenerated when that feature is automatic, or added as a new feature, which is automatic where the glyph names alone give the substitutions. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action (as for glyph.addSmallCaps), lines}], warnings: [text]}",
             has_doc,
             add_sub_superscripts
         )
@@ -115,10 +118,6 @@ struct Plan {
     name: String,
     /// The glyph whose outlines it takes.
     source: String,
-    /// Takes the lowercase reference stems and the x-height as its top.
-    lowercase: bool,
-    /// Takes the figures' height as its top ([`MasterCx::figures`]).
-    figure: bool,
     /// Feature lines that map to it, as (tag, line).
     lines: Vec<(String, String)>,
 }
@@ -126,30 +125,20 @@ struct Plan {
 /// How one master's layers are made.
 struct MasterCx {
     id: String,
-    metrics: Metrics,
-    /// Outline scale and vertical shift.
+    /// The scale of the height, and how far up the copy is moved.
     scale: f64,
     shift: f64,
-    /// Stem changes (vertical, horizontal), in font units, for capital-like and lowercase sources.
-    upper: (f64, f64),
-    lower: (f64, f64),
-    /// For small capitals, whose strokes are kept.
-    kept: Option<KeptStrokes>,
-    /// How high the figures stand, for copies that keep that height; `None`: the cap height, as for capitals.
-    figures: Option<f64>,
-}
-
-/// How wide a small capital is, and how thick its strokes are.
-struct KeptStrokes {
-    /// The scale of its width; that of its height is [`MasterCx::scale`].
+    /// The scale of the width.
     across: f64,
+    /// How thick the strokes are.
     shares: Shares,
     /// Where serifs stand.
     heights: Vec<f64>,
+    stem: Option<f64>,
 }
 
 impl MasterCx {
-    /// Where a point of a source layer goes before the stems change.
+    /// Where a point of a source layer goes before the width and the strokes are set.
     fn map(&self) -> Affine {
         Affine::translate((0.0, self.shift)) * Affine::scale(self.scale)
     }
@@ -274,13 +263,6 @@ fn is_symbol(data: &GlyphData, cp: u32) -> bool {
     matches!(data.general_category(cp).glyph_category().0, Category::Number | Category::Punctuation | Category::Symbol)
 }
 
-fn is_lowercase(font: &Font, data: &GlyphData, name: &str) -> bool {
-    match code_point(font, data, name).and_then(char::from_u32) {
-        Some(c) => c.is_lowercase(),
-        None => name.chars().next().is_some_and(char::is_lowercase),
-    }
-}
-
 /// A name the naming rules accept, or why not.
 fn name_problem(name: &str) -> Option<String> {
     if name.len() > MAX_NAME_LEN {
@@ -319,7 +301,7 @@ impl SmallCaps<'_> {
             if single(upper.to_lowercase()) == Some(lower) {
                 lines.push((upper_tag.to_string(), format!("sub {upper_name} by {derived};")));
             }
-            return Ok(Plan { name: derived, source: upper_name.clone(), lowercase: false, figure: false, lines });
+            return Ok(Plan { name: derived, source: upper_name.clone(), lines });
         }
         if !is_symbol(self.data, cp) {
             return Err("not a letter with an uppercase and a lowercase form".into());
@@ -329,28 +311,11 @@ impl SmallCaps<'_> {
         }
         let derived = format!("{name}{}", self.suffix);
         let lines = vec![(lower_tag.to_string(), format!("sub {name} by {derived};")), (upper_tag.to_string(), format!("sub {name} by {derived};"))];
-        Ok(Plan { name: derived, source: name.to_string(), lowercase: false, figure: false, lines })
+        Ok(Plan { name: derived, source: name.to_string(), lines })
     }
 }
 
-// ── Reference stems ─────────────────────────────────────────────────────────────────────────────
-
-/// The median width of the straight stems running `direction` in the first of `candidates` (code
-/// points) the font has with such stems on `master`; round stems when it has no straight ones.
-fn reference_stem(font: &Font, cps: &HashMap<u32, String>, master: &str, candidates: &[char], direction: StemDirection) -> Option<f64> {
-    for c in candidates {
-        let Some(name) = cps.get(&u32::from(*c)) else { continue };
-        let Ok(outline) = font.outline(name, master) else { continue };
-        let options = StemOptions { direction: Some(direction), ..StemOptions::default() };
-        let stems = detect_stems(&outline, &options);
-        let straight: Vec<f64> = stems.iter().filter(|s| !s.round).map(|s| s.width).collect();
-        let widths = if straight.is_empty() { stems.iter().map(|s| s.width).collect() } else { straight };
-        if let Some(m) = median(widths) {
-            return Some(m);
-        }
-    }
-    None
-}
+// ── Forms the font has ──────────────────────────────────────────────────────────────────────────
 
 fn median(mut v: Vec<f64>) -> Option<f64> {
     v.retain(|w| w.is_finite());
@@ -361,19 +326,6 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
     }
     let hi = v.get(n / 2).copied()?;
     if n % 2 == 1 { Some(hi) } else { v.get(n / 2 - 1).map(|lo| (lo + hi) / 2.0) }
-}
-
-/// The reference stems of one master: (capital vertical, capital horizontal, lowercase vertical,
-/// lowercase horizontal).
-fn reference_stems(font: &Font, cps: &HashMap<u32, String>, master: &str) -> [Option<f64>; 4] {
-    let upper = ['H', 'I'];
-    let lower = ['n', 'l'];
-    [
-        reference_stem(font, cps, master, &upper, StemDirection::Vertical),
-        reference_stem(font, cps, master, &upper, StemDirection::Horizontal),
-        reference_stem(font, cps, master, &lower, StemDirection::Vertical),
-        reference_stem(font, cps, master, &lower, StemDirection::Horizontal),
-    ]
 }
 
 /// How thick the strokes of the first of `candidates` that `wanted` finds in are, and its serifs.
@@ -387,10 +339,16 @@ fn measured<T>(
     candidates.iter().filter_map(|c| cps.get(&u32::from(*c))).find_map(|name| wanted(&strokes_of(font, name, master, heights)?))
 }
 
-/// How thick the strokes of the glyph `name` are, of an italic as it stands upright; `None` when it is not drawn.
+/// How thick the strokes of the glyph `name` are, of an italic as it stands upright; `None` when it draws nothing. One built
+/// of components is measured on their outlines.
 fn strokes_of(font: &Font, name: &str, master: &str, heights: &[f64]) -> Option<Measured> {
     let glyph = font.glyph(name)?;
-    let (mut shapes, _) = contours(&glyph.layer(master)?.resolved());
+    let layer = glyph.layer(master)?;
+    let (mut shapes, _) = contours(&layer.resolved());
+    if shapes.is_empty() && components(layer).next().is_some() {
+        let parts = decompose_where(font, layer, &layer.shapes, |_| true).ok()?;
+        shapes = contours(&Layer { shapes: parts, ..layer.clone() }.resolved()).0;
+    }
     shapes.retain(|c| c.closed && c.to_bez().is_ok());
     let slant = font.master(master).map_or(0.0, |found| shown_metrics::glyph_slant(font, found, Some(glyph), None));
     let slant = medial::leaning(&shapes, slant);
@@ -398,37 +356,46 @@ fn strokes_of(font: &Font, name: &str, master: &str, heights: &[f64]) -> Option<
     (!shapes.is_empty()).then(|| medial::measured(&shapes, f64::from(font.units_per_em), heights))
 }
 
-/// What the small capitals that the font has show, each beside its capital: the middle values of all that are measured.
+/// What the small forms that the font has show, each beside the glyph it is a form of: the middle values of all that are measured.
 #[derive(Default)]
 struct Own {
-    /// The height, in units.
+    /// The height small capitals have, in units.
     height: Option<f64>,
-    /// Their width in parts of the capital's.
+    /// Their height and width in parts of the large glyph's.
+    tall: Option<f64>,
     across: Option<f64>,
     upright: Option<f64>,
     level: Option<f64>,
     serif: Option<(f64, f64)>,
+    /// Where each begins, and where its large glyph does.
+    feet: Vec<(f64, f64)>,
 }
 
-/// [`Own`] of the drawn small capitals with this `suffix`, without those of `planned`, which are made anew.
-fn own_small_capitals(rules: &SmallCaps<'_>, planned: &HashMap<String, usize>, master: &str, cap_height: f64, heights: &[f64]) -> Own {
-    let font = rules.font;
-    let (mut tops, mut widths, mut uprights, mut levels) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut lengths, mut thick) = (Vec::new(), Vec::new());
-    for capital in 'A'..='Z' {
-        let small = rules.cps.get(&u32::from(capital.to_ascii_lowercase())).map(|name| format!("{name}{}", rules.suffix));
-        let Some((name, small)) = rules.cps.get(&u32::from(capital)).zip(small.filter(|small| !planned.contains_key(small))) else { continue };
-        let bounds = |name: &str| font.outline(name, master).ok().filter(|o| !o.elements().is_empty()).map(|o| o.bounding_box());
-        let Some((large, little)) = bounds(name).zip(bounds(&small)) else { continue };
+impl Own {
+    /// How far up they were moved, when `scale` is the scale of their height.
+    fn shift(&self, scale: f64) -> Option<f64> {
+        median(self.feet.iter().map(|(small, large)| small - scale * large).collect())
+    }
+}
+
+/// [`Own`] of `pairs`, each a large glyph and its small form. Small capitals stand on the baseline, and `capitals` is how
+/// high the capitals are; figures stand anywhere.
+fn own_forms(font: &Font, pairs: &[(String, String)], master: &str, capitals: Option<f64>, heights: &[f64]) -> Own {
+    let (mut tops, mut talls, mut widths, mut uprights, mut levels) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut lengths, mut thick, mut feet) = (Vec::new(), Vec::new(), Vec::new());
+    for (name, small) in pairs {
+        let Some((large, little)) = drawn_box(font, name, master).zip(drawn_box(font, small, master)) else { continue };
         // Round letters go over the line.
-        if (large.y1 - cap_height).abs() <= cap_height * 0.005 {
+        if capitals.is_some_and(|height| (large.y1 - height).abs() <= height * 0.005) {
             tops.push(little.y1);
         }
-        if large.width() > 0.0 {
+        if large.width() > 0.0 && large.height() > 0.0 {
             widths.push(little.width() / large.width());
+            talls.push(little.height() / large.height());
+            feet.push((little.y0, large.y0));
         }
-        let small_heights: Vec<f64> = [0.0, little.y1].to_vec();
-        let Some((large, little)) = strokes_of(font, name, master, heights).zip(strokes_of(font, &small, master, &small_heights)) else { continue };
+        let small_heights = [if capitals.is_some() { 0.0 } else { little.y0 }, little.y1];
+        let Some((large, little)) = strokes_of(font, name, master, heights).zip(strokes_of(font, small, master, &small_heights)) else { continue };
         let ratio = |a: Option<f64>, b: Option<f64>| a.zip(b).filter(|(a, _)| *a > 0.0).map(|(a, b)| b / a);
         uprights.extend(ratio(large.upright, little.upright));
         levels.extend(ratio(large.level, little.level));
@@ -437,31 +404,52 @@ fn own_small_capitals(rules: &SmallCaps<'_>, planned: &HashMap<String, usize>, m
     }
     Own {
         height: median(tops).filter(|h| *h > 0.0),
+        tall: median(talls).filter(|h| *h > 0.0),
         across: median(widths).filter(|w| *w > 0.0),
         upright: median(uprights),
         level: median(levels),
         serif: median(lengths).zip(median(thick)),
+        feet,
     }
 }
 
-/// Stem changes for sources measured by `(v, h)` reference widths, at outline scale `scale` and
-/// stem scales `(ratio_v, ratio_h)`.
-fn changes(refs: (Option<f64>, Option<f64>), scale: f64, ratios: (f64, f64)) -> Option<(f64, f64)> {
-    let v = refs.0?;
-    let h = refs.1.unwrap_or(v);
-    Some(((ratios.0 - scale) * v, (ratios.1 - scale) * h))
+/// The box around what the glyph `name` draws on `master`; `None` when it draws nothing.
+fn drawn_box(font: &Font, name: &str, master: &str) -> Option<Rect> {
+    font.outline(name, master).ok().filter(|o| !o.elements().is_empty()).map(|o| o.bounding_box())
 }
 
-fn check_change(p: &Params, master: &str, (v, h): (f64, f64)) -> Result<()> {
-    for a in [v, h] {
-        if !(a.is_finite() && a.abs() <= sf::MAX_WEIGHT_CHANGE) {
-            return Err(p.bad(format!(
-                "master `{master}`: the stems would change by {a:.1} units, more than the {} the stem filters allow",
-                sf::MAX_WEIGHT_CHANGE
-            )));
+/// The stem scale asked for, as (horizontal, vertical): one number for both, or an object with `h` and `v`.
+fn stem_scale(p: &Params) -> Result<(Option<f64>, Option<f64>)> {
+    let m = match p.get("stemScale") {
+        None | Some(Value::Null) => return Ok((None, None)),
+        Some(Value::Object(m)) => m,
+        Some(one) => {
+            let n = one.as_f64().ok_or_else(|| p.bad("`stemScale` must be a number or an object with h and v"))?;
+            let both = Some(factor(p, "stemScale", n)?);
+            return Ok((both, both));
         }
+    };
+    if let Some(k) = m.keys().find(|k| !["h", "v"].contains(&k.as_str())) {
+        return Err(p.bad(format!("`stemScale` takes h and v, not `{k}`")));
     }
-    Ok(())
+    let get = |k: &str| -> Result<Option<f64>> {
+        match m.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(x) => {
+                let n = x.as_f64().ok_or_else(|| p.bad(format!("`stemScale.{k}` must be a number")))?;
+                factor(p, &format!("stemScale.{k}"), n).map(Some)
+            }
+        }
+    };
+    Ok((get("h")?, get("v")?))
+}
+
+/// The height asked for, in units.
+fn asked_height(p: &Params) -> Result<Option<f64>> {
+    match p.opt_f64("height")? {
+        Some(h) if !(in_range(h) && h > 0.0) => Err(p.bad(format!("`height` must be above 0 and within ±{MAX_COORDINATE}, got {h}"))),
+        height => Ok(height),
+    }
 }
 
 /// A number of a master's or the font's parameter `name`.
@@ -581,14 +569,13 @@ fn fits(layer: &Layer) -> bool {
     shapes && layer.anchors.iter().all(|a| in_range(a.x) && in_range(a.y)) && in_range(layer.width) && layer.width >= 0.0
 }
 
-/// Gives `layer`, which was made from the layer `src` of `source` by [`MasterCx::map`] alone, the width of a small capital
-/// and strokes along the medial axis. An italic keeps its angle.
+/// Gives `layer`, which was made from the layer `src` of `source` by [`MasterCx::map`] alone, the width and the strokes of a
+/// small form, along the medial axis. An italic keeps its angle.
 fn keep_strokes(
     font: &Font,
     (source, src): (&Glyph, &Layer),
     layer: &mut Layer,
     m: &MasterCx,
-    kept: &KeptStrokes,
     step: f64,
     warnings: &mut Vec<String>,
 ) -> std::result::Result<(), String> {
@@ -599,33 +586,42 @@ fn keep_strokes(
     let chosen: Vec<Contour> = outlines.iter().filter_map(|at| whole.get(*at).cloned()).collect();
     let slant = font.master(&m.id).map_or(0.0, |master| shown_metrics::glyph_slant(font, master, Some(source), None));
     let slant = if chosen.is_empty() { slant } else { medial::leaning(&chosen, slant) };
-    let full = Affine::new([kept.across, 0.0, (m.scale - kept.across) * slant, m.scale, 0.0, m.shift]);
+    let full = Affine::new([m.across, 0.0, (m.scale - m.across) * slant, m.scale, 0.0, m.shift]);
     let on_grid = |p: Point| Point::new(snap(p.x, step), snap(p.y, step));
 
     let mut moved = was.clone();
+    // How much farther out than scaled its sides are: those of a sans I or a period, whose stroke is all its width.
+    let mut wider = (0.0, 0.0);
     for (to, from) in moved.iter_mut().zip(&whole) {
         to.nodes.iter_mut().zip(&from.nodes).for_each(|(to, from)| to.point = on_grid(full * from.point));
     }
     if !chosen.is_empty() {
         let em = f64::from(font.units_per_em);
-        let scaling = Scaling { x: kept.across, y: m.scale, em, heights: kept.heights.clone(), shares: kept.shares, slant };
+        let scaling = Scaling { x: m.across, y: m.scale, em, heights: m.heights.clone(), shares: m.shares, slant, stem: m.stem };
         match medial::keep(&chosen, &scaling) {
             Ok(found) => {
+                // A mark without a width of its own stays over its place.
+                if src.width > 0.0 {
+                    wider = found.wider;
+                }
                 for (at, points) in outlines.iter().zip(&found.points) {
                     let Some(to) = moved.get_mut(*at) else { continue };
                     to.nodes.iter_mut().zip(points).for_each(|(node, p)| node.point = on_grid(Point::new(p.x, p.y + m.shift)));
                 }
                 if found.share < 1.0 {
                     let share = (found.share * 100.0).round();
-                    warnings
-                        .push(format!("layer `{}` of `{}`: its strokes have {share}% of the thickness of the small letters", src.id, source.name));
+                    warnings.push(format!("layer `{}` of `{}`: its strokes have {share}% of the thickness they should have", src.id, source.name));
                 }
             }
             Err(e) => warnings.push(format!("layer `{}` of `{}`: its strokes are scaled with it: {e}", src.id, source.name)),
         }
     }
+    // The space beside it stays as it is scaled.
+    let aside = Vec2::new(wider.0, 0.0);
+    moved.iter_mut().flat_map(|c| &mut c.nodes).for_each(|node| node.point = on_grid(node.point + aside));
     write_back(layer, &slots, &was, &moved, step)?;
-    layer.width = snap(src.width * kept.across, step);
+    let full = Affine::translate(aside) * full;
+    layer.width = snap(src.width * m.across + wider.0 + wider.1, step);
     for (new, old) in layer.anchors.iter_mut().zip(&src.anchors) {
         let at = on_grid(full * Point::new(old.x, old.y));
         (new.x, new.y) = (at.x, at.y);
@@ -641,15 +637,12 @@ fn keep_strokes(
 }
 
 /// The new layer made from `src` for one master, or why it cannot be made.
-#[allow(clippy::too_many_arguments)]
 fn derive_layer(
     font: &Font,
     (source, src): (&Glyph, &Layer),
     m: &MasterCx,
-    plan: &Plan,
     bases: &HashMap<String, String>,
     step: f64,
-    work: &mut usize,
     warnings: &mut Vec<String>,
 ) -> std::result::Result<Layer, String> {
     let map = m.map();
@@ -696,80 +689,49 @@ fn derive_layer(
         layer.anchors.push(a);
     }
 
-    if let Some(kept) = &m.kept {
-        keep_strokes(font, (source, src), &mut layer, m, kept, step, warnings)?;
-        return if fits(&layer) { Ok(layer) } else { Err(format!("the result would lie outside ±{MAX_COORDINATE} units")) };
-    }
-
-    let (cv, ch) = if plan.lowercase { m.lower } else { m.upper };
-    let top_metric = match m.figures.filter(|_| plan.figure) {
-        Some(height) => height,
-        None if plan.lowercase => m.metrics.x_height,
-        None => m.metrics.cap_height,
-    };
-    let (bottom, top) = (m.shift, m.shift + m.scale * top_metric);
-    let (shapes, slots) = contours(&layer.resolved());
-    let mut done = 0.0;
-    if cv.abs() >= MIN_STEM_CHANGE && !shapes.is_empty() {
-        let method = if top > bottom { WeightMethod::Lcg } else { WeightMethod::Cjk };
-        let em = f64::from(font.units_per_em);
-        let options = ChangeWeight {
-            strokes: None,
-            amount: cv,
-            level: cv,
-            em,
-            method,
-            bottom,
-            top,
-            serif_height: 0.0,
-            counters: CounterMode::Retain,
-            cleanup: false,
-            grid: step,
-        };
-        let out = sf::change_weight_within(&shapes, None, &options, work).map_err(|e| format!("the stem change failed: {e}"))?;
-        if out.rebuilt {
-            return Err("the stem change rebuilt the paths".into());
-        }
-        write_back(&mut layer, &slots, &shapes, &out.contours, step)?;
-        layer.width = snap(layer.width + out.width_change, step);
-        for a in &mut layer.anchors {
-            a.x = snap(out.map.apply(Point::new(a.x, a.y)).x, step);
-        }
-        for (new, old) in components_mut(&mut layer).zip(components(src)) {
-            let from = middle(font, old, &m.id, map);
-            let by = out.map.apply(from).x - from.x;
-            let [.., x, _] = new.affine().as_coeffs();
-            set_x(&mut new.transform, snap(x + by, step));
-        }
-        done = cv * out.share;
-        if out.share < 1.0 {
-            warnings.push(format!("layer `{}`: the strokes had room for {}% of the change of weight", src.id, (out.share * 100.0).round()));
-        }
-    }
-    let rest = ch - done;
-    if rest.abs() >= MIN_STEM_CHANGE && !shapes.is_empty() {
-        let (shapes, slots) = contours(&layer.resolved());
-        let options = AdjustStems {
-            vertical: Vec::new(),
-            horizontal: vec![StemRule { from: sf::MIN_STEM_WIDTH, to: sf::MAX_FILTER_STEM, set: None, offset: Some(rest) }],
-            fixed_heights: vec![bottom, top],
-            grid: step,
-        };
-        match sf::adjust_stems_within(&shapes, None, &options, work) {
-            Ok(out) => write_back(&mut layer, &slots, &shapes, &out.contours, step)?,
-            Err(e) => warnings.push(format!("layer `{}`: the horizontal stems were left as the weight change made them: {e}", src.id)),
-        }
-    }
-
+    keep_strokes(font, (source, src), &mut layer, m, step, warnings)?;
     if !fits(&layer) {
         return Err(format!("the result would lie outside ±{MAX_COORDINATE} units"));
     }
     Ok(layer)
 }
 
+/// `source` with the outlines of its parts in place of its components, on every master, when it is built of nothing else and
+/// none of the parts has a derived glyph in `bases`. `None` for any other glyph, for a letter with an accent, and when a part
+/// can't be taken apart: then its components are copied.
+fn outlines_of_parts(font: &Font, data: &GlyphData, source: &Glyph, bases: &HashMap<String, String>, warnings: &mut Vec<String>) -> Option<Glyph> {
+    let is_mark = |name: &str| {
+        let codes = font.glyph(name).map(|g| g.unicodes.as_slice()).unwrap_or_default();
+        data.lookup(name, codes).category.is_some_and(|c| c.value == Category::Mark)
+    };
+    let mut drawn: Vec<&Layer> = source.layers.iter().filter(|l| l.is_master_layer() && !l.shapes.is_empty()).collect();
+    drawn.retain(|l| font.master(&l.id).is_ok());
+    let of_parts = |shape: &Shape| matches!(shape, Shape::Component(c) if !bases.contains_key(&c.glyph) && !is_mark(&c.glyph));
+    if drawn.is_empty() || !drawn.iter().flat_map(|l| &l.shapes).all(of_parts) || drawn.iter().any(|l| too_large(font, source, &l.id)) {
+        return None;
+    }
+    let mut made: Vec<(&str, Vec<Shape>)> = Vec::new();
+    for layer in &drawn {
+        made.push((&layer.id, decompose_with_pens(font, layer, &layer.shapes, |_| true).ok()?));
+    }
+    // The strokes of all masters at once, so that they stay alike.
+    let mut layers: Vec<(&str, &mut Vec<Shape>)> = made.iter_mut().map(|(master, shapes)| (*master, shapes)).collect();
+    let done = outline_strokes(&mut layers, &mut CallBudget::new(), warnings);
+    done.into_iter().collect::<std::result::Result<Vec<_>, _>>().ok()?;
+    let mut out = source.clone();
+    for (master, shapes) in made {
+        let layer = out.layer_mut(master)?;
+        // What the parts pass on goes with them.
+        let passed = effective_anchors_with(font, Some(data), &source.name, master).map(|list| passed_anchors(list, layer)).unwrap_or_default();
+        layer.shapes = shapes;
+        layer.anchors.extend(passed);
+    }
+    Some(out)
+}
+
 /// Builds every planned glyph's layers. Plans whose new glyph is locked, and layers that cannot
 /// be made, go to `skipped`.
-fn build(p: &Params, font: &Font, plans: &[Plan], masters: &[MasterCx], derived_name: &dyn Fn(&str) -> String, made: &mut Made) -> Result<()> {
+fn build(font: &Font, data: &GlyphData, plans: &[Plan], masters: &[MasterCx], derived_name: &dyn Fn(&str) -> String, made: &mut Made) {
     let step = grid(font);
     let planned: HashSet<&str> = plans.iter().map(|pl| pl.name.as_str()).collect();
     // Two new glyphs may come from one source (`i.sc` and `dotlessi.sc` from `I`): components of the
@@ -780,7 +742,6 @@ fn build(p: &Params, font: &Font, plans: &[Plan], masters: &[MasterCx], derived_
             bases.insert(pl.source.clone(), pl.name.clone());
         }
     }
-    let mut work = MAX_STEM_FILTER_WORK;
     for plan in plans {
         let Some(source) = font.glyph(&plan.source) else {
             skip(&mut made.skipped, &plan.source, None, "the glyph is gone");
@@ -802,9 +763,10 @@ fn build(p: &Params, font: &Font, plans: &[Plan], masters: &[MasterCx], derived_
                 }
             }
         }
+        let taken_apart = outlines_of_parts(font, data, source, &bases, &mut made.warnings);
         let mut layers = Vec::new();
         for m in masters {
-            let Some(src) = source.layer(&m.id) else {
+            let Some(src) = taken_apart.as_ref().unwrap_or(source).layer(&m.id) else {
                 skip(&mut made.skipped, &plan.source, Some(m.id.as_str()), "the glyph has no layer for this master");
                 continue;
             };
@@ -812,18 +774,12 @@ fn build(p: &Params, font: &Font, plans: &[Plan], masters: &[MasterCx], derived_
                 skip(&mut made.skipped, &plan.source, Some(m.id.as_str()), "its outline with the components resolved is too large");
                 continue;
             }
-            match derive_layer(font, (source, src), m, plan, &bases, step, &mut work, &mut made.warnings) {
+            match derive_layer(font, (source, src), m, &bases, step, &mut made.warnings) {
                 Ok(l) => {
                     made.layers.insert((plan.name.clone(), m.id.clone()));
                     layers.push(l);
                 }
                 Err(reason) => skip(&mut made.skipped, &plan.source, Some(m.id.as_str()), reason),
-            }
-            if work == 0 {
-                return Err(p.bad(format!(
-                    "the stem changes reached their work limit at glyph `{}`; nothing was changed: run the command on fewer glyphs at a time",
-                    plan.source
-                )));
             }
         }
         if layers.is_empty() {
@@ -847,7 +803,6 @@ fn build(p: &Params, font: &Font, plans: &[Plan], masters: &[MasterCx], derived_
         }
     }
     drop_baseless(font, plans, &planned, made);
-    Ok(())
 }
 
 /// Takes out of `made` the glyphs with a component of a planned glyph that neither was made nor is in
@@ -1184,7 +1139,7 @@ fn run_plans(
         if font.glyphs.len().saturating_add(plans.len()) > MAX_GLYPHS {
             return Err(p.bad(glyphcraft_model::ModelError::TooManyGlyphs.to_string()));
         }
-        build(p, font, &plans, &masters, derived_name, &mut made)?;
+        build(font, &data, &plans, &masters, derived_name, &mut made);
     }
     let built: HashSet<String> = made.new_glyphs.iter().map(|g| g.name.clone()).chain(made.replaced.iter().map(|(n, _)| n.clone())).collect();
     let lines: Vec<(String, String)> = plans.iter().filter(|pl| built.contains(&pl.name)).flat_map(|pl| pl.lines.iter().cloned()).collect();
@@ -1234,30 +1189,8 @@ fn add_small_caps(s: &mut Session, v: &Value) -> Result<Value> {
     let petite = p.bool_or("petite", false)?;
     let symbols = p.bool_or("includeSymbols", false)?;
     let suffix = suffix(&p, p.opt_str("suffix")?.unwrap_or(if petite { ".pc" } else { ".sc" }))?;
-    let height = p.opt_f64("height")?;
-    if let Some(h) = height
-        && !(in_range(h) && h > 0.0)
-    {
-        return Err(p.bad(format!("`height` must be above 0 and within ±{MAX_COORDINATE}, got {h}")));
-    }
-    let (ratio_h, ratio_v) = match p.opt_object("stemScale")? {
-        None => (None, None),
-        Some(m) => {
-            if let Some(k) = m.keys().find(|k| !["h", "v"].contains(&k.as_str())) {
-                return Err(p.bad(format!("`stemScale` takes h and v, not `{k}`")));
-            }
-            let get = |k: &str| -> Result<Option<f64>> {
-                match m.get(k) {
-                    None | Some(Value::Null) => Ok(None),
-                    Some(x) => {
-                        let n = x.as_f64().ok_or_else(|| p.bad(format!("`stemScale.{k}` must be a number")))?;
-                        factor(&p, &format!("stemScale.{k}"), n).map(Some)
-                    }
-                }
-            };
-            (get("h")?, get("v")?)
-        }
-    };
+    let height = asked_height(&p)?;
+    let (ratio_h, ratio_v) = stem_scale(&p)?;
     let data = s.glyph_data()?;
     let font = s.font()?;
     let chosen = p.opt_glyphs("glyphs", font)?;
@@ -1297,7 +1230,12 @@ fn add_small_caps(s: &mut Session, v: &Value) -> Result<Value> {
             return Err(p.bad(format!("master `{}` has no cap height above 0 to scale from", m.id)));
         }
         let heights: Vec<f64> = vec![0.0, metrics.x_height, metrics.cap_height];
-        let own = own_small_capitals(&rules, &index, &m.id, metrics.cap_height, &heights);
+        let pairs: Vec<(String, String)> = ('A'..='Z')
+            .filter_map(|c| rules.cps.get(&u32::from(c)).cloned().zip(rules.cps.get(&u32::from(c.to_ascii_lowercase()))))
+            .map(|(capital, letter)| (capital, format!("{letter}{}", rules.suffix)))
+            .filter(|(_, small)| !index.contains_key(small))
+            .collect();
+        let own = own_forms(font, &pairs, &m.id, Some(metrics.cap_height), &heights);
         let target = height.or_else(|| param_number(font, m, "smallCapHeight")).or(own.height).unwrap_or(metrics.x_height);
         if !(target.is_finite() && target > 0.0) {
             return Err(p.bad(format!("master `{}`: the small-cap height {target} is not above 0", m.id)));
@@ -1331,8 +1269,8 @@ fn add_small_caps(s: &mut Session, v: &Value) -> Result<Value> {
         });
         let across = factor(&p, "width ÷ the capital's", across.unwrap_or(scale))?;
         let (serif_length, serif_thickness) = serif.unwrap_or((across, h));
-        let kept = Some(KeptStrokes { across, shares: Shares { upright: v, level: h, serif_length, serif_thickness }, heights });
-        masters_cx.push(MasterCx { id: m.id.clone(), metrics, scale, shift: 0.0, upper: (0.0, 0.0), lower: (0.0, 0.0), kept, figures: None });
+        let shares = Shares { upright: v, level: h, serif_length, serif_thickness };
+        masters_cx.push(MasterCx { id: m.id.clone(), scale, shift: 0.0, across, shares, heights, stem: stem_width::of_master(font, m) });
     }
     // Owned copies: the closure outlives the borrow of the font.
     let cps = rules.cps.clone();
@@ -1373,6 +1311,69 @@ fn figure_height(font: &Font, cps: &HashMap<u32, String>, plans: &[Plan], master
         .find(|top| top.is_finite() && *top > 0.0)
 }
 
+/// The features of small figures whose forms those of `tag` are like when the font has none for `tag`, the nearest first.
+fn alike(tag: &str) -> &'static [&'static str] {
+    match tag {
+        "numr" => &["dnom", "sups", "subs", "sinf"],
+        "dnom" => &["numr", "sinf", "subs", "sups"],
+        "sinf" => &["subs", "dnom", "numr", "sups"],
+        _ => &[],
+    }
+}
+
+/// The style of the figures the copies are made from, as the ending of their names: `.lf` for one.lf, nothing for one.
+fn figure_style(plans: &[Plan]) -> &str {
+    let mut styles = plans.iter().map(|pl| pl.source.find('.').and_then(|at| pl.source.get(at..)).unwrap_or_default());
+    let first = styles.next().unwrap_or_default();
+    if styles.any(str::is_empty) { "" } else { first }
+}
+
+/// The figures of the font and their small forms for the feature `tag`, and whether those are of the `style` of figures wanted:
+/// then they show the place too. A small form has one of `endings`, or is the glyph of the small figure's character. Those named
+/// after a figure of the style come first, then those of the plain figures. The lining figure stands in for one that is unlike
+/// its small form. Letters count where no figure has one. Forms that are `planned`, or built of those, are made anew and left out.
+fn small_forms(
+    font: &Font,
+    cps: &HashMap<u32, String>,
+    master: &str,
+    tag: &str,
+    (endings, style): (&[&str], &str),
+    planned: &HashSet<&str>,
+) -> (Vec<(String, String)>, bool) {
+    let stays = |name: &String| {
+        let Some(layer) = font.glyph(name).and_then(|g| g.layer(master)) else { return false };
+        !planned.contains(name.as_str()) && !components(layer).any(|c| planned.contains(c.glyph.as_str())) && drawn_box(font, name, master).is_some()
+    };
+    let form = |c: char| {
+        let large = cps.get(&u32::from(c))?;
+        let styled = format!("{large}{style}");
+        let own = match (tag, c.to_digit(10)) {
+            ("sups", Some(n)) => SUPERIORS.get(n as usize).copied(),
+            ("subs" | "sinf", Some(n)) => Some(INFERIOR_ZERO + n),
+            _ => None,
+        };
+        if !style.is_empty()
+            && let Some(small) = endings.iter().map(|ending| format!("{styled}{ending}")).find(stays)
+        {
+            return Some((styled, small, true));
+        }
+        let named = endings.iter().map(|ending| format!("{large}{ending}"));
+        let small = named.chain(own.and_then(|own| cps.get(&own)).cloned()).find(stays)?;
+        let proportions = |name: &str| drawn_box(font, name, master).filter(|b| b.width() > 0.0 && b.height() > 0.0).map(|b| b.width() / b.height());
+        let wanted = proportions(&small)?;
+        let is_like = |name: &String| proportions(name).is_some_and(|found| (found / wanted).max(wanted / found) <= MAX_UNLIKE);
+        let found = [styled.clone(), large.clone(), format!("{large}.lf")].into_iter().find(is_like)?;
+        let same = style.is_empty() || found == styled;
+        Some((found, small, same))
+    };
+    let mut found: Vec<(String, String, bool)> = ('0'..='9').filter_map(form).collect();
+    if found.is_empty() {
+        found = ('A'..='Z').chain('a'..='z').filter_map(form).collect();
+    }
+    let same = found.iter().any(|f| f.2);
+    (found.into_iter().filter(|f| f.2 == same).map(|(large, small, _)| (large, small)).collect(), same)
+}
+
 fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("glyph.addSubSuperscripts", v)?;
     let suffix = suffix(&p, p.str("suffix")?)?;
@@ -1380,9 +1381,9 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
     if !(tag.len() == 4 && tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
         return Err(p.bad(format!("`feature` must be four letters, digits or underscores, got `{tag}`")));
     }
-    let scale = factor(&p, "scale", p.opt_f64("scale")?.unwrap_or(DEFAULT_SUB_SUPER_SCALE))?;
-    let ratio = factor(&p, "stemScale", p.opt_f64("stemScale")?.unwrap_or(DEFAULT_SUB_SUPER_STEMS))?;
-    let data = s.glyph_data()?;
+    let asked = p.opt_f64("scale")?.map(|scale| factor(&p, "scale", scale)).transpose()?;
+    let height = asked_height(&p)?;
+    let (ratio_h, ratio_v) = stem_scale(&p)?;
     let font = s.font()?;
     let em = f64::from(font.units_per_em) / 1000.0;
     let given = match p.opt_f64("shiftY")? {
@@ -1406,12 +1407,6 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
 
-    // A figure or a variant of one: `six`, `six.lf`.
-    let is_figure = |name: &str| {
-        let base = name.split_once('.').map_or(name, |(base, _)| base);
-        ('0'..='9').filter_map(|c| cps.get(&u32::from(c))).any(|own| own == name || own == base)
-    };
-
     let mut made = Made::default();
     let mut plans = Vec::new();
     for name in &names {
@@ -1425,28 +1420,55 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
             continue;
         }
         let lines = vec![(tag.to_string(), format!("sub {name} by {derived};"))];
-        let figure = is_figure(name);
-        plans.push(Plan { name: derived, source: name.clone(), lowercase: !figure && is_lowercase(font, &data, name), figure, lines });
+        plans.push(Plan { name: derived, source: name.clone(), lines });
     }
 
+    let planned: HashSet<&str> = plans.iter().map(|pl| pl.name.as_str()).collect();
+    let tagged = format!(".{tag}");
+    let style = figure_style(&plans);
     let mut masters_cx = Vec::new();
     for m in masters(&p, font)? {
         let metrics = master_metrics(font, m);
-        let [uv, uh, lv, lh] = reference_stems(font, &cps, &m.id);
-        let upper = changes((uv, uh), scale, (ratio, ratio));
-        let lower = changes((lv.or(uv), lh.or(lv).or(uh)), scale, (ratio, ratio));
-        if upper.is_none() {
-            made.warnings.push(format!("master `{}`: no stems of H to measure; the copies are scaled without stem changes", m.id));
-        }
-        let upper = upper.unwrap_or((0.0, 0.0));
-        let lower = lower.unwrap_or(upper);
-        check_change(&p, &m.id, upper)?;
-        check_change(&p, &m.id, lower)?;
+        let figures = figure_height(font, &cps, &plans, m);
+        let heights: Vec<f64> = [0.0, metrics.x_height, metrics.cap_height].into_iter().chain(figures).filter(|h| h.is_finite()).collect();
+        let forms = |tag: &str, endings: &[&str]| {
+            let (pairs, same) = small_forms(font, &cps, &m.id, tag, (endings, style), &planned);
+            let mut own = Some(own_forms(font, &pairs, &m.id, None, &heights)).filter(|own| own.tall.is_some())?;
+            if !same {
+                own.feet.clear();
+            }
+            Some(own)
+        };
+        let own = forms(tag, &[suffix.as_str(), tagged.as_str()])
+            // Those of another feature have the size and the strokes, and a place of their own.
+            .or_else(|| {
+                let other = alike(tag).iter().find_map(|tag| forms(tag, &[format!(".{tag}").as_str()]))?;
+                Some(Own { feet: Vec::new(), ..other })
+            })
+            .unwrap_or_default();
+
+        let wanted = match height {
+            Some(height) => {
+                let of = figures.ok_or_else(|| p.bad(format!("master `{}` has no figures and no cap height to compare `height` with", m.id)))?;
+                Some(factor(&p, "height ÷ the figures' height", height / of)?)
+            }
+            None => asked,
+        };
+        let scale = factor(&p, "height ÷ the figure's", wanted.or(own.tall).unwrap_or(SMALL_HEIGHT))?;
+        let across = factor(&p, "width ÷ the figure's", asked.or(own.across).unwrap_or(scale * SMALL_WIDTH / SMALL_HEIGHT))?;
+        let stem = measured(font, &cps, (&m.id, &heights), &['1', 'H', 'I', 'n', 'l'], |s| s.upright);
+        let heavy = (stem.map_or(USUAL_STEM, |stem| stem / (em * 1000.0)) / HEAVY_STEM).min(1.0);
+        let usual = |(light, full): (f64, f64)| light + (full - light) * heavy;
+        let upright = ratio_v.or(own.upright).unwrap_or(usual(SMALL_UPRIGHT));
+        // One share asked for counts for both.
+        let level = ratio_h.or(ratio_v).or(own.level).unwrap_or(usual(SMALL_LEVEL));
+        let (serif_length, serif_thickness) = own.serif.unwrap_or((across, level));
         // One raise for every numerator of a master: by each figure's own height, old-style ones
         // would stand at different heights.
-        let figures = figure_height(font, &cps, &plans, m);
-        let shift = given.unwrap_or_else(|| figures.filter(|_| tag == "numr").map_or(standard, |height| height * (1.0 - scale)));
-        masters_cx.push(MasterCx { id: m.id.clone(), metrics, scale, shift, upper, lower, kept: None, figures });
+        let hung = figures.filter(|_| tag == "numr").map(|height| height * (1.0 - scale));
+        let shift = given.or_else(|| own.shift(scale)).or(hung).unwrap_or(standard);
+        let shares = Shares { upright, level, serif_length, serif_thickness };
+        masters_cx.push(MasterCx { id: m.id.clone(), scale, shift, across, shares, heights, stem: stem_width::of_master(font, m) });
     }
     let derived_name = |base: &str| format!("{base}{suffix}");
     run_plans(s, &p, "Add Subscripts / Superscripts", plans, masters_cx, &derived_name, made)

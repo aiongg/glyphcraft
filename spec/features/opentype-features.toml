@@ -134,7 +134,7 @@ details = [
   "**Small figures:** `.numr` above the fraction bar, `.dnom` below, `.sups` superscript, `.subs` or `.sinf` subscript.",
   "With `.numr`, `.dnom` and the fraction slash, any 1/2 becomes a fraction. In `2024 1/2`, the year stays.",
   "Without them, only finished fractions such as ½ are used.",
-  "Small figures can start as smaller, heavier copies of the figures, raised or lowered. *(ours)*",
+  "Small figures can start from the figures: smaller, with strokes that fit the text, raised or lowered. If the font has some, new ones are like them. Check the result. *(ours)*",
   "Tabular figures need one width (6.1.5).",
   "Signs such as € take the same endings.",
 ]

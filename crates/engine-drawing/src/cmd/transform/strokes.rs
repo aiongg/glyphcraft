@@ -2,6 +2,7 @@
 //! ([`po::medial`]). All places are found from the font as it is, before any layer changes.
 
 use glyphcraft_engine_base::cmd::match_masters::compatible;
+use glyphcraft_engine_base::stem_width;
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_model::shown_metrics;
 
@@ -60,9 +61,12 @@ pub(super) struct Plan {
     pub scales: Vec<Affine>,
     /// By job: the sides of an italic.
     pub sides: Vec<Option<Sides>>,
+    /// By job: how much farther out than scaled the left and the right side of a whole layer are, in a run that changes the
+    /// advance widths as well: those of a sans I or a period, whose stroke is all its width.
+    pub wider: Vec<(f64, f64)>,
     /// By job: the middle of what it draws, before.
     pub middles: Vec<Point>,
-    /// `{glyph, layer, share}` of each layer whose strokes are thinner than asked, or it would bend or cross itself.
+    /// `{glyph, layer, share}` of each layer whose strokes changed less than asked, or it would bend or cross itself.
     pub thinned: Vec<Value>,
     /// `{glyph, reason}` of each layer of a run over `glyphs` that was left alone.
     pub skipped: Vec<Value>,
@@ -288,8 +292,11 @@ pub(super) fn plan(
         return Err(p.bad("strokes are kept by a scale above 0 percent, without mirroring"));
     }
     let many = p.get("glyph").is_none();
+    let widths = p.bool_or("width", false)?;
+    let step = grid(font);
     let mut out = Plan::default();
     let mut kept_jobs = Vec::with_capacity(jobs.len());
+    let mut stems: HashMap<&str, Option<f64>> = HashMap::new();
     for t in jobs.iter() {
         let r = t.resolve(font)?;
         crate::check_unlocked(r.glyph)?;
@@ -301,7 +308,8 @@ pub(super) fn plan(
         let mut kept = None;
         let mut x = x;
         if !here.is_empty() {
-            let scaling = po::medial::Scaling { x, y, em, heights, shares: strokes.shares, slant };
+            let stem = *stems.entry(r.master.id.as_str()).or_insert_with(|| stem_width::of_master(font, r.master));
+            let scaling = po::medial::Scaling { x, y, em, heights, shares: strokes.shares, slant, stem };
             let made = match &strokes.blend {
                 None => po::medial::keep(&here, &scaling).map_err(|e| e.to_string()),
                 Some(wanted) => {
@@ -333,6 +341,10 @@ pub(super) fn plan(
         let points = kept.as_ref().map_or(&[][..], |kept| kept.points.as_slice());
         out.sides.push(if slant == 0.0 { None } else { sides(font, &r, &sel, (&shapes, &here, points), scale) });
         out.scales.push(scale);
+        // A mark without a width of its own stays over its place.
+        let whole = widths && !t.has_lists() && t.side == LayerSide::Foreground && r.layer.width > 0.0;
+        let (left, right) = kept.as_ref().filter(|_| whole).map_or((0.0, 0.0), |kept| kept.wider);
+        out.wider.push((round_to_grid(left, step), round_to_grid(right, step)));
         out.middles.push(selection_box(font, r.master, r.parts, &sel).map_or(Point::ZERO, |b| b.center()));
         let mut places = Places::new();
         if let Some(kept) = kept {
@@ -354,17 +366,24 @@ fn follow_first(font: &Font, jobs: &[Targets], out: &mut Plan) -> Result<()> {
     if jobs.len() < 2 {
         return Ok(());
     }
-    let mut own: HashMap<(&str, String), (Affine, Option<Sides>)> = HashMap::new();
-    for ((t, places), as_scaled) in jobs.iter().zip(&out.places).zip(out.scales.iter().copied().zip(out.sides.iter().copied())) {
+    type Own = (Affine, Option<Sides>, (f64, f64));
+    let mut own: HashMap<(&str, String), Own> = HashMap::new();
+    let as_scaled = out.scales.iter().zip(&out.sides).zip(&out.wider);
+    for ((t, places), ((scale, sides), wider)) in jobs.iter().zip(&out.places).zip(as_scaled) {
         if !places.is_empty() && t.side == LayerSide::Foreground {
-            own.insert((t.glyph.as_str(), t.layer_id(font)?), as_scaled);
+            own.insert((t.glyph.as_str(), t.layer_id(font)?), (*scale, *sides, *wider));
         }
     }
-    for ((t, places), (scale, sides)) in jobs.iter().zip(&out.places).zip(out.scales.iter_mut().zip(&mut out.sides)) {
+    let as_scaled = out.scales.iter_mut().zip(&mut out.sides).zip(&mut out.wider);
+    for ((t, places), ((scale, sides), wider)) in jobs.iter().zip(&out.places).zip(as_scaled) {
         if places.is_empty() {
-            let shown = shown_first(font, &t.resolve(font)?, t.side);
+            let r = t.resolve(font)?;
+            let shown = shown_first(font, &r, t.side);
             if let Some(first) = shown.into_iter().find_map(|(glyph, layer)| own.get(&(glyph, layer.id.clone()))) {
-                (*scale, *sides) = *first;
+                (*scale, *sides) = (first.0, first.1);
+                if !t.has_lists() && t.side == LayerSide::Foreground && r.layer.width > 0.0 {
+                    *wider = first.2;
+                }
             }
         }
     }

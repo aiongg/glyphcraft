@@ -943,3 +943,48 @@ fn scaling_with_a_master_gives_the_same_letters_in_both_orders() {
         assert_eq!(ys.clone().fold(f64::MIN, f64::max) - ys.fold(f64::MAX, f64::min), 490.0);
     }
 }
+
+/// Strokes of 150 % at the same size: a letter that is one stroke, and one built on it, get as much wider as the stroke, and keep
+/// their sidebearings; with `width` only, and a mark without a width keeps none.
+#[test]
+fn the_advance_of_a_plain_bar_grows_with_its_stroke() {
+    let heavier = |width: bool| {
+        let mut s = glyphcraft_engine::Session::with_document();
+        s.edit("letters", |font| {
+            for (name, width) in [("I", 300.0), ("period", 200.0), ("H", 600.0), ("dotaccentcomb", 0.0), ("Idotaccent", 300.0)] {
+                if font.glyph(name).is_none() {
+                    font.add_glyph(name, vec![], width)?;
+                }
+                font.glyph_mut(name)?.layers[0].width = width;
+            }
+            let shapes = &mut font.glyph_mut("Idotaccent")?.layers[0].shapes;
+            shapes.push(Shape::Component(Component::new("I", 0.0, 0.0)));
+            shapes.push(Shape::Component(Component::new("dotaccentcomb", 150.0, 0.0)));
+            Ok(())
+        })
+        .unwrap();
+        let h =
+            [(50, 0), (130, 0), (130, 320), (470, 320), (470, 0), (550, 0), (550, 700), (470, 700), (470, 380), (130, 380), (130, 700), (50, 700)];
+        let drawings: [(&str, &[(i32, i32)]); 4] = [
+            ("I", &[(110, 0), (190, 0), (190, 700), (110, 700)]),
+            ("period", &[(50, 0), (150, 0), (150, 100), (50, 100)]),
+            ("dotaccentcomb", &[(-50, 800), (50, 800), (50, 900), (-50, 900)]),
+            ("H", &h),
+        ];
+        for (glyph, points) in drawings {
+            let nodes: Vec<_> = points.iter().map(|(x, y)| serde_json::json!({"x": x, "y": y})).collect();
+            s.execute("path.addPath", &serde_json::json!({"glyph": glyph, "nodes": nodes})).unwrap();
+        }
+        let strokes = serde_json::json!({"method": "medialAxis", "upright": 1.5, "level": 1.5});
+        let glyphs = ["I", "period", "H", "dotaccentcomb", "Idotaccent"];
+        s.execute("transform.scale", &serde_json::json!({"glyphs": glyphs, "x": 100, "width": width, "strokes": strokes})).unwrap();
+        let font = s.font().unwrap();
+        glyphs.map(|name| {
+            let bounds = glyphcraft_geom::Shape::bounding_box(&font.outline(name, &font.masters[0].id).unwrap());
+            (bounds.x0.round(), bounds.x1.round(), font.glyph(name).unwrap().layers[0].width)
+        })
+    };
+    // Left, right and advance.
+    assert_eq!(heavier(true), [(110.0, 230.0, 340.0), (50.0, 190.0, 240.0), (50.0, 550.0, 600.0), (-70.0, 70.0, 0.0), (100.0, 240.0, 340.0)]);
+    assert_eq!(heavier(false), [(90.0, 210.0, 300.0), (30.0, 170.0, 200.0), (50.0, 550.0, 600.0), (-70.0, 70.0, 0.0), (80.0, 220.0, 300.0)]);
+}

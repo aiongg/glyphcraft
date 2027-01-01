@@ -7,6 +7,7 @@
 //! measured the other way, from bottom to top.
 
 use glyphcraft_geom::{BezPath, PathEl, Point, Shape as _};
+use glyphcraft_model::{Font, Master};
 
 /// How far a line may lie beside its curve, in font units.
 const TOLERANCE: f64 = 0.1;
@@ -20,6 +21,20 @@ const PARTS: usize = 20;
 const WIDEST: f64 = 0.28;
 /// A stretch as wide as this part of the letter is a bar.
 const BAR: f64 = 0.6;
+
+/// The letters that show the stem of a font, the first that is drawn.
+const STEMS: [&str; 5] = ["n", "h", "l", "H", "I"];
+/// A stem value the master states counts while it is this near to the drawn one, in parts of that.
+const STATED: f64 = 0.15;
+
+/// How thick the upright strokes of `master` are, in font units: its first stem value, where the letters are drawn so or none
+/// of them is, else as they are drawn.
+pub fn of_master(font: &Font, master: &Master) -> Option<f64> {
+    let em = f64::from(font.units_per_em.max(1));
+    let drawn = STEMS.iter().find_map(|name| width(&font.outline(name, &master.id).ok()?, em, Strokes::Upright)).filter(|w| *w > 0.0);
+    let stated = font.first_stem(master, false);
+    stated.filter(|stated| drawn.is_none_or(|drawn| (stated - drawn).abs() <= STATED * drawn)).or(drawn)
+}
 
 /// Which strokes of a letter are measured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
