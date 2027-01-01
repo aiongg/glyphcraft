@@ -7,7 +7,7 @@
 //!
 //! A cost is `1 - likeness` plus the difference of the widths; 0 is the same shape.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use glyphcraft_geom::{Affine, BezPath, ParamCurve, Point, Shape as _};
 use unicode_normalization::UnicodeNormalization;
@@ -548,6 +548,8 @@ pub(crate) struct Named {
     pub doubt: f64,
     /// Whether a space was typed on its left; `None` where nothing is typed.
     pub space: Option<bool>,
+    /// Which characters of the typed line it is, as [`typed`] gives them: the first, and how many.
+    pub chars: Option<(usize, usize)>,
 }
 
 fn step(from: Option<Class>, to: Class) -> f64 {
@@ -695,7 +697,7 @@ pub(crate) fn suggest(
             } else {
                 doubt(own_total, next, if learned.contains_key(&name) { 0.0 } else { unlike })
             };
-            out.push(Named { candidate, name, doubt, space: None });
+            out.push(Named { candidate, name, doubt, space: None, chars: None });
         }
         at = way.before;
     }
@@ -805,6 +807,56 @@ fn rough_width(text: &str) -> f64 {
     text.chars().map(one).sum::<f64>().max(0.3)
 }
 
+/// Which characters of a line, as [`typed`] gives them, are one letter: known from before, so that it is not judged anew.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Runs {
+    /// The first character, and how many. They have no character in common.
+    runs: BTreeMap<usize, usize>,
+    /// Characters that are judged anew, since somebody changed their letters.
+    open: BTreeSet<usize>,
+}
+
+impl Runs {
+    pub fn new(runs: &[(usize, usize)]) -> Self {
+        let mut sorted = runs.to_vec();
+        sorted.sort_unstable();
+        let (mut out, mut end) = (Runs::default(), 0);
+        for (at, count) in sorted {
+            if count > 1 && at >= end && at.saturating_add(count) <= MOST_TYPED {
+                out.runs.insert(at, count);
+                end = at + count;
+            }
+        }
+        out
+    }
+
+    pub fn open(&mut self, chars: impl IntoIterator<Item = usize>) {
+        for i in chars {
+            if let Some((at, count)) = self.around(i) {
+                self.runs.remove(&at);
+                self.open.extend(at..at + count);
+            }
+            self.open.insert(i);
+        }
+    }
+
+    fn around(&self, i: usize) -> Option<(usize, usize)> {
+        self.runs.range(..=i).next_back().map(|(at, count)| (*at, *count)).filter(|(at, count)| i < at + count)
+    }
+
+    /// How many characters the letter has that begins at `i` in a text of `m`: 0 inside of a letter, `None` where it is judged.
+    fn length(&self, i: usize, m: usize) -> Option<usize> {
+        if self.open.contains(&i) {
+            return None;
+        }
+        Some(match self.around(i) {
+            Some((at, count)) if at == i && at + count <= m => count,
+            Some((at, count)) if at + count <= m => 0,
+            _ => 1,
+        })
+    }
+}
+
 /// What typed text can be compared with.
 pub(crate) struct Known<'a> {
     pub fonts: &'a [&'a Shape],
@@ -838,18 +890,21 @@ pub(crate) struct Laid {
 }
 
 /// Lays the typed characters over the line. `early`: shapes are still being learned.
-pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, ligatures: bool, early: bool) -> Laid {
+pub(crate) fn lay(row: &Row, text: &[Typed], runs: Option<&Runs>, names: &mut Names, known: &Known, ligatures: bool, early: bool) -> Laid {
     let (m, n) = (text.len(), row.atoms.len());
     let most = if ligatures { 3 } else { 1 };
-    // Names of one, two and three characters from each place on, and their costs.
+    // Names of one, two and three characters from each place on, with their lengths and costs; only one where its length is known.
     let mut costs: BTreeMap<u32, Vec<f64>> = BTreeMap::new();
-    let mut named: Vec<Vec<u32>> = Vec::with_capacity(m);
+    let mut named: Vec<(bool, Vec<(usize, u32)>)> = Vec::with_capacity(m);
     for i in 0..m {
         let mut list = Vec::new();
-        for length in 1..=most {
+        let set = runs.and_then(|runs| runs.length(i, m));
+        for length in set.map_or(1..=most, |n| n..=n).filter(|n| *n > 0) {
             let Some(run) = text.get(i..i + length) else { break };
             let letters = |t: &Typed| t.text.chars().next().is_some_and(char::is_alphabetic);
-            if length > 1 && !(run.iter().all(letters) && run.iter().skip(1).all(|t| !t.space)) {
+            let judged = |k: usize| runs.is_none_or(|runs| runs.length(k, m).is_none());
+            let can_join = || run.iter().all(letters) && run.iter().skip(1).all(|t| !t.space) && (i..i + length).all(judged);
+            if length > 1 && set.is_none() && !can_join() {
                 break;
             }
             let mut order: Vec<&Typed> = run.iter().collect();
@@ -857,9 +912,9 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
             let name: String = order.iter().map(|t| t.text.as_str()).collect();
             let number = names.number(&name);
             costs.entry(number).or_insert_with(|| known.costs(row, number, &name));
-            list.push(number);
+            list.push((length, number));
         }
-        named.push(list);
+        named.push((set.is_some(), list));
     }
     let edge = |i: usize| row.atoms.get(i).map_or((0.0, 0.0), |a| (a.bits.x as f64, (a.bits.x + a.bits.w) as f64));
     let starts: Vec<usize> = (0..=n).map(|j| row.candidates.partition_point(|c| c.first < j)).collect();
@@ -889,7 +944,7 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
                 let small = LEFT_OVER + LEFT_OVER * ((r - l) / row.x_height).min(1.2);
                 improve(&mut best, i, j + 1, here + small, Move::Skip);
             }
-            let (Some(t), Some(list)) = (text.get(i), named.get(i)) else { continue };
+            let (Some(t), Some((set, list))) = (text.get(i), named.get(i)) else { continue };
             improve(&mut best, i + 1, j, here + not_found, Move::Missing);
             let gap = if i > 0 && j > 0 && j < n {
                 let gap = (edge(j).0 - edge(j - 1).1) / row.x_height;
@@ -904,9 +959,9 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
             };
             let from = starts.get(j).copied().unwrap_or(0);
             for (k, c) in row.candidates.iter().enumerate().skip(from).take_while(|(_, c)| c.first == j) {
-                for (extra, &name) in list.iter().enumerate() {
+                for &(length, name) in list {
                     // Pieces that stand apart are no ligature.
-                    if extra > 0 && (c.first + 1..=c.last).any(|z| !row.is_cut(z)) {
+                    if length > 1 && !set && (c.first + 1..=c.last).any(|z| !row.is_cut(z)) {
                         break;
                     }
                     let own = costs.get(&name).and_then(|v| v.get(k)).copied().unwrap_or(1.0);
@@ -915,10 +970,10 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
                         Some(_) => own + NAMED_OTHERWISE,
                         None => own,
                     };
-                    let extra = extra as f64;
+                    let extra = (length - 1) as f64;
                     let cost = here + (own + c.cost + LIGATURE * extra) * (1.0 + LIGATURE_SHARE * extra) + gap;
-                    let by = Move::Letter { length: extra as usize + 1, candidate: k, name, own };
-                    improve(&mut best, i + extra as usize + 1, c.last + 1, cost, by);
+                    let by = Move::Letter { length, candidate: k, name, own };
+                    improve(&mut best, i + length, c.last + 1, cost, by);
                 }
             }
         }
@@ -939,8 +994,8 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
                 let next = known.learned.iter().filter(|(n, _)| **n != name).filter_map(|(_, m)| row.candidates.get(candidate).map(|c| m.cost(c)));
                 let next = next.fold(f64::MAX, f64::min);
                 let doubt = typed_doubt(own, next);
-                out.letters.push(Named { candidate, name, doubt, space: None });
                 i -= length;
+                out.letters.push(Named { candidate, name, doubt, space: None, chars: Some((i, length)) });
                 places.push(i);
                 j = row.candidates.get(candidate).map_or(0, |c| c.first);
             }
@@ -958,7 +1013,7 @@ pub(crate) fn lay(row: &Row, text: &[Typed], names: &mut Names, known: &Known, l
         let Some(atom) = row.atoms.get(c.first).filter(|a| a.marked) else { continue };
         if !out.letters.iter().any(|l| row.candidates.get(l.candidate).is_some_and(|o| (o.first..=o.last).contains(&c.first))) {
             let (name, doubt) = atom.name.map_or((u32::MAX, 1.0), |n| (n, 0.0));
-            out.letters.push(Named { candidate: k, name, doubt, space: None });
+            out.letters.push(Named { candidate: k, name, doubt, space: None, chars: None });
         }
     }
     out.letters.sort_by_key(|l| row.candidates.get(l.candidate).map(|c| c.first));

@@ -51,7 +51,13 @@ fn full() -> Font {
 
 /// A page with something in every part of its work.
 fn work() -> PageWork {
-    let line = |y: f64, typed: Option<&str>, read: Option<&str>| LineWork { x: 0.25, y, typed: typed.map(Into::into), read: read.map(Into::into) };
+    let line = |y: f64, typed: Option<&str>, read: Option<&str>| LineWork {
+        x: 0.25,
+        y,
+        typed: typed.map(Into::into),
+        read: read.map(Into::into),
+        joined: if typed.is_some() { vec![[1, 2], [4, 6]] } else { Vec::new() },
+    };
     let change = |change, to: Option<(f64, f64)>, name: Option<&str>| LetterChange {
         x: 0.5,
         y: 0.123456,

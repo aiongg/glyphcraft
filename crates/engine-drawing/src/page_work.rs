@@ -15,7 +15,7 @@ use glyphcraft_geom::Point;
 use glyphcraft_model::{At, ChangeKind, Chosen, LetterChange, LineWork, OutlineWork, PageWork, Writing, share};
 use glyphcraft_scan::drawn::Choice;
 use glyphcraft_scan::forms;
-use glyphcraft_scan::reading::{Before, Change, Reading, Repair, Side, UNKNOWN};
+use glyphcraft_scan::reading::{Before, Change, Reading, Repair, Said, Side, UNKNOWN};
 use glyphcraft_scan::scripts::Script;
 use glyphcraft_scan::{Kind, ink, page};
 
@@ -86,7 +86,8 @@ pub fn of(
         let At { x, y } = kept(reading.middle(scan, n)?, size);
         // A line with a letter that has no name is read anew.
         let read = (line.typed.is_none() && !line.text.is_empty() && !line.text.contains(UNKNOWN)).then(|| line.text.clone());
-        (line.typed.is_some() || read.is_some()).then(|| LineWork { x, y, typed: line.typed.clone(), read })
+        let joined = || line.joined.iter().filter_map(|&(at, count)| Some([u32::try_from(at).ok()?, u32::try_from(at + count - 1).ok()?])).collect();
+        (line.typed.is_some() || read.is_some()).then(|| LineWork { x, y, typed: line.typed.clone(), read, joined: joined() })
     };
     let examples = reading.examples();
     let mut letters: BTreeMap<String, Chosen> = BTreeMap::new();
@@ -168,7 +169,11 @@ pub fn settings(work: &PageWork, size: (u32, u32)) -> (page::Settings, ink::Sett
 /// What [`Reading::restore`] does on a page of `size` pixels.
 pub fn before(work: &PageWork, size: (u32, u32)) -> Before {
     let lines = |text: fn(&LineWork) -> Option<&String>| {
-        work.lines.iter().filter_map(|line| Some((place(At { x: line.x, y: line.y }, size), text(line)?.clone()))).collect()
+        let said = |line: &LineWork| {
+            let joined = line.joined.iter().map(|[first, last]| (*first as usize, last.saturating_sub(*first) as usize + 1)).collect();
+            Some(Said { at: place(At { x: line.x, y: line.y }, size), text: text(line)?.clone(), joined })
+        };
+        work.lines.iter().filter_map(said).collect()
     };
     let named = |one: &Chosen| {
         let (text, form) = forms::parted(&one.name);

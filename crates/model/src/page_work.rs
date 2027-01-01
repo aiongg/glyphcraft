@@ -83,6 +83,26 @@ pub struct LineWork {
     /// How the app named a line that is not typed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<String>,
+    /// The letters of more than one character, such as ligatures: the first character and the last, among those of the text from
+    /// left to right, without spaces. In the file counted from 1, as `5-6 12-14`, so that a line of the page stays one line there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "ranges")]
+    pub joined: Vec<[u32; 2]>,
+}
+
+mod ranges {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(ranges: &[[u32; 2]], s: S) -> Result<S::Ok, S::Error> {
+        let words: Vec<String> = ranges.iter().map(|[first, last]| format!("{}-{}", first.saturating_add(1), last.saturating_add(1))).collect();
+        s.serialize_str(&words.join(" "))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<[u32; 2]>, D::Error> {
+        let text = String::deserialize(d)?;
+        let number = |word: &str| word.parse::<u32>().ok()?.checked_sub(1);
+        let range = |word: &str| word.split_once('-').and_then(|(first, last)| Some([number(first)?, number(last)?]));
+        text.split_whitespace().map(|word| range(word).ok_or_else(|| D::Error::custom("no range of characters"))).collect()
+    }
 }
 
 /// A repair of a letter, by a place in it.
@@ -214,7 +234,8 @@ impl PageWork {
         let named = |name: &str| !name.is_empty() && name.len() <= MAX_NAME_LEN;
         let counts = [self.lines.len(), self.changes.len(), self.letters.len(), self.outlines.own.len()];
         let examples: usize = self.letters.iter().map(|one| one.examples.len()).sum();
-        if counts.into_iter().chain([examples]).any(|count| count > MAX_PAGE_ITEMS) {
+        let joined: usize = self.lines.iter().map(|one| one.joined.len()).sum();
+        if counts.into_iter().chain([examples, joined]).any(|count| count > MAX_PAGE_ITEMS) {
             return Err(format!("it has more than {MAX_PAGE_ITEMS} lines, changes, letters or examples"));
         }
         let of_lines = self.lines.iter().flat_map(|line| [&line.typed, &line.read]).flatten();
@@ -229,6 +250,9 @@ impl PageWork {
         let shares = [self.threshold, self.smallest_dot];
         if self.angle.is_some_and(|angle| !(angle.abs() <= 180.0)) || shares.iter().flatten().any(|v| !(0.0..=1.0).contains(v)) {
             return Err("its angle, threshold or smallest dot is out of range".into());
+        }
+        if self.lines.iter().flat_map(|one| &one.joined).any(|[first, last]| first >= last || *last as usize > MAX_PAGE_TEXT) {
+            return Err("a letter of several characters is out of range".into());
         }
         let to = |one: &LetterChange| place(one.to_x.unwrap_or_default(), one.to_y.unwrap_or_default());
         let places = self.lines.iter().all(|one| place(one.x, one.y))
