@@ -909,11 +909,11 @@ pub(crate) fn compile_stages_with(
     };
     check_stop()?;
     let glyphs = preflight::run(std::mem::take(&mut resolved.glyphs), &mut warnings)?;
-    let keyed = font.filter(|_| flavour == Flavour::Cff && var.is_none());
+    let keyed = font.filter(|_| flavour == Flavour::Cff && options.cid.keys != Some(false) && var.is_none());
     let (glyphs, synthesised_notdef) = cid::final_order(keyed, glyphs, &resolved, flavour, &mut warnings)?;
     let (glyphs, mut cid_plan) = match font {
         Some(font) if flavour == Flavour::Cff && var.is_none() => {
-            cid::plan(font, &resolved.params, glyphs, &options.cid, options.project.is_some(), &mut warnings)?
+            cid::plan(font, &resolved.params, glyphs, &options.cid, options.project.is_some(), &|| compile_glyph_data(options), &mut warnings)?
         }
         _ => (glyphs, None),
     };

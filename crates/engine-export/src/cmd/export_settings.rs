@@ -159,6 +159,7 @@ const CHOICES: &[(&str, Choice)] = &[
     ("iconNames", Choice::Switch),
     ("removeOverlap", Choice::Switch),
     ("autohint", Choice::Switch),
+    ("cidKeys", Choice::Switch),
     ("webPage", Choice::Switch),
     ("variableAutohint", Choice::Switch),
     ("variableColor", Choice::Switch),

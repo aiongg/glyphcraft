@@ -74,11 +74,20 @@ fn plan_stages(font: Option<&Font>, mut resolved: Resolved, flavour: Flavour, op
         None => (font, edits),
     };
     let glyphs = preflight::run(std::mem::take(&mut resolved.glyphs), &mut warnings)?;
-    let keyed = font.filter(|_| flavour == Flavour::Cff);
+    let keyed = font.filter(|_| flavour == Flavour::Cff && options.cid.keys != Some(false));
     let (glyphs, _) = crate::cid::final_order(keyed, glyphs, &resolved, flavour, &mut warnings)?;
     let glyphs = match font {
         Some(font) if flavour == Flavour::Cff => {
-            crate::cid::plan(font, &resolved.params, glyphs, &options.cid, options.project.is_some(), &mut warnings)?.0
+            crate::cid::plan(
+                font,
+                &resolved.params,
+                glyphs,
+                &options.cid,
+                options.project.is_some(),
+                &|| crate::compile_glyph_data(options),
+                &mut warnings,
+            )?
+            .0
         }
         _ => glyphs,
     };

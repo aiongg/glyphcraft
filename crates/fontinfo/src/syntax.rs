@@ -310,8 +310,8 @@ pub fn check(spec: &ParamSpec, value: Value) -> Result<Value, String> {
         Rule::Meta => meta(spec, &value).map(|()| value),
         Rule::Ros => {
             let t = text()?;
-            glyphcraft_model::cid::Ros::parse(&t)
-                .map(|_| value)
+            (t == "None" || glyphcraft_model::cid::Ros::parse(&t).is_some())
+                .then_some(value)
                 .ok_or_else(|| format!("`{t}` is not Registry-Ordering-Supplement (three parts joined by hyphens, the last a number)"))
         }
         Rule::OpticalSize => optical_size(&text()?).map(|()| value),

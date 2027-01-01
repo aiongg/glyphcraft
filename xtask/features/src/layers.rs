@@ -64,6 +64,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("plist", Class::Standalone),
     ("cff", Class::Standalone),
     ("container", Class::Standalone),
+    ("cid-lists", Class::Standalone),
     ("glyphdata", Class::Standalone),
     ("ttasm", Class::Standalone),
     ("imagery", Class::Standalone),

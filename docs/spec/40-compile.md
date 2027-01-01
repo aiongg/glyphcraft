@@ -1226,6 +1226,29 @@ project's fontinfo file defines FDDict groups, and so does a project compile
 (`crates/compile/src/cid/fddict.rs`); any other compile writes one sub-font. A source with its own collection keeps it, with a warning when `cidKeyed` names a
 collection other than an Identity one. Variable and TrueType fonts are not touched.
 
+**Character lists.** The `ROS` parameter of the font or of an instance names the list a static CFF font is numbered by; `None` means
+glyph names, and so does `cidKeys: false` of an export. Without a CMap file in the request the numbers come from the list:
+the font's own, read from a CMap file and kept in its user data, or the app's (`crates/cid-lists`: Japan1, GB1, CNS1,
+Korea1, KR and Manga1, from the public CMap resources). A project compile, which follows makeotf, uses no list.
+makeotf numbers a source without a CMap file by its glyph names alone. An export with a list differs from that because a layout
+program looks for a character by its number in the list: a font that states Adobe-Japan1 and numbers A as 2 shows other letters.
+
+- A glyph takes the number of its first character that the list has in the chosen supplement. Of two glyphs for one number, the
+  one with the usual character has it, not a radical or a compatibility ideograph. Japan1 gives the JIS 2004 forms, and the older
+  number where the supplement lacks the newer one.
+- A name ending in `.vert` takes the list's number for the vertical form of its character, and `cid01234` the number it names.
+- The others are numbered after the last number of the list in that supplement and keep their characters, which a font made with
+  a CMap file does not do. When they do not fit under 65,534, the font is written as Identity, with a warning.
+
+**Hint values by script.** With `com.glyphcraft.hintValuesByScript` in the font's user data the sub-fonts are the scripts of its
+glyphs: Han (with Bopomofo), Kana, Hangul, Latin and Other, each with zones and stems of its own in its Private DICT and
+`LanguageGroup` 1 for the first three. Those fill a square and have measured stems only, as in Noto Sans CJK: where many of their
+strokes end is the edge of the face, and aligning them makes strokes uneven at small sizes. Rasterisers want `BlueValues`, so a
+group without zones states one below and one above everything its glyphs reach. Latin has the zones of the master, or where there
+are none, and Other always, a zone where 8 % of the tops or 4 % of the bottoms end within 2 % of the em. At most two stems of a
+direction are stated, the usual one first. Values edited in every master, as many in each, are interpolated for an instance; otherwise they are measured
+on the instance's own outlines (`crates/compile/src/cid/groups.rs`).
+
 **The reference's expected files.** `crates/engine/tests/engine/makeotf_expected.rs` builds the
 sources of AFDKO's `makeotf_test.py` and compares every table with the file that suite expects
 (P12.tests.15); its `ACCEPTED` list holds the differences that are meant, each with its reason.

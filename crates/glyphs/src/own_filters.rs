@@ -1,4 +1,4 @@
-//! The app's own filters: To Review, Unspaced, Changed and the glyphs that use a component. Their rows in the sidebar, and what they and a kind of component
+//! The app's own filters: To Review, Unspaced, Changed, the glyphs that use a component and those not on a character list. Their rows in the sidebar, and what they and a kind of component
 //! leave of the glyphs the engine answers.
 
 use std::collections::{HashMap, HashSet};
@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::engine::model::Review;
+use glyphcraft_kit::state::ListOf;
 use glyphcraft_kit::{Cx, Overview, Ui, Value, json, size};
 use glyphcraft_widgets::shape_menu::all_users;
 use glyphcraft_widgets::{Asked, is_changed};
@@ -18,6 +19,19 @@ const UNSPACED: &str = "spacing.listUnspaced";
 
 fn unspaced(ui: &Ui, cx: &Cx<'_>, asked: &Asked) -> Option<Rc<Value>> {
     asked.get(ui, cx, UNSPACED, &json!({ "masters": [cx.master()?] })).map(|answer| answer.value)
+}
+
+/// The character list and the exported glyphs that are not on it.
+fn off_list(ui: &Ui, cx: &Cx<'_>, asked: &Asked, of: ListOf) -> Option<Rc<Value>> {
+    let params = match of {
+        ListOf::Font => json!({ "missing": true }),
+        ListOf::Style(at) => json!({ "missing": true, "instance": at }),
+    };
+    asked.get(ui, cx, "font.characterList", &params).map(|answer| answer.value)
+}
+
+fn missing(answer: &Value) -> impl Iterator<Item = &str> {
+    answer.get("missing").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
 }
 
 /// The glyphs in an answer of [`UNSPACED`] about one master.
@@ -76,6 +90,7 @@ pub(crate) struct Rows {
     unspaced: Asked,
     changed: Changed,
     users: Users,
+    off_list: Asked,
 }
 
 impl Rows {
@@ -101,6 +116,18 @@ impl Rows {
             name_and_count(ui, rect, rect.left() + 14.0, &format!("Uses {name}"), &count.to_string());
             if response.clicked() || cx.font().is_some_and(|font| font.glyph(name).is_none()) {
                 cx.desk(|_, stand| stand.overview.uses = None);
+            }
+        }
+        // As that one: Font Info turns it on.
+        if let Some(of) = cx.stand.overview.off_list {
+            let answer = off_list(ui, cx, &self.off_list, of);
+            let list = answer.as_ref().and_then(|answer| answer.get("list")?.as_str());
+            let count = answer.as_ref().map_or(0, |answer| missing(answer).count());
+            let (rect, response) = list_row(ui, ("own filter", "character list"), true, size::control());
+            name_and_count(ui, rect, rect.left() + 14.0, &format!("Not in {}", list.unwrap_or("Character List")), &count.to_string());
+            // It goes with the list it is about.
+            if response.clicked() || answer.is_some() && list.is_none() || self.off_list.refused().is_some() {
+                cx.desk(|_, stand| stand.overview.off_list = None);
             }
         }
     }
@@ -129,6 +156,7 @@ pub(crate) struct Left {
     unspaced: Option<Rc<Value>>,
     changed: Option<Rc<HashSet<String>>>,
     users: Option<Rc<HashSet<String>>>,
+    off_list: Option<Rc<Value>>,
     components: Option<(Rc<Value>, String)>,
 }
 
@@ -145,6 +173,7 @@ impl PartialEq for Left {
         same(self.unspaced.as_ref(), other.unspaced.as_ref())
             && same(self.changed.as_ref(), other.changed.as_ref())
             && same(self.users.as_ref(), other.users.as_ref())
+            && same(self.off_list.as_ref(), other.off_list.as_ref())
             && same(self.components.as_ref().map(|(answer, _)| answer), other.components.as_ref().map(|(answer, _)| answer))
             && kind(self) == kind(other)
     }
@@ -160,6 +189,10 @@ impl Left {
     pub fn of(&self, mut names: Vec<String>) -> Vec<String> {
         if let Some(answer) = &self.unspaced {
             let keep: HashSet<&str> = self::names(answer).collect();
+            names.retain(|name| keep.contains(name.as_str()));
+        }
+        if let Some(answer) = &self.off_list {
+            let keep: HashSet<&str> = missing(answer).collect();
             names.retain(|name| keep.contains(name.as_str()));
         }
         for kept in [&self.changed, &self.users].into_iter().flatten() {
@@ -181,6 +214,7 @@ pub(crate) struct Filters {
     components: Asked,
     changed: Changed,
     users: Users,
+    off_list: Asked,
 }
 
 impl Filters {
@@ -207,6 +241,13 @@ impl Filters {
         }
         if let Some(name) = &overview.uses {
             left.users = Some(self.users.read(cx, name));
+        }
+        if let Some(of) = overview.off_list {
+            match (off_list(ui, cx, &self.off_list, of), self.off_list.refused()) {
+                (Some(answer), _) => left.off_list = Some(answer),
+                (None, Some(problem)) => return Err(problem),
+                (None, None) => return Ok(None),
+            }
         }
         Ok(Some(left))
     }

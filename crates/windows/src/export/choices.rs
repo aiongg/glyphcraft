@@ -28,6 +28,8 @@ pub struct Choices {
     pub formats: [bool; 4],
     pub remove_overlap: bool,
     pub autohint: bool,
+    /// OTF with the numbers of the font's character list in place of glyph names, where it has one.
+    pub cid_keys: bool,
     pub color: bool,
     /// An entry of [`COLOR_FORMATS`], and the palette whose colors the SVG table holds.
     pub color_format: usize,
@@ -70,6 +72,7 @@ impl Default for Choices {
             formats: [true, false, false, false],
             remove_overlap: true,
             autohint: true,
+            cid_keys: true,
             color: true,
             color_format: 0,
             svg_palette: 0,
@@ -147,12 +150,13 @@ impl Choices {
     }
 
     /// The switches by the names they are kept under.
-    fn switches(&mut self) -> [(&'static str, &mut bool); 16] {
+    fn switches(&mut self) -> [(&'static str, &mut bool); 17] {
         [
             ("static", &mut self.fixed),
             ("variable", &mut self.variable),
             ("removeOverlap", &mut self.remove_overlap),
             ("autohint", &mut self.autohint),
+            ("cidKeys", &mut self.cid_keys),
             ("color", &mut self.color),
             ("iconNames", &mut self.icon_names),
             ("eachPalette", &mut self.each_palette),

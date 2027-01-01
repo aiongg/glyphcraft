@@ -1,0 +1,15 @@
+[package]
+name = "glyphcraft-cid-lists"
+description = "The public character lists of CID-keyed fonts for Chinese, Japanese and Korean (L0, standalone)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# zlib for the built-in lists (MIT OR Zlib OR Apache-2.0); pure Rust, builds for wasm32.
+miniz_oxide = "0.8"

@@ -180,6 +180,7 @@ fn a_unicode_cmap_gives_the_code_points_and_a_mac_cmap_a_format_6_subtable() {
         uvs: None,
         convert: None,
         fontinfo: None,
+        keys: None,
     };
     let out = compile(&f, &target, Flavour::Cff, &o).unwrap();
     let font = FontRef::new(&out.bytes).unwrap();
@@ -462,4 +463,25 @@ fn an_advance_hmtx_cannot_hold_is_the_same_in_the_charstring() {
         assert_eq!((all[gid(&out, "A") as usize], all[gid(&out, "B") as usize]), ((0, 0), (612, 612)));
         assert!(out.warnings.iter().any(|w| w.contains("the advance width -12 does not fit")), "{:?}", out.warnings);
     }
+}
+
+/// Hint values by script: letters that fill a square get no zones, and the two their Private DICT states lie outside
+/// everything they reach; Latin has those measured on its letters, or the master's.
+#[test]
+fn a_square_script_states_zones_that_no_glyph_reaches() {
+    use glyphcraft_geom::Shape as _;
+    let ints = |v: &[i64]| v.iter().map(|n| cff::Number::Int(*n)).collect::<Vec<_>>();
+    let drawn = |low: f64, high: f64| glyphcraft_geom::Rect::new(100.0, low, 180.0, high).to_path(0.1);
+    let glyphs = [drawn(-300.0, 840.0), drawn(-80.0, 1150.0), drawn(-80.0, 840.0), drawn(0.0, 700.0), drawn(-10.0, 700.0)];
+    let list: Vec<(&str, &glyphcraft_geom::BezPath)> = ["a", "b", "c", "d", "e"].into_iter().zip(&glyphs).collect();
+    let (extents, base) = (groups::extents(&list), cff::PrivateDict::default());
+    let han = groups::measure(ScriptGroup::Han, &list, &[], 1000.0);
+    assert!(han.zones.is_empty(), "{:?}", han.zones);
+    let p = groups::private(ScriptGroup::Han, &han, &base, &extents, 1000.0);
+    assert_eq!((&p.blue_values, p.language_group), (&ints(&[-350, -350, 1250, 1250]), cff::Number::Int(1)));
+    assert!(!groups::measure(ScriptGroup::Latin, &list, &[], 1000.0).zones.is_empty());
+    let own = [glyphcraft_model::AlignmentZone { pos: 700.0, size: 12.0 }];
+    let latin = groups::measure(ScriptGroup::Latin, &list, &own, 1000.0);
+    let p = groups::private(ScriptGroup::Latin, &latin, &base, &extents, 1000.0);
+    assert_eq!((&p.blue_values, p.language_group), (&ints(&[-350, -350, 700, 712]), cff::Number::Int(0)));
 }

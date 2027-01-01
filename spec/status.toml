@@ -288,7 +288,7 @@
 "14.2.7" = { engine = "complete", window = "complete" }
 "14.2.8" = { engine = "complete", window = "complete" }
 "14.2.9" = { engine = "mostly", window = "mostly", missing = "Larger: only the name, weight and width class of an instance can be changed; quitting does not ask about unsaved projects" }
-"14.2.10" = { engine = "mostly", window = "none", missing = "Larger: Exports + offers no Character List; no built-in Japanese, Chinese or Korean lists (CMap route not tried)" }
+"14.2.10" = { engine = "mostly", window = "mostly", missing = "Japan1 in the JIS90 forms; a number by feature for alternates (.hwid, .jp78); script groups of one's own" }
 "14.2.11" = { engine = "mostly", window = "none", missing = "Bitmaps inside TTF open" }
 "14.2.12" = { engine = "complete", window = "complete" }
 "15.1" = { engine = "complete", window = "complete" }
@@ -384,7 +384,7 @@
 "21.2.20" = { window = "complete" }
 "22.1.1" = { window = "complete" }
 "22.1.2" = { window = "complete" }
-"22.1.3" = { window = "mostly", missing = "No Character List field for a CID font (none found in the code either; not shown for a non-CID font)" }
+"22.1.3" = { window = "complete" }
 "22.1.4" = { window = "complete" }
 "22.1.5" = { window = "complete" }
 "22.1.6" = { window = "complete" }

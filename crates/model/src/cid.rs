@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use glyphcraft_plist::{Array, Dict, Num, Number, Str, Value};
 
-use crate::{Font, Group, MAX_GLYPHS};
+use crate::{Font, Group, MAX_GLYPHS, Params};
 
 pub const ROS_KEY: &str = "com.adobe.type.ROS"; // brand-ok: the file-format key
 pub const CID_FONT_NAME_KEY: &str = "com.adobe.type.CIDFontName"; // brand-ok: the file-format key
@@ -178,6 +178,27 @@ fn fd_group(name: &str) -> Option<Result<(usize, Option<&str>), String>> {
         Ok(i) if i < MAX_SUBFONTS => Ok((i, label.filter(|l| !l.is_empty()))),
         _ => Err(format!("the group `{name}` does not name a sub-font index from 0 to {}", MAX_SUBFONTS - 1)),
     })
+}
+
+/// The character collection of a CID-keyed font, without reading the rest of its data.
+pub fn stated_ros(font: &Font) -> Option<Ros> {
+    Ros::parse(source(font)?.get(ROS_KEY)?.as_str()?)
+}
+
+/// The parameter that names the character collection an export is numbered by, on the font or on a style.
+pub const ROS_PARAM: &str = "ROS";
+/// Its value that says: no character collection, whatever the font was opened with.
+pub const NO_ROS: &str = "None";
+
+/// The character collection a static font of `font` is numbered by: that of its style, else the font's, else the one the font
+/// was opened with. `None` for glyph names.
+pub fn chosen_ros(font: &Font, style: Option<&Params>) -> Option<Ros> {
+    let stated = |params: &Params| params.get(ROS_PARAM).and_then(|value| value.as_str().map(str::to_owned));
+    match style.and_then(stated).or_else(|| stated(&font.info.params)) {
+        Some(text) if text == NO_ROS => None,
+        Some(text) => Ros::parse(&text),
+        None => stated_ros(font),
+    }
 }
 
 /// Is `font` CID-keyed?

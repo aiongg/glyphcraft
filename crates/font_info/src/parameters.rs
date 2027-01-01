@@ -114,7 +114,12 @@ impl Parameters {
                         self.group(ui, cx, hand, &answer, name, members, &entries);
                     }
                 }
-                None => entry_line(&mut self.sheet, ui, cx, hand, &answer, entry, wide),
+                None => {
+                    entry_line(&mut self.sheet, ui, cx, hand, &answer, entry, wide);
+                    if entry.key() == entries::CHARACTER_LIST && entry.occurrence() == 0 && entry.is("enabled") {
+                        self.sheet.hint_values(ui, cx, hand, wide);
+                    }
+                }
             }
             if added {
                 let rows = Rect::from_min_max(pos2(ui.min_rect().left(), top), pos2(ui.min_rect().right(), ui.cursor().top()));
@@ -253,7 +258,13 @@ impl Parameters {
 }
 
 /// A row with a line under it.
-fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
+pub fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
+    let bottom = bare_line(ui, height, add);
+    ui.painter().hline(ui.max_rect().x_range(), bottom, Look::of(ui).rule());
+}
+
+/// A row of the same height without the line; gives where it ends.
+pub fn bare_line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) -> f32 {
     ui.add_space((size::row(ROW) - height) / 2.0);
     ui.allocate_ui_with_layout(vec2(ui.available_width(), height), egui::Layout::left_to_right(egui::Align::Min), |ui| {
         ui.set_min_height(height);
@@ -262,7 +273,7 @@ fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
     });
     let bottom = ui.min_rect().bottom() + (size::row(ROW) - height) / 2.0;
     ui.add_space((size::row(ROW) - height) / 2.0);
-    ui.painter().hline(ui.max_rect().x_range(), bottom, Look::of(ui).rule());
+    bottom
 }
 
 fn remove(ui: &mut Ui) -> bool {

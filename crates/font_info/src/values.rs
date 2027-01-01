@@ -13,13 +13,15 @@ use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::{Line, Num, SEVERAL};
 
+use crate::character_list::CharacterList;
+use crate::entries::CHARACTER_LIST;
 use crate::masters::rounded;
 use crate::palettes::{self, Palettes};
 use crate::sheet::{Hand, Row, with};
 
 const WIDTH: f32 = 420.0;
 const HEIGHT: f32 = 320.0;
-const EDIT: f32 = 72.0;
+pub const EDIT: f32 = 72.0;
 const NUMBER: f32 = 76.0;
 /// A name in a table with more columns.
 const NARROW: f32 = 120.0;
@@ -60,18 +62,23 @@ type Id = (String, u64);
 pub struct Values {
     told: HashMap<Id, Asked>,
     palettes: Palettes,
+    pub list: CharacterList,
     open: Option<(Id, Pos2)>,
 }
 
 impl Values {
     pub fn close(&mut self) {
         self.open = None;
+        self.list.close();
     }
 
     /// The value in words and its button; `false` for an entry that has no fields here.
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>, entry: Row<'_>) -> bool {
         if entry.key() == palettes::ENTRY {
             self.palettes.show(ui, cx, hand, about);
+            return true;
+        }
+        if entry.key() == CHARACTER_LIST && self.list.show(ui, cx, hand, about, entry) {
             return true;
         }
         let (Some(kind), Some(font)) = (kind_of(entry, about), cx.font()) else { return false };

@@ -52,10 +52,16 @@ const WHAT: &[(&str, &str)] = &[
 ];
 
 const SQUARE_GRID: &str = "CJK Grid";
+/// The character list of a CID-keyed font.
+pub const CHARACTER_LIST: &str = "ROS";
 
 /// The name an entry has in the window, where that is another than the engine's.
 pub fn label(key: &str) -> Option<&'static str> {
-    (key == SQUARE_GRID).then_some("Square Grid")
+    match key {
+        SQUARE_GRID => Some("Square Grid"),
+        CHARACTER_LIST => Some("Character List"),
+        _ => None,
+    }
 }
 
 /// What an entry begins with, where the engine's empty value shows nothing.
@@ -63,6 +69,7 @@ pub fn first_value(key: &str) -> Option<Value> {
     match key {
         SQUARE_GRID => Some(json!(8)),
         "Square Guide" => Some(json!("80")),
+        CHARACTER_LIST => Some(json!("Adobe-Identity-0")), // brand-ok: the name in the font file
         "TTFStems" | "TTFZones" => Some(json!([])),
         _ => None,
     }
@@ -104,8 +111,14 @@ pub fn entries(described: Option<&Value>) -> Vec<Choice> {
         let key = format!("entry:{name}");
         match label(&name) {
             Some(label) => {
-                let what = "A grid behind the drawing of Han, kana, Hangul and Bopomofo characters. The number counts its rows and its columns.";
-                Choice { key, name: label.to_owned(), also: format!("{name} {also}"), what: what.to_owned() }
+                let (more, what) = match name.as_str() {
+                    CHARACTER_LIST => (
+                        "CID CMap Identity Japan1 GB1 CNS1 Korea1 KR Manga1",
+                        "The numbers of the characters in an OTF for Chinese, Japanese or Korean.",
+                    ),
+                    _ => ("", "A grid behind the drawing of Han, kana, Hangul and Bopomofo characters. The number counts its rows and its columns."),
+                };
+                Choice { key, name: label.to_owned(), also: format!("{name} {also} {more}"), what: what.to_owned() }
             }
             None => Choice { key, name, also, what: text("summary") },
         }

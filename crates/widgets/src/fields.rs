@@ -704,7 +704,9 @@ impl<'a> Num<'a> {
         let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::text(scrub::ROOM.to_owned()))).layout(FieldLayout::Inside);
         // craft may run the body more than once; only one run reads the input.
         let mut entered = None;
-        let _ = Field::new(self.name.to_owned()).side(side).id_salt(self.name.to_owned()).enabled(self.enabled).show(ui, |ui, _| {
+        // At a place of its own: in a pop-up, which fits its content, craft would measure the field by its longest number.
+        let field = Field::new(self.name.to_owned()).side(side).id_salt(self.name.to_owned()).enabled(self.enabled);
+        let _ = field.show_at_taking_room(ui, self.frame.get(), |ui, _| {
             entered = self.field(ui).or(entered);
         });
         entered

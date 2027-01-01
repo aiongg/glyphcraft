@@ -225,6 +225,8 @@
 {"run":["font.axes.set",{"axis":1,"name":"Set Width"}],"on":"masters","after":[["font.axes.add",{"name":"Width","value":0}]]}
 {"run":["font.axes.setEnds",{"axis":"wght","maximum":600}],"on":"masters"}
 {"run":["font.buildFromConstructions",{"rules":"de = d & e"}]}
+{"run":["font.characterList.set",{"list":"Adobe-Japan1-7"}]}
+{"run":["font.scriptHintValues.set",{"byScript":true,"group":"Latin","zones":[[0,-12],[500,12]]}]}
 {"run":["font.compareGlyphs",{"a":"$TMP/A.glyphcraft","b":"$TMP/B.glyphcraft","differencesToBackground":true}],"on":"masters","after":[["file.saveAs",{"path":"$TMP/A.glyphcraft"}],["path.addPath",{"glyph":"A","nodes":[{"x":600,"y":0},{"x":700,"y":0},{"x":700,"y":100},{"x":600,"y":100}]}],["file.saveAs",{"path":"$TMP/B.glyphcraft"}],["file.open",{"path":"$TMP/A.glyphcraft"}]]}
 {"run":["font.compile",{"destination":"$TMP/Out.ttf","timestamp":0}]}
 {"run":["font.convert",{"input":"$TMP/Font.ttf","to":"otf"}],"after":[["file.exportStatic",{"destination":"$TMP/Font.ttf","timestamp":0}]]}

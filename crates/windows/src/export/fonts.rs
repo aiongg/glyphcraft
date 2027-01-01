@@ -5,6 +5,7 @@ use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Layout, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::{Face, check, check_box, pick, words, words_as};
+use glyphcraft_kit::engine::model::{Font, cid};
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
 use glyphcraft_widgets::blocks::{OptionPicture, StyleRow, StyleRows, Tabs};
 use glyphcraft_widgets::code_place::show_exports;
@@ -22,11 +23,13 @@ const BESIDE: f32 = 28.0;
 const COLUMN: f32 = 90.0;
 const OPTION: f32 = 32.0;
 const OPTIONS: f32 = 270.0;
+/// What a picture takes at the end of an option.
+const PICTURE: f32 = 82.0;
 /// The name before the choice of the curves.
 const CURVES: f32 = 56.0;
 /// The names before the choices of the color tables.
 const NAMED: f32 = 96.0;
-const ICON_NAMES: &str = "Typing an Icon’s Name Gives the Icon";
+const ICON_NAMES: &str = "Icon Ligatures";
 
 /// The name of a part with its box and how many fonts it has. Gives the new state of the box.
 fn heading(ui: &mut Ui, name: &str, count: usize, on: Option<bool>, end: impl FnOnce(&mut Ui)) -> Option<bool> {
@@ -92,10 +95,20 @@ fn formats(ui: &mut Ui, icon: &str, row: [Format<'_>; 2]) {
 }
 
 pub(super) fn option(ui: &mut Ui, name: &str, on: &mut bool, picture: Option<OptionPicture>) {
+    option_of(ui, name, on, "", picture);
+}
+
+/// [`option`] with what it is about in gray after its name.
+fn option_of(ui: &mut Ui, name: &str, on: &mut bool, about: &str, picture: Option<OptionPicture>) {
     let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), size::row(OPTION)), Sense::hover());
     let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)));
     if let Some(now) = check(&mut row, name, *on) {
         *on = now;
+    }
+    if !about.is_empty() {
+        let left = row.min_rect().right() + gap::m();
+        let end = if picture.is_some() { rect.right() - PICTURE } else { rect.right() };
+        words(ui, rect.with_min_x(left).with_max_x(end.max(left)), about, Look::of(ui).quiet);
     }
     if let Some(picture) = picture {
         let mut end = ui.new_child(UiBuilder::new().max_rect(rect).id_salt((name, "picture")).layout(Layout::right_to_left(Align::Center)));
@@ -157,6 +170,20 @@ impl Export {
         styles.iter().filter(|one| one.name.is_empty() || !self.choices.left_out.contains(&one.name)).collect()
     }
 
+    /// The character lists the ticked styles are numbered by, such as `Japan1-7`.
+    fn character_lists(&self, font: &Font, styles: &[Style]) -> String {
+        let mut all: Vec<String> = Vec::new();
+        for style in self.ticked(styles) {
+            let own = style.at.and_then(|at| font.instances.get(at)).map(|one| &one.params);
+            let Some(ros) = cid::chosen_ros(font, own) else { continue };
+            let name = if ros.is_identity() { ros.ordering } else { format!("{}-{}", ros.ordering, ros.supplement) };
+            if !all.contains(&name) {
+                all.push(name);
+            }
+        }
+        all.join(", ")
+    }
+
     /// Whether the static fonts go into one file for each format.
     pub(super) fn collects(&self, styles: &[Style], variable: &[Variable]) -> bool {
         let [_, _, woff2, woff] = self.choices.formats;
@@ -198,6 +225,9 @@ impl Export {
             });
             if ticked.len() < styles.len() {
                 super::set(&mut params, "instances", json!(ticked.iter().map(|one| &one.name).collect::<Vec<_>>()));
+            }
+            if outlines == "cff" && !self.choices.cid_keys {
+                super::set(&mut params, "cidKeys", json!(false));
             }
             self.shared(&mut params, self.choices.color, self.choices.each_palette);
             if self.choices.color {
@@ -323,6 +353,7 @@ impl Export {
         let web = !self.install;
         let icons = cx.font().is_some_and(is_icon_set);
         let together = self.ticked(styles).len() > 1 && !self.choices.formats[2] && !self.choices.formats[3];
+        let lists = cx.font().map(|font| self.character_lists(font, styles)).unwrap_or_default();
         let mut clicked = None;
         let (words, choices, open) = (&self.words, &mut self.choices, &mut self.more[0]);
         let rows: Vec<StyleRow<'_>> = styles
@@ -345,6 +376,9 @@ impl Export {
                 ui.add_space(gap::s());
                 option(ui, "Remove Overlap", &mut choices.remove_overlap, Some(OptionPicture::Overlap));
                 option(ui, "Autohint", &mut choices.autohint, Some(OptionPicture::Hint));
+                if choices.formats[0] && !lists.is_empty() {
+                    option_of(ui, "Use CID Keys", &mut choices.cid_keys, &lists, Some(OptionPicture::Number));
+                }
                 more(ui, open, |ui| {
                     option(ui, "Web Page", &mut choices.web_page, None);
                     option(ui, "List of Names and Codes", &mut choices.name_list, None);

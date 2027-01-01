@@ -412,17 +412,20 @@ open = [
 id = "14.2.10"
 name = "CID fonts"
 what = "A format for large Chinese, Japanese and Korean fonts."
-how = "Font Info › *Exports › + › Character List* › choose the list › ⌘E"
+how = "Font Info › *Parameters › + › Character List* › choose the list › ⌘E › *Use CID Keys*"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "Letters are numbered by a standard character list for Japanese, Chinese or Korean, instead of named.",
-  "Letters that the list lacks are added at the end.",
-  "A CMap file can give the numbers instead.",
-  "Groups of letters, such as kanji and Latin, can have their own hint values.",
+  "Letters are numbered by a standard character list for Japanese, Chinese or Korean, instead of named: *Japan1*, *GB1*, *CNS1*, *Korea1*, *KR*, *Manga1*, or *Identity* without a list.",
+  "Beside the list stands its number, the newest at the start, and how many of the font's glyphs are on it; *Show* opens the others in the tab *Glyphs*.",
+  "Letters that the list lacks are added at the end and keep their characters. Vertical forms have the numbers of the list.",
+  "A CMap file can give the numbers instead; it is kept in the font.",
+  "An export can have a list of its own, or *None*.",
+  "*Hint Values › By Script*: Han, kana, Hangul, Latin and the others have values of their own, measured on their letters: stems, and for Latin and the others zones; *Edit…* changes them for a master.",
+  "*Use CID Keys* in the Export window: on at the start, for OTF, while the font has a list.",
   "Turn a normal font into a CID font and back; add or remove its groups.",
   "At most 65,535 glyphs.",
-  "**Settings:** *ROS* (which character list: Japan1, GB1, CNS1, Korea1 or Identity).",
+  "**Settings:** *ROS* (which character list).",
 ]
 open = [
   ["Does the app bring the character lists along?", "Yes, so that nobody has to find the files."],
