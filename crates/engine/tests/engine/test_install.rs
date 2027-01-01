@@ -4,10 +4,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
 
 use glyphcraft_engine::cmd::file_io::write_together;
 use glyphcraft_engine::cmd::test_install::{RECORD, UserFontFolder};
-use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_engine::{EngineError, Session, work};
 use serde_json::{Value, json};
 
 fn temp(name: &str) -> PathBuf {
@@ -171,6 +173,28 @@ fn a_stopped_install_leaves_the_folder_as_it_was() {
         assert!(matches!(stopped, Err(EngineError::Cancelled)), "{stopped:?}");
         assert_eq!(all(), before, "{outlines}");
     }
+}
+
+#[test]
+fn a_command_that_says_it_was_stopped_installed_nothing() {
+    let fonts = temp("stopped-alone");
+    let mut s = session(&fonts);
+    let token = work::Token::new();
+    // The stop comes with the progress of the font, before it is in its place.
+    let stops = Arc::clone(&token);
+    let report: work::Report = Rc::new(move |_, _, _| {
+        stops.cancel();
+    });
+    let params = json!({"testInstall": true, "timestamp": 0});
+    let done = work::with(Arc::clone(&token), Some(report), || s.execute("file.exportStatic", &params));
+    assert!(matches!(done, Err(EngineError::Cancelled)), "{done:?}");
+    assert!(files(&fonts).is_empty() && !fonts.join(RECORD).exists());
+
+    // Once one is in its place, it is too late for a stop.
+    let token = work::Token::new();
+    work::with(Arc::clone(&token), None, || s.execute("file.exportStatic", &params)).unwrap();
+    assert!(!token.cancel());
+    assert_eq!(files(&fonts).len(), 1);
 }
 
 #[test]

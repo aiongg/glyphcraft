@@ -158,9 +158,10 @@ fn write_whole(path: &Path, data: &[u8]) -> std::result::Result<(), String> {
     })
 }
 
-/// Moves `temp` to `path`. The run around it takes that back when it fails or is stopped. [`folder`] has let this caller write here.
+/// Moves `temp` from [`stage`] to `path`. The run around it takes that back when it fails or is stopped; without one, whoever
+/// calls this has made it too late for a stop. [`folder`] has let this caller write here.
 fn put(temp: &Path, path: &Path) -> std::io::Result<()> {
-    access::unguarded(|| output::put(temp, path))
+    if output::diverted(path) { Ok(()) } else { access::unguarded(|| output::put(temp, path)) }
 }
 
 /// Deletes the file at `path`; see [`put`].
@@ -168,12 +169,16 @@ pub fn delete(path: &Path) -> std::io::Result<()> {
     access::unguarded(|| output::remove_file(path))
 }
 
-/// A new file beside `path` holding `data`.
+/// A new file beside `path` holding `data`. A dry run only notes that `path` would be written.
 fn stage(path: &Path, data: &[u8]) -> std::result::Result<PathBuf, String> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.tmp", std::process::id()));
     let temp = path.with_file_name(name);
     let fail = |e: std::io::Error| format!("`{}`: {e}", temp.display());
+    if output::diverted(path) {
+        output::plan_write(path, data).map_err(|e| e.to_string())?;
+        return Ok(temp);
+    }
     // Left by an install that was stopped.
     let _ = std::fs::remove_file(&temp);
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(fail)?;
@@ -216,6 +221,12 @@ impl TestInstall {
     /// [`TestInstall::install`] after the export wrote its files: with a destination, a failed
     /// install is a warning, because the export is already there; without one it is the error.
     pub(super) fn finish(&self, fonts: Vec<Built>, dest: &Dest, warnings: &mut Vec<String>) -> Result<Vec<String>> {
+        // From the first font on, a stop would leave some: it comes before or too late. After the files of a destination it is too late.
+        if matches!(dest, Dest::Memory) {
+            crate::work::seal()?;
+        } else {
+            crate::work::keep();
+        }
         match self.install(fonts) {
             Ok(paths) => {
                 if cfg!(target_os = "windows") {
