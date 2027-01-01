@@ -10,6 +10,7 @@ use base64::Engine as _;
 use glyphcraft_compile::{Options, compile_ttf};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, Shape};
+use glyphcraft_engine_base::scan_view;
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, to_png};
 use glyphcraft_shaping::{ShapeRequest, ShapingFont, shape};
@@ -86,6 +87,73 @@ fn each_picture_lies_behind_its_outline_after_saving_and_opening() {
             let off = [ink.x0 - drawn.x0, ink.y0 - drawn.y0, ink.x1 - drawn.x1, ink.y1 - drawn.y1];
             assert!(off.iter().all(|by| by.abs() < 0.01), "{file} {glyph}: the ink lies at {ink:?}, the outline at {drawn:?}");
         }
+    }
+}
+
+/// A page of blocks that lie turned by 4 degrees, and a drawing for the one in the middle of it.
+fn scan(dir: &std::path::Path) -> Value {
+    const MIDDLE: (f64, f64) = (210.0, 150.0);
+    let (sin, cos) = 4.0_f64.to_radians().sin_cos();
+    let inked = |x: f64, y: f64| {
+        let (x, y) = (x - MIDDLE.0, y - MIDDLE.1);
+        let (x, y) = (x * cos + y * sin, y * cos - x * sin);
+        // The next letter begins 12 pixels beside it.
+        y.abs() < 60.0 && (x.abs() < 40.0 || (52.0..130.0).contains(&x.abs()))
+    };
+    let at = |v: u32| f64::from(v) + 0.5;
+    let pixels = (0..300)
+        .flat_map(|y| (0..400).map(move |x| (x, y)))
+        .flat_map(|(x, y)| if inked(at(x), at(y)) { [40, 40, 40, 255] } else { [230, 220, 200, 255] });
+    std::fs::write(dir.join("page.png"), to_png(&Rgba8 { width: 400, height: 300, pixels: pixels.collect() }).unwrap()).unwrap();
+    // Three units to the pixel; the anchor is the middle of the foot of the block.
+    json!({
+        "drawings": [{
+            "name": "a",
+            "outline": "M-120 0 L120 0 L120 360 L-120 360 Z",
+            "scan": {
+                "page": 0, "position": [-630, 180 - 450], "scale": 3, "pivot": [0, 180], "mask": "M-138 -18 L138 -18 L138 378 L-138 378 Z",
+            },
+        }],
+        "pages": [{"file": dir.join("page.png"), "adjustments": [{"kind": "straighten", "angle": 4}, {"kind": "evenPaper"}]}],
+    })
+}
+
+/// If this breaks, the linked scan lies beside the outline, or shows the next letter, in a font that was saved and opened again.
+#[test]
+fn a_linked_scan_shows_its_letter_behind_the_outline_after_saving_and_opening() {
+    for file in ["Linked.glyphcraft", "Linked.glyphs", "Linked.ufo"] {
+        let dir = temp_dir("traced").join(file.replace('.', "-"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let params = scan(&dir);
+        let mut s = Session::with_document();
+        let before = serde_json::to_value(s.font().unwrap()).unwrap();
+        run(&mut s, "glyph.addTraced", params);
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before, "one Undo takes everything back");
+        run(&mut s, "edit.redo", json!({}));
+        run(&mut s, "file.saveAs", json!({"path": dir.join(file)}));
+
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": dir.join(file)}));
+        let font = s.font().unwrap();
+        let layer = font.glyph("a").unwrap().layers.iter().find(|l| l.is_background_layer()).unwrap();
+        let image = layer.info.image.as_ref().unwrap();
+        let folder = if file.ends_with("ufo") { dir.join(file).join("images") } else { dir.clone() };
+        let opened = scan_view::opened(&std::fs::read(folder.join(image.path.as_ref().unwrap())).unwrap(), 1).unwrap();
+        let (shown, place) = scan_view::finished(font, image, &opened, 1e7).unwrap();
+        let inked = (0..shown.width * shown.height).filter(|i| {
+            let pixel = &shown.pixels[*i as usize * 4..][..4];
+            pixel[0] < 128 && pixel[3] > 128
+        });
+        let place = place.affine();
+        let pixels = inked.map(|i| (f64::from(i % shown.width), f64::from(shown.height - 1 - i / shown.width)));
+        let ink =
+            pixels.map(|(x, y)| Rect::from_points(place * Point::new(x, y), place * Point::new(x + 1.0, y + 1.0))).reduce(|a, b| a.union(b)).unwrap();
+        let drawn = outline(font, "a");
+        let off = [ink.x0 - drawn.x0, ink.y0 - drawn.y0, ink.x1 - drawn.x1, ink.y1 - drawn.y1];
+        // A pixel is three units.
+        assert!(off.iter().all(|by| by.abs() <= 3.5), "{file}: the ink lies at {ink:?}, the outline at {drawn:?}");
     }
 }
 

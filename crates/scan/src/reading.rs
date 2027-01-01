@@ -13,17 +13,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use glyphcraft_geom::{BezPath, Point, Rect};
+use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
 
+use crate::adjust::{self, Step};
 use crate::average::ink_level;
 use crate::ink::{self, Ink, TALLEST};
 pub use crate::letters::Side;
-use crate::letters::{Atom, Bits, Row, stroke};
+use crate::letters::{Atom, Bits, Candidate, Row, stroke};
 use crate::lines::{Baseline, lines};
 use crate::names::{self, Alone, Known, Laid, Model, Named, Names, Sample, Shape, Slot};
 use crate::page::{self, Page};
-use crate::raster::{Field, distances};
-use crate::{Error, Kind, Picture, progress};
+use crate::raster::{Field, distances, each_part};
+use crate::{Error, Kind, Picture, outline, progress};
 
 /// From this doubt on a letter is shown as doubtful.
 pub const DOUBTFUL: f64 = 0.5;
@@ -42,6 +43,9 @@ const FEW_LINES: usize = 4;
 /// Paper kept around a letter, and how far its soft edge reaches, in x-heights.
 const MARGIN: f64 = 0.2;
 const SOFT: f64 = 0.1;
+
+/// How far the line around a letter may stray from where its area ends, in x-heights: larger gives fewer nodes.
+const ROUGH: f64 = 0.03;
 
 /// A box drawn by the person takes a connected part of the ink whole from this share of it on.
 const MOST_OF_A_PART: f64 = 0.7;
@@ -117,6 +121,28 @@ pub struct Cut {
     pub right_cut: Option<Point>,
     /// Height of the type in pixels of `picture`, for `average` and `outline`.
     pub type_px: f64,
+    /// From a place on the page to the same place in `picture`, in pixels from the bottom left.
+    pub from_page: Affine,
+}
+
+/// The scan behind a picture of a letter.
+#[derive(Clone, Debug)]
+pub struct Behind {
+    /// The number of its page.
+    pub scan: usize,
+    /// The place of the scan, in pixels from its top left, that the page is straightened around: the middle of the letter.
+    pub pivot: Point,
+    /// From a place of the scan as it is shown then to the same place in the picture, in pixels from the bottom left.
+    pub place: Affine,
+    /// Closed paths around what belongs to the letter, in pixels of the picture.
+    pub mask: BezPath,
+}
+
+impl Behind {
+    /// For a picture that is this one moved by `by`.
+    pub fn moved(self, by: Affine) -> Behind {
+        Behind { place: by * self.place, mask: by * self.mask, ..self }
+    }
 }
 
 /// Where a letter stands: page, line, letter from the left.
@@ -323,9 +349,13 @@ impl Reading {
         if self.scans.len() >= MOST_SCANS {
             return Err(Error::BadSetting("at most 200 pages are read together"));
         }
-        let straight = Arc::new(progress::part(0.0, 0.3, || page::page(&picture, &page, cancel))?);
-        let called = called.and_then(|name| self.names.given(name));
-        let scan = progress::part(0.3, 0.95, || self.read(Arc::new(picture), Wanted { page, ink, called }, straight, cancel))?;
+        let (picture, called) = (Arc::new(picture), called.and_then(|name| self.names.given(name)));
+        let read = |page: page::Settings| {
+            let straight = Arc::new(progress::part(0.0, 0.3, || page::page(&picture, &page, cancel))?);
+            progress::part(0.3, 0.95, || self.read(Arc::clone(&picture), Wanted { page, ink, called }, straight, cancel))
+        };
+        let invert = page.invert.unwrap_or_else(|| page::is_light_on_dark(&picture));
+        let scan = read(page::Settings { invert: Some(invert), ..page })?;
         self.scans.push(scan);
         let n = self.scans.len() - 1;
         self.name_again(n, None);
@@ -429,7 +459,7 @@ impl Reading {
         if ink.alone && ((page.angle - angle).abs() > 1e-6 || page.tilt != (0.0, 0.0)) {
             // Only lines of text show how far a page is turned and tilted: the slant of a letter is its own, and so are the
             // sides of an A.
-            page = Arc::new(page::page(&picture, &page::Settings { angle: Some(angle), keep_tilt: true }, cancel)?);
+            page = Arc::new(page::page(&picture, &page::Settings { angle: Some(angle), keep_tilt: true, ..page_settings }, cancel)?);
             ink = ink::ink(&page, self.kind, &ink_settings, cancel)?;
         }
         let stroke = stroke(&ink);
@@ -873,6 +903,52 @@ impl Reading {
         all.get(all.len() / 2).copied().unwrap_or(1.0)
     }
 
+    /// Width and height of the scan of a page in pixels.
+    pub fn size(&self, scan: usize) -> Option<(u32, u32)> {
+        self.scans.get(scan).map(|s| (s.picture.width, s.picture.height))
+    }
+
+    /// What shows the scan of a page as it is read, the first one applied first: straight, dark on light, on white paper, with
+    /// half of full ink in the middle between black and white.
+    pub fn steps(&self, scan: usize) -> Vec<Step> {
+        let Some(s) = self.scans.get(scan) else { return Vec::new() };
+        let mut out = Vec::new();
+        if s.page.angle != 0.0 || s.page.tilt != (0.0, 0.0) {
+            out.push(Step::Straighten(s.page.straighten()));
+        }
+        if s.page_settings.invert == Some(true) {
+            out.push(Step::Invert);
+        }
+        out.push(Step::EvenPaper);
+        let percent = |v: f64| (v * 100.0).round() / 100.0;
+        let black = percent(1.0 - s.ink.level().min(1.5 * s.ink.threshold)).clamp(0.0, 0.98);
+        out.push(Step::Levels { black, white: percent(1.0 - s.ink.threshold / 2.0).clamp(black + 0.01, 1.0) });
+        out
+    }
+
+    /// The scan behind `cut`, the letter at `place`.
+    pub fn behind(&self, place: Place, cut: &Cut, cancel: &dyn Fn() -> bool) -> Result<Behind, Error> {
+        let (scan, line, letter) = place;
+        let s = self.scans.get(scan).ok_or(Error::Empty)?;
+        let l = s.lines.get(line).ok_or(Error::Empty)?;
+        let seen = l.letters.get(letter).ok_or(Error::Empty)?;
+        let c = l.named.get(letter).and_then(|named| l.row.candidates.get(named.candidate)).ok_or(Error::Empty)?;
+        let region = Region::of(s, l, c);
+        let mask = match region.outline(l.row.x_height, cancel) {
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Ok(mask) if !mask.elements().is_empty() => {
+                // The rows of joined writing are slid on the work page.
+                let (by, lean) = (s.ink.scale.recip(), s.ink.lean);
+                let on_work = Affine::new([1.0, 0.0, 0.0, -1.0, region.x as f64, (region.y + region.near.h) as f64]);
+                Affine::new([by, 0.0, -lean * by, by, 0.0, 0.0]) * on_work * mask
+            }
+            // Without a mask the whole page would show.
+            _ => seen.bounds.inflate(SOFT * l.row.x_height / s.ink.scale, SOFT * l.row.x_height / s.ink.scale).to_path(0.1),
+        };
+        let pivot = s.page.to_scan(seen.bounds.center());
+        Ok(Behind { scan, pivot, place: cut.from_page * adjust::from_page(&s.page, pivot).inverse(), mask: cut.from_page * mask })
+    }
+
     /// A letter cut out of its page, its type brought to `x_height` pixels.
     pub fn cut(&self, (scan, line, letter): Place, x_height: f64) -> Result<Cut, Error> {
         let s = self.scans.get(scan).ok_or(Error::Empty)?;
@@ -885,7 +961,68 @@ impl Reading {
         if !(x_height.is_finite() && (2.0..=4000.0).contains(&x_height)) {
             return Err(Error::BadSetting("the x-height in pixels must be from 2 to 4000"));
         }
-        // The ink of the letter and of all others around it, on the work page.
+        let region = Region::of(s, l, c);
+        // The cut-out in pixels of the page.
+        let margin = MARGIN * own_x;
+        let ink = &s.page.ink;
+        let left = (seen.bounds.x0 - margin).floor().max(0.0) as u32;
+        let top = (seen.bounds.y0 - margin).floor().max(0.0) as u32;
+        let right = ((seen.bounds.x1 + margin).ceil().max(0.0) as u32).min(ink.width());
+        let bottom = ((seen.bounds.y1 + margin).ceil().max(0.0) as u32).min(ink.height());
+        let (pw, ph) = (right.saturating_sub(left).max(1), bottom.saturating_sub(top).max(1));
+        let mut out = Field::new(pw as usize, ph as usize, 0.0);
+        for y in 0..ph {
+            for x in 0..pw {
+                let (u, v) = s.ink.from_page(Point::new(f64::from(left + x) + 0.5, f64::from(top + y) + 0.5));
+                if region.has((u - region.x as f64).floor(), (v - region.y as f64).floor()) {
+                    let at = (top + y) as usize * ink.width() as usize + (left + x) as usize;
+                    out.set(x as usize, y as usize, f32::from(ink.ink().get(at).copied().unwrap_or(0)) / 255.0);
+                }
+            }
+        }
+        // Pale ink is brought to full ink: the steps after this one know no page.
+        let level = ink_level(&out, 0.6 * s.ink.threshold as f32, 0.1);
+        out.v.iter_mut().for_each(|v| *v = (*v / level).min(1.0));
+        let mut zoom = x_height / own_x;
+        if (zoom - 1.0).abs() < 0.02 {
+            zoom = 1.0;
+        }
+        let scaled = out.scaled(zoom);
+        let picture = Picture::new(scaled.w as u32, scaled.h as u32, scaled.v.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect())?;
+        let height = f64::from(picture.height());
+        let place = |p: Point| Point::new((p.x - f64::from(left)) * zoom, height - (p.y - f64::from(top)) * zoom);
+        // The sides of the picture are whole pixels, so that it is a little larger or smaller than `zoom` says: what is in its
+        // middle lies where the page has it.
+        let (middle, on_page) = (
+            Vec2::new(f64::from(picture.width()), height) / 2.0,
+            Vec2::new(f64::from(left) + f64::from(pw) / 2.0, f64::from(top) + f64::from(ph) / 2.0),
+        );
+        let from_page = Affine::translate(middle) * Affine::new([zoom, 0.0, 0.0, -zoom, 0.0, 0.0]) * Affine::translate(-on_page);
+        Ok(Cut {
+            from_page,
+            anchor: place(seen.anchor),
+            cut: seen.left_cut.is_some() || seen.right_cut.is_some(),
+            left_cut: seen.left_cut.map(place),
+            right_cut: seen.right_cut.map(place),
+            type_px: own_x * zoom * TYPE_PER_X,
+            picture,
+        })
+    }
+}
+
+/// What belongs to a letter, on the work page: all that is nearer to its ink than to that of its neighbors, within reach.
+struct Region {
+    /// The top left of the area in which it lies.
+    x: usize,
+    y: usize,
+    near: Field,
+    far: Field,
+    reach: f32,
+}
+
+impl Region {
+    fn of(s: &Scan, l: &Lined, c: &Candidate) -> Region {
+        // The ink of the letter and of all others around it.
         let atoms = l.row.atoms.get(c.first..=c.last).unwrap_or_default();
         let reach = SOFT * l.row.x_height;
         let pad = reach.ceil() as usize + 2;
@@ -910,48 +1047,41 @@ impl Reading {
             .collect();
         let near = Field { w, h, v: distances(&mine, w, true) };
         let far = Field { w, h, v: distances(&other, w, true) };
-        // The cut-out in pixels of the page.
-        let margin = MARGIN * own_x;
-        let ink = &s.page.ink;
-        let left = (seen.bounds.x0 - margin).floor().max(0.0) as u32;
-        let top = (seen.bounds.y0 - margin).floor().max(0.0) as u32;
-        let right = ((seen.bounds.x1 + margin).ceil().max(0.0) as u32).min(ink.width());
-        let bottom = ((seen.bounds.y1 + margin).ceil().max(0.0) as u32).min(ink.height());
-        let (pw, ph) = (right.saturating_sub(left).max(1), bottom.saturating_sub(top).max(1));
-        let mut out = Field::new(pw as usize, ph as usize, 0.0);
-        for y in 0..ph {
-            for x in 0..pw {
-                let (u, v) = s.ink.from_page(Point::new(f64::from(left + x) + 0.5, f64::from(top + y) + 0.5));
-                let (i, j) = ((u - x0 as f64).floor(), (v - y0 as f64).floor());
-                if i < 0.0 || j < 0.0 || i >= w as f64 || j >= h as f64 {
-                    continue;
-                }
-                let (own, others) = (near.get(i as isize, j as isize), far.get(i as isize, j as isize));
-                if f64::from(own) <= reach && own < others {
-                    let at = (top + y) as usize * ink.width() as usize + (left + x) as usize;
-                    out.set(x as usize, y as usize, f32::from(ink.ink().get(at).copied().unwrap_or(0)) / 255.0);
-                }
+        Region { x: x0, y: y0, near, far, reach: reach as f32 }
+    }
+
+    /// Whether the pixel `(i, j)` of the area belongs to the letter.
+    fn has(&self, i: f64, j: f64) -> bool {
+        if i < 0.0 || j < 0.0 || i >= self.near.w as f64 || j >= self.near.h as f64 {
+            return false;
+        }
+        let (own, others) = (self.near.get(i as isize, j as isize), self.far.get(i as isize, j as isize));
+        own <= self.reach && own < others
+    }
+
+    /// Closed paths around it, in pixels of the area from the bottom left. A counter without other ink belongs to the letter.
+    fn outline(&self, x_height: f64, cancel: &dyn Fn() -> bool) -> Result<BezPath, Error> {
+        let (w, h) = (self.near.w, self.near.h);
+        let mut mask: Vec<bool> = (0..w * h).map(|i| self.has((i % w.max(1)) as f64, (i / w.max(1)) as f64)).collect();
+        let mut holes = Vec::new();
+        each_part(&mask, w, false, false, &mut |part| {
+            let edge = part.iter().any(|i| i % w == 0 || i % w == w - 1 || i / w == 0 || i / w == h - 1);
+            if !edge && part.iter().all(|i| self.far.v.get(*i).is_some_and(|far| *far > 0.0)) {
+                holes.extend_from_slice(part);
+            }
+        });
+        for i in holes {
+            if let Some(m) = mask.get_mut(i) {
+                *m = true;
             }
         }
-        // Pale ink is brought to full ink: the steps after this one know no page.
-        let level = ink_level(&out, 0.6 * s.ink.threshold as f32, 0.1);
-        out.v.iter_mut().for_each(|v| *v = (*v / level).min(1.0));
-        let mut zoom = x_height / own_x;
-        if (zoom - 1.0).abs() < 0.02 {
-            zoom = 1.0;
-        }
-        let scaled = out.scaled(zoom);
-        let picture = Picture::new(scaled.w as u32, scaled.h as u32, scaled.v.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect())?;
-        let height = f64::from(picture.height());
-        let place = |p: Point| Point::new((p.x - f64::from(left)) * zoom, height - (p.y - f64::from(top)) * zoom);
-        Ok(Cut {
-            anchor: place(seen.anchor),
-            cut: seen.left_cut.is_some() || seen.right_cut.is_some(),
-            left_cut: seen.left_cut.map(place),
-            right_cut: seen.right_cut.map(place),
-            type_px: own_x * zoom * TYPE_PER_X,
-            picture,
-        })
+        let ink = mask.iter().map(|m| if *m { 255 } else { 0 }).collect();
+        // One unit is a pixel.
+        let size = x_height * TYPE_PER_X;
+        let scale = outline::Scale { type_px: size, type_units: size, origin: Point::ZERO };
+        let settings = outline::Settings { tolerance: Some(ROUGH * x_height), speck: Some(1.0), ..outline::Settings::default() };
+        let traced = outline::trace(&Picture::new(w as u32, h as u32, ink)?, &scale, &settings, cancel)?;
+        Ok(traced.paths.into_iter().flatten().collect())
     }
 }
 
@@ -1153,6 +1283,42 @@ mod tests {
         });
         assert_eq!(r.compare_with(0, 4.0, letters), 9);
         r
+    }
+
+    /// If this breaks, the scan behind a letter lies beside its outline, or shows a piece of the next letter.
+    #[test]
+    fn the_scan_lies_where_the_drawing_has_its_ink() {
+        let picture = page();
+        let pixels = picture.ink.iter().flat_map(|ink| [255 - ink, 255 - ink, 255 - ink, 255]).collect();
+        let scan = adjust::Scan::new(picture.width, picture.height, pixels).unwrap();
+        for kind in [Kind::Print, Kind::Handwriting] {
+            let mut r = with_letters();
+            r.kind = kind;
+            r.add(picture.clone(), Default::default(), Default::default(), GO_ON).unwrap();
+            let print = kind == Kind::Print;
+            for name in ["n", "d", "p"] {
+                let examples = if print { Vec::new() } else { r.examples()[name][..1].to_vec() };
+                let choice = crate::drawn::Choice { name: name.into(), average: print, examples };
+                let drawn = crate::drawn::draw(&r, &choice, None, &[1.0], GO_ON).unwrap().remove(0);
+                let (w, h) = (drawn.picture.width, drawn.picture.height);
+                let behind = drawn.behind.unwrap();
+                let back = behind.place.inverse();
+                let area = Rect::from_points(back * Point::new(0.0, 0.0), back * Point::new(f64::from(w), f64::from(h)));
+                let mut part = scan.part(&r.steps(0), behind.pivot, area, (w, h), &|| false).unwrap();
+                let mut lines: Vec<Vec<Point>> = Vec::new();
+                glyphcraft_geom::flatten(back * behind.mask, 0.1, |el| match el {
+                    glyphcraft_geom::PathEl::MoveTo(p) => lines.push(vec![p]),
+                    glyphcraft_geom::PathEl::LineTo(p) => lines.last_mut().unwrap().push(p),
+                    _ => {}
+                });
+                part.cut(&lines, GO_ON).unwrap();
+                let shown = part.ink().unwrap();
+                let apart: f64 = shown.ink.iter().zip(&drawn.picture.ink).map(|(a, b)| f64::from(a.abs_diff(*b))).sum();
+                let apart = apart / drawn.picture.ink.iter().map(|ink| f64::from(*ink)).sum::<f64>();
+                // A stroke is 7 pixels wide: one pixel beside it is more than a quarter.
+                assert!(apart < 0.18, "{kind:?} {name}: {apart}");
+            }
+        }
     }
 
     #[test]

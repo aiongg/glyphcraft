@@ -20,6 +20,7 @@ use glyphcraft_imagery::{Rgba8, to_png};
 use glyphcraft_model::{Adjustment, AdjustmentKind, Font, Image, Layer, LayerSide, Renamed, Transform, is_ufo_family};
 use glyphcraft_scan::adjust::{Lies, MAX_PART, Part, Scan, Step, Straighten};
 
+pub use crate::cmd::image::PDF_PIXELS_PER_POINT;
 use crate::{Result, work};
 
 /// How far, in pixels of the scan, the lines of a mask may be from its curves.
@@ -131,6 +132,27 @@ fn step(one: &Adjustment) -> Step {
             Some([lean, flat]) => Straighten { angle, tilt: (across, down), lean, flat },
             None => Straighten::typed(angle, (across, down)),
         }),
+    }
+}
+
+/// An id for the page `image` shows, by what its file holds, so that two fonts of one scan give it the same one.
+pub fn new_id(font: &Font, image: &Image) -> String {
+    let file = crate::links::Linked::of(image).map(|linked| linked.sum).or_else(|| image.path.clone()).unwrap_or_default();
+    let sum = crate::links::sum_of(format!("{file}#{}", image.page.unwrap_or(1)).as_bytes());
+    let stem: String = sum.chars().take(12).collect();
+    let mut names = std::iter::once(stem.clone()).chain((2..).map(|n| format!("{stem}-{n}")));
+    names.find(|id| font.scans.iter().all(|page| page.id != *id)).unwrap_or(stem)
+}
+
+/// A step as a font holds it.
+pub fn kind_of(step: &Step) -> AdjustmentKind {
+    match *step {
+        Step::Levels { black, white } => AdjustmentKind::Levels { black, white },
+        Step::Invert => AdjustmentKind::Invert,
+        Step::EvenPaper => AdjustmentKind::EvenPaper,
+        Step::Straighten(Straighten { angle, tilt: (across, down), lean, flat }) => {
+            AdjustmentKind::Straighten { angle, tilt: [across, down], photo: Some([lean, flat]) }
+        }
     }
 }
 

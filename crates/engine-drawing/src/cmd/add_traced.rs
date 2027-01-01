@@ -1,10 +1,11 @@
-//! Finished drawings of letters into the font: traced ones, each with the picture it was made from behind it.
+//! Finished drawings of letters into the font: traced ones, each with the scan it was made from behind it, or with a picture.
 //! Command: `glyph.addTraced`. The command of the whole way, from pages to letters, ends in [`add`] too.
 //!
 //! | Step | Function |
 //! |---|---|
 //! | The glyph of a letter of the page, and of its further drawings | [`glyph_of`], [`alternate`] |
 //! | What happens to each drawing | [`plan`] |
+//! | The scans: links, and how their pages are cleaned up | [`link`], [`records`] |
 //! | The pictures' files | [`crate::own_pictures`] |
 //! | All of it as one step of Undo | [`add`] |
 
@@ -16,11 +17,12 @@ use glyphcraft_features::turns::{self, Turning};
 use glyphcraft_geom::{BezPath, Point, Rect, Shape as _, Vec2, round_to_grid};
 use glyphcraft_model::glyphdata::{GlyphData, code_point_name};
 use glyphcraft_model::{
-    Anchor, Extra, FileStore, Font, Glyph, Image, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape, Transform,
-    insert_by_sort_key,
+    Adjustment, AdjustmentKind, Anchor, FileStore, Font, Glyph, Image, Layer, LayerSide, MAX_ADJUSTMENTS, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN,
+    MAX_OUTLINE_ELEMENTS, Mask, Path, ScanPage, Shape, Transform, insert_by_sort_key,
 };
 use glyphcraft_pathops::contours_from_bez;
-use glyphcraft_scan::{Picture, forms};
+use glyphcraft_scan::drawn::Lying;
+use glyphcraft_scan::forms;
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization as _;
 
@@ -38,13 +40,17 @@ pub const ID: &str = "glyph.addTraced";
 const MAX_DRAWINGS: usize = 20_000;
 /// Most nodes of all of them.
 const MAX_NODES: usize = 4_000_000;
+/// Most pages they were found on.
+const MAX_PAGES: usize = 1_000;
+/// Two pages lie alike when their numbers differ by less: percent in a command are shares in the font.
+const ALIKE: f64 = 1e-9;
 /// Most bytes of all their pictures.
 const MAX_PICTURES: usize = 1 << 30;
 /// The room beside a letter without one, as a share of the em.
 const USUAL_ROOM: f64 = 0.05;
 /// Alternates are stylistic sets as long as those have numbers.
 const LAST_SET: usize = 20;
-/// The name of the background with the picture.
+/// The name of the background with the scan or the picture.
 const SCAN: &str = "Scan";
 /// Ligatures with a character of their own.
 const LIGATURES: [(&str, u32); 5] = [("ff", 0xFB00), ("fi", 0xFB01), ("fl", 0xFB02), ("ffi", 0xFB03), ("ffl", 0xFB04)];
@@ -55,10 +61,11 @@ pub fn specs() -> Vec<CommandSpec> {
         "Add Traced Letters",
         [],
         None,
-        "{drawings: [{name: string (the letter as the page has it: \"a\", \"fi\"; \"a.sc\" a small capital, \"1.osf\" an old-style figure, \"T.initial\" an initial), outline: SVG path data (y up, in units, (0, 0) = the letter's anchor on the baseline), picture?: {png: base64, anchor: [x, y] (in pixels from the bottom left), unitsPerPixel: number}, left?, right?: number (sidebearings; default: 5 % of the em), leftCut?, rightCut?: [x, y] (where joined writing was cut from its neighbours, in units from the anchor: the anchors `entry` and `exit`)}], master?: id (default: the first), existing?: \"keep\" | \"replace\" | \"background\" (default: keep; what happens to glyphs that are drawn in this master), alternatesInTurn?: bool (default: false; rules in `calt` give a letter with several drawings another one each time it comes again), space?: number (width of the space, where the font has none or nothing is drawn yet)} put finished drawings into the font as one step of Undo. The first drawing of a name is the glyph, the next ones its alternates a.ss01, a.ss02… Each picture lies on a locked background layer exactly behind its outline. With `background` outline and picture go behind the glyph and it stays as it is. Only `master` is drawn in; locked glyphs are kept → {added: [names], replaced: [names], background: [names], kept: [names], count, folder?: path of the pictures}",
+        "{drawings: [{name: string (the letter as the page has it: \"a\", \"fi\"; \"a.sc\" a small capital, \"1.osf\" an old-style figure, \"T.initial\" an initial), outline: SVG path data (y up, in units, (0, 0) = the letter's anchor on the baseline), scan?: {page: number (its place in `pages`, from 0), position: [x, y] (the lower left corner of the file before its page is straightened), scale: units for one pixel of the file, or for one point of a PDF, pivot: [x, y] (what the page is straightened around), mask: SVG path data (closed paths: what shows of the scan)} (all in units from the anchor), picture?: {png: base64, anchor: [x, y] (in pixels from the bottom left), unitsPerPixel: number} (in place of `scan`), left?, right?: number (sidebearings; default: 5 % of the em), leftCut?, rightCut?: [x, y] (where joined writing was cut from its neighbours, in units from the anchor: the anchors `entry` and `exit`)}], pages?: [{file: path of a scan, page?: number (of a PDF, from 1), adjustments?: [{kind: \"levels\" | \"invert\" | \"evenPaper\" | \"straighten\", black?, white?: percent, angle?: degrees, tilt?: [across, down] (percent), photo?: [lean, height]}] (the first one applied comes first; where the font straightens the page in the same way already, its own stay)}], master?: id (default: the first), existing?: \"keep\" | \"replace\" | \"background\" (default: keep; what happens to glyphs that are drawn in this master), alternatesInTurn?: bool (default: false; rules in `calt` give a letter with several drawings another one each time it comes again), space?: number (width of the space, where the font has none or nothing is drawn yet)} put finished drawings into the font as one step of Undo. The first drawing of a name is the glyph, the next ones its alternates a.ss01, a.ss02… Each scan is linked, and lies locked on a background layer exactly behind its outline, as does each picture. With `background` outline and scan go behind the glyph and it stays as it is. Only `master` is drawn in; locked glyphs are kept → {added: [names], replaced: [names], background: [names], kept: [names], count, folder?: path of the pictures}",
         has_doc,
         add_traced
-    )]
+    )
+    .files(const { &[FileParam::read("pages[].file")] })]
 }
 
 /// What happens to a letter whose glyph is drawn already.
@@ -81,13 +88,28 @@ impl Existing {
     }
 }
 
-/// The picture behind a drawing.
+/// What lies behind a drawing.
 #[derive(Clone, Debug)]
-pub struct Behind {
-    pub png: Arc<[u8]>,
-    /// `(0, 0)` of the outline, in pixels from the bottom left.
-    pub anchor: Point,
-    pub units_per_pixel: f64,
+pub enum Behind {
+    /// A picture of its own.
+    Picture {
+        png: Arc<[u8]>,
+        /// `(0, 0)` of the outline, in pixels from the bottom left.
+        anchor: Point,
+        units_per_pixel: f64,
+    },
+    /// The page it was found on, by its place among the [`Scanned`].
+    Scan(Lying),
+}
+
+/// A page on which drawings were found.
+#[derive(Clone, Debug)]
+pub struct Scanned {
+    pub file: String,
+    /// The page of a PDF, from 1.
+    pub page: u32,
+    /// The first one applied comes first.
+    pub adjustments: Vec<AdjustmentKind>,
 }
 
 /// One finished drawing of a letter.
@@ -96,7 +118,7 @@ pub struct Drawing {
     /// A name of [`glyphcraft_scan::reading::Reading::examples`].
     pub name: String,
     pub outline: BezPath,
-    pub picture: Option<Behind>,
+    pub behind: Option<Behind>,
     pub left: Option<f64>,
     pub right: Option<f64>,
     pub left_cut: Option<Point>,
@@ -113,11 +135,15 @@ pub struct Options {
     pub in_turn: bool,
 }
 
-/// Ink on paper as a gray PNG file. The paper is white: black ink alone would not be seen on a dark canvas.
-pub fn png_of(picture: &Picture) -> Result<Arc<[u8]>> {
-    let pixels = picture.ink().iter().flat_map(|ink| [255 - ink, 255 - ink, 255 - ink, 255]).collect();
-    let image = glyphcraft_imagery::Rgba8 { width: picture.width(), height: picture.height(), pixels };
-    glyphcraft_imagery::to_png(&image).map(Arc::from).map_err(|e| EngineError::Io(e.to_string()))
+/// The path of `file` as the font stores it.
+pub fn stored_path(s: &Session, file: &str) -> Result<String> {
+    let wrong = |why: String| EngineError::Io(format!("{file}: {why}"));
+    let full = if cfg!(target_arch = "wasm32") {
+        file.to_owned()
+    } else {
+        std::path::absolute(file).map_err(|e| wrong(e.to_string()))?.to_string_lossy().into_owned()
+    };
+    s.stored_image_path(&full).ok_or_else(|| wrong("this is not a usable path".into()))
 }
 
 fn add_traced(s: &mut Session, v: &Value) -> Result<Value> {
@@ -132,13 +158,62 @@ fn add_traced(s: &mut Session, v: &Value) -> Result<Value> {
         let drawing = read(one, &mut bytes).map_err(|why| p.bad(format!("drawing {}: {why}", n + 1)))?;
         drawings.push(drawing);
     }
+    let given = p.opt_array("pages")?.map(Vec::as_slice).unwrap_or_default();
+    if given.len() > MAX_PAGES {
+        return Err(p.bad(format!("more than {MAX_PAGES} pages")));
+    }
+    let pages =
+        given.iter().enumerate().map(|(n, one)| page(one).map_err(|why| p.bad(format!("page {n}: {why}")))).collect::<Result<Vec<Scanned>>>()?;
     let options = Options {
         master: p.opt_str("master")?.map(str::to_owned),
         existing: Existing::read(&p)?,
         space: p.opt_f64("space")?,
         in_turn: p.bool_or("alternatesInTurn", false)?,
     };
-    add(s, &p, drawings, &options)
+    add(s, &p, drawings, &pages, &options)
+}
+
+fn page(v: &Value) -> std::result::Result<Scanned, String> {
+    let page = match v.get("page").filter(|v| !v.is_null()) {
+        None => 1,
+        Some(page) => page.as_u64().and_then(|page| u32::try_from(page).ok()).filter(|page| *page > 0).ok_or("`page` is a number from 1")?,
+    };
+    let adjustments = match v.get("adjustments").filter(|v| !v.is_null()) {
+        None => Vec::new(),
+        Some(list) => list.as_array().ok_or("`adjustments` is a list")?.iter().map(adjustment).collect::<std::result::Result<Vec<_>, _>>()?,
+    };
+    if adjustments.len() > MAX_ADJUSTMENTS {
+        return Err(format!("a page has at most {MAX_ADJUSTMENTS} adjustments"));
+    }
+    let file = v.get("file").and_then(Value::as_str).ok_or("`file` is missing")?;
+    Ok(Scanned { file: file.to_owned(), page, adjustments })
+}
+
+fn adjustment(v: &Value) -> std::result::Result<AdjustmentKind, String> {
+    let number = |key: &str, usual: f64| match v.get(key).filter(|v| !v.is_null()) {
+        None => Ok(usual),
+        Some(v) => v.as_f64().ok_or_else(|| format!("`{key}` is a number")),
+    };
+    let pair = |key: &str| match v.get(key).filter(|v| !v.is_null()) {
+        None => Ok(None),
+        Some(v) => match v.as_array().map(|list| list.iter().map(Value::as_f64).collect::<Vec<_>>()).as_deref() {
+            Some([Some(a), Some(b)]) => Ok(Some([*a, *b])),
+            _ => Err(format!("`{key}` is a list of two numbers")),
+        },
+    };
+    let kind = match v.get("kind").and_then(Value::as_str) {
+        Some("levels") => AdjustmentKind::Levels { black: number("black", 0.0)? / 100.0, white: number("white", 100.0)? / 100.0 },
+        Some("invert") => AdjustmentKind::Invert,
+        Some("evenPaper") => AdjustmentKind::EvenPaper,
+        Some("straighten") => AdjustmentKind::Straighten {
+            angle: number("angle", 0.0)?,
+            tilt: pair("tilt")?.unwrap_or_default().map(|tilt| tilt / 100.0),
+            photo: pair("photo")?,
+        },
+        _ => return Err("the `kind` of an adjustment is \"levels\", \"invert\", \"evenPaper\" or \"straighten\"".into()),
+    };
+    kind.check()?;
+    Ok(kind)
 }
 
 fn read(v: &Value, bytes: &mut usize) -> std::result::Result<Drawing, String> {
@@ -156,6 +231,21 @@ fn read(v: &Value, bytes: &mut usize) -> std::result::Result<Drawing, String> {
     };
     let text = |key: &str| v.get(key).and_then(Value::as_str).ok_or_else(|| format!("`{key}` is missing"));
     let outline = BezPath::from_svg(text("outline")?).map_err(|e| format!("`outline`: {e}"))?;
+    let scan = match v.get("scan").filter(|v| !v.is_null()) {
+        None => None,
+        Some(scan) => {
+            let point = |key: &str| pair(scan.get(key), key)?.ok_or_else(|| format!("`scan` has no `{key}`"));
+            let page = scan.get("page").and_then(Value::as_u64).and_then(|page| usize::try_from(page).ok());
+            let mask = scan.get("mask").and_then(Value::as_str).ok_or("`scan` has no `mask`")?;
+            Some(Behind::Scan(Lying {
+                scan: page.ok_or("`scan` has no `page`")?,
+                position: point("position")?,
+                scale: number(scan, "scale")?.filter(|scale| *scale > 0.0).ok_or("`scale` is more than 0")?,
+                pivot: point("pivot")?,
+                mask: BezPath::from_svg(mask).map_err(|e| format!("`mask`: {e}"))?,
+            }))
+        }
+    };
     let picture = match v.get("picture").filter(|v| !v.is_null()) {
         None => None,
         Some(picture) => {
@@ -171,13 +261,13 @@ fn read(v: &Value, bytes: &mut usize) -> std::result::Result<Drawing, String> {
             }
             let units_per_pixel = number(picture, "unitsPerPixel")?.filter(|u| *u > 0.0).ok_or("`unitsPerPixel` is more than 0")?;
             let anchor = pair(picture.get("anchor"), "anchor")?.ok_or("`picture` has no `anchor`")?;
-            Some(Behind { png: Arc::from(png), anchor, units_per_pixel })
+            Some(Behind::Picture { png: Arc::from(png), anchor, units_per_pixel })
         }
     };
     Ok(Drawing {
         name: text("name")?.to_owned(),
         outline,
-        picture,
+        behind: scan.or(picture),
         left: number(v, "left")?,
         right: number(v, "right")?,
         left_cut: pair(v.get("leftCut"), "leftCut")?,
@@ -231,8 +321,15 @@ struct Job {
     width: f64,
     entry: Option<Point>,
     exit: Option<Point>,
-    /// The picture, with where it lies.
-    picture: Option<(Arc<[u8]>, Transform)>,
+    /// The image, and what it shows.
+    behind: Option<(Image, Shown)>,
+}
+
+enum Shown {
+    /// A picture of its own, still without a file.
+    Picture(Arc<[u8]>),
+    /// The page of that place.
+    Scan(usize),
 }
 
 fn drawn<'f>(font: &'f Font, glyph: &str, master: &str) -> Option<&'f Layer> {
@@ -297,7 +394,7 @@ fn ends(layer: &Layer) -> Option<(f64, f64)> {
 }
 
 /// Puts `drawings` into the font of the active document.
-pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Options) -> Result<Value> {
+pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned], options: &Options) -> Result<Value> {
     if drawings.is_empty() {
         return Err(p.bad("`drawings` is empty"));
     }
@@ -342,11 +439,37 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
         if paths.is_empty() {
             return Err(wrong("there is no outline".into()));
         }
-        let picture = one.picture.map(|picture| {
-            let u = picture.units_per_pixel;
-            let pos = (shift.x - picture.anchor.x * u, -picture.anchor.y * u);
-            (picture.png, Transform::Decomposed { pos, scale: (u, u), angle: 0.0, slant: (0.0, 0.0) })
-        });
+        let at = |pos: Point, scale: f64| Transform::Decomposed { pos: (pos + shift).into(), scale: (scale, scale), angle: 0.0, slant: (0.0, 0.0) };
+        let behind = match one.behind {
+            None => None,
+            Some(Behind::Picture { png, anchor, units_per_pixel: by }) => {
+                let image = Image { transform: at(Point::new(-anchor.x * by, -anchor.y * by), by), locked: true, ..Image::default() };
+                Some((image, Shown::Picture(png)))
+            }
+            Some(Behind::Scan(lying)) => {
+                if pages.get(lying.scan).is_none() {
+                    return Err(wrong(format!("`pages` has no page {}", lying.scan)));
+                }
+                let mut mask = Vec::new();
+                for contour in contours_from_bez(&(glyphcraft_geom::Affine::translate(shift) * lying.mask)) {
+                    nodes = nodes.saturating_add(contour.nodes.len());
+                    // A mask smaller than the grid stays as it is: without one the whole page would show.
+                    let path = to_path(&contour, step).map_err(&wrong)?;
+                    mask.extend(if path.is_some() { path } else { to_path(&contour, 0.0).map_err(&wrong)? });
+                }
+                if mask.is_empty() {
+                    return Err(wrong("the mask of its scan encloses nothing".into()));
+                }
+                let image = Image {
+                    transform: at(lying.position, lying.scale),
+                    mask: Some(Mask::new(mask.into_iter().map(Shape::Path).collect())),
+                    pivot: Some((lying.pivot + shift).into()),
+                    locked: true,
+                    ..Image::default()
+                };
+                Some((image, Shown::Scan(lying.scan)))
+            }
+        };
         jobs.push(Job {
             glyph,
             fate,
@@ -355,7 +478,7 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
             width: round_to_grid(start + ink.width() + one.right.unwrap_or(usual), step).max(0.0),
             entry: one.left_cut.map(|at| glyphcraft_geom::round_point(at + shift, step)),
             exit: one.right_cut.map(|at| glyphcraft_geom::round_point(at + shift, step)),
-            picture,
+            behind,
         });
     }
     let new = jobs.iter().filter(|job| font.glyph(&job.glyph).is_none()).count();
@@ -367,9 +490,20 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
     let begun = font.glyphs.iter().any(|g| g.name != ".notdef" && drawn(font, &g.name, &master).is_some());
     let space = options.space.filter(|width| *width > 0.0 && !(begun && there.is_some()));
 
+    let mut links: BTreeMap<usize, Image> = BTreeMap::new();
+    for job in &jobs {
+        if let Some((_, Shown::Scan(at))) = &job.behind
+            && !links.contains_key(at)
+            && let Some(page) = pages.get(*at)
+        {
+            links.insert(*at, link(s, page)?);
+        }
+    }
+
     // A UFO holds its pictures. Beside another font they are files, written before the font names them.
     let in_ufo = s.active().is_some_and(|doc| crate::assets::ImageBase::of(doc).in_ufo);
-    let pictures = jobs.iter().filter_map(|job| Some((job.glyph.as_str(), &job.picture.as_ref()?.0)));
+    let pictures =
+        jobs.iter().filter_map(|job| if let Some((_, Shown::Picture(png))) = &job.behind { Some((job.glyph.as_str(), png)) } else { None });
     let mut store = FileStore::default();
     let mut folder = None;
     let paths: Vec<String> = if in_ufo {
@@ -396,8 +530,15 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
         let mut new: Vec<Glyph> = Vec::new();
         let mut used: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
         let mut paths_of = paths.into_iter();
+        records(font, &mut links, pages);
         for mut job in jobs {
-            let picture = job.picture.take().and_then(|(_, place)| Some((paths_of.next()?, place)));
+            let behind = job.behind.take().and_then(|(image, shown)| match shown {
+                Shown::Picture(_) => Some(Image { path: Some(paths_of.next()?), ..image }),
+                Shown::Scan(at) => {
+                    let Image { path, page, scan, extra, .. } = links.get(&at)?.clone();
+                    Some(Image { path, page, scan, extra, ..image })
+                }
+            });
             job.codes.retain(|code| used.insert(*code));
             let own = names.entry(job.fate).or_default();
             if own.last() != Some(&job.glyph) {
@@ -408,10 +549,10 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
                 if glyph.unicodes.is_empty() {
                     glyph.unicodes = std::mem::take(&mut job.codes);
                 }
-                draw(&mut glyph, &master, job, picture)?;
+                draw(&mut glyph, &master, job, behind)?;
             } else {
                 let mut glyph = fresh_glyph(font, &data, &job.glyph, &job.codes);
-                draw(&mut glyph, &master, job, picture)?;
+                draw(&mut glyph, &master, job, behind)?;
                 new.push(glyph);
             }
         }
@@ -434,7 +575,7 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
         let added: Vec<String> = new.iter().map(|glyph| glyph.name.clone()).collect();
         insert_by_sort_key(font, &data, new)?;
         super::new_parts::ready_marks(font, &data, &added)?;
-        if in_ufo {
+        if !store.0.is_empty() {
             crate::image_carry::settle(font, &store);
         }
         if options.in_turn {
@@ -452,6 +593,56 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, options: &Option
     Ok(reply)
 }
 
+/// An image of `page`: its path, the page and what it remembers of the file.
+fn link(s: &Session, page: &Scanned) -> Result<Image> {
+    let path = stored_path(s, &page.file)?;
+    let facts = s.link_facts(&path);
+    let Some(linked) = facts.linked.as_ref().filter(|_| facts.is_image()) else {
+        let why = facts.trouble.map_or_else(|| "this is no image or PDF".to_owned(), |(_, why)| why);
+        return Err(EngineError::Io(format!("{}: {why}", page.file)));
+    };
+    let mut image = Image { path: Some(path), page: Some(page.page).filter(|page| *page > 1), ..Image::default() };
+    linked.keep(&mut image);
+    Ok(image)
+}
+
+/// How a page is straightened.
+fn straightened<'a>(mut all: impl Iterator<Item = &'a AdjustmentKind>) -> Option<[f64; 5]> {
+    all.find_map(|kind| match *kind {
+        AdjustmentKind::Straighten { angle, tilt: [across, down], photo } => {
+            let [lean, flat] = photo.unwrap_or([0.0, f64::NAN]);
+            Some([angle, across, down, lean, flat])
+        }
+        _ => None,
+    })
+}
+
+/// Names on each of the `links` how its page is cleaned up. Where the font straightens the page in the same way already, it stays as it
+/// is there; another way has a record of its own, since the letters on it lie elsewhere.
+fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned]) {
+    for (at, image) in links {
+        let Some(page) = pages.get(*at) else { continue };
+        let wanted = straightened(page.adjustments.iter());
+        let alike = |own: &ScanPage| match (straightened(own.adjustments.iter().map(|one| &one.kind)), wanted) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.iter().zip(b).all(|(a, b)| (a - b).abs() < ALIKE),
+            _ => false,
+        };
+        let sides = [LayerSide::Foreground, LayerSide::Background];
+        let images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(|layer| sides.into_iter().filter_map(|side| layer.image_on(side)));
+        let known =
+            images.filter(|other| other.same_page(image)).filter_map(|other| font.scan_of(other)).find(|own| alike(own)).map(|own| own.id.clone());
+        if known.is_some() || page.adjustments.is_empty() {
+            image.scan = known;
+            continue;
+        }
+        let id = crate::scan_view::new_id(font, image);
+        let adjustments = (1..).zip(&page.adjustments).map(|(id, kind)| Adjustment { id, hidden: false, kind: *kind }).collect();
+        Arc::make_mut(&mut font.scans).push(ScanPage { id: id.clone(), adjustments });
+        image.scan = Some(id);
+    }
+}
+
 /// Those of `letters` that have alternates take turns, beside the glyphs that do already.
 fn turn(font: &mut Font, letters: &HashSet<String>) {
     let mut turns = turns::read(&font.features).unwrap_or_default();
@@ -467,8 +658,8 @@ fn turn(font: &mut Font, letters: &HashSet<String>) {
     font.features = Arc::new(turns::write(&font.features, &turns, font));
 }
 
-/// Puts the drawing on the master's layer, or behind it, and its picture behind.
-fn draw(glyph: &mut Glyph, master: &str, job: Job, picture: Option<(String, Transform)>) -> Result<()> {
+/// Puts the drawing on the master's layer, or behind it, and its image behind.
+fn draw(glyph: &mut Glyph, master: &str, job: Job, image: Option<Image>) -> Result<()> {
     if glyph.layer(master).is_none() {
         glyph.layers.push(Layer::new(master, job.width));
     }
@@ -492,7 +683,7 @@ fn draw(glyph: &mut Glyph, master: &str, job: Job, picture: Option<(String, Tran
             }
         }
     }
-    if behind.is_empty() && picture.is_none() {
+    if behind.is_empty() && image.is_none() {
         return Ok(());
     }
     let taken = |name: &str| glyph.layers.iter().any(|layer| layer.info.name.as_deref() == Some(name));
@@ -504,16 +695,7 @@ fn draw(glyph: &mut Glyph, master: &str, job: Job, picture: Option<(String, Tran
     layer.info.visible = true;
     layer.make_background(false);
     layer.shapes = behind;
-    layer.info.image = picture.map(|(path, transform)| Image {
-        id: Default::default(),
-        path: Some(path),
-        transform,
-        crop: None,
-        alpha: None,
-        locked: true,
-        extra: Extra::new(),
-        ..Image::default()
-    });
+    layer.info.image = image;
     let at = glyph.layers.iter().rposition(|layer| layer.master == master).map_or(glyph.layers.len(), |at| at + 1);
     glyph.layers.insert(at, layer);
     Ok(())

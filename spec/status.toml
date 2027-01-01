@@ -63,8 +63,8 @@
 "1.5.1" = { engine = "complete", window = "mostly", missing = "Numbers in the control bar; opacity" }
 "1.5.2" = { engine = "mostly", window = "mostly", missing = "The settings of Trace Pages, the outline over the picture first, Replace and Background, the average again" }
 "1.5.3" = { engine = "complete", window = "complete" }
-"1.5.4" = { engine = "mostly", window = "mostly", missing = "The font doesn’t keep the work on a page, and stores a picture per letter instead of the scan with mask and adjustments; joined letters are cut wrongly where a stroke lies over its neighbor; one script for all pages" }
-"1.5.5" = { engine = "mostly", window = "mostly", missing = "Trace Pages makes no mask" }
+"1.5.4" = { engine = "mostly", window = "mostly", missing = "The font doesn’t keep the work on a page; joined letters are cut wrongly where a stroke lies over its neighbor; one script for all pages; on a page with both dark and light letters one kind is read at a time" }
+"1.5.5" = { engine = "complete", window = "complete" }
 "1.5.6" = { engine = "mostly", window = "complete" }
 "1.5.7" = { engine = "complete", window = "mostly", missing = "A turned or mirrored picture stands there as it is in its file; SVG files are listed and not drawn" }
 "2.1.1" = { engine = "complete", window = "complete" }

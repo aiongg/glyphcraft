@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use super::image::{current, layer_targets};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
+use crate::scan_view::new_id;
 
 /// The levels a new adjustment starts with: nothing changes yet.
 const ALL_LEVELS: AdjustmentKind = AdjustmentKind::Levels { black: 0.0, white: 1.0 };
@@ -160,15 +161,6 @@ pub(super) fn join_page(font: &Font, layer: &Layer, image: &mut Image) {
             set_pivot(image, letter_box(font, layer));
         }
     }
-}
-
-/// An id for the page `image` shows, by what its file holds, so that two fonts of one scan give it the same one.
-fn new_id(font: &Font, image: &Image) -> String {
-    let file = crate::links::Linked::of(image).map(|linked| linked.sum).or_else(|| image.path.clone()).unwrap_or_default();
-    let sum = crate::links::sum_of(format!("{file}#{}", image.page.unwrap_or(1)).as_bytes());
-    let stem: String = sum.chars().take(12).collect();
-    let mut names = std::iter::once(stem.clone()).chain((2..).map(|n| format!("{stem}-{n}")));
-    names.find(|id| font.scans.iter().all(|page| page.id != *id)).unwrap_or(stem)
 }
 
 // ── the commands ────────────────────────────────────────────────────────────────────────────────

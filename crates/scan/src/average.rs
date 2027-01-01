@@ -60,6 +60,8 @@ pub struct Average {
     pub used: Vec<bool>,
     /// For each example: its likeness to the average, at most 1.
     pub likeness: Vec<f64>,
+    /// For each example: how far it was slid from where the anchors meet, in pixels of `picture`, y up.
+    pub slid: Vec<Vec2>,
 }
 
 impl Average {
@@ -272,7 +274,14 @@ pub fn average(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) ->
         }
     }
     let ink = reference.v.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
-    Ok(Average { picture: Picture::new(w as u32, h as u32, ink)?, anchor: canvas.anchor, type_px: canvas.type_px, used, likeness: scores })
+    Ok(Average {
+        picture: Picture::new(w as u32, h as u32, ink)?,
+        anchor: canvas.anchor,
+        type_px: canvas.type_px,
+        used,
+        likeness: scores,
+        slid: places.into_iter().map(|by| by.map_or(Vec2::ZERO, |by| Vec2::new(by.x, -by.y))).collect(),
+    })
 }
 
 /// The examples of a letter, best first.
