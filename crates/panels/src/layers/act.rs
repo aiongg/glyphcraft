@@ -20,8 +20,8 @@ pub(super) fn at(here: &Here<'_>, place: &Place, mut params: Value) -> Value {
     if let Some(map) = params.as_object_mut() {
         map.insert("glyph".to_owned(), json!(here.glyph.name));
         map.insert("layer".to_owned(), json!(place.layer));
-        if place.background {
-            map.insert("side".to_owned(), json!("background"));
+        if !place.side().is_outline() {
+            map.insert("side".to_owned(), json!(place.side().as_str()));
         }
     }
     params
@@ -79,7 +79,7 @@ fn go(desk: &mut Desk, stand: &mut Stand, master: &str, place: &Place) {
         && let Some(tab) = desk.tab_mut(id)
     {
         let layer = (place.layer != master).then(|| place.layer.clone());
-        tab.open_drawing(Drawing { layer, background: place.background });
+        tab.open_drawing(Drawing { layer, background: place.background, mask: place.mask });
     }
 }
 
@@ -374,7 +374,7 @@ pub(super) fn set_column(cx: &Cx<'_>, here: &Here<'_>, lines: &[&Line<'_>], lock
         if own.is_empty() {
             continue;
         }
-        let place = Place { layer, background };
+        let place = Place { background, ..Place::front(&layer) };
         if lock {
             steps.push((if on { "path.lockPath" } else { "path.unlockPath" }, at(here, &place, json!({"shapes": own}))));
             continue;
@@ -492,7 +492,7 @@ pub(super) fn put_background(cx: &Cx<'_>, here: &Here<'_>, from: &Place, onto: O
 /// The backgrounds of `master` as they are listed, the one it holds itself first.
 pub(super) fn backgrounds_of(here: &Here<'_>, master: &str) -> Vec<Place> {
     let holds = here.layer(master).is_some_and(|layer| layer.info.background.as_ref().is_some_and(|held| !held.is_empty()));
-    let held = holds.then(|| Place { layer: master.to_owned(), background: true });
+    let held = holds.then(|| Place { background: true, ..Place::front(master) });
     let further = here.drawings(Sort::Background).filter(|layer| layer.master == master && !layer.is_for_all_masters());
     held.into_iter().chain(further.map(|layer| Place::front(&layer.id))).collect()
 }
@@ -558,7 +558,7 @@ pub(super) fn add_color(cx: &Cx<'_>, here: &Here<'_>) {
 
 /// Whether there is nothing in the background that is worked on, so another one would be of no use.
 pub(super) fn in_empty_background(here: &Here<'_>) -> bool {
-    here.background && here.layer(here.open).is_none_or(|layer| layer.info.background.as_ref().is_none_or(|held| held.is_empty()))
+    here.background && !here.mask && here.layer(here.open).is_none_or(|layer| layer.info.background.as_ref().is_none_or(|held| held.is_empty()))
 }
 
 /// Opens a new background. The first one of a drawing is the one it holds itself, which other apps know too.
@@ -567,7 +567,7 @@ pub(super) fn add_background(cx: &Cx<'_>, here: &Here<'_>) {
     let held = layer.is_some_and(|layer| layer.info.background.as_ref().is_some_and(|held| !held.is_empty()));
     let further = here.drawings(Sort::Background).any(|layer| layer.master == here.master && !layer.is_for_all_masters());
     if let Some(layer) = layer.filter(|_| !held && !further) {
-        let (master, place) = (here.master.to_owned(), Place { layer: layer.id.clone(), background: true });
+        let (master, place) = (here.master.to_owned(), Place { background: true, ..Place::front(&layer.id) });
         cx.desk(move |desk, stand| go(desk, stand, &master, &place));
         return;
     }
@@ -603,7 +603,7 @@ pub(super) fn deletion(panel: &Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<V
         if !selection.anchors.is_empty() {
             map.insert("anchors".to_owned(), json!(selection.anchors));
         }
-        if !selection.hints.is_empty() && !here.background {
+        if !selection.hints.is_empty() && here.place().side().is_outline() {
             map.insert("hints".to_owned(), json!(selection.hints));
         }
         (!map.is_empty()).then(|| vec![("edit.delete", at(here, &place, params))])
@@ -613,19 +613,26 @@ pub(super) fn deletion(panel: &Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<V
             let open = || here.layer(here.open).filter(|layer| panel.picked.is_none() && !layer.is_master_layer());
             // The background that is edited, when nothing is selected in it.
             let background = || {
-                let open = panel.picked.is_none() && here.background;
+                let open = panel.picked.is_none() && here.background && !here.mask;
                 open.then(|| vec![("path.clearBackground", json!({"glyph": glyph, "layer": here.open}))])
             };
-            selected().or_else(background).or_else(|| layers(vec![open()?.id.as_str()]))
+            // The mask that is open.
+            let mask = || {
+                let image = Place { mask: false, ..here.place() };
+                (panel.picked.is_none() && here.mask).then(|| vec![("image.deleteMask", at(here, &image, json!({})))])
+            };
+            selected().or_else(mask).or_else(background).or_else(|| layers(vec![open()?.id.as_str()]))
         }
         Some(Key::Layer(id)) => {
             // The drawing of a master goes with its master.
             let layer = here.layer(id).filter(|layer| !layer.is_master_layer());
-            selected().filter(|_| *id == here.open).or_else(|| layers(vec![layer?.id.as_str()]))
+            selected().filter(|_| here.place() == Place::front(id)).or_else(|| layers(vec![layer?.id.as_str()]))
         }
         Some(Key::Background(id)) => {
             let layer = here.layer(id).filter(|layer| layer.info.background.is_some() || (here.background && *id == here.open))?;
-            selected().filter(|_| *id == here.open).or_else(|| Some(vec![("path.clearBackground", json!({"glyph": glyph, "layer": layer.id}))]))
+            selected()
+                .filter(|_| *id == here.open && here.background && !here.mask)
+                .or_else(|| Some(vec![("path.clearBackground", json!({"glyph": glyph, "layer": layer.id}))]))
         }
         Some(Key::Set(range)) if !range.is_empty() => {
             let own = here.glyph.layers.iter().filter(|layer| !layer.is_master_layer() && super::tree::range_of(here, layer) == *range);

@@ -4,9 +4,10 @@
 use std::borrow::Cow;
 
 use egui::{Painter, Pos2};
-use glyphcraft_kit::engine::model::{Font, Glyph, Layer, LayerSide, Path, Shape};
+use glyphcraft_kit::Cx;
+use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Path, Shape};
 use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::state::{Drawing, Tab};
+use glyphcraft_kit::state::Tab;
 use glyphcraft_tools::side_view;
 use kurbo::Affine;
 
@@ -51,9 +52,9 @@ fn way<'a>(font: &'a Font, tab: &Tab, letter: &str, master: &str) -> Option<Way<
     let (mut place, mut around) = (Affine::IDENTITY, Vec::new());
     for inside in tab.inside() {
         let glyph = font.glyph(name)?;
-        let Drawing { layer, background } = inside.around.clone().unwrap_or_default();
-        let id = layer.as_deref().unwrap_or(master);
-        let side = if background { LayerSide::Background } else { LayerSide::Foreground };
+        let drawing = inside.around.clone().unwrap_or_default();
+        let id = drawing.layer.as_deref().unwrap_or(master);
+        let side = drawing.side();
         let layer = side_view(glyph.layers.iter().find(|layer| layer.id == id)?, side);
         let Some(Shape::Component(part)) = layer.shapes.get(inside.shape) else { return None };
         if part.glyph != inside.glyph {
@@ -73,8 +74,13 @@ pub(crate) fn can_open(place: Affine) -> bool {
     size.is_finite() && size > 1e-6
 }
 
-/// Leaves a component whose place in the letter is gone.
+/// Leaves a mask that is gone, and a component whose place in the letter is.
 pub(crate) fn keep(page: &Page<'_>) {
+    if page.cx.in_mask() && mask_gone(page.cx) {
+        page.cx.change_tab(|tab| {
+            tab.go_out();
+        });
+    }
     let open = page.cx.tab().is_some_and(|tab| !tab.inside().is_empty());
     if open && page.worked().is_some_and(|worked| worked.way.is_none()) {
         page.cx.change_tab(|tab| {
@@ -82,6 +88,15 @@ pub(crate) fn keep(page: &Page<'_>) {
             tab.selection = glyphcraft_tools::Selection::new();
         });
     }
+}
+
+/// Whether the letter has no mask where one is worked on: it was deleted or undone, or another master is shown.
+fn mask_gone(cx: &Cx<'_>) -> bool {
+    let layer = || {
+        let glyph = cx.font()?.glyph(cx.letter()?)?;
+        glyph.layers.iter().find(|layer| Some(layer.id.as_str()) == cx.layer())
+    };
+    layer().is_none_or(|layer| layer.mask_on(cx.side()).is_none())
 }
 
 impl<'a> Page<'a> {

@@ -139,11 +139,18 @@ fn target(cx: &Cx<'_>) -> Option<Value> {
         }
     }
     let any = map.len() > 2;
-    if cx.in_background() {
-        map.insert("side".to_owned(), json!("background"));
+    let side = cx.side();
+    if !side.is_outline() {
+        map.insert("side".to_owned(), json!(side.as_str()));
     }
     any.then_some(target)
 }
+
+/// The side a question of [`target`] is about.
+fn side_of(asked: &Value) -> LayerSide {
+    asked.get("side").and_then(Value::as_str).and_then(LayerSide::parse).unwrap_or_default()
+}
+
 const LISTS: [&str; 5] = ["points", "shapes", "anchors", "guides", "annotations"];
 
 fn list<'a>(target: &'a Value, name: &str) -> &'a [Value] {
@@ -174,7 +181,7 @@ fn combined(cx: &Cx<'_>) -> Option<(Value, Vec<usize>)> {
     let target = target(cx)?;
     let glyph = cx.font()?.glyph(cx.letter()?).filter(|glyph| !glyph.info.locked)?;
     let layer = glyph.layers.iter().find(|layer| Some(layer.id.as_str()) == cx.layer())?;
-    let layer = side_view(layer, if cx.in_background() { LayerSide::Background } else { LayerSide::Foreground });
+    let layer = side_view(layer, cx.side());
     let paths = combinable(&layer, &cx.tab()?.selection);
     (!paths.is_empty()).then(|| (drawing(&target), paths))
 }
@@ -264,16 +271,16 @@ impl Part for Selection {
         let asked = answer.as_ref().map_or(&Value::Null, |answer| &*answer.asked);
         let glyph = asked.get("glyph").and_then(Value::as_str).and_then(|name| cx.font()?.glyph(name));
         let layer = glyph.zip(asked.get("layer").and_then(Value::as_str)).and_then(|(glyph, id)| glyph.layers.iter().find(|layer| layer.id == id));
-        let behind = asked.get("side").is_some();
-        let layer = layer.map(|layer| side_view(layer, if behind { LayerSide::Background } else { LayerSide::Foreground }));
+        let side = side_of(asked);
+        let layer = layer.map(|layer| side_view(layer, side));
         let layer = layer.as_deref();
         let attached = hint::attached(cx).map(|(index, kind, name)| Kind::Attached(index, kind, name.to_owned()));
         let kind = attached.unwrap_or_else(|| Kind::of(asked, layer));
         let component = match &kind {
             Kind::Components(shapes) => {
                 let mut question = json!({ "glyph": asked.get("glyph"), "layer": asked.get("layer"), "shapes": shapes });
-                if let Some(question) = question.as_object_mut().filter(|_| behind) {
-                    question.insert("side".to_owned(), json!("background"));
+                if let Some(question) = question.as_object_mut().filter(|_| !side.is_outline()) {
+                    question.insert("side".to_owned(), json!(side.as_str()));
                 }
                 self.component.get(ui, cx, "component.describe", &question).filter(|answer| *answer.asked == question)
             }
@@ -727,7 +734,7 @@ impl Shown<'_> {
         let (Kind::Guide(named), Some(layer), Some(font)) = (&self.kind, self.layer, self.cx.font()) else { return None };
         let guide = Chosen::from_value(&json!({ "guides": [named] })).ok()?.guides.first().copied()?;
         let glyph = font.glyph(self.asked.get("glyph").and_then(Value::as_str)?)?;
-        let side = if self.asked.get("side").is_some() { LayerSide::Background } else { LayerSide::Foreground };
+        let side = side_of(self.asked);
         let linked = Linked::of(font, glyph, layer, side, To::Guide(guide))?;
         Some((linked, glyph.name.to_string(), layer.id.clone(), side))
     }

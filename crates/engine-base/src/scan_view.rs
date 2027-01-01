@@ -42,6 +42,8 @@ pub struct Opened {
     pub scan: Arc<Scan>,
     /// Units of the image one pixel spans.
     pub unit: f64,
+    /// Some pixels of the file are clear. In `scan` they lie on white.
+    pub clear: bool,
 }
 
 /// Why a scan cannot be read, in words.
@@ -86,13 +88,19 @@ fn read(store: &dyn AssetStore, file: &str, page: u32) -> std::result::Result<Op
         AssetError::TooLarge { .. } => Unread::TooLarge(e.to_string()),
         _ => Unread::Unreadable(e.to_string()),
     })?;
+    opened(&bytes, page)
+}
+
+/// Page `page`, from 1, of a file that was read already.
+pub fn opened(bytes: &[u8], page: u32) -> std::result::Result<Opened, Unread> {
     let most = glyphcraft_scan::MAX_PIXELS;
-    let pixels = glyphcraft_imagery::sniff(&bytes).map_or(0, |info| u64::from(info.width) * u64::from(info.height));
-    let decoded = crate::cmd::image::decode_page(&bytes, page, most);
+    let pixels = glyphcraft_imagery::sniff(bytes).map_or(0, |info| u64::from(info.width) * u64::from(info.height));
+    let decoded = crate::cmd::image::decode_page(bytes, page, most);
     let decoded = decoded.map_err(|e| if pixels > most { Unread::TooLarge(e) } else { Unread::Unreadable(e) })?;
     let Rgba8 { width, height, pixels } = decoded.image;
+    let clear = pixels.iter().skip(3).step_by(4).any(|alpha| *alpha != 255);
     let scan = Scan::new(width, height, pixels).map_err(|e| Unread::Unreadable(e.to_string()))?;
-    Ok(Opened { scan: Arc::new(scan), unit: decoded.units_per_pixel })
+    Ok(Opened { scan: Arc::new(scan), unit: decoded.units_per_pixel, clear })
 }
 
 // ── from the font ───────────────────────────────────────────────────────────────────────────────
@@ -187,6 +195,28 @@ impl Look {
     /// The part that shows, cut by the mask, at the size of the scan or smaller, with at most `most` pixels.
     pub fn part(&self, scan: &Scan, most: f64) -> std::result::Result<(Part, f64), String> {
         self.part_in(scan, self.area(scan.size()).ok_or("its mask leaves nothing of it")?, most)
+    }
+
+    /// `area` of the scan, cut by the mask, as a picture of `size` pixels for the screen.
+    pub fn shown(&self, scan: &Scan, area: Rect, size: (u32, u32)) -> std::result::Result<Part, String> {
+        let mut part = scan.part(&self.steps, self.pivot, area, size, &work::cancelled).map_err(|e| e.to_string())?;
+        if let Some(mask) = &self.mask {
+            part.cut(mask, &work::cancelled).map_err(|e| e.to_string())?;
+        }
+        Ok(part)
+    }
+
+    /// Whether `other` shows the same of the scan: a picture that is moved takes its mask along, and its numbers are then rounded
+    /// in another way.
+    pub fn shows_same(&self, other: &Look) -> bool {
+        let near = |a: &Point, b: &Point| (a.x - b.x).abs() < 1e-3 && (a.y - b.y).abs() < 1e-3;
+        let line = |(a, b): (&Vec<Point>, &Vec<Point>)| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a, b));
+        let masks = match (&self.mask, &other.mask) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.len() == b.len() && a.iter().zip(b).all(line),
+            _ => false,
+        };
+        masks && self.steps == other.steps && near(&self.pivot, &other.pivot)
     }
 
     /// [`Look::part`] of `area`.

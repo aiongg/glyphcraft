@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use glyphcraft_engine::beside::About;
-use glyphcraft_engine::model::Font;
+use glyphcraft_engine::model::{Font, LayerSide};
 use glyphcraft_engine::{BaseSession, DocState, EngineError, Session};
 use glyphcraft_state::{Caret, Desk, Place, Stand, Tab, Tool};
 use serde_json::Value;
@@ -432,9 +432,18 @@ impl<'a> Cx<'a> {
         Some(chosen().unwrap_or(master))
     }
 
-    /// Whether the background of [`Cx::layer`] is worked on.
+    /// The side of [`Cx::layer`] that is worked on. Every command that takes a `side` gets this one.
+    pub fn side(&self) -> LayerSide {
+        self.tab().and_then(|tab| tab.drawing()).map(|drawing| drawing.side()).unwrap_or_default()
+    }
+
+    /// Whether something behind [`Cx::layer`] is worked on: its background, or the mask of a picture.
     pub fn in_background(&self) -> bool {
-        self.tab().and_then(|tab| tab.drawing()).is_some_and(|drawing| drawing.background)
+        !self.side().is_outline()
+    }
+
+    pub fn in_mask(&self) -> bool {
+        self.side().is_mask()
     }
 
     /// Whether the drawing that is worked on is a background: the one a drawing holds itself, or a layer of its own.

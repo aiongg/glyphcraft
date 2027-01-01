@@ -8,6 +8,7 @@ use craft::keymap::Mods;
 use craft::ui::menu::Alternate;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_kit::engine::EngineError;
+use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::times::timed;
@@ -74,6 +75,9 @@ const IN_FRONT: [&str; 6] = [
     "glyph.setAnchorsForAllMasters",
 ];
 const NOT_IN_BACKGROUND: &str = "Not in a background";
+/// Change the letter or its background, and not the mask that is open, like [`IN_FRONT`].
+const BESIDE_MASK: [&str; 4] = ["path.clearBackground", "path.swapWithBackground", "path.clearLayer", "path.clearLayerForAllMasters"];
+const NOT_IN_MASK: &str = "Not in a mask";
 /// Work in the open letter although its master has no layer of it yet: they make it, or change no drawing of that master alone.
 const WITHOUT_LAYER: [&str; 4] = ["file.revertGlyph", "glyph.createComposite", "glyph.createCompositeAllMasters", "path.toggleMoveAlongSlant"];
 const NOTHING_DRAWN: &str = "Nothing is drawn yet";
@@ -95,7 +99,7 @@ struct Chosen {
     letter: Option<String>,
     master: Option<String>,
     layer: Option<String>,
-    background: bool,
+    side: LayerSide,
     /// The master of the open letter has no layer of it.
     undrawn: bool,
     selection: Selection,
@@ -112,7 +116,7 @@ impl Chosen {
             letter: own(tab.and_then(|tab| tab.open_letter())),
             master: own(cx.master()),
             layer: own(cx.layer()),
-            background: cx.in_background(),
+            side: cx.side(),
             undrawn: tab.is_some_and(|tab| {
                 let glyph = tab.open_letter().and_then(|name| cx.font()?.glyph(name));
                 glyph.zip(cx.layer()).is_some_and(|(glyph, id)| glyph.layers.iter().all(|layer| layer.id != id))
@@ -124,6 +128,15 @@ impl Chosen {
     /// Whether something is selected that can go to the background.
     fn copies_part(&self) -> bool {
         !(self.selection.points.is_empty() && self.selection.shapes.is_empty() && self.selection.anchors.is_empty())
+    }
+
+    /// Why `command` is not for the side that is worked on.
+    fn not_here(&self, command: &str) -> Option<&'static str> {
+        let in_front = IN_FRONT.contains(&command);
+        if self.side.is_mask() && (in_front || TO_BACKGROUND.contains(&command) || BESIDE_MASK.contains(&command)) {
+            return Some(NOT_IN_MASK);
+        }
+        (in_front && !self.side.is_outline()).then_some(NOT_IN_BACKGROUND)
     }
 
     /// Whether `command` needs a layer that the open letter doesn't have.
@@ -149,7 +162,7 @@ impl Chosen {
                 map.insert("anchors".to_owned(), json!([anchor]));
             }
         }
-        let ids: BTreeSet<&str> = ROWS.iter().flat_map(|row| [Some(row.command), row.held]).flatten().collect();
+        let ids: BTreeSet<&str> = commands().collect();
         json!({ "ids": ids, "view": if self.overview { "fontView" } else { "edit" }, "targets": targets })
     }
 
@@ -158,7 +171,7 @@ impl Chosen {
         let mut asked = json!({
             "command": command,
             "front": if self.overview { "fontView" } else { "editView" },
-            "side": if self.background { "background" } else { "foreground" },
+            "side": self.side.as_str(),
             "selection": self.selection,
         });
         if let Some(map) = asked.as_object_mut() {
@@ -176,7 +189,7 @@ impl Chosen {
 
     /// What a command of [`TOGETHER`] gets instead of the layer that shows, which it would get as `params`.
     fn together(&self, command: &str, params: Option<&Value>) -> Option<Value> {
-        let own = self.background || (!self.overview && self.layer != self.master);
+        let own = !self.side.is_outline() || (!self.overview && self.layer != self.master);
         let glyphs: Vec<&String> = if self.overview { self.picked.iter().collect() } else { self.letter.iter().collect() };
         if !TOGETHER.contains(&command) || own {
             return None;
@@ -234,6 +247,11 @@ pub fn held_rows() -> impl Iterator<Item = (String, &'static str)> {
     ROWS.iter().filter(|own| own.held.is_some()).map(|own| (format!("{}{HELD}", own.row), own.row))
 }
 
+/// Every command a row can run.
+fn commands() -> impl Iterator<Item = &'static str> {
+    ROWS.iter().flat_map(|own| [Some(own.command), own.held]).flatten()
+}
+
 impl App {
     /// Asks the engine again which rows can be used, when the font or what is chosen changed.
     pub(crate) fn offer(&mut self) {
@@ -249,17 +267,17 @@ impl App {
         let id = |entry: &Value| entry.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
         let mut refused: HashMap<String, String> =
             list("commands").filter_map(|entry| Some((id(entry), entry.get("reason")?.as_str()?.to_owned()))).collect();
+        for command in commands() {
+            if let Some(words) = about.2.not_here(command) {
+                refused.insert(command.to_owned(), words.to_owned());
+            }
+        }
         if self.nothing_to_copy(&about.2) {
             for command in TO_BACKGROUND {
                 refused.entry(command.to_owned()).or_insert_with(|| NOTHING_TO_COPY.to_owned());
             }
         }
-        if about.2.background {
-            for command in IN_FRONT {
-                refused.entry(command.to_owned()).or_insert_with(|| NOT_IN_BACKGROUND.to_owned());
-            }
-        }
-        for command in ROWS.iter().flat_map(|own| [Some(own.command), own.held]).flatten().filter(|command| about.2.lacks_layer(command)) {
+        for command in commands().filter(|command| about.2.lacks_layer(command)) {
             refused.entry(command.to_owned()).or_insert_with(|| NOTHING_DRAWN.to_owned());
         }
         let checked = list("switches").filter_map(|entry| Some((id(entry), entry.get("checked")?.as_bool()?))).collect();
@@ -287,23 +305,23 @@ impl App {
     /// With nothing selected the whole drawing goes to the background: not an empty one, which would only clear it, and
     /// not the background itself.
     fn nothing_to_copy(&self, chosen: &Chosen) -> bool {
-        !chosen.overview && !chosen.copies_part() && (chosen.background || !self.read(has_drawing))
+        !chosen.overview && !chosen.copies_part() && (!chosen.side.is_outline() || !self.read(has_drawing))
     }
 
     fn run_on_chosen(&mut self, command: &str) -> Result<(), String> {
         let chosen = self.read(Chosen::of);
         // A key runs its row without looking whether it is gray.
+        if let Some(words) = chosen.not_here(command) {
+            return Err(words.to_owned());
+        }
         if TO_BACKGROUND.contains(&command) && self.nothing_to_copy(&chosen) {
             return Err(NOTHING_TO_COPY.to_owned());
-        }
-        if chosen.background && IN_FRONT.contains(&command) {
-            return Err(NOT_IN_BACKGROUND.to_owned());
         }
         if chosen.lacks_layer(command) {
             return Err(NOTHING_DRAWN.to_owned());
         }
         // The layer that is cleared is the one worked on.
-        let command = if chosen.background && command == "path.clearLayer" { "path.clearBackground" } else { command };
+        let command = if chosen.side == LayerSide::Background && command == "path.clearLayer" { "path.clearBackground" } else { command };
         let found = timed("a menu command: what it is for", || self.session.query("commands.resolveTargets", &chosen.targets(command)));
         let found = found.map_err(|e| plain(&e))?;
         if let Some(words) = found.get("refused").and_then(Value::as_str) {

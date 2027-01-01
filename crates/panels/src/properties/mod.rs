@@ -240,7 +240,7 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
     });
     let Some((glyph, layer)) = open else { return About::Nothing };
     let (selection, behind) = (&tab.selection, cx.in_background());
-    if cx.stand.picture && selection.is_empty() && layer.info.image.is_some() {
+    if cx.stand.picture && selection.is_empty() && !cx.in_mask() && layer.image_on(cx.side()).is_some() {
         return About::Picture;
     }
     if let Some(place) = cx.stand.width_point.filter(|_| selection.is_empty() && !behind)
@@ -249,11 +249,7 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
     {
         return About::Width(width::Chosen { glyph, layer, place, point });
     }
-    let shapes: &[Shape] = match &layer.info.background {
-        Some(background) if behind => &background.shapes,
-        _ if behind => &[],
-        _ => &layer.shapes,
-    };
+    let shapes: &[Shape] = layer.parts(cx.side()).shapes;
     let chosen = || selection.shapes.iter().copied().chain(selection.points.iter().map(|point| point.0));
     let mut paths: Vec<usize> = chosen().filter(|at| matches!(shapes.get(*at), Some(Shape::Path(_)))).collect();
     paths.sort_unstable();

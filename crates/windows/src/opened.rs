@@ -44,7 +44,7 @@ impl Opened {
             if let Some(master) = &master {
                 tab.set_line_master(master);
             }
-            tab.open_drawing(Drawing { layer, background });
+            tab.open_drawing(Drawing { layer, background, mask: false });
             tab.selection = Default::default();
             tab.selection.points.extend(nodes);
             tab.selection.shapes.extend(shapes);

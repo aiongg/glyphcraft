@@ -208,11 +208,7 @@ fn curves(cx: &Cx<'_>, answer: &Value) -> Vec<Curve> {
         Some((glyph.info.locked, glyph.layers.iter().find(|layer| layer.id == id)?, grid(font)))
     };
     let Some((locked, layer, grid)) = open() else { return Vec::new() };
-    let shapes = match &layer.info.background {
-        Some(back) if cx.in_background() => &back.shapes,
-        None if cx.in_background() => return Vec::new(),
-        _ => &layer.shapes,
-    };
+    let shapes = layer.parts(cx.side()).shapes;
     let mut paths: HashMap<usize, (&Path, Ends)> = HashMap::new();
     let number = |value: &Value| value.as_u64().and_then(|number| usize::try_from(number).ok());
     let mut one = |segment: &Value| {

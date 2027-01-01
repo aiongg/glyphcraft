@@ -80,7 +80,7 @@ impl<'a> Target<'a> {
 
 /// Which drawing of the layer is being worked on.
 pub fn side(cx: &Cx<'_>) -> &'static str {
-    if cx.in_background() { "background" } else { "foreground" }
+    cx.side().as_str()
 }
 
 /// `params` with the members of `more`.

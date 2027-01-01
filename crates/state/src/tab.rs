@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use glyphcraft_model::LayerSide;
 use glyphcraft_tools::{Selection, ShapeId};
 use serde::{Deserialize, Serialize};
 
@@ -238,6 +239,15 @@ pub struct Drawing {
     pub layer: Option<String>,
     /// The background of that drawing rather than its front.
     pub background: bool,
+    /// The mask of the picture on that side rather than what is drawn there.
+    pub mask: bool,
+}
+
+impl Drawing {
+    pub fn side(&self) -> LayerSide {
+        let of = if self.background { LayerSide::Background } else { LayerSide::Foreground };
+        if self.mask { of.of_mask() } else { of }
+    }
 }
 
 /// A component that is opened in its letter: one works on its glyph, and the rest of the letter stays around it.
@@ -1226,13 +1236,17 @@ impl Tab {
         }
     }
 
-    /// Goes one step out of what is open in the letter: from a background to its front, from a component to what is around it.
+    /// Goes one step out of what is open in the letter: from a mask to the drawing its picture lies behind, from a background to its front, from a component to what is around it.
     /// `false` when nothing is.
     pub fn go_out(&mut self) -> bool {
         if self.leave_alone() {
             return true;
         }
         match self.drawing().cloned() {
+            Some(now) if now.mask => {
+                self.open_drawing(Drawing { mask: false, ..now });
+                true
+            }
             Some(now) if now.background => {
                 self.open_drawing(Drawing { background: false, ..now });
                 true

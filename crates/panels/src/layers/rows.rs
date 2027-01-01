@@ -126,7 +126,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
             && panel.held.is_none()
             && ui.rect_contains_pointer(rect)
         {
-            under = Some(Pointed { glyph: here.glyph.name.to_string(), layer: place.layer.clone(), background: place.background, shape: *shape });
+            under = Some(Pointed { glyph: here.glyph.name.to_string(), layer: place.layer.clone(), side: place.side(), shape: *shape });
         }
         let row = Row { cx, here, line, lines: &lines, rect, chosen: chosen(cx, here, line, panel.picked.as_ref()) };
         let wrong = reasons.get(&line.key);

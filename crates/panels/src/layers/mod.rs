@@ -66,6 +66,8 @@ struct Here<'a> {
     open: &'a str,
     /// The background of that drawing is worked on.
     background: bool,
+    /// The mask of the picture there is worked on.
+    mask: bool,
     /// The other shapes, while one path is open alone.
     alone: Option<std::collections::HashSet<glyphcraft_tools::ShapeId>>,
 }
@@ -76,7 +78,16 @@ impl<'a> Here<'a> {
         let glyph = font.glyph(cx.letter()?)?;
         let rows = panel_rows(font, std::slice::from_ref(&glyph.name));
         let alone = cx.tab().and_then(|tab| tab.alone()).map(|alone| alone.others.clone());
-        Some(Here { font, glyph, rows, master: cx.master()?, open: cx.layer()?, background: cx.in_background(), alone })
+        Some(Here {
+            font,
+            glyph,
+            rows,
+            master: cx.master()?,
+            open: cx.layer()?,
+            background: !cx.side().of_image().is_outline(),
+            mask: cx.in_mask(),
+            alone,
+        })
     }
 
     fn layer(&self, id: &str) -> Option<&'a Layer> {
@@ -89,7 +100,7 @@ impl<'a> Here<'a> {
 
     /// The side of the drawing one works on.
     fn place(&self) -> Place {
-        Place { layer: self.open.to_owned(), background: self.background }
+        Place { layer: self.open.to_owned(), background: self.background, mask: self.mask }
     }
 
     /// What a drawing is for; `None` for a master's own.

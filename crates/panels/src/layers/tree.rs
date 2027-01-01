@@ -23,15 +23,18 @@ pub(super) struct Place {
     /// The id of the layer.
     pub layer: String,
     pub background: bool,
+    /// The mask of the picture there. No row lies in it.
+    pub mask: bool,
 }
 
 impl Place {
     pub fn front(layer: &str) -> Place {
-        Place { layer: layer.to_owned(), background: false }
+        Place { layer: layer.to_owned(), background: false, mask: false }
     }
 
     pub fn side(&self) -> LayerSide {
-        if self.background { LayerSide::Background } else { LayerSide::Foreground }
+        let of = if self.background { LayerSide::Background } else { LayerSide::Foreground };
+        if self.mask { of.of_mask() } else { of }
     }
 }
 
@@ -106,7 +109,7 @@ impl Line<'_> {
         match (&self.key, &self.what) {
             (Key::Layer(_), What::Master(_, None)) => None,
             (Key::Layer(layer), _) => Some(Place::front(layer)),
-            (Key::Background(layer), _) => Some(Place { layer: layer.clone(), background: true }),
+            (Key::Background(layer), _) => Some(Place { background: true, ..Place::front(layer) }),
             (Key::Anchors(place) | Key::Anchor(place, _) | Key::Shape(place, _) | Key::Attached(place, _) | Key::Picture(place), _) => {
                 Some(place.clone())
             }
@@ -420,7 +423,7 @@ impl<'a> Tree<'_, 'a> {
 
     /// The shapes of one side of a drawing, the front one on top, and its anchors. Tells whether there are any.
     fn side(&mut self, layer: &'a Layer, background: bool, depth: u8, apart: bool, wanted: bool) -> bool {
-        let place = Place { layer: layer.id.clone(), background };
+        let place = Place { background, ..Place::front(&layer.id) };
         let parts = layer.parts(place.side());
         let (hints, image): (&'a [Hint], Option<&'a Image>) = match layer.info.background.as_ref() {
             Some(held) if background => (&held.hints, held.image.as_ref()),

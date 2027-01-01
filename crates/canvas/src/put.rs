@@ -53,8 +53,8 @@ impl Typed {
 
 fn shapes<'f>(font: &'f Font, into: &Behind) -> &'f [Shape] {
     let layer = font.glyph(&into.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == into.layer));
-    let drawn = layer.and_then(|layer| if into.held { layer.info.background.as_ref().map(|behind| &behind.shapes) } else { Some(&layer.shapes) });
-    drawn.map_or(&[], Vec::as_slice)
+    let drawn = layer.map(|layer| layer.parts(into.side).shapes);
+    drawn.unwrap_or_default()
 }
 
 /// The keys of the Text tool while a background is open.

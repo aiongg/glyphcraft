@@ -119,7 +119,7 @@ impl Right {
     }
 
     fn picture(&self) -> PictureAt {
-        PictureAt { glyph: self.glyph.clone(), layer: self.layer.clone(), background: !self.side.is_outline() }
+        PictureAt { glyph: self.glyph.clone(), layer: self.layer.clone(), background: !self.side.of_image().is_outline() }
     }
 
     fn of_layer(&self, mut params: Value) -> Value {
@@ -790,8 +790,8 @@ impl ShapeMenu {
         if fresh(ui) && on.contains_pointer() && ui.input(|input| input.pointer.button_pressed(PointerButton::Secondary)) {
             self.right.borrow_mut().take();
             if let (Some(glyph), Some(layer), Some(master)) = (cx.letter(), cx.layer(), cx.master()) {
-                let side = if cx.in_background() { LayerSide::Background } else { LayerSide::Foreground };
-                let mut right = Right { glyph: glyph.to_owned(), layer: layer.to_owned(), master: master.to_owned(), side, ..Right::default() };
+                let mut right =
+                    Right { glyph: glyph.to_owned(), layer: layer.to_owned(), master: master.to_owned(), side: cx.side(), ..Right::default() };
                 let (kept, id) = (Rc::clone(&self.right), on.id);
                 cx.work(move |session, desk, stand| {
                     let Front::Tab(tab) = stand.front else { return None };
@@ -831,12 +831,15 @@ impl ShapeMenu {
 /// Whether the shape is hidden in the drawing that is worked on; `None` when there is no such shape.
 fn hidden(cx: &Cx<'_>, index: usize) -> Option<bool> {
     let layer = cx.font()?.glyph(cx.letter()?)?.layers.iter().find(|layer| Some(layer.id.as_str()) == cx.layer())?;
-    layer.shapes.get(index).map(|shape| cx.desk.hidden.contains(&shape.id()))
+    layer.parts(cx.side()).shapes.get(index).map(|shape| cx.desk.hidden.contains(&shape.id()))
 }
 
 /// Hides a shape of the drawing that is worked on, or shows it again. What isn't seen is not selected.
 pub fn set_hidden(cx: &Cx<'_>, index: usize, hidden: bool) {
-    cx.run("view.setShapeHidden", json!({ "glyph": cx.letter(), "layer": cx.layer(), "shapes": [index], "hidden": hidden }));
+    cx.run(
+        "view.setShapeHidden",
+        json!({ "glyph": cx.letter(), "layer": cx.layer(), "side": cx.side().as_str(), "shapes": [index], "hidden": hidden }),
+    );
     cx.change_tab(move |tab| {
         tab.selection.shapes.remove(&index);
         tab.selection.points.retain(|&(shape, _)| shape != index);

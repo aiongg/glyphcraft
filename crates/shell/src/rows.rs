@@ -237,12 +237,13 @@ static ROWS: &[ShellRow] = &[
         state: |app| {
             tab(app)
                 .filter(|tab| tab.open_letter().is_some())
-                .map_or(RowState::OFF, |tab| ticked(tab.drawing().is_some_and(|drawing| drawing.background)))
+                .map_or(RowState::OFF, |tab| ticked(tab.drawing().is_some_and(|drawing| drawing.background && !drawing.mask)))
         },
         run: |app| {
             change_tab(app, |tab| {
                 let now = tab.drawing().cloned().unwrap_or_default();
-                tab.open_drawing(Drawing { background: !now.background, ..now });
+                // From a mask it goes to what is drawn in front of its picture.
+                tab.open_drawing(Drawing { background: !now.background && !now.mask, mask: false, ..now });
             });
         },
     },

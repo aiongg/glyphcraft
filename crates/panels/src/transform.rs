@@ -12,7 +12,7 @@ use egui::{Align, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, vec2};
 use glyphcraft_kit::controls::{check, fresh, icon_button, icon_toggle};
 use glyphcraft_kit::engine::cmd::match_masters::compatible;
 use glyphcraft_kit::engine::cmd::transform::{Measured, MetricPoint, stroke_facts};
-use glyphcraft_kit::engine::model::{Anchor, Font, Glyph, LayerSide, Shape};
+use glyphcraft_kit::engine::model::{Anchor, Font, Glyph, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::menu::{menu_icon_words, menu_line, menu_method, menu_valued, menu_words};
 use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, plain, sentence, size};
@@ -464,8 +464,7 @@ impl Transform {
             Target::Letter { glyph, master, .. } => (vec![(*glyph).to_owned()], master),
             Target::Glyphs { glyphs, master } => (glyphs.iter().cloned().collect(), master),
         };
-        let on = if cx.in_background() { LayerSide::Background } else { LayerSide::Foreground };
-        let mut facts = glyphs.iter().take(LOOKED).map(|glyph| stroke_facts(font, glyph, master, on));
+        let mut facts = glyphs.iter().take(LOOKED).map(|glyph| stroke_facts(font, glyph, master, cx.side()));
         let first = facts.next().unwrap_or_default();
         let serifs = first.serif.is_some() || facts.any(|facts| facts.serif.is_some());
         let known = vec![(drawings(font, &glyphs), rest, false)];
@@ -799,12 +798,8 @@ fn moves(cx: &Cx<'_>, target: &Target<'_>, every: bool, dx: f64, dy: f64) -> Vec
         Target::Letter { layer, chosen, .. } => {
             let mut params = with(target.params(cx), json!({"dx": dx, "dy": dy, "matchLayers": every}));
             if !chosen {
-                let all = match &layer.info.background {
-                    Some(back) if cx.in_background() => everything(&back.shapes, &back.anchors),
-                    None if cx.in_background() => return Vec::new(),
-                    _ => everything(&layer.shapes, &layer.anchors),
-                };
-                params = with(params, all);
+                let parts = layer.parts(cx.side());
+                params = with(params, everything(parts.shapes, parts.anchors));
             }
             vec![params]
         }
