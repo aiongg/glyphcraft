@@ -22,7 +22,7 @@ use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, menu_row_why, menu_valued, submenu};
 use glyphcraft_kit::state::PictureAt;
-use glyphcraft_kit::{Cx, Fit, Front, Tool, Value, json, plain};
+use glyphcraft_kit::{Cx, Fit, Front, NOT_IN_MASK, Tool, Value, json, plain};
 use glyphcraft_tools::guide_drag::italic_guide_angle;
 use glyphcraft_tools::{Selection, side_view};
 
@@ -340,7 +340,7 @@ pub fn rows(cx: &Cx<'_>, right: &Right, alt: bool) -> Vec<Option<Line>> {
 /// A mask holds paths only. What would go to its letter is gray.
 fn in_mask(id: &str, line: Line) -> Line {
     let slug = id.rsplit('.').next().unwrap_or("");
-    if BESIDE_MASK.contains(&slug) { Line { act: None, why: Some("Not in a mask"), ..line } } else { line }
+    if BESIDE_MASK.contains(&slug) { Line { act: None, why: Some(NOT_IN_MASK), ..line } } else { line }
 }
 
 fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) -> Option<Line> {

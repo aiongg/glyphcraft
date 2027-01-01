@@ -50,6 +50,8 @@ mod curvature;
 mod dimensions;
 mod drop;
 pub mod edit;
+#[cfg(test)]
+mod edit_tests;
 mod editing;
 mod faults;
 mod features;

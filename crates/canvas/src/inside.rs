@@ -76,7 +76,7 @@ pub(crate) fn can_open(place: Affine) -> bool {
 
 /// Leaves a mask that is gone, and a component whose place in the letter is.
 pub(crate) fn keep(page: &Page<'_>) {
-    if page.cx.in_mask() && mask_gone(page.cx) {
+    if page.cx.tab().and_then(|tab| tab.drawing()).is_some_and(|drawing| drawing.mask) && mask_gone(page.cx) {
         page.cx.change_tab(|tab| {
             tab.go_out();
         });
@@ -96,7 +96,7 @@ fn mask_gone(cx: &Cx<'_>) -> bool {
         let glyph = cx.font()?.glyph(cx.letter()?)?;
         glyph.layers.iter().find(|layer| Some(layer.id.as_str()) == cx.layer())
     };
-    layer().is_none_or(|layer| layer.mask_on(cx.side()).is_none())
+    !cx.in_mask() || layer().is_none_or(|layer| layer.mask_on(cx.side()).is_none())
 }
 
 impl<'a> Page<'a> {

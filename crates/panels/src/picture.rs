@@ -94,7 +94,8 @@ pub fn paint_scan(ui: &Ui, cx: &Cx<'_>, square: Rect, glyph: &str, (layer, side)
     let (at, scale) = framed(square, part(&doc.font, layer, mask_outline(image).as_ref()));
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(square));
     let place = |p: kurbo::Point| pos2(at.x + p.x as f32 * scale, at.y - p.y as f32 * scale);
-    let (scans, slot) = (Scans::of(ui.ctx()), Slot { id: Id::unique(("small scan", doc.id, glyph, &layer.id, side)), rank: 2 });
+    let id = Id::unique(("small scan", ui.ctx().viewport_id(), doc.id, glyph, &layer.id, side));
+    let (scans, slot) = (Scans::of(ui.ctx()), Slot { id, rank: 2 });
     let shown = match scan_of(ui, cx, layer, image).unwrap_or(Have::Nothing) {
         Have::Reading => scans.last(ui.ctx(), slot),
         Have::Ready(page) => page.uncut().or_else(|| {

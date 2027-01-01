@@ -2,7 +2,8 @@
 
 use egui::{Rect, Sense, vec2};
 use glyphcraft_kit::controls::words;
-use glyphcraft_kit::engine::model::{Adjustment, AdjustmentKind, Font, Image, LayerSide, MOST_TILT, ScanPage};
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::{Adjustment, AdjustmentKind, Glyph, GlyphTable, Image, LayerSide, MOST_TILT, ScanPage};
 use glyphcraft_kit::state::{AdjustmentAt, PictureAt};
 use glyphcraft_kit::{Cx, Look, Ui, Value, json, size};
 use glyphcraft_widgets::adjustments::{of, picture, sign};
@@ -49,8 +50,41 @@ impl<'a> Chosen<'a> {
 
 #[derive(Default)]
 pub struct Adjustments {
-    /// How many glyphs lie on a page, for one state of the font.
-    count: Option<((u64, u64, String), usize)>,
+    count: Option<Counted>,
+}
+
+/// How many glyphs lie on a page, for one state of the font. Only what changed since is counted again: a number that is dragged
+/// changes the font at every step.
+struct Counted {
+    font: u64,
+    revision: u64,
+    page: String,
+    glyphs: GlyphTable,
+    count: usize,
+}
+
+impl Counted {
+    fn new(doc: &DocState, page: &str) -> Counted {
+        let glyphs = doc.font.glyphs.clone();
+        let count = glyphs.iter().filter(|glyph| lies_on(glyph, page)).count();
+        Counted { font: doc.id, revision: doc.revision, page: page.to_owned(), glyphs, count }
+    }
+
+    /// The same for `doc` as it is now.
+    fn now(mut self, doc: &DocState) -> Counted {
+        if self.revision == doc.revision {
+            return self;
+        }
+        let glyphs = &doc.font.glyphs;
+        let (mut came, mut went) = (0_usize, glyphs.gone_since(&self.glyphs).filter(|glyph| lies_on(glyph, &self.page)).count());
+        for (now, was) in glyphs.changed_since(&self.glyphs) {
+            came = came.saturating_add(usize::from(lies_on(now, &self.page)));
+            went = went.saturating_add(usize::from(was.is_some_and(|was| lies_on(was, &self.page))));
+        }
+        self.count = self.count.saturating_add(came).saturating_sub(went);
+        (self.glyphs, self.revision) = (glyphs.clone(), doc.revision);
+        self
+    }
 }
 
 impl Adjustments {
@@ -103,11 +137,11 @@ impl Adjustments {
     /// *Glyphs*: all of the page, or the open one alone.
     fn glyphs(&mut self, ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
         let Some(doc) = cx.doc() else { return };
-        let key = (doc.id, doc.revision, chosen.page.id.clone());
-        if self.count.as_ref().is_none_or(|(of, _)| *of != key) {
-            self.count = Some((key, count(&doc.font, &chosen.page.id)));
-        }
-        let count = self.count.as_ref().map_or(1, |(_, count)| *count);
+        let page = chosen.page.id.as_str();
+        let before = self.count.take().filter(|counted| counted.font == doc.id && counted.page == page);
+        let counted = before.map_or_else(|| Counted::new(doc, page), |counted| counted.now(doc));
+        let count = counted.count;
+        self.count = Some(counted);
         let own = chosen.image.own.iter().any(|own| own.id == chosen.one.id && own.kind.same_kind(&chosen.one.kind));
         // One glyph alone on its page has nothing to choose.
         if count < 2 && !own {
@@ -130,9 +164,9 @@ fn row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui, Rect) -> R) -> R {
     })
 }
 
-/// The glyphs with a picture on the page `id`.
-fn count(font: &Font, id: &str) -> usize {
+/// Whether a picture of `glyph` is a part of the page `id`.
+fn lies_on(glyph: &Glyph, id: &str) -> bool {
     let on = |image: Option<&Image>| image.is_some_and(|image| image.scan.as_deref() == Some(id));
     let sides = [LayerSide::Foreground, LayerSide::Background];
-    font.glyphs.iter().filter(|glyph| glyph.layers.iter().any(|layer| sides.iter().any(|side| on(layer.image_on(*side))))).count()
+    glyph.layers.iter().any(|layer| sides.iter().any(|side| on(layer.image_on(*side))))
 }

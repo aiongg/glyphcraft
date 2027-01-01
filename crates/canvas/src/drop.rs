@@ -1,10 +1,11 @@
 //! Files dragged onto the page: a picture or a font goes behind the letter it is dropped on, the shapes of a drawing are
 //! added to it, and several pictures or drawings go to the letters they are named after. A font dropped anywhere else is
-//! opened.
+//! opened. While a mask is open nothing goes to a letter: it would change what lies behind the mask.
 
 use std::path::{Path, PathBuf};
 
 use egui::{Pos2, Stroke, StrokeKind, Ui};
+use glyphcraft_kit::NOT_IN_MASK;
 use glyphcraft_widgets::{cursor, files_in};
 
 use crate::Page;
@@ -57,7 +58,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>) {
         files_in::claim(ui.ctx(), fonts && here && under(page, at).is_some());
     }
     let found = if fonts { under(page, at) } else { letter_at(page, at).filter(|_| count == 1) };
-    let Some((row, letter)) = found.filter(|_| here) else { return };
+    let Some((row, letter)) = found.filter(|_| here && !page.cx.in_mask()) else { return };
     let rect = page.area((letter.left(), row.top), (letter.left() + letter.advance, row.bottom));
     ui.painter().rect(rect, 2.0, page.look.hold.gamma_multiply(0.08), Stroke::new(2.0, page.look.hold), StrokeKind::Inside);
 }
@@ -75,12 +76,16 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     if !here {
         return;
     }
+    let others: Vec<PathBuf> = others.into_iter().filter(|file| is(file, &DRAWINGS) || is(file, &files_in::PICTURES)).collect();
+    if page.cx.in_mask() && (target.is_some() || !others.is_empty()) {
+        page.cx.say(NOT_IN_MASK.to_owned());
+        return;
+    }
     if let Some((_, letter)) = target {
         let (glyph, _, master) = drawing_of(page, letter);
         files_in::backgrounds(page.cx, fonts, Some(vec![glyph]), Some(master), ui.input(|input| input.modifiers.alt));
     }
-    let (drawings, others): (Vec<PathBuf>, Vec<PathBuf>) = others.into_iter().partition(|file| is(file, &DRAWINGS));
-    let pictures: Vec<PathBuf> = others.into_iter().filter(|file| is(file, &files_in::PICTURES)).collect();
+    let (drawings, pictures): (Vec<PathBuf>, Vec<PathBuf>) = others.into_iter().partition(|file| is(file, &DRAWINGS));
     let letter = letter_at(page, at).map(|(_, letter)| drawing_of(page, letter));
     if letter.is_none() && (drawings.len() == 1 || pictures.len() == 1) {
         page.cx.say("Drop the file on a letter".to_owned());

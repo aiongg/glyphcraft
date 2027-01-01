@@ -150,7 +150,7 @@ fn wish(cx: &Cx<'_>, row: &'static str) {
 
 fn run_on(cx: &Cx<'_>, command: &'static str) {
     let glyphs = targets(cx);
-    // A background has no anchors.
+    // A background has no anchors, and a mask neither.
     if glyphs.is_empty() || (cx.in_background() && command == "glyph.setAnchorsForAllMasters") {
         return;
     }
@@ -163,7 +163,7 @@ fn run_on(cx: &Cx<'_>, command: &'static str) {
         if let Some(open) = map.remove("glyphs").and_then(|glyphs| glyphs.get(0).cloned()) {
             map.insert("glyph".into(), open);
         }
-        map.insert("side".into(), json!("background"));
+        map.insert("side".into(), json!(cx.side().as_str()));
     }
     // The drawing one sees: in a letter that can be a version or a special layer.
     let layer = if cx.selected_letters().is_empty() { cx.layer().or(cx.master()) } else { cx.master() };

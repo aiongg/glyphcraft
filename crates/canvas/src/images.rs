@@ -79,7 +79,8 @@ fn draw(ui: &Ui, open: &Open<'_>, (layer, side): (&Layer, LayerSide), image: &Im
     };
     let alpha = (image.alpha.filter(|alpha| alpha.is_finite()).unwrap_or(FAINT).clamp(0.0, 100.0) / 100.0) as f32;
     let color = Color32::WHITE.gamma_multiply(if image.locked { alpha * LOCKED } else { alpha });
-    let slot = |around: bool| Slot { id: Id::unique(("scan", open.doc.id, &open.glyph.name, &layer.id, side, around)), rank: u8::from(around) };
+    let of = (ui.ctx().viewport_id(), open.doc.id, &open.glyph.name, &layer.id, side);
+    let slot = |around: bool| Slot { id: Id::unique(("scan", of, around)), rank: u8::from(around) };
     let read = match have {
         Have::Reading => {
             // A file that changed shows as it was until it is read.

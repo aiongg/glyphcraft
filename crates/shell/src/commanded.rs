@@ -12,7 +12,7 @@ use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::times::timed;
-use glyphcraft_kit::{Cx, Front, Value, json, plain};
+use glyphcraft_kit::{Cx, Front, NOT_IN_MASK, Value, json, plain};
 use glyphcraft_tools::Selection;
 
 use crate::app::App;
@@ -77,9 +77,9 @@ const IN_FRONT: [&str; 6] = [
 const NOT_IN_BACKGROUND: &str = "Not in a background";
 /// Change the letter or its background, and not the mask that is open, like [`IN_FRONT`].
 const BESIDE_MASK: [&str; 4] = ["path.clearBackground", "path.swapWithBackground", "path.clearLayer", "path.clearLayerForAllMasters"];
-const NOT_IN_MASK: &str = "Not in a mask";
 /// The same of rows that are no single command, beside all of the menu Filter.
-const ROWS_BESIDE_MASK: [&str; 6] = [
+const ROWS_BESIDE_MASK: [&str; 7] = [
+    "edit.paste-after",
     "edit.paste-special",
     "glyph.add-component",
     "glyph.create-component-from-selection",
@@ -413,6 +413,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use glyphcraft_kit::list::{self, Node};
     use glyphcraft_kit::state::Drawing;
 
     use super::*;
@@ -420,7 +421,45 @@ mod tests {
     /// A black and white page of 2 × 2 pixels.
     const PAGE: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x02\x00\x00\x00\x02\x08\x00\x00\x00\x00\x57\xdd\x52\xf8\x00\x00\x00\x0c\x49\x44\x41\x54\x78\xda\x63\x60\xf8\x0f\x84\x00\x06\x00\x01\xff\xad\x2c\x37\x25\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
 
+    /// Rows of the menus Edit, Glyph and Path that are neither refused in a mask nor run below. The canvas carries out the first
+    /// seven (`edit_tests.rs` there); the others work on the mask, or change no drawing of the open letter.
+    const KNOWN: [&str; 31] = [
+        "edit.cut",
+        "edit.copy",
+        "edit.paste",
+        "edit.duplicate",
+        "edit.delete",
+        "edit.select-all",
+        "edit.deselect-all",
+        "edit.undo",
+        "edit.redo",
+        "edit.find-glyph",
+        "edit.rename-glyphs",
+        "edit.new-line",
+        "edit.sample-text",
+        "edit.add-placeholder",
+        "edit.show-all-masters",
+        "edit.kerning-groups",
+        "glyph.add-glyphs",
+        "glyph.new-glyph",
+        "glyph.duplicate",
+        "glyph.add-form",
+        "glyph.delete-glyph",
+        "glyph.update-glyph-info",
+        "glyph.reviewed",
+        "glyph.to-review",
+        // They move the sidebearings, which belong to the letter whatever is open in it.
+        "glyph.transform-metrics",
+        "glyph.auto-space",
+        "path.subtract",
+        "path.intersect",
+        "path.exclude",
+        "path.transformations",
+        "path.edit-background",
+    ];
+
     /// Turns red when a row reaches past the mask that is open: what it did to the letter or its background isn't seen there.
+    /// A new row is red until it is refused there, or stands among the known ones.
     #[test]
     fn no_row_changes_the_letter_or_its_background_while_a_mask_is_open() {
         let page = std::env::temp_dir().join(format!("glyphcraft-mask-rows-{}.png", std::process::id()));
@@ -453,7 +492,7 @@ mod tests {
         let (mut wrong, mut edited) = (Vec::new(), 0);
         let held = ROWS.iter().filter(|own| own.held.is_some()).map(|own| format!("{}{HELD}", own.row));
         // Revert Glyph is about the whole letter.
-        for row in ROWS.iter().map(|own| own.row.to_owned()).filter(|row| row != "glyph.revert-glyph").chain(held).chain([DECOMPOSE.to_owned()]) {
+        for row in ROWS.iter().map(|own| own.row.to_owned()).filter(|row| row != "glyph.revert-glyph").chain(held) {
             let open = app.desk().tab_mut(tab).unwrap();
             open.open_drawing(Drawing { layer: None, background: false, mask: true });
             open.selection = Selection { shapes: BTreeSet::from([1]), ..Selection::new() };
@@ -469,6 +508,13 @@ mod tests {
             assert_eq!(side(&mut app, "mask"), mask);
         }
         let _ = std::fs::remove_file(&page);
+        let menus = list::menus().iter().filter(|menu| ["Edit", "Glyph", "Path"].contains(&menu.name));
+        for row in menus.flat_map(|menu| &menu.rows).filter_map(|node| if let Node::Row(row) = node { Some(row) } else { None }) {
+            let refused = app.read(|cx| not_in_mask(cx, row.id)).is_some();
+            if !(row.later || refused || KNOWN.contains(&row.id) || ROWS.iter().any(|own| own.row == row.id)) {
+                wrong.push(row.id.to_owned());
+            }
+        }
         assert_eq!(wrong, Vec::<String>::new());
         assert!(edited > 3, "{edited} rows changed the mask");
     }

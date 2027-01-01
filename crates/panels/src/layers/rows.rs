@@ -376,9 +376,11 @@ impl Row<'_, '_> {
         if open {
             ui.painter().rect_stroke(square, 0.0, Stroke::new(2.0, look.hold), StrokeKind::Outside);
         }
-        let press = ui.interact(square, id.with("mask"), Sense::click());
+        // A press that is long or moves a little is a drag for egui. It counts too, and doesn't take hold of the row.
+        let press = ui.interact(square, id.with("mask"), Sense::click_and_drag());
+        let let_go = press.drag_stopped_by(egui::PointerButton::Primary) && press.contains_pointer();
         press.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, "Mask"));
-        if press.clicked() && fresh(ui) {
+        if (press.clicked() || let_go) && fresh(ui) {
             if ui.input(|input| input.modifiers.shift) {
                 self.cx.run("image.setMask", act::at(self.here, &place, json!({"hidden": !mask.hidden})));
             } else {

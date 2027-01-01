@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use egui::epaint::Vertex;
-use egui::{Color32, ColorImage, Context, Id, Mesh, Painter, Pos2, Shape, TextureHandle, TextureOptions, Ui, pos2};
+use egui::{Color32, ColorImage, Context, Id, Mesh, Painter, Pos2, Shape, TextureHandle, TextureOptions, Ui, ViewportId, pos2};
 use glyphcraft_kit::Cx;
 use glyphcraft_kit::engine::color::AssetStore;
 use glyphcraft_kit::engine::guard::catch_panic;
@@ -29,9 +29,8 @@ const MOST_FILES: usize = 64;
 const SIDE: u32 = 4096;
 /// The most pixels of a part on the screen.
 const MOST_PIXELS: f64 = (1u64 << 24) as f64;
-/// The most slots whose pictures are kept while they are not seen, and the pixels one of those may have.
-const MOST_SLOTS: usize = 200;
-const SMALL: u64 = 1 << 20;
+/// The most bytes of calculated parts that are kept while they are not seen.
+const MOST_SHOWN: u64 = 200 << 20;
 
 /// A page of a file, as an image on a layer of `master` names it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -162,37 +161,79 @@ pub fn quad(painter: &Painter, texture: &TextureHandle, corners: [Vertex; 4]) {
     painter.add(Shape::mesh(mesh));
 }
 
+/// When something was last on the screen. Each window of the system counts its own frames, and one that rests counts none.
+#[derive(Default)]
+struct Seen {
+    /// Grows with everything that is seen, in any window.
+    order: u64,
+    /// The last frame of each window that showed it.
+    frames: Vec<(ViewportId, u64)>,
+}
+
+impl Seen {
+    fn mark(&mut self, ctx: &Context, order: &mut u64) {
+        *order = order.saturating_add(1);
+        self.order = *order;
+        let (at, now) = (ctx.viewport_id(), ctx.cumulative_frame_nr());
+        match self.frames.iter_mut().find(|(window, _)| *window == at) {
+            Some((_, frame)) => *frame = now,
+            None => self.frames.push((at, now)),
+        }
+    }
+
+    /// Whether no window shows it: each has drawn without it, or is closed.
+    fn is_over(&self, ctx: &Context) -> bool {
+        // egui counts no passes for a window that is closed, and must not be asked for its frames.
+        let shows = |at: ViewportId, frame: u64| {
+            let is_there = at == ctx.viewport_id() || ctx.cumulative_pass_nr_for(at) > 0;
+            is_there && frame.saturating_add(2) >= ctx.cumulative_frame_nr_for(at)
+        };
+        !self.frames.iter().any(|(at, frame)| shows(*at, *frame))
+    }
+}
+
 #[derive(Default)]
 struct Kept {
     done: Option<Wish>,
     shown: Option<Shown>,
-    pixels: u64,
-    seen: u64,
+    bytes: u64,
+    seen: Seen,
+}
+
+/// A file that is read or was.
+struct Known {
+    have: Have,
+    seen: Seen,
+    /// The number of the last time it was begun to be read.
+    read: u64,
 }
 
 #[derive(Default)]
 struct Inner {
-    files: HashMap<File, (Have, u64)>,
+    files: HashMap<File, Known>,
     /// The state each file was read in.
     states: HashMap<File, State>,
-    /// The state of the font the files were last compared for.
-    compared: Option<(u64, u64)>,
+    /// The revision of each font its files were last compared for.
+    compared: HashMap<u64, u64>,
     slots: HashMap<Id, Kept>,
     /// The newest request of each slot.
     waiting: Vec<(Slot, Wish)>,
     /// The one that is calculated now.
     running: Option<(Id, Wish)>,
     works: bool,
+    /// How many times a file was begun to be read.
     read: u64,
-    /// The frame in which what is no longer seen was last dropped.
-    tidied: u64,
+    /// The last [`Seen::order`].
+    order: u64,
+    /// The window and its frame in which what is no longer seen was last dropped.
+    tidied: Option<(ViewportId, u64)>,
 }
 
 #[derive(Clone, Default)]
 pub struct Scans(Arc<Mutex<Inner>>);
 
 impl Scans {
-    /// The store of this window's app.
+    /// The store of the app, which all its windows share.
     pub fn of(ctx: &Context) -> Scans {
         ctx.data_mut(|data| data.get_temp_mut_or_default::<Scans>(Id::unique("glyphcraft.scans")).clone())
     }
@@ -204,16 +245,20 @@ impl Scans {
     /// What is known of `file`, which is read when it wasn't yet.
     pub fn file(&self, ui: &Ui, cx: &Cx<'_>, file: &File) -> Have {
         self.compare(ui, cx);
-        let now = ui.ctx().cumulative_frame_nr();
-        {
-            let mut inner = self.inner();
-            inner.tidy(now);
-            if let Some((have, seen)) = inner.files.get_mut(file) {
-                *seen = now;
-                return have.clone();
+        let number = {
+            let mut guard = self.inner();
+            let inner = &mut *guard;
+            inner.tidy(ui.ctx());
+            if let Some(known) = inner.files.get_mut(file) {
+                known.seen.mark(ui.ctx(), &mut inner.order);
+                return known.have.clone();
             }
-            inner.files.insert(file.clone(), (Have::Reading, now));
-        }
+            inner.read = inner.read.saturating_add(1);
+            let mut seen = Seen::default();
+            seen.mark(ui.ctx(), &mut inner.order);
+            inner.files.insert(file.clone(), Known { have: Have::Reading, seen, read: inner.read });
+            inner.read
+        };
         let (scans, ctx, file) = (self.clone(), ui.ctx().clone(), file.clone());
         let side = u32::try_from(ctx.input(|input| input.max_texture_side)).unwrap_or(SIDE).min(SIDE);
         cx.work(move |session, _, _| {
@@ -223,19 +268,14 @@ impl Scans {
             scans.inner().states.insert(file.clone(), state);
             let (again, lost) = (scans.clone(), file.clone());
             let work = move || {
-                let have = catch_panic(|| read(&scans, &ctx, assets.as_ref(), (&name, file.page), side)).unwrap_or(Have::Nothing);
-                // One that became another file in the meantime is no longer waited for.
-                if let Some((kept, _)) = scans.inner().files.get_mut(&file) {
-                    *kept = have;
-                }
-                ctx.request_repaint();
+                let have = catch_panic(|| read(number, &ctx, assets.as_ref(), (&name, file.page), side)).unwrap_or(Have::Nothing);
+                scans.found(&file, number, have);
+                redraw(&ctx);
             };
             match std::thread::Builder::new().name("scan file".to_owned()).spawn(work) {
                 Ok(_) => None,
                 Err(e) => {
-                    if let Some((kept, _)) = again.inner().files.get_mut(&lost) {
-                        *kept = Have::Nothing;
-                    }
+                    again.found(&lost, number, Have::Nothing);
                     Some(format!("The picture could not be read: {e}"))
                 }
             }
@@ -243,17 +283,24 @@ impl Scans {
         Have::Reading
     }
 
+    /// Keeps what the reading `number` of a file gave, unless the file has changed since and is read anew.
+    fn found(&self, file: &File, number: u64, have: Have) {
+        if let Some(known) = self.inner().files.get_mut(file).filter(|known| known.read == number) {
+            known.have = have;
+        }
+    }
+
     /// Once the font is another one, or the window comes to the front, looks which files are others than those read.
     fn compare(&self, ui: &Ui, cx: &Cx<'_>) {
-        let now = cx.doc().map(|doc| (doc.id, doc.revision));
+        let Some((font, revision)) = cx.doc().map(|doc| (doc.id, doc.revision)) else { return };
         let (down, came) =
             ui.input(|input| (input.pointer.any_down(), input.events.iter().any(|event| matches!(event, egui::Event::WindowFocused(true)))));
         {
             let mut inner = self.inner();
-            if (inner.compared == now && !came) || down {
+            if (inner.compared.get(&font) == Some(&revision) && !came) || down {
                 return;
             }
-            inner.compared = now;
+            inner.compared.insert(font, revision);
             if inner.files.is_empty() {
                 return;
             }
@@ -270,7 +317,7 @@ impl Scans {
                 let mut inner = scans.inner();
                 inner.states.remove(&file);
                 inner.files.remove(&file);
-                ctx.request_repaint();
+                redraw(&ctx);
             }
             None
         });
@@ -278,9 +325,10 @@ impl Scans {
 
     /// The last picture of `slot`.
     pub fn last(&self, ctx: &Context, slot: Slot) -> Option<Shown> {
-        let mut inner = self.inner();
+        let mut guard = self.inner();
+        let inner = &mut *guard;
         let kept = inner.slots.get_mut(&slot.id)?;
-        kept.seen = ctx.cumulative_frame_nr();
+        kept.seen.mark(ctx, &mut inner.order);
         kept.shown.clone()
     }
 
@@ -291,9 +339,10 @@ impl Scans {
         // The pixels of the scan are the smallest there are.
         let by = by.max(1.0).max(room.width() / most).max(room.height() / most).max((room.area() / MOST_PIXELS).sqrt());
         let serves = |wish: &Wish| wish.serves(page, look, needs, by);
-        let mut inner = self.inner();
+        let mut guard = self.inner();
+        let inner = &mut *guard;
         let kept = inner.slots.entry(slot.id).or_default();
-        kept.seen = ctx.cumulative_frame_nr();
+        kept.seen.mark(ctx, &mut inner.order);
         let shown = kept.shown.clone();
         let done = kept.done.as_ref().is_some_and(serves);
         let begun = inner.running.as_ref().is_some_and(|(id, wish)| *id == slot.id && serves(wish));
@@ -311,7 +360,7 @@ impl Scans {
         let area = Rect::new(room.x0, room.y0, room.x0 + f64::from(size.0) * by, room.y0 + f64::from(size.1) * by);
         inner.waiting.push((slot, Wish { page: Arc::clone(page), look: look.clone(), area, size }));
         if !std::mem::replace(&mut inner.works, true) {
-            drop(inner);
+            drop(guard);
             let (scans, ctx) = (self.clone(), ctx.clone());
             if let Err(e) = std::thread::Builder::new().name("scan".to_owned()).spawn(move || scans.calculate(&ctx)) {
                 log::error!("a scan can't be calculated: {e}");
@@ -341,47 +390,62 @@ impl Scans {
             let mut inner = self.inner();
             inner.running = None;
             if let Some(kept) = inner.slots.get_mut(&slot.id) {
-                kept.pixels = u64::from(wish.size.0) * u64::from(wish.size.1);
+                // Four bytes a pixel.
+                kept.bytes = u64::from(wish.size.0) * u64::from(wish.size.1) * 4;
                 (kept.done, kept.shown) = (Some(wish), shown);
             }
             drop(inner);
-            ctx.request_repaint();
+            redraw(ctx);
         }
     }
 }
 
 impl Inner {
-    /// Drops what was not seen in the last frames: pages over [`MOST_BYTES`], and the large pictures of slots.
-    fn tidy(&mut self, now: u64) {
+    /// Drops what no window shows, longest unseen first: pages over [`MOST_BYTES`], and parts over [`MOST_SHOWN`].
+    fn tidy(&mut self, ctx: &Context) {
+        let now = Some((ctx.viewport_id(), ctx.cumulative_frame_nr()));
         if std::mem::replace(&mut self.tidied, now) == now {
             return;
         }
-        let unseen = |seen: u64| seen.saturating_add(2) < now;
         let bytes = |have: &Have| match have {
             Have::Ready(page) => page.opened.as_ref().map_or(0, |opened| opened.scan.bytes()),
             _ => 0,
         };
-        let mut all: usize = self.files.values().map(|(have, _)| bytes(have)).sum();
+        let mut all: usize = self.files.values().map(|known| bytes(&known.have)).sum();
         while all > MOST_BYTES || self.files.len() > MOST_FILES {
-            let old = self.files.iter().filter(|(_, (have, seen))| unseen(*seen) && !matches!(have, Have::Reading));
-            let Some(oldest) = old.min_by_key(|(_, (_, seen))| *seen).map(|(file, _)| file.clone()) else { break };
+            let old = self.files.iter().filter(|(_, known)| known.seen.is_over(ctx) && !matches!(known.have, Have::Reading));
+            let Some(oldest) = old.min_by_key(|(_, known)| known.seen.order).map(|(file, _)| file.clone()) else { break };
             self.states.remove(&oldest);
-            all = all.saturating_sub(self.files.remove(&oldest).map_or(0, |(have, _)| bytes(&have)));
+            all = all.saturating_sub(self.files.remove(&oldest).map_or(0, |known| bytes(&known.have)));
         }
-        self.slots.retain(|_, kept| !unseen(kept.seen) || kept.pixels <= SMALL);
-        if self.slots.len() > MOST_SLOTS {
-            self.slots.retain(|_, kept| !unseen(kept.seen));
+        let mut unseen: Vec<(u64, Id, u64)> =
+            self.slots.iter().filter(|(_, kept)| kept.seen.is_over(ctx)).map(|(id, kept)| (kept.seen.order, *id, kept.bytes)).collect();
+        unseen.sort_unstable_by_key(|(order, ..)| std::cmp::Reverse(*order));
+        let mut held = 0_u64;
+        for (_, id, bytes) in unseen {
+            held = held.saturating_add(bytes);
+            // One without a picture was never calculated, and nobody waits for it any more.
+            if bytes == 0 || held > MOST_SHOWN {
+                self.slots.remove(&id);
+            }
         }
+        self.waiting.retain(|(slot, _)| self.slots.contains_key(&slot.id));
         // What was calculated holds on to its page no longer than the page is kept.
         let pages: Vec<u64> =
-            self.files.values().filter_map(|(have, _)| if let Have::Ready(page) = have { Some(page.number) } else { None }).collect();
+            self.files.values().filter_map(|known| if let Have::Ready(page) = &known.have { Some(page.number) } else { None }).collect();
         for kept in self.slots.values_mut().filter(|kept| kept.done.as_ref().is_some_and(|done| !pages.contains(&done.page.number))) {
             kept.done = None;
         }
     }
 }
 
-fn read(scans: &Scans, ctx: &Context, assets: &dyn AssetStore, (name, page): (&str, u32), side: u32) -> Have {
+/// Asks for a frame of every window: egui would ask for one of the window that is being drawn, whichever that is, when it is told
+/// from another thread.
+fn redraw(ctx: &Context) {
+    ctx.request_repaint_of(ViewportId::ROOT);
+}
+
+fn read(number: u64, ctx: &Context, assets: &dyn AssetStore, (name, page): (&str, u32), side: u32) -> Have {
     let Ok(bytes) = assets.read(name) else { return Have::Nothing };
     let Ok(info) = imagery::sniff(&bytes) else { return Have::Nothing };
     if info.format != ImageFormat::Pdf && !info.format.decodable() {
@@ -403,11 +467,6 @@ fn read(scans: &Scans, ctx: &Context, assets: &dyn AssetStore, (name, page): (&s
     if opened.is_none() && whole.is_none() {
         return Have::Nothing;
     }
-    let number = {
-        let mut inner = scans.inner();
-        inner.read = inner.read.saturating_add(1);
-        inner.read
-    };
     Have::Ready(Arc::new(Page { number, opened, whole }))
 }
 

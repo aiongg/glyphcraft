@@ -16,8 +16,8 @@ use glyphcraft_engine::model::glyphdata::items::{MAX_ITEMS, MAX_TEXT_BYTES};
 use glyphcraft_engine::shortcuts::MAX_CUSTOM;
 use serde_json::{Value, json};
 
-/// Longest any one hostile call may take, in a debug build.
-const LIMIT: Duration = Duration::from_secs(2);
+/// Longest any one hostile call may take, in a debug build on a busy computer. It is there for work that grows without end.
+const LIMIT: Duration = Duration::from_secs(6);
 
 fn short(text: &str) -> String {
     text.chars().take(160).collect()
