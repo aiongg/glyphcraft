@@ -433,7 +433,10 @@ fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
         }
         icons::paint(ui.painter(), place.center(), "close", size::ICON, look.pane);
         let pressed = response.clicked();
-        response.on_hover_text("Stop");
+        // Above, where it covers nothing but the page.
+        let mut hint = egui::Tooltip::for_enabled(&response);
+        hint.popup = hint.popup.align(egui::RectAlign::TOP);
+        hint.show(|ui| ui.label("Stop"));
         pressed
     });
     (pressed.inner, own.top())

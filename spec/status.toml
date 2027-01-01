@@ -473,7 +473,7 @@
 "23.8.2" = { window = "complete" }
 "23.8.3" = { window = "complete" }
 "23.8.4" = { window = "complete" }
-"23.8.5" = { window = "none" }
+"23.8.5" = { window = "partial" }
 "24.1" = { window = "complete" }
 "24.2" = { window = "complete" }
 "24.3" = { window = "complete" }

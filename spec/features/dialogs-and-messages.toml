@@ -1046,5 +1046,5 @@ rows = [
   { label = "Ring", serves = ["14.1.3", "5.5.1"], note = "how much is done; it turns when nobody knows how much is left" },
   { label = "Name", serves = ["14.1.3", "5.5.1"], note = "*Saving Newsreader*, *Auto Kern*; in *Export*: *Exporting 4 / 11*" },
   { label = "×", serves = ["14.1.3", "5.5.1"], note = "stops it: a command leaves the font as it was, *Save* the file; gone once the files are being replaced" },
-  { label = "Stopped", serves = ["14.1.3", "5.5.1"], note = "*Auto Kern stopped. Nothing changed.*" },
+  { label = "Stopped", serves = ["14.1.3", "5.5.1"], note = "*Auto Kern stopped. Nothing changed.*; *Saving Newsreader stopped. Nothing was written.*" },
 ]
