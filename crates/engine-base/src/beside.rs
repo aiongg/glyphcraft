@@ -1,0 +1,226 @@
+//! A command on a thread of its own, for a window that goes on meanwhile. Auto Kern takes seconds for a font with thousands of
+//! glyphs.
+//!
+//! [`Session::begin_beside`] copies the active document; fonts are shared, so that takes no time. [`Beside::run`] runs commands
+//! on the copy. [`Session::end_beside`] gives the document the state they made of the copy, with their steps of Undo, or leaves
+//! it as it is when they failed or were stopped ([`crate::work`]).
+//!
+//! In between the document is away: it can be read, but every command and every edit that would change, save or close it fails
+//! with [`AWAY`] and changes nothing. Other documents are free. Its tabs and view can change; they stay as they are then.
+
+use std::sync::Arc;
+
+use glyphcraft_model::Font;
+use serde_json::Value;
+
+use crate::cmd::CommandSpec;
+use crate::font_changes::FontChange;
+use crate::{DocState, EngineError, Result, Session, cmd, doc_ref, extensions, guard, work};
+
+/// Why a document can't be changed while a command works on a copy of it.
+pub const AWAY: &str = "a command is running on this font: it can be changed when that is done";
+
+/// Commands that write no file and would still take the document from under the one that runs.
+const KEPT_OFF: [&str; 6] = ["file.close", "file.revertToSaved", "file.revertTo", "edit.undo", "edit.redo", "edit.clearHistory"];
+
+/// A copy of a document for a command: hand it to another thread and [`run`](Beside::run) it there.
+pub struct Beside {
+    /// Holds the copy alone.
+    session: Session,
+    before: DocState,
+    command: &'static str,
+}
+
+/// A command that has ended on a copy.
+pub struct BesideEnded {
+    before: DocState,
+    after: Option<DocState>,
+    command: &'static str,
+    /// The commands that ran, with their parameters.
+    ran: Vec<(String, Value)>,
+    result: Result<Value>,
+}
+
+impl Beside {
+    /// The document it is a copy of.
+    pub fn document(&self) -> u64 {
+        self.before.id
+    }
+
+    /// Runs `f` on the copy. What it made counts only as a whole: an error, a panic or a stop before the end gives it up.
+    /// `several`: `f` runs more than one command, so that none of them alone says how far the work is or that it is done.
+    pub fn run(mut self, several: bool, f: impl FnOnce(&mut Session) -> Result<Value>) -> BesideEnded {
+        let level = several.then(work::enter);
+        let result = guard::catch_panic_in(self.command, || f(&mut self.session))
+            .unwrap_or_else(|panic| Err(EngineError::Internal(format!("`{}` failed unexpectedly: {panic}", self.command))));
+        drop(level);
+        let result = work::or_cancelled(result).and_then(|reply| work::seal().map(|()| reply));
+        BesideEnded {
+            before: self.before,
+            after: self.session.docs.pop(),
+            command: self.command,
+            ran: std::mem::take(&mut self.session.journal),
+            result,
+        }
+    }
+}
+
+impl BesideEnded {
+    pub fn document(&self) -> u64 {
+        self.before.id
+    }
+}
+
+impl Session {
+    /// Takes the active document away for `command`. Fails in the middle of a command, a drag or a dialog, and while another
+    /// command has the document.
+    pub fn begin_beside(&mut self, command: &'static str) -> Result<Beside> {
+        let doc = self.doc()?.clone();
+        self.not_away(doc.id)?;
+        if self.depth > 0 || self.batch.is_some() {
+            return Err(EngineError::Internal(format!("`{command}` cannot run beside a command it is part of")));
+        }
+        if self.interaction.as_ref().is_some_and(|it| it.doc == doc.id) || self.dialog_in_the_way().is_some() {
+            return Err(EngineError::Interaction("an interaction is running: commit or cancel it first".into()));
+        }
+        let mut session = self.without_documents();
+        session.assets.cache = Arc::clone(&self.assets.cache);
+        session.assets.memory = self.assets.memory.clone();
+        session.assets.looks = crate::kept_files::KeptLooks::telling(self.assets.looks.written());
+        session.assets.facts = Arc::clone(&self.assets.facts);
+        session.export_outside = self.export_outside;
+        session.view_switches = self.view_switches;
+        session.tool_state = self.tool_state.clone();
+        session.working.clone_from(&self.working);
+        session.through.clone_from(&self.through);
+        session.undo_budget = self.undo_budget;
+        // Filters can be modules.
+        session.extensions.registry = self.extensions.registry.clone();
+        session.extensions.safe_mode = self.extensions.safe_mode;
+        session.docs.push(doc.clone());
+        session.active = Some(0);
+        self.away.push(doc.id);
+        Ok(Beside { session, before: doc, command })
+    }
+
+    /// Whether a command works on a copy of the document `id`.
+    pub fn is_away(&self, id: u64) -> bool {
+        self.away.contains(&id)
+    }
+
+    /// Whether [`Session::end_beside`] can be called now: not in the middle of a command.
+    pub fn can_end_beside(&self) -> bool {
+        self.depth == 0 && self.batch.is_none()
+    }
+
+    /// The command on the copy of the document `id` left no result: the document stays as it is and can be changed again.
+    pub fn forget_beside(&mut self, id: u64) {
+        self.away.retain(|away| *away != id);
+    }
+
+    /// Gives the document what a command made of its copy. Gives the reply of the command, or why nothing was changed.
+    pub fn end_beside(&mut self, ended: BesideEnded) -> Result<Value> {
+        let BesideEnded { before, after, command, ran, result } = ended;
+        self.forget_beside(before.id);
+        let fonts: Vec<(u64, Arc<Font>)> = self.docs.iter().map(|doc| (doc.id, Arc::clone(&doc.font))).collect();
+        let taken = result.and_then(|reply| {
+            let doc = self.docs.iter_mut().find(|doc| doc.id == before.id).ok_or(EngineError::NoDocument)?;
+            if !same_state(doc, &before) || !Arc::ptr_eq(&doc.saved, &before.saved) {
+                return Err(EngineError::Interaction("the font was changed meanwhile: run the command again".into()));
+            }
+            let mut after = after.ok_or(EngineError::NoDocument)?;
+            doc.exts.take_changes(&before.exts, &after.exts);
+            std::mem::swap(&mut after.exts, &mut doc.exts);
+            if Arc::ptr_eq(&after.filter_files, &before.filter_files) {
+                after.filter_files = Arc::clone(&doc.filter_files);
+            }
+            after.glyph_data = doc.glyph_data.clone();
+            let steps = doc.last_step_change();
+            *doc = after;
+            if !Arc::ptr_eq(&doc.font, &before.font) {
+                let mut renames = crate::glyph_renames::GlyphRenames::default();
+                // The numbers of the steps grow along the list.
+                let last = before.history.undo.last().map_or(0, |step| step.step);
+                doc.history.undo.iter().filter(|step| step.step > last).for_each(|step| renames.add(&step.renames));
+                self.font_changes.note(FontChange::made(doc, Arc::clone(&before.font), renames.pairs(), steps));
+            }
+            Ok(reply)
+        });
+        self.follow_instructions();
+        if let Err(e) = &taken {
+            self.log_command(command, Err(e.to_string()), &fonts);
+            return taken;
+        }
+        let several = ran.len() > 1;
+        for (id, params) in &ran {
+            self.tell_ran(&before, id, params, several);
+            self.log_command(id, Ok(()), &fonts);
+        }
+        if several {
+            self.extensions.after_batch(&self.docs);
+        }
+        taken
+    }
+
+    /// Enters a command that ran on a copy into the journal, the command log and the macro that is being recorded.
+    fn tell_ran(&mut self, before: &DocState, command: &str, params: &Value, in_batch: bool) {
+        let marked = cmd::macro_chosen::mark(&before.font, &self.extensions, command, params);
+        let marked = marked.map(|marked| doc_ref::lasting(&self.docs, command, &marked).into_owned());
+        let named = doc_ref::lasting(&self.docs, command, params);
+        let window = self.host_steps.is_some();
+        let run = extensions::Ran { command, params: &named, docs: &self.docs, marked, journal: true, elsewhere: false, window, in_batch };
+        if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
+            self.events.error(&left_out);
+        }
+        self.keep_in_journal(command, params);
+    }
+
+    /// Refuses while a command works on a copy of the document `id`.
+    pub(crate) fn not_away(&mut self, id: u64) -> Result<()> {
+        if !self.is_away(id) {
+            return Ok(());
+        }
+        self.refused_away = self.refused_away.wrapping_add(1);
+        Err(EngineError::Interaction(AWAY.into()))
+    }
+
+    /// Counts what was refused because a command works on a copy of the document: a host compares it to tell that from
+    /// another failure.
+    pub fn refused_away(&self) -> u64 {
+        self.refused_away
+    }
+
+    /// Refuses `spec` before it starts where it would save, close or take back a document that is away.
+    pub(crate) fn keep_off(&mut self, spec: &CommandSpec, params: &Value) -> Result<()> {
+        if self.away.is_empty() || !spec.journal || !(spec.writes_files || KEPT_OFF.contains(&spec.id)) {
+            return Ok(());
+        }
+        let named = params.get("document").and_then(Value::as_u64).filter(|id| self.position_of(*id).is_some());
+        match named.or_else(|| self.active().map(|doc| doc.id)) {
+            Some(id) => self.not_away(id),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses what a command did to a document that is away, by whatever way; `before` is the documents as they were.
+    pub(crate) fn left_alone(&mut self, before: &[DocState]) -> Result<()> {
+        let touched = before.iter().filter(|old| self.is_away(old.id)).find(|old| {
+            let now = self.docs.iter().find(|doc| doc.id == old.id);
+            now.is_none_or(|now| !same_state(now, old))
+        });
+        match touched.map(|old| old.id) {
+            Some(id) => self.not_away(id),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Whether `now` has the font, the steps and the included files that `old` has.
+fn same_state(now: &DocState, old: &DocState) -> bool {
+    Arc::ptr_eq(&now.font, &old.font)
+        && now.revision == old.revision
+        && now.history.undo.len() == old.history.undo.len()
+        && now.history.redo.len() == old.history.redo.len()
+        && now.path == old.path
+        && now.changed_includes() == old.changed_includes()
+}
