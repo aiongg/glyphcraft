@@ -305,6 +305,10 @@ impl App {
 
     /// Writes everything down before the app ends.
     pub(crate) fn keep_at_end(&mut self) {
+        // It opens at the next start.
+        if let Some(path) = self.openings.take_last_run() {
+            self.kept.reopening.push_front(path);
+        }
         self.keep_now();
         if let Some(writer) = &self.kept.writer {
             writer.wait();
@@ -391,14 +395,31 @@ impl App {
 
     /// Somebody asked for the font that is open now, while those of the last run still open.
     pub(crate) fn asked_for_font(&mut self) {
+        // One that is still being read says so when it is there.
+        if self.openings.is_empty()
+            && let Some(font) = self.session.active().map(|doc| doc.id)
+        {
+            self.asked_for(font);
+        }
+    }
+
+    pub(crate) fn asked_for(&mut self, font: u64) {
         if !self.kept.reopening.is_empty() {
-            self.kept.asked = self.session.active().map(|doc| doc.id);
+            self.kept.asked = Some(font);
+        }
+    }
+
+    /// The font `font` of the last run is open again.
+    pub(crate) fn reopened(&mut self, font: u64) {
+        self.kept.last = Some(font);
+        if self.kept.reopening.is_empty() {
+            self.windows.called = self.kept.asked.take().or(self.kept.last);
         }
     }
 
     /// Opens the next of the fonts that were open when the last run ended, one in each frame, once no question waits.
     pub(crate) fn reopen_next(&mut self) {
-        if self.waits() {
+        if self.waits() || !self.openings.is_empty() {
             return;
         }
         let Some(path) = self.kept.reopening.pop_front() else {
@@ -418,18 +439,20 @@ impl App {
                     writer.wait();
                 }
                 let called = self.windows.called;
+                self.openings.for_last_run = Some(path.clone());
                 self.file_command(
                     self.whose(),
                     "file.open",
                     face.map_or_else(|| json!({ "path": file }), |face| json!({ "path": file, "face": face })),
                 );
+                self.openings.for_last_run = None;
                 self.windows.called = called;
             } else {
                 self.kept.missing.push(file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned());
             }
         }
         self.kept.last = open(self).or(self.kept.last);
-        if self.kept.reopening.is_empty() {
+        if self.kept.reopening.is_empty() && self.openings.is_empty() {
             self.windows.called = self.kept.asked.take().or(self.kept.last);
         }
         self.ctx.request_repaint();

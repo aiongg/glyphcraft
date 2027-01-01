@@ -53,6 +53,7 @@ mod keys;
 mod menus;
 mod narrow;
 mod native;
+mod opening;
 mod pastes;
 mod pulled;
 mod recent;

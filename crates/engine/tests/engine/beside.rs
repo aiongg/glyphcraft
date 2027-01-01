@@ -191,3 +191,31 @@ fn a_recorded_macro_has_the_exports_where_they_were_asked_for() {
         assert_eq!(steps, expected);
     }
 }
+
+/// A font that was opened in a copy comes into the session as if it was opened there: a number of its own, unchanged, in front, and
+/// one of the recent ones. The font that was there keeps what was done to it meanwhile.
+#[test]
+fn a_font_opened_in_a_copy_comes_in_whole() {
+    let folder = std::env::temp_dir().join(format!("glyphcraft-end-opening-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("Other.glyphcraft");
+    with_glyph().execute("file.saveAs", &json!({ "path": path })).unwrap();
+    let mut s = with_glyph();
+    let here = s.active().unwrap().id;
+    let mut copy = s.for_opening();
+    let open = json!({ "path": path });
+    assert!(s.reads_a_font(&open));
+    copy.execute("file.open", &open).unwrap();
+    s.execute("glyph.newGlyph", &json!({ "name": "meanwhile" })).unwrap();
+    let new = s.end_opening(copy).unwrap();
+    assert_ne!(new, here);
+    let doc = s.active().unwrap();
+    assert_eq!((doc.id, doc.title.as_str(), doc.modified()), (new, "Other", false));
+    assert!(doc.font.glyph("before").is_some());
+    assert!(s.documents().iter().find(|doc| doc.id == here).unwrap().font.glyph("meanwhile").is_some());
+    assert!(!s.reads_a_font(&open), "it is open");
+    let failed = s.for_opening();
+    assert!(s.end_opening(failed).is_none());
+    assert_eq!(s.documents().len(), 2);
+    let _ = std::fs::remove_dir_all(&folder);
+}

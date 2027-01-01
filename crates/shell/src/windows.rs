@@ -13,13 +13,13 @@ use craft::ui::runtime::windows::{WindowAction, WindowHost};
 use craft::ui::shell::DocumentWindow;
 use craft::ui::shell::WindowDialogs;
 use egui::{Context, Rect, Ui, Vec2, ViewportCommand, ViewportId};
-use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::{DocState, EngineError};
 use glyphcraft_kit::{Desk, Value, is_code_name, json, plain};
 use glyphcraft_state::Front;
 
 use crate::app::App;
 use crate::closing::Then;
-use crate::files::is_finished;
+use crate::files::{Whose, is_finished};
 use crate::finishing;
 use crate::saving::BEING_SAVED;
 use crate::window::{self, Window};
@@ -209,28 +209,42 @@ impl App {
     pub(crate) fn open_with(&mut self, command: &str, params: &Value) {
         let before = self.session.active().map(|doc| doc.id);
         let open: Vec<u64> = self.session.documents().iter().map(|doc| doc.id).collect();
-        let mut params = params.clone();
-        // A finished font keeps its names; What Is Missing offers the usual ones.
-        if command == "file.open"
-            && let Some(params) = params.as_object_mut()
-            && params.get("path").and_then(Value::as_str).is_some_and(is_finished)
-        {
-            params.entry("keepGlyphNames").or_insert(Value::Bool(true));
-        }
-        match self.session.execute(command, &params) {
+        match self.session.execute(command, params) {
             // One that is open already only comes to the front.
             Ok(_) => {
                 let now = self.session.active().map(|doc| doc.id);
                 self.windows.called = now.or(before);
-                let new = now.filter(|now| command == "file.open" && !open.contains(now));
-                self.windows.lacks = new.filter(|new| self.lacks(*new));
+                if let Some(new) = now.filter(|now| command == "file.open" && !open.contains(now)) {
+                    self.font_is_there(new);
+                }
             }
-            Err(e) => {
-                let words = params.get("path").and_then(Value::as_str).map_or_else(|| plain(&e), |path| unopened(path, &plain(&e)));
-                self.notice(self.window.id, None, words);
-            }
+            Err(e) => self.cant_open(self.window.id, params, &e),
         }
         self.ctx.request_repaint();
+    }
+
+    /// Opens a font: beside the windows, as it can take long, or in place.
+    pub(crate) fn open_font(&mut self, whose: Whose, params: &Value) {
+        let mut params = params.clone();
+        // A finished font keeps its names; What Is Missing offers the usual ones.
+        if let Some(params) = params.as_object_mut()
+            && params.get("path").and_then(Value::as_str).is_some_and(is_finished)
+        {
+            params.entry("keepGlyphNames").or_insert(Value::Bool(true));
+        }
+        if !self.open_beside(whose, &params) {
+            self.open_with("file.open", &params);
+        }
+    }
+
+    /// The font `new` was opened from a file: What Is Missing opens when not all of it came.
+    pub(crate) fn font_is_there(&mut self, new: u64) {
+        self.windows.lacks = Some(new).filter(|new| self.lacks(*new));
+    }
+
+    pub(crate) fn cant_open(&mut self, window: u64, params: &Value, why: &EngineError) {
+        let words = params.get("path").and_then(Value::as_str).map_or_else(|| plain(why), |path| unopened(path, &plain(why)));
+        self.notice(window, None, words);
     }
 
     /// The same font in one more window: the same tabs, the panels as here.

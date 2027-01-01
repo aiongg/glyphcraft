@@ -165,6 +165,47 @@ impl Session {
         }
     }
 
+    /// A session without documents, to open a font in on another thread while this one goes on. Hand it to
+    /// [`Session::end_opening`].
+    pub fn for_opening(&self) -> Session {
+        let mut session = self.for_another_thread();
+        self.lend_recording(&mut session);
+        session
+    }
+
+    /// Takes over the font that was opened in `copy` ([`Session::for_opening`]), as the active document, and gives its number.
+    /// `None`: none was opened, and only the lines of the log are taken. Not to be called where [`Session::can_end_beside`] says no,
+    /// nor during an interaction.
+    pub fn end_opening(&mut self, mut copy: Session) -> Option<u64> {
+        let fonts = self.fonts_now();
+        let Some(mut doc) = copy.active.take().filter(|at| *at < copy.docs.len()).map(|at| copy.docs.swap_remove(at)) else {
+            self.end_log(&copy, &fonts);
+            return None;
+        };
+        self.observe_events();
+        let old = doc.id;
+        self.next_id = self.next_id.saturating_add(1);
+        doc.id = self.next_id;
+        if let Some(props) = copy.props.remove(&old) {
+            self.props.insert(doc.id, props);
+        }
+        if let Some(path) = doc.path.as_deref()
+            && let Err(e) = self.settings.remember_document(path)
+        {
+            log::warn!("recent documents: {e}");
+        }
+        self.docs.push(doc);
+        self.active = Some(self.docs.len().saturating_sub(1));
+        // The files beside the font.
+        self.glyph_data_revision = self.glyph_data_revision.wrapping_add(1);
+        self.end_log(&copy, &fonts);
+        self.end_recorded(&mut copy);
+        for (command, params) in std::mem::take(&mut copy.journal) {
+            self.keep_in_journal(&command, &params);
+        }
+        Some(self.next_id)
+    }
+
     /// Takes the lines of the log of `copy`.
     fn end_log(&mut self, copy: &Session, fonts: &[(u64, Arc<Font>)]) {
         for (command, error) in self.extensions.log.take_over(&copy.extensions.log) {

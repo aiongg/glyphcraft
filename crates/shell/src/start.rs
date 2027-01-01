@@ -8,6 +8,7 @@ use glyphcraft_kit::engine::settings::MAX_RECENT_DOCUMENTS;
 use glyphcraft_kit::{Look, json, size};
 
 use crate::app::App;
+use crate::dock::under_way;
 use crate::recent::{self, Pictures, SHAPE};
 
 /// How much larger than usual a card is: the name of a font file is long.
@@ -15,6 +16,7 @@ const CARD: f32 = 1.6;
 
 pub fn show(ui: &mut Ui, app: &mut App) {
     let look = Look::of(ui);
+    let full = ui.max_rect();
     let thumbnails = Thumbnails::in_context(ui.ctx(), "glyphcraft.recent", ThumbnailOptions::new());
     let files = app.recent.files.clone();
     let pictures = Pictures::new(&look, &app.recent);
@@ -50,6 +52,11 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             }
             _ => {}
         }
+    }
+    if let Some(shown) = app.opening_shown(app.window.id)
+        && under_way(ui, full, &shown).0
+    {
+        app.stop_opening(app.window.id);
     }
 }
 
