@@ -103,7 +103,7 @@ fn other(s: &Session, p: &Params) -> Result<(Arc<Font>, bool)> {
             Ok((numbered(for_document(then, &from, doc), false), false))
         }
         (None, Some(id)) => Ok((numbered(s.other_font(&version_file(s, p, id)?, units)?.font, false), true)),
-        (None, None) => Ok((numbered(at_units_per_em(Arc::clone(&doc.saved), units)?.0, true), true)),
+        (None, None) => Ok((numbered(at_units_per_em(doc.saved_whole(), units)?.0, true), true)),
     }
 }
 

@@ -4,7 +4,7 @@
 //! adjustments and how it is placed, not the file's content. `edit.paste` of that text adds the notes to the layer, or puts the picture behind it in the
 //! place of the one that is there. In a font with other units per em both keep their size on the em.
 
-use glyphcraft_model::{Annotation, Font, Image, Layer, LayerSide, MAX_ANNOTATIONS, Mask, ScanPage, Transform};
+use glyphcraft_model::{Annotation, Font, Image, Layer, LayerSide, MAX_ANNOTATIONS, ScanPage, Transform};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -151,9 +151,6 @@ fn decode(p: &Params, text: &str, to: u16) -> Result<Clip> {
             && picture.path.as_ref().is_some_and(|path| !path.is_empty() && path.len() <= MAX_PATH);
         if !fine {
             return Err(p.bad("the clipboard holds a picture this font cannot take"));
-        }
-        if let Some(mask) = picture.crop.and_then(|crop| Mask::of_crop(crop, &picture.transform)) {
-            (picture.crop, picture.mask) = (None, Some(mask));
         }
     }
     Ok(clip)

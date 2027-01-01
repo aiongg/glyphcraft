@@ -969,6 +969,18 @@ fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) -> bool {
     fits
 }
 
+/// Takes out of `f` what a mask cannot hold, and says what that was.
+fn paths_alone(f: &mut Fragment) -> Option<String> {
+    let all = f.shapes.len();
+    f.shapes.retain(|shape| matches!(shape, FragmentShape::Path(_)));
+    let (anchors, guides) = (std::mem::take(&mut f.anchors), std::mem::take(&mut f.guides));
+    f.hints.clear();
+    let left = [(all - f.shapes.len(), "component"), (anchors.len(), "anchor"), (guides.len(), "guide")];
+    let left: Vec<String> =
+        left.into_iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}{}", if n == 1 { "" } else { "s" })).collect();
+    (!left.is_empty()).then(|| format!("a mask takes paths only: {} left out", left.join(", ")))
+}
+
 fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("edit.paste", p)?;
     // The drawing of a glyph that was copied whole.
@@ -1042,6 +1054,10 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if fragment.is_empty() {
         return Err(p.bad("nothing to paste: the clipboard text holds no outline, anchor or guide"));
+    }
+    let without = if t.side.is_mask() { paths_alone(&mut fragment) } else { None };
+    if fragment.is_empty() {
+        return Err(p.bad("nothing to paste: a mask takes paths only"));
     }
     if fragment.shapes.iter().any(|f| matches!(f, FragmentShape::Component(c) if c.glyph == t.glyph)) {
         return Err(p.bad(format!("a component of `{0}` cannot be pasted into `{0}` itself", t.glyph)));
@@ -1287,6 +1303,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     said.full = full;
     let mut said = said.warnings();
     said.extend(undrawn);
+    said.extend(without);
     if let Some(o) = out.as_object_mut().filter(|_| !said.is_empty()) {
         match o.entry("warnings").or_insert_with(|| json!([])) {
             // First, since the window shows the first one: what is missing counts for more than what kept its size.

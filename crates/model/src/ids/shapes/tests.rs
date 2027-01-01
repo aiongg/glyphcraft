@@ -70,7 +70,7 @@ fn told(now: &Layer, was: &Layer) -> String {
         format!("{letter}({})", list.join(" "))
     };
     let side = |side: &Side<'_>| side.shapes.iter().map(one).collect::<Vec<_>>().join(" ");
-    let [front, back] = sides(now);
+    let [front, back, ..] = sides(now);
     format!("{} / {}", side(&front), side(&back))
 }
 

@@ -283,8 +283,10 @@ pub fn image_targets(cx: &Context<'_>) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("glyph".into(), json!(cx.scene.glyph));
     m.insert("layer".into(), json!(cx.scene.layer_id));
-    if !cx.scene.side.is_outline() {
-        m.insert("side".into(), json!("background"));
+    // The image of a mask is that of its side.
+    let side = cx.scene.side.of_image();
+    if !side.is_outline() {
+        m.insert("side".into(), json!(side.as_str()));
     }
     m
 }

@@ -19,6 +19,8 @@ use crate::{Anchor, Annotation, Font, Guide, Image, Layer, LayerSide, Node, Node
 pub const MAX_ADJUSTMENTS: usize = 16;
 /// Most pages with adjustments in one font.
 pub const MAX_SCANS: usize = crate::MAX_GLYPHS;
+/// Most nodes of one mask. A letter cut out of a scan has some hundred.
+pub const MAX_MASK_NODES: usize = 100_000;
 /// The strongest tilt of a photo that is laid flat.
 pub const MOST_TILT: f64 = 0.36;
 /// The strongest lean.
@@ -245,9 +247,13 @@ impl Image {
         }
     }
 
-    /// The crop for a file that has no masks: that of the image, else its mask where that is an upright rectangle that shows.
+    /// The crop for a file that has no masks: its mask where that is an upright rectangle that shows, and that of an image
+    /// without a mask.
     pub fn stored_crop(&self) -> Option<[f64; 4]> {
-        self.crop.or_else(|| self.mask.as_ref().filter(|mask| !mask.hidden)?.as_crop(&self.transform))
+        match &self.mask {
+            Some(mask) => mask.as_crop(&self.transform).filter(|_| !mask.hidden),
+            None => self.crop,
+        }
     }
 
     /// The smallest rectangle, as [`Image::crop`] has it, around the part that shows; `None` where the whole image does.
@@ -394,6 +400,88 @@ impl Font {
         }
     }
 
+    /// Has every image of the glyphs an edit changed hold what one of its layer can; `before` is the font it was made from.
+    ///
+    /// | The image | What becomes of it |
+    /// |---|---|
+    /// | is exported with its glyph ([`Layer::exports_image`]) | its mask becomes a crop; an error where it shows something a crop does not |
+    /// | of any other layer | its crop becomes a mask, unless it has one |
+    /// | has values of its own | it keeps those for an adjustment of its page with the same id and of the same kind |
+    /// | lies on a page without adjustments | it lies on none |
+    ///
+    /// A page that lost its last image is forgotten.
+    pub fn settle_scans(&mut self, before: &Font) -> Result<(), String> {
+        let there = |page: &ScanPage, one: &Adjustment| {
+            let now = self.scans.iter().find(|now| now.id == page.id);
+            now.and_then(|now| now.adjustment(one.id)).is_some_and(|now| now.kind.same_kind(&one.kind))
+        };
+        // An adjustment that is gone can have values in glyphs the edit left alone.
+        let all = !std::sync::Arc::ptr_eq(&self.scans, &before.scans)
+            && before.scans.iter().any(|page| page.adjustments.iter().any(|one| !there(page, one)));
+        let pages = |glyph: &crate::Glyph| -> Vec<String> { images(glyph).filter_map(|(.., image)| image.scan.clone()).collect() };
+        let mut settled = Vec::new();
+        let mut settle = |glyph: &crate::Glyph| -> Result<(), String> {
+            for (at, layer, side, image) in images(glyph) {
+                let now = self.settled(layer, image).map_err(|why| format!("glyph `{}` layer `{}`: {why}", glyph.name, layer.id))?;
+                settled.extend(now.map(|now| (glyph.name.clone(), at, side, now)));
+            }
+            Ok(())
+        };
+        let mut left = false;
+        for (glyph, was) in self.glyphs.changed_since(&before.glyphs) {
+            if let Some(was) = was.filter(|_| !self.scans.is_empty()) {
+                let now = pages(glyph);
+                left |= pages(was).iter().any(|page| !now.contains(page));
+            }
+            if !all {
+                settle(glyph)?;
+            }
+        }
+        if all {
+            self.glyphs.iter().try_for_each(|glyph| settle(glyph))?;
+        }
+        // A glyph that is gone took its images along.
+        left |= !self.scans.is_empty() && self.glyphs.gone_since(&before.glyphs).any(|was| !pages(was).is_empty());
+        for (name, at, side, now) in settled {
+            if let Some(mut glyph) = self.glyphs.get_mut(&name)
+                && let Some(image) = glyph.layers.get_mut(at).and_then(|layer| layer.image_on_mut(side))
+            {
+                *image = now;
+            }
+        }
+        if left {
+            self.drop_unused_scans();
+        }
+        Ok(())
+    }
+
+    /// `image` of `layer` as [`Font::settle_scans`] leaves it; `None` where that is as it is.
+    fn settled(&self, layer: &Layer, image: &Image) -> Result<Option<Image>, String> {
+        if image.crop.is_none() && image.mask.is_none() && image.scan.is_none() && image.own.is_empty() && image.pivot.is_none() {
+            return Ok(None);
+        }
+        let mut now = image.clone();
+        if layer.exports_image() {
+            if self.adjustments_of(image).iter().any(|one| !one.hidden) {
+                return Err("its image has adjustments, which an exported image cannot have".into());
+            }
+            if let Some(mask) = now.mask.take() {
+                let shows = mask.outline().is_some();
+                now.crop = if shows { Some(mask.as_crop(&image.transform).ok_or("the mask of its image is no rectangle")?) } else { None };
+            }
+            (now.scan, now.own, now.pivot) = (None, Vec::new(), None);
+        } else {
+            if let Some(crop) = now.crop {
+                now.mask = now.mask.or_else(|| Mask::of_crop(crop, &now.transform));
+                now.crop = now.crop.filter(|_| now.mask.is_none());
+            }
+            let page = self.scan_of(image);
+            now.own.retain(|own| page.and_then(|page| page.adjustment(own.id)).is_some_and(|one| one.kind.same_kind(&own.kind)));
+            now.scan = now.scan.filter(|_| page.is_some());
+        }
+        Ok((now != *image).then_some(now))
+    }
+
     /// Forgets the pages no image lies on.
     pub fn drop_unused_scans(&mut self) {
         if self.scans.is_empty() {
@@ -423,6 +511,16 @@ impl Font {
             .map(|one| image.own.iter().find(|own| own.id == one.id && own.kind.same_kind(&one.kind)).unwrap_or(one).clone())
             .collect()
     }
+}
+
+/// The images of `glyph`, each with the place of its layer, the layer and the side.
+fn images(glyph: &crate::Glyph) -> impl Iterator<Item = (usize, &Layer, LayerSide, &Image)> {
+    let sides = [LayerSide::Foreground, LayerSide::Background];
+    glyph
+        .layers
+        .iter()
+        .enumerate()
+        .flat_map(move |(at, layer)| sides.into_iter().filter_map(move |side| Some((at, layer, side, layer.image_on(side)?))))
 }
 
 /// What [`crate::Font::check`] asks of the pages.
@@ -469,6 +567,10 @@ pub(crate) fn check_image(image: &Image) -> Result<(), String> {
     if mask.none != NoParts::default() || mask.shapes.iter().any(|shape| !matches!(shape, Shape::Path(_))) {
         return Err("a mask holds paths only".into());
     }
+    let nodes: usize = mask.shapes.iter().map(|shape| if let Shape::Path(path) = shape { path.nodes.len() } else { 0 }).sum();
+    if nodes > MAX_MASK_NODES {
+        return Err(format!("a mask has more than {MAX_MASK_NODES} nodes"));
+    }
     Ok(())
 }
 
@@ -497,5 +599,36 @@ mod tests {
             path.nodes[1].x += 1.0;
         }
         assert_eq!(other.as_crop(&Transform::default()), None, "a corner was moved");
+    }
+
+    /// Turns red when a pasted letter shows another adjustment with its own values because the two have one id.
+    #[test]
+    fn own_values_stay_only_with_an_adjustment_of_their_kind() {
+        let levels = |black| AdjustmentKind::Levels { black, white: 1.0 };
+        let one = |id, kind| Adjustment { id, hidden: false, kind };
+        let font = |kinds: [AdjustmentKind; 2], own: Vec<Adjustment>| {
+            let mut layer = Layer::new("m01", 500.0);
+            layer.info.image = Some(Image { path: Some("page.png".into()), scan: Some("page".into()), own, ..Image::default() });
+            let mut glyph = crate::Glyph::new("a");
+            glyph.layers.push(layer);
+            let page = ScanPage { id: "page".into(), adjustments: vec![one(1, kinds[0]), one(2, kinds[1])] };
+            Font {
+                glyphs: crate::GlyphTable::from_glyphs(vec![std::sync::Arc::new(glyph)]),
+                scans: std::sync::Arc::new(vec![page]),
+                ..Font::default()
+            }
+        };
+        let own = |font: &Font| font.glyph("a").unwrap().layers[0].info.image.as_ref().unwrap().own.iter().map(|own| own.id).collect::<Vec<_>>();
+        let before = font([AdjustmentKind::Invert, levels(0.1)], Vec::new());
+        // The letter comes from a font in which the first one is Levels.
+        let mut now = Font { glyphs: font([levels(0.0); 2], vec![one(1, levels(0.3)), one(2, levels(0.4))]).glyphs, ..before.clone() };
+        now.settle_scans(&before).unwrap();
+        assert_eq!(own(&now), [2]);
+        // The page loses the one the letter has a value for, and the edit leaves the letter alone.
+        let before = now;
+        let mut now = before.clone();
+        std::sync::Arc::make_mut(&mut now.scans)[0].adjustments.pop();
+        now.settle_scans(&before).unwrap();
+        assert!(own(&now).is_empty());
     }
 }

@@ -190,7 +190,7 @@ fn list_changed_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         Some(id) => {
             &s.documents().iter().find(|d| i64::try_from(d.id).ok() == Some(id)).ok_or_else(|| p.bad(format!("no document {id} is open")))?.font
         }
-        None => &doc.saved,
+        None => &doc.saved_whole(),
     };
     let found = crate::glyph_changes::glyph_changes(other, &doc.font, &*s.glyph_data()?);
     Ok(json!({"changed": found.changed, "deleted": found.deleted, "following": found.following.len()}))
@@ -199,19 +199,22 @@ fn list_changed_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
 fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     let _ = Params::new("file.revertToSaved", v)?;
     let (doc, before, saved) = (s.doc()?.id, Arc::clone(&s.doc()?.font), Arc::clone(&s.doc()?.saved));
+    // A file without masks and adjustments has pictures in their place.
+    let whole = s.doc()?.saved_whole();
     let glyphs = saved.glyphs.len();
     let renamed = glyph_renames::reversed(&s.doc()?.renames_since_saved());
     s.edit_told("Revert to Saved", |f, told| {
         told.lock = Lock::MayOpen;
-        *f = glyphcraft_model::Font::clone(&saved);
+        *f = glyphcraft_model::Font::clone(&whole);
         (told.renames, told.stands) = (renamed, true);
         Ok(())
     })?;
     s.replaced_the_font(&before);
-    // The same font as the saved one, so the document counts as unchanged.
+    // The same font as the saved one, so the document counts as unchanged. With what its file cannot hold it stays unsaved, as it
+    // was after the save.
     let now = s.doc_mut()?;
-    now.font = Arc::clone(&saved);
-    now.set_saved(Arc::clone(&saved));
-    s.note_file(doc, before, saved);
+    now.font = Arc::clone(&whole);
+    now.set_saved(saved);
+    s.note_file(doc, before, whole);
     Ok(json!({"glyphs": glyphs}))
 }

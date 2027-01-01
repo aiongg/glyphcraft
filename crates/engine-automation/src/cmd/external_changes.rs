@@ -362,6 +362,11 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
                 glyphs: picks.glyphs.iter().filter(|(_, pick)| pick.whole || pick.attributes).map(|(name, _)| name.clone()).collect(),
                 lines: if picks.parts.contains("masters") { theirs.masters.iter().map(|master| master.id.clone()).collect() } else { HashSet::new() },
             };
+            if let Some(doc) = s.documents().get(i).filter(|doc| !doc.file_format().is_native()) {
+                // The file has neither masks nor adjustments, and finished pictures in their place.
+                next.scans = Arc::clone(&cur.scans);
+                doc.without_finished(&mut next);
+            }
             replace_font(s, i, "Accept External Changes", next, &source)?;
             let accepted = picks.count(&diff);
             (accepted, diff.items().saturating_sub(accepted))
@@ -391,6 +396,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         } else {
             // Its glyphs keep the names they had, but for what the file changed.
             doc.saved = followed;
+            doc.follow_saved();
         }
         doc.recovered &= !same;
         let saved_is_file = if Arc::ptr_eq(&doc.saved, &doc.font) { same } else { same_font_but_notes(&alike(&doc.saved), &disk_read) };
@@ -1030,6 +1036,7 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, source: 
     let mut upkeep = glyphcraft_hinting::Upkeep::default();
     let (id, before, revision) = {
         let doc = s.docs_mut().get_mut(i).ok_or(EngineError::NoDocument)?;
+        next.settle_scans(&doc.font).map_err(EngineError::Interaction)?;
         if next.same_as(&doc.font) {
             return Ok(());
         }

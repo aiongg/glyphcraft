@@ -80,7 +80,7 @@ pub(super) fn described(font: &Font, image: &Image) -> Vec<Value> {
         out.insert("id".into(), json!(one.id));
         out.insert("kind".into(), json!(one.kind.name()));
         out.insert("hidden".into(), json!(one.hidden));
-        out.insert("onlyThis".into(), json!(image.own.iter().any(|own| own.id == one.id)));
+        out.insert("onlyThis".into(), json!(image.own.iter().any(|own| own.id == one.id && own.kind.same_kind(&one.kind))));
         match one.kind {
             AdjustmentKind::Levels { black, white } => {
                 out.insert("black".into(), json!(percent(black)));
@@ -153,7 +153,7 @@ pub(super) fn join_page(font: &Font, layer: &Layer, image: &mut Image) {
         return;
     }
     let mut images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(|layer| SIDES.into_iter().filter_map(|side| layer.image_on(side)));
-    if let Some(page) = images.find(|other| other.scan.is_some() && other.same_page(image)).and_then(|other| font.scan_of(other)) {
+    if let Some(page) = images.filter(|other| other.same_page(image)).find_map(|other| font.scan_of(other)) {
         image.scan = Some(page.id.clone());
         if straightens(page) {
             set_pivot(image, letter_box(font, layer));
@@ -249,9 +249,11 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     s.edit("Add Adjustment", |font| {
         let id = page.id.clone();
         if is_new {
+            // An image can name a page that has no adjustments any more.
+            let known: std::collections::HashSet<String> = font.scans.iter().map(|page| page.id.clone()).collect();
             on_images(
                 font,
-                |layer, other| !layer.exports_image() && other.scan.is_none() && other.same_page(&image),
+                |layer, other| !layer.exports_image() && other.scan.as_ref().is_none_or(|scan| !known.contains(scan)) && other.same_page(&image),
                 |other, _| (other.scan, other.own) = (Some(id.clone()), Vec::new()),
             );
         }

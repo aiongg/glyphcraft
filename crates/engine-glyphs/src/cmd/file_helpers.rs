@@ -344,7 +344,7 @@ fn placed_as_saved(copies: &mut Copies, old: &Glyph, glyph: &mut Glyph) {
 
 fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.revertGlyph", p)?;
-    let saved = Arc::clone(&s.doc()?.saved);
+    let saved = s.doc()?.saved_whole();
     let data = s.glyph_data()?;
     let font = s.font()?;
     let saved = &*saved.for_state(font);

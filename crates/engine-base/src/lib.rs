@@ -1180,6 +1180,7 @@ impl Session {
         cmd::color_parts_follow(&mut next, &doc.font);
         glyphcraft_interp::reach::go_on_to_masters(&mut next, &doc.font);
         glyphcraft_model::axes::widen_stated_ranges(&mut next, &doc.font);
+        next.settle_scans(&doc.font).map_err(EngineError::Interaction)?;
         if next.same_as(&doc.font) {
             return Ok(out);
         }
@@ -1882,6 +1883,9 @@ impl Session {
         let spec = cmd::registry::lookup(id)?;
         if let Some(why) = cmd::cannot_run(spec, self, params) {
             return Err(EngineError::Disabled(id.to_string(), why));
+        }
+        if selection_targets::ignores_side(spec, params) {
+            return Err(EngineError::BadParams { command: id.to_string(), message: "`side`: it works on the letter itself".to_owned() });
         }
         if self.depth >= MAX_DEPTH {
             return Err(EngineError::Internal(format!("commands nested more than {MAX_DEPTH} deep at `{id}`")));

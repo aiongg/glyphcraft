@@ -28,6 +28,8 @@ const FEW_ROWS: usize = 64;
 const THREADS: usize = 6;
 /// Lines each row of pixels is cut in to find how much of a pixel a mask covers.
 const LINES: u32 = 4;
+/// Most places where a mask crosses those lines; a letter crosses each some ten times.
+const MAX_CROSSINGS: u64 = 1 << 26;
 /// The strongest lean and the flattest page that are laid flat.
 const MOST_LEAN: f64 = 1.0;
 const FLAT: Range<f64> = 0.2..5.0;
@@ -108,6 +110,8 @@ impl Sheet {
 
     /// Between the centres of the pixels, in which pixel `(0, 0)` has its centre at `(0, 0)`. `smooth` keeps edges sharper.
     fn sample(&self, x: f64, y: f64, smooth: bool) -> [f32; 3] {
+        // Beyond that every pixel is the nearest one of the edge.
+        let (x, y) = (x.clamp(-1e9, 1e9), y.clamp(-1e9, 1e9));
         let (left, top) = (x.floor(), y.floor());
         let (fx, fy) = ((x - left) as f32, (y - top) as f32);
         let (left, top) = (left as isize, top as isize);
@@ -365,6 +369,34 @@ impl Turn {
     }
 }
 
+/// How a page lies once `straighten` turned it around `pivot`. Letters on one page have pivots of their own, so the same picture of it
+/// lies elsewhere and in another size behind each.
+pub struct Lies(Turn);
+
+impl Lies {
+    /// For a scan of `size` pixels.
+    pub fn new((width, height): (u32, u32), straighten: &Straighten, pivot: Point) -> Result<Lies, Error> {
+        straighten.check()?;
+        Ok(Lies(Turn::new(Vec2::new(f64::from(width), f64::from(height)), straighten, pivot)))
+    }
+
+    /// What holds the whole scan as it is shown.
+    pub fn whole(&self, (width, height): (u32, u32)) -> Option<Rect> {
+        let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| Point::new(x * f64::from(width), y * f64::from(height)));
+        let Turn { map, pivot, on_page, by } = &self.0;
+        glyphcraft_geom::bounds(corners.map(|corner| *pivot + (map.to_page(corner).to_vec2() - *on_page) / *by)).filter(|whole| whole.is_finite())
+    }
+
+    /// Where `area`, shown as `other` has it, is as this one has it, and how much larger.
+    pub fn of(&self, other: &Lies, area: Rect) -> (Rect, f64) {
+        let (to, from) = (&self.0, &other.0);
+        let by = from.by / to.by;
+        let place = |p: Point| to.pivot + (from.on_page - to.on_page) / to.by + (p - from.pivot) * by;
+        let (low, high) = (place(Point::new(area.x0, area.y0)), place(Point::new(area.x1, area.y1)));
+        (Rect::new(low.x, low.y, high.x, high.y), by)
+    }
+}
+
 struct Drawing<'a> {
     sheet: &'a Sheet,
     size: Vec2,
@@ -415,6 +447,22 @@ impl Drawing<'_> {
     }
 }
 
+/// A line of a mask in pixels of a part, and the lines across that it crosses.
+struct Edge {
+    crossed: Range<usize>,
+    top: Point,
+    bottom: Point,
+    /// 1 where it runs down, -1 where it runs up.
+    way: i32,
+}
+
+impl Edge {
+    /// Where it is at the height `y`.
+    fn at(&self, y: f64) -> f64 {
+        self.top.x + (self.bottom.x - self.top.x) * (y - self.top.y) / (self.bottom.y - self.top.y)
+    }
+}
+
 /// A part of a scan as it is shown.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
@@ -428,12 +476,12 @@ pub struct Part {
 
 impl Part {
     /// Clears what lies outside `mask`: closed lines, in pixels of the scan. They cover what letters of that outline would fill.
-    pub fn cut(&mut self, mask: &[Vec<Point>]) {
+    pub fn cut(&mut self, mask: &[Vec<Point>], cancel: &dyn Fn() -> bool) -> Result<(), Error> {
         let scale = Vec2::new(f64::from(self.width) / self.area.width(), f64::from(self.height) / self.area.height());
         let on = |p: &Point| Point::new((p.x - self.area.x0) * scale.x, (p.y - self.area.y0) * scale.y);
-        let lines = f64::from(LINES);
-        // For each line across: where the mask is crossed, and in which direction.
-        let mut crossed: Vec<Vec<(f64, i32)>> = vec![Vec::new(); self.height as usize * LINES as usize];
+        let (lines, count) = (f64::from(LINES), f64::from(self.height) * f64::from(LINES));
+        let line = |y: f64| (y * lines - 0.5).ceil().clamp(0.0, count) as usize;
+        let mut edges: Vec<Edge> = Vec::new();
         for contour in mask {
             let next = contour.iter().cycle().skip(1);
             for (a, b) in contour.iter().zip(next).map(|(a, b)| (on(a), on(b))) {
@@ -441,22 +489,36 @@ impl Part {
                     continue;
                 }
                 let (top, bottom, way) = if a.y < b.y { (a, b, 1) } else { (b, a, -1) };
-                let line = |y: f64| (y * lines - 0.5).ceil().clamp(0.0, crossed.len() as f64) as usize;
-                let (from, to) = (line(top.y), line(bottom.y));
-                for (n, here) in crossed.iter_mut().enumerate().take(to).skip(from) {
-                    let y = (n as f64 + 0.5) / lines;
-                    here.push((top.x + (bottom.x - top.x) * (y - top.y) / (bottom.y - top.y), way));
+                let crossed = line(top.y)..line(bottom.y);
+                if !crossed.is_empty() {
+                    edges.push(Edge { crossed, top, bottom, way });
                 }
             }
         }
+        if edges.iter().map(|edge| edge.crossed.len() as u64).sum::<u64>() > MAX_CROSSINGS {
+            return Err(Error::BadSetting("the mask has too many lines to be drawn"));
+        }
+        edges.sort_by_key(|edge| edge.crossed.start);
+        let mut ahead = edges.iter().peekable();
+        // The edges that cross the line at hand, and where, with the direction.
+        let (mut here, mut crossings): (Vec<&Edge>, Vec<(f64, i32)>) = (Vec::new(), Vec::new());
         let wide = self.width as usize;
         let mut cover = vec![0.0f32; wide];
-        for (row, here) in self.pixels.chunks_exact_mut((wide * 4).max(4)).zip(crossed.chunks_mut(LINES as usize)) {
+        for (y, row) in self.pixels.chunks_exact_mut((wide * 4).max(4)).enumerate() {
+            if y % 32 == 0 && cancel() {
+                return Err(Error::Cancelled);
+            }
             cover.fill(0.0);
-            for line in here {
-                line.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for n in (y * LINES as usize..).take(LINES as usize) {
+                while let Some(edge) = ahead.next_if(|edge| edge.crossed.start <= n) {
+                    here.push(edge);
+                }
+                here.retain(|edge| edge.crossed.end > n);
+                crossings.clear();
+                crossings.extend(here.iter().map(|edge| (edge.at((n as f64 + 0.5) / lines), edge.way)));
+                crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let mut winding = 0;
-                for (&(from, way), next) in line.iter().zip(line.iter().skip(1)) {
+                for (&(from, way), next) in crossings.iter().zip(crossings.iter().skip(1)) {
                     winding += way;
                     let (from, to) = (from.clamp(0.0, wide as f64), next.0.clamp(0.0, wide as f64));
                     if winding == 0 || to <= from {
@@ -473,6 +535,7 @@ impl Part {
                 }
             }
         }
+        Ok(())
     }
 
     /// As ink on white paper, to be traced.
@@ -520,11 +583,11 @@ mod tests {
             let steps = [Step::Straighten(read.straighten()), Step::EvenPaper];
             let part = scan.part(&steps, pivot, area, (120, 120), &|| false).unwrap().ink().unwrap();
             // The page shows the same place at a size of its own.
-            let (at, beside) = (read.from_scan(pivot), 20.0);
+            let (at, beside) = (read.from_scan(pivot), 20.0_f64);
             let (right, left) = (read.from_scan(pivot + Vec2::new(1.0, 0.0)), read.from_scan(pivot - Vec2::new(1.0, 0.0)));
             let (below, above) = (read.from_scan(pivot + Vec2::new(0.0, 1.0)), read.from_scan(pivot - Vec2::new(0.0, 1.0)));
             let by = ((right - left).cross(below - above) / 4.0).abs().sqrt();
-            let mut apart = 0.0;
+            let mut apart = 0.0_f64;
             for dy in -beside as i32..=beside as i32 {
                 for dx in -beside as i32..=beside as i32 {
                     let p = at + Vec2::new(f64::from(dx), f64::from(dy)) * by;
@@ -545,7 +608,7 @@ mod tests {
         let square = |from: f64, to: f64| vec![Point::new(from, from), Point::new(to, from), Point::new(to, to), Point::new(from, to)];
         let mut hole = square(15.0, 25.0);
         hole.reverse();
-        part.cut(&[square(5.0, 35.5), hole]);
+        part.cut(&[square(5.0, 35.5), hole], &|| false).unwrap();
         let alpha = |x: usize, y: usize| part.pixels[(y * 40 + x) * 4 + 3];
         assert_eq!([alpha(2, 20), alpha(10, 20), alpha(20, 20), alpha(30, 20), alpha(37, 20)], [0, 255, 0, 255, 0]);
         assert!((120..=136).contains(&alpha(35, 20)), "half of the pixel is covered: {}", alpha(35, 20));

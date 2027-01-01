@@ -993,9 +993,9 @@ fn import_kerning_reads_hand_written_rules_and_refuses_hostile_input() {
     assert_eq!(pairs.firsts.len(), 1);
     assert!(font.kerning.rtl.0.iter().any(|m| m.master == master && !m.firsts.is_empty()));
 
-    let many: String = (0..100_000).map(|i| format!("@c{i} = [A];\n")).collect();
+    let many: String = (0..262_200).map(|i| format!("@c{i} = [A];\n")).collect();
     let e = refused(&mut s, "metrics.importKerning", json!({"text": many}));
-    assert!(e.contains("more than 65535 classes"), "{e}");
+    assert!(e.contains("more than 262144 classes"), "{e}");
     let e = refused(&mut s, "metrics.importKerning", json!({"text": "feature kern { pos A V 99999; } kern;"}));
     assert!(e.contains("outside -32768 to 32767"), "{e}");
     let e = refused(&mut s, "metrics.importKerning", json!({"text": "feature kern { pos A V -5;"}));

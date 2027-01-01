@@ -5,8 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use glyphcraft_engine::model::{Image, Shape};
+use glyphcraft_engine::model::{Glyph, Image, Shape};
 use glyphcraft_engine::{Session, command_specs};
+use glyphcraft_geom::Shape as _;
 use glyphcraft_imagery::{Rgba8, decode_rgba, to_png};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
@@ -36,7 +37,7 @@ fn image(s: &Session, glyph: &str) -> Image {
 
 /// Everything of a glyph but its images, layer by layer.
 fn letter(s: &Session, glyph: &str) -> Value {
-    let mut glyph = s.font().unwrap().glyph(glyph).unwrap().clone();
+    let mut glyph = Glyph::clone(s.font().unwrap().glyph(glyph).unwrap());
     for layer in &mut glyph.layers {
         layer.images_mut().into_iter().for_each(|image| *image = Image::default());
     }
@@ -182,4 +183,92 @@ fn a_file_without_masks_gets_the_picture_as_it_shows() {
         assert!(seen.contains(&[0, 0, 0, 255]) && seen.contains(&[255, 255, 255, 255]), "{format}: dark became black, pale white: {seen:?}");
         assert!([(10, 10), (190, 10), (10, 190), (190, 190)].iter().any(|(x, y)| at(*x, *y)[3] == 0), "{format}: nothing was masked");
     }
+}
+
+/// A mask of three corners on the image of `glyph`, and Levels for its page.
+fn masked(s: &mut Session, scan: &Path, glyph: &str, black: u32) {
+    run(s, "glyph.addImage", json!({ "files": [scan], "glyphs": [glyph] }));
+    run(s, "image.addMask", json!({ "glyph": glyph }));
+    run(s, "path.addPath", json!({ "glyph": glyph, "side": "mask", "nodes": [{ "x": 10, "y": 10 }, { "x": 400, "y": 15 }, { "x": 40, "y": 500 }] }));
+    run(s, "edit.delete", json!({ "glyph": glyph, "side": "mask", "shapes": [0] }));
+    run(s, "image.addAdjustment", json!({ "glyph": glyph, "kind": "levels", "black": black, "white": 90 }));
+}
+
+/// Turns red when a save into a layer of a UFO takes the masks and the adjustments out of the open document, or writes the scan as it
+/// is into that layer.
+#[test]
+fn a_save_into_a_layer_leaves_the_masks_of_the_document() {
+    let dir = folder("layer");
+    let scan = page(&dir, 400, 300);
+    let file = dir.join("Font.ufo");
+    let mut s = Session::with_document();
+    run(&mut s, "file.saveAs", json!({ "path": file, "format": "ufo" }));
+    run(&mut s, "file.open", json!({ "path": file }));
+    masked(&mut s, &scan, "a", 20);
+    let (was, scans) = (image(&s, "a"), s.font().unwrap().scans.clone());
+    run(&mut s, "file.save", json!({ "layer": "processed" }));
+    assert_eq!((image(&s, "a").mask, &s.font().unwrap().scans), (was.mask, &scans));
+
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": file }));
+    let font = s.font().unwrap();
+    let written = font.glyph("a").unwrap().layers.iter().find(|layer| layer.id.ends_with("#processed")).unwrap();
+    let path = written.info.image.as_ref().unwrap().path.clone().unwrap();
+    assert!(!path.contains("page"), "the layer has a finished picture, not {path}");
+}
+
+/// Turns red when a picture that is exported shows more than it did before its layer became one for pictures, or when a mask such a
+/// layer cannot have is dropped without a word.
+#[test]
+fn a_mask_becomes_the_crop_of_an_exported_picture_or_is_refused() {
+    let dir = folder("exported");
+    let scan = page(&dir, 400, 300);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addImage", json!({ "files": [scan], "glyphs": ["a"] }));
+    run(&mut s, "image.setCrop", json!({ "glyph": "a", "rect": [100, 50, 200, 200] }));
+    assert!(image(&s, "a").mask.is_some());
+    let exported = |s: &mut Session, on: bool| {
+        s.edit("Kind of Layer", |font| {
+            font.glyphs.get_mut("a").unwrap().layers[0].info.attrs.svg = on;
+            Ok(())
+        })
+    };
+    exported(&mut s, true).unwrap();
+    let now = image(&s, "a");
+    assert_eq!((now.crop, now.mask), (Some([100.0, 50.0, 200.0, 200.0]), None));
+    exported(&mut s, false).unwrap();
+    let now = image(&s, "a");
+    assert!(now.crop.is_none() && now.mask.is_some());
+
+    run(&mut s, "path.addPath", json!({ "glyph": "a", "side": "mask", "nodes": [{ "x": 10, "y": 10 }, { "x": 90, "y": 15 }, { "x": 40, "y": 80 }] }));
+    let was = s.font().unwrap().clone();
+    assert!(exported(&mut s, true).is_err());
+    assert_eq!(*s.font().unwrap(), was);
+}
+
+/// Turns red when a save deletes a picture that another font beside it names, or when Revert to Saved gives a letter the finished
+/// picture in place of its scan, its mask and the numbers of its page.
+#[test]
+fn a_second_save_keeps_the_pictures_of_others_and_revert_the_masks() {
+    let dir = folder("second");
+    let scan = page(&dir, 400, 300);
+    let mut s = Session::with_document();
+    masked(&mut s, &scan, "a", 20);
+    let (first, second) = (dir.join("Font.glyphs"), dir.join("Font.glyphspackage"));
+    run(&mut s, "file.saveAs", json!({ "path": first, "format": "glyphs" }));
+    run(&mut s, "file.saveAs", json!({ "path": second, "format": "glyphspackage" }));
+    let id = run(&mut s, "image.getInfo", json!({ "glyph": "a" }))["image"]["adjustments"][0]["id"].clone();
+    run(&mut s, "image.setAdjustment", json!({ "glyph": "a", "adjustment": id, "black": 50 }));
+    run(&mut s, "file.save", json!({}));
+    let (saved, scans) = (image(&s, "a"), s.font().unwrap().scans.clone());
+
+    let mut other = Session::new();
+    run(&mut other, "file.open", json!({ "path": first }));
+    let info = run(&mut other, "image.getInfo", json!({ "glyph": "a" }));
+    assert!(Path::new(info["image"]["file"].as_str().unwrap()).is_file(), "the picture of the first file is there");
+
+    run(&mut s, "image.deleteMask", json!({ "glyph": "a" }));
+    run(&mut s, "image.setAdjustment", json!({ "glyph": "a", "adjustment": id, "black": 60 }));
+    run(&mut s, "file.revertToSaved", json!({}));
+    assert_eq!((image(&s, "a"), &s.font().unwrap().scans), (saved, &scans));
 }

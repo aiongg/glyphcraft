@@ -43,6 +43,11 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("engine-fonttools/src/cmd/dump.rs", 4, STAGED),
     ("engine-layers/src/cmd/links.rs", 1, "the folder it made for copies, when it is empty again because one failed"),
     ("engine-spacing/src/versions.rs", 5, OWN),
+    (
+        "engine/src/cmd/file.rs",
+        3,
+        "removes a finished picture of the save before, whose place passed check_write, and lists the fonts beside the file that may name it",
+    ),
     ("engine/src/cmd/test_install.rs", 1, "the fonts folder of the computer; a request needs the person's setting for it"),
     ("engine/src/extensions.rs", 2, OWN),
     ("engine/src/io/new_ufos.rs", 1, "the names of the designspaces beside a save's file and UFOs, so that it replaces no UFO of theirs"),

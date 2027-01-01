@@ -287,11 +287,10 @@ fn trace_image(source: &Source<'_>, (image, master): (&Image, &str), options: &T
     let detailed = Untraced::TooDetailed;
     let file = image.path.as_deref().ok_or_else(|| unreadable("the image names no file".into()))?;
     let opened = source.pages.open(source.store, &source.store.on_layer(master, file), image.page.unwrap_or(1))?;
-    let look = scan_view::look(source.font, image, opened.scan.size(), opened.unit)
-        .ok_or_else(|| unreadable("the image is placed so that nothing of it can be seen".into()))?;
+    let look = scan_view::look(source.font, image, opened.scan.size(), opened.unit).map_err(unreadable)?;
     let (part, by) = look.part(&opened.scan, f64::MAX).map_err(unreadable)?;
     let picture = part.ink().map_err(|e| unreadable(e.to_string()))?;
-    let place = scan_view::placed(image.transform, &part, by, opened.scan.size().1, opened.unit).affine();
+    let place = scan_view::placed(image.transform, part.area, by, opened.scan.size().1, opened.unit).affine();
     drop(part);
     // Reading a large picture takes a while, and tracing it a while more.
     crate::work::check().map_err(|e| unreadable(e.to_string()))?;

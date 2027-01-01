@@ -1648,6 +1648,7 @@ pub fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: SaveForm
     let mut losses = loss_report(font, format);
     losses.extend(changed);
     losses.extend(dropped.unwrap_or_default());
+    losses.extend(if format.is_native() { None } else { crate::scan_view::unfinished(font) });
     let ufo = || -> Result<BTreeMap<String, Vec<u8>>> {
         let mut files = glyphcraft_io_ufo::ufo::write(font)?;
         files.extend(ufo_strikes::files(font).0);
