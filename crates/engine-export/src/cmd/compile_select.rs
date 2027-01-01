@@ -45,7 +45,8 @@ pub(super) fn naming(p: &Params, formats: &Formats) -> Result<Naming> {
     let cff = formats.statics.contains(&Flavour::Cff) || formats.variable.contains(&VarFlavour::Cff2);
     let several = formats.statics.len() + formats.variable.len() + formats.masters.len() > 1;
     let statics_beside_variable = layout == OutputLayout::Flat && !formats.statics.is_empty() && !formats.variable.is_empty();
-    Ok(Naming { layout, postscript_names, statics_beside_variable, split_outlines: truetype && cff, split_masters: several })
+    let (ufo_names, split_outlines) = (!postscript_names, truetype && cff);
+    Ok(Naming { layout, postscript_names, ufo_names, statics_beside_variable, split_outlines, split_masters: several })
 }
 
 // ---------- formats ----------

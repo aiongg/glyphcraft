@@ -1,6 +1,7 @@
 //! 22.2.1 Export: which files are made, where, and what is still wrong; afterwards what was written.
 
 mod after;
+mod all;
 mod carry;
 mod choices;
 mod fit;
@@ -20,6 +21,7 @@ use egui::Ui;
 use glyphcraft_kit::controls::or_return;
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Part, Value, gap, json};
 use glyphcraft_widgets::blocks::from_to;
 use glyphcraft_widgets::page_tabs::page_tabs;
@@ -27,13 +29,14 @@ use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs};
 
 use crate::opened::Opened;
 use after::Left;
+pub(crate) use all::export_all;
 use carry::{Done, Fonts, Job, What, carry_out};
 use choices::Choices;
 use fit::Fit;
 use listed::Listed;
 use place::There;
 use problems::Checked;
-use styles::{Style, Variable, Words, key_of_variable};
+use styles::{Style, Variable, Words};
 
 pub(crate) const ID: &str = "22.2.1";
 const PAGES: [&str; 3] = ["Fonts", "Images", "Metrics"];
@@ -116,8 +119,7 @@ impl Export {
         self.filled = true;
         self.choices = Choices::read(&kept, cx.font());
         if let Some(font) = cx.font() {
-            let same = |(name, mark): &(&String, &String)| choices::stamp(font, name, &self.choices) == **mark;
-            self.without = self.choices.without.iter().filter(same).map(|(name, _)| name.clone()).collect();
+            self.without = self.choices.still_without(font);
         }
         if self.choices.folder.is_empty() {
             let own = cx.doc().and_then(|doc| doc.path.as_deref()).and_then(|path| path.parent());
@@ -131,17 +133,7 @@ impl Export {
             return Vec::new();
         }
         let Some(answer) = self.settings.get(ui, cx, "font.instance.variableFontSettings", &json!({})) else { return Vec::new() };
-        let all = answer.get("settings").and_then(Value::as_array);
-        let word = |one: &Value, key: &str| one.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let named = |one: &Value| if one.get("instance").is_some_and(Value::is_number) { word(one, "name") } else { String::new() };
-        all.into_iter()
-            .flatten()
-            .filter(|one| one.get("active").and_then(Value::as_bool) != Some(false))
-            .map(|one| {
-                let stem = word(one, "stem");
-                Variable { key: key_of_variable(&stem), name: named(one), stem }
-            })
-            .collect()
+        styles::variables(&answer)
     }
 
     /// The parameters of `file.exportFonts` as the page Fonts has them; `None` while nothing is ticked.
@@ -161,6 +153,21 @@ impl Export {
         Some(params)
     }
 
+    /// The fonts to be written and what is made besides; `None` while nothing is ticked.
+    fn written_fonts(&self, font: &Font, styles: &[Style], variable: &[Variable]) -> Option<Fonts> {
+        self.fonts(styles, variable)?;
+        let fixed = self.static_runs(styles, variable);
+        Some(Fonts {
+            variable: self.variable_run(variable),
+            collection: self.collects(styles, variable),
+            web: [self.choices.web_page, self.choices.variable_web_page],
+            name_list: self.choices.name_list && !fixed.is_empty(),
+            family: font.family_name.clone(),
+            names: font.instances.iter().map(|one| format!("{} {}", font.family_name, one.name)).collect(),
+            fixed,
+        })
+    }
+
     /// What the button starts; `None` while something is missing.
     fn job(&self, cx: &Cx<'_>, styles: &[Style], variable: &[Variable]) -> Option<Job> {
         let folder = self.choices.folder.clone();
@@ -170,21 +177,7 @@ impl Export {
         };
         let what = match self.page {
             FONTS if self.install => What::Install(self.fonts(styles, variable)?),
-            FONTS => {
-                self.fonts(styles, variable)?;
-                let fixed = self.static_runs(styles, variable);
-                let font = cx.font()?;
-                let name = |one: &glyphcraft_kit::engine::model::Instance| format!("{} {}", font.family_name, one.name);
-                What::Fonts(Fonts {
-                    variable: self.variable_run(variable),
-                    collection: self.collects(styles, variable),
-                    web: [self.choices.web_page, self.choices.variable_web_page],
-                    name_list: self.choices.name_list && !fixed.is_empty(),
-                    family: font.family_name.clone(),
-                    names: font.instances.iter().map(name).collect(),
-                    fixed,
-                })
-            }
+            FONTS => What::Fonts(self.written_fonts(cx.font()?, styles, variable)?),
             IMAGES => What::Files("glyph.exportArtwork", into_folder(self.pictures(cx)?, "directory")),
             _ => What::Files("file.exportMetrics", into_folder(self.metrics(cx), "destination")),
         };

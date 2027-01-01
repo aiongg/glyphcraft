@@ -38,7 +38,7 @@ details = [
   "The color drawing starts as a copy of your letter. *(ours)*",
   "*Color* stands first under **+**; the other kinds of color layers below it. *(ours)*",
   "It is a copy: later changes to the normal drawing don’t reach it.",
-  "Select one or more shapes and choose a color, a gradient, or the user’s text color. With nothing selected, all shapes of the drawing get it. *(ours)*",
+  "Select one or more shapes and choose a color, a gradient, or the user’s text color. With nothing selected, *None*, *Color*, *Gradient* and *Text Color* apply to all shapes of the drawing; a click on a palette color then only chooses it. *(ours)*",
   "No color drawing yet: a click on a color makes one and colors the letter, in one Undo. *(ours)*",
   "Gradients: linear, radial or around a point. Drag their handles on the shape.",
   "In the gradient bar, double click adds a color and dragging one away removes it. Two stay.",

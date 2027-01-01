@@ -145,11 +145,14 @@ fn copy(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(copied);
     }
     let mut c = gather(s.font()?, CopiedFrom::active(s)?, &p)?;
-    // The whole drawing of a color layer says that it is one.
+    // The whole drawing of a color layer says that it is one, also when all its shapes are selected.
     let t = Targets::parse(&p)?;
-    if !t.has_lists() && t.side == LayerSide::Foreground {
+    if t.side == LayerSide::Foreground {
         let font = s.font()?;
-        c.json = super::clipboard_color::mark(font, &t.glyph, t.resolve(font)?.layer, c.json);
+        let layer = t.resolve(font)?.layer;
+        if !t.has_lists() || has_every_shape(layer, &t, grid(font)) {
+            c.json = super::clipboard_color::mark(font, &t.glyph, layer, c.json);
+        }
     }
     let mut out = json!({"json": c.json, "svg": c.svg});
     if let Some(o) = out.as_object_mut() {
@@ -399,6 +402,13 @@ pub(super) fn picked(layer: &Layer, side: LayerSide, t: &Targets, step: f64) -> 
     }
     (out.hints, out.hung) = clipboard_hints::on_copy(layer, side, &out.shapes, &copied);
     out
+}
+
+/// Whether the lists of `t` name every shape of the drawing, each of them whole.
+fn has_every_shape(layer: &Layer, t: &Targets, step: f64) -> bool {
+    let whole = Targets::new("edit.copy", t.glyph.clone(), t.layer.clone());
+    let (chosen, all) = (picked(layer, t.side, t, step).shapes, picked(layer, t.side, &whole, step).shapes);
+    !all.is_empty() && chosen == all
 }
 
 /// A fragment as a GLIF document (format 2) for other font editors: its outlines, components,

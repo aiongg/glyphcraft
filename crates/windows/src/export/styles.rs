@@ -61,6 +61,19 @@ pub fn styles(font: &Font) -> Vec<Style> {
         .collect()
 }
 
+/// The variable fonts in the answer of `font.instance.variableFontSettings`, without those that are switched off in Font Info.
+pub fn variables(answer: &Value) -> Vec<Variable> {
+    let word = |one: &Value, key: &str| one.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let named = |one: &Value| if one.get("instance").is_some_and(Value::is_number) { word(one, "name") } else { String::new() };
+    let all = answer.get("settings").and_then(Value::as_array).into_iter().flatten();
+    all.filter(|one| one.get("active").and_then(Value::as_bool) != Some(false))
+        .map(|one| {
+            let stem = word(one, "stem");
+            Variable { key: key_of_variable(&stem), name: named(one), stem }
+        })
+        .collect()
+}
+
 fn location(font: &Font, instance: &Instance) -> Value {
     json!(font.axes.iter().map(|axis| axis.tag.as_str()).zip(instance.location.in_order(&font.axes).iter().copied()).collect::<BTreeMap<&str, f64>>())
 }

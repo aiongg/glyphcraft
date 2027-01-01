@@ -364,22 +364,22 @@ fn ufo_stem(master: &glyphcraft_model::Master) -> Option<&str> {
 }
 
 /// The file name stem of a font: its `fileName` parameter as written (unless `postscript_names`),
-/// else the UFO's name for a master of a designspace ([`master_ufo_stem`], unless `postscript_names`),
+/// else the UFO's name for a master of a designspace ([`master_ufo_stem`], with `ufo_names`),
 /// else its PostScript name
 /// with the text tokens of the names expanded in the context of `font` (the source `resolved`
 /// comes from), else family and style; characters that cannot be in a file name are dropped. A missing family name is
 /// glyphsLib's `Unnamed font` for a Glyphs source (fontmake then writes `Unnamedfont-Regular`),
 /// else `source`, the document's file name without extension.
-pub fn stem(font: &Font, target: &Target, resolved: &Resolved, options: &Options, source: &str, postscript_names: bool) -> String {
+pub fn stem(font: &Font, target: &Target, resolved: &Resolved, options: &Options, source: &str, naming: super::compile_select::Naming) -> String {
     let source = if matches!(resolved.format, SourceFormat::Glyphs | SourceFormat::GlyphsPackage) { UNNAMED_GLYPHS_FAMILY } else { source };
     let wanted = resolved
         .params
         .get("fileName")
-        .filter(|_| !postscript_names)
+        .filter(|_| !naming.postscript_names)
         .and_then(|v| v.as_str())
         .map(str::to_string)
         .filter(|s| !s.trim().is_empty())
-        .or_else(|| master_ufo_stem(font, target, resolved.format).filter(|_| !postscript_names))
+        .or_else(|| master_ufo_stem(font, target, resolved.format).filter(|_| naming.ufo_names))
         .or_else(|| glyphcraft_compile::plan::file_stem(Some(font), resolved, options, source))
         .unwrap_or_else(|| {
             let named = glyphcraft_compile::plan::with_expanded_names(Some(font), resolved);
@@ -740,7 +740,7 @@ pub fn build_with(
         let font: &Font = &job_source;
         let resolved = glyphcraft_compile::drawing::resolve(&drawn, &job.target)?;
         let job_options = glyphcraft_compile::with_instance_feature_axes(&options, whole, &job.target);
-        let stem = stem(font, &job.target, &resolved, &options, source.title, req.naming.postscript_names);
+        let stem = stem(font, &job.target, &resolved, &options, source.title, req.naming);
         let folder = match crate::export_steps::export_folder(&resolved, &options) {
             Ok(folder) => folder,
             Err(e) => {

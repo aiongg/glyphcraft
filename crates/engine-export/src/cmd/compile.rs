@@ -1009,7 +1009,7 @@ pub(super) fn unbuilt_files(font: &Font, job: &Job, req: &Request, source: &str)
     }
     let font = &font;
     let resolved = glyphcraft_compile::drawing::resolve(font, &job.target).ok()?;
-    let stem = stem(font, &job.target, &resolved, &req.options, source, req.naming.postscript_names);
+    let stem = stem(font, &job.target, &resolved, &req.options, source, req.naming);
     let folder = crate::export_steps::export_folder(&resolved, &req.options).ok()?;
     let (flavours, containers) = req.outputs(font, job, &mut Vec::new()).ok()?;
     let name = |flavour: Flavour, container: Container| req.placed(folder.as_deref(), req.file_name(job, &stem, flavour, container));
@@ -1093,7 +1093,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
             };
         let font: &Font = &job_source;
         let resolved = glyphcraft_compile::drawing::resolve(&drawn, &job.target)?;
-        let stem = stem(font, &job.target, &resolved, &req.options, source, req.naming.postscript_names);
+        let stem = stem(font, &job.target, &resolved, &req.options, source, req.naming);
         let folder = match crate::export_steps::export_folder(&resolved, &req.options) {
             Ok(folder) => folder,
             Err(e) => {

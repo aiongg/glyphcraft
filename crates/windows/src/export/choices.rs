@@ -203,6 +203,11 @@ impl Choices {
         out
     }
 
+    /// The glyphs that are left out again: those that are as they were when they were left out.
+    pub fn still_without(&self, font: &Font) -> BTreeSet<String> {
+        self.without.iter().filter(|(name, mark)| stamp(font, name, self) == **mark).map(|(name, _)| name.clone()).collect()
+    }
+
     /// Keeps them for the font in front. Gives why they could not be kept.
     pub fn keep(mut self, session: &mut Session) -> Option<String> {
         let mut out = json!({

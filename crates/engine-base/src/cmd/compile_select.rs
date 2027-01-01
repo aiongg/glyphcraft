@@ -24,6 +24,9 @@ pub struct Naming {
     /// `nameBy: "postscript-name"`: name every file by the font's PostScript name, ignoring an
     /// instance's fileName parameter. Variable fonts: [`name_by_postscript`].
     pub postscript_names: bool,
+    /// A master of a designspace without a file name of its own is named after its UFO, as fontmake does, instead of by its
+    /// family and style.
+    pub ufo_names: bool,
     /// The files of static and variable fonts go into one folder.
     pub statics_beside_variable: bool,
     /// The request writes both TrueType and CFF outlines (static or variable): the flat layout

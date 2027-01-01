@@ -68,6 +68,8 @@ pub struct Done {
     pub written: Vec<Written>,
     pub said: Vec<Said>,
     pub empty: Vec<String>,
+    /// Every file, with its folder.
+    pub paths: Vec<PathBuf>,
 }
 
 impl Done {
@@ -110,6 +112,7 @@ impl Done {
             if !files {
                 continue;
             }
+            self.paths.extend(list(font, "files").filter_map(|file| word(file, "path")).map(PathBuf::from));
             // A style in OTF and in TTF is one row.
             match self.written.iter_mut().find(|one| one.key == key && one.name == name) {
                 Some(one) => one.files.extend(own),
@@ -134,6 +137,7 @@ impl Done {
         let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let size = std::fs::metadata(path).map(|data| data.len()).unwrap_or(0);
         self.written.push(Written { name: stem_of(&name), key: None, files: vec![(format_of(&name), size)] });
+        self.paths.push(path.to_owned());
     }
 }
 
@@ -164,13 +168,7 @@ pub fn carry_out(session: &mut Session, job: Job) -> Result<Done, String> {
     let mut done = Done { folder: folder.clone(), empty, ..Done::default() };
     match what {
         What::Fonts(fonts) => {
-            // The single fonts of a collection are written aside and removed again.
-            let aside = fonts.collection.then(aside);
-            let result = write_together(|| write_fonts(session, &fonts, &folder, aside.as_deref(), &mut done));
-            if let Some(aside) = &aside {
-                let _ = std::fs::remove_dir_all(aside);
-            }
-            result.map_err(|e| plain(&e))?;
+            write_together(|| fonts_into(session, &fonts, &folder, &mut done)).map_err(|e| plain(&e))?;
         }
         What::Install(params) => {
             let reply = session.execute("file.exportFonts", &params).map_err(|e| plain(&e))?;
@@ -197,6 +195,17 @@ pub fn carry_out(session: &mut Session, job: Job) -> Result<Done, String> {
         done.say("", &warning);
     }
     Ok(done)
+}
+
+/// Writes the fonts into `folder`, with what is made besides.
+pub fn fonts_into(session: &mut Session, fonts: &Fonts, folder: &str, done: &mut Done) -> Result<(), EngineError> {
+    // The single fonts of a collection are written aside and removed again.
+    let aside = fonts.collection.then(aside);
+    let result = write_fonts(session, fonts, folder, aside.as_deref(), done);
+    if let Some(aside) = &aside {
+        let _ = std::fs::remove_dir_all(aside);
+    }
+    result
 }
 
 fn write_fonts(session: &mut Session, fonts: &Fonts, folder: &str, aside: Option<&Path>, done: &mut Done) -> Result<(), EngineError> {

@@ -36,7 +36,7 @@ const SEGMENT: egui::Vec2 = egui::Vec2::new(28.0, 22.0);
 /// The square of the chosen color of a gradient, its place and its opacity.
 const STOP: f32 = 24.0;
 const PLACE: f32 = 48.0;
-const PERCENT: f32 = 66.0;
+const PERCENT: f32 = 78.0;
 /// The stroke's width, which shares its row with two segments.
 const WIDTH: f32 = 62.0;
 /// How far the ends of the bar lie inside the room of the gradient editor.

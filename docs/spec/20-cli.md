@@ -389,7 +389,9 @@ else by its PostScript name, inside
 `--output-dir` (default: the current folder); with both formats, each goes into a `ttf` or `otf`
 subfolder. A source without a family name: a `.glyphs` or `.glyphspackage` source takes
 glyphsLib's default family, `Unnamed font`, as fontmake does (`Unnamedfont-Regular.ttf`); any
-other source takes its file name, as fontmake names a master after its UFO's file name.
+other source takes its file name, as fontmake names a master after its UFO's file name. The export
+commands of the app (`file.exportStatic`, `file.exportFonts`, `file.exportAll`) don't name a file by the
+UFO: a UFO is often called `Regular.ufo`, and a font needs its family in its name.
 
 **Binary layout.** `--interpolate-binary-layout [DIR]` is fontmake's `-i
 --interpolate-binary-layout`. Each instance is compiled as usual; its `GPOS` is then replaced by the
