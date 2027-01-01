@@ -440,6 +440,7 @@ commands report:
 | `audit.run` | a layer examined, a layer run through a check module, and the stages compiling, source checks and binary checks |
 | `font.compile`, the static and variable exports | a font built; `font.compilePlan`: an instance planned |
 | `command.batch` | a step |
+| `file.save`, `file.saveAs` | a glyph whose text is made; a file written, confirmed by the disk, put in its place |
 
 `notifications/cancelled {requestId}` cancels a request that runs or waits, on stdio and over HTTP
 (sent on another connection, in the same session). Unknown and finished requests are ignored, and

@@ -10,7 +10,7 @@ use egui::Ui;
 use glyphcraft_kit::dialog::{Dialog, QUESTION};
 use glyphcraft_kit::engine::save_beside::SaveRun;
 use glyphcraft_kit::engine::{EngineError, work};
-use glyphcraft_kit::{Value, plain};
+use glyphcraft_kit::{Value, json, plain};
 
 use crate::app::App;
 use crate::closing::Then;
@@ -190,10 +190,10 @@ impl App {
             self.say(whose.window, String::new());
         }
         let done = match run {
-            Some(SaveRun::Asks(_)) if token.is_cancelled() => return self.save_cancelled(whose, command, params, again),
+            Some(SaveRun::Asks(_)) if token.is_cancelled() => return self.save_cancelled(whose, again),
             Some(SaveRun::Asks(questions)) => return self.ask_about(whose, command, questions),
             Some(SaveRun::Ended(ended)) => match self.session.end_save(*ended) {
-                Err(EngineError::Cancelled) => return self.save_cancelled(whose, command, params, again),
+                Err(EngineError::Cancelled) => return self.save_cancelled(whose, again),
                 done => done.map(|_| ()).map_err(|e| plain(&e)),
             },
             None => Err("The font could not be saved.".to_owned()),
@@ -207,11 +207,11 @@ impl App {
         self.after_save(whose.window, done);
     }
 
-    /// Nothing was saved, and the person knows. Only what was asked for after the cancel goes on.
-    fn save_cancelled(&mut self, whose: Whose, command: &'static str, params: Value, again: bool) {
+    /// Nothing was saved, and the person knows. Only what was asked for after the cancel goes on: `again` is a plain Save.
+    fn save_cancelled(&mut self, whose: Whose, again: bool) {
         self.save_failed(whose.font);
         if again {
-            return self.file_command(whose, command, params);
+            return self.file_command(whose, "file.save", json!({}));
         }
         self.save_given_up();
     }
@@ -232,7 +232,7 @@ pub fn show(ui: &mut Ui, app: &App) {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use glyphcraft_kit::{Ask, json, scrub};
+    use glyphcraft_kit::{Ask, scrub};
 
     use super::*;
 

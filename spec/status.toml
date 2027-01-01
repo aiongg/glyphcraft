@@ -272,7 +272,7 @@
 "13.3.3" = { engine = "complete", window = "complete" }
 "14.1.1" = { engine = "complete", window = "complete" }
 "14.1.2" = { engine = "complete", window = "complete" }
-"14.1.3" = { engine = "partial", window = "complete", missing = "Larger: saving a new UFO or designspace staged in a folder beside it, synced once and renamed (65,000 glyphs take 3.5 minutes now)" }
+"14.1.3" = { engine = "complete", window = "complete" }
 "14.1.4" = { engine = "complete", window = "complete" }
 "14.1.5" = { engine = "complete", window = "complete" }
 "14.1.6" = { engine = "complete", window = "complete" }

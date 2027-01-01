@@ -159,11 +159,11 @@ pub struct Problem {
     pub lasting: Vec<u64>,
 }
 
-/// Where the copies are kept. Every call returns at once but [`write_now`](Self::write_now) and [`finish`](Self::finish); the writing may happen on
-/// another thread, in the order of the calls.
 /// [`RecoveryHost::write_now`] for a thread of its own.
 pub type WriteNow = Box<dyn FnMut(Snapshot) -> Result<(), String> + Send>;
 
+/// Where the copies are kept. Every call returns at once but [`write_now`](Self::write_now) and [`finish`](Self::finish); the writing may happen on
+/// another thread, in the order of the calls.
 pub trait RecoveryHost: Send {
     /// The copies of runs that are gone, newest first.
     fn leftovers(&mut self) -> Vec<Leftover>;
@@ -245,6 +245,8 @@ pub struct State {
     pending: Vec<Leftover>,
     /// Of a session that only saves a copy of a document ([`Session::begin_save`]): how it writes, without a host.
     beside: Option<WriteNow>,
+    /// What such a session was told of the copy there was.
+    lent: Option<Copied>,
     /// The documents that are being saved beside the session, each until its save is gone.
     saving: BTreeMap<u64, Weak<()>>,
 }
@@ -489,14 +491,15 @@ impl Session {
             // Also when the save ends by a fault and tells nothing.
             let copied = *state.copied.entry(id).or_insert(Copied { revision: NONE, at: f64::NEG_INFINITY, took: 0.0, failures: 0 });
             saver.recovery.copied.insert(id, copied);
+            saver.recovery.lent = Some(copied);
             state.saving.insert(id, Arc::downgrade(&saving));
         }
         saving
     }
 
-    /// The copy of the document `id` after the save that `saver` made.
+    /// What the save in this session made of the copy of the document `id`; `None` when it did nothing to it.
     pub(crate) fn recovery_lent(&self, id: u64) -> Option<Copied> {
-        self.recovery.copied.get(&id).copied()
+        self.recovery.copied.get(&id).copied().filter(|copied| Some(*copied) != self.recovery.lent)
     }
 
     /// Takes over from [`Session::recovery_lent`] which state of the document `id` its copy holds.

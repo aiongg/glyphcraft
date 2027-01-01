@@ -37,7 +37,7 @@ use super::file_io::{self, InputKind, OutputRequest};
 use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Result, Session, work};
 
 /// Most inputs one call converts.
 const MAX_INPUTS: usize = 100_000;
@@ -920,7 +920,7 @@ fn ufo(font: &SfntFont, mut steps: PrepareOptions) -> Result<Converted> {
     let mut decompiled = glyphcraft_decompile::decompile(&bytes, None)?;
     crate::io::turn_truetype_contours(&mut decompiled.font);
     left_behind.extend(decompiled.warnings);
-    let mut files = glyphcraft_io_ufo::ufo::write(&decompiled.font)?;
+    let mut files = work::or_cancelled(glyphcraft_io_ufo::ufo::write(&decompiled.font).map_err(EngineError::from))?;
     let (strikes, partly) = crate::io::ufo_strikes::files(&decompiled.font);
     files.extend(strikes);
     left_behind.extend(partly);
