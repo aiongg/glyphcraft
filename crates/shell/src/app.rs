@@ -202,7 +202,7 @@ pub struct App {
     /// The font a drag on the icon of a number field changes, while the change is shown and not kept yet.
     scrubbed: Option<u64>,
     /// The font a drag changes by work of its own, such as a number in Font Info, and its undo steps before it.
-    held: Option<(u64, usize)>,
+    pub(crate) held: Option<(u64, usize)>,
     /// With `--times`: whether a drag is going on.
     dragged: Option<bool>,
     pub(crate) trials: crate::faults::Trials,
@@ -343,7 +343,7 @@ impl App {
         self.desk();
         let none = Desk::default();
         let result = with(&Cx::new(self.doc(), self.desk_now().unwrap_or(&none), &self.window.stand, &self.letters, &asks, dialog::given));
-        self.carry_out(asks.into_inner());
+        self.carry_out(asks.into_inner(), false);
         result
     }
 
@@ -487,6 +487,7 @@ impl App {
     /// Does one thing, `name` in the report of a fault. What the window said before goes once the thing changes a font or has something to say itself.
     pub(crate) fn act(&mut self, name: &str, act: impl FnOnce(&mut App)) {
         let (said, changes, refused) = (std::mem::take(&mut self.window.say), self.changes, self.session.refused_away());
+        let running = self.works.count();
         self.work_in_letter();
         self.step(name, act);
         self.follow_changes();
@@ -497,16 +498,19 @@ impl App {
             self.window.say = said;
             return self.show_work(self.window.font);
         }
-        if self.window.say.is_empty() && self.changes == changes {
+        // What was said before a command that runs on is not about that.
+        if self.window.say.is_empty() && self.changes == changes && self.works.count() <= running {
             self.window.say = said;
         }
     }
 
     /// Carries out what the parts of the window in hand asked for, in order.
-    fn carry_out(&mut self, asks: Vec<Ask>) {
+    fn carry_out(&mut self, asks: Vec<Ask>, dragged: bool) {
         let (mut waited, free) = (false, !self.is_busy(self.window.font));
         for ask in asks {
-            let Some(ask) = self.wait_typed(ask, &mut waited, free) else { continue };
+            // A drag is no typing: what it asks of a font a command works on is refused.
+            let ask = if dragged { Some(ask) } else { self.wait_typed(ask, &mut waited, free) };
+            let Some(ask) = ask else { continue };
             let name = match &ask {
                 Ask::Run(command, _) | Ask::Enter(_, command, _) => (*command).to_owned(),
                 Ask::Live(Live::Preview(command, _)) => command.clone(),
@@ -541,10 +545,11 @@ impl App {
             }
         }
         // Work changes the font at once, a step of Undo each time: they become one at the end.
-        if self.held.is_none() && others.iter().any(|ask| matches!(ask, Ask::Work(_))) && self.work_here() {
+        let changes = others.iter().any(|ask| matches!(ask, Ask::Work(_)));
+        if self.held.is_none() && changes && !self.is_busy(self.window.font) && self.work_here() {
             self.held = self.window.font.map(|font| (font, self.session.undo_len()));
         }
-        self.carry_out(others);
+        self.carry_out(others, true);
         if step.back || step.over {
             self.end_held(step.back);
         }
@@ -559,7 +564,7 @@ impl App {
     }
 
     /// Makes one step of Undo of what a drag changed by work of its own, or none when it was given up.
-    fn end_held(&mut self, back: bool) {
+    pub(crate) fn end_held(&mut self, back: bool) {
         let Some((font, before)) = self.held.take() else { return };
         if !self.in_front(font) {
             return;
@@ -606,7 +611,7 @@ impl App {
             return self.show_work(self.window.font);
         }
         // While a drag runs in the window of another font, a command would change that font.
-        if matches!(ask, Ask::Live(_) | Ask::Work(_) | Ask::WorkThen(_) | Ask::Slow(_)) && !self.work_here() {
+        if matches!(ask, Ask::Live(_) | Ask::Work(_) | Ask::Look(_) | Ask::WorkThen(_) | Ask::Slow(_)) && !self.work_here() {
             log::debug!("dropped a change: another font is being changed");
             return;
         }
@@ -651,7 +656,7 @@ impl App {
                     change(self.desks.entry(font).or_default(), &mut window.stand);
                 }
             }
-            Ask::Work(work) => {
+            Ask::Work(work) | Ask::Look(work) => {
                 let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
                 if let Some(words) = work(&mut self.session, desk, &mut self.window.stand) {
                     self.window.say = words;
@@ -1100,7 +1105,7 @@ impl App {
         match step {
             Some(step) => self.carry_out_drag(step, asks),
             None => {
-                self.carry_out(asks);
+                self.carry_out(asks, false);
                 // The field went away with its window.
                 if self.held.is_some() && scrub::lost(&self.ctx) {
                     self.end_held(false);

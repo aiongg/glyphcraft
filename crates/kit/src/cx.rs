@@ -34,6 +34,8 @@ pub enum Ask {
     DeskOf(u64, DeskAsk),
     /// Works with the session itself, for what is more than one command: the pointer tools. Gives what to say, if anything.
     Work(WorkAsk),
+    /// The same for what changes no font ([`Cx::look`]).
+    Look(WorkAsk),
     /// Ask for a file, then do something with it on the session, with this window's font in front.
     Pick(FilePick, PickAsk),
     /// Ask for one or more files, then for what happens with them.
@@ -430,6 +432,12 @@ impl<'a> Cx<'a> {
     /// Works with the session, the tabs and the window together.
     pub fn work(&self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + 'static) {
         self.ask(Ask::Work(Box::new(work)));
+    }
+
+    /// Works as [`Cx::work`] where that changes no font, such as a question to the engine: it doesn't wait for a command that
+    /// runs beside the window, as what was typed does.
+    pub fn look(&self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + 'static) {
+        self.ask(Ask::Look(Box::new(work)));
     }
 
     /// Runs a command that can take longer than a second, beside the window.

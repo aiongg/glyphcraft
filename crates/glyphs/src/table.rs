@@ -202,7 +202,7 @@ impl Table {
     fn go_on(&self, cx: &Cx<'_>, name: &str, column: &'static str, typed: String, forward: bool) {
         let columns: Vec<&str> = self.shown().map(|column| column.id).collect();
         let (name, next) = (name.to_owned(), Rc::clone(&self.next));
-        cx.work(move |session, _, _| {
+        cx.look(move |session, _, _| {
             let there = session.font().is_ok_and(|font| font.glyph(&name).is_some());
             let glyph = if there { name } else { typed };
             let params = json!({ "column": column, "glyph": glyph, "direction": if forward { "tab" } else { "backtab" }, "columns": columns });

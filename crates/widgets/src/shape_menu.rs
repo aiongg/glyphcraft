@@ -697,7 +697,7 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
         Act::Relink(at) => links::relink_picture(cx, at.clone()),
         Act::Take(question) => {
             let question = question.clone();
-            cx.work(move |session, _, stand| match session.query("edit.copyAttributes", &question) {
+            cx.look(move |session, _, stand| match session.query("edit.copyAttributes", &question) {
                 Ok(answer) => {
                     stand.attributes = answer.get("text").and_then(Value::as_str).map(str::to_owned);
                     None

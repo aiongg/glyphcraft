@@ -10,16 +10,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
+use craft::host::Picked;
 use glyphcraft_kit::cx::SlowThen;
 use glyphcraft_kit::engine::beside::BesideEnded;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::{self, EngineError, work};
 use glyphcraft_kit::times::timed;
-use glyphcraft_kit::{Ask, Slow, Value, list, plain};
+use glyphcraft_kit::{Ask, Front, Slow, Value, list, plain};
 
 use crate::app::App;
 use crate::closing::Then;
-use crate::files::Whose;
+use crate::files::{For, Whose};
 
 /// So long the window waits for a command before it goes on without it. A short one then ends before the next click.
 const HERE: Duration = Duration::from_millis(80);
@@ -27,8 +28,6 @@ const HERE: Duration = Duration::from_millis(80);
 const SAY: Duration = Duration::from_secs(1);
 /// How long until the window looks again how far the work is.
 const LOOK: Duration = Duration::from_millis(60);
-/// For so many frames after a field had the keys, what is asked for may be what was typed in it.
-const TYPED: u8 = 3;
 /// With more glyphs than this a command of [`ON_MANY`] runs beside the window.
 const MANY: usize = 50;
 /// Commands that change nothing but the glyphs they are given and what is made of those, in the font alone. One that keeps
@@ -167,8 +166,17 @@ struct Job {
     run: Box<dyn FnOnce(&mut engine::BaseSession) -> Result<Value, EngineError> + Send>,
 }
 
+/// Where a window was when something was asked for that is done later: what it selects belongs there.
+#[derive(Clone)]
+struct Place {
+    front: Front,
+    /// The letter open in that tab.
+    letter: Option<String>,
+}
+
 struct Working {
     whose: Whose,
+    place: Place,
     font: u64,
     name: String,
     ended: Receiver<BesideEnded>,
@@ -181,12 +189,27 @@ struct Working {
 
 /// What waits until the font can be changed again.
 enum Later {
-    /// A part asked for it while a field had the keys. With the letters it may be about, and the font they were typed for.
+    /// What is left of a command that ended while something was dragged.
+    Done {
+        whose: Whose,
+        place: Place,
+        name: String,
+        then: Done,
+        done: Result<Value, EngineError>,
+    },
+    /// What was typed. With the letters it may be about, and the one of them the command changed.
     Typed {
         whose: Whose,
+        place: Place,
         about: BTreeSet<String>,
-        was: Arc<Font>,
+        lost: Option<String>,
         ask: Ask,
+    },
+    /// A file that was chosen for a part.
+    Picked {
+        whose: Whose,
+        picked: Picked,
+        then: For,
     },
     Save {
         whose: Whose,
@@ -198,7 +221,19 @@ enum Later {
 impl Later {
     fn font(&self) -> Option<u64> {
         match self {
-            Later::Typed { whose, .. } | Later::Save { whose, .. } => whose.font,
+            Later::Done { whose, .. } | Later::Typed { whose, .. } | Later::Picked { whose, .. } | Later::Save { whose, .. } => whose.font,
+        }
+    }
+
+    /// Notes whether a command that ended changed what was typed for.
+    fn note_changes(&mut self, before: &Font, after: &Font) {
+        if let Later::Typed { about, lost: lost @ None, .. } = self {
+            let same = |name: &&String| match (before.glyph(name), after.glyph(name)) {
+                (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+                (None, None) => true,
+                _ => false,
+            };
+            *lost = about.iter().find(|name| !same(name)).cloned();
         }
     }
 }
@@ -208,8 +243,8 @@ impl Later {
 pub struct Works {
     running: Vec<Working>,
     later: Vec<Later>,
-    /// Closing a font or the app, which waits for them.
-    leaving: Option<Then>,
+    /// Closing windows or the app, which waits for them, in order.
+    leaving: Vec<Then>,
 }
 
 impl Works {
@@ -220,6 +255,11 @@ impl Works {
 
     pub fn is_empty(&self) -> bool {
         self.running.is_empty() && self.later.is_empty()
+    }
+
+    /// How many commands run.
+    pub fn count(&self) -> usize {
+        self.running.len()
     }
 
     fn on(&mut self, font: u64) -> Option<&mut Working> {
@@ -281,19 +321,24 @@ impl App {
     }
 
     fn begin_work(&mut self, job: Job, then: Done) {
-        let whose = self.whose();
+        let (whose, place) = (self.whose(), self.place());
         let Some(font) = whose.font else { return };
         if self.is_busy(whose.font) {
             return self.show_work(whose.font);
+        }
+        if !self.work_here() {
+            "Another font is being changed.".clone_into(&mut self.window.say);
+            return;
+        }
+        // What was dragged until now is a step of its own.
+        if self.held.is_some_and(|(held, _)| held == font) {
+            self.end_held(false);
         }
         let Job { name, command, several, counted, run } = job;
         // The browser has no threads.
         if cfg!(target_arch = "wasm32") {
             let done = if several { self.session.one_step(&name, run) } else { run(&mut self.session) };
             return then(self, done);
-        }
-        if self.session.active().is_none_or(|doc| doc.id != font) {
-            return;
         }
         let job = match timed("a command beside: the copy", || self.session.begin_beside(command)) {
             Ok(job) => job,
@@ -319,7 +364,7 @@ impl App {
             self.window.say = format!("{name} could not be started: {e}");
             return;
         }
-        let work = Working { whose, font, name, ended, token, ring: Ring::new(far, counted), then, stopped: None };
+        let work = Working { whose, place, font, name, ended, token, ring: Ring::new(far, counted), then, stopped: None };
         match work.ended.recv_timeout(HERE) {
             Ok(ended) => self.end_work(work, Some(ended)),
             Err(RecvTimeoutError::Disconnected) => self.end_work(work, None),
@@ -349,7 +394,8 @@ impl App {
 
     /// Takes over what a command made. `None`: its thread left nothing.
     fn end_work(&mut self, work: Working, ended: Option<BesideEnded>) {
-        let Working { whose, font, name, then, stopped, .. } = work;
+        let Working { whose, place, font, name, then, stopped, .. } = work;
+        let before = self.doc_of(font).map(|doc| Arc::clone(&doc.font));
         let done = match ended {
             Some(ended) => timed("a command beside: taking it over", || self.session.end_beside(ended)),
             None => {
@@ -357,25 +403,77 @@ impl App {
                 Err(EngineError::Internal(format!("{name} failed")))
             }
         };
+        if let (Some(before), Some(after)) = (before, self.doc_of(font).map(|doc| Arc::clone(&doc.font)))
+            && !Arc::ptr_eq(&before, &after)
+        {
+            for later in self.works.later.iter_mut().filter(|later| later.font() == Some(font)) {
+                later.note_changes(&before, &after);
+            }
+        }
         self.mark_busy();
         self.follow_changes();
         self.note_steps();
         if matches!(done, Err(EngineError::Cancelled)) {
             return self.say(stopped.unwrap_or(whose.window), format!("{name} stopped. Nothing changed."));
         }
-        let (here, there) = (self.window.id, self.window_mut(whose.window).is_some_and(|window| window.font == Some(font)));
-        let window = if there { Some(whose.window) } else { self.window_of(font) };
-        // Its window was closed: another one of the font says it.
-        if window.is_some_and(|window| self.turn_to(window)) {
-            self.act(&name, |app| then(app, done));
+        // It may go on to change the font, which a drag in another one would refuse.
+        if self.session.interaction().is_some() {
+            return self.works.later.insert(0, Later::Done { whose, place, name, then, done });
+        }
+        self.finish_work(whose, &place, &name, then, done);
+    }
+
+    fn finish_work(&mut self, whose: Whose, place: &Place, name: &str, then: Done, done: Result<Value, EngineError>) {
+        let here = self.window.id;
+        if self.window_for(whose).is_some_and(|window| self.turn_to(window)) {
+            self.at_place(place, |app| app.act(name, |app| then(app, done)));
             self.turn_to(here);
+        }
+    }
+
+    /// The window something was asked for in, or another one of the font when that was closed.
+    fn window_for(&mut self, whose: Whose) -> Option<u64> {
+        let there = self.window_mut(whose.window).is_some_and(|window| window.font == whose.font);
+        if there { Some(whose.window) } else { self.window_of(whose.font?) }
+    }
+
+    fn place(&self) -> Place {
+        let front = self.window.stand.front;
+        Place { front, letter: self.desk_now().and_then(|desk| desk.front(front)).and_then(|tab| tab.open_letter()).map(str::to_owned) }
+    }
+
+    /// Does `act` as if the window in hand still showed `place`, and goes back to what it shows. The selection `act` leaves in
+    /// a tab is about the letter that was open there: another letter keeps its own.
+    fn at_place(&mut self, place: &Place, act: impl FnOnce(&mut App)) {
+        let now = self.place();
+        if now.front == place.front && now.letter == place.letter {
+            return act(self);
+        }
+        let there = match place.front {
+            Front::Tab(id) if self.desk_now().is_none_or(|desk| desk.tab(id).is_none()) => Front::Glyphs,
+            front => front,
+        };
+        self.window.stand.front = there;
+        let moved = self.place().letter != place.letter;
+        let kept = match there {
+            Front::Tab(id) if moved => self.desk_now().and_then(|desk| desk.tab(id)).map(|tab| (id, tab.selection.clone())),
+            _ => None,
+        };
+        act(self);
+        if let Some((id, selection)) = kept
+            && let Some(tab) = self.desk().tab_mut(id)
+        {
+            tab.selection = selection;
+        }
+        if self.window.stand.front == there {
+            self.window.stand.front = now.front;
         }
     }
 
     /// Takes over the commands that have ended, then does what waited for them.
     pub(crate) fn end_works(&mut self) {
         for window in std::iter::once(&mut self.window).chain(&mut self.beside) {
-            window.typed_lately = if window.typing.is_empty() { window.typed_lately.saturating_sub(1) } else { TYPED };
+            window.typed_lately = window.typed_lately.saturating_sub(1);
         }
         while self.session.can_end_beside() {
             let ended = self.works.running.iter().enumerate().find_map(|(at, work)| match work.ended.try_recv() {
@@ -390,9 +488,11 @@ impl App {
         self.do_later();
         self.mark_busy();
         // A question about a save that waited is answered first.
-        let free = self.asking.is_empty() && !self.files.is_open();
-        if let Some(then) = self.works.leaving.filter(|then| free && !self.waits_for_work(*then)) {
-            self.works.leaving = None;
+        let windows = self.windows.order.clone();
+        self.works.leaving.retain(|then| !matches!(then, Then::Close(id) if !windows.contains(id)));
+        let free = self.asking.is_empty() && !self.files.is_open() && !self.asks_to_leave();
+        if let Some(at) = self.works.leaving.iter().position(|then| free && !self.waits_for_work(*then)) {
+            let then = self.works.leaving.remove(at);
             self.leave(then);
         }
     }
@@ -403,35 +503,37 @@ impl App {
             let Some(at) = self.works.later.iter().position(|later| !self.is_busy(later.font())) else { break };
             match self.works.later.remove(at) {
                 Later::Save { whose, command, params } => self.file_command(whose, command, params),
-                Later::Typed { whose, about, was, ask } => self.take_typed(whose, &about, &was, ask),
+                Later::Done { whose, place, name, then, done } => self.finish_work(whose, &place, &name, then, done),
+                Later::Picked { whose, picked, then } => self.use_picked(whose, picked, then),
+                Later::Typed { whose, place, lost, ask, .. } => self.take_typed(whose, &place, lost, ask),
             }
         }
     }
 
     /// Gives the font what was typed while a command worked on it, unless the command changed what it was typed for.
-    fn take_typed(&mut self, whose: Whose, about: &BTreeSet<String>, was: &Arc<Font>, ask: Ask) {
+    fn take_typed(&mut self, whose: Whose, place: &Place, lost: Option<String>, ask: Ask) {
         let here = self.window.id;
-        let Some(doc) = whose.font.and_then(|font| self.doc_of(font)) else { return };
-        let same = |name: &String| match (was.glyph(name), doc.font.glyph(name)) {
-            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
-            (None, None) => true,
-            _ => false,
-        };
-        let changed = (!Arc::ptr_eq(was, &doc.font)).then(|| about.iter().find(|name| !same(name))).flatten();
-        if let Some(name) = changed {
-            return self.say(whose.window, format!("“{name}” was changed meanwhile: what you typed was left out."));
+        let Some(window) = self.window_for(whose) else { return };
+        if let Some(name) = lost {
+            return self.say(window, format!("“{name}” was changed meanwhile: what you typed was left out."));
         }
-        if self.turn_to(whose.window) {
-            self.act("what was typed", |app| app.carry_out_one(ask));
+        if self.turn_to(window) {
+            self.at_place(place, |app| app.act("what was typed", |app| app.carry_out_one(ask)));
             self.turn_to(here);
         }
+    }
+
+    /// Keeps the files chosen for a part until the font can be changed.
+    pub(crate) fn wait_with_file(&mut self, whose: Whose, picked: Picked, then: For) {
+        self.works.later.push(Later::Picked { whose, picked, then });
+        self.show_work(whose.font);
     }
 
     /// Keeps `ask` for later when it may be what was typed in a field while a command works on the font; gives it back when it
     /// isn't. `waited`: one before it waits, so that it has to as well. `behind`: it was asked for together with the command
     /// that runs, to be done after it.
     pub(crate) fn wait_typed(&mut self, ask: Ask, waited: &mut bool, behind: bool) -> Option<Ask> {
-        if !self.is_busy(self.window.font) || (!behind && self.window.typed_lately == 0 && self.window.typing.is_empty()) {
+        if !self.is_busy(self.window.font) || (!behind && self.window.typed_lately == 0) {
             return Some(ask);
         }
         let edits = |command: &str| engine::find_command(command).is_some_and(|spec| spec.journal) && !engine::view_state::is_view_command(command);
@@ -441,9 +543,10 @@ impl App {
             Ask::Desk(_) => *waited,
             _ => false,
         };
-        let (Some(doc), true) = (self.doc(), waits) else { return Some(ask) };
+        if !waits {
+            return Some(ask);
+        }
         *waited = true;
-        let was = Arc::clone(&doc.font);
         let about = match &ask {
             _ if behind => BTreeSet::new(),
             Ask::Run(_, params) | Ask::Enter(_, _, params) => named(params),
@@ -453,8 +556,8 @@ impl App {
                 None => cx.stand.picked.iter().cloned().collect(),
             }),
         };
-        let whose = self.whose();
-        self.works.later.push(Later::Typed { whose, about, was, ask });
+        let (whose, place) = (self.whose(), self.place());
+        self.works.later.push(Later::Typed { whose, place, about, lost: None, ask });
         self.show_work(whose.font);
         None
     }
@@ -500,8 +603,8 @@ impl App {
             work.ring.show_now();
         }
         // A font isn't taken back from under a command, nor after it: that would take its work, too.
-        if !matches!(then, Then::Revert(_)) {
-            self.works.leaving = Some(then);
+        if !matches!(then, Then::Revert(_)) && !self.works.leaving.contains(&then) {
+            self.works.leaving.push(then);
         }
         self.ctx.request_repaint();
         true
@@ -606,13 +709,15 @@ mod tests {
         app.act("a click", |app| app.carry_out_one(click.unwrap()));
         assert_eq!((note(&app, "typed.one"), app.works.later.len()), (String::new(), 0));
 
-        app.window.typed_lately = TYPED;
-        for name in ["typed.one", "typed.two"] {
-            assert!(app.wait_typed(typed(name), &mut waited, false).is_none());
+        app.window.typed_lately = crate::finishing::TYPED;
+        let unicodes = Ask::Run("glyph.setUnicodes", json!({"glyphs": ["typed.one"], "unicodes": ["E000"]}));
+        for ask in [typed("typed.one"), unicodes, typed("typed.two")] {
+            assert!(app.wait_typed(ask, &mut waited, false).is_none());
         }
         go.send(()).unwrap();
         finish(&mut app);
         assert_eq!(note(&app, "typed.one"), "typed");
+        assert_eq!(app.session.font().unwrap().glyph("typed.one").unwrap().unicodes.len(), 1, "the second of two for one glyph");
         assert_eq!(note(&app, "typed.two"), "made");
         assert!(app.window.say.contains("typed.two"), "{}", app.window.say);
     }

@@ -30,7 +30,7 @@ pub struct Whose {
 }
 
 /// What a file window is open for.
-enum For {
+pub(crate) enum For {
     /// A font to open, or a place for the one that is saved.
     Font,
     /// A part of the window, which said what to do with the file.
@@ -219,19 +219,26 @@ impl App {
         self.ctx.request_repaint();
     }
 
+    /// Gives a part the files it asked for.
+    pub(crate) fn use_picked(&mut self, whose: Whose, picked: Picked, then: For) {
+        match then {
+            For::Font => {}
+            For::Part(then) => self.act("a chosen file", |app| app.picked_for_part(whose, picked, then)),
+            For::Files(then) => self.picked_files(whose, picked, then),
+        }
+    }
+
     /// Takes the answer of a file window, once it has come.
     pub(crate) fn take_picked(&mut self) {
         let Some((id, whose, _)) = &self.files.asked else { return };
         let (id, whose) = (*id, *whose);
-        // The file is for the font: it waits until that can be changed.
-        if self.is_busy(whose.font) {
-            return self.show_work(whose.font);
-        }
         let Some(picked) = self.files.service.take_answer(id) else { return };
-        match self.files.asked.take() {
-            Some((_, _, For::Part(then))) => return self.act("a chosen file", |app| app.picked_for_part(whose, picked, then)),
-            Some((_, _, For::Files(then))) => return self.picked_files(whose, picked, then),
-            _ => {}
+        if let Some((_, _, then @ (For::Part(_) | For::Files(_)))) = self.files.asked.take() {
+            // The file is for the font: it waits until that can be changed.
+            if self.is_busy(whose.font) {
+                return self.wait_with_file(whose, picked, then);
+            }
+            return self.use_picked(whose, picked, then);
         }
         match picked {
             Picked::Paths(paths) => {

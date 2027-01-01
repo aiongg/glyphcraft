@@ -312,6 +312,11 @@ fn changed(ui: &mut Ui, app: &mut App) {
             app.services.changed = Some(changed);
             return;
         }
+        // The font can't take the file now: the question stays.
+        Given::Button(0 | 2) if app.is_busy(Some(font)) => {
+            app.services.changed = Some(changed);
+            return app.show_work(Some(font));
+        }
         Given::Button(0) => app.take_changed(font, true),
         Given::Button(2) => app.take_changed(font, false),
         Given::Button(_) | Given::Closed => Ok(()),

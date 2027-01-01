@@ -18,7 +18,7 @@ use crate::asking::{SAVE_AS, dialog, paragraph};
 use crate::files::Whose;
 
 /// What happens once every question is answered.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Then {
     Quit,
     /// The window closes, and its font with it when no other window shows it.
@@ -286,7 +286,16 @@ impl App {
         }
     }
 
+    /// Whether a question before closing, quitting or reverting is open.
+    pub(crate) fn asks_to_leave(&self) -> bool {
+        self.closing.is_some() || self.losing.is_some()
+    }
+
     fn finish(&mut self, then: Then) {
+        // One that began while the question was open.
+        if self.leave_later(then) {
+            return;
+        }
         match then {
             // A Mac app goes on without a window; elsewhere it ends with the last one.
             Then::Close(id) if cfg!(target_os = "macos") || !self.is_last(id) => self.drop_window(id),

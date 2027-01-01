@@ -3,7 +3,7 @@
 //! them drawn, and only then does what was asked.
 
 use craft::ui::runtime::focus;
-use egui::{Context, Key, Modifiers, Response, Sense, Ui, ViewportId};
+use egui::{Context, Event, Key, Modifiers, Response, Sense, Ui, ViewportId};
 
 use crate::app::App;
 use crate::closing::Then;
@@ -26,12 +26,22 @@ pub(crate) struct Finishing {
     left: u8,
 }
 
-/// Notes whether something is typed in this window of the system, after its content is drawn.
-pub(crate) fn note(ctx: &Context, typing: &mut Vec<ViewportId>) {
+/// For so many frames after a key in a field, and after the field let the keys go, what is asked for may be what was typed.
+pub(crate) const TYPED: u8 = 3;
+
+/// Notes whether something is typed in this window of the system, after its content is drawn. `lately` is how long what is
+/// asked for may be that; a field that only has the keys says nothing, as a click on a button can leave them to it.
+pub(crate) fn note(ctx: &Context, typing: &mut Vec<ViewportId>, lately: &mut u8) {
     let here = ctx.viewport_id();
+    let before = typing.contains(&here);
     typing.retain(|at| *at != here);
-    if ctx.text_edit_focused() || crate::apart::text_field(ctx) {
+    let now = ctx.text_edit_focused() || crate::apart::text_field(ctx);
+    if now {
         typing.push(here);
+    }
+    let key = |event: &Event| matches!(event, Event::Text(_) | Event::Paste(_) | Event::Ime(_) | Event::Key { pressed: true, .. });
+    if (before && !now) || ((before || now) && ctx.input(|input| input.events.iter().any(key))) {
+        *lately = TYPED;
     }
 }
 

@@ -156,7 +156,7 @@ mod compared {
                 state.since = now;
                 state.round = state.round.wrapping_add(1);
             }
-            cx.work(move |session, _, _| {
+            cx.look(move |session, _, _| {
                 let begun = Instant::now();
                 let more = timed("comparing masters", || {
                     loop {
@@ -213,7 +213,7 @@ impl Asked {
             slot.again = false;
             slot.asked = Some(key.clone());
             let (cell, params) = (Rc::clone(&self.0), params());
-            cx.work(move |session, _, _| {
+            cx.look(move |session, _, _| {
                 let begun = Instant::now();
                 let answer = timed(command, || session.query(command, &params));
                 let mut slot = cell.borrow_mut();
