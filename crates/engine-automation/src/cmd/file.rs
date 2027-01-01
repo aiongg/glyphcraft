@@ -88,13 +88,13 @@ pub fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let glyph_data = crate::glyph_data::source_files(&path, &mut warnings);
     // Every reader checks the font it returns.
     s.push_document(font, Some(path.clone()));
+    if native {
+        s.doc_mut()?.set_file_format(crate::io::native_format(&path));
+    }
     // Another program changed the file while it was read: the document has the stamp from before, so that it is told.
     let doc = s.doc_mut()?;
     if found.is_some() && doc.stamp != found && crate::io::stamp_unread(&path) != found {
         doc.stamp = found;
-    }
-    if native {
-        s.doc_mut()?.set_file_format(crate::io::native_format(&path));
     }
     if let Some(through) = through {
         s.doc_mut()?.set_ext(through);
