@@ -4,15 +4,16 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Align, Align2, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{Heading, icon_button, words};
+use glyphcraft_kit::controls::{Heading, button, icon_button, words};
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::shown_metrics::italic_angle;
 use glyphcraft_kit::engine::model::{self, Master, axes};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row, submenu};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{MapCell, Spacing, master_map};
 use glyphcraft_widgets::fields::{Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
-use glyphcraft_widgets::form::{LABEL, warn};
+use glyphcraft_widgets::form::{LABEL, row, warn};
 use glyphcraft_widgets::side_list::{self, Did, Item};
 use glyphcraft_widgets::{Answer, Asked};
 
@@ -24,6 +25,8 @@ use crate::sheet::{Hand, Mark, Row, Sheet, batch, main_text, row_step, tell, war
 use crate::square_part;
 
 const ANGLE: &str = "italic angle";
+/// The tag of the axis from upright to italic.
+const ITALIC: &str = "ital";
 pub const LOCATION: &str = "Axis Location";
 pub const FIELD: f32 = 76.0;
 
@@ -246,7 +249,7 @@ impl Masters {
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| taken = map(ui, cx, first, &self.chosen));
             });
         }
-        twins(ui, cx, &masters);
+        twins(ui, cx, hand, &masters);
         master_parts::metrics(self, ui, cx, hand, answer, of, first);
         if square_part::shown(font, first) {
             square_part::square(ui, cx, hand, of, first);
@@ -402,19 +405,44 @@ fn numbers(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, m
     });
 }
 
-/// Says when two masters stand at one place.
-fn twins(ui: &mut Ui, cx: &Cx<'_>, masters: &[&Master]) {
+/// Says when two masters have the same number on every axis. Where one of them leans more than the other, an axis
+/// for the italic is offered, or the number on the one there is.
+fn twins(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, masters: &[&Master]) {
     let Some(font) = cx.font() else { return };
+    let lean = |master: &Master| italic_angle(font, master, None).unwrap_or(0.0);
+    let place = |master: &Master| (0..font.axes.len()).map(|at| master.location.design(&font.axes, at)).collect::<Vec<f64>>();
     let twin = |master: &Master| {
-        let place = |master: &Master| (0..font.axes.len()).map(|at| master.location.design(&font.axes, at)).collect::<Vec<f64>>();
         let mine = place(master);
         font.masters.iter().find(|other| other.id != master.id && place(other) == mine)
     };
-    if !font.axes.is_empty()
-        && let Some((master, other)) = masters.iter().find_map(|master| Some((master, twin(master)?)))
-    {
-        warn(ui, &format!("{} and {} stand at the same place. Give one of them another number.", master.name, other.name));
+    let Some((master, other)) = masters.iter().find_map(|master| Some((*master, twin(master)?))) else { return };
+    let (upright, italic) = if lean(master).abs() > lean(other).abs() { (other, master) } else { (master, other) };
+    if lean(upright) == lean(italic) {
+        if !font.axes.is_empty() {
+            warn(ui, &format!("{} and {} have the same number on every axis. Give one of them another.", master.name, other.name));
+        }
+        return;
     }
+    let axis = font.axes.iter().find(|axis| axis.tag == ITALIC);
+    let (what, name) = match axis {
+        Some(axis) => (format!("{} and {} have the same number on the axis {}.", upright.name, italic.name, axis.name), "Set Italic to 1"),
+        None => (format!("The font needs an axis Italic to tell {} and {} apart.", upright.name, italic.name), "Add Italic Axis"),
+    };
+    warn(ui, &what);
+    let mut go = false;
+    row(ui, "", |ui| go = button(ui, name));
+    if !go {
+        return;
+    }
+    // The new axis is 0 for every master and export; each master that leans gets 1.
+    let leaning: Vec<&str> = match axis {
+        Some(_) => vec![&italic.id],
+        None => font.masters.iter().filter(|master| lean(master) != 0.0).map(|master| &*master.id).collect(),
+    };
+    let set = ("font.master.setAxisLocation", json!({"masters": leaning, "location": {ITALIC: 1}}));
+    let add = axis.is_none().then(|| ("font.axes.add", json!({"name": "Italic", "tag": ITALIC, "value": 0})));
+    let steps: Vec<(&str, Value)> = add.into_iter().chain([set]).collect();
+    hand.work(cx, move |session| batch(session, name, steps));
 }
 
 /// The masters where they stand on the first two axes, at the place of `shown` on the others; gives the clicked one.
