@@ -30,7 +30,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("engine-base/src/macros.rs", 1, OWN),
     (
         "engine-base/src/own_pictures.rs",
-        2,
+        3,
         "the app's own folder for pictures; elsewhere the folder for new pictures whose places passed check_write, and those just written when one fails",
     ),
     ("engine-base/src/versions.rs", 1, OWN),
@@ -41,7 +41,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("engine-export/src/cmd/test_install.rs", 10, "the fonts folder of the computer; a request needs the person's setting for it"),
     ("engine-fonttools/src/cmd/convert_file.rs", 8, STAGED),
     ("engine-fonttools/src/cmd/dump.rs", 4, STAGED),
-    ("engine-layers/src/cmd/links.rs", 2, "takes back the copies it has just written beside the font, whose places passed check_write"),
+    ("engine-layers/src/cmd/links.rs", 1, "the folder it made for copies, when it is empty again because one failed"),
     ("engine-spacing/src/versions.rs", 5, OWN),
     ("engine/src/cmd/test_install.rs", 1, "the fonts folder of the computer; a request needs the person's setting for it"),
     ("engine/src/extensions.rs", 2, OWN),

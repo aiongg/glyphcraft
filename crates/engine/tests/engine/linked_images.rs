@@ -51,7 +51,7 @@ fn add(s: &mut Session, glyph: &str, file: &Path, side: &str) {
 
 fn image(s: &Session, glyph: &str, side: &str) -> Image {
     let layer = s.font().unwrap().glyph(glyph).unwrap().layers[0].clone();
-    if side == "background" { layer.info.background.unwrap().image.clone().unwrap() } else { layer.info.image.clone().unwrap() }
+    if side == "background" { layer.info.background.clone().unwrap().image.unwrap() } else { layer.info.image.clone().unwrap() }
 }
 
 fn path(s: &Session, glyph: &str) -> String {
