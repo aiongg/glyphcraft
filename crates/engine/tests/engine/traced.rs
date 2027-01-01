@@ -511,10 +511,11 @@ fn tracing_a_page_again_starts_from_what_was_done_on_it() {
     let now = traced_page(&mut s, "n")["work"].clone();
     assert_eq!((&now["lines"], &now["outlines"]["all"]["corners"]), (&was["lines"], &json!(40.0)));
 
-    let reply = trace(&mut s, json!({"fresh": true, "text": "hund nud hun"}));
+    let reply = trace(&mut s, json!({"fresh": true, "text": "hund nud hun\nnudn hud dun"}));
     assert!(reply["pages"][0].get("keptWork").is_none(), "{reply}");
     let fresh = traced_page(&mut s, "n")["work"].clone();
-    assert!(fresh["lines"][1].get("typed").is_none() && fresh["outlines"].get("own").is_none(), "{fresh}");
+    assert_eq!(fresh["lines"], was["lines"]);
+    assert!(fresh["outlines"].get("all").is_none_or(|all| all.get("corners").is_none()) && fresh["outlines"].get("own").is_none(), "{fresh}");
 }
 
 /// If this breaks, the work on a page that Git left with the marks of a conflict is deleted by the next save.
