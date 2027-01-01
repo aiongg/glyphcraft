@@ -533,7 +533,8 @@ impl App {
     /// isn't. `waited`: one before it waits, so that it has to as well. `behind`: it was asked for together with the command
     /// that runs, to be done after it.
     pub(crate) fn wait_typed(&mut self, ask: Ask, waited: &mut bool, behind: bool) -> Option<Ask> {
-        if !self.is_busy(self.window.font) || (!behind && self.window.typed_lately == 0) {
+        let typed = || self.window.typed_lately > 0 || crate::finishing::types_now(&self.ctx, &self.window.typing);
+        if !self.is_busy(self.window.font) || (!behind && !typed()) {
             return Some(ask);
         }
         let edits = |command: &str| engine::find_command(command).is_some_and(|spec| spec.journal) && !engine::view_state::is_view_command(command);

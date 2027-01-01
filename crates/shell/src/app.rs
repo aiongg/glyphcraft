@@ -487,7 +487,7 @@ impl App {
     /// Does one thing, `name` in the report of a fault. What the window said before goes once the thing changes a font or has something to say itself.
     pub(crate) fn act(&mut self, name: &str, act: impl FnOnce(&mut App)) {
         let (said, changes, refused) = (std::mem::take(&mut self.window.say), self.changes, self.session.refused_away());
-        let running = self.works.count();
+        let running = self.works.count() + self.saves.fonts().len();
         self.work_in_letter();
         self.step(name, act);
         self.follow_changes();
@@ -498,8 +498,8 @@ impl App {
             self.window.say = said;
             return self.show_work(self.window.font);
         }
-        // What was said before a command that runs on is not about that.
-        if self.window.say.is_empty() && self.changes == changes && self.works.count() <= running {
+        // What was said before a command or a save that runs on is not about that.
+        if self.window.say.is_empty() && self.changes == changes && self.works.count() + self.saves.fonts().len() <= running {
             self.window.say = said;
         }
     }

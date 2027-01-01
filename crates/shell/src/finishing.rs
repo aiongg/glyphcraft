@@ -32,17 +32,25 @@ pub(crate) const TYPED: u8 = 3;
 /// Notes whether something is typed in this window of the system, after its content is drawn. `lately` is how long what is
 /// asked for may be that; a field that only has the keys says nothing, as a click on a button can leave them to it.
 pub(crate) fn note(ctx: &Context, typing: &mut Vec<ViewportId>, lately: &mut u8) {
-    let here = ctx.viewport_id();
-    let before = typing.contains(&here);
-    typing.retain(|at| *at != here);
-    let now = ctx.text_edit_focused() || crate::apart::text_field(ctx);
-    if now {
-        typing.push(here);
-    }
-    let key = |event: &Event| matches!(event, Event::Text(_) | Event::Paste(_) | Event::Ime(_) | Event::Key { pressed: true, .. });
-    if (before && !now) || ((before || now) && ctx.input(|input| input.events.iter().any(key))) {
+    if types_now(ctx, typing) {
         *lately = TYPED;
     }
+    let here = ctx.viewport_id();
+    typing.retain(|at| *at != here);
+    if has_field(ctx) {
+        typing.push(here);
+    }
+}
+
+fn has_field(ctx: &Context) -> bool {
+    ctx.text_edit_focused() || crate::apart::text_field(ctx)
+}
+
+/// Whether a field of this window of the system got a key in this frame, or let the keys go since the last [`note`].
+pub(crate) fn types_now(ctx: &Context, typing: &[ViewportId]) -> bool {
+    let (before, now) = (typing.contains(&ctx.viewport_id()), has_field(ctx));
+    let key = |event: &Event| matches!(event, Event::Text(_) | Event::Paste(_) | Event::Ime(_) | Event::Key { pressed: true, .. });
+    (before && !now) || ((before || now) && ctx.input(|input| input.events.iter().any(key)))
 }
 
 /// Lets the field of this window of the system go, before its content is drawn.

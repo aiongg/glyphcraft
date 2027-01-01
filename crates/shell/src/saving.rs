@@ -149,6 +149,8 @@ impl App {
             alone,
             again: false,
         });
+        // What was said before is not about the save.
+        self.window.say.clear();
         self.ctx.request_repaint();
         true
     }
@@ -182,7 +184,7 @@ impl App {
         let Saving { whose, command, params, again, token, stopped, .. } = save;
         if let (Some(window), true) = (stopped, token.is_cancelled()) {
             let name = whose.font.and_then(|font| self.doc_of(font)).map(|doc| doc.shown_name()).unwrap_or_default();
-            self.say(window, format!("Saving {name} stopped. The file is unchanged."));
+            self.say(window, format!("Saving {name} stopped. Nothing was written."));
         }
         let done = match run {
             Some(SaveRun::Asks(_)) if token.is_cancelled() => return self.save_cancelled(whose, again),
