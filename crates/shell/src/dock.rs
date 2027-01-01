@@ -298,6 +298,7 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
             crate::fit::on_screen(ui.ctx());
             apart::hand_over(ui, self.clips);
             finishing::let_go(ui.ctx(), self.lets_go);
+            finishing::keep_close_key(ui);
             timed("panels", || self.content(panel, ui));
             apart::keep(ui, self.clips);
             apart::note_field(ui, self.fields);
