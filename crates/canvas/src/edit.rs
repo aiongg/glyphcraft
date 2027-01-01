@@ -3,7 +3,7 @@
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::LayerSide;
-use glyphcraft_kit::{Cx, NOT_IN_MASK, RowDef, RowState, Tool, Value, clip, json, plain};
+use glyphcraft_kit::{Cx, NOT_IN_BACKGROUND, NOT_IN_MASK, RowDef, RowState, Tool, Value, clip, json, plain};
 use glyphcraft_tools::attachment::{AttachmentKind, copied_kind};
 use glyphcraft_tools::selection::select_all;
 use glyphcraft_tools::{Scene, Selection};
@@ -142,11 +142,11 @@ impl Letter<'_> {
     }
 
     /// Adds what the text of the clipboard holds. What came in is selected. `after`: a copied glyph comes to the right of the
-    /// letter, which gets wider; so it is refused while a mask is open.
+    /// letter, which gets wider; so it is refused while a mask or a background is open.
     pub fn paste(&self, session: &mut Session, now: &Selection, text: &str, after: bool) -> Result<Pasted, String> {
         let text = clip::own(text);
-        if after && self.side.is_mask() {
-            return Err(NOT_IN_MASK.to_owned());
+        if after && !self.side.is_outline() {
+            return Err(if self.side.is_mask() { NOT_IN_MASK } else { NOT_IN_BACKGROUND }.to_owned());
         }
         if after {
             let params = json!({ "glyph": self.glyph, "layer": self.layer, "text": text });

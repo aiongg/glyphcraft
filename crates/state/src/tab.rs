@@ -314,6 +314,8 @@ pub struct Tab {
     /// The components opened in the open letter, each in the one before, and that letter.
     inside: Option<(String, Vec<Inside>)>,
     alone: Option<Alone>,
+    /// The mask that was open last was left by choice: with Esc, or for another drawing.
+    left_mask: bool,
     past: Past,
     /// The newest step of the font, by its number.
     pub(crate) font_step: u64,
@@ -349,6 +351,7 @@ impl Tab {
             drawing: None,
             inside: None,
             alone: None,
+            left_mask: false,
             past: Past::default(),
             font_step: 0,
             changing: false,
@@ -898,9 +901,15 @@ impl Tab {
         let chosen = (drawing != Drawing::default()).then_some((letter, drawing));
         if self.drawing != chosen {
             self.alone = None;
+            self.left_mask = chosen.as_ref().is_none_or(|(_, drawing)| !drawing.mask);
             self.drawing = chosen;
             self.selection = Selection::new();
         }
+    }
+
+    /// Whether the mask that was open last was left by choice, and is not gone for another reason.
+    pub fn left_mask(&self) -> bool {
+        self.left_mask
     }
 
     pub fn caret(&self) -> Caret {

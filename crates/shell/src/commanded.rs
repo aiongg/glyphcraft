@@ -12,7 +12,7 @@ use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::times::timed;
-use glyphcraft_kit::{Cx, Front, NOT_IN_MASK, Value, json, plain};
+use glyphcraft_kit::{Cx, Front, NOT_IN_BACKGROUND, NOT_IN_MASK, Value, json, plain};
 use glyphcraft_tools::Selection;
 
 use crate::app::App;
@@ -74,7 +74,6 @@ const IN_FRONT: [&str; 6] = [
     "glyph.setAnchors",
     "glyph.setAnchorsForAllMasters",
 ];
-const NOT_IN_BACKGROUND: &str = "Not in a background";
 /// Change the letter or its background, and not the mask that is open, like [`IN_FRONT`].
 const BESIDE_MASK: [&str; 4] = ["path.clearBackground", "path.swapWithBackground", "path.clearLayer", "path.clearLayerForAllMasters"];
 /// The same of rows that are no single command, beside all of the menu Filter.
@@ -262,9 +261,13 @@ fn commands() -> impl Iterator<Item = &'static str> {
     ROWS.iter().flat_map(|own| [Some(own.command), own.held]).flatten()
 }
 
-/// Why the row `id` can't be used while a mask is open.
-pub(crate) fn not_in_mask(cx: &Cx<'_>, id: &str) -> Option<&'static str> {
-    (cx.in_mask() && (id.starts_with("filter.") || ROWS_BESIDE_MASK.contains(&id))).then_some(NOT_IN_MASK)
+/// Why the row `id` can't be used while a mask or a background is open.
+pub(crate) fn not_behind(cx: &Cx<'_>, id: &str) -> Option<&'static str> {
+    if cx.in_mask() {
+        return (id.starts_with("filter.") || ROWS_BESIDE_MASK.contains(&id)).then_some(NOT_IN_MASK);
+    }
+    // It widens the letter, which one doesn't work on then.
+    (id == "edit.paste-after" && cx.in_background()).then_some(NOT_IN_BACKGROUND)
 }
 
 impl App {
@@ -510,7 +513,7 @@ mod tests {
         let _ = std::fs::remove_file(&page);
         let menus = list::menus().iter().filter(|menu| ["Edit", "Glyph", "Path"].contains(&menu.name));
         for row in menus.flat_map(|menu| &menu.rows).filter_map(|node| if let Node::Row(row) = node { Some(row) } else { None }) {
-            let refused = app.read(|cx| not_in_mask(cx, row.id)).is_some();
+            let refused = app.read(|cx| not_behind(cx, row.id)).is_some();
             if !(row.later || refused || KNOWN.contains(&row.id) || ROWS.iter().any(|own| own.row == row.id)) {
                 wrong.push(row.id.to_owned());
             }

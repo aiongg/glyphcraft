@@ -708,7 +708,13 @@ pub(super) fn delete(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>) {
         cx.desk(|_, stand| stand.adjustment = None);
     }
     let cleared = steps.iter().any(|(command, params)| *command == "path.clearBackground" && params["layer"] == here.open);
+    let unmasked = here.mask && steps.iter().any(|(command, _)| *command == "image.deleteMask");
     as_one(cx, "Delete", steps);
+    if unmasked {
+        cx.change_tab(|tab| {
+            tab.go_out();
+        });
+    }
     if cleared {
         leave_background(cx, here);
     }

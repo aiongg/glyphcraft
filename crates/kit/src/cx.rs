@@ -20,6 +20,8 @@ use crate::part::Live;
 pub const FULL_SCREEN: &str = "view.enter-full-screen";
 /// Why something that changes the letter can't be done while the mask of a picture is open.
 pub const NOT_IN_MASK: &str = "Not in a mask";
+/// The same while the background of a drawing is open.
+pub const NOT_IN_BACKGROUND: &str = "Not in a background";
 /// Why the pair at the cursor can't be kerned.
 pub const TWO_MASTERS: &str = "These letters are in two masters. Kerning belongs to one master.";
 

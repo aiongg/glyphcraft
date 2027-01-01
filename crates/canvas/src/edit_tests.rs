@@ -32,11 +32,13 @@ fn no_row_of_edit_changes_the_letter_or_its_background_while_a_mask_is_open() {
     std::fs::remove_file(&page).unwrap();
     let master = session.font().unwrap().masters.first().unwrap().id.clone();
     let on = |side| Letter { glyph: "A", master: &master, layer: &master, side, alone: None };
-    let (front, mask) = (on(LayerSide::Foreground), on(LayerSide::Mask));
+    let (front, back, mask) = (on(LayerSide::Foreground), on(LayerSide::Background), on(LayerSide::Mask));
     let copied = front.copy(&mut session, &Selection::new(), false).unwrap().unwrap();
     let inspect = |session: &mut Session, side: &str| -> Value { session.query("layer.inspect", &json!({ "glyph": "A", "side": side })).unwrap() };
     let beside = |session: &mut Session| (inspect(session, "foreground"), inspect(session, "background"));
     let (before, shape) = (beside(&mut session), inspect(&mut session, "mask"));
+    assert!(back.paste(&mut session, &Selection::new(), &copied, true).is_err());
+    assert_eq!(beside(&mut session), before);
     let all = mask.all(&session, &Selection::new()).unwrap();
     for row in ROWS.map(|row| row.row) {
         let changes = match row {

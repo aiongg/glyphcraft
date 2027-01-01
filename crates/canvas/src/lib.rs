@@ -252,6 +252,8 @@ struct Canvas {
     uses: Option<(String, usize)>,
     /// The open letter of the last frame.
     open: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Place)>,
+    /// The letter whose mask was open in the last frame.
+    mask: Option<(glyphcraft_kit::TabId, String)>,
     /// The drawing the selection was last seen in.
     chosen: Option<open::Drawing>,
     /// Where the open letter stood in the window in the last frame.
@@ -566,7 +568,7 @@ impl Part for Canvas {
         } else {
             self.stays = page.worked().and_then(|worked| worked.way).map(|way| way.place());
         }
-        inside::keep(&page);
+        inside::keep(&page, &self.hand, &mut self.mask);
         if !held {
             open::keep_selected(&page, &mut self.chosen);
         }

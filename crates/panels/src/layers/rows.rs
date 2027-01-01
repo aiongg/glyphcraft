@@ -376,9 +376,15 @@ impl Row<'_, '_> {
         if open {
             ui.painter().rect_stroke(square, 0.0, Stroke::new(2.0, look.hold), StrokeKind::Outside);
         }
-        // A press that is long or moves a little is a drag for egui. It counts too, and doesn't take hold of the row.
+        // A press that moves a little is a drag for egui, and a long one without a frame in between is nothing. Both count
+        // here, and don't take hold of the row.
         let press = ui.interact(square, id.with("mask"), Sense::click_and_drag());
-        let let_go = press.drag_stopped_by(egui::PointerButton::Primary) && press.contains_pointer();
+        let down = id.with("mask is pressed");
+        let was_down = ui.data(|data| data.get_temp(down)).unwrap_or(false);
+        if fresh(ui) {
+            ui.data_mut(|data| data.insert_temp(down, press.is_pointer_button_down_on()));
+        }
+        let let_go = was_down && ui.input(|input| input.pointer.primary_released()) && press.contains_pointer();
         press.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, "Mask"));
         if (press.clicked() || let_go) && fresh(ui) {
             if ui.input(|input| input.modifiers.shift) {

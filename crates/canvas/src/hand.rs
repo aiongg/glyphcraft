@@ -413,6 +413,11 @@ impl Hand {
         self.tools.set_selection(session, selection).selection
     }
 
+    /// Ends the tool: it is chosen anew with the next press, and hears nothing of the one that is down.
+    pub fn let_go(&mut self) {
+        (self.given, self.deaf, self.busy) = (None, true, false);
+    }
+
     /// Selects the width point a command made or moved.
     pub fn take_width_point(&mut self, session: &mut Session, glyph: &str, place: Place) {
         self.tools.select_width(session, place);
