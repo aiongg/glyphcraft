@@ -27,7 +27,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use glyphcraft_format::FormatError;
@@ -161,6 +161,9 @@ pub struct Problem {
 
 /// Where the copies are kept. Every call returns at once but [`write_now`](Self::write_now) and [`finish`](Self::finish); the writing may happen on
 /// another thread, in the order of the calls.
+/// [`RecoveryHost::write_now`] for a thread of its own.
+pub type WriteNow = Box<dyn FnMut(Snapshot) -> Result<(), String> + Send>;
+
 pub trait RecoveryHost: Send {
     /// The copies of runs that are gone, newest first.
     fn leftovers(&mut self) -> Vec<Leftover>;
@@ -173,6 +176,10 @@ pub trait RecoveryHost: Send {
     fn write_now(&mut self, snapshot: Snapshot) -> Result<(), String> {
         self.write(snapshot);
         Ok(())
+    }
+    /// [`write_now`](Self::write_now) for a save on another thread. Once the host is gone, it says that there is no copy.
+    fn write_now_beside(&self) -> Option<WriteNow> {
+        None
     }
     /// Removes a document's copy: it was saved or closed.
     fn discard(&mut self, document: u64);
@@ -236,7 +243,14 @@ pub struct State {
     hurried: BTreeSet<u64>,
     /// The copies still to ask about.
     pending: Vec<Leftover>,
+    /// Of a session that only saves a copy of a document ([`Session::begin_save`]): how it writes, without a host.
+    beside: Option<WriteNow>,
+    /// The documents that are being saved beside the session, each until its save is gone.
+    saving: BTreeMap<u64, Weak<()>>,
 }
+
+/// Held by a save beside the session: until it is gone, the copy it made stays as it is.
+pub(crate) type Saving = Arc<()>;
 
 /// What [`Session::recovery_tick`] found.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -327,6 +341,8 @@ impl Session {
         };
         // Asked before the results are taken: when nothing is busy they are complete.
         let busy = host.busy();
+        // A newer copy would not say what a Save As replaces, and a font back at its saved state may have half of it replaced.
+        state.saving.retain(|_, saving| saving.strong_count() > 0);
         let failing = |state: &BTreeMap<u64, Copied>| state.values().any(|c| c.failures > 0);
         let failed_before = failing(&state.copied);
         for (id, took) in host.written() {
@@ -349,7 +365,7 @@ impl Session {
         }
         let trouble = host.trouble();
         let mut asked = false;
-        let done: Vec<u64> = state.copied.keys().copied().filter(|id| !unsaved(*id)).collect();
+        let done: Vec<u64> = state.copied.keys().copied().filter(|id| !unsaved(*id) && !state.saving.contains_key(id)).collect();
         for id in done {
             state.copied.remove(&id);
             host.discard(id);
@@ -362,6 +378,10 @@ impl Session {
         let mut next: Option<Duration> = None;
         for snapshot in changed {
             let (id, revision) = (snapshot.document, snapshot.revision);
+            if state.saving.contains_key(&id) {
+                next = Some(next.map_or(WATCH, |n| n.min(WATCH)));
+                continue;
+            }
             let last = state.copied.get(&id).copied();
             if focus_lost {
                 state.hurried.insert(id);
@@ -429,8 +449,12 @@ impl Session {
             },
         };
         let state = &mut self.recovery;
-        let host = state.host.as_mut()?;
-        match host.write_now(snapshot) {
+        let wrote = match (state.host.as_mut(), state.beside.as_mut()) {
+            (Some(host), _) => host.write_now(snapshot),
+            (None, Some(write)) => write(snapshot),
+            (None, None) => return None,
+        };
+        match wrote {
             Ok(()) => {
                 let (at, took) = state.copied.get(&id).map_or((f64::NEG_INFINITY, 0.0), |c| (c.at, c.took));
                 state.copied.insert(id, Copied { revision, at, took, failures: 0 });
@@ -452,6 +476,33 @@ impl Session {
         let Some(id) = self.active().map(|doc| doc.id) else { return };
         if let Some(copied) = self.recovery.copied.get_mut(&id) {
             (copied.revision, copied.at) = (NONE, f64::NEG_INFINITY);
+        }
+    }
+
+    /// Lets `saver`, which saves the document `id` on another thread, keep a copy before it changes files. This session keeps
+    /// that copy until the save is gone, and answers for it from then on.
+    pub(crate) fn recovery_lend(&mut self, saver: &mut Session, id: u64) -> Saving {
+        let saving = Saving::default();
+        let state = &mut self.recovery;
+        saver.recovery.beside = state.host.as_ref().and_then(|host| host.write_now_beside());
+        if saver.recovery.beside.is_some() {
+            // Also when the save ends by a fault and tells nothing.
+            let copied = *state.copied.entry(id).or_insert(Copied { revision: NONE, at: f64::NEG_INFINITY, took: 0.0, failures: 0 });
+            saver.recovery.copied.insert(id, copied);
+            state.saving.insert(id, Arc::downgrade(&saving));
+        }
+        saving
+    }
+
+    /// The copy of the document `id` after the save that `saver` made.
+    pub(crate) fn recovery_lent(&self, id: u64) -> Option<Copied> {
+        self.recovery.copied.get(&id).copied()
+    }
+
+    /// Takes over from [`Session::recovery_lent`] which state of the document `id` its copy holds.
+    pub(crate) fn recovery_returned(&mut self, id: u64, lent: Option<Copied>) {
+        if let Some((copied, lent)) = self.recovery.copied.get_mut(&id).zip(lent) {
+            (copied.revision, copied.at) = (lent.revision, lent.at);
         }
     }
 

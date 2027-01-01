@@ -72,9 +72,16 @@ impl Saves {
         Some((save.far.done.load(Ordering::Relaxed), save.far.total.load(Ordering::Relaxed)))
     }
 
-    /// Stops the save of `font`, which then leaves the files as they were. False when it is too late.
-    pub fn cancel(&self, font: u64) -> bool {
-        self.running.iter().find(|save| save.whose.font == Some(font)).is_some_and(|save| save.token.cancel())
+    /// Stops the save of `font`, which then leaves the files as they were. False when it is too late. What waited for the
+    /// save is given up; what is asked for after this is done.
+    pub fn cancel(&mut self, font: u64) -> bool {
+        let Some(save) = self.running.iter_mut().find(|save| save.whose.font == Some(font)) else { return false };
+        let stopped = save.token.cancel();
+        if stopped {
+            save.again = false;
+            self.then = None;
+        }
+        stopped
     }
 
     /// Whether a font is being saved that must not be changed.
@@ -178,19 +185,15 @@ impl App {
     }
 
     fn end_one(&mut self, save: Saving, run: Option<SaveRun>) {
-        let Saving { whose, command, params, again, .. } = save;
+        let Saving { whose, command, params, again, token, .. } = save;
         if self.window_mut(whose.window).is_some_and(|window| window.say == SAVING) {
             self.say(whose.window, String::new());
         }
         let done = match run {
+            Some(SaveRun::Asks(_)) if token.is_cancelled() => return self.save_cancelled(whose, command, params, again),
             Some(SaveRun::Asks(questions)) => return self.ask_about(whose, command, questions),
             Some(SaveRun::Ended(ended)) => match self.session.end_save(*ended) {
-                // Nothing was saved, and the person knows. Whoever wanted to leave stays.
-                Err(EngineError::Cancelled) => {
-                    self.saves.stay();
-                    self.save_failed(whose.font);
-                    return self.save_given_up();
-                }
+                Err(EngineError::Cancelled) => return self.save_cancelled(whose, command, params, again),
                 done => done.map(|_| ()).map_err(|e| plain(&e)),
             },
             None => Err("The font could not be saved.".to_owned()),
@@ -202,6 +205,15 @@ impl App {
             self.save_failed(whose.font);
         }
         self.after_save(whose.window, done);
+    }
+
+    /// Nothing was saved, and the person knows. Only what was asked for after the cancel goes on.
+    fn save_cancelled(&mut self, whose: Whose, command: &'static str, params: Value, again: bool) {
+        self.save_failed(whose.font);
+        if again {
+            return self.file_command(whose, command, params);
+        }
+        self.save_given_up();
     }
 }
 

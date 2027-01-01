@@ -15,6 +15,7 @@ use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use crate::glyph_renames::reversed;
+use crate::recovery::{Copied, Saving};
 use crate::{DocState, EngineError, HistoryEntry, Result, Session};
 
 /// A save under way: hand it to another thread and [`run`](SaveBeside::run) it there.
@@ -25,6 +26,7 @@ pub struct SaveBeside {
     before: DocState,
     command: String,
     params: Value,
+    saving: Saving,
 }
 
 /// A save that has ended.
@@ -34,6 +36,9 @@ pub struct SaveEnded {
     command: String,
     params: Value,
     result: Result<Value>,
+    /// The copy of the document that was made before files changed.
+    copied: Option<Copied>,
+    _saving: Saving,
 }
 
 /// What came of running a save.
@@ -52,16 +57,18 @@ impl SaveBeside {
             return SaveRun::Asks(questions);
         }
         let result = self.session.execute(&self.command, &self.params);
+        let copied = self.session.recovery_lent(self.before.id);
         let after = self.session.docs.pop();
-        SaveRun::Ended(Box::new(SaveEnded { after, before: self.before, command: self.command, params: self.params, result }))
+        let SaveBeside { before, command, params, saving, .. } = self;
+        SaveRun::Ended(Box::new(SaveEnded { after, before, command, params, result, copied, _saving: saving }))
     }
 }
 
 impl Session {
     /// Begins to save the active document with `command` (`file.save` or `file.saveAs`). `None` where only the session itself
     /// can save it: a format module reads its file, or something is being changed.
-    pub fn begin_save(&self, command: &str, params: &Value) -> Option<SaveBeside> {
-        let doc = self.active()?;
+    pub fn begin_save(&mut self, command: &str, params: &Value) -> Option<SaveBeside> {
+        let doc = self.active()?.clone();
         if !self.can_end_save() || doc.ext::<crate::OpenedThrough>().is_some() {
             return None;
         }
@@ -70,9 +77,10 @@ impl Session {
         session.always_versions = self.always_versions;
         session.assets.cache = Arc::clone(&self.assets.cache);
         session.assets.memory = self.assets.memory.clone();
+        let saving = self.recovery_lend(&mut session, doc.id);
         session.docs.push(doc.clone());
         session.active = Some(0);
-        Some(SaveBeside { session, before: doc.clone(), command: command.to_owned(), params: params.clone() })
+        Some(SaveBeside { session, before: doc, command: command.to_owned(), params: params.clone(), saving })
     }
 
     /// Whether [`Session::end_save`] can be called now: not in the middle of a drag, a batch or a dialog.
@@ -82,7 +90,8 @@ impl Session {
 
     /// Takes over what a save made of the document. Gives the reply of the command, or why it failed.
     pub fn end_save(&mut self, ended: SaveEnded) -> Result<Value> {
-        let SaveEnded { after, before, command, params, result } = ended;
+        let SaveEnded { after, before, command, params, result, copied, _saving } = ended;
+        self.recovery_returned(before.id, copied);
         let fonts: Vec<(u64, Arc<Font>)> = self.docs.iter().map(|doc| (doc.id, doc.font.clone())).collect();
         let result = match (self.docs.iter_mut().find(|doc| doc.id == before.id), after) {
             (Some(doc), Some(after)) => take(doc, &before, after, params.as_object().is_none_or(|params| params.is_empty()), result),

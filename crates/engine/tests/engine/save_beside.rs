@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glyphcraft_engine::recovery::Copies;
 use glyphcraft_engine::save_beside::SaveRun;
 use glyphcraft_engine::{EngineError, Session, folder_save, work};
 use serde_json::json;
@@ -88,30 +89,34 @@ const FORMATS: [(&str, &str); 6] = [
 ];
 
 /// A save that is cancelled, at whatever place, leaves every file as it was and the font unsaved, or comes too late and
-/// saves all of it.
+/// saves all of it: too late is as soon as the first file is replaced, but not in a batch, which puts all back.
 #[test]
 fn a_cancelled_save_leaves_the_old_files_whole() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-save-cancelled-{}", std::process::id()));
-    for (file, format) in FORMATS {
+    let commands = [("file.save", json!({})), ("command.batch", json!({"steps": [{"command": "file.save", "params": {}}]}))];
+    for ((file, format), (command, params)) in FORMATS.into_iter().flat_map(|format| commands.iter().map(move |command| (format, command))) {
+        let batch = *command == "command.batch";
         let mut s = changed_since_saved(&dir, file, format);
-        let old = tree(&dir);
+        let old = Rc::new(tree(&dir));
         let mut stopped = 0;
         for at in 0.. {
             assert!(at < 50, "{file}: no save came to its end");
             let token = work::Token::new();
-            let (cancel, told) = (Arc::clone(&token), Rc::new(Cell::new(0)));
+            let (cancel, told, before) = (Arc::clone(&token), Rc::new(Cell::new(0)), Rc::clone(&old));
             let report: work::Report = Rc::new(move |_, _, _: &str| {
                 told.set(told.get() + 1);
                 if told.get() == at {
-                    cancel.cancel();
+                    let replaced = before.iter().any(|(path, bytes)| std::fs::read(path).ok().as_ref() != Some(bytes));
+                    assert!(!(cancel.cancel() && replaced && !batch), "a file is replaced already");
                 }
             });
             if at == 0 {
                 token.cancel();
             }
-            match work::with(token, Some(report), || s.execute("file.save", &json!({}))) {
-                Err(EngineError::Cancelled) => {
-                    assert!(tree(&dir) == old, "{file}, cancelled at report {at}");
+            match work::with(Arc::clone(&token), Some(report), || s.execute(command, params)) {
+                Err(e) if token.is_cancelled() => {
+                    assert!(batch || matches!(e, EngineError::Cancelled), "{file}: {e}");
+                    assert!(tree(&dir) == *old, "{file}, {command}, cancelled at report {at}");
                     assert!(s.active().unwrap().modified(), "{file}, cancelled at report {at}");
                     stopped += 1;
                 }
@@ -167,6 +172,11 @@ fn the_files_of_a_save_do_not_depend_on_the_threads() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-save-threads-{}", std::process::id()));
     for (file, format) in FORMATS {
         let mut s = changed_since_saved(&dir, file, format);
+        if matches!(format, "glyphcraftfolder" | "ufo") {
+            // More files than are written in one go.
+            let names: Vec<String> = (0..1_100).map(|at| format!("lot.{at}")).collect();
+            s.execute("glyph.addGlyphs", &json!({"text": names.join(" "), "keepNames": true})).unwrap();
+        }
         // Names whose files differ only by a number: who comes first gets the plain one.
         s.execute("glyph.addGlyphs", &json!({"text": "Con con CON a_ A", "keepNames": true})).unwrap();
         let [one, many] = [1, 8].map(|threads| {
@@ -178,5 +188,44 @@ fn the_files_of_a_save_do_not_depend_on_the_threads() {
         });
         assert!(one == many, "{file}");
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A save on a thread of its own has the session's safety copy beside it from before the first file changes until it ends,
+/// also when the font is back at its saved state meanwhile: a process killed during the save leaves old and new files.
+#[test]
+fn a_safety_copy_stays_while_a_font_is_saved_beside_the_session() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-save-copy-{}", std::process::id()));
+    let mut s = changed_since_saved(&dir, "a.ufo", "ufo");
+    let kept = dir.join("Recovery");
+    s.recovery_start(Some(Box::new(Copies::at(&kept).unwrap())));
+    let copies = move || std::fs::read_dir(&kept).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "glyphcraft")).count();
+    let job = s.begin_save("file.save", &json!({})).unwrap();
+    let (changing, changes) = std::sync::mpsc::channel();
+    let (go, gone) = std::sync::mpsc::channel::<()>();
+    let count = copies.clone();
+    let saver = std::thread::spawn(move || {
+        let mut first = true;
+        folder_save::watch(Some(Box::new(move || {
+            if std::mem::take(&mut first) {
+                changing.send(()).unwrap();
+                gone.recv().unwrap();
+            }
+            assert_eq!(count(), 1, "a file is about to change");
+        })));
+        job.run()
+    });
+    changes.recv().unwrap();
+    s.execute("edit.undo", &json!({"steps": 3})).unwrap();
+    assert!(!s.active().unwrap().modified());
+    s.recovery_tick(1e6, false);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    go.send(()).unwrap();
+    let SaveRun::Ended(ended) = saver.join().unwrap() else { panic!("nothing is asked") };
+    s.end_save(*ended).unwrap();
+    s.execute("file.save", &json!({"force": true})).unwrap();
+    s.recovery_tick(2e6, false);
+    s.recovery_finish();
+    assert_eq!(copies(), 0, "a saved font needs none");
     std::fs::remove_dir_all(&dir).unwrap();
 }

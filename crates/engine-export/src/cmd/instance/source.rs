@@ -50,7 +50,7 @@ use super::Staged;
 #[cfg(not(target_arch = "wasm32"))]
 use super::{commit, discard, stage_folder};
 use crate::params::Params;
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Result, Session, work};
 
 /// Options of compiled variable fonts, with the value that leaves each without effect.
 const BINARY_ONLY: [(&str, bool); 5] =
@@ -524,7 +524,7 @@ fn build_ufos(
         // A postscriptFontName parameter of the instance wins over its stated name.
         let postscript = master.params.get("postscriptFontName").and_then(PValue::as_str).map(str::to_string).or_else(|| names.postscript.clone());
         let master = master.id.clone();
-        let files = glyphcraft_io_ufo::ufo::write_built(&made, &master)?;
+        let files = work::or_cancelled(glyphcraft_io_ufo::ufo::write_built(&made, &master).map_err(EngineError::from))?;
         created.push(make_parent(out)?);
         let is_ufo = |dir: &Path| crate::io::is_file(&dir.join("metainfo.plist")) || std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none());
         staged.push(stage_folder(out, &files, staged.len(), is_ufo)?);

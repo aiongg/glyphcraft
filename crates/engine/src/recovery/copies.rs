@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, channel, sync_channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -34,7 +34,7 @@ use glyphcraft_format::FormatError;
 use glyphcraft_geom::{parallel, stop};
 
 use super::store::{Entry, FOLDER, Meta, Store};
-use super::{EXTENSION, Leftover, MAX_DOCUMENTS, PROJECT_EXTENSION, Problem, RecoveryHost, Snapshot};
+use super::{EXTENSION, Leftover, MAX_DOCUMENTS, PROJECT_EXTENSION, Problem, RecoveryHost, Snapshot, WriteNow};
 use crate::guard::catch_panic;
 use crate::settings_file::DIR_VARIABLE;
 
@@ -136,14 +136,20 @@ enum Job {
     Done(std::sync::mpsc::Sender<()>),
 }
 
+/// What asks the thread for copies, also for a save on a thread of its own.
+struct Asker {
+    /// `None` once the run ends.
+    jobs: Mutex<Option<SyncSender<Job>>>,
+    shared: Arc<Shared>,
+    /// The revision of the last copy asked for of each document, and what stops it.
+    stops: Mutex<HashMap<u64, (u64, Arc<AtomicBool>)>>,
+}
+
 /// The copies of one run, in a folder.
 pub struct Copies {
     store: Arc<Store>,
-    jobs: Option<SyncSender<Job>>,
+    asker: Arc<Asker>,
     thread: Option<JoinHandle<()>>,
-    shared: Arc<Shared>,
-    /// The revision of the last copy asked for of each document, and what stops it.
-    stops: HashMap<u64, (u64, Arc<AtomicBool>)>,
     /// What the last [`RecoveryHost::leftovers`] listed.
     listed: Vec<Entry>,
     /// The thread did not finish in [`FINISH`]: the run ends without it.
@@ -167,12 +173,23 @@ impl Copies {
             let (store, shared) = (Arc::clone(&store), Arc::clone(&shared));
             std::thread::Builder::new().name("recovery copies".into()).spawn(move || work(&store, &waiting, &shared))?
         };
-        Ok(Copies { store, jobs: Some(jobs), thread: Some(thread), shared, stops: HashMap::new(), listed: Vec::new(), stuck: false })
+        let asker = Arc::new(Asker { jobs: Mutex::new(Some(jobs)), shared, stops: Mutex::default() });
+        Ok(Copies { store, asker, thread: Some(thread), listed: Vec::new(), stuck: false })
     }
 
+    /// The listed copy `key`, if it is still one to answer for: another run may have recovered it, or something put
+    /// another file in its place.
+    fn entry(&self, key: &str) -> Option<Entry> {
+        let listed = self.listed.iter().find(|e| e.key == key)?;
+        self.store.leftovers().into_iter().find(|e| e.key == key && e.path == listed.path && ours(self.store.dir(), e))
+    }
+}
+
+impl Asker {
     /// Asks the thread for `job`. One that is not a copy waits for room; a copy is refused when there is none.
     fn ask(&self, job: Job) {
-        let Some(jobs) = &self.jobs else { return };
+        // Nobody waits for the lock while this waits for room.
+        let Some(jobs) = locked(&self.jobs).clone() else { return };
         let lost = match jobs.try_send(job) {
             Ok(()) => false,
             Err(TrySendError::Full(Job::Write(request))) => {
@@ -191,23 +208,42 @@ impl Copies {
         }
     }
 
-    fn ask_copy(&mut self, snapshot: Snapshot, answer: Option<std::sync::mpsc::Sender<Result<(), String>>>) {
+    fn ask_copy(&self, snapshot: Snapshot, answer: Option<std::sync::mpsc::Sender<Result<(), String>>>) {
         let stop = Arc::new(AtomicBool::new(false));
-        self.stops.insert(snapshot.document, (snapshot.revision, Arc::clone(&stop)));
+        locked(&self.stops).insert(snapshot.document, (snapshot.revision, Arc::clone(&stop)));
         self.ask(Job::Write(Box::new(Request { snapshot, stop, answer, _open: Open::new(&self.shared) })));
     }
 
-    /// The listed copy `key`, if it is still one to answer for: another run may have recovered it, or something put
-    /// another file in its place.
-    fn entry(&self, key: &str) -> Option<Entry> {
-        let listed = self.listed.iter().find(|e| e.key == key)?;
-        self.store.leftovers().into_iter().find(|e| e.key == key && e.path == listed.path && ours(self.store.dir(), e))
+    /// [`RecoveryHost::write_now`].
+    fn write_now(&self, snapshot: Snapshot) -> Result<(), String> {
+        // One of an older state that is under way would only take time; the last whole one stays until this one is there.
+        if let Some((_, stop)) = locked(&self.stops).get(&snapshot.document).filter(|(revision, _)| *revision != snapshot.revision) {
+            stop.store(true, Ordering::Relaxed);
+        }
+        let (answer, done) = channel();
+        let document = snapshot.document;
+        self.ask_copy(snapshot, Some(answer));
+        done.recv_timeout(BEFORE_SAVE).unwrap_or_else(|e| match e {
+            RecvTimeoutError::Timeout => {
+                if let Some((_, stop)) = locked(&self.stops).get(&document) {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                Err(format!("it was not written within {} seconds", BEFORE_SAVE.as_secs()))
+            }
+            // The thread drops the question without an answer when it cannot take it.
+            RecvTimeoutError::Disconnected => Err("it could not be written".into()),
+        })
     }
+}
+
+fn locked<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Drop for Copies {
     fn drop(&mut self) {
-        self.jobs = None;
+        // A save that still holds the asker finds no thread any more.
+        *locked(&self.asker.jobs) = None;
         if self.stuck {
             return;
         }
@@ -476,7 +512,7 @@ impl RecoveryHost for Copies {
                 continue;
             }
             if offered(self.store.dir(), &entry).is_some_and(|ago| ago > MAX_AGE) {
-                self.ask(Job::Remove(Box::new(entry)));
+                self.asker.ask(Job::Remove(Box::new(entry)));
             } else if kept.len() < MAX_DOCUMENTS {
                 // Past the count it stays for the next start.
                 let age = entry.saved.elapsed().unwrap_or_default();
@@ -498,46 +534,35 @@ impl RecoveryHost for Copies {
     }
 
     fn offered(&mut self, key: &str) {
-        self.ask(Job::Offered(key.to_string()));
+        self.asker.ask(Job::Offered(key.to_string()));
     }
 
     fn write(&mut self, snapshot: Snapshot) {
-        self.ask_copy(snapshot, None);
+        self.asker.ask_copy(snapshot, None);
     }
 
     fn write_now(&mut self, snapshot: Snapshot) -> Result<(), String> {
-        // One of an older state that is under way would only take time; the last whole one stays until this one is there.
-        if let Some((_, stop)) = self.stops.get(&snapshot.document).filter(|(revision, _)| *revision != snapshot.revision) {
-            stop.store(true, Ordering::Relaxed);
-        }
-        let (answer, done) = channel();
-        let document = snapshot.document;
-        self.ask_copy(snapshot, Some(answer));
-        done.recv_timeout(BEFORE_SAVE).unwrap_or_else(|e| match e {
-            RecvTimeoutError::Timeout => {
-                if let Some((_, stop)) = self.stops.get(&document) {
-                    stop.store(true, Ordering::Relaxed);
-                }
-                Err(format!("it was not written within {} seconds", BEFORE_SAVE.as_secs()))
-            }
-            // The thread drops the question without an answer when it cannot take it.
-            RecvTimeoutError::Disconnected => Err("it could not be written".into()),
-        })
+        self.asker.write_now(snapshot)
+    }
+
+    fn write_now_beside(&self) -> Option<WriteNow> {
+        let asker = Arc::clone(&self.asker);
+        Some(Box::new(move |snapshot| asker.write_now(snapshot)))
     }
 
     fn busy(&mut self) -> bool {
-        self.shared.open.load(Ordering::SeqCst) > 0
+        self.asker.shared.open.load(Ordering::SeqCst) > 0
     }
 
     fn written(&mut self) -> Vec<(u64, Duration)> {
-        std::mem::take(&mut *self.shared.written.lock().unwrap_or_else(PoisonError::into_inner))
+        std::mem::take(&mut *self.asker.shared.written.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     fn discard(&mut self, document: u64) {
-        if let Some((_, stop)) = self.stops.remove(&document) {
+        if let Some((_, stop)) = locked(&self.asker.stops).remove(&document) {
             stop.store(true, Ordering::Relaxed);
         }
-        self.ask(Job::Discard(document));
+        self.asker.ask(Job::Discard(document));
     }
 
     fn adopt(&mut self, document: u64, key: &str) {
@@ -549,21 +574,21 @@ impl RecoveryHost for Copies {
 
     fn remove(&mut self, key: &str) {
         if let Some(entry) = self.entry(key) {
-            self.ask(Job::Remove(Box::new(entry)));
+            self.asker.ask(Job::Remove(Box::new(entry)));
         }
     }
 
     fn problem(&mut self) -> Option<Problem> {
-        self.shared.problem.lock().unwrap_or_else(PoisonError::into_inner).take()
+        self.asker.shared.problem.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     fn trouble(&mut self) -> Option<String> {
-        self.shared.trouble.lock().unwrap_or_else(PoisonError::into_inner).take()
+        self.asker.shared.trouble.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     fn finish(&mut self) {
         let (answer, done) = channel();
-        self.ask(Job::Done(answer));
+        self.asker.ask(Job::Done(answer));
         self.stuck = done.recv_timeout(FINISH).is_err();
     }
 }

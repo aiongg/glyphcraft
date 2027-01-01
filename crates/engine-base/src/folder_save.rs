@@ -157,7 +157,7 @@ pub(crate) fn replace_file(path: &Path, files: &UfoFiles, keep: &mut dyn FnMut()
     crate::io::write_allowed(&temp)?;
     let mut created = Created::default();
     created.folder(&temp)?;
-    let mut staged = Vec::with_capacity(files.len());
+    let mut batch = glyphcraft_format::Batch::default();
     // The main file first: an agent may write it only into a folder without files.
     let is_main = |rel: &str| rel == glyphcraft_format::folder::MAIN;
     for (rel, bytes) in files.iter().filter(|(rel, _)| is_main(rel)).chain(files.iter().filter(|(rel, _)| !is_main(rel))) {
@@ -166,10 +166,10 @@ pub(crate) fn replace_file(path: &Path, files: &UfoFiles, keep: &mut dyn FnMut()
         if let Some(folder) = target.parent() {
             created.folder(folder)?;
         }
-        staged.push((target, bytes.as_slice()));
+        batch.plan(target, bytes)?;
     }
     // Nobody sees the folder yet.
-    put_all(&staged, || Ok(()))?;
+    put_all(batch, || Ok(()))?;
     keep();
     crate::work::seal()?;
     step();
@@ -188,9 +188,9 @@ pub(crate) fn replace_file(path: &Path, _: &UfoFiles, _: &mut dyn FnMut()) -> Re
 #[cfg(not(target_arch = "wasm32"))]
 const SAVING: &str = "Saving";
 
-/// Writes `files`, puts each in its place and waits until the disk has them. `ready` runs before the first is in its place.
+/// Writes the files of `batch`, puts each in its place and waits until the disk has them. `ready` runs before the first is in its place.
 #[cfg(not(target_arch = "wasm32"))]
-fn put_all(files: &[(PathBuf, &[u8])], ready: impl FnOnce() -> Result<()>) -> Result<()> {
+fn put_all(mut batch: glyphcraft_format::Batch<'_>, ready: impl FnOnce() -> Result<()>) -> Result<()> {
     use crate::work;
     use glyphcraft_format::FormatError;
 
@@ -200,17 +200,16 @@ fn put_all(files: &[(PathBuf, &[u8])], ready: impl FnOnce() -> Result<()>) -> Re
         if work::cancelled() { Err(stopped()) } else { Ok(()) }
     };
     // Each is written, confirmed by the disk and put in its place.
-    work::plan(files.len().saturating_mul(3));
-    let mut batch = glyphcraft_format::Batch::default();
-    batch.add(files, done)?;
+    let places = batch.paths();
+    work::plan(places.len().saturating_mul(3));
+    batch.write(done)?;
     batch.put(|| ready().map_err(|_| stopped()), step, done)?;
-    let places: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
     Ok(glyphcraft_format::flush_folders(&places)?)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn write_disk(plans: &mut [Plan<'_>], document: Option<(&Path, &[u8])>) -> Result<()> {
-    let mut files = Vec::new();
+    let mut batch = glyphcraft_format::Batch::default();
     for plan in plans.iter_mut() {
         for (path, bytes) in plan.changes() {
             step();
@@ -218,15 +217,15 @@ fn write_disk(plans: &mut [Plan<'_>], document: Option<(&Path, &[u8])>) -> Resul
             if let Some(folder) = target.parent() {
                 plan.created.folder(folder)?;
             }
-            files.push((target, bytes));
+            batch.plan(target, bytes)?;
         }
     }
     // Last, so that it names UFOs that are there.
     if let Some((path, bytes)) = document {
         step();
-        files.push((path.to_path_buf(), bytes));
+        batch.plan(path.to_path_buf(), bytes)?;
     }
-    put_all(&files, crate::work::seal)?;
+    put_all(batch, crate::work::seal)?;
     let mut removed = Vec::new();
     for plan in plans.iter_mut() {
         // The run around the save has the folders too.

@@ -354,3 +354,22 @@ fn macro_text_does_not_run_and_a_macro_file_outside_the_read_root_is_not_read_un
     run(&mut s, "script.readText", json!({"macro": base.join("outside/Make.fcmacro")}));
     let _ = std::fs::remove_dir_all(base);
 }
+
+/// A new font folder is empty to the check of its main file, however deep the folders of its other files go.
+#[test]
+fn a_font_with_files_in_deep_folders_is_saved_as_a_new_folder_under_roots() {
+    let (base, roots) = folders("deep");
+    let source = base.join("in/Deep.ufo");
+    let mut s = Session::with_document();
+    run(&mut s, "file.saveAs", json!({"path": source}));
+    std::fs::create_dir_all(source.join("data/com.tool/a/b/c")).unwrap();
+    std::fs::write(source.join("data/com.tool/a/b/c/x"), "kept").unwrap();
+    let mut s = Session::new();
+    confine(Some(&roots), || {
+        run(&mut s, "file.open", json!({"path": source}));
+        for (file, format) in [("Deep.glyphcraft", "glyphcraftfolder"), ("Deep.ufo", "ufo")] {
+            run(&mut s, "file.saveAs", json!({"path": base.join("out").join(file), "format": format}));
+        }
+    });
+    std::fs::remove_dir_all(&base).unwrap();
+}

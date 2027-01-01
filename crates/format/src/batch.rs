@@ -19,7 +19,9 @@ const LOT: usize = 1_024;
 /// then renames each into its place, so a file in its place is always whole, also after the power went. A batch that is
 /// dropped before that leaves nothing behind.
 #[derive(Default)]
-pub struct Batch {
+pub struct Batch<'a> {
+    /// What [`Batch::write`] writes.
+    planned: Vec<(PathBuf, &'a [u8])>,
     files: Vec<Staged>,
     /// How many are in place.
     placed: usize,
@@ -33,18 +35,28 @@ struct Staged {
     place: PathBuf,
 }
 
-impl Batch {
-    /// Writes each of `files` beside its path, with the permissions of the file that is there. Refuses what
-    /// [`write_atomic`](crate::write_atomic) refuses, before the first is written. Not for a path
-    /// [`diverted`](crate::output::diverted) from the disk. `done` hears how many more are written, and stops the rest with
-    /// an error.
-    pub fn add(&mut self, files: &[(PathBuf, &[u8])], mut done: impl FnMut(usize) -> Result<(), FormatError>) -> Result<(), FormatError> {
-        // What this thread may write, the others don't know.
-        for (path, bytes) in files {
-            crate::output::check_clobber(path)?;
-            crate::includes::check(path, bytes).map_err(|e| FormatError::Io(format!("refusing to write {}: {e}", path.display())))?;
-        }
-        for lot in files.chunks(LOT) {
+impl<'a> Batch<'a> {
+    /// Takes `bytes` for `path`, whose folder is there. Refuses what [`write_atomic`](crate::write_atomic) refuses. A new
+    /// font's main file comes first, before the folders of its other files are made: an agent may write it only into a
+    /// folder with nothing in it. Not for a path [`diverted`](crate::output::diverted) from the disk.
+    pub fn plan(&mut self, path: PathBuf, bytes: &'a [u8]) -> Result<(), FormatError> {
+        // Here, as the threads that write don't know what this one may write.
+        crate::output::check_clobber(&path)?;
+        crate::includes::check(&path, bytes).map_err(|e| FormatError::Io(format!("refusing to write {}: {e}", path.display())))?;
+        self.planned.push((path, bytes));
+        Ok(())
+    }
+
+    /// The paths of the planned files.
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.planned.iter().map(|(path, _)| path.clone()).collect()
+    }
+
+    /// Writes each planned file beside its path, with the permissions of the file that is there. `done` hears how many more
+    /// are written, and stops the rest with an error.
+    pub fn write(&mut self, mut done: impl FnMut(usize) -> Result<(), FormatError>) -> Result<(), FormatError> {
+        let planned = std::mem::take(&mut self.planned);
+        for lot in planned.chunks(LOT) {
             // Also those of a lot that fails, which are removed with the others.
             let staged: Mutex<Vec<(usize, Staged)>> = Mutex::default();
             let written = map(
@@ -69,7 +81,7 @@ impl Batch {
 
     /// Puts the files in place in the order they came; `before_each` runs before each. [`flush_folders`] makes that last.
     /// What is in place when it fails, a [`rollback::atomic`](crate::rollback::atomic) run around it takes back. `done` is
-    /// that of [`Batch::add`]: it hears of every file twice, once the disk has it and once it is in its place. `ready` runs
+    /// that of [`Batch::write`]: it hears of every file twice, once the disk has it and once it is in its place. `ready` runs
     /// between the two, before the first file changes: with its error everything stays as it was.
     pub fn put(
         mut self,
@@ -123,7 +135,7 @@ fn stopped(failure: Failure<FormatError>) -> FormatError {
     }
 }
 
-impl Drop for Batch {
+impl Drop for Batch<'_> {
     fn drop(&mut self) {
         for file in self.files.iter().skip(self.placed) {
             // What cannot be removed is swept by a later save.

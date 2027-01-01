@@ -8,13 +8,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_color::AssetStore;
+use glyphcraft_engine_base::work;
 use glyphcraft_io_ufo::ufo::FilesFrom;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Family, Font, SourceFormat};
 use serde_json::Value;
 
-use crate::Result;
 use crate::cmd::file_io::resolved;
+use crate::{EngineError, Result};
 
 /// Puts the variation sequences that glyph names stand for into the font's list when a document of
 /// another format becomes a UFO or a designspace, where a name gives none. The caller then makes
@@ -139,7 +140,7 @@ pub fn export_ufos(font: &Font, data: &GlyphData, masters: &[String], destinatio
             }
             None => Default::default(),
         };
-        let mut ufo = glyphcraft_io_ufo::ufo::write_one(&one, id)?;
+        let mut ufo = work::or_cancelled(glyphcraft_io_ufo::ufo::write_one(&one, id).map_err(EngineError::from))?;
         ufo.extend(strikes.clone());
         for (key, bytes) in carried {
             if let Some(file) = key.rsplit('/').next() {
@@ -154,7 +155,7 @@ pub fn export_ufos(font: &Font, data: &GlyphData, masters: &[String], destinatio
     }
     let mut files = Vec::with_capacity(ufos.len());
     for (path, id, ufo) in ufos {
-        let (written, ..) = write_ufo(&path, &ufo)?;
+        let (written, ..) = work::or_cancelled(write_ufo(&path, &ufo))?;
         files.push((path, id, written));
     }
     Ok(Exported { files, losses })
