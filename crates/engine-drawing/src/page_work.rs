@@ -97,9 +97,13 @@ pub fn of(
         if !is_here || (print && choice.average && choice.examples.is_empty()) {
             continue;
         }
-        let here = choice.examples.iter().filter(|place| place.0 == scan);
-        let own = here.filter_map(|place| Some(kept(on_page.to_scan(lines.get(place.1)?.letters.get(place.2)?.bounds.center()), size)));
-        letters.insert(choice.name.clone(), Chosen { examples: own.collect(), average: choice.average, name: choice.name });
+        let here = choice.examples.iter().zip(1u32..).filter(|(place, _)| place.0 == scan);
+        let own = here.filter_map(|(place, nth)| Some((kept(on_page.to_scan(lines.get(place.1)?.letters.get(place.2)?.bounds.center()), size), nth)));
+        let (examples, mut nth): (Vec<At>, Vec<u32>) = own.unzip();
+        if nth.iter().copied().eq((1..).take(nth.len())) {
+            nth.clear();
+        }
+        letters.insert(choice.name.clone(), Chosen { examples, nth, average: choice.average, name: choice.name });
     }
     Some(PageWork {
         kind: if print { Writing::Print } else { Writing::Handwriting },

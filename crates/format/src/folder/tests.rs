@@ -80,7 +80,7 @@ fn work() -> PageWork {
             change(ChangeKind::LeaveOut, None, None),
             change(ChangeKind::Name, None, Some("germandbls")),
         ],
-        letters: vec![Chosen { name: "a".into(), average: false, examples: vec![At { x: 0.1, y: 0.1 }, At { x: 0.3, y: 0.1 }] }],
+        letters: vec![Chosen { name: "a".into(), average: false, examples: vec![At { x: 0.1, y: 0.1 }, At { x: 0.3, y: 0.1 }], nth: vec![4, 2] }],
         ..PageWork::default()
     };
     work.outlines.all = OutlineNumbers { tolerance: Some(8.0), ..OutlineNumbers::default() };

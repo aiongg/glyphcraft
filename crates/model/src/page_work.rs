@@ -142,9 +142,12 @@ pub enum ChangeKind {
 pub struct Chosen {
     pub name: String,
     pub average: bool,
-    /// Those on this page.
+    /// Those on this page, in the order of the glyphs they become.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub examples: Vec<At>,
+    /// Where each of them stands among the examples of all pages that were read together, from 1; empty when they are the first ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nth: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -226,6 +229,13 @@ pub fn share(at: f64, size: f64) -> f64 {
     if share.is_finite() { share + 0.0 } else { 0.0 }
 }
 
+impl Chosen {
+    /// The examples, each with its place among those of all pages.
+    pub fn in_order(&self) -> impl Iterator<Item = (u32, At)> + '_ {
+        self.examples.iter().zip(1..).enumerate().map(|(i, (at, place))| (self.nth.get(i).copied().unwrap_or(place), *at))
+    }
+}
+
 impl PageWork {
     /// Whether it is within the limits.
     pub fn check(&self) -> Result<(), String> {
@@ -253,6 +263,9 @@ impl PageWork {
         }
         if self.lines.iter().flat_map(|one| &one.joined).any(|[first, last]| first >= last || *last as usize > MAX_PAGE_TEXT) {
             return Err("a letter of several characters is out of range".into());
+        }
+        if self.letters.iter().any(|one| !one.nth.is_empty() && one.nth.len() != one.examples.len()) {
+            return Err("the order of the examples of a letter does not go with them".into());
         }
         let to = |one: &LetterChange| place(one.to_x.unwrap_or_default(), one.to_y.unwrap_or_default());
         let places = self.lines.iter().all(|one| place(one.x, one.y))

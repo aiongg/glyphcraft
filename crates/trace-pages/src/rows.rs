@@ -32,6 +32,8 @@ struct Pick {
     average: bool,
     /// A page and a point of its scan in the box of the example, so that it outlives repairs.
     taken: Vec<(u64, Point)>,
+    /// Those that the font has glyphs of, in the order of the glyphs, each with its place among those of all pages.
+    kept: Vec<(u32, u64, Point)>,
 }
 
 /// What was taken by hand, for print and for handwriting. A letter that isn't in it has what is taken at the start.
@@ -46,6 +48,8 @@ impl Picks {
         for one in &work.letters {
             let own = all.entry((print, one.name.clone())).or_default();
             own.average |= one.average;
+            own.kept.extend(one.in_order().map(|(nth, at)| (nth, sheet, page_work::place(at, size))));
+            own.kept.sort_by_key(|(nth, ..)| *nth);
             own.taken.extend(one.examples.iter().map(|at| (sheet, page_work::place(*at, size))));
         }
         Picks(Arc::new(all))
@@ -58,6 +62,9 @@ pub struct Taken {
     pub average: bool,
     /// By the place in the row.
     pub cells: Vec<bool>,
+    /// The examples taken, as places in the list of the letter, in the order of the glyphs they become: those that the font has glyphs of
+    /// as they were, then the best one first.
+    pub glyphs: Vec<usize>,
 }
 
 impl Taken {
@@ -243,16 +250,20 @@ impl Rows {
             };
             let at_start = if print { 1 } else { (1 + order.len() / ONE_MORE_IN).min(MOST_AT_START) };
             let first = if averaged { 0 } else { at_start.min(clean).max(1) };
-            return Taken { average: averaged, cells: (0..order.len()).map(|at| at < first).collect() };
+            let glyphs = order.iter().take(first).copied().collect();
+            return Taken { average: averaged, cells: (0..order.len()).map(|at| at < first).collect(), glyphs };
         };
-        let taken = |at: &usize| {
-            let Some(place) = places.get(*at) else { return false };
+        let is_at = |at: usize, of: u64, point: Point| {
+            let Some(place) = places.get(at) else { return false };
             let (Some(sheet), Some(page), Some(letter)) = (state.sheets.get(place.0), state.reading.page(place.0), state.letter(*place)) else {
                 return false;
             };
-            pick.taken.iter().any(|(of, point)| *of == sheet.id && letter.bounds.contains(page.from_scan(*point)))
+            of == sheet.id && letter.bounds.contains(page.from_scan(point))
         };
-        Taken { average: averaged && pick.average, cells: order.iter().map(taken).collect() }
+        let cells: Vec<bool> = order.iter().map(|at| pick.taken.iter().any(|(of, point)| is_at(*at, *of, *point))).collect();
+        let mut glyphs: Vec<usize> = order.iter().zip(&cells).filter(|(_, taken)| **taken).map(|(at, _)| *at).collect();
+        glyphs.sort_by_cached_key(|at| pick.kept.iter().position(|(_, of, point)| is_at(*at, *of, *point)).unwrap_or(usize::MAX));
+        Taken { average: averaged && pick.average, cells, glyphs }
     }
 
     /// Takes a cell or leaves it out; `None` is the average.
@@ -274,7 +285,8 @@ impl Rows {
         };
         let taken = row.order.iter().zip(&now.cells).filter(|(_, taken)| **taken).filter_map(point).collect();
         let mut all = BTreeMap::clone(&picks.0);
-        all.insert((state.reading.kind() == Kind::Print, name.to_owned()), Pick { average: now.average, taken });
+        let own = all.entry((state.reading.kind() == Kind::Print, name.to_owned())).or_default();
+        (own.average, own.taken) = (now.average, taken);
         Some(Picks(Arc::new(all)))
     }
 }

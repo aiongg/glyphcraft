@@ -198,7 +198,7 @@ impl Drawings {
             if taken.average {
                 own.push((Key { print, name: name.clone(), what: What::Average }, None));
             }
-            for at in row.order.iter().zip(&taken.cells).filter(|(_, taken)| **taken).map(|(at, _)| *at) {
+            for at in taken.glyphs.iter().copied() {
                 let Some(place) = places.get(at).copied() else { continue };
                 let (Some(sheet), Some(page), Some(letter)) = (state.sheets.get(place.0), state.reading.page(place.0), state.letter(place)) else {
                     continue;

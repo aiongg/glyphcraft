@@ -454,7 +454,7 @@ fn finished_pictures_stay_as_they_are_and_take_an_adjustment_once() {
 }
 
 /// Two lines of letters of straight strokes, as a printed page.
-fn printed(dir: &std::path::Path) -> std::path::PathBuf {
+fn printed(dir: &std::path::Path, paper: u8) -> std::path::PathBuf {
     let strokes = |c: char| -> Vec<[f64; 4]> {
         match c {
             'n' => vec![[0.0, 0.0, 1.0, 4.0], [3.0, 0.0, 4.0, 4.0], [0.0, 3.0, 4.0, 4.0]],
@@ -477,7 +477,7 @@ fn printed(dir: &std::path::Path) -> std::path::PathBuf {
     let inked = |x: f64, y: f64| boxes.iter().any(|b| (b[0]..b[2]).contains(&x) && (b[1]..b[3]).contains(&y));
     let pixels = (0..280)
         .flat_map(|y| (0..560).map(move |x| (x, y)))
-        .flat_map(|(x, y)| if inked(f64::from(x) + 0.5, f64::from(y) + 0.5) { [30, 30, 30, 255] } else { [235, 235, 235, 255] });
+        .flat_map(|(x, y)| if inked(f64::from(x) + 0.5, f64::from(y) + 0.5) { [30, 30, 30, 255] } else { [paper, paper, paper, 255] });
     let file = dir.join("printed.png");
     std::fs::write(&file, to_png(&Rgba8 { width: 560, height: 280, pixels: pixels.collect() }).unwrap()).unwrap();
     file
@@ -489,7 +489,7 @@ fn tracing_a_page_again_starts_from_what_was_done_on_it() {
     let dir = temp_dir("traced-work").join("again-by-command");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let file = printed(&dir);
+    let file = printed(&dir, 235);
     let mut s = Session::with_document();
     let trace = |s: &mut Session, more: Value| {
         let mut params = json!({"files": [&file], "computerFonts": false});
@@ -516,6 +516,31 @@ fn tracing_a_page_again_starts_from_what_was_done_on_it() {
     let fresh = traced_page(&mut s, "n")["work"].clone();
     assert_eq!(fresh["lines"], was["lines"]);
     assert!(fresh["outlines"].get("all").is_none_or(|all| all.get("corners").is_none()) && fresh["outlines"].get("own").is_none(), "{fresh}");
+}
+
+/// If this breaks, tracing two pages again puts the alternates of a letter in the place of one another.
+#[test]
+fn examples_from_two_pages_keep_their_order_whichever_page_comes_first() {
+    let dir = temp_dir("traced-work").join("order");
+    let _ = std::fs::remove_dir_all(&dir);
+    let files = [("first", 235), ("second", 230)].map(|(name, paper)| {
+        std::fs::create_dir_all(dir.join(name)).unwrap();
+        printed(&dir.join(name), paper)
+    });
+    let mut s = Session::with_document();
+    let text = "hund nud hun\nnudn hud dun";
+    run(&mut s, "file.tracePages", json!({"files": files, "computerFonts": false, "text": [text, text], "drawings": 5}));
+    let works = |s: &Session| {
+        let mut all: Vec<_> = s.font().unwrap().scans.iter().map(|page| (page.file.clone(), page.work.clone().unwrap())).collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    let was = works(&s);
+    assert_eq!(was.len(), 2);
+    assert!(was.iter().any(|(_, work)| work.letters.iter().any(|one| !one.nth.is_empty())), "{was:?}");
+    let [first, second] = files;
+    run(&mut s, "file.tracePages", json!({"files": [second, first], "computerFonts": false, "existing": "replace"}));
+    assert_eq!(works(&s), was);
 }
 
 /// If this breaks, the work on a page that Git left with the marks of a conflict is deleted by the next save.

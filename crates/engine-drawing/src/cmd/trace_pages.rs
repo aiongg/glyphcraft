@@ -590,6 +590,7 @@ impl Earlier {
     /// Only from pages of this `kind`.
     fn of(reading: &Reading, works: &[Option<Arc<PageWork>>], kind: Kind, examples: &BTreeMap<String, Vec<Place>>) -> Earlier {
         let mut out = Earlier { choices: BTreeMap::new(), outlines: Vec::new() };
+        let mut ordered: BTreeMap<String, Vec<(u32, Place)>> = BTreeMap::new();
         for (scan, work) in works.iter().enumerate() {
             let Some(work) = work.as_deref().filter(|work| page_work::kind_of(work) == kind) else { continue };
             let Some((size, page)) = reading.size(scan).zip(reading.page(scan)) else { continue };
@@ -605,17 +606,23 @@ impl Earlier {
             for one in work.letters.iter().filter(|one| examples.contains_key(&one.name)) {
                 let choice = out.choices.entry(one.name.clone()).or_insert_with(|| Choice { name: one.name.clone(), ..Choice::default() });
                 choice.average |= one.average && kind == Kind::Print;
-                for place in one.examples.iter().filter_map(|at| find(&one.name, *at)) {
-                    if !choice.examples.contains(&place) {
-                        choice.examples.push(place);
-                    }
-                }
+                let found = one.in_order().filter_map(|(nth, at)| Some((nth, find(&one.name, at)?)));
+                ordered.entry(one.name.clone()).or_default().extend(found);
             }
             out.outlines.extend(work.outlines.own.iter().map(|own| EarlierOutline {
                 scan,
                 place: own.example.and_then(|at| find(&own.name, at)),
                 outline: own.clone(),
             }));
+        }
+        for (name, mut places) in ordered {
+            places.sort_by_key(|(nth, _)| *nth);
+            let Some(choice) = out.choices.get_mut(&name) else { continue };
+            for (_, place) in places {
+                if !choice.examples.contains(&place) {
+                    choice.examples.push(place);
+                }
+            }
         }
         // A letter none of whose examples is found is chosen anew.
         out.choices.retain(|_, choice| choice.average || !choice.examples.is_empty());
