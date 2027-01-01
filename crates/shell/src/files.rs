@@ -252,7 +252,7 @@ impl App {
     }
 
     pub(crate) fn open_file(&mut self, file: &Path) {
-        self.open_with("file.open", &json!({ "path": file }));
+        self.file_command(self.whose(), "file.open", json!({ "path": file }));
     }
 }
 

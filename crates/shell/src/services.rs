@@ -205,10 +205,14 @@ impl App {
     /// Takes the file as it is now, in place of the font or beside its own changes. Undo brings back what was there.
     fn take_changed(&mut self, font: u64, alone: bool) -> Result<(), String> {
         self.session.work_in(None);
-        if alone && self.doc_of(font).is_some_and(|doc| doc.font_modified()) {
-            self.execute_on(Some(font), "file.revertToSaved", &json!({}))?;
+        if !alone || !self.doc_of(font).is_some_and(|doc| doc.font_modified()) {
+            return self.review(font, Some("all")).map(|_| ());
         }
-        self.review(font, Some("all")).map(|_| ())
+        let at = self.session.position_of(font).ok_or_else(|| "The font is not open.".to_owned())?;
+        self.hand_tabs();
+        let steps =
+            json!([{ "command": "file.revertToSaved" }, { "command": "file.reviewExternalChanges", "params": { "font": at, "accept": "all" } }]);
+        self.execute_on(Some(font), "command.batch", &json!({ "label": "Reload", "steps": steps })).map(|_| ())
     }
 }
 

@@ -348,7 +348,9 @@ impl Search {
         if let Some(left) = words {
             return Some((4, left));
         }
-        if self.terms.iter().all(|term| small.contains(&term.word)) {
+        // A letter beside other words is meant as itself: `alternate g` is no `kw_alternateletterga`.
+        let letters_of_it = |term: &Term| (term.single.is_none() || self.terms.len() == 1) && small.contains(&term.word);
+        if self.terms.iter().all(letters_of_it) {
             return Some((5, 0));
         }
         let by_code = |term: &Term| term.code.as_ref().is_some_and(|digits| codes.iter().any(|code| hex(*code).starts_with(digits.as_str())));

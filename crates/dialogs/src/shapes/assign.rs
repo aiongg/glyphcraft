@@ -13,7 +13,7 @@ use glyphcraft_widgets::files_in;
 use kurbo::{Affine, Shape as _};
 use unicode_normalization::UnicodeNormalization as _;
 
-use super::{has_letters, letters};
+use super::letters;
 
 const WIDE: f32 = 560.0;
 /// The height of the two halves, and the width of the left one.
@@ -44,14 +44,20 @@ const MARKS: [&str; 19] = [
     "horn",
 ];
 
-pub const ROWS: [RowDef; 1] = [RowDef::new("path.background-from-file", choose_files).when(state).needs("Open a letter or select glyphs first")];
+pub const ROWS: [RowDef; 1] = [RowDef::new("path.background-from-file", choose_files).when(state).needs("Open a font first")];
 
+/// Pictures find their glyphs by name, so none has to be selected.
 fn state(cx: &Cx<'_>) -> RowState {
-    if !has_letters(cx) { RowState::OFF } else { RowState::ON }
+    if cx.font().is_none() { RowState::OFF } else { RowState::ON }
 }
 
 fn choose_files(cx: &Cx<'_>) {
-    let kinds = vec![("Fonts and pictures".to_owned(), files_in::FONTS.into_iter().chain(files_in::PICTURES).collect())];
+    // A font gives its outlines to letters that are chosen first.
+    let kinds = if letters(cx).is_empty() {
+        vec![("Pictures".to_owned(), files_in::PICTURES.to_vec())]
+    } else {
+        vec![("Fonts and pictures".to_owned(), files_in::FONTS.into_iter().chain(files_in::PICTURES).collect())]
+    };
     cx.pick_files(FilePick { title: "Background from File".to_owned(), kinds, ..FilePick::default() }, |cx, files| {
         // Several pictures alone go to the glyphs they are named after.
         let by_name = files.len() > 1 && !files.iter().any(|file| files_in::is_font(file));

@@ -17,10 +17,10 @@ use std::sync::Arc;
 
 use glyphcraft_model::fc_keys::RECORD;
 use glyphcraft_model::plist::{Dict, Str, Value as Plist};
-use glyphcraft_model::{Font, FontInfo, UserData};
+use glyphcraft_model::{Font, FontInfo, Glyph, UserData};
 use serde_json::Value;
 
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Result, Session, clock};
 
 /// Most values the record holds.
 pub const MAX_VALUES: usize = 64;
@@ -221,6 +221,17 @@ pub fn same_font_but_notes(a: &Font, b: &Font) -> bool {
     let mut a = a.clone();
     a.info = Arc::clone(&b.info);
     a.same_as(b)
+}
+
+/// [`same_font_but_notes`] for fonts whose glyphs may also have other last-change times.
+pub fn same_font_but_dates(a: &Font, b: &Font) -> bool {
+    let same = |(a, b): (&Arc<Glyph>, &Arc<Glyph>)| Arc::ptr_eq(a, b) || clock::same_but_last_change(a, b);
+    if a.glyphs.len() != b.glyphs.len() || !a.glyphs.iter().zip(b.glyphs.iter()).all(same) {
+        return false;
+    }
+    let mut a = a.clone();
+    a.glyphs = b.glyphs.clone();
+    same_font_but_notes(&a, b)
 }
 
 /// Gives fonts the same notes. Fonts and facts that were one stay one, so a document that was as saved still is.

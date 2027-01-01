@@ -2103,6 +2103,12 @@ impl Session {
                     break;
                 }
             }
+            // Glyphs put back as they were saved, and the letters built of them, have new dates. When nothing else was changed,
+            // the font is the saved one.
+            let puts_back = self.put_back.iter().any(|(of, _)| *of == doc.id);
+            if puts_back && doc.font_modified() && font_record::same_font_but_dates(&doc.font, &doc.saved) {
+                doc.font = Arc::clone(&doc.saved);
+            }
         }
         outcome.map(|()| upkeep.total())
     }

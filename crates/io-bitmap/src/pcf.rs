@@ -91,9 +91,14 @@ pub fn read_pcf(bytes: &[u8]) -> Result<Import> {
         Some(mut t) => read_swidths(&mut t)?,
         None => Vec::new(),
     };
-    let accelerators = match open(BDF_ACCELERATORS, "BDF accelerators")? {
+    // X's own converter states 100 bytes for these tables and writes 48 or 72, so the last one of a file seems to pass its end.
+    let to_end = |kind: u32, name: &'static str| {
+        let entry = find(kind).map(|e| Entry { size: e.size.min(bytes.len().saturating_sub(e.offset)), ..e });
+        entry.map(|e| Table::open(bytes, e, name)).transpose()
+    };
+    let accelerators = match to_end(BDF_ACCELERATORS, "BDF accelerators")? {
         Some(t) => Some(t),
-        None => open(ACCELERATORS, "accelerators")?,
+        None => to_end(ACCELERATORS, "accelerators")?,
     };
     let lines = match accelerators {
         Some(mut t) => Some(read_accelerators(&mut t)?),

@@ -505,3 +505,32 @@ fn a_date_a_moment_later_is_no_change() {
     assert!(matches!(look(&s), Seen::Changed(_)));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Each edit gives its glyphs a date. Neither that nor the file's own changes are work of the person: after Reload and after
+/// Revert Glyph the font is as its file. Another unsaved change stays one.
+#[test]
+fn a_font_taken_back_to_its_file_counts_as_saved_unless_something_else_was_changed() {
+    let (dir, path, mut s) = saved("as-saved");
+    s.set_clock(Some(std::sync::Arc::new(|| Some(1_798_700_000))));
+    let wide = |glyph: &str, width: f64| json!({ "glyphs": [glyph], "value": width });
+    run(&mut s, "spacing.setWidth", wide("A", 700.0));
+    run(&mut s, "file.revertGlyph", json!({ "glyphs": ["A"] }));
+    assert!(!s.doc().unwrap().modified());
+
+    run(&mut s, "spacing.setWidth", wide("A", 700.0));
+    run(&mut s, "spacing.setWidth", wide("B", 710.0));
+    run(&mut s, "file.revertGlyph", json!({ "glyphs": ["A"] }));
+    assert!(s.doc().unwrap().modified(), "B is not saved");
+    assert_eq!(width(&s, "B"), 710.0);
+
+    // What the window does for Reload.
+    other_program(&path, &[("spacing.setWidth", wide("A", 820.0))]);
+    let steps = json!([{ "command": "file.revertToSaved" }, { "command": "file.reviewExternalChanges", "params": { "accept": "all" } }]);
+    run(&mut s, "command.batch", json!({ "label": "Reload", "steps": steps }));
+    assert!(!s.doc().unwrap().modified());
+    assert_eq!(width(&s, "A"), 820.0);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(width(&s, "B"), 710.0, "one step brings the unsaved change back");
+    assert!(s.doc().unwrap().modified());
+    std::fs::remove_dir_all(dir).unwrap();
+}

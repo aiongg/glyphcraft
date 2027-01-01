@@ -314,6 +314,18 @@ fn bdf_refuses_hostile_sizes_and_counts() {
     assert!(matches!(read_bdf(nan.as_bytes()), Err(BitmapError::Bdf { .. })));
 }
 
+/// The files of the X Window System state 100 bytes for the accelerators and end before that.
+#[test]
+fn pcf_accelerators_that_state_more_bytes_than_the_file_has() {
+    let bitmaps = le(&[1, 0, 1, 2, 4, 8], 4).into_iter().chain([0xff]).collect::<Vec<u8>>();
+    let accelerators = le(&[0, 0, 11, 3, 0], 4);
+    let mut file = pcf_file(&[(4, 0, metrics_body(&[[0, 8, 8, 1, 0]])), (8, 0, bitmaps), (256, 0, accelerators)]);
+    // The size in the third entry of the table of contents.
+    file.splice(8 + 2 * 16 + 8..8 + 2 * 16 + 12, le(&[100], 4));
+    let font = read_pcf(&file).unwrap().font;
+    assert_eq!((font.ascent, font.descent), (11, 3));
+}
+
 #[test]
 fn pcf_refuses_hostile_tables() {
     let one_glyph = metrics_body(&[[0, 8, 8, 1, 0]]);

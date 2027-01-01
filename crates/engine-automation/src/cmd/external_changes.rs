@@ -278,7 +278,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let (title, was_modified) = (doc.title.clone(), doc.modified());
     let (saved, cur) = (doc.saved.clone(), doc.font.clone());
     use super::kerning_group_edits::{Along, Version, keep_all_own_values};
-    use crate::font_record::same_font_but_notes;
+    use crate::font_record::{same_font_but_dates, same_font_but_notes};
     let data = s.glyph_data_of(doc)?;
     let alike = |font: &Font| crate::stated_placement::comparable(font, &data);
     let base = file_base(s, doc, &path);
@@ -383,7 +383,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             doc.ids.number_state(&mut merged, &doc.font);
             Arc::new(merged)
         };
-        if same || same_font_but_notes(&followed, &doc.font) {
+        if same || same_font_but_dates(&followed, &doc.font) {
             doc.set_saved(doc.font.clone());
         } else {
             // Its glyphs keep the names they had, but for what the file changed.
