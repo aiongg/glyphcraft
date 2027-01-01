@@ -1299,27 +1299,34 @@ mod tests {
         assert_eq!(app.session.undo_len(), steps + 2);
     }
 
-    /// Two windows that wait to close both close, though a field has the keys in each of them.
+    /// Two windows that wait to close both close, though a field has the keys in each of them: also when the second is asked to while
+    /// the first still waits for its field.
     #[test]
     fn windows_that_wait_to_close_all_close() {
-        let mut app = App::for_test();
-        let mut windows = Vec::new();
-        for _ in 0..2 {
-            app.session.execute("file.new", &json!({})).unwrap();
-            app.settle();
-            let window = app.window_of(app.session.active().unwrap().id).unwrap();
-            assert!(app.turn_to(window));
-            app.window.typing.at.push(egui::ViewportId::ROOT);
-            windows.push(window);
+        for at_once in [false, true] {
+            let mut app = App::for_test();
+            let mut windows = Vec::new();
+            for _ in 0..2 {
+                app.session.execute("file.new", &json!({})).unwrap();
+                app.settle();
+                let window = app.window_of(app.session.active().unwrap().id).unwrap();
+                assert!(app.turn_to(window));
+                app.window.typing.at.push(egui::ViewportId::ROOT);
+                windows.push(window);
+            }
+            for window in &windows {
+                assert!(app.turn_to(*window));
+                if at_once { app.leave(Then::Close(*window)) } else { app.works.leave_after(Then::Close(*window)) }
+            }
+            for _ in 0..20 {
+                app.end_works();
+                app.finish_fields();
+                app.settle();
+            }
+            assert!(app.works.leaving.is_empty());
+            let open = app.windows.order.iter().filter(|window| windows.contains(window)).count();
+            assert!(open == 0 || (app.gone && open == 1), "{open} stayed open, at once: {at_once}");
         }
-        windows.iter().for_each(|window| app.works.leave_after(Then::Close(*window)));
-        for _ in 0..20 {
-            app.end_works();
-            app.finish_fields();
-        }
-        assert!(app.works.leaving.is_empty());
-        let open = app.windows.order.iter().filter(|window| windows.contains(window)).count();
-        assert!(open == 0 || (app.gone && open == 1), "{open} stayed open");
     }
 
     /// Save and Quit wait for a command, also for one that is stopped: then the file has the font without it, and the app ends.

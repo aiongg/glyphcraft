@@ -305,6 +305,12 @@ impl App {
             After::CloseFront | After::ClosePart(_) => typed(&self.window),
         };
         if needed {
+            // A window that was asked to close just before still does.
+            if let Some(Finishing { after: After::Leave(first @ (Then::Close(_) | Then::Quit)), .. }) = self.finishing
+                && !matches!(after, After::Leave(then) if then == first)
+            {
+                self.works.leave_after(first);
+            }
             self.finishing = Some(Finishing { after, window: self.window.id, left: PASSES });
             self.ctx.request_repaint_of(ViewportId::ROOT);
         }
