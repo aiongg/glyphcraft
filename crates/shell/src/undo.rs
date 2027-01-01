@@ -1,6 +1,7 @@
 //! 1.3.9 and 12.1.7: the step Undo and Redo come to here ([`Whose`]). The engine keeps the one history and says what comes next.
 
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Front, Tool, Value, Whose, json};
 
 use crate::app::{App, Split};
@@ -120,7 +121,8 @@ impl App {
         if self.window.steps.about.as_ref() == Some(&about) {
             return;
         }
-        let answer = self.session.query("edit.history", &about.2.with(json!({ "document": font, "limit": 1 }))).unwrap_or_else(|e| {
+        let question = about.2.with(json!({ "document": font, "limit": 1 }));
+        let answer = timed("edit.history", || self.session.query("edit.history", &question)).unwrap_or_else(|e| {
             log::error!("what Undo comes to: {e}");
             Value::Null
         });

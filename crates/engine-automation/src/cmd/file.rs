@@ -77,8 +77,10 @@ pub fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let as_written = native || module.is_some();
     let (font, unaligned) = if as_written { (font, 0) } else { super::shared::keep_placement(s, &data, font) };
     // A native file and a module's can have two names where the version has one place.
-    let as_read = font;
+    let mut as_read = font;
     let (font, names) = glyphcraft_io_glyphs::names_in(&as_read, &as_read);
+    // Its names are compared below. With its glyphs each one would be copied as the document numbers what it holds.
+    as_read.glyphs = Default::default();
     warnings.extend(names.iter().map(|line| line.text.clone()));
     // A source keeps its names, so that saving it changes only what was edited.
     let keep_names = keep_names.unwrap_or(by_setting || glyphcraft_model::is_ufo_family(font.source.format));

@@ -323,6 +323,8 @@ pub struct Run {
     cache: Option<Arc<cache::LayerCache>>,
     /// Whether the run records layer reports for the next one: only a run on the open document.
     keeps_cache: bool,
+    /// The font-wide facts of the target's first font, when they are known.
+    surveyed: Option<Facts>,
     /// The glyph data of the font examined; `None` is the built-in database.
     data: Option<Arc<GlyphData>>,
 }
@@ -548,6 +550,7 @@ fn read_run(p: &Params, s: &Session, font: &Font, settings: &mut DocumentSetting
         modules,
         cache: None,
         keeps_cache: false,
+        surveyed: None,
         data: s.glyph_data().ok(),
     })
 }
@@ -650,10 +653,7 @@ pub struct Examined {
 /// The layers a run examines, in font order.
 fn layers_of<'f>(font: &'f Font, run: &Run) -> Vec<(usize, &'f Arc<Glyph>, usize, &'f Layer)> {
     let mut out = Vec::new();
-    for (gi, g) in font.glyphs.as_arcs().iter().enumerate() {
-        if run.glyphs.as_ref().is_some_and(|set| !set.contains(&g.name)) {
-            continue;
-        }
+    for (gi, g) in audit::run::chosen_glyphs(font, run.glyphs.as_ref()) {
         for (li, l) in g.layers.iter().enumerate() {
             let chosen = match &run.layers {
                 Some(set) => set.contains(&l.id),
@@ -675,11 +675,38 @@ pub struct Places {
     layers: HashMap<(String, String), (usize, String)>,
 }
 
+impl Places {
+    /// Adds the place of the glyph `name` of `font` and those of its layers.
+    fn note(&mut self, font: &Font, name: &str) {
+        if self.glyphs.contains_key(name) {
+            return;
+        }
+        if let Some((at, glyph)) = font.glyphs.position(name).and_then(|at| Some((at, font.glyphs.as_arcs().get(at)?))) {
+            self.add(at, glyph);
+        }
+    }
+
+    fn add(&mut self, at: usize, glyph: &Glyph) {
+        self.glyphs.insert(glyph.name.clone(), at);
+        for (li, l) in glyph.layers.iter().enumerate() {
+            self.layers.entry((glyph.name.clone(), l.id.clone())).or_insert_with(|| (li, l.master.clone()));
+        }
+    }
+}
+
+/// The audit context of `font`, the font at `fi` in the target.
+fn context_of<'f>(font: &'f Font, fi: usize, run: &Run) -> AuditContext<'f> {
+    match run.surveyed.filter(|_| fi == 0) {
+        Some(facts) => context(font, facts),
+        None => AuditContext::new(font),
+    }
+}
+
 /// Runs the layer, glyph and source checks of `run` on `font`, the font at `fi` in the target.
 fn examine_font(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex: &mut Examined, raw: &mut Raw) {
     let layer_checks = start_font(font, fi, run, facts, ex, raw);
     let chosen = layers_of(font, run);
-    let ctx = AuditContext::new(font).with_glyf_outlines(facts.glyf_outlines).with_layers_named(run.layers.is_some());
+    let ctx = context_of(font, fi, run).with_glyf_outlines(facts.glyf_outlines).with_layers_named(run.layers.is_some());
     examine_layers(&ctx, fi, run, &layer_checks, &chosen, ex, raw);
     if work::cancelled() {
         return;
@@ -697,13 +724,12 @@ fn start_font(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex: 
             None => layer_checks.push(c),
         }
     }
-    // Every layer, not only those the layer checks examine: a glyph check's finding names one too.
-    let place = raw.places.entry(fi).or_default();
-    for (i, g) in font.glyphs.as_arcs().iter().enumerate() {
-        place.glyphs.insert(g.name.clone(), i);
-        for (li, l) in g.layers.iter().enumerate() {
-            place.layers.entry((g.name.clone(), l.id.clone())).or_insert_with(|| (li, l.master.clone()));
-        }
+    // For the open document [`Raw::take_on`] does that as findings come. A file's glyphs are not at hand for the findings of its
+    // tables, which stand under the same number.
+    if !run.keeps_cache {
+        // Every layer, not only those the layer checks examine: a glyph check's finding names one too.
+        let place = raw.places.entry(fi).or_default();
+        font.glyphs.as_arcs().iter().enumerate().for_each(|(at, glyph)| place.add(at, glyph));
     }
     layer_checks
 }
@@ -738,7 +764,7 @@ fn examine_layers(
                 ex.cache.record(font, g, &layer.id, &report);
             }
             ex.tally.absorb(layer_checks, Arc::unwrap_or_clone(report));
-            raw.take(fi, &mut ex.tally.findings, run);
+            raw.take_on(font, fi, &mut ex.tally.findings, run);
             work::advance(1, "layers");
         }
     }
@@ -749,7 +775,7 @@ fn examine_layers(
                 return;
             }
             run.modules.run_layer(font, g, layer, &mut ex.modules, &mut ex.tally.findings);
-            raw.take(fi, &mut ex.tally.findings, run);
+            raw.take_on(font, fi, &mut ex.tally.findings, run);
             work::advance(1, "check modules");
         }
         ex.tally.truncated = ex.tally.truncated.saturating_add(std::mem::take(&mut ex.modules.truncated));
@@ -758,7 +784,7 @@ fn examine_layers(
 
 /// Runs the glyph and source checks of `run` on `font`.
 fn examine_rest(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex: &mut Examined, raw: &mut Raw) {
-    let ctx = AuditContext::new(font).with_glyf_outlines(facts.glyf_outlines);
+    let ctx = context_of(font, fi, run).with_glyf_outlines(facts.glyf_outlines);
     let services = EngineServices::with_glyph_data(run.data.clone());
     audit::run::run_glyphs(&ctx, &services, &run.checks, &run.config, facts, run.glyphs.as_ref(), &mut ex.tally);
     audit::run::run_source(&ctx, &services, &run.checks, &run.config, facts, &mut ex.tally);
@@ -766,7 +792,7 @@ fn examine_rest(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex
         run.modules.run_source(font, &mut ex.modules, &mut ex.tally.findings);
         ex.tally.truncated = ex.tally.truncated.saturating_add(std::mem::take(&mut ex.modules.truncated));
     }
-    raw.take(fi, &mut ex.tally.findings, run);
+    raw.take_on(font, fi, &mut ex.tally.findings, run);
 }
 
 /// The audit context of the compiled font `b`, called `id`, with the target source's project values.
@@ -884,7 +910,7 @@ fn no_blending_repairs(font: &Font, fi: usize, run: &Run, hits: &mut [Hit]) {
         return;
     }
     let Some(spec) = CHECKS.iter().find(|spec| spec.id == CHECK) else { return };
-    let ctx = AuditContext::new(font);
+    let ctx = context_of(font, fi, run);
     let mut known: HashMap<String, bool> = HashMap::new();
     for hit in hits.iter_mut().filter(|hit| hit.font == fi && hit.finding.check == CHECK && hit.finding.fix.is_some()) {
         let Some(glyph) = font.glyph(&hit.finding.location.glyph) else { continue };
@@ -1582,6 +1608,23 @@ fn glyph_changed(then: &Font, now: &Font, glyph: &str) -> bool {
     }
 }
 
+/// The curves counted in the font last checked, by its document.
+#[derive(Default)]
+struct Surveyed {
+    document: u64,
+    curves: audit::CurveSurvey,
+}
+
+/// The font-wide facts of `font`, the active document's.
+fn surveyed(s: &mut Session, font: &Font) -> Result<Facts> {
+    let id = s.doc()?.id;
+    let known = s.slot_mut::<Surveyed>();
+    if known.document != id {
+        *known = Surveyed { document: id, ..Surveyed::default() };
+    }
+    Ok(AuditContext::with_curves(font, &mut known.curves).facts())
+}
+
 // ── audit.run, audit.results ────────────────────────────────────────────────────────────────────
 
 pub(super) fn run(s: &mut Session, v: &Value) -> Result<Value> {
@@ -1599,6 +1642,7 @@ pub(super) fn run(s: &mut Session, v: &Value) -> Result<Value> {
     if !all {
         run.cache = kept_run(doc).and_then(|k| k.cache.clone()).or_else(|| doc.ext::<AuditMemory>().map(|m| Arc::clone(&m.0)));
     }
+    run.surveyed = Some(surveyed(s, &font)?);
     let mut ex = examine_target(&mut t, &run, true);
     work::seal()?;
     keep_run(s, &t, &run, &mut ex, font, next_run_id())
@@ -2178,10 +2222,7 @@ fn fix(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
     let touched: HashSet<String> = groups.iter().map(|g| g.glyph.clone()).collect();
-    let facts = {
-        let ctx = AuditContext::new(s.font()?);
-        (ctx.grid_step, ctx.main_curve, ctx.variable)
-    };
+    let facts = { AuditContext::new(s.font()?).facts() };
     let how = How { safe_only, dry, backup, facts };
     alignment_of_file(s, false)?;
     s.one_step(FIX_LABEL, |s| {

@@ -5,8 +5,6 @@
 //! that is saved with the font ([`SPACED`]) when a command ends that moved its drawing as a whole or set its sides
 //! ([`mark`]). A command that changes the drawing itself sets no sides.
 
-use std::sync::Arc;
-
 use glyphcraft_model::fc_keys::SPACED;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Number, Value};
@@ -49,8 +47,8 @@ pub(crate) fn mark(old: &Font, new: &mut Font, data: &GlyphData, put_back: &dyn 
         return;
     }
     let mut found: Vec<(String, Vec<String>)> = Vec::new();
-    for glyph in new.glyphs.as_arcs() {
-        let Some(was) = old.glyph(&glyph.name).filter(|was| !Arc::ptr_eq(was, glyph)) else { continue };
+    for (glyph, was) in new.glyphs.changed_since(&old.glyphs) {
+        let Some(was) = was else { continue };
         if put_back(&glyph.name) {
             continue;
         }

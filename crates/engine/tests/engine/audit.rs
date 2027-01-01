@@ -255,7 +255,7 @@ fn oversized_audit_settings_are_errors() {
     let r = run(&mut s, "audit.run", json!({"glyphs": ["no-such-glyph"]}));
     assert_eq!(r["warnings"], json!(["`no-such-glyph` matches no glyph and was skipped"]));
     run(&mut s, "audit.run", json!({}));
-    assert!(s.execute("audit.results", &json!({"glyphs": vec!["x"; 200_000]})).is_err());
+    assert!(s.execute("audit.results", &json!({"glyphs": vec!["x"; 300_000]})).is_err());
 
     // `*` is every check and a single string is a list of one.
     let all = run(&mut s, "audit.run", json!({"checks": ["*"], "glyphs": ["A"]}));

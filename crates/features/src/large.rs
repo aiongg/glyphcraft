@@ -2,7 +2,7 @@
 //! feature code, its kerning and its anchors speak of. Any other glyph looks the same before and after shaping, so a
 //! line shows it as it is.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Bound;
 
 use glyphcraft_model::glyphdata::GlyphData;
@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(kept.len(), MAX_COMPILED_GLYPHS - 1);
         assert!(kept.contains("first") && kept.contains("second"));
 
-        font.glyphs.retain(|g| !g.name.starts_with("u2000"));
+        font.glyphs.retain(|g| !g.name.starts_with("u200"));
         assert_eq!(shaped_with(&font, None, &features(&code)), None, "one compiled font holds them all");
     }
 }

@@ -18,7 +18,9 @@
 //! when the check did not set one (`audit.scopeResolution`).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
 
+use glyphcraft_model::{Font, Glyph};
 use read_fonts::{FontRef, TableProvider};
 
 use crate::checks::family::MAX_FACES;
@@ -153,11 +155,11 @@ pub fn run_glyphs(
     if ready.is_empty() {
         return;
     }
-    let chosen: Vec<_> = ctx.font.glyphs.as_arcs().iter().filter(|g| glyphs.is_none_or(|set| set.contains(&g.name))).collect();
+    let chosen = chosen_glyphs(ctx.font, glyphs);
     if !services.glyphs_checked(0, chosen.len()) {
         return;
     }
-    for (i, g) in chosen.iter().enumerate() {
+    for (i, (_, g)) in chosen.iter().enumerate() {
         let gctx = GlyphCtx::new(ctx, g, services);
         let report = audit_glyph(&gctx, &ready, config);
         tally.absorb(&ready, report);
@@ -165,6 +167,15 @@ pub fn run_glyphs(
             return;
         }
     }
+}
+
+/// The glyphs of `font` named in `only`, or all, in font order with their places.
+pub fn chosen_glyphs<'f>(font: &'f Font, only: Option<&HashSet<String>>) -> Vec<(usize, &'f Arc<Glyph>)> {
+    let glyphs = font.glyphs.as_arcs();
+    let Some(only) = only else { return glyphs.iter().enumerate().collect() };
+    let mut places: Vec<usize> = only.iter().filter_map(|name| font.glyphs.position(name)).collect();
+    places.sort_unstable();
+    places.into_iter().filter_map(|at| Some((at, glyphs.get(at)?))).collect()
 }
 
 /// Runs the source checks among `checks` once on the whole source.

@@ -940,9 +940,8 @@ struct Changed {
 
 fn changed_glyphs(old: &Font, new: &Font) -> Changed {
     let mut out = Changed { names: Vec::new(), groups: false };
-    for g in new.glyphs.iter() {
-        match old.glyphs.get(&g.name) {
-            Some(o) if Arc::ptr_eq(o, g) => {}
+    for (g, was) in new.glyphs.changed_since(&old.glyphs) {
+        match was {
             Some(o) => {
                 out.groups |= o.kern_groups != g.kern_groups;
                 out.names.push(g.name.clone());
@@ -953,11 +952,9 @@ fn changed_glyphs(old: &Font, new: &Font) -> Changed {
             }
         }
     }
-    for o in old.glyphs.iter() {
-        if new.glyphs.get(&o.name).is_none() {
-            out.groups |= !o.kern_groups.is_empty();
-            out.names.push(o.name.clone());
-        }
+    for o in new.glyphs.gone_since(&old.glyphs) {
+        out.groups |= !o.kern_groups.is_empty();
+        out.names.push(o.name.clone());
     }
     out
 }

@@ -23,9 +23,10 @@ pub struct GlyphChanges {
 
 /// What of `new` differs from `old`, apart from the times of the last change. `data` is the glyph data of `new`.
 pub fn glyph_changes(old: &Arc<Font>, new: &Arc<Font>, data: &GlyphData) -> GlyphChanges {
-    let differs = |glyph: &Arc<Glyph>| old.glyph(&glyph.name).is_none_or(|was| !Arc::ptr_eq(was, glyph) && !same_but_last_change(was, glyph));
-    let differing: Vec<&Arc<Glyph>> = new.glyphs.iter().filter(|glyph| differs(glyph)).collect();
-    let deleted: Vec<String> = old.glyphs.iter().filter(|glyph| new.glyph(&glyph.name).is_none()).map(|glyph| glyph.name.clone()).collect();
+    let changed = new.glyphs.changed_since(&old.glyphs);
+    let differing: Vec<&Arc<Glyph>> =
+        changed.filter(|(glyph, was)| was.is_none_or(|was| !same_but_last_change(was, glyph))).map(|(glyph, _)| glyph).collect();
+    let deleted: Vec<String> = new.glyphs.gone_since(&old.glyphs).map(|glyph| glyph.name.clone()).collect();
     let moved: HashSet<&str> = differing.iter().map(|glyph| glyph.name.as_str()).chain(deleted.iter().map(String::as_str)).collect();
     let can_follow = |glyph: &Glyph| old.glyph(&glyph.name).is_some() && bases(glyph).iter().any(|base| moved.contains(base));
     let mut following: HashSet<&str> = differing.iter().filter(|glyph| can_follow(glyph)).map(|glyph| glyph.name.as_str()).collect();

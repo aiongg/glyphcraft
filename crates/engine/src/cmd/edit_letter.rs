@@ -301,6 +301,10 @@ fn broken_components(font: &Font, of: &str) -> bool {
 
 /// A code point of `restored` that two glyphs have and one had in `current`.
 fn doubled_code(current: &Font, want: &Font, restored: &Font) -> Option<u32> {
+    let (now, then) = (current.glyphs.as_arcs(), restored.glyphs.as_arcs());
+    if now.len() == then.len() && now.iter().zip(then).all(|(a, b)| Arc::ptr_eq(a, b) || a.unicodes == b.unicodes) {
+        return None;
+    }
     let doubled = |font: &Font| {
         let mut seen = HashSet::new();
         font.glyphs.iter().flat_map(|g| &g.unicodes).filter(|c| !seen.insert(**c)).copied().collect::<HashSet<u32>>()
@@ -323,15 +327,14 @@ fn holds(current: &Font, want: &Font, restored: &Font) -> std::result::Result<()
 
 /// Every glyph `restored` changes of `current` has components that can be drawn.
 fn components_hold(current: &Font, restored: &Font) -> bool {
-    restored.glyphs.as_arcs().iter().all(|g| current.glyph(&g.name).is_some_and(|c| Arc::ptr_eq(c, g)) || !broken_components(restored, &g.name))
-        && current.glyphs.as_arcs().iter().all(|g| {
+    restored.glyphs.changed_since(&current.glyphs).all(|(g, _)| !broken_components(restored, &g.name))
+        && restored.glyphs.gone_since(&current.glyphs).all(|g| {
             // A glyph that goes must not leave a component of it behind.
-            restored.glyph(&g.name).is_some()
-                || !restored
-                    .glyphs
-                    .as_arcs()
-                    .iter()
-                    .any(|u| u.layers.iter().flat_map(|l| &l.shapes).any(|s| matches!(s, Shape::Component(c) if c.glyph == g.name)))
+            !restored
+                .glyphs
+                .as_arcs()
+                .iter()
+                .any(|u| u.layers.iter().flat_map(|l| &l.shapes).any(|s| matches!(s, Shape::Component(c) if c.glyph == g.name)))
         })
 }
 

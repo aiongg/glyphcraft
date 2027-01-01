@@ -2,7 +2,10 @@
 //! asked for and its answer is there in the next frame.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Ui, Value};
@@ -17,6 +20,11 @@ thread_local! {
 pub fn settings_changed() {
     SETTINGS.set(SETTINGS.get().wrapping_add(1));
 }
+
+/// A query that took this long in a large font is asked again only when the font has rested for [`REST`]: otherwise each step
+/// of a letter moved with the arrow keys waits for it.
+const SLOW: Duration = Duration::from_millis(25);
+const REST: f64 = 0.4;
 
 /// The font and the state of it an answer is about, the state of the settings, and what was asked.
 #[derive(Clone, PartialEq)]
@@ -38,6 +46,11 @@ struct Slot {
     /// When it was asked again last, by [`Asked::ask_on`].
     since: f64,
     refused: Option<String>,
+    /// How long the last answer took, and the names the font had.
+    took: Duration,
+    names: Option<Arc<HashMap<String, usize>>>,
+    /// The state of the font that is waited with, and since when.
+    resting: Option<(u64, f64)>,
     /// What [`compared::go_on`] said when it was asked again last.
     compared: u64,
 }
@@ -47,6 +60,30 @@ struct Slot {
 pub struct Answer {
     pub asked: Rc<Value>,
     pub value: Rc<Value>,
+}
+
+impl Slot {
+    /// Whether to go on with the last answer for now: only the font changed since, none of its names did, and the answer takes
+    /// long.
+    fn rests(&mut self, ui: &Ui, key: &Key, names: Option<&Arc<HashMap<String, usize>>>) -> bool {
+        let same_names = names.zip(self.names.as_ref()).is_some_and(|(now, then)| Arc::ptr_eq(now, then));
+        let only_changed = self.answered.as_ref().is_some_and(|(known, _)| Key { revision: key.revision, ..known.clone() } == *key);
+        if self.again || self.took < SLOW || !same_names || !only_changed {
+            self.resting = None;
+            return false;
+        }
+        let now = ui.input(|input| input.time);
+        let since = match self.resting {
+            Some((revision, since)) if revision == key.revision => since,
+            _ => now,
+        };
+        let left = REST - (now - since);
+        self.resting = (left > 0.0).then_some((key.revision, since));
+        if left > 0.0 {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
+        }
+        left > 0.0
+    }
 }
 
 impl std::ops::Deref for Answer {
@@ -171,13 +208,16 @@ impl Asked {
         let (font, revision) = of;
         let key = Key { font, revision, settings: SETTINGS.get(), command, about };
         let mut slot = self.0.borrow_mut();
-        if slot.again || slot.asked.as_ref() != Some(&key) {
+        let names = cx.font().map(|font| Arc::clone(font.glyphs.names()));
+        if (slot.again || slot.asked.as_ref() != Some(&key)) && !slot.rests(ui, &key, names.as_ref()) {
             slot.again = false;
             slot.asked = Some(key.clone());
             let (cell, params) = (Rc::clone(&self.0), params());
             cx.work(move |session, _, _| {
+                let begun = Instant::now();
                 let answer = timed(command, || session.query(command, &params));
                 let mut slot = cell.borrow_mut();
+                (slot.took, slot.names) = (begun.elapsed(), names);
                 // A second question may have been asked in the same frame.
                 if slot.asked.as_ref() == Some(&key) {
                     match answer {
@@ -198,7 +238,7 @@ impl Asked {
     /// Whether the answer given last is to what was asked last, and not to an older question.
     pub fn is_current(&self) -> bool {
         let slot = self.0.borrow();
-        slot.asked.is_some() && slot.asked.as_ref() == slot.answered.as_ref().map(|(key, _)| key)
+        slot.resting.is_none() && slot.asked.is_some() && slot.asked.as_ref() == slot.answered.as_ref().map(|(key, _)| key)
     }
 
     /// Asks again the next time, for an answer that depends on more than the font: on settings, or on work the engine

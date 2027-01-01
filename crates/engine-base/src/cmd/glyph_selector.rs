@@ -452,9 +452,22 @@ pub fn sfnt_names(font: &SfntFont) -> Result<Vec<String>> {
 
 /// The names of the glyphs `lists` pick in `font`, in glyph order, and the items that name none.
 pub fn names_in(font: &Font, lists: &[&str], rules: Rules) -> Said<(Vec<String>, Vec<String>)> {
+    if let Some(names) = plain_names(font, lists) {
+        return Ok((names, Vec::new()));
+    }
     let roster = Roster::of_source(font, lists)?;
     let picked = roster.pick(lists, rules)?;
     Ok((roster.names_of(&picked.glyphs), picked.unknown))
+}
+
+/// [`names_in`] when each of a few `lists` is the name of one glyph: no roster of the whole font is made for it.
+fn plain_names(font: &Font, lists: &[&str]) -> Option<Vec<String>> {
+    const FEW: usize = 1000;
+    if lists.len() > FEW || wants_cids(lists) {
+        return None;
+    }
+    let places: BTreeSet<usize> = lists.iter().map(|list| font.glyphs.position(list.trim())).collect::<Option<_>>()?;
+    places.into_iter().map(|at| font.glyphs.as_arcs().get(at).map(|glyph| glyph.name.clone())).collect()
 }
 
 /// A warning for each unknown item, the first [`MAX_UNKNOWN_WARNINGS`] of them one by one.

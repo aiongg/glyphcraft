@@ -36,6 +36,7 @@ mod scope;
 pub mod services;
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Weak};
 
 use glyphcraft_geom::{Point, Rect};
 use glyphcraft_model::{Font, Glyph, Layer, Master, NodeKind, Shape};
@@ -338,7 +339,7 @@ pub struct AuditContext<'a> {
 }
 
 impl<'a> AuditContext<'a> {
-    /// A context with facts the caller already surveyed (see [`AuditContext::new`]).
+    /// A context with facts the caller already surveyed (see [`AuditContext::facts`]).
     pub fn with_facts(font: &'a Font, grid_step: Option<f64>, main_curve: Option<CurveType>, variable: bool) -> Self {
         Self {
             font,
@@ -375,36 +376,83 @@ impl<'a> AuditContext<'a> {
     }
 
     pub fn new(font: &'a Font) -> Self {
+        Self::with_curves(font, &mut CurveSurvey::default())
+    }
+
+    /// [`AuditContext::new`] with the `curves` counted in an earlier state of the font, which are brought up to date.
+    pub fn with_curves(font: &'a Font, curves: &mut CurveSurvey) -> Self {
         let settings = &font.info.settings;
         let length = settings.grid_length.unwrap_or(1.0);
         let sub = settings.grid_sub_division.filter(|s| s.is_finite() && *s >= 1.0).unwrap_or(1.0);
         let step = length / sub;
         let grid_step = (length.is_finite() && step.is_finite() && step >= MIN_GRID_STEP).then_some(step);
-        let (mut cubic, mut quad, mut seen) = (0usize, 0usize, 0usize);
-        'survey: for g in font.glyphs.as_arcs() {
-            for layer in &g.layers {
-                for shape in &layer.shapes {
-                    let Shape::Path(p) = shape else { continue };
-                    for n in &p.nodes {
-                        seen += 1;
-                        if seen > MAX_SURVEY_NODES {
-                            break 'survey;
-                        }
-                        match n.kind {
-                            NodeKind::Curve => cubic += 1,
-                            NodeKind::QCurve => quad += 1,
-                            _ => {}
-                        }
-                    }
-                }
+        Self::with_facts(font, grid_step, curves.main_curve(font), font.masters.len() > 1)
+    }
+
+    /// The facts [`AuditContext::with_facts`] takes.
+    pub fn facts(&self) -> (Option<f64>, Option<CurveType>, bool) {
+        (self.grid_step, self.main_curve, self.variable)
+    }
+}
+
+/// How many curves of each type the glyphs of a font have. Kept from one state of a font to the next, it counts only the glyphs
+/// that changed.
+#[derive(Debug, Default)]
+pub struct CurveSurvey {
+    /// In the order of the font. A glyph is known again by its allocation, which the `Weak` keeps from being given to another.
+    glyphs: Vec<(Weak<Glyph>, Curves)>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Curves {
+    nodes: usize,
+    cubic: usize,
+    quad: usize,
+}
+
+impl Curves {
+    fn of(glyph: &Glyph) -> Curves {
+        let mut out = Curves::default();
+        let paths = glyph.layers.iter().flat_map(|layer| &layer.shapes).filter_map(|shape| if let Shape::Path(p) = shape { Some(p) } else { None });
+        for node in paths.flat_map(|path| &path.nodes) {
+            out.nodes += 1;
+            match node.kind {
+                NodeKind::Curve => out.cubic += 1,
+                NodeKind::QCurve => out.quad += 1,
+                _ => {}
             }
         }
-        let main_curve = match (cubic, quad) {
+        out
+    }
+}
+
+impl CurveSurvey {
+    /// The curve type most of the curve nodes use, of the first [`MAX_SURVEY_NODES`] nodes and the rest of the glyph they end in.
+    fn main_curve(&mut self, font: &Font) -> Option<CurveType> {
+        let glyphs = font.glyphs.as_arcs();
+        self.glyphs.truncate(glyphs.len());
+        let mut all = Curves::default();
+        for (at, glyph) in glyphs.iter().enumerate() {
+            let known = self.glyphs.get(at).filter(|(known, _)| std::ptr::eq(known.as_ptr(), Arc::as_ptr(glyph))).map(|(_, curves)| *curves);
+            let curves = known.unwrap_or_else(|| {
+                let counted = (Arc::downgrade(glyph), Curves::of(glyph));
+                let curves = counted.1;
+                match self.glyphs.get_mut(at) {
+                    Some(slot) => *slot = counted,
+                    None => self.glyphs.push(counted),
+                }
+                curves
+            });
+            all = Curves { nodes: all.nodes + curves.nodes, cubic: all.cubic + curves.cubic, quad: all.quad + curves.quad };
+            if all.nodes > MAX_SURVEY_NODES {
+                break;
+            }
+        }
+        match (all.cubic, all.quad) {
             (0, 0) => None,
             (c, q) if q > c => Some(CurveType::Quadratic),
             _ => Some(CurveType::Cubic),
-        };
-        Self::with_facts(font, grid_step, main_curve, font.masters.len() > 1)
+        }
     }
 }
 

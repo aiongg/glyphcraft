@@ -63,9 +63,8 @@ fn same_names(a: &Font, b: &Font) -> bool {
 
 /// The names of the glyphs that differ, that came or that went between `before` and `after`.
 fn differing<'a>(before: &'a Font, after: &'a Font) -> impl Iterator<Item = &'a String> {
-    let new = after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|b| !Arc::ptr_eq(b, g) && b != *g));
-    let gone = before.glyphs.iter().filter(|g| after.glyph(&g.name).is_none());
-    new.chain(gone).map(|g| &g.name)
+    let new = after.glyphs.changed_since(&before.glyphs).filter(|(g, was)| was.is_none_or(|was| was != *g)).map(|(g, _)| g);
+    new.chain(after.glyphs.gone_since(&before.glyphs)).map(|g| &g.name)
 }
 
 impl DocState {
