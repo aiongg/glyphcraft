@@ -452,7 +452,8 @@ mod tests {
         let (before, mask) = (beside(&mut app), side(&mut app, "mask"));
         let (mut wrong, mut edited) = (Vec::new(), 0);
         let held = ROWS.iter().filter(|own| own.held.is_some()).map(|own| format!("{}{HELD}", own.row));
-        for row in ROWS.iter().map(|own| own.row.to_owned()).chain(held).chain([DECOMPOSE.to_owned()]) {
+        // Revert Glyph is about the whole letter.
+        for row in ROWS.iter().map(|own| own.row.to_owned()).filter(|row| row != "glyph.revert-glyph").chain(held).chain([DECOMPOSE.to_owned()]) {
             let open = app.desk().tab_mut(tab).unwrap();
             open.open_drawing(Drawing { layer: None, background: false, mask: true });
             open.selection = Selection { shapes: BTreeSet::from([1]), ..Selection::new() };
