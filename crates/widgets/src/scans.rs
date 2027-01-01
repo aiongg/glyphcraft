@@ -27,6 +27,11 @@ const MOST_BYTES: usize = 400 << 20;
 const MOST_FILES: usize = 64;
 /// No side of a whole picture is longer, in pixels.
 const SIDE: u32 = 4096;
+/// The smallest pixels of a part, in pixels of the scan. They are finer than the scan's own, since Levels makes steps of those once small
+/// type is enlarged.
+const FINEST: f64 = 0.125;
+/// The most of those: a whole letter at the size of the screen, but not a whole window, so that a number can be dragged.
+const MOST_FINE: f64 = (1u64 << 21) as f64;
 /// The most pixels of a part on the screen.
 const MOST_PIXELS: f64 = (1u64 << 24) as f64;
 /// The most bytes of calculated parts that are kept while they are not seen.
@@ -336,8 +341,11 @@ impl Scans {
     /// calculated along, so that the page can be moved a little. Gives the last picture of the slot until that is done.
     pub fn part(&self, ctx: &Context, slot: Slot, page: &Arc<Page>, look: &Look, (needs, room): (Rect, Rect), by: f64) -> Option<Shown> {
         let most = ctx.input(|input| input.max_texture_side).max(1) as f64;
-        // The pixels of the scan are the smallest there are.
-        let by = by.max(1.0).max(room.width() / most).max(room.height() / most).max((room.area() / MOST_PIXELS).sqrt());
+        let by = by
+            .max((room.area() / MOST_FINE).sqrt().clamp(FINEST, 1.0))
+            .max(room.width() / most)
+            .max(room.height() / most)
+            .max((room.area() / MOST_PIXELS).sqrt());
         let serves = |wish: &Wish| wish.serves(page, look, needs, by);
         let mut guard = self.inner();
         let inner = &mut *guard;
