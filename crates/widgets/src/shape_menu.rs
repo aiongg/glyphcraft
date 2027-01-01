@@ -28,6 +28,7 @@ use glyphcraft_tools::{Selection, side_view};
 
 use crate::Asked;
 use crate::acting::{masters_left_out, users};
+use crate::adjustments;
 use crate::code_place::show_languages;
 use crate::color_rows::color_rows;
 use crate::forms;
@@ -156,6 +157,9 @@ pub enum Act {
     /// The picture in the window Links, and another file for it.
     Links(PictureAt),
     Relink(PictureAt),
+    /// An adjustment of this kind for the picture, or a mask.
+    Adjust(PictureAt, &'static str),
+    Mask(PictureAt),
     /// Copy Attributes.
     Take(Value),
     /// The color labels, for these glyphs.
@@ -465,10 +469,11 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let layers = if alt { json!("all") } else { json!([right.layer]) };
             line(row.label, Some(Act::Run("hint.ps.clearGlyphHints", json!({ "glyphs": [glyph], "layers": layers }))))
         }
-        "set-crop-to-layer-bounds" => {
-            let locked = right.item("image.unlock").is_some();
-            line(row.label, (!locked).then(|| Act::Run("image.setCropToLayerBounds", right.of_layer(json!({})))))
+        "add-adjustment" => {
+            let kinds = || adjustments::KINDS.iter().map(|(kind, label, _)| line(*label, Some(Act::Adjust(right.picture(), kind))));
+            line(row.label, adjustments::takes(cx, &right.picture()).0.then(|| Act::Rows(kinds().collect())))
         }
+        "add-mask" => line(row.label, adjustments::takes(cx, &right.picture()).1.then(|| Act::Mask(right.picture()))),
         "lock" if right.locked.is_some() => line("Unlock", Some(Act::Run("path.unlockPath", right.of_layer(json!({ "shapes": [right.locked] }))))),
         "lock" if right.number != "21.2.10" => {
             let offers = LOCKS.iter().find(|(number, _)| *number == right.number).and_then(|(_, commands)| offered(right, row.label, commands));
@@ -695,6 +700,8 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
         }
         Act::Links(at) => links::show(cx, at.clone()),
         Act::Relink(at) => links::relink_picture(cx, at.clone()),
+        Act::Adjust(at, kind) => adjustments::add(cx, at.clone(), kind),
+        Act::Mask(at) => adjustments::add_mask(cx, at.clone()),
         Act::Take(question) => {
             let question = question.clone();
             cx.look(move |session, _, stand| match session.query("edit.copyAttributes", &question) {

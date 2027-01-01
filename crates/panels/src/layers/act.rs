@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use egui::Modifiers;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
-use glyphcraft_kit::state::{Desk, Drawing, Front, Refused, Stand};
+use glyphcraft_kit::state::{Desk, Drawing, Front, PictureAt, Refused, Stand};
 use glyphcraft_kit::{Cx, Tool, Value, json, plain};
 use glyphcraft_tools::Selection;
+use glyphcraft_widgets::adjustments;
 
 use super::tree::{Key, Line, Place, Sort, What};
 use super::{Here, Layers, editor};
@@ -25,6 +26,11 @@ pub(super) fn at(here: &Here<'_>, place: &Place, mut params: Value) -> Value {
         }
     }
     params
+}
+
+/// The picture of `place`.
+pub(super) fn picture_at(here: &Here<'_>, place: &Place) -> PictureAt {
+    PictureAt { glyph: here.glyph.name.clone(), layer: place.layer.clone(), background: place.background }
 }
 
 pub(crate) type Step = (&'static str, Value);
@@ -126,6 +132,9 @@ pub(super) fn select_in(cx: &Cx<'_>, here: &Here<'_>, place: &Place, change: imp
 /// A click on a row: opens its drawing or selects what it stands for.
 pub(super) fn click(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, modifiers: Modifiers) {
     let more = modifiers.command || modifiers.shift;
+    if cx.stand.adjustment.is_some() {
+        cx.desk(|_, stand| stand.adjustment = None);
+    }
     match (&line.key, &line.what) {
         (Key::Layer(master), What::Master(..)) => {
             let master = master.clone();
@@ -191,6 +200,13 @@ pub(super) fn click(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Lin
         (Key::Picture(place), _) => {
             select_in(cx, here, place, Selection::clear);
             cx.desk(|_, stand| stand.wish = Some("edit.select-picture"));
+        }
+        (Key::Adjustment(place, id), _) => {
+            // Properties is about the line while the Text tool is on.
+            if cx.tool() == Tool::Text {
+                leave_text(cx);
+            }
+            adjustments::select(cx, picture_at(here, place), *id);
         }
         _ => {}
     }
@@ -329,6 +345,7 @@ pub(super) fn column(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, lock: bool) 
             behind.then(|| cx.is_on(BACKGROUND))
         }
         What::Anchors => (line.place() == Some(here.place())).then(|| cx.is_on(ANCHORS)),
+        What::Adjustment(one, _) => Some(!one.hidden),
         _ => None,
     }
 }
@@ -343,6 +360,10 @@ pub(super) fn set_column(cx: &Cx<'_>, here: &Here<'_>, lines: &[&Line<'_>], lock
         match (&line.key, &line.what) {
             (Key::Shape(_, index), _) => of.or_default().push(*index),
             (Key::Picture(_), _) if lock => steps.push((if on { "image.lock" } else { "image.unlock" }, at(here, &place, json!({})))),
+            // The letter's own value where it has one, else that of the page.
+            (Key::Adjustment(_, id), _) if !lock => {
+                steps.push(("image.setAdjustment", at(here, &place, json!({"adjustment": id, "hidden": !on}))));
+            }
             (_, What::Master(_, Some(layer)) | What::Drawing(layer, _)) if lock => {
                 steps.push(("layers.setLocked", json!({"glyph": here.glyph.name, "layer": layer.id, "locked": on})));
             }
@@ -394,11 +415,14 @@ pub(super) fn set_column(cx: &Cx<'_>, here: &Here<'_>, lines: &[&Line<'_>], lock
 /// ⌥ click: all the others of the same kind go on, or off when one of them is on.
 pub(super) fn set_others(cx: &Cx<'_>, here: &Here<'_>, lines: &[Line<'_>], line: &Line<'_>, lock: bool) {
     let shape = matches!(line.key, Key::Shape(..));
-    let like = |other: &&Line<'_>| {
-        other.key != line.key
-            && if shape { matches!(other.key, Key::Shape(..)) && other.place() == line.place() } else { matches!(other.key, Key::Layer(_)) }
-            && column(cx, here, other, lock).is_some()
+    let adjustment = matches!(line.key, Key::Adjustment(..));
+    let kind = |other: &Line<'_>| match other.key {
+        Key::Shape(..) => shape && other.place() == line.place(),
+        Key::Adjustment(..) => adjustment && other.place() == line.place(),
+        Key::Layer(_) => !shape && !adjustment,
+        _ => false,
     };
+    let like = |other: &&Line<'_>| other.key != line.key && kind(other) && column(cx, here, other, lock).is_some();
     let others: Vec<&Line<'_>> = lines.iter().filter(like).collect();
     let on = others.iter().any(|other| column(cx, here, other, lock) == Some(true));
     set_column(cx, here, &others, lock, !on);
@@ -619,7 +643,7 @@ pub(super) fn deletion(panel: &Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<V
             // The mask that is open.
             let mask = || {
                 let image = Place { mask: false, ..here.place() };
-                (panel.picked.is_none() && here.mask).then(|| vec![("image.deleteMask", at(here, &image, json!({})))])
+                here.mask.then(|| vec![("image.deleteMask", at(here, &image, json!({})))])
             };
             selected().or_else(mask).or_else(background).or_else(|| layers(vec![open()?.id.as_str()]))
         }
@@ -644,6 +668,7 @@ pub(super) fn deletion(panel: &Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<V
             // A locked picture stays.
             (!image.locked).then(|| vec![("edit.delete", at(here, place, json!({"image": true})))])
         }
+        Some(Key::Adjustment(place, id)) => Some(vec![("image.deleteAdjustment", at(here, place, json!({"adjustment": id})))]),
         Some(Key::Axis(axis)) => {
             // The drawings that are only for this axis go with it.
             let only = |layer: &&Layer| {
@@ -679,6 +704,9 @@ pub(super) fn why_not(panel: &Layers, here: &Here<'_>) -> &'static str {
 pub(super) fn delete(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>) {
     let Some(steps) = deletion(panel, cx, here) else { return };
     let selected = steps.iter().any(|(command, _)| *command == "edit.delete");
+    if matches!(panel.picked, Some(Key::Adjustment(..))) {
+        cx.desk(|_, stand| stand.adjustment = None);
+    }
     let cleared = steps.iter().any(|(command, params)| *command == "path.clearBackground" && params["layer"] == here.open);
     as_one(cx, "Delete", steps);
     if cleared {

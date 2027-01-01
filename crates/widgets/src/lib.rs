@@ -41,6 +41,7 @@
 #![forbid(unsafe_code)]
 
 pub mod acting;
+pub mod adjustments;
 pub mod asked;
 pub mod beside;
 pub mod blocks;

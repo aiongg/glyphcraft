@@ -8,12 +8,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use egui::{ColorImage, Context, Id, TextureHandle, TextureOptions, Ui};
+use egui::epaint::Vertex;
+use egui::{Color32, ColorImage, Context, Id, Mesh, Painter, Pos2, Shape, TextureHandle, TextureOptions, Ui, pos2};
 use glyphcraft_kit::Cx;
 use glyphcraft_kit::engine::color::AssetStore;
 use glyphcraft_kit::engine::guard::catch_panic;
 use glyphcraft_kit::engine::imagery::{self, ImageFormat};
 use glyphcraft_kit::engine::links::is_inside;
+use glyphcraft_kit::engine::model::Image;
 use glyphcraft_kit::engine::scan_view::{Look, Opened, Unread, opened};
 use kurbo::{Affine, Rect};
 
@@ -69,6 +71,13 @@ impl Page {
             (f64::from(width) * opened.unit, f64::from(height) * opened.unit)
         });
         scan.or_else(|| self.whole.as_ref().map(|(_, [width, height])| (f64::from(*width), f64::from(*height))))
+    }
+
+    /// The whole picture of a file that is too large to calculate with.
+    pub fn uncut(&self) -> Option<Shown> {
+        let (texture, [width, height]) = self.whole.as_ref().filter(|_| self.opened.is_none())?;
+        let (width, height) = (f64::from(*width), f64::from(*height));
+        Some(Shown { texture: texture.clone(), place: Affine::new([width, 0.0, 0.0, -height, 0.0, height]) })
     }
 }
 
@@ -130,6 +139,27 @@ pub struct Shown {
     pub texture: TextureHandle,
     /// From the unit square of the texture, whose y runs down, to the image's own units, whose y runs up.
     pub place: Affine,
+}
+
+impl Shown {
+    /// Draws the part where `image` lies; `at` gives the place of a point of the letter on the screen.
+    pub fn paint(&self, painter: &Painter, image: &Image, at: impl Fn(kurbo::Point) -> Pos2, color: Color32) {
+        let place = image.transform.affine() * self.place;
+        let corner = |x: f32, y: f32| Vertex { pos: at(place * kurbo::Point::new(f64::from(x), f64::from(y))), uv: pos2(x, y), color };
+        quad(painter, &self.texture, [corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)]);
+    }
+}
+
+/// Draws a texture between four corners.
+pub fn quad(painter: &Painter, texture: &TextureHandle, corners: [Vertex; 4]) {
+    if corners.iter().any(|corner| !corner.pos.is_finite()) {
+        return;
+    }
+    let mut mesh = Mesh::with_texture(texture.id());
+    mesh.vertices.extend(corners);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(Shape::mesh(mesh));
 }
 
 #[derive(Default)]

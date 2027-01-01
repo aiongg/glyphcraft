@@ -4,12 +4,12 @@
 use std::sync::Arc;
 
 use egui::epaint::Vertex;
-use egui::{Align2, Color32, FontId, Id, Mesh, Pos2, Rect, Shape, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, FontId, Id, Pos2, Rect, Shape, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2};
 use glyphcraft_kit::engine::model::{self, Image, Layer, LayerSide};
 use glyphcraft_kit::engine::scan_view::{self, Look};
 use glyphcraft_kit::size;
 use glyphcraft_tools::image::ImageGeom;
-use glyphcraft_widgets::scans::{File, Have, Page as Read, Scans, Shown, Slot};
+use glyphcraft_widgets::scans::{File, Have, Page as Read, Scans, Shown, Slot, quad};
 use kurbo::Affine;
 
 use crate::open::Open;
@@ -137,12 +137,7 @@ fn seen(ui: &Ui, open: &Open<'_>, (scans, slot): (&Scans, Slot), read: &Arc<Read
 
 /// Draws a part where the picture lies now.
 fn part(ui: &Ui, open: &Open<'_>, image: &Image, shown: &Shown, color: Color32) {
-    let place = image.transform.affine() * shown.place;
-    let corner = |x: f32, y: f32| {
-        let at = place * kurbo::Point::new(f64::from(x), f64::from(y));
-        Vertex { pos: open.at(at.x, at.y), uv: pos2(x, y), color }
-    };
-    quad(ui, &shown.texture, [corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)]);
+    shown.paint(ui.painter(), image, |at| open.at(at.x, at.y), color);
 }
 
 /// Draws a picture from a texture of the whole file.
@@ -152,19 +147,8 @@ fn uncut(ui: &Ui, open: &Open<'_>, geom: &ImageGeom, (texture, [width, height]):
     let [a, b, c, d] = corners(open, geom)?;
     // The rows of the pixels run down, the picture's own y runs up.
     let corner = |x: f64, y: f64, pos: Pos2| Vertex { pos, uv: pos2((x / width) as f32, (1.0 - y / height) as f32), color };
-    quad(ui, texture, [corner(part.x0, part.y0, a), corner(part.x1, part.y0, b), corner(part.x1, part.y1, c), corner(part.x0, part.y1, d)]);
+    quad(ui.painter(), texture, [corner(part.x0, part.y0, a), corner(part.x1, part.y0, b), corner(part.x1, part.y1, c), corner(part.x0, part.y1, d)]);
     Some(())
-}
-
-fn quad(ui: &Ui, texture: &TextureHandle, corners: [Vertex; 4]) {
-    if corners.iter().any(|corner| !corner.pos.is_finite()) {
-        return;
-    }
-    let mut mesh = Mesh::with_texture(texture.id());
-    mesh.vertices.extend(corners);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    ui.painter().add(Shape::mesh(mesh));
 }
 
 /// The corners of what is seen of a picture, on the screen.

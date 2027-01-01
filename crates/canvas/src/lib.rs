@@ -628,7 +628,9 @@ impl Part for Canvas {
             if cx.stand.width_point != width {
                 cx.desk(move |_, stand| stand.width_point = width);
             }
-            if cx.stand.adjustment.is_some() && (selected || !tab.selection.is_empty() || response.clicked()) {
+            // A picture that was selected before lets go only now.
+            let taken = selected && !cx.stand.picture;
+            if cx.stand.adjustment.is_some() && (taken || !tab.selection.is_empty() || response.clicked()) {
                 cx.desk(|_, stand| stand.adjustment = None);
             }
             if cx.stand.picture != selected {

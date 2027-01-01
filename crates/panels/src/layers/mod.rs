@@ -146,6 +146,29 @@ impl<'a> Here<'a> {
     }
 }
 
+impl Layers {
+    /// An adjustment is selected here, in a menu on the canvas, and let go by a click on the canvas: **−** deletes the one that is
+    /// marked. While a mask is open it is about the mask.
+    fn follow_adjustment(&mut self, cx: &Cx<'_>, here: &Here<'_>) {
+        let now = cx.stand.adjustment.as_ref().filter(|one| one.of.glyph == here.glyph.name).and_then(|one| {
+            let place = Place { background: one.of.background, ..Place::front(&one.of.layer) };
+            let image = here.layer(&place.layer)?.image_on(place.side())?;
+            here.font.scan_of(image)?.adjustment(one.id)?;
+            (place == here.place()).then_some(Key::Adjustment(place, one.id))
+        });
+        if now.is_some() {
+            self.picked = now;
+            return;
+        }
+        if cx.stand.adjustment.is_some() {
+            cx.desk(|_, stand| stand.adjustment = None);
+        }
+        if here.mask || matches!(self.picked, Some(Key::Adjustment(..))) {
+            self.picked = None;
+        }
+    }
+}
+
 impl Part for Layers {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let here = Here::of(cx);
@@ -157,6 +180,9 @@ impl Part for Layers {
         }
         if self.touched.len() > REMEMBERED {
             self.touched.clear();
+        }
+        if let Some(here) = &here {
+            self.follow_adjustment(cx, here);
         }
         ui.spacing_mut().item_spacing.y = 0.0;
         let foot = self.foot.max(size::foot());
