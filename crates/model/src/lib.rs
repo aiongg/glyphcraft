@@ -39,6 +39,7 @@ mod glyph_info;
 mod glyph_props;
 pub mod guide_data;
 pub mod guide_follow;
+pub mod hint_groups;
 pub mod hint_place;
 pub mod hoi;
 pub mod ids;

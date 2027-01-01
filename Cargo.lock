@@ -3295,6 +3295,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyphcraft-cid-lists"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "glyphcraft-cli"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -3329,6 +3336,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-autohint",
  "glyphcraft-cff",
+ "glyphcraft-cid-lists",
  "glyphcraft-color",
  "glyphcraft-components",
  "glyphcraft-fea",
@@ -3673,6 +3681,7 @@ name = "glyphcraft-engine-export"
 version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
+ "glyphcraft-cid-lists",
  "glyphcraft-color",
  "glyphcraft-compile",
  "glyphcraft-components",
@@ -4025,6 +4034,7 @@ dependencies = [
 name = "glyphcraft-han-data"
 version = "0.0.0"
 dependencies = [
+ "glyphcraft-cid-lists",
  "glyphcraft-container",
  "glyphcraft-glyphdata",
  "image",

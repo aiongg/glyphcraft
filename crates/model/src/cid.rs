@@ -180,6 +180,11 @@ fn fd_group(name: &str) -> Option<Result<(usize, Option<&str>), String>> {
     })
 }
 
+/// The character collection of a CID-keyed font, without reading the rest of its data.
+pub fn stated_ros(font: &Font) -> Option<Ros> {
+    Ros::parse(source(font)?.get(ROS_KEY)?.as_str()?)
+}
+
 /// Is `font` CID-keyed?
 pub fn is_cid_keyed(font: &Font) -> bool {
     source(font).is_some()

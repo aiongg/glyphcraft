@@ -1,5 +1,6 @@
 //! Part of `cmd`: what only this area uses of it.
 
+mod character_list;
 pub mod compile;
 pub mod compile_cid;
 pub mod compile_device;

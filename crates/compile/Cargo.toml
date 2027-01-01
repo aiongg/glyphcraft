@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 glyphcraft-autohint.workspace = true
 glyphcraft-cff.workspace = true
+glyphcraft-cid-lists.workspace = true
 glyphcraft-color.workspace = true
 glyphcraft-components.workspace = true
 glyphcraft-fea.workspace = true

@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 glyphcraft-engine-base.workspace = true
+glyphcraft-cid-lists.workspace = true
 glyphcraft-color.workspace = true
 glyphcraft-compile.workspace = true
 glyphcraft-components.workspace = true

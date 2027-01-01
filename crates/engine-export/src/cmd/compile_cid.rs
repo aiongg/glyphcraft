@@ -32,8 +32,14 @@ pub(super) fn read(p: &Params, options: &mut Options) -> Result<()> {
         uvs: file("uvsFile")?,
         convert: cid_keyed(p)?,
         fontinfo: None,
+        keys: keys(p)?,
     };
     Ok(())
+}
+
+/// `cidKeys`: `false` writes glyph names, whatever character list the font has.
+pub(super) fn keys(p: &Params) -> Result<Option<bool>> {
+    p.get("cidKeys").filter(|v| !v.is_null()).map(|_| p.bool_or("cidKeys", true)).transpose()
 }
 
 /// The registry of the Identity ordering, as CID-keyed fonts write it.

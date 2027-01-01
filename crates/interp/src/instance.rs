@@ -68,7 +68,7 @@ use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
     Anchor, Family, Font, Glyph, GlyphTable, HINT_LISTS, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, MetricId, NumberId, Param,
-    Params, Path, Shape, StemId, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
+    Params, Path, Shape, StemId, Transform, UserData, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
 };
 
 use crate::InterpError;
@@ -1828,6 +1828,7 @@ fn interpolate_master(
     out.params.remove(STYLE_FLAGS);
     interpolate_family_zones(font, &mut out.params, base, &weights.y, get, notes);
     interpolate_hint_lists(font, &mut out.params, base, weights, get, notes);
+    interpolate_group_values(&mut out.user_data, weights, get);
     // The masters' Axis Location parameters map design to user coordinates; the one master left
     // carries the instance's user location, read through the whole font's map (its own where the
     // map leaves the instance out).
@@ -1980,6 +1981,23 @@ fn hint_list_of(font: &Font, m: &Master, name: &str) -> (Vec<f64>, bool) {
     };
     // Stems that are all 0 are not set.
     (if own.iter().all(|v| *v == 0.0) { Vec::new() } else { own }, false)
+}
+
+/// The hint values by script that somebody edited, between the masters. A group that not every weighted master has, or has with
+/// another count of zones or stems, is left out: the export measures it on the instance's own glyphs.
+fn interpolate_group_values<'a>(data: &mut UserData, weights: &MasterWeights, get: impl Fn(&str) -> Option<&'a Master>) {
+    use glyphcraft_model::hint_groups::{GROUP_VALUES_KEY, ScriptGroup, between, set_edited};
+    if data.get(GROUP_VALUES_KEY).is_none() {
+        return;
+    }
+    let of = |list: &[(String, f64)], id: &str| list.iter().find(|(other, _)| other == id).map_or(0.0, |(_, w)| *w);
+    let mut ids: Vec<&str> = weights.x.iter().chain(&weights.y).filter(|(_, w)| *w != 0.0).map(|(id, _)| id.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let masters: Vec<(&Master, f64, f64)> = ids.iter().filter_map(|id| Some((get(id)?, of(&weights.x, id), of(&weights.y, id)))).collect();
+    for group in ScriptGroup::ALL {
+        set_edited(data, group, between(&masters, group).as_ref());
+    }
 }
 
 /// Where the origin master or a weighted one has one of [`HINT_LISTS`] as a parameter, `params` (the
