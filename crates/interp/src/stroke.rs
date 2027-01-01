@@ -278,6 +278,7 @@ fn blend_points(sources: &[Source<'_>], out: &mut Path) -> bool {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+    use glyphcraft_model::nib::{self, Nib, Tip};
     use glyphcraft_model::node_width;
     use glyphcraft_model::width_points::{self, WidthPoint};
     use glyphcraft_model::{Dimension, Font, Instance, Path, PerAxis, Shape, ShapeAttrs};

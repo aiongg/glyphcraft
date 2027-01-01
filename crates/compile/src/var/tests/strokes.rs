@@ -382,7 +382,9 @@ fn nibs_vary_with_their_angle_and_cover_the_static_fonts_of_the_masters() {
         for wght in [100.0, 900.0] {
             covers(&v, &font, "s", wght, 0.01);
         }
-        covers(&v, &font, "s", 500.0, 0.04);
+        // Between the masters the nodes go straight from one to the other. A nib that turns and grows at once has another
+        // width there than the nib halfway: with these two, the s has about 5 % less area.
+        covers(&v, &font, "s", 500.0, 0.07);
     }
 }
 
