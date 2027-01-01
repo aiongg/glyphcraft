@@ -34,7 +34,7 @@ pub(crate) const TYPED: u8 = 3;
 
 /// The field that has the keys of a window of the system.
 pub(crate) struct Draft {
-    at: ViewportId,
+    pub at: ViewportId,
     field: Id,
     /// A text was typed in it that it has not given yet.
     typed: bool,
@@ -42,7 +42,11 @@ pub(crate) struct Draft {
 
 /// Whether one of the fields holds a text it has not given yet.
 pub(crate) fn has_draft(ctx: &Context, drafts: &[Draft]) -> bool {
-    drafts.iter().any(|draft| draft.typed && crate::windows::is_there(ctx, draft.at))
+    drafts.iter().any(|draft| is_draft(ctx, draft))
+}
+
+pub(crate) fn is_draft(ctx: &Context, draft: &Draft) -> bool {
+    draft.typed && crate::windows::is_there(ctx, draft.at)
 }
 
 /// Notes whether something is typed in this window of the system, after its content is drawn. `typed_lately` is how long what is
@@ -59,9 +63,7 @@ pub(crate) fn note(ctx: &Context, window: &mut Window) {
         let same = before.filter(|draft| draft.field == field);
         left &= same.is_none();
         let writes = ctx.input(|input| input.events.iter().any(crate::agents::changes_text));
-        // Return gives the text of a field of one line, which may keep the keys.
-        let entered = ctx.input(|input| input.key_pressed(Key::Enter)) && one_line(ctx);
-        let typed = (writes || same.is_some_and(|draft| draft.typed)) && !given && !entered;
+        let typed = (writes || same.is_some_and(|draft| draft.typed)) && !given;
         window.drafts.push(Draft { at: here, field, typed });
     }
     if typed || left {

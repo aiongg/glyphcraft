@@ -463,8 +463,11 @@ pub fn search_entered(ui: &mut Ui, name: &str, words: &mut String, focus: bool, 
     }
     let out = wide(ui, width, |ui| field.show(ui));
     field::kept(ui, &out.response, Holds::Search);
-    let entered = out.submitted;
-    (*words != before, entered)
+    let (changed, entered) = (*words != before, out.submitted);
+    if changed {
+        crate::give();
+    }
+    (changed, entered)
 }
 
 pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {

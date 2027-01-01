@@ -42,16 +42,6 @@ pub struct BesideEnded {
     result: Result<Value>,
 }
 
-impl BesideEnded {
-    /// Whether a glyph the document had is not there any more by its name.
-    pub fn loses_names(&self) -> bool {
-        let Some(after) = self.after.as_ref().filter(|after| self.result.is_ok() && !Arc::ptr_eq(&after.font, &self.before.font)) else {
-            return false;
-        };
-        self.before.font.glyphs.iter().any(|glyph| after.font.glyph(&glyph.name).is_none())
-    }
-}
-
 impl Beside {
     /// The document it is a copy of.
     pub fn document(&self) -> u64 {

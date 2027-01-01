@@ -25,7 +25,12 @@ thread_local! {
     static GIVEN: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Whether a part gave what was typed in its field with [`Cx::typed`] since the last call.
+/// What was just typed is done with: its field gives it at each key, as a search does.
+pub fn give() {
+    GIVEN.set(true);
+}
+
+/// Whether a part gave what was typed in its field with [`Cx::typed`] or [`give`] since the last call.
 pub fn take_given() -> bool {
     GIVEN.take()
 }
@@ -469,7 +474,7 @@ impl<'a> Cx<'a> {
     /// or begins with something else than a command that names its glyphs. `about` says what it is for: when a command beside the
     /// window changes that, what was typed is left out and the window says so.
     pub fn typed(&self, about: About, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + Clone + 'static) {
-        GIVEN.set(true);
+        give();
         self.ask(Ask::Typed(about, Box::new(work)));
     }
 

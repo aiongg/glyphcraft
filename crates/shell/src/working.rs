@@ -206,8 +206,6 @@ struct Working {
     then: Done,
     /// The window in which it was stopped.
     stopped: Option<u64>,
-    /// How it ended, and whether names are gone with it: then it waits for a field that is typed in ([`App::is_typed_in`]).
-    over: Option<(Option<BesideEnded>, bool)>,
 }
 
 /// What waits until the font can be changed again.
@@ -406,7 +404,7 @@ impl App {
             self.window.say = format!("{name} could not be started: {e}");
             return;
         }
-        let work = Working { whose, place, font, name, ended, token, ring: Ring::new(far, counted), then, stopped: None, over: None };
+        let work = Working { whose, place, font, name, ended, token, ring: Ring::new(far, counted), then, stopped: None };
         match work.ended.recv_timeout(HERE) {
             Ok(ended) => self.end_work(work, Some(ended)),
             Err(RecvTimeoutError::Disconnected) => self.end_work(work, None),
@@ -445,13 +443,13 @@ impl App {
                 Err(EngineError::Internal(format!("{name} failed")))
             }
         };
-        if let (Some(before), Some(after)) = (before, self.doc_of(font).map(|doc| Arc::clone(&doc.font)))
-            && !Arc::ptr_eq(&before, &after)
-        {
+        let names = before.zip(self.doc_of(font).map(|doc| Arc::clone(&doc.font))).filter(|(before, after)| !Arc::ptr_eq(before, after));
+        if let Some((before, after)) = &names {
             for later in self.works.later.iter_mut().filter(|later| later.font() == Some(font)) {
-                later.note_changes(&before, &after);
+                later.note_changes(before, after);
             }
         }
+        let lost = names.map(|(before, after)| self.lost_in_fields(font, &before, &after)).unwrap_or_default();
         self.mark_busy();
         self.follow_changes();
         self.note_steps();
@@ -460,9 +458,40 @@ impl App {
         }
         // It may go on to change the font, which a drag in another one would refuse.
         if self.session.interaction().is_some() {
-            return self.works.later.insert(0, Later::Done { whose, place, name, then, done });
+            self.works.later.insert(0, Later::Done { whose, place, name, then, done });
+        } else {
+            self.finish_work(whose, &place, &name, then, done);
         }
-        self.finish_work(whose, &place, &name, then, done);
+        for (window, names) in lost {
+            self.say_left_out(window, &names);
+        }
+    }
+
+    /// The windows with a text in a field that isn't entered yet, with the glyphs they show that are not in `after` by their names:
+    /// the field shows another glyph, or none, and the text is gone. A window of its own, such as Font Info, shows the whole font.
+    fn lost_in_fields(&self, font: u64, before: &Font, after: &Font) -> Vec<(u64, Vec<String>)> {
+        let desk = self.desks.get(&font);
+        let of = |window: &crate::window::Window| {
+            let typed = window.drafts.iter().filter(|draft| !window.viewports.values().any(|at| *at == draft.at));
+            if window.font != Some(font) || !typed.into_iter().any(|draft| crate::finishing::is_draft(&self.ctx, draft)) {
+                return None;
+            }
+            let letter = desk.and_then(|desk| desk.front(window.stand.front)).and_then(|tab| tab.open_letter());
+            let gone = |name: &&str| before.glyph(name).is_some() && after.glyph(name).is_none();
+            let names: Vec<String> = match letter {
+                Some(letter) => Some(letter).filter(gone).map(str::to_owned).into_iter().collect(),
+                None => window.stand.picked.iter().map(String::as_str).filter(gone).map(str::to_owned).collect(),
+            };
+            (!names.is_empty()).then_some((window.id, names))
+        };
+        self.all().filter_map(of).collect()
+    }
+
+    /// Says that what was typed for these glyphs was left out, after what the window says already.
+    fn say_left_out(&mut self, window: u64, names: &[String]) {
+        let words = left_out(names);
+        let before = self.window_mut(window).map(|window| std::mem::take(&mut window.say)).filter(|say| !say.is_empty());
+        self.say(window, before.map_or(words.clone(), |before| format!("{before} {words}")));
     }
 
     fn finish_work(&mut self, whose: Whose, place: &Place, name: &str, then: Done, done: Result<Value, EngineError>) {
@@ -544,18 +573,18 @@ impl App {
             window.typed_lately = window.typed_lately.saturating_sub(1);
         }
         self.look_at_unknown();
-        for work in self.works.running.iter_mut().filter(|work| work.over.is_none()) {
-            work.over = match work.ended.try_recv() {
-                Ok(ended) => Some(ended.loses_names()).map(|loses| (Some(ended), loses)),
-                Err(TryRecvError::Disconnected) => Some((None, false)),
-                Err(TryRecvError::Empty) => None,
-            };
-        }
+        // What the command changed is compared with what the work of the font is about: that has to be known.
+        let unknown = |later: &Later| if let Later::Typed { unknown: true, whose, .. } = later { whose.font } else { None };
+        let unknown: Vec<u64> = self.works.later.iter().filter_map(unknown).collect();
         while self.session.can_end_beside() {
-            let ends = |work: &Working| work.over.as_ref().is_some_and(|(_, loses)| !(*loses && self.is_typed_in(work.font)));
-            let Some(at) = self.works.running.iter().position(ends) else { break };
-            let mut work = self.works.running.remove(at);
-            let ended = work.over.take().and_then(|(ended, _)| ended);
+            let running = self.works.running.iter().enumerate().filter(|(_, work)| !unknown.contains(&work.font));
+            let ended = running.into_iter().find_map(|(at, work)| match work.ended.try_recv() {
+                Ok(ended) => Some((at, Some(ended))),
+                Err(TryRecvError::Disconnected) => Some((at, None)),
+                Err(TryRecvError::Empty) => None,
+            });
+            let Some((at, ended)) = ended else { break };
+            let work = self.works.running.remove(at);
             self.end_work(work, ended);
         }
         self.do_later();
@@ -569,8 +598,7 @@ impl App {
             let then = self.works.leaving.remove(at);
             self.leave(then);
         }
-        let over = self.works.running.iter().any(|work| work.over.is_some());
-        if over || !self.works.leaving.is_empty() || (self.works.running.is_empty() && !self.works.later.is_empty()) {
+        if !unknown.is_empty() || !self.works.leaving.is_empty() || (self.works.running.is_empty() && !self.works.later.is_empty()) {
             self.ctx.request_repaint_after(LEAVES);
         }
     }
@@ -593,35 +621,32 @@ impl App {
         if self.works.leaving.is_empty() || self.finishing.is_some() {
             return;
         }
-        let over = self.works.running.iter().any(|work| work.over.is_some() && waits(self, Some(work.font)));
-        if over || self.works.later.iter().any(|later| later.turn() == 1 && !self.is_busy(later.font()) && waits(self, later.font())) {
+        if self.works.later.iter().any(|later| later.turn() == 1 && !self.is_busy(later.font()) && waits(self, later.font())) {
             self.finish_first(crate::finishing::After::Nothing);
         }
     }
 
     /// Finds out what work is about that could not even be tried when it was asked for, as another font was being changed: the
-    /// engine refuses it here as it does while a command works on the font, and says what it refused. It keeps its place.
+    /// engine refuses it here as it does while a command works on the font, and says what it refused. It keeps its place and is
+    /// done at its turn, whatever came of it here.
     fn look_at_unknown(&mut self) {
         while self.session.can_end_beside() && !self.is_dragging() {
             let Some(at) = self.works.later.iter().position(|later| matches!(later, Later::Typed { unknown: true, .. })) else { break };
             let Later::Typed { whose, place, ask, .. } = self.works.later.remove(at) else { break };
-            let here = self.window.id;
+            let Ask::Work(work) = ask else { continue };
+            let (here, kept) = (self.window.id, work.again());
             let Some(font) = whose.font.filter(|_| self.window_for(whose).is_some_and(|window| self.turn_to(window))) else { continue };
             let (before, free) = (self.works.later.len(), !self.is_busy(whose.font));
             if free {
                 self.session.keep_away(font);
             }
-            self.at_place(&place, true, |app| app.act("what was typed", |app| app.try_typed(ask, &mut false)));
+            self.at_place(&place, true, |app| app.act("what was typed", |app| app.try_typed(Ask::Work(work), &mut false)));
             if free {
                 self.session.forget_beside(font);
             }
             self.turn_to(here);
-            // Work that is gone changed no font, and is done.
-            if self.works.later.len() > before
-                && let Some(Later::Typed { about, ask, .. }) = self.works.later.pop()
-            {
-                self.works.later.insert(at, Later::Typed { whose, place, about, lost: None, unknown: false, ask });
-            }
+            let about = self.works.later.drain(before..).next().and_then(|later| later.about().cloned()).unwrap_or_default();
+            self.works.later.insert(at, Later::Typed { whose, place, about, lost: None, unknown: false, ask: Ask::Work(kept) });
         }
     }
 
@@ -661,9 +686,7 @@ impl App {
             }
         }
         for (window, names) in lost {
-            let words = left_out(&names);
-            let before = self.window_mut(window).map(|window| std::mem::take(&mut window.say)).filter(|say| !say.is_empty());
-            self.say(window, before.map_or(words.clone(), |before| format!("{before} {words}")));
+            self.say_left_out(window, &names);
         }
     }
 
@@ -782,7 +805,7 @@ impl App {
         if !there || large || (self.is_dragging() && matches!(again, Ask::Typed(..))) {
             *waited = true;
             self.show_work(self.window.font);
-            let says_nothing = !there && matches!(again, Ask::Work(_) | Ask::WorkThen(_));
+            let says_nothing = !there && matches!(again, Ask::Work(_));
             self.wait_with_typed(about, again);
             if let Some(Later::Typed { unknown, .. }) = self.works.later.last_mut() {
                 *unknown = says_nothing;
@@ -1180,31 +1203,25 @@ mod tests {
         }
     }
 
-    /// The same when a command takes the name away.
+    /// A command takes the name of a glyph away while a text for it stands in a field: the field loses it, and the window says so.
     #[test]
-    fn a_command_that_takes_a_name_away_waits_for_the_field_that_is_typed_in() {
-        let (mut app, whose, go) = busy();
-        go.send(()).unwrap();
-        finish(&mut app);
-        let (go, wait) = channel::<()>();
-        let run = move |session: &mut engine::BaseSession| {
-            let _ = wait.recv();
-            session.execute("glyph.rename", &json!({"glyph": "typed.one", "newName": "renamed"}))
-        };
-        app.begin_slow(Slow { run: Box::new(run), ..Slow::new("Slow", "glyph.rename", Value::Null) });
-        app.window.drafts = crate::finishing::draft_for_test();
-        go.send(()).unwrap();
-        let began = Instant::now();
-        while app.works.running.iter().all(|work| work.over.is_none()) && began.elapsed() < Duration::from_secs(20) {
-            app.end_works();
+    fn a_command_that_takes_a_name_away_tells_of_the_text_in_a_field() {
+        for types in [false, true] {
+            let (mut app, whose, go) = busy();
+            go.send(()).unwrap();
+            finish(&mut app);
+            let run = |session: &mut engine::BaseSession| {
+                std::thread::sleep(HERE * 2);
+                session.execute("glyph.rename", &json!({"glyph": "typed.one", "newName": "renamed"}))
+            };
+            app.window.stand.picked = ["typed.one".to_owned()].into_iter().collect();
+            app.begin_slow(Slow { run: Box::new(run), ..Slow::new("Slow", "glyph.rename", Value::Null) });
+            assert!(app.is_busy(whose.font));
+            app.window.drafts = if types { crate::finishing::draft_for_test() } else { Vec::new() };
+            finish(&mut app);
+            assert!(app.session.font().unwrap().glyph("renamed").is_some());
+            assert_eq!(app.window.say.contains("“typed.one” was changed"), types, "{}", app.window.say);
         }
-        assert!(app.is_busy(whose.font));
-        app.window.drafts.clear();
-        app.window.typed_lately = crate::finishing::TYPED;
-        app.with_cx(|cx| cx.run("glyph.setNote", typed("typed.one")));
-        finish(&mut app);
-        assert!(app.session.font().unwrap().glyph("renamed").is_some());
-        assert!(app.window.say.contains("“typed.one” was changed"), "{}", app.window.say);
     }
 
     /// Two fonts, a change shown in one: a new name given in the other one still comes after what was typed for the old one.
