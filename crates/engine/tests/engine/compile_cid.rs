@@ -242,10 +242,10 @@ fn cids(bytes: &[u8]) -> Vec<u16> {
 fn the_ros_parameter_exports_a_cid_keyed_font_with_the_cids_the_glyph_names_give() {
     let (bytes, ttx) = compile_glyphs_source("ros", &ROS_SOURCE.replace("{ROS}", "Adobe-Japan1-6"), json!({}));
     assert!(ttx.contains(r#"<ROS Registry="Adobe" Order="Japan1" Supplement="6"/>"#), "{ttx}");
-    // .notdef, the named CIDs, then the glyphs the collection does not cover, in glyph order.
-    assert_eq!(cids(&bytes), [0, 5, 100, 101, 102]);
+    // .notdef, the named CIDs, and for the others the numbers of the app's list.
+    assert_eq!(cids(&bytes), [0, 5, 34, 100, 1200]);
     let font = FontRef::new(&bytes).unwrap();
-    assert_eq!(font.charmap().map('A').map(|g| g.to_u32()), Some(4), "without a CMap file the source's code points are encoded");
+    assert_eq!(font.charmap().map('A').map(|g| g.to_u32()), Some(2), "without a CMap file the source's code points are encoded");
     assert_eq!(font.post().unwrap().version(), skrifa::raw::types::Version16Dot16::VERSION_3_0);
 
     // A Unicode CMap gives a nice-named glyph its CID through its code point.
@@ -339,7 +339,7 @@ fn cid_keyed_makes_a_name_keyed_source_cid_keyed_with_cid_n_for_glyph_n() {
     let own = ROS_SOURCE.replace("{ROS}", "Adobe-Japan1-6");
     let (bytes, ttx, r) = compile_glyphs_source_with_result("keyed-own", &own, json!({"cff": {"cidKeyed": "Test-Order-2"}}));
     assert!(ttx.contains(r#"<ROS Registry="Adobe" Order="Japan1" Supplement="6"/>"#), "{ttx}");
-    assert_eq!(cids(&bytes), [0, 5, 100, 101, 102]);
+    assert_eq!(cids(&bytes), [0, 5, 34, 100, 1200]);
     assert!(r.to_string().contains("not made CID-keyed as Test-Order-2"), "{r}");
     let (_, _, r) = compile_glyphs_source_with_result("keyed-own-identity", &own, json!({"cff": {"cidKeyed": true}}));
     assert!(!r.to_string().contains("not made CID-keyed"), "{r}");
@@ -372,4 +372,66 @@ fn feature_code_of_a_cid_keyed_font_names_glyphs_by_cid() {
     let relinked = dir.join("Relinked.otf");
     let r = run(&mut s, "layout.compileFeatures", json!({"source": fea, "font": out, "output": relinked}));
     assert_eq!(r["features"][0]["tag"], "ss02", "{r}");
+}
+
+/// A `.glyphs` source with these glyphs (name and code point) and font entries.
+fn source_of(glyphs: &[(&str, u32)], entries: &str) -> String {
+    let glyph = |(name, code): &(&str, u32)| {
+        let unicode = if *code == 0 { String::new() } else { format!("unicode = {code};\n") };
+        format!("{{\nglyphname = \"{name}\";\nlayers = (\n{{\nlayerId = m01;\nwidth = 1000;\n}}\n);\n{unicode}}}")
+    };
+    let glyphs: Vec<String> = glyphs.iter().map(glyph).collect();
+    format!(
+        "{{\n.formatVersion = 3;\n{entries}familyName = \"List Test\";\nfontMaster = (\n{{\nid = m01;\nname = Regular;\n}}\n);\nglyphs = (\n{}\n);\nunitsPerEm = 1000;\n}}\n",
+        glyphs.join(",\n")
+    )
+}
+
+/// Each character of `text` with the CID it leads to in the font.
+fn numbered(bytes: &[u8], text: &str) -> Vec<(char, Option<u16>)> {
+    let (font, cids) = (FontRef::new(bytes).unwrap(), cids(bytes));
+    text.chars().map(|c| (c, font.charmap().map(c).map(|g| cids[g.to_u32() as usize]))).collect()
+}
+
+/// A Latin letter, a kana and a kanji take the numbers of the list; a vertical form takes its own; what is not on the list comes
+/// after its last number and keeps its character.
+#[test]
+fn a_character_list_gives_the_numbers_and_what_it_lacks_keeps_its_character() {
+    let glyphs = [("A", 65), ("a-hira", 0x3042), ("uni4E00", 0x4E00), ("comma-han", 0x3001), ("comma-han.vert", 0), ("Alpha-deseret", 0x10400)];
+    let list = ROS_PARAMETER.replace("{ROS}", "Adobe-Japan1-7");
+    let (bytes, ttx) = compile_glyphs_source("list", &source_of(&glyphs, &list), json!({}));
+    assert!(ttx.contains(r#"<ROS Registry="Adobe" Order="Japan1" Supplement="7"/>"#), "{ttx}");
+    // Japan1-7 ends at 23059.
+    let found = [('A', 34), ('あ', 843), ('一', 1200), ('、', 634), ('\u{10400}', 23060)];
+    assert_eq!(numbered(&bytes, "Aあ一、\u{10400}"), found.map(|(c, cid)| (c, Some(cid))));
+    assert!(cids(&bytes).contains(&7887), "the vertical form of 、");
+}
+
+/// With glyph names chosen, the file is the same as without a list.
+#[test]
+fn a_character_list_that_is_not_used_leaves_the_font_as_it_was() {
+    let glyphs = [("A", 65), ("uni4E00", 0x4E00)];
+    let list = ROS_PARAMETER.replace("{ROS}", "Adobe-Japan1-7");
+    let (without, _) = compile_glyphs_source("list-none", &source_of(&glyphs, ""), json!({}));
+    let (off, _) = compile_glyphs_source("list-off", &source_of(&glyphs, &list), json!({"cidKeys": false}));
+    assert!(without == off);
+}
+
+/// A list kept in the font that can't be read is told, and the font still exports.
+#[test]
+fn a_damaged_character_list_is_told_and_stops_nothing() {
+    let glyphs = [("A", 65), ("uni4E00", 0x4E00)];
+    let list = ROS_PARAMETER.replace("{ROS}", "Adobe-Japan1-7");
+    let damaged = "userData = {\ncom.glyphcraft.characterLists = {\n\"Adobe-Japan1\" = <00ff12>;\n};\n};\n";
+    let source = source_of(&glyphs, &format!("{list}{damaged}"));
+    let dir = temp("list-damaged");
+    let path = dir.join("Damaged.glyphs");
+    std::fs::write(&path, &source).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": path.to_str().unwrap()}));
+    let told = s.query("font.characterList", &json!({"missing": true})).unwrap();
+    assert!(told["problem"].as_str().is_some_and(|problem| problem.contains("damaged")), "{told}");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let (bytes, _) = compile_glyphs_source("list-damaged-out", &source, json!({}));
+    assert_eq!(numbered(&bytes, "A").first().map(|(_, cid)| cid.is_some()), Some(true));
 }
