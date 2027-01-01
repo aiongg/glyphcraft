@@ -20,6 +20,7 @@ use glyphcraft_imagery::{Rgba8, to_png};
 use glyphcraft_model::{Adjustment, AdjustmentKind, Font, Image, Layer, LayerSide, Renamed, Transform, is_ufo_family};
 use glyphcraft_scan::adjust::{Lies, MAX_PART, Part, Scan, Step, Straighten};
 
+pub use crate::cmd::image::PDF_PIXELS_PER_POINT;
 use crate::{Result, work};
 
 /// How far, in pixels of the scan, the lines of a mask may be from its curves.

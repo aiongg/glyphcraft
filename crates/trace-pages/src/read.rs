@@ -6,7 +6,7 @@ use std::sync::Arc;
 use egui::{Color32, ColorImage};
 use glyphcraft_imagery::{MAX_FILE_BYTES, MAX_PIXELS, Rgba8, decode_rgba, sniff};
 use glyphcraft_io_pdf::{MAX_PDF_BYTES, PdfError, looks_like_pdf, render_pdf_page};
-use glyphcraft_kit::engine::cmd::image::PDF_PIXELS_PER_POINT;
+use glyphcraft_kit::engine::scan_view::PDF_PIXELS_PER_POINT;
 use glyphcraft_scan::Picture;
 
 /// The longer side of the small picture, in pixels.
