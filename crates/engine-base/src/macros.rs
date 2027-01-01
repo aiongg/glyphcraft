@@ -933,8 +933,13 @@ impl Recording {
         }
     }
 
-    /// Takes the steps of `lent`, which change no font, to the place where it was lent: a run does them with the font as it was
-    /// there. One that was lent by another recording gives nothing.
+    /// One whose steps come after all that were recorded meanwhile.
+    pub(crate) fn lend_for_later(&self) -> Recording {
+        Recording { lent_at: usize::MAX, ..self.lend() }
+    }
+
+    /// Takes the steps of `lent` to the place where it was lent: an export changes no font, and a run does it with the font as it
+    /// was there. One that was lent by another recording gives nothing.
     pub(crate) fn take_back(&mut self, lent: Recording) {
         if lent.began != self.began {
             return;

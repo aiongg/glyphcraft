@@ -399,7 +399,7 @@ impl App {
             // Nobody waits for it once the app ends.
             let _ = send.send(done);
         };
-        if let Err(e) = std::thread::Builder::new().name("glyphcraft.command".to_owned()).spawn(run) {
+        if let Err(e) = glyphcraft_kit::aside::thread("glyphcraft.command").spawn(run) {
             self.session.forget_beside(font);
             self.window.say = format!("{name} could not be started: {e}");
             return;
@@ -597,7 +597,7 @@ impl App {
 
     /// Whether what was typed has to wait for a drag or a preview: one in any font keeps the engine, and a drag that changes the
     /// font step by step would take what comes in between into its own step of Undo.
-    fn is_dragging(&self) -> bool {
+    pub(crate) fn is_dragging(&self) -> bool {
         self.session.interaction().is_some() || self.held.is_some()
     }
 

@@ -202,6 +202,7 @@ fn a_font_opened_in_a_copy_comes_in_whole() {
     with_glyph().execute("file.saveAs", &json!({ "path": path })).unwrap();
     let mut s = with_glyph();
     let here = s.active().unwrap().id;
+    s.execute("script.recordMacro", &json!({ "action": "start" })).unwrap();
     let mut copy = s.for_opening();
     let open = json!({ "path": path });
     assert!(s.reads_a_font(&open));
@@ -214,6 +215,9 @@ fn a_font_opened_in_a_copy_comes_in_whole() {
     assert!(doc.font.glyph("before").is_some());
     assert!(s.documents().iter().find(|doc| doc.id == here).unwrap().font.glyph("meanwhile").is_some());
     assert!(!s.reads_a_font(&open), "it is open");
+    let recorded = s.extensions().recording.clone().unwrap().finish("m");
+    let steps: Vec<&str> = recorded.steps.iter().map(|step| step.command.as_str()).collect();
+    assert_eq!(steps, ["glyph.newGlyph", "file.open"], "the glyph is for the font that was there");
     let failed = s.for_opening();
     assert!(s.end_opening(failed).is_none());
     assert_eq!(s.documents().len(), 2);

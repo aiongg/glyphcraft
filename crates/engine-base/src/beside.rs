@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::cmd::CommandSpec;
 use crate::font_changes::FontChange;
+use crate::macros::Recording;
 use crate::{DocState, EngineError, Result, Session, cmd, doc_ref, extensions, guard, work};
 
 /// Why a document can't be changed while a command works on a copy of it.
@@ -114,8 +115,8 @@ impl Session {
     }
 
     /// Lets `copy` record what it runs for the macro that is being recorded here ([`Session::end_recorded`]).
-    fn lend_recording(&self, copy: &mut Session) {
-        copy.extensions.recording = self.extensions.recording.as_ref().map(crate::macros::Recording::lend);
+    fn lend_recording(&self, copy: &mut Session, lend: fn(&Recording) -> Recording) {
+        copy.extensions.recording = self.extensions.recording.as_ref().map(lend);
         copy.extensions.choice.clone_from(&self.extensions.choice);
     }
 
@@ -144,7 +145,7 @@ impl Session {
         session.active = self.active;
         // A command works on these: here they are as they were before it.
         session.away.clone_from(&self.away);
-        self.lend_recording(&mut session);
+        self.lend_recording(&mut session, Recording::lend);
         Ok(session)
     }
 
@@ -169,7 +170,8 @@ impl Session {
     /// [`Session::end_opening`].
     pub fn for_opening(&self) -> Session {
         let mut session = self.for_another_thread();
-        self.lend_recording(&mut session);
+        // It becomes the active font when it is taken over: the steps before that are for another one.
+        self.lend_recording(&mut session, Recording::lend_for_later);
         session
     }
 

@@ -143,7 +143,7 @@ impl App {
                 *place = Some(done);
             }
         };
-        if let Err(e) = std::thread::Builder::new().name("glyphcraft.save".to_owned()).spawn(run) {
+        if let Err(e) = glyphcraft_kit::aside::thread("glyphcraft.save").spawn(run) {
             log::warn!("a save beside the window: {e}");
             return false;
         }

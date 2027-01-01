@@ -24,6 +24,8 @@ struct Asked {
     began: Instant,
     /// It was asked for again, or something waits for it: it shows before its time.
     asked_again: bool,
+    /// Somebody wants it in front, not only the last run's list.
+    called: bool,
     /// The entry of the last run's list it was opened for.
     last_run: Option<PathBuf>,
 }
@@ -81,14 +83,14 @@ impl App {
             }
             if let Some(reading) = self.openings.reading.as_mut().filter(|reading| reading.asked.params == *params) {
                 reading.stopped = false;
-                // Who asks for a font of the last run wants it in front.
-                let last_run = self.openings.for_last_run.take();
-                reading.asked = Asked { whose, params: params.clone(), began: reading.asked.began, asked_again: true, last_run };
+                let asked = &mut reading.asked;
+                (asked.whose, asked.asked_again, asked.called) = (whose, true, true);
             } else if let Some(asked) = self.openings.waiting.iter_mut().find(|asked| asked.params == *params) {
                 (asked.whose, asked.asked_again) = (whose, true);
             } else {
                 let last_run = self.openings.for_last_run.take();
-                self.openings.waiting.push_back(Asked { whose, params: params.clone(), began: Instant::now(), asked_again: false, last_run });
+                let called = last_run.is_none();
+                self.openings.waiting.push_back(Asked { whose, params: params.clone(), began: Instant::now(), asked_again: false, called, last_run });
                 self.read_next();
             }
             self.ctx.request_repaint();
@@ -120,7 +122,7 @@ impl App {
                 // Nobody waits for it once the app ends.
                 let _ = send.send((copy, read));
             };
-            if let Err(e) = std::thread::Builder::new().name("glyphcraft.opening".to_owned()).spawn(read) {
+            if let Err(e) = glyphcraft_kit::aside::thread("glyphcraft.opening").spawn(read) {
                 self.opened_beside(&asked, None, Some(EngineError::Io(format!("it could not be started: {e}"))));
                 continue;
             }
@@ -148,9 +150,9 @@ impl App {
         if self.window.viewport.is_none() { SAY } else { HERE }
     }
 
-    /// Not in the middle of a command, a drag or a dialog that shows its preview.
+    /// Not in the middle of a command, a drag or a dialog that shows its preview, nor over a question: its window comes to the front.
     fn can_take_font(&self) -> bool {
-        self.session.can_end_beside() && self.session.interaction().is_none()
+        self.session.can_end_beside() && !self.is_dragging() && !self.waits()
     }
 
     /// Takes over a font that has been read.
@@ -189,11 +191,11 @@ impl App {
         match (read, new) {
             (Ok(_), Some(new)) => {
                 self.font_is_there(new);
-                if asked.last_run.is_some() {
-                    self.reopened(new);
-                } else {
+                if asked.called {
                     self.windows.called = Some(new);
                     self.asked_for(new);
+                } else {
+                    self.reopened(new);
                 }
             }
             (read, _) => {
@@ -202,6 +204,11 @@ impl App {
             }
         }
         self.ctx.request_repaint();
+    }
+
+    /// Whether a font is still being opened when the font window `window` closes.
+    pub(crate) fn leaves_an_opening(&self, window: u64) -> bool {
+        self.openings.wanted().next().is_some() && self.all().any(|other| other.id == window && other.font.is_some())
     }
 
     /// The place in `wanted` of the font the window `window` tells of.
@@ -255,8 +262,7 @@ mod tests {
         }
     }
 
-    /// Asked for twice, one font opens; one that was stopped doesn't, and the next one does. What another program changes in a file
-    /// while it is read is told later.
+    /// Asked for twice, one font opens; one that was stopped doesn't, and opens when it is asked for again.
     #[test]
     fn a_font_opened_beside_the_window_comes_once_or_not_at_all() {
         let folder = std::env::temp_dir().join(format!("glyphcraft-opening-{}", std::process::id()));
