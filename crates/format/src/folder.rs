@@ -167,13 +167,14 @@ impl Texts {
         Texts { own, users: there, unread: BTreeSet::new() }
     }
 
-    /// Notes which of `files`, those of [`SCANS`], cannot be read or are of no page the `main` file has.
+    /// Notes which of `files`, those of [`SCANS`], the font is read without: they cannot be read, are of no page the `main` file has, or
+    /// hold earlier work on a page than another one.
     pub fn with_work(mut self, main: &[u8], files: &Files) -> Texts {
         let font = main_font(main);
         let pages = font.as_ref().and_then(|font| font.get("scans")?.as_array()).map(Vec::as_slice).unwrap_or_default();
         let ids: HashSet<&str> = pages.iter().filter_map(|page| page.get("id")?.as_str()).collect();
-        let unread = files.keys().filter(|path| page_work(files, path).is_none_or(|(id, _)| !ids.contains(id.as_str())));
-        self.unread = unread.cloned().collect();
+        let Works { bad, earlier, .. } = Works::of(files, |id| ids.contains(id));
+        self.unread = bad.into_iter().chain(earlier).collect();
         self
     }
 
@@ -420,19 +421,66 @@ fn page_work(files: &Files, path: &str) -> Option<(String, PageWork)> {
     work.check().is_ok().then_some((id, work))
 }
 
+/// The files of [`SCANS`], told apart.
+#[derive(Default)]
+struct Works {
+    /// By the id of the page.
+    work: BTreeMap<String, PageWork>,
+    /// Those that cannot be read or are of no page.
+    bad: Vec<String>,
+    /// Those of a page whose work another file has.
+    earlier: Vec<String>,
+}
+
+impl Works {
+    /// Of two files of one page the one with the higher number counts: a save gives it where it finds a file it cannot read, which somebody
+    /// can have repaired since.
+    fn of(files: &Files, is_page: impl Fn(&str) -> bool) -> Works {
+        let mut out = Works::default();
+        let mut of_page: BTreeMap<String, Vec<(u32, &String, PageWork)>> = BTreeMap::new();
+        for path in files.keys().filter(|path| path.starts_with(SCANS)) {
+            match page_work(files, path).filter(|(id, _)| is_page(id)) {
+                Some((id, work)) => {
+                    let number = file_number(path, &id);
+                    of_page.entry(id).or_default().push((number, path, work));
+                }
+                None => out.bad.push(path.clone()),
+            }
+        }
+        for (id, mut all) in of_page {
+            all.sort_by_key(|(number, ..)| *number);
+            if let Some((.., work)) = all.pop() {
+                out.work.insert(id, work);
+            }
+            out.earlier.extend(all.into_iter().map(|(_, path, _)| path.clone()));
+        }
+        out
+    }
+}
+
+/// Which of the names [`write_scans`] gives files of the page `id` this one is, from 1; 0 for any other.
+fn file_number(path: &str, id: &str) -> u32 {
+    let names = glyph_files(&[id]);
+    let stem = path.strip_prefix(SCANS).and_then(|name| name.strip_suffix(".json"));
+    let after = names.first().and_then(|name| stem?.strip_prefix(name.as_str()));
+    if after == Some("") {
+        return 1;
+    }
+    // A page whose name differs from that of another one in its capitals alone has a longer one.
+    let number = after.and_then(|rest| rest.strip_prefix('.')).or_else(|| Some(stem?.rsplit_once('.')?.1));
+    number.and_then(|number| number.parse().ok()).unwrap_or(0)
+}
+
 /// Puts the work of the files of [`SCANS`] on the pages of `font`. A file that cannot be read keeps no font from opening.
 fn read_scans(font: &mut Font, files: &Files, report: &mut Report) {
-    let mut bad = Vec::new();
-    for path in files.keys().filter(|path| path.starts_with(SCANS)) {
-        let work = page_work(files, path).and_then(|(id, work)| Some((font.scans.iter().position(|page| page.id == id)?, work)));
-        match work {
-            Some((at, work)) => {
-                if let Some(page) = Arc::make_mut(&mut font.scans).get_mut(at) {
-                    page.work = Some(Arc::new(work));
-                }
-            }
-            None => bad.push(path.clone()),
+    let Works { mut work, bad, earlier } = Works::of(files, |id| font.scans.iter().any(|page| page.id == id));
+    if !work.is_empty() {
+        for page in Arc::make_mut(&mut font.scans) {
+            page.work = work.remove(&page.id).map(Arc::new).or_else(|| page.work.take());
         }
+    }
+    if !earlier.is_empty() {
+        report.warnings.push(format!("a later file has the work in Trace Pages on the same page, so these are left out: {}", some_of(&earlier)));
     }
     if !bad.is_empty() {
         report

@@ -10,7 +10,7 @@ use egui::{Context, Ui, ViewportId};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::guard::catch_panic_in;
 use glyphcraft_kit::engine::model::PageWork;
-use glyphcraft_kit::engine::page_work;
+use glyphcraft_kit::engine::page_work::{self, Numbers};
 use glyphcraft_scan::average::{self, Example, MAX_PRINTS};
 use glyphcraft_scan::reading::{Cut, Letter, Place, Reading};
 use glyphcraft_scan::{Kind, Picture};
@@ -54,6 +54,27 @@ impl Picks {
         }
         Picks(Arc::new(all))
     }
+
+    /// The numbers the font has for the examples, at the places they have now.
+    pub fn numbers(&self, state: &State) -> Numbers {
+        let print = state.reading.kind() == Kind::Print;
+        let mut out = Numbers::default();
+        for ((of_print, name), pick) in self.0.iter().filter(|(_, pick)| !pick.kept.is_empty()) {
+            let places = state.examples.get(name).filter(|_| *of_print == print).map(Vec::as_slice).unwrap_or_default();
+            for (nth, sheet, point) in &pick.kept {
+                if let Some(place) = places.iter().find(|place| is_at(state, **place, *sheet, *point)) {
+                    out.know(name, *place, *nth);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Whether a point of the scan of the page `sheet` is in the box of the letter at `place`.
+fn is_at(state: &State, place: Place, sheet: u64, point: Point) -> bool {
+    let (Some(own), Some(page), Some(letter)) = (state.sheets.get(place.0), state.reading.page(place.0), state.letter(place)) else { return false };
+    own.id == sheet && letter.bounds.contains(page.from_scan(point))
 }
 
 /// Which cells of a row are taken.
@@ -253,13 +274,7 @@ impl Rows {
             let glyphs = order.iter().take(first).copied().collect();
             return Taken { average: averaged, cells: (0..order.len()).map(|at| at < first).collect(), glyphs };
         };
-        let is_at = |at: usize, of: u64, point: Point| {
-            let Some(place) = places.get(at) else { return false };
-            let (Some(sheet), Some(page), Some(letter)) = (state.sheets.get(place.0), state.reading.page(place.0), state.letter(*place)) else {
-                return false;
-            };
-            of == sheet.id && letter.bounds.contains(page.from_scan(point))
-        };
+        let is_at = |at: usize, of: u64, point: Point| places.get(at).is_some_and(|place| is_at(state, *place, of, point));
         let cells: Vec<bool> = order.iter().map(|at| pick.taken.iter().any(|(of, point)| is_at(*at, *of, *point))).collect();
         let mut glyphs: Vec<usize> = order.iter().zip(&cells).filter(|(_, taken)| **taken).map(|(at, _)| *at).collect();
         glyphs.sort_by_cached_key(|at| pick.kept.iter().position(|(_, of, point)| is_at(*at, *of, *point)).unwrap_or(usize::MAX));

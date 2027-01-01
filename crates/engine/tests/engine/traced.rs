@@ -616,3 +616,173 @@ fn a_scan_the_font_holds_lies_beside_the_file_of_another_format() {
         assert!(beside.values().any(|bytes| *bytes == scan), "{file}: {:?}", beside.keys());
     }
 }
+
+/// Two pages that were read together, with a letter on the first alone, and the work on the second.
+fn together(dir: &std::path::Path) -> (Value, Value) {
+    let (mut params, mut second) = with_work(dir);
+    std::fs::copy(dir.join("page.png"), dir.join("second.png")).unwrap();
+    second["lines"][0]["typed"] = json!("the second page");
+    second["set"] = json!("together");
+    params["pages"][0]["work"]["set"] = json!("together");
+    params["pages"].as_array_mut().unwrap().push(json!({"file": dir.join("second.png"), "work": second}));
+    (params, second)
+}
+
+/// The work the font keeps on a page of the file whose path ends like this.
+fn kept(s: &Session, file: &str) -> Option<Value> {
+    let all = glyphcraft_engine_base::kept_pages::all(s.font().unwrap());
+    all.into_iter().find(|(page, _)| page.file.ends_with(file)).map(|(page, _)| serde_json::to_value(&*page.work).unwrap())
+}
+
+/// If this breaks, everything that was typed and corrected on a page is gone when none of the examples chosen is on it, or when its last
+/// letter is deleted while another page of the same reading goes on.
+#[test]
+fn the_work_on_a_page_without_a_letter_stays_with_the_pages_it_was_read_with() {
+    for file in ["Rest.glyphcraft", "RestFolder.glyphcraft", "Rest.glyphs", "Rest.ufo"] {
+        let dir = temp_dir("traced-work").join(file.replace('.', "-"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut params, second) = together(&dir);
+        let mut s = Session::with_document();
+        let reply = run(&mut s, "glyph.addTraced", params.clone());
+        assert!(reply.get("workNotKept").is_none(), "{reply}");
+        let format = if file.contains("Folder") { json!("glyphcraftfolder") } else { Value::Null };
+        run(&mut s, "file.saveAs", json!({"path": dir.join(file), "format": format}));
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": dir.join(file)}));
+        assert_eq!(kept(&s, "second.png").as_ref(), Some(&second), "{file}");
+
+        // A letter on it comes and goes, then the last one of both pages.
+        params["drawings"][0]["name"] = json!("b");
+        params["drawings"][0]["scan"]["page"] = json!(1);
+        run(&mut s, "glyph.addTraced", params);
+        assert_eq!(traced_page(&mut s, "b")["work"], second, "{file}");
+        run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["b"]}));
+        assert_eq!(kept(&s, "second.png").as_ref(), Some(&second), "{file}: after its last letter");
+        run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["a"]}));
+        assert!(s.font().unwrap().scans.is_empty(), "{file}");
+    }
+}
+
+/// If this breaks, work on a page that the font cannot keep is lost without a word.
+#[test]
+fn work_that_no_letter_holds_is_told() {
+    let dir = temp_dir("traced-work").join("told");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut params, _) = with_work(&dir);
+    params["drawings"][0].as_object_mut().unwrap().remove("scan");
+    let reply = run(&mut Session::with_document(), "glyph.addTraced", params);
+    assert_eq!(reply["workNotKept"].as_array().map(Vec::len), Some(1), "{reply}");
+}
+
+/// If this breaks, work on a page that somebody else saved and that was accepted here is written over by the next save.
+#[test]
+fn accepted_work_of_another_program_stays_after_saving() {
+    for file in ["Accepted.glyphs", "Accepted.ufo"] {
+        let dir = temp_dir("traced-work").join(file.replace('.', "-"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut params, _) = together(&dir);
+        let path = dir.join(file);
+        let mut here = Session::with_document();
+        run(&mut here, "glyph.addTraced", params.clone());
+        run(&mut here, "file.saveAs", json!({"path": path}));
+
+        let mut there = Session::new();
+        run(&mut there, "file.open", json!({"path": path}));
+        for page in 0..2 {
+            params["pages"][page]["work"]["lines"][0]["typed"] = json!(format!("later {page}"));
+        }
+        params["drawings"][0]["name"] = json!("b");
+        run(&mut there, "glyph.addTraced", params);
+        run(&mut there, "file.save", json!({}));
+
+        run(&mut here, "file.reviewExternalChanges", json!({"accept": "all"}));
+        let all = |s: &mut Session| [typed(s, "a"), typed(s, "b"), kept(s, "second.png").unwrap()["lines"][0]["typed"].clone()];
+        let later = [json!("later 0"), json!("later 0"), json!("later 1")];
+        assert_eq!(all(&mut here), later, "{file}");
+        run(&mut here, "file.save", json!({}));
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": path}));
+        assert_eq!(all(&mut s), later, "{file}, saved");
+    }
+}
+
+/// If this breaks, a letter pasted from another font lies on the page of a letter that was there, or its scan is looked for in the wrong
+/// folder.
+#[test]
+fn a_pasted_letter_keeps_its_own_page() {
+    let dir = temp_dir("traced-work").join("pasted");
+    let _ = std::fs::remove_dir_all(&dir);
+    // Two scans of one name in two folders, each with a font beside it.
+    let [mut here, mut there] = [("one", "a"), ("two", "b")].map(|(folder, name)| {
+        let dir = dir.join(folder);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut params, _) = with_work(&dir);
+        params["drawings"][0]["name"] = json!(name);
+        params["pages"][0]["work"]["lines"][0]["typed"] = json!(folder);
+        let mut s = Session::with_document();
+        run(&mut s, "glyph.addTraced", params);
+        run(&mut s, "file.saveAs", json!({"path": dir.join("Font.glyphs")}));
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": dir.join("Font.glyphs")}));
+        s
+    });
+    let layer = |s: &Session, glyph: &str| {
+        let font = s.font().unwrap();
+        font.glyph(glyph).unwrap().layers.iter().find(|l| l.info.image.is_some()).map(|l| l.id.clone()).unwrap()
+    };
+    let from = layer(&there, "b");
+    let copied = run(&mut there, "edit.copy", json!({"glyphs": ["b"]}))["json"].clone();
+    run(&mut here, "edit.paste", json!({"json": copied}));
+    let of = |s: &mut Session, glyph: &str| {
+        let page = traced_page(s, glyph);
+        let file = std::fs::canonicalize(page["resolved"].as_str().unwrap()).unwrap();
+        (page["work"]["lines"][0]["typed"].clone(), file)
+    };
+    let scan = |folder: &str| (json!(folder), std::fs::canonicalize(dir.join(folder).join("page.png")).unwrap());
+    assert_eq!((of(&mut here, "a"), of(&mut here, "b")), (scan("one"), scan("two")));
+
+    let picture = run(&mut there, "edit.copy", json!({"glyph": "b", "layer": from, "image": true}))["json"].clone();
+    let onto = layer(&here, "a");
+    run(&mut here, "image.unlock", json!({"glyph": "a", "layer": onto}));
+    run(&mut here, "edit.paste", json!({"glyph": "a", "layer": onto, "json": picture}));
+    assert_eq!(of(&mut here, "a"), scan("two"), "the picture alone");
+}
+
+/// If this breaks, a page read as print loses what was chosen on it when it is read as handwriting with others.
+#[test]
+fn a_page_is_not_read_as_the_other_kind() {
+    let dir = temp_dir("traced-work").join("kinds");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = printed(&dir, 235);
+    let mut s = Session::with_document();
+    run(&mut s, "file.tracePages", json!({"files": [file], "computerFonts": false, "text": "hund nud hun\nnudn hud dun"}));
+    let before = s.font().unwrap().clone();
+    let e = s.execute("file.tracePages", &json!({"files": [file], "computerFonts": false, "kind": "handwriting"})).unwrap_err();
+    assert!(e.to_string().contains("printed.png was read as print: read it by itself"), "{e}");
+    assert_eq!(s.font().unwrap(), &before);
+}
+
+/// If this breaks, tracing one of two pages again numbers its examples anew, and the next time both are open the alternates of a letter
+/// change places.
+#[test]
+fn one_of_two_pages_keeps_the_numbers_of_its_examples() {
+    let dir = temp_dir("traced-work").join("one-of-two");
+    let _ = std::fs::remove_dir_all(&dir);
+    let files = [("first", 235), ("second", 230)].map(|(name, paper)| {
+        std::fs::create_dir_all(dir.join(name)).unwrap();
+        printed(&dir.join(name), paper)
+    });
+    let mut s = Session::with_document();
+    let text = "hund nud hun\nnudn hud dun";
+    run(&mut s, "file.tracePages", json!({"files": files, "computerFonts": false, "text": [text, text], "drawings": 5}));
+    for (own, file) in files.iter().zip(["first/printed.png", "second/printed.png"]) {
+        let was = kept(&s, file).unwrap();
+        assert!(was["letters"].as_array().unwrap().iter().any(|one| one.get("nth").is_some()), "{was}");
+        run(&mut s, "file.tracePages", json!({"files": [own], "computerFonts": false, "existing": "replace"}));
+        assert_eq!(kept(&s, file).unwrap()["letters"], was["letters"], "{file}");
+    }
+}

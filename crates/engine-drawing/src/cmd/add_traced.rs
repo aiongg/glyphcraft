@@ -530,7 +530,7 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
     let pages = held.as_slice();
     // The work on a page none of whose letters comes now still goes to the records the font has of it.
     let works = pages.iter().filter_map(|page| Some((page, page.work.as_ref()?)));
-    let works: Vec<_> = works.map(|(page, work)| Ok((stored_path(s, &page.file)?, page.page, work))).collect::<Result<_>>()?;
+    let works: Vec<_> = works.map(|(page, work)| Ok((page, stored_path(s, &page.file)?, work))).collect::<Result<_>>()?;
 
     // A UFO holds its pictures. Beside another font they are files, written before the font names them.
     let in_ufo = s.active().is_some_and(|doc| crate::assets::ImageBase::of(doc).in_ufo);
@@ -613,8 +613,18 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
         if options.in_turn {
             turn(font, &letters);
         }
-        for (file, page, work) in &works {
-            font.set_work(file, *page, work);
+        for (page, file, work) in &works {
+            if !font.set_work(file, page.page, work) {
+                rest(font, file, page.page, work);
+            }
+        }
+        // A page stays without a letter when one that was read together with it has some.
+        font.drop_unused_scans();
+        for (page, file, work) in &works {
+            if !font.set_work(file, page.page, work) {
+                let why = "no letter of the font has its scan behind it";
+                not_kept.push(json!({"file": page.file, "page": page.page, "reason": why}));
+            }
         }
         Ok(())
     })?;
@@ -721,6 +731,14 @@ fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned
         image.scan = Some(id);
         done.push(image.clone());
     }
+}
+
+/// Gives `font` a record of a page no letter lies on, with the work on it.
+fn rest(font: &mut Font, file: &str, page: u32, work: &Arc<PageWork>) {
+    let number = Some(page).filter(|page| *page > 1);
+    let id = crate::scan_view::new_id(font, &Image { path: Some(file.to_owned()), page: number, ..Image::default() });
+    let file = Some(glyphcraft_model::plain_path(file).to_owned());
+    Arc::make_mut(&mut font.scans).push(ScanPage { id, file, page: number, adjustments: Vec::new(), work: Some(Arc::clone(work)) });
 }
 
 /// Those of `letters` that have alternates take turns, beside the glyphs that do already.

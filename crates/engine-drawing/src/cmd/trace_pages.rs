@@ -34,13 +34,15 @@ use glyphcraft_model::{At, OutlineNumbers, OutlineWork, OwnOutline, PageWork, Sh
 use crate::EngineError;
 use crate::compare_fonts::{self, Letters};
 use crate::kept_pages;
-use crate::page_work;
+use crate::page_work::{self, Numbers};
 use crate::params::Params;
 
 pub const ID: &str = "file.tracePages";
 
 const MAX_FILES: usize = 500;
 const MAX_PAGES: usize = 1_000;
+/// Most pages a message names.
+const MAX_NAMED: usize = 5;
 /// Most examples of a letter that become drawings.
 const MAX_DRAWINGS: usize = 32;
 const THREADS: usize = 6;
@@ -52,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Trace Pages",
             [],
             None,
-            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), script?: \"latin\" | \"greek\" | \"cyrillic\" | \"hebrew\" (default: latin; the letters that are suggested where nothing is typed), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), computerFonts?: bool (default true: compare with the fonts on this computer too), fresh?: bool (default false: a page whose work the font keeps is read with what was set, typed, repaired and chosen on it, and what is given here goes before that; true: that work is left aside and replaced)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters, keptWork?: true (it was read with the work the font kept), changed?: true (the file is another one than that work was done on)}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
+            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), script?: \"latin\" | \"greek\" | \"cyrillic\" | \"hebrew\" (default: latin; the letters that are suggested where nothing is typed), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), computerFonts?: bool (default true: compare with the fonts on this computer too), fresh?: bool (default false: a page whose work the font keeps is read with what was set, typed, repaired and chosen on it, and what is given here goes before that; true: that work is left aside and replaced; without it nothing is read when the font keeps one of the pages as the other kind)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters, keptWork?: true (it was read with the work the font kept), changed?: true (the file is another one than that work was done on)}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
             has_doc,
             trace_pages
         )
@@ -285,8 +287,25 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         Some("handwriting") => Kind::Handwriting,
         Some(other) => return Err(p.bad(format!("`kind` is \"print\" or \"handwriting\", not \"{other}\""))),
     };
-    // What was chosen and set in the outlines of print says nothing of handwriting.
-    let first = first.as_deref().filter(|work| page_work::kind_of(work) == kind);
+    let first = first.as_deref();
+    // Read as the other kind, a page would lose what was chosen and set on it.
+    let mut others: Vec<(usize, usize)> = Vec::new();
+    for ((file, page), work) in &kept {
+        if let Some(at) = stored.iter().position(|own| own == file).filter(|_| page_work::kind_of(work) != kind) {
+            others.push((at, *page));
+        }
+    }
+    others.sort_unstable();
+    if !others.is_empty() {
+        let name = |at: usize| files.get(at).and_then(|file| std::path::Path::new(file).file_name()).unwrap_or_default().to_string_lossy();
+        let named = |(at, page): &(usize, usize)| if *page > 1 { format!("{}, page {page}", name(*at)) } else { name(*at).into_owned() };
+        let more = others.len().saturating_sub(MAX_NAMED);
+        let mut named: Vec<String> = others.iter().take(MAX_NAMED).map(named).collect();
+        if more > 0 {
+            named.push(format!("{more} more"));
+        }
+        return Err(p.bad(page_work::other_kind(&named, kind)));
+    }
     let script = script_of(&p)?.or_else(|| first.and_then(|work| page_work::script_of(&work.script))).unwrap_or(Script::Latin);
     let texts = texts(&p)?;
     let empty = Map::new();
@@ -521,6 +540,13 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let traced: HashSet<&str> = taken.iter().map(|choice| choice.name.as_str()).collect();
     let others = || before.choices.values().filter(|choice| !traced.contains(choice.name.as_str()));
+    let mut numbers = before.numbers.clone();
+    for work in kept.values() {
+        let is_read = works.iter().flatten().any(|own| Arc::ptr_eq(own, work));
+        if !is_read && work.set.is_some() && sets.contains(&work.set) {
+            numbers.elsewhere(work);
+        }
+    }
     let work = |scan: usize| {
         let outlines = OutlineWork {
             all: kept_numbers(&of_all, amount),
@@ -529,7 +555,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
             not_in_turn: kind == Kind::Handwriting && !options.in_turn,
         };
         let set = sets.get(scan).and_then(Option::as_deref);
-        page_work::of(&reading, scan, script, (set, sums.get(scan)?), taken.iter().chain(others()).cloned(), outlines).map(Arc::new)
+        page_work::of(&reading, scan, script, (set, sums.get(scan)?), (taken.iter().chain(others()).cloned(), &numbers), outlines).map(Arc::new)
     };
     let pages: Vec<Scanned> = sources
         .iter()
@@ -570,6 +596,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
 struct Earlier {
     /// By the name of the letter.
     choices: BTreeMap<String, Choice>,
+    numbers: Numbers,
     outlines: Vec<EarlierOutline>,
 }
 
@@ -589,7 +616,7 @@ impl EarlierOutline {
 impl Earlier {
     /// Only from pages of this `kind`.
     fn of(reading: &Reading, works: &[Option<Arc<PageWork>>], kind: Kind, examples: &BTreeMap<String, Vec<Place>>) -> Earlier {
-        let mut out = Earlier { choices: BTreeMap::new(), outlines: Vec::new() };
+        let mut out = Earlier { choices: BTreeMap::new(), numbers: Numbers::default(), outlines: Vec::new() };
         let mut ordered: BTreeMap<String, Vec<(u32, Place)>> = BTreeMap::new();
         for (scan, work) in works.iter().enumerate() {
             let Some(work) = work.as_deref().filter(|work| page_work::kind_of(work) == kind) else { continue };
@@ -618,9 +645,10 @@ impl Earlier {
         for (name, mut places) in ordered {
             places.sort_by_key(|(nth, _)| *nth);
             let Some(choice) = out.choices.get_mut(&name) else { continue };
-            for (_, place) in places {
+            for (nth, place) in places {
                 if !choice.examples.contains(&place) {
                     choice.examples.push(place);
+                    out.numbers.know(&name, place, nth);
                 }
             }
         }

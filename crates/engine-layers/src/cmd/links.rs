@@ -210,6 +210,7 @@ fn repoint(s: &mut Session, label: &str, moves: &[Move]) -> Result<BTreeSet<Stri
         let mut lost = BTreeSet::new();
         for one in moves {
             lost.extend(links::repoint(font, &one.link, &one.path, &one.now, one.first.as_ref())?);
+            crate::kept_pages::follow_link(font, &one.link.path, &one.path);
         }
         let left: Vec<String> = moves.iter().map(|one| one.link.path.clone()).collect();
         links::drop_unused(font, &left);

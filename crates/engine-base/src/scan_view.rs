@@ -705,8 +705,9 @@ impl crate::DocState {
 }
 
 /// Puts the images of `from` where `font` has those of `made`, with the files and the adjustments they need. A page both have is that
-/// of `from` with `theirs`, else that of `font`.
+/// of `from` with `theirs`, else that of `font`; the work on a page is that of `font` either way, which is the later one.
 fn put_back(font: &mut Font, made: &[(Spot, Image)], from: &Font, theirs: bool) {
+    let works = crate::kept_pages::all(font);
     // A file holds its numbers rounded.
     let near = |a: &Image, b: &Image| {
         let (a, b) = (a.transform.affine().as_coeffs(), b.transform.affine().as_coeffs());
@@ -742,8 +743,19 @@ fn put_back(font: &mut Font, made: &[(Spot, Image)], from: &Font, theirs: bool) 
             *slot = image.clone();
         }
     }
+    for page in from.pages_at_rest().into_iter().filter(|_| theirs) {
+        let same = |one: &&mut glyphcraft_model::ScanPage| one.file == page.file && one.page == page.page;
+        match pages.iter_mut().find(same) {
+            Some(own) => *own = page.clone(),
+            None if pages.iter().all(|one| one.id != page.id) => pages.push(page.clone()),
+            None => {}
+        }
+    }
     if pages != *font.scans {
         font.scans = Arc::new(pages);
+    }
+    for (page, _) in works {
+        font.set_work(&page.file, page.page, &page.work);
     }
     font.drop_unused_scans();
     // A picture several letters show stays while one of them still does.

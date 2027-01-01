@@ -9,13 +9,13 @@
 //!
 //! A font holds places as shares of the scan, a reading holds them in its pixels.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glyphcraft_geom::Point;
 use glyphcraft_model::{At, ChangeKind, Chosen, LetterChange, LineWork, OutlineWork, PageWork, Writing, share};
 use glyphcraft_scan::drawn::Choice;
 use glyphcraft_scan::forms;
-use glyphcraft_scan::reading::{Before, Change, Reading, Repair, Said, Side, UNKNOWN};
+use glyphcraft_scan::reading::{Before, Change, Place, Reading, Repair, Said, Side, UNKNOWN};
 use glyphcraft_scan::scripts::Script;
 use glyphcraft_scan::{Kind, ink, page};
 
@@ -56,6 +56,53 @@ fn set_of(pages: &[(&str, usize, Option<&str>)]) -> Option<String> {
     (all.len() > 1).then(|| crate::links::sum_of(all.join("\n").as_bytes()).chars().take(12).collect())
 }
 
+/// Why pages are not read with others: each of them was read as the other kind than `kind`.
+pub fn other_kind(pages: &[String], kind: Kind) -> String {
+    let was = if kind == Kind::Print { "handwriting" } else { "print" };
+    match pages {
+        [page] => format!("{page} was read as {was}: read it by itself"),
+        _ => format!("{} were read as {was}: read them by themselves", pages.join(" and ")),
+    }
+}
+
+/// The place of each example among the glyphs of its letter, as the font has it. Pages that are not read this time can have some of them.
+#[derive(Clone, Debug, Default)]
+pub struct Numbers {
+    known: HashMap<String, Vec<(Place, u32)>>,
+    /// The highest number on the pages that are not read.
+    elsewhere: HashMap<String, u32>,
+}
+
+impl Numbers {
+    /// The example at `place` had the number `nth`.
+    pub fn know(&mut self, name: &str, place: Place, nth: u32) {
+        self.known.entry(name.to_owned()).or_default().push((place, nth));
+    }
+
+    /// Counts in a page that was read together with the others and is not read now.
+    pub fn elsewhere(&mut self, work: &PageWork) {
+        for one in &work.letters {
+            let highest = one.in_order().map(|(nth, _)| nth).max().unwrap_or(0);
+            let own = self.elsewhere.entry(one.name.clone()).or_default();
+            *own = highest.max(*own);
+        }
+    }
+
+    /// The numbers of `examples`, which stand in the order of the glyphs they become: those they had, as far as that order allows, and for
+    /// new ones those after the highest.
+    fn of(&self, name: &str, examples: &[Place]) -> Vec<u32> {
+        let known = self.known.get(name).map(Vec::as_slice).unwrap_or_default();
+        let had = |place: &Place| known.iter().find(|(own, _)| own == place).map(|(_, nth)| *nth);
+        let highest = examples.iter().filter_map(had).chain(self.elsewhere.get(name).copied()).max().unwrap_or(0);
+        let mut last = 0u32;
+        let next = |place: &Place| {
+            last = had(place).unwrap_or(highest.saturating_add(1)).max(last.saturating_add(1));
+            last
+        };
+        examples.iter().map(next).collect()
+    }
+}
+
 /// A place in pixels of a scan of `size`, as it is kept.
 pub fn kept(at: Point, size: (u32, u32)) -> At {
     let of = |at: f64, size: u32| share(at, f64::from(size)).clamp(-BESIDE, 1.0 + BESIDE);
@@ -68,13 +115,13 @@ pub fn place(at: At, size: (u32, u32)) -> Point {
 }
 
 /// What somebody did on the page `scan`. `choices` are those of all letters, whatever page they are on; `outlines` belong to this page.
-/// `sum` is the checksum of its file. `None` when there is no such page. [`PageWork::check`] says whether the font can hold it.
+/// `sum` is the checksum of its file, `numbers` are those the examples had. `None` when there is no such page. [`PageWork::check`] says whether the font can hold it.
 pub fn of(
     reading: &Reading,
     scan: usize,
     script: Script,
     (set, sum): (Option<&str>, &str),
-    choices: impl IntoIterator<Item = Choice>,
+    (choices, numbers): (impl IntoIterator<Item = Choice>, &Numbers),
     outlines: OutlineWork,
 ) -> Option<PageWork> {
     let size = reading.size(scan)?;
@@ -97,7 +144,7 @@ pub fn of(
         if !is_here || (print && choice.average && choice.examples.is_empty()) {
             continue;
         }
-        let here = choice.examples.iter().zip(1u32..).filter(|(place, _)| place.0 == scan);
+        let here = choice.examples.iter().zip(numbers.of(&choice.name, &choice.examples)).filter(|(place, _)| place.0 == scan);
         let own = here.filter_map(|(place, nth)| Some((kept(on_page.to_scan(lines.get(place.1)?.letters.get(place.2)?.bounds.center()), size), nth)));
         let (examples, mut nth): (Vec<At>, Vec<u32>) = own.unzip();
         if nth.iter().copied().eq((1..).take(nth.len())) {

@@ -265,3 +265,26 @@ fn the_texts_of_the_main_file_are_read_whole() {
     assert!(strings(&files[MAIN]).unwrap().unwrap().contains(&font.features.features[3].code));
     assert!(strings(&files["glyphs/n.json"]).is_none());
 }
+
+/// Red when earlier work on a page takes the place of later work, or a save deletes one of two files of a page.
+#[test]
+fn of_two_files_of_one_page_the_later_one_counts_and_both_stay() {
+    let files = write(&full(), &Texts::default()).unwrap();
+    let path = files.keys().find(|path| path.starts_with(SCANS)).unwrap().clone();
+    let later = path.replace(".json", ".2.json");
+    let mut both = files.clone();
+    let mut work: Value = serde_json::from_slice(&files[&path]).unwrap();
+    work["threshold"] = json!(0.25);
+    both.insert(later.clone(), json_text(&work).into_bytes());
+    let (font, warnings, _) = read(&both, false).unwrap();
+    let id = work[PAGE_KEY].as_str().unwrap();
+    let page = font.scans.iter().find(|page| page.id == id).unwrap();
+    assert_eq!(page.work.as_ref().unwrap().threshold, Some(0.25));
+    assert!(warnings.iter().any(|warning| warning.contains(&path)), "{warnings:?}");
+
+    let scans = both.iter().filter(|(path, _)| path.starts_with(SCANS)).map(|(path, bytes)| (path.clone(), bytes.clone())).collect();
+    let texts = Texts::default().with_work(&both[MAIN], &scans);
+    let saved = write(&font, &texts).unwrap();
+    assert!(!is_stale(&path, &texts) && !saved.contains_key(&path), "the earlier file stays as it is");
+    assert_eq!(saved.get(&later), both.get(&later));
+}

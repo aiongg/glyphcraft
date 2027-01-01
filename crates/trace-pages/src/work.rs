@@ -389,6 +389,10 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
                 next = Some(Job::Add(Source { index: source.index + 1, ..source.clone() }, fonts.clone(), bring.clone()));
             }
             let letter = glyph_data().filter(|_| source.index == 0).and_then(|data| compare_fonts::letter_of_file(data, &source.file));
+            // Read as the other kind, it would lose what was chosen and set on it.
+            if work.is_some_and(|work| page_work::kind_of(work) != reading.kind()) {
+                return Ok(Made { state, show: None, next, note: Some(page_work::other_kind(&[source.name()], reading.kind())) });
+            }
             let size = (scanned.picture.width(), scanned.picture.height());
             let (page, ink) = work.map(|work| page_work::settings(work, size)).unwrap_or_default();
             let before = work.map(|work| Arc::new(page_work::before(work, size)));

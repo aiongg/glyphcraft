@@ -285,6 +285,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     // The file names its axes by its own numbers. In those of the document its places can be compared and taken.
     let states: Vec<&Font> = base.as_deref().into_iter().chain([&*saved, &*cur]).collect();
     let disk = doc.ids.of_document(&read, &states).into_owned();
+    let disk = disk.scans_apart(&cur).unwrap_or(disk);
     let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
     let base_read = base.as_deref().map(alike);
     let base_read = base_read.as_ref().unwrap_or(&saved_read);
@@ -366,6 +367,10 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
                 // The file has neither masks nor adjustments, and finished pictures in their place.
                 next.scans = Arc::clone(&cur.scans);
                 doc.without_finished(&mut next);
+                // What was done on the pages in Trace Pages is in the file.
+                if picks.parts.contains("other") {
+                    crate::kept_pages::take_work(&mut next, &theirs, base.as_deref().unwrap_or(&saved));
+                }
             }
             replace_font(s, i, "Accept External Changes", next, &source)?;
             let accepted = picks.count(&diff);

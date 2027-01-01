@@ -740,6 +740,7 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
             let id = master.id.clone();
             left_out.extend(map_reaches(font, &master, &users));
             let other = other.with_ids_of(&[&*font]);
+            let other = other.scans_apart(font).map_or(other, std::borrow::Cow::Owned);
             for like in added.iter().filter_map(|name| other.glyph(name)) {
                 // An earlier source may have brought it.
                 if font.glyph(&like.name).is_none() {

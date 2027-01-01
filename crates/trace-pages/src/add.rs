@@ -3,7 +3,7 @@
 use glyphcraft_geom::BezPath;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Shape;
-use glyphcraft_kit::engine::page_work;
+use glyphcraft_kit::engine::page_work::{self, Numbers};
 use glyphcraft_kit::{Value, json, plain};
 use glyphcraft_scan::adjust::{Step, Straighten};
 use glyphcraft_scan::{Kind, drawn};
@@ -26,7 +26,8 @@ fn adjustment(step: &Step) -> Value {
     }
 }
 
-pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: Option<&str>, x_height: f64) -> Value {
+/// `numbers` are those the font has for the examples.
+pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, numbers: &Numbers, master: Option<&str>, x_height: f64) -> Value {
     let hand = state.reading.kind() == Kind::Handwriting;
     let joined = hand && drawn::joined(&state.reading);
     let rooms = drawings.rooms(state);
@@ -70,7 +71,7 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: O
         let here = |name: &str| state.examples.get(name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
         let outlines = outlines.kept(!hand, sheet.id, state.reading.size(scan)?, here);
         let set = sets.get(scan).and_then(Option::as_deref);
-        page_work::of(&state.reading, scan, state.script, (set, &sheet.sum), drawings.choices().cloned(), outlines)
+        page_work::of(&state.reading, scan, state.script, (set, &sheet.sum), (drawings.choices().cloned(), numbers), outlines)
     };
     let page = |(scan, sheet): (usize, &Sheet)| {
         let adjustments: Vec<Value> = state.reading.steps(scan).iter().map(adjustment).collect();

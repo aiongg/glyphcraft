@@ -4,6 +4,8 @@
 //! adjustments and how it is placed, not the file's content. `edit.paste` of that text adds the notes to the layer, or puts the picture behind it in the
 //! place of the one that is there. In a font with other units per em both keep their size on the em.
 
+use std::collections::HashSet;
+
 use glyphcraft_model::{Annotation, Font, Image, Layer, LayerSide, MAX_ANNOTATIONS, ScanPage, Transform};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -71,7 +73,8 @@ pub(super) fn copy(s: &Session, p: &Params) -> Result<Option<Value>> {
     if picture {
         let image = image_of(r.layer, t.side).ok_or_else(|| super::image::no_image(p, &t))?;
         clip.format = PICTURE_FORMAT.into();
-        clip.scan = font.scan_of(image).cloned();
+        let on: HashSet<&str> = image.scan.as_deref().into_iter().collect();
+        clip.scan = s.copied_scans(font, &on).into_iter().find(|page| on.contains(page.id.as_str()));
         clip.file = super::image::file_of(s, &t)?.and_then(|stored| s.asset_file(&stored)).map(|file| file.to_string_lossy().into_owned());
         let mut carrier = Layer::new("", 0.0);
         carrier.info.image = Some(image.clone());
@@ -203,6 +206,8 @@ pub(super) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
     let mut carrier = Layer::new("", 0.0);
     carrier.info.image = picture;
     let files = s.bring_packed(std::iter::once(&mut carrier));
+    let mut pages: Vec<ScanPage> = clip.scan.into_iter().collect();
+    s.bring_scans(&mut pages, std::iter::once(&mut carrier));
     let picture = carrier.info.image.take();
     let (pasted, left) = s.edit("Paste", |font| {
         let pasted = t.edit_layer(font, |l| {
@@ -217,7 +222,7 @@ pub(super) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
             l.info.annotations.extend(clip.notes);
             Ok((before..l.info.annotations.len()).collect())
         })?;
-        font.take_scans(clip.scan.as_slice());
+        font.take_scans(&pages);
         Ok((pasted, crate::image_carry::settle(font, &files)))
     })?;
     if let Some(map) = selection.as_object_mut()
