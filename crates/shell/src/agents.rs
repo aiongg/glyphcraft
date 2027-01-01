@@ -105,7 +105,7 @@ fn watch_fields(ctx: &Context, fields: Fields) {
     );
 }
 
-fn changes_text(event: &Event) -> bool {
+pub(crate) fn changes_text(event: &Event) -> bool {
     use egui::Key::{Backspace, Delete};
     matches!(event, Event::Text(_) | Event::Paste(_) | Event::Cut | Event::Ime(_) | Event::Key { key: Backspace | Delete, pressed: true, .. })
 }

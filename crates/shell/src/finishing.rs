@@ -3,10 +3,11 @@
 //! them drawn, and only then does what was asked.
 
 use craft::ui::runtime::focus;
-use egui::{Context, Event, Key, Modifiers, Response, Sense, Ui, ViewportId};
+use egui::{Context, Event, Id, Key, Modifiers, Response, Sense, Ui, ViewportId};
 
 use crate::app::App;
 use crate::closing::Then;
+use crate::window::Window;
 
 /// Passes that are drawn with the keys let go before the deed: a plain field learns of it one pass after craft's.
 const PASSES: u8 = 2;
@@ -17,6 +18,8 @@ pub(crate) enum After {
     CloseFront,
     ClosePart(&'static str),
     Leave(Then),
+    /// The fields only give their texts.
+    Nothing,
 }
 
 pub(crate) struct Finishing {
@@ -29,17 +32,52 @@ pub(crate) struct Finishing {
 /// For so many frames after a key in a field, and after the field let the keys go, what is asked for may be what was typed.
 pub(crate) const TYPED: u8 = 3;
 
-/// Notes whether something is typed in this window of the system, after its content is drawn. `lately` is how long what is
+/// The field that has the keys of a window of the system.
+pub(crate) struct Draft {
+    at: ViewportId,
+    field: Id,
+    /// A text was typed in it that it has not given yet.
+    typed: bool,
+}
+
+/// Whether one of the fields holds a text it has not given yet.
+pub(crate) fn has_draft(ctx: &Context, drafts: &[Draft]) -> bool {
+    drafts.iter().any(|draft| draft.typed && crate::windows::is_there(ctx, draft.at))
+}
+
+/// Notes whether something is typed in this window of the system, after its content is drawn. `typed_lately` is how long what is
 /// asked for may be that; a field that only has the keys says nothing, as a click on a button can leave them to it.
-pub(crate) fn note(ctx: &Context, typing: &mut Vec<ViewportId>, lately: &mut u8) {
-    if types_now(ctx, typing) {
-        *lately = TYPED;
-    }
-    let here = ctx.viewport_id();
-    typing.retain(|at| *at != here);
+pub(crate) fn note(ctx: &Context, window: &mut Window) {
+    let (here, given) = (ctx.viewport_id(), glyphcraft_kit::take_given());
+    let typed = types_now(ctx, &window.typing);
+    window.typing.retain(|at| *at != here);
+    let before = window.drafts.iter().position(|draft| draft.at == here).map(|at| window.drafts.remove(at));
+    let mut left = before.is_some();
     if has_field(ctx) {
-        typing.push(here);
+        window.typing.push(here);
+        let field = ctx.memory(|memory| memory.focused()).unwrap_or(Id::NULL);
+        let same = before.filter(|draft| draft.field == field);
+        left &= same.is_none();
+        let writes = ctx.input(|input| input.events.iter().any(crate::agents::changes_text));
+        // Return gives the text of a field of one line, which may keep the keys.
+        let entered = ctx.input(|input| input.key_pressed(Key::Enter)) && one_line(ctx);
+        let typed = (writes || same.is_some_and(|draft| draft.typed)) && !given && !entered;
+        window.drafts.push(Draft { at: here, field, typed });
     }
+    if typed || left {
+        window.typed_lately = TYPED;
+    }
+}
+
+/// Whether the field that has the keys holds one line.
+fn one_line(ctx: &Context) -> bool {
+    ctx.memory(|memory| memory.focused()).and_then(|at| ctx.read_response(at)).is_some_and(|at| at.rect.height() <= ONE_LINE)
+}
+
+/// A field of the app's first window with a text that is not given yet.
+#[cfg(test)]
+pub(crate) fn draft_for_test() -> Vec<Draft> {
+    vec![Draft { at: ViewportId::ROOT, field: Id::NULL, typed: true }]
 }
 
 fn has_field(ctx: &Context) -> bool {
@@ -82,8 +120,7 @@ pub(crate) fn ground(ui: &Ui) -> Ground {
     keep_close_key(ui);
     let ctx = ui.ctx();
     let entered = ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
-    let one_line = || ctx.memory(|memory| memory.focused()).and_then(|at| ctx.read_response(at)).is_some_and(|at| at.rect.height() <= ONE_LINE);
-    let returns = entered && (ctx.text_edit_focused() || crate::apart::text_field(ctx)) && one_line();
+    let returns = entered && (ctx.text_edit_focused() || crate::apart::text_field(ctx)) && one_line(ctx);
     // Under all the content, so that a click on any control is that control's.
     Ground { ground: ui.interact(ui.max_rect(), ui.id().with("ground"), Sense::click()), returns }
 }
@@ -103,7 +140,7 @@ impl App {
         if self.finished {
             return false;
         }
-        let typed = |window: &crate::window::Window| {
+        let typed = |window: &Window| {
             !window.parts.held_texts().is_empty()
                 || match after {
                     After::ClosePart(part) => window.viewports.get(part).is_some_and(|at| window.typing.contains(at)),
@@ -111,7 +148,7 @@ impl App {
                 }
         };
         let needed = match after {
-            After::Leave(_) => self.all().any(typed),
+            After::Leave(_) | After::Nothing => self.all().any(typed),
             After::CloseFront | After::ClosePart(_) => typed(&self.window),
         };
         if needed {
@@ -138,6 +175,7 @@ impl App {
             After::CloseFront => crate::rows::close_front(self),
             After::ClosePart(part) => self.close_part(part),
             After::Leave(then) => self.leave(then),
+            After::Nothing => {}
         }
         self.finished = false;
         self.ctx.request_repaint_of(ViewportId::ROOT);

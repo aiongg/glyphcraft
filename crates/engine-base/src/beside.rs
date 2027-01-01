@@ -42,6 +42,16 @@ pub struct BesideEnded {
     result: Result<Value>,
 }
 
+impl BesideEnded {
+    /// Whether a glyph the document had is not there any more by its name.
+    pub fn loses_names(&self) -> bool {
+        let Some(after) = self.after.as_ref().filter(|after| self.result.is_ok() && !Arc::ptr_eq(&after.font, &self.before.font)) else {
+            return false;
+        };
+        self.before.font.glyphs.iter().any(|glyph| after.font.glyph(&glyph.name).is_none())
+    }
+}
+
 impl Beside {
     /// The document it is a copy of.
     pub fn document(&self) -> u64 {
@@ -113,6 +123,14 @@ impl Session {
     /// Whether [`Session::end_beside`] can be called now: not in the middle of a command.
     pub fn can_end_beside(&self) -> bool {
         self.depth == 0 && self.batch.is_none()
+    }
+
+    /// Refuses changes of the document `id` as while a command works on a copy of it, until [`Session::forget_beside`]: a host learns
+    /// what work is about by what is refused of it.
+    pub fn keep_away(&mut self, id: u64) {
+        if !self.is_away(id) {
+            self.away.push(id);
+        }
     }
 
     /// The command on the copy of the document `id` left no result: the document stays as it is and can be changed again.

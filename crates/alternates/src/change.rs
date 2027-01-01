@@ -54,10 +54,10 @@ pub fn run(cx: &Cx<'_>, coming: &Coming, key: Key, label: &'static str, mut step
             (step.get("command")?.as_str()?.to_owned(), step.get("params")?.clone())
         };
         let before = session.active().map(newest);
-        let refused = session.refused_away();
+        let refused = (session.refused_away(), session.refused_held());
         let done = session.execute(&command, &params);
         // Nothing came of it yet.
-        if stand.comes_again && session.refused_away() != refused {
+        if stand.comes_again && (session.refused_away(), session.refused_held()) != refused {
             return None;
         }
         let made = session.active().map(newest).filter(|made| before != Some(*made));

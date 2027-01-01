@@ -401,7 +401,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
                 });
                 apart::keep(ui, &mut window.clips);
                 apart::note_field(ui, &mut window.fields);
-                finishing::note(ui.ctx(), &mut window.typing, &mut window.typed_lately);
+                finishing::note(ui.ctx(), window);
             });
             false
         }));

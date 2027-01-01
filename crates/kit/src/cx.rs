@@ -21,6 +21,15 @@ pub const FULL_SCREEN: &str = "view.enter-full-screen";
 /// Why the pair at the cursor can't be kerned.
 pub const TWO_MASTERS: &str = "These letters are in two masters. Kerning belongs to one master.";
 
+thread_local! {
+    static GIVEN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a part gave what was typed in its field with [`Cx::typed`] since the last call.
+pub fn take_given() -> bool {
+    GIVEN.take()
+}
+
 /// Something the shell does after the window is drawn.
 pub enum Ask {
     /// An engine command.
@@ -460,6 +469,7 @@ impl<'a> Cx<'a> {
     /// or begins with something else than a command that names its glyphs. `about` says what it is for: when a command beside the
     /// window changes that, what was typed is left out and the window says so.
     pub fn typed(&self, about: About, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + Clone + 'static) {
+        GIVEN.set(true);
         self.ask(Ask::Typed(about, Box::new(work)));
     }
 

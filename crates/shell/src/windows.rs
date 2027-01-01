@@ -484,7 +484,7 @@ impl App {
         let list = ctx.memory(|memory| memory.focused().is_some() && memory.focus_lock_filter().is_some_and(|filter| filter.vertical_arrows));
         self.window.list_has_keys = list && !ctx.text_edit_focused();
         apart::note_field(ui, &mut self.window.fields);
-        finishing::note(ctx, &mut self.window.typing, &mut self.window.typed_lately);
+        finishing::note(ctx, &mut self.window);
         pressed
     }
 

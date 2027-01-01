@@ -14,7 +14,7 @@ use glyphcraft_kit::controls::{check, clip_free, fresh, icon_button, no_cut, pic
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::beside::About;
 use glyphcraft_kit::message::sign_at;
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Stand, Value, gap, json, size};
 use glyphcraft_widgets::fields::{Cursor, Line, Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form::{LABEL, note, row, tall_row, warn};
@@ -61,7 +61,7 @@ impl Hand {
     /// where a command needs the answer of the one before.
     pub fn work(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<(), String> + Clone + 'static) {
         let said = Rc::clone(&self.0);
-        cx.work(move |session, _, _| keep(&said, session, |session| Said { words: work(session).err().unwrap_or_default(), done: false }));
+        cx.work(move |session, _, stand| keep(&said, session, stand, |session| Said { words: work(session).err().unwrap_or_default(), done: false }));
     }
 
     /// Runs a command for a text that is given later than it was typed, after a pause or when the page goes. The font can take it
@@ -70,9 +70,9 @@ impl Hand {
         let said = Rc::clone(&self.0);
         let way = Rc::new(());
         let underway = Underway(Rc::downgrade(&way));
-        cx.typed(About::of(command, &params), move |session, _, _| {
+        cx.typed(About::of(command, &params), move |session, _, stand| {
             let mut left_out = None;
-            keep(&said, session, |session| {
+            keep(&said, session, stand, |session| {
                 let words = session.execute(command, &params).err().map(|e| glyphcraft_kit::plain(&e)).unwrap_or_default();
                 left_out = (!words.is_empty()).then(|| format!("What you typed was left out: {words}"));
                 Said { words, done: false }
@@ -93,8 +93,8 @@ impl Hand {
     /// As [`Hand::work`], for work that gives what else came of it.
     pub fn work_and_tell(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<String, String> + Clone + 'static) {
         let said = Rc::clone(&self.0);
-        cx.work(move |session, _, _| {
-            keep(&said, session, |session| match work(session) {
+        cx.work(move |session, _, stand| {
+            keep(&said, session, stand, |session| match work(session) {
                 Ok(words) => Said { words, done: true },
                 Err(words) => Said { words, done: false },
             })
@@ -121,11 +121,12 @@ impl Hand {
     }
 }
 
-/// Keeps what `work` says. What is refused because a command works on the font says nothing: the message of that command does.
-fn keep(said: &RefCell<Said>, session: &mut Session, work: impl FnOnce(&mut Session) -> Said) -> Option<String> {
-    let refused = session.refused_away();
+/// Keeps what `work` says. What is refused because a command works on the font says nothing, as the message of that command does,
+/// and neither does what is done again later.
+fn keep(said: &RefCell<Said>, session: &mut Session, stand: &Stand, work: impl FnOnce(&mut Session) -> Said) -> Option<String> {
+    let (away, held) = (session.refused_away(), session.refused_held());
     let words = work(session);
-    if session.refused_away() == refused {
+    if session.refused_away() == away && !(stand.comes_again && session.refused_held() != held) {
         *said.borrow_mut() = words;
     }
     None

@@ -702,15 +702,16 @@ impl App {
         }
     }
 
-    /// Does `work`, then what it gives. `false` when the engine refused a part of it because of a command that works on the font:
-    /// nothing follows then.
+    /// Does `work`, then what it gives. `false` when the engine refused a part of it because of a command that works on the font, or
+    /// work that is done again later because of a drag or a preview: nothing follows then.
     pub(crate) fn work_then(&mut self, work: Box<dyn Again<Next>>) -> bool {
-        let refused = self.session.refused_away();
+        let (refused, held) = (self.session.refused_away(), self.session.refused_held());
         let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
         let then = work.run(&mut self.session, desk, &mut self.window.stand);
         self.note_opened(self.window.font);
         self.follow_changes();
-        let done = self.session.refused_away() == refused;
+        let held = self.window.stand.comes_again && self.session.refused_held() != held;
+        let done = self.session.refused_away() == refused && !held;
         if done {
             self.with_cx(then);
         }
