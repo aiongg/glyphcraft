@@ -62,6 +62,7 @@ mod background_layers;
 mod background_letters;
 mod base;
 mod batch_cancel;
+mod beside;
 mod bitmap_edit;
 mod bitmap_open;
 mod bitmap_region;

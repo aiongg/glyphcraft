@@ -28,6 +28,48 @@ const SAY: Duration = Duration::from_secs(1);
 const LOOK: Duration = Duration::from_millis(60);
 /// For so many frames after a field had the keys, what is asked for may be what was typed in it.
 const TYPED: u8 = 3;
+/// With more glyphs than this a command of [`ON_MANY`] runs beside the window.
+const MANY: usize = 50;
+/// Commands that change nothing but the glyphs they are given and what is made of those, in the font alone. One that keeps
+/// something for the app, as Copy does, or opens a font would lose that on a copy.
+const ON_MANY: [&str; 36] = [
+    "glyph.addSmallCaps",
+    "glyph.addSubSuperscripts",
+    "glyph.decomposeGlyph",
+    "glyph.duplicateGlyph",
+    "glyph.removeGlyph",
+    "glyph.resetAnchors",
+    "glyph.resetAnchorsForAllMasters",
+    "glyph.setAnchors",
+    "glyph.setAnchorsForAllMasters",
+    "glyph.updateGlyphInfo",
+    "glyph.updateMetrics",
+    "glyph.updateMetricsForAllMasters",
+    "path.addExtremes",
+    "path.addInflections",
+    "path.addSelectionToBackground",
+    "path.clearBackground",
+    "path.clearLayer",
+    "path.clearLayerForAllMasters",
+    "path.convertToCubic",
+    "path.convertToQuadratic",
+    "path.correctPathDirection",
+    "path.correctPathDirectionForAllMasters",
+    "path.expandOutline",
+    "path.expandOutlineForAllMasters",
+    "path.forceExtremes",
+    "path.removeOverlap",
+    "path.removeOverlapForAllMasters",
+    "path.reverseContours",
+    "path.reverseContoursForAllMasters",
+    "path.roundCoordinates",
+    "path.roundCoordinatesForAllMasters",
+    "path.selectionToBackground",
+    "path.simplify",
+    "path.swapWithBackground",
+    "path.tidyUpPaths",
+    "path.tidyUpPathsForAllMasters",
+];
 /// How much longer than the part that is counted the rest of a command takes, for the same share of the ring.
 const AFTER: f64 = 1.25;
 
@@ -109,6 +151,18 @@ pub(crate) struct Shown {
     pub stops: bool,
 }
 
+/// What the app does with the answer of a command in the window in hand. Not called after a stop.
+type Done = Box<dyn FnOnce(&mut App, Result<Value, EngineError>)>;
+
+/// What is to run beside the window, as in [`Slow`].
+struct Job {
+    name: String,
+    command: &'static str,
+    several: bool,
+    counted: f64,
+    run: Box<dyn FnOnce(&mut engine::BaseSession) -> Result<Value, EngineError> + Send>,
+}
+
 struct Working {
     whose: Whose,
     font: u64,
@@ -116,7 +170,7 @@ struct Working {
     ended: Receiver<BesideEnded>,
     token: Arc<work::Token>,
     ring: Ring,
-    then: SlowThen,
+    then: Done,
     /// The window in which it was stopped.
     stopped: Option<u64>,
 }
@@ -207,16 +261,32 @@ impl App {
 
     /// Runs a command beside the window, on the font of the window in hand.
     pub(crate) fn begin_slow(&mut self, slow: Slow) {
+        let Slow { name, command, several, counted, run, then } = slow;
+        self.begin_work(Job { name, command, several, counted, run }, Box::new(|app, done| app.say_done(then, done)));
+    }
+
+    /// Runs the command `command` of the engine beside the window when `params` name so many glyphs that it can take long, and
+    /// gives `then` the answer. `false` when it is to run as any other.
+    pub(crate) fn begin_many(&mut self, command: &str, params: &Value, then: impl FnOnce(&mut App, Result<Value, EngineError>) + 'static) -> bool {
+        let many = params.get("glyphs").and_then(Value::as_array).is_some_and(|glyphs| glyphs.len() > MANY);
+        let Some(spec) = engine::find_command(command).filter(|spec| many && ON_MANY.contains(&spec.id)) else { return false };
+        let (command, params) = (spec.id, params.clone());
+        let run = Box::new(move |session: &mut engine::BaseSession| session.execute(command, &params));
+        self.begin_work(Job { name: spec.label.to_owned(), command, several: false, counted: 1.0, run }, Box::new(then));
+        true
+    }
+
+    fn begin_work(&mut self, job: Job, then: Done) {
         let whose = self.whose();
         let Some(font) = whose.font else { return };
         if self.is_busy(whose.font) {
             return self.show_work(whose.font);
         }
-        let Slow { name, command, several, counted, run, then } = slow;
+        let Job { name, command, several, counted, run } = job;
         // The browser has no threads.
         if cfg!(target_arch = "wasm32") {
             let done = if several { self.session.one_step(&name, run) } else { run(&mut self.session) };
-            return self.say_done(then, done);
+            return then(self, done);
         }
         if self.session.active().is_none_or(|doc| doc.id != font) {
             return;
@@ -259,9 +329,17 @@ impl App {
 
     /// Does what is left of a command in the window in hand.
     fn say_done(&mut self, then: SlowThen, done: Result<Value, EngineError>) {
-        let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
-        if let Some(words) = then(done, desk, &mut self.window.stand) {
-            self.window.say = words;
+        match then {
+            SlowThen::Say(then) => {
+                let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
+                if let Some(words) = then(done, desk, &mut self.window.stand) {
+                    self.window.say = words;
+                }
+            }
+            SlowThen::Ask(then) => {
+                let then = then(done, &mut self.window.stand);
+                self.with_cx(then);
+            }
         }
     }
 
@@ -285,7 +363,7 @@ impl App {
         let window = if there { Some(whose.window) } else { self.window_of(font) };
         // Its window was closed: another one of the font says it.
         if window.is_some_and(|window| self.turn_to(window)) {
-            self.act(&name, |app| app.say_done(then, done));
+            self.act(&name, |app| then(app, done));
             self.turn_to(here);
         }
     }
@@ -346,15 +424,16 @@ impl App {
     }
 
     /// Keeps `ask` for later when it may be what was typed in a field while a command works on the font; gives it back when it
-    /// isn't. `waited`: one before it waits, so that it has to as well.
-    pub(crate) fn wait_typed(&mut self, ask: Ask, waited: &mut bool) -> Option<Ask> {
-        if !self.is_busy(self.window.font) || (self.window.typed_lately == 0 && self.window.typing.is_empty()) {
+    /// isn't. `waited`: one before it waits, so that it has to as well. `behind`: it was asked for together with the command
+    /// that runs, to be done after it.
+    pub(crate) fn wait_typed(&mut self, ask: Ask, waited: &mut bool, behind: bool) -> Option<Ask> {
+        if !self.is_busy(self.window.font) || (!behind && self.window.typed_lately == 0 && self.window.typing.is_empty()) {
             return Some(ask);
         }
         let edits = |command: &str| engine::find_command(command).is_some_and(|spec| spec.journal) && !engine::view_state::is_view_command(command);
         let waits = match &ask {
             Ask::Run(command, _) | Ask::Enter(_, command, _) => edits(command),
-            Ask::Work(_) | Ask::WorkThen(_) => true,
+            Ask::Work(_) | Ask::WorkThen(_) | Ask::Slow(_) => true,
             Ask::Desk(_) => *waited,
             _ => false,
         };
@@ -362,6 +441,7 @@ impl App {
         *waited = true;
         let was = Arc::clone(&doc.font);
         let about = match &ask {
+            _ if behind => BTreeSet::new(),
             Ask::Run(_, params) | Ask::Enter(_, _, params) => named(params),
             // What it is about can't be read: the letter one works in, or the glyphs that are selected.
             _ => self.read(|cx| match cx.tab().and_then(|tab| tab.open_letter()) {
@@ -467,4 +547,96 @@ fn named(params: &Value) -> BTreeSet<String> {
     let one = ["glyph", "name"].iter().filter_map(|key| params.get(key)?.as_str());
     let many = params.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
     one.chain(many).map(str::to_owned).collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use glyphcraft_kit::json;
+
+    use super::*;
+
+    /// A new font in a window, and a command on it that runs until the sender goes or is used.
+    fn busy() -> (App, Whose, std::sync::mpsc::Sender<()>) {
+        let mut app = App::for_test();
+        app.session.execute("file.new", &json!({})).unwrap();
+        app.settle();
+        let font = app.session.active().unwrap().id;
+        let window = app.window_of(font).unwrap();
+        assert!(app.turn_to(window));
+        app.session.execute("glyph.addGlyphs", &json!({"text": "typed.one typed.two", "keepNames": true})).unwrap();
+        app.follow_changes();
+        let (go, wait) = channel::<()>();
+        let slow = Slow::new("Slow", "glyph.newGlyph", Value::Null);
+        let run = move |session: &mut engine::BaseSession| {
+            let _ = wait.recv();
+            session.execute("glyph.setNote", &json!({"glyph": "typed.two", "note": "made"}))?;
+            session.execute("glyph.newGlyph", &json!({"name": "made"}))
+        };
+        app.begin_slow(Slow { several: true, run: Box::new(run), ..slow });
+        assert!(app.is_busy(Some(font)));
+        (app, Whose { window, font: Some(font) }, go)
+    }
+
+    fn finish(app: &mut App) {
+        let began = Instant::now();
+        while !app.works.is_empty() && began.elapsed() < Duration::from_secs(20) {
+            app.end_works();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.works.is_empty(), "the command never ended");
+    }
+
+    fn note(app: &App, name: &str) -> String {
+        app.session.font().unwrap().glyph(name).unwrap().info.note.clone()
+    }
+
+    /// What is typed while a command runs is in the font after it, and dropped with a message where the command changed the
+    /// same glyph. A click is refused: nothing of it comes later.
+    #[test]
+    fn what_is_typed_during_a_command_waits_for_it() {
+        let (mut app, _, go) = busy();
+        let typed = |name: &str| Ask::Run("glyph.setNote", json!({"glyph": name, "note": "typed"}));
+        let mut waited = false;
+        let click = app.wait_typed(typed("typed.one"), &mut waited, false);
+        app.act("a click", |app| app.carry_out_one(click.unwrap()));
+        assert_eq!((note(&app, "typed.one"), app.works.later.len()), (String::new(), 0));
+
+        app.window.typed_lately = TYPED;
+        for name in ["typed.one", "typed.two"] {
+            assert!(app.wait_typed(typed(name), &mut waited, false).is_none());
+        }
+        go.send(()).unwrap();
+        finish(&mut app);
+        assert_eq!(note(&app, "typed.one"), "typed");
+        assert_eq!(note(&app, "typed.two"), "made");
+        assert!(app.window.say.contains("typed.two"), "{}", app.window.say);
+    }
+
+    /// Save and Quit wait for a command, also for one that is stopped: then the file has the font without it, and the app ends.
+    #[test]
+    fn save_and_quit_wait_for_a_command() {
+        for stopped in [false, true] {
+            let (mut app, whose, go) = busy();
+            let path = std::env::temp_dir().join(format!("glyphcraft-working-{}-{stopped}.glyphcraft", std::process::id()));
+            app.file_command(whose, "file.saveAs", json!({"path": path.to_string_lossy()}));
+            app.leave(Then::Quit);
+            assert!(!app.gone && !path.exists());
+            if stopped {
+                app.stop_work();
+            }
+            go.send(()).unwrap();
+            let began = Instant::now();
+            while !app.gone && began.elapsed() < Duration::from_secs(20) {
+                app.end_works();
+                app.end_saves();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(app.gone, "the app stayed");
+            let mut again = engine::Session::new();
+            again.execute("file.open", &json!({"path": path})).unwrap();
+            assert_eq!(again.font().unwrap().glyph("made").is_none(), stopped);
+            std::fs::remove_file(path).unwrap();
+        }
+    }
 }

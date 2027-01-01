@@ -7,6 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use craft::keymap::Mods;
 use craft::ui::menu::Alternate;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_kit::engine::EngineError;
 use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Front, Value, json, plain};
@@ -309,9 +310,23 @@ impl App {
         let (id, empty) = (run.get("command").and_then(Value::as_str).unwrap_or(command), json!({}));
         let together = chosen.together(id, run.get("params"));
         let params = together.as_ref().or(run.get("params")).unwrap_or(&empty);
+        let (own, with) = (id.to_owned(), params.clone());
+        let then = move |app: &mut App, done: Result<Value, EngineError>| match done {
+            Ok(reply) => app.after_commanded(&own, &with, &reply),
+            Err(e) => app.window.say = plain(&e),
+        };
+        if self.begin_many(id, params, then) {
+            return Ok(());
+        }
         let reply = self.execute(id, params)?;
-        self.say_after(&reply);
-        self.offer_all_masters(id, params, &reply);
+        self.after_commanded(id, params, &reply);
+        Ok(())
+    }
+
+    /// Says what came of a command, and selects what it left selected.
+    fn after_commanded(&mut self, command: &str, params: &Value, reply: &Value) {
+        self.say_after(reply);
+        self.offer_all_masters(command, params, reply);
         // Nodes and shapes have other places after many commands: the reply says where the selected ones are.
         if let Front::Tab(tab) = self.window.stand.front
             && let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok())
@@ -320,7 +335,6 @@ impl App {
             tab.selection = selection;
         }
         self.ctx.request_repaint();
-        Ok(())
     }
 
     /// A button beside what the foot says when `command` changed one master so that the masters no longer match: it takes the

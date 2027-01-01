@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glyphcraft_kit::cx::SlowThen;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer};
 use glyphcraft_kit::{Cx, Slow, Ui, Value, plain};
@@ -199,7 +200,7 @@ impl Preview {
                 }
                 Ok(Value::Null)
             }),
-            then: Box::new(move |done, _, _| done.err().map(|e| plain(&e)).or(words)),
+            then: SlowThen::Say(Box::new(move |done, _, _| done.err().map(|e| plain(&e)).or(words))),
         });
         true
     }

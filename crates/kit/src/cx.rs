@@ -100,8 +100,15 @@ pub struct Slow {
     pub then: SlowThen,
 }
 
-/// What is done with the answer, and what the window says. Not called after a stop.
-pub type SlowThen = Box<dyn FnOnce(Result<Value, EngineError>, &mut Desk, &mut Stand) -> Option<String>>;
+/// What is done with the answer. Not called after a stop.
+pub enum SlowThen {
+    /// Gives what the window says.
+    Say(SlowSay),
+    /// Gives what is asked for next.
+    Ask(Box<dyn FnOnce(Result<Value, EngineError>, &mut Stand) -> Then>),
+}
+
+type SlowSay = Box<dyn FnOnce(Result<Value, EngineError>, &mut Desk, &mut Stand) -> Option<String>>;
 
 impl Slow {
     /// One command, which counts all of its work and says nothing but why it failed.
@@ -113,14 +120,20 @@ impl Slow {
             several: false,
             counted: 1.0,
             run: Box::new(run),
-            then: Box::new(|done, _, _| done.err().map(|e| plain(&e))),
+            then: SlowThen::Say(Box::new(|done, _, _| done.err().map(|e| plain(&e)))),
         }
     }
 
     /// Does `then` with the answer.
     #[must_use]
     pub fn then(self, then: impl FnOnce(Result<Value, EngineError>, &mut Desk, &mut Stand) -> Option<String> + 'static) -> Slow {
-        Slow { then: Box::new(then), ..self }
+        Slow { then: SlowThen::Say(Box::new(then)), ..self }
+    }
+
+    /// Asks for what `then` gives for the answer.
+    #[must_use]
+    pub fn then_ask(self, then: impl FnOnce(Result<Value, EngineError>, &mut Stand) -> Then + 'static) -> Slow {
+        Slow { then: SlowThen::Ask(Box::new(then)), ..self }
     }
 }
 

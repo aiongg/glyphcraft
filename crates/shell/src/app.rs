@@ -504,9 +504,9 @@ impl App {
 
     /// Carries out what the parts of the window in hand asked for, in order.
     fn carry_out(&mut self, asks: Vec<Ask>) {
-        let mut waited = false;
+        let (mut waited, free) = (false, !self.is_busy(self.window.font));
         for ask in asks {
-            let Some(ask) = self.wait_typed(ask, &mut waited) else { continue };
+            let Some(ask) = self.wait_typed(ask, &mut waited, free) else { continue };
             let name = match &ask {
                 Ask::Run(command, _) | Ask::Enter(_, command, _) => (*command).to_owned(),
                 Ask::Live(Live::Preview(command, _)) => command.clone(),
@@ -611,13 +611,22 @@ impl App {
             return;
         }
         match ask {
-            Ask::Run(command, params) => match self.execute(command, &params) {
-                Ok(answer) => {
-                    self.pick_made(&answer);
-                    self.say_after(&answer);
+            Ask::Run(command, params) => {
+                let then = |app: &mut App, done: Result<Value, engine::EngineError>| match done {
+                    Ok(answer) => app.say_after(&answer),
+                    Err(e) => app.window.say = plain(&e),
+                };
+                if self.begin_many(command, &params, then) {
+                    return;
                 }
-                Err(e) => self.window.say = e,
-            },
+                match self.execute(command, &params) {
+                    Ok(answer) => {
+                        self.pick_made(&answer);
+                        self.say_after(&answer);
+                    }
+                    Err(e) => self.window.say = e,
+                }
+            }
             Ask::Live(live) => {
                 let done = match live {
                     Live::Begin(label) => self.session.begin(&label),

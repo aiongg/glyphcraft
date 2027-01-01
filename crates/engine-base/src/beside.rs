@@ -55,9 +55,10 @@ impl Beside {
             .unwrap_or_else(|panic| Err(EngineError::Internal(format!("`{}` failed unexpectedly: {panic}", self.command))));
         drop(level);
         let result = work::or_cancelled(result).and_then(|reply| work::seal().map(|()| reply));
+        let id = self.before.id;
         BesideEnded {
             before: self.before,
-            after: self.session.docs.pop(),
+            after: self.session.docs.into_iter().find(|doc| doc.id == id),
             command: self.command,
             ran: std::mem::take(&mut self.session.journal),
             result,
