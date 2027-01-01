@@ -1,12 +1,13 @@
 //! The shape whose row the pointer is on in Layers, which the canvas marks.
 
 use egui::{Context, Id};
+use glyphcraft_engine::model::LayerSide;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pointed {
     pub glyph: String,
     pub layer: String,
-    pub background: bool,
+    pub side: LayerSide,
     /// The place of the shape in its drawing.
     pub shape: usize,
 }

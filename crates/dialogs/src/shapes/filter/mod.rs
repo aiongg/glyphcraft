@@ -84,9 +84,9 @@ fn open(cx: &Cx<'_>, row: &'static str) {
     cx.open("23.1.1");
 }
 
-/// A filter changes the letters selected, in the drawing worked on: the one in front, or the background.
+/// A filter changes the letters selected, in the drawing worked on: the one in front, or the background. A mask is none.
 fn state(cx: &Cx<'_>) -> RowState {
-    if has_letters(cx) { RowState::ON } else { RowState::OFF }
+    if has_letters(cx) && !cx.in_mask() { RowState::ON } else { RowState::OFF }
 }
 
 /// Hatch copies the drawing to the background before it changes it.

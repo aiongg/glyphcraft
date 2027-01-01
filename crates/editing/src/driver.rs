@@ -492,6 +492,12 @@ impl ToolSession {
         });
     }
 
+    /// Nothing is selected then, nor the picture, a width point or an instruction.
+    pub fn deselect_all(&mut self, session: &mut Session) {
+        self.handles.reset();
+        self.set_selection(session, Selection::new());
+    }
+
     /// Replaces the selection by `selection`, keeping only the addresses the edited layer has and shows.
     pub fn set_selection(&mut self, session: &mut Session, mut selection: Selection) -> Report {
         let before = self.seen();

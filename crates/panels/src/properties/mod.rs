@@ -1,6 +1,7 @@
 //! 20.2 Properties: what belongs to the thing one has selected and doesn't stand in the control bar. At the top a small picture
 //! of it and its name, under them only the fields that apply.
 
+mod adjustment;
 mod anchor;
 mod attached;
 mod background;
@@ -40,6 +41,7 @@ pub struct Properties {
     places: form::Places,
     attached: attached::Attached,
     image: image::Images,
+    adjustment: adjustment::Adjustments,
     background: background::Source,
     handle: handle::Handles,
     widths: path::Widths,
@@ -57,6 +59,7 @@ enum About<'a> {
     /// A corner component, cap component or brush picked in Layers.
     Attached(&'a Layer),
     Picture,
+    Adjustment(adjustment::Chosen<'a>),
     Anchors,
     /// Nothing selected in a form of a letter.
     Form(&'a str),
@@ -140,6 +143,7 @@ impl Properties {
                 self.attached.show(ui, cx, (glyph, layer), &hints, &[], several);
             }
             About::Picture => self.image.show(ui, cx, glyph, layer),
+            About::Adjustment(chosen) => self.adjustment.show(ui, cx, chosen),
             About::Anchors => {
                 let names: Vec<String> = selection.anchors.iter().cloned().collect();
                 let name = match names.as_slice() {
@@ -240,8 +244,11 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
     });
     let Some((glyph, layer)) = open else { return About::Nothing };
     let (selection, behind) = (&tab.selection, cx.in_background());
-    if cx.stand.picture && selection.is_empty() && layer.info.image.is_some() {
+    if cx.stand.picture && selection.is_empty() && !cx.in_mask() && layer.image_on(cx.side()).is_some() {
         return About::Picture;
+    }
+    if let Some(chosen) = cx.stand.adjustment.as_ref().filter(|_| selection.is_empty()).and_then(|one| adjustment::Chosen::of(cx, one, &layer.id)) {
+        return About::Adjustment(chosen);
     }
     if let Some(place) = cx.stand.width_point.filter(|_| selection.is_empty() && !behind)
         && let Some(Shape::Path(path)) = layer.shapes.get(place.0)
@@ -249,11 +256,7 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
     {
         return About::Width(width::Chosen { glyph, layer, place, point });
     }
-    let shapes: &[Shape] = match &layer.info.background {
-        Some(background) if behind => &background.shapes,
-        _ if behind => &[],
-        _ => &layer.shapes,
-    };
+    let shapes: &[Shape] = layer.parts(cx.side()).shapes;
     let chosen = || selection.shapes.iter().copied().chain(selection.points.iter().map(|point| point.0));
     let mut paths: Vec<usize> = chosen().filter(|at| matches!(shapes.get(*at), Some(Shape::Path(_)))).collect();
     paths.sort_unstable();

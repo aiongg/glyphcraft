@@ -8,7 +8,9 @@ use glyphcraft_kit::engine::model::attach::{hint_origin, is_attachment, is_brush
 use glyphcraft_kit::engine::model::backgrounds::{BACKGROUND_NAME, KEPT, SHAPE_NAME};
 use glyphcraft_kit::engine::model::corner::is_corner;
 use glyphcraft_kit::engine::model::fc_keys::CONTOUR_NAME;
-use glyphcraft_kit::engine::model::{Family, Hint, Image, Layer, LayerSide, Path, Shape};
+use glyphcraft_kit::engine::model::{Adjustment, AdjustmentKind, Family, Hint, Image, Layer, LayerSide, Path, Shape};
+use glyphcraft_widgets::adjustments;
+use glyphcraft_widgets::fields::trimmed;
 
 use glyphcraft_tools::ShapeId;
 
@@ -23,15 +25,18 @@ pub(super) struct Place {
     /// The id of the layer.
     pub layer: String,
     pub background: bool,
+    /// The mask of the picture there. No row lies in it.
+    pub mask: bool,
 }
 
 impl Place {
     pub fn front(layer: &str) -> Place {
-        Place { layer: layer.to_owned(), background: false }
+        Place { layer: layer.to_owned(), background: false, mask: false }
     }
 
     pub fn side(&self) -> LayerSide {
-        if self.background { LayerSide::Background } else { LayerSide::Foreground }
+        let of = if self.background { LayerSide::Background } else { LayerSide::Foreground };
+        if self.mask { of.of_mask() } else { of }
     }
 }
 
@@ -53,6 +58,8 @@ pub(super) enum Key {
     Attached(Place, usize),
     /// The picture placed in a drawing.
     Picture(Place),
+    /// An adjustment of that picture, by its number on the page.
+    Adjustment(Place, u32),
     /// An axis of a glyph that is used as a component.
     Axis(String),
 }
@@ -83,6 +90,8 @@ pub(super) enum What<'a> {
     Shape(&'a Shape),
     Attached(&'a Hint),
     Picture(&'a Image),
+    /// With its place among the adjustments of the page, the first one applied first.
+    Adjustment(Adjustment, usize),
     Axis,
 }
 
@@ -106,10 +115,9 @@ impl Line<'_> {
         match (&self.key, &self.what) {
             (Key::Layer(_), What::Master(_, None)) => None,
             (Key::Layer(layer), _) => Some(Place::front(layer)),
-            (Key::Background(layer), _) => Some(Place { layer: layer.clone(), background: true }),
-            (Key::Anchors(place) | Key::Anchor(place, _) | Key::Shape(place, _) | Key::Attached(place, _) | Key::Picture(place), _) => {
-                Some(place.clone())
-            }
+            (Key::Background(layer), _) => Some(Place { background: true, ..Place::front(layer) }),
+            (Key::Anchors(place) | Key::Anchor(place, _) | Key::Shape(place, _) | Key::Attached(place, _), _) => Some(place.clone()),
+            (Key::Picture(place) | Key::Adjustment(place, _), _) => Some(place.clone()),
             (Key::Set(_) | Key::Versions(_) | Key::Axis(_), _) => None,
         }
     }
@@ -420,7 +428,8 @@ impl<'a> Tree<'_, 'a> {
 
     /// The shapes of one side of a drawing, the front one on top, and its anchors. Tells whether there are any.
     fn side(&mut self, layer: &'a Layer, background: bool, depth: u8, apart: bool, wanted: bool) -> bool {
-        let place = Place { layer: layer.id.clone(), background };
+        let here = self.here;
+        let place = Place { background, ..Place::front(&layer.id) };
         let parts = layer.parts(place.side());
         let (hints, image): (&'a [Hint], Option<&'a Image>) = match layer.info.background.as_ref() {
             Some(held) if background => (&held.hints, held.image.as_ref()),
@@ -458,7 +467,22 @@ impl<'a> Tree<'_, 'a> {
             }
         }
         if let Some(image) = picture {
-            self.lines.push(line(Key::Picture(place.clone()), What::Picture(image), depth, picture_name(image)));
+            let steps = here.font.adjustments_of(image);
+            let key = Key::Picture(place.clone());
+            let open = (!steps.is_empty()).then(|| self.is_open(&key, true));
+            // It is never in the font, but what one looks at while drawing: its name stands as that of a shape.
+            let of = |key: Key, what: What<'a>, depth: u8, text: String| Line {
+                apart: apart || !layer.exports_image(),
+                face: Face::Plain,
+                ..line(key, what, depth, text)
+            };
+            self.lines.push(Line { open, ..of(key, What::Picture(image), depth, stem(&picture_name(image)).to_owned()) });
+            // The last one applied lies on top.
+            for (at, one) in steps.into_iter().enumerate().rev().filter(|_| open == Some(true)) {
+                let (key, note) = (Key::Adjustment(place.clone(), one.id), note_of(&one.kind));
+                let text = adjustments::sign(&one.kind).0.to_owned();
+                self.lines.push(Line { note, ..of(key, What::Adjustment(one, at), depth.saturating_add(1), text) });
+            }
         }
         if anchors {
             let key = Key::Anchors(place.clone());
@@ -516,6 +540,20 @@ pub(crate) fn name_of(at: usize, shape: &Shape) -> String {
 fn picture_name(image: &Image) -> String {
     let file = image.path.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).filter(|name| !name.is_empty());
     file.unwrap_or("Picture").to_owned()
+}
+
+/// A file name without its ending.
+fn stem(name: &str) -> &str {
+    name.rsplit_once('.').map(|(stem, _)| stem).filter(|stem| !stem.is_empty()).unwrap_or(name)
+}
+
+/// The numbers of an adjustment.
+fn note_of(kind: &AdjustmentKind) -> String {
+    match kind {
+        AdjustmentKind::Levels { black, white } => format!("{} – {} %", trimmed(black * 100.0, 1), trimmed(white * 100.0, 1)),
+        AdjustmentKind::Straighten { angle, .. } => format!("{}°", trimmed(*angle, 2)),
+        AdjustmentKind::Invert | AdjustmentKind::EvenPaper => String::new(),
+    }
 }
 
 pub(crate) fn attached_name(hint: &Hint) -> String {

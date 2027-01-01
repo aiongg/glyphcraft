@@ -50,6 +50,8 @@ mod curvature;
 mod dimensions;
 mod drop;
 pub mod edit;
+#[cfg(test)]
+mod edit_tests;
 mod editing;
 mod faults;
 mod features;
@@ -113,9 +115,8 @@ fn fit_curve(cx: &Cx<'_>, step: u8) {
     }
     let Some((tab, layer)) = cx.tab().zip(cx.layer()) else { return };
     let Some(glyph) = tab.open_letter().filter(|_| !tab.selection.points.is_empty()) else { return };
-    let side = if cx.in_background() { "background" } else { "foreground" };
     let points = &tab.selection.points;
-    cx.run("fitCurve.applyStep", json!({ "glyph": glyph, "layer": layer, "side": side, "points": points, "step": step }));
+    cx.run("fitCurve.applyStep", json!({ "glyph": glyph, "layer": layer, "side": cx.side().as_str(), "points": points, "step": step }));
 }
 
 /// The menu rows the canvas carries out.
@@ -234,7 +235,6 @@ struct Canvas {
     /// The accents that fit the selected anchors.
     accents: glyphcraft_widgets::Asked,
     faults: faults::Faults,
-    images: images::Images,
     features: features::Shaped,
     level: pairs::Level,
     hints: glyphcraft_widgets::Asked,
@@ -252,6 +252,8 @@ struct Canvas {
     uses: Option<(String, usize)>,
     /// The open letter of the last frame.
     open: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Place)>,
+    /// The letter whose mask was open in the last frame.
+    mask: Option<(glyphcraft_kit::TabId, String)>,
     /// The drawing the selection was last seen in.
     chosen: Option<open::Drawing>,
     /// Where the open letter stood in the window in the last frame.
@@ -329,8 +331,7 @@ pub(crate) fn drags(ui: &egui::Ui) -> bool {
 impl Page<'_> {
     /// The layer of the open letter that is worked on, and its side.
     pub fn drawing(&self, letter: &plan::Letter) -> (String, LayerSide) {
-        let side = if self.cx.in_background() { LayerSide::Background } else { LayerSide::Foreground };
-        (self.cx.layer().unwrap_or(&letter.master).to_owned(), side)
+        (self.cx.layer().unwrap_or(&letter.master).to_owned(), self.cx.side())
     }
 }
 
@@ -567,7 +568,7 @@ impl Part for Canvas {
         } else {
             self.stays = page.worked().and_then(|worked| worked.way).map(|way| way.place());
         }
-        inside::keep(&page);
+        inside::keep(&page, &self.hand, &mut self.mask);
         if !held {
             open::keep_selected(&page, &mut self.chosen);
         }
@@ -631,10 +632,15 @@ impl Part for Canvas {
             if cx.stand.width_point != width {
                 cx.desk(move |_, stand| stand.width_point = width);
             }
+            // A picture that was selected before lets go only now.
+            let taken = selected && !cx.stand.picture;
+            if cx.stand.adjustment.is_some() && (taken || !tab.selection.is_empty() || response.clicked()) {
+                cx.desk(|_, stand| stand.adjustment = None);
+            }
             if cx.stand.picture != selected {
                 cx.desk(move |_, stand| stand.picture = selected);
             }
-            self.images.paint(&inner, &page, selected);
+            images::paint(&inner, &page, selected);
             squares::paint(&inner, &page);
             let pixels = (&mut self.pixels, self.strip.styled.grid);
             open::paint(&inner, &page, &self.hand.borrow(), &self.hints, &self.linked, pixels);

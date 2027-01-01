@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use egui::Modifiers;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
-use glyphcraft_kit::state::{Desk, Drawing, Front, Refused, Stand};
+use glyphcraft_kit::state::{Desk, Drawing, Front, PictureAt, Refused, Stand};
 use glyphcraft_kit::{Cx, Tool, Value, json, plain};
 use glyphcraft_tools::Selection;
+use glyphcraft_widgets::adjustments;
 
 use super::tree::{Key, Line, Place, Sort, What};
 use super::{Here, Layers, editor};
@@ -20,11 +21,16 @@ pub(super) fn at(here: &Here<'_>, place: &Place, mut params: Value) -> Value {
     if let Some(map) = params.as_object_mut() {
         map.insert("glyph".to_owned(), json!(here.glyph.name));
         map.insert("layer".to_owned(), json!(place.layer));
-        if place.background {
-            map.insert("side".to_owned(), json!("background"));
+        if !place.side().is_outline() {
+            map.insert("side".to_owned(), json!(place.side().as_str()));
         }
     }
     params
+}
+
+/// The picture of `place`.
+pub(super) fn picture_at(here: &Here<'_>, place: &Place) -> PictureAt {
+    PictureAt { glyph: here.glyph.name.clone(), layer: place.layer.clone(), background: place.background }
 }
 
 pub(crate) type Step = (&'static str, Value);
@@ -79,7 +85,7 @@ fn go(desk: &mut Desk, stand: &mut Stand, master: &str, place: &Place) {
         && let Some(tab) = desk.tab_mut(id)
     {
         let layer = (place.layer != master).then(|| place.layer.clone());
-        tab.open_drawing(Drawing { layer, background: place.background });
+        tab.open_drawing(Drawing { layer, background: place.background, mask: place.mask });
     }
 }
 
@@ -126,6 +132,9 @@ pub(super) fn select_in(cx: &Cx<'_>, here: &Here<'_>, place: &Place, change: imp
 /// A click on a row: opens its drawing or selects what it stands for.
 pub(super) fn click(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, modifiers: Modifiers) {
     let more = modifiers.command || modifiers.shift;
+    if cx.stand.adjustment.is_some() {
+        cx.desk(|_, stand| stand.adjustment = None);
+    }
     match (&line.key, &line.what) {
         (Key::Layer(master), What::Master(..)) => {
             let master = master.clone();
@@ -191,6 +200,13 @@ pub(super) fn click(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>, line: &Lin
         (Key::Picture(place), _) => {
             select_in(cx, here, place, Selection::clear);
             cx.desk(|_, stand| stand.wish = Some("edit.select-picture"));
+        }
+        (Key::Adjustment(place, id), _) => {
+            // Properties is about the line while the Text tool is on.
+            if cx.tool() == Tool::Text {
+                leave_text(cx);
+            }
+            adjustments::select(cx, picture_at(here, place), *id);
         }
         _ => {}
     }
@@ -329,6 +345,7 @@ pub(super) fn column(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, lock: bool) 
             behind.then(|| cx.is_on(BACKGROUND))
         }
         What::Anchors => (line.place() == Some(here.place())).then(|| cx.is_on(ANCHORS)),
+        What::Adjustment(one, _) => Some(!one.hidden),
         _ => None,
     }
 }
@@ -343,6 +360,10 @@ pub(super) fn set_column(cx: &Cx<'_>, here: &Here<'_>, lines: &[&Line<'_>], lock
         match (&line.key, &line.what) {
             (Key::Shape(_, index), _) => of.or_default().push(*index),
             (Key::Picture(_), _) if lock => steps.push((if on { "image.lock" } else { "image.unlock" }, at(here, &place, json!({})))),
+            // The letter's own value where it has one, else that of the page.
+            (Key::Adjustment(_, id), _) if !lock => {
+                steps.push(("image.setAdjustment", at(here, &place, json!({"adjustment": id, "hidden": !on}))));
+            }
             (_, What::Master(_, Some(layer)) | What::Drawing(layer, _)) if lock => {
                 steps.push(("layers.setLocked", json!({"glyph": here.glyph.name, "layer": layer.id, "locked": on})));
             }
@@ -374,7 +395,7 @@ pub(super) fn set_column(cx: &Cx<'_>, here: &Here<'_>, lines: &[&Line<'_>], lock
         if own.is_empty() {
             continue;
         }
-        let place = Place { layer, background };
+        let place = Place { background, ..Place::front(&layer) };
         if lock {
             steps.push((if on { "path.lockPath" } else { "path.unlockPath" }, at(here, &place, json!({"shapes": own}))));
             continue;
@@ -394,11 +415,14 @@ pub(super) fn set_column(cx: &Cx<'_>, here: &Here<'_>, lines: &[&Line<'_>], lock
 /// ⌥ click: all the others of the same kind go on, or off when one of them is on.
 pub(super) fn set_others(cx: &Cx<'_>, here: &Here<'_>, lines: &[Line<'_>], line: &Line<'_>, lock: bool) {
     let shape = matches!(line.key, Key::Shape(..));
-    let like = |other: &&Line<'_>| {
-        other.key != line.key
-            && if shape { matches!(other.key, Key::Shape(..)) && other.place() == line.place() } else { matches!(other.key, Key::Layer(_)) }
-            && column(cx, here, other, lock).is_some()
+    let adjustment = matches!(line.key, Key::Adjustment(..));
+    let kind = |other: &Line<'_>| match other.key {
+        Key::Shape(..) => shape && other.place() == line.place(),
+        Key::Adjustment(..) => adjustment && other.place() == line.place(),
+        Key::Layer(_) => !shape && !adjustment,
+        _ => false,
     };
+    let like = |other: &&Line<'_>| other.key != line.key && kind(other) && column(cx, here, other, lock).is_some();
     let others: Vec<&Line<'_>> = lines.iter().filter(like).collect();
     let on = others.iter().any(|other| column(cx, here, other, lock) == Some(true));
     set_column(cx, here, &others, lock, !on);
@@ -492,7 +516,7 @@ pub(super) fn put_background(cx: &Cx<'_>, here: &Here<'_>, from: &Place, onto: O
 /// The backgrounds of `master` as they are listed, the one it holds itself first.
 pub(super) fn backgrounds_of(here: &Here<'_>, master: &str) -> Vec<Place> {
     let holds = here.layer(master).is_some_and(|layer| layer.info.background.as_ref().is_some_and(|held| !held.is_empty()));
-    let held = holds.then(|| Place { layer: master.to_owned(), background: true });
+    let held = holds.then(|| Place { background: true, ..Place::front(master) });
     let further = here.drawings(Sort::Background).filter(|layer| layer.master == master && !layer.is_for_all_masters());
     held.into_iter().chain(further.map(|layer| Place::front(&layer.id))).collect()
 }
@@ -558,7 +582,7 @@ pub(super) fn add_color(cx: &Cx<'_>, here: &Here<'_>) {
 
 /// Whether there is nothing in the background that is worked on, so another one would be of no use.
 pub(super) fn in_empty_background(here: &Here<'_>) -> bool {
-    here.background && here.layer(here.open).is_none_or(|layer| layer.info.background.as_ref().is_none_or(|held| held.is_empty()))
+    here.background && !here.mask && here.layer(here.open).is_none_or(|layer| layer.info.background.as_ref().is_none_or(|held| held.is_empty()))
 }
 
 /// Opens a new background. The first one of a drawing is the one it holds itself, which other apps know too.
@@ -567,7 +591,7 @@ pub(super) fn add_background(cx: &Cx<'_>, here: &Here<'_>) {
     let held = layer.is_some_and(|layer| layer.info.background.as_ref().is_some_and(|held| !held.is_empty()));
     let further = here.drawings(Sort::Background).any(|layer| layer.master == here.master && !layer.is_for_all_masters());
     if let Some(layer) = layer.filter(|_| !held && !further) {
-        let (master, place) = (here.master.to_owned(), Place { layer: layer.id.clone(), background: true });
+        let (master, place) = (here.master.to_owned(), Place { background: true, ..Place::front(&layer.id) });
         cx.desk(move |desk, stand| go(desk, stand, &master, &place));
         return;
     }
@@ -603,7 +627,7 @@ pub(super) fn deletion(panel: &Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<V
         if !selection.anchors.is_empty() {
             map.insert("anchors".to_owned(), json!(selection.anchors));
         }
-        if !selection.hints.is_empty() && !here.background {
+        if !selection.hints.is_empty() && here.place().side().is_outline() {
             map.insert("hints".to_owned(), json!(selection.hints));
         }
         (!map.is_empty()).then(|| vec![("edit.delete", at(here, &place, params))])
@@ -613,19 +637,26 @@ pub(super) fn deletion(panel: &Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<V
             let open = || here.layer(here.open).filter(|layer| panel.picked.is_none() && !layer.is_master_layer());
             // The background that is edited, when nothing is selected in it.
             let background = || {
-                let open = panel.picked.is_none() && here.background;
+                let open = panel.picked.is_none() && here.background && !here.mask;
                 open.then(|| vec![("path.clearBackground", json!({"glyph": glyph, "layer": here.open}))])
             };
-            selected().or_else(background).or_else(|| layers(vec![open()?.id.as_str()]))
+            // The mask that is open.
+            let mask = || {
+                let image = Place { mask: false, ..here.place() };
+                here.mask.then(|| vec![("image.deleteMask", at(here, &image, json!({})))])
+            };
+            selected().or_else(mask).or_else(background).or_else(|| layers(vec![open()?.id.as_str()]))
         }
         Some(Key::Layer(id)) => {
             // The drawing of a master goes with its master.
             let layer = here.layer(id).filter(|layer| !layer.is_master_layer());
-            selected().filter(|_| *id == here.open).or_else(|| layers(vec![layer?.id.as_str()]))
+            selected().filter(|_| here.place() == Place::front(id)).or_else(|| layers(vec![layer?.id.as_str()]))
         }
         Some(Key::Background(id)) => {
             let layer = here.layer(id).filter(|layer| layer.info.background.is_some() || (here.background && *id == here.open))?;
-            selected().filter(|_| *id == here.open).or_else(|| Some(vec![("path.clearBackground", json!({"glyph": glyph, "layer": layer.id}))]))
+            selected()
+                .filter(|_| *id == here.open && here.background && !here.mask)
+                .or_else(|| Some(vec![("path.clearBackground", json!({"glyph": glyph, "layer": layer.id}))]))
         }
         Some(Key::Set(range)) if !range.is_empty() => {
             let own = here.glyph.layers.iter().filter(|layer| !layer.is_master_layer() && super::tree::range_of(here, layer) == *range);
@@ -637,6 +668,7 @@ pub(super) fn deletion(panel: &Layers, cx: &Cx<'_>, here: &Here<'_>) -> Option<V
             // A locked picture stays.
             (!image.locked).then(|| vec![("edit.delete", at(here, place, json!({"image": true})))])
         }
+        Some(Key::Adjustment(place, id)) => Some(vec![("image.deleteAdjustment", at(here, place, json!({"adjustment": id})))]),
         Some(Key::Axis(axis)) => {
             // The drawings that are only for this axis go with it.
             let only = |layer: &&Layer| {
@@ -672,8 +704,17 @@ pub(super) fn why_not(panel: &Layers, here: &Here<'_>) -> &'static str {
 pub(super) fn delete(panel: &mut Layers, cx: &Cx<'_>, here: &Here<'_>) {
     let Some(steps) = deletion(panel, cx, here) else { return };
     let selected = steps.iter().any(|(command, _)| *command == "edit.delete");
+    if matches!(panel.picked, Some(Key::Adjustment(..))) {
+        cx.desk(|_, stand| stand.adjustment = None);
+    }
     let cleared = steps.iter().any(|(command, params)| *command == "path.clearBackground" && params["layer"] == here.open);
+    let unmasked = here.mask && steps.iter().any(|(command, _)| *command == "image.deleteMask");
     as_one(cx, "Delete", steps);
+    if unmasked {
+        cx.change_tab(|tab| {
+            tab.go_out();
+        });
+    }
     if cleared {
         leave_background(cx, here);
     }

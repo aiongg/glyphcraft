@@ -10,6 +10,7 @@ use craft::ui::popover::Popover;
 use craft::ui::text::TextField;
 use egui::{Align, Align2, FontId, Key, Layout, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::{fresh, icon_control, list_row, words, words_in};
+use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::faces::stand_in;
 use glyphcraft_kit::letters::Letters;
@@ -444,24 +445,25 @@ pub fn add_behind(
     Ok(reply)
 }
 
-/// The background that is open: whose letter, which layer, and whether it is the one the layer holds.
+/// The background that is open: whose letter, which layer, and whether it is the one the layer holds or the mask of
+/// a picture.
 #[derive(Clone)]
 pub struct Behind {
     pub glyph: String,
     pub layer: String,
-    pub held: bool,
+    pub side: LayerSide,
 }
 
 impl Behind {
     pub fn open(cx: &Cx<'_>) -> Option<Behind> {
         cx.tab()?.open_place()?;
-        cx.background_open().then(|| Some(Behind { glyph: cx.letter()?.to_owned(), layer: cx.layer()?.to_owned(), held: cx.in_background() }))?
+        cx.background_open().then(|| Some(Behind { glyph: cx.letter()?.to_owned(), layer: cx.layer()?.to_owned(), side: cx.side() }))?
     }
 
     /// Says in the parameters of a command which side it is about.
     pub fn side(&self, params: &mut Value) {
-        if let Some(map) = params.as_object_mut().filter(|_| self.held) {
-            map.insert("side".to_owned(), json!("background"));
+        if let Some(map) = params.as_object_mut().filter(|_| !self.side.is_outline()) {
+            map.insert("side".to_owned(), json!(self.side.as_str()));
         }
     }
 }

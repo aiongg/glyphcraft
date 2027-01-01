@@ -41,6 +41,7 @@
 #![forbid(unsafe_code)]
 
 pub mod acting;
+pub mod adjustments;
 pub mod asked;
 pub mod beside;
 pub mod blocks;
@@ -84,6 +85,7 @@ pub mod pixels;
 pub mod print;
 pub mod rules;
 pub mod sample_word;
+pub mod scans;
 pub mod shape_menu;
 pub mod side_list;
 pub mod styled;

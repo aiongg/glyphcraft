@@ -140,7 +140,7 @@ fn rest(painter: &egui::Painter, open: &Open<'_>, others: &HashSet<ShapeId>) {
 /// The shape whose row the pointer is on in Layers, outlined where it stands.
 fn mark(painter: &egui::Painter, open: &Open<'_>, pointed: &Pointed) {
     let Some(own) = open.glyph.layers.iter().find(|layer| layer.id == pointed.layer) else { return };
-    let mut layer = side_view(own, if pointed.background { LayerSide::Background } else { LayerSide::Foreground }).into_owned();
+    let mut layer = side_view(own, pointed.side).into_owned();
     layer.shapes.iter_mut().enumerate().filter(|(at, _)| *at != pointed.shape).for_each(|(_, shape)| clear(shape));
     let outline = canvas_outline(&open.doc.font, &layer);
     painter.extend(open.lines(&outline, Stroke::new(3.0, open.page.look.hold)));
@@ -227,8 +227,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked, was: &
     let (marks, chosen) =
         nodes::shapes(&open.layer, (&gripped.selection, &gripped.shown), hand.focus.as_deref(), size, look, &at, painter.clip_rect());
     painter.extend(marks);
-    let side = !open.side.is_outline();
-    let row = pointed.filter(|pointed| pointed.layer == open.layer.id && pointed.background == side).map(|pointed| pointed.shape);
+    let row = pointed.filter(|pointed| pointed.layer == open.layer.id && pointed.side == open.side).map(|pointed| pointed.shape);
     parts::names(ui, &open, &tab.selection, row);
     if cx.is_on(ANCHORS) && tab.alone().is_none() {
         parts::anchors(ui, &open, &tab.selection);

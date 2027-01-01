@@ -4,12 +4,14 @@
 use std::borrow::Cow;
 
 use egui::{Painter, Pos2};
-use glyphcraft_kit::engine::model::{Font, Glyph, Layer, LayerSide, Path, Shape};
+use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Path, Shape};
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::state::{Drawing, Tab};
+use glyphcraft_kit::{Cx, Front, TabId, Tool};
 use glyphcraft_tools::side_view;
 use kurbo::Affine;
 
+use crate::hand::Held;
 use crate::plan::{Letter, Row};
 use crate::{Page, editing};
 
@@ -51,9 +53,9 @@ fn way<'a>(font: &'a Font, tab: &Tab, letter: &str, master: &str) -> Option<Way<
     let (mut place, mut around) = (Affine::IDENTITY, Vec::new());
     for inside in tab.inside() {
         let glyph = font.glyph(name)?;
-        let Drawing { layer, background } = inside.around.clone().unwrap_or_default();
-        let id = layer.as_deref().unwrap_or(master);
-        let side = if background { LayerSide::Background } else { LayerSide::Foreground };
+        let drawing = inside.around.clone().unwrap_or_default();
+        let id = drawing.layer.as_deref().unwrap_or(master);
+        let side = drawing.side();
         let layer = side_view(glyph.layers.iter().find(|layer| layer.id == id)?, side);
         let Some(Shape::Component(part)) = layer.shapes.get(inside.shape) else { return None };
         if part.glyph != inside.glyph {
@@ -73,15 +75,62 @@ pub(crate) fn can_open(place: Affine) -> bool {
     size.is_finite() && size > 1e-6
 }
 
-/// Leaves a component whose place in the letter is gone.
-pub(crate) fn keep(page: &Page<'_>) {
-    let open = page.cx.tab().is_some_and(|tab| !tab.inside().is_empty());
+/// Leaves a mask that is gone, and a component whose place in the letter is. `mask` is the letter whose mask was open in the
+/// last frame.
+pub(crate) fn keep(page: &Page<'_>, held: &Held, mask: &mut Option<(TabId, String)>) {
+    let cx = page.cx;
+    let open = cx.tab().is_some_and(|tab| tab.drawing().is_some_and(|drawing| drawing.mask));
+    let gone = open && mask_gone(cx);
+    let here = cx.tab().and_then(|tab| Some((tab.id, tab.open_letter()?.to_owned())));
+    let was = std::mem::replace(mask, here.clone().filter(|_| open && !gone));
+    if gone || (!open && was.is_some() && was == here && cx.tab().is_some_and(|tab| !tab.left_mask())) {
+        mask_lost(cx, held);
+    }
+    let open = cx.tab().is_some_and(|tab| !tab.inside().is_empty());
     if open && page.worked().is_some_and(|worked| worked.way.is_none()) {
-        page.cx.change_tab(|tab| {
+        cx.change_tab(|tab| {
             tab.go_outside(0);
             tab.selection = glyphcraft_tools::Selection::new();
         });
     }
+}
+
+/// The mask one worked on is closed, and nobody left it. The next stroke would land in the letter unseen: the tool ends, nothing
+/// is selected, and the press that is down counts for nothing.
+fn mask_lost(cx: &Cx<'_>, held: &Held) {
+    let (font, tab) = (cx.doc().map(|doc| doc.revision), cx.tab());
+    log::warn!(
+        "the mask of {:?} was closed: {:?}, side {:?}, layer {:?}, font {font:?}",
+        cx.letter(),
+        tab.and_then(|tab| tab.drawing()),
+        cx.side(),
+        cx.layer()
+    );
+    held.borrow_mut().let_go();
+    cx.desk(|desk, stand| {
+        if stand.tool.draws() {
+            stand.tool = Tool::Select;
+        }
+        stand.wish = Some("edit.deselect-all");
+        if let Front::Tab(id) = stand.front
+            && let Some(tab) = desk.tab_mut(id)
+        {
+            if let Some(drawing) = tab.drawing().filter(|drawing| drawing.mask).cloned() {
+                tab.open_drawing(Drawing { mask: false, ..drawing });
+            }
+            tab.selection = glyphcraft_tools::Selection::new();
+        }
+    });
+    cx.say("The mask was closed".to_owned());
+}
+
+/// Whether the letter has no mask where one is worked on: it was deleted or undone, or another master is shown.
+fn mask_gone(cx: &Cx<'_>) -> bool {
+    let layer = || {
+        let glyph = cx.font()?.glyph(cx.letter()?)?;
+        glyph.layers.iter().find(|layer| Some(layer.id.as_str()) == cx.layer())
+    };
+    !cx.in_mask() || layer().is_none_or(|layer| layer.mask_on(cx.side()).is_none())
 }
 
 impl<'a> Page<'a> {

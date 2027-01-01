@@ -348,6 +348,13 @@ pub struct PictureAt {
     pub background: bool,
 }
 
+/// An adjustment of the picture behind a letter: its number on the page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdjustmentAt {
+    pub of: PictureAt,
+    pub id: u32,
+}
+
 /// What one window shows of a font: beside its tab, the tool and what is switched on.
 #[derive(Clone, Debug, Default)]
 pub struct Stand {
@@ -394,6 +401,8 @@ pub struct Stand {
     pub add_text: Option<String>,
     /// The picture behind the open letter is selected.
     pub picture: bool,
+    /// The adjustment that is selected in Layers.
+    pub adjustment: Option<AdjustmentAt>,
     /// The selected width point of a stroke in the open letter: the shape, the node that ends its segment, its number there.
     pub width_point: Option<(usize, usize, usize)>,
     /// The width point a command just made or moved, which the canvas selects when it is drawn next.

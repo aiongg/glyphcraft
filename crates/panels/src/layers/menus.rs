@@ -5,9 +5,9 @@ use egui::Response;
 use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row, submenu};
-use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Cx, Front, Ui, Value, json};
 use glyphcraft_widgets::acting::{any, chosen};
+use glyphcraft_widgets::adjustments;
 use glyphcraft_widgets::code_place::show_master;
 use glyphcraft_widgets::links;
 use glyphcraft_widgets::shape_menu;
@@ -91,14 +91,33 @@ pub(super) fn row(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>,
                 cx.desk(|_, stand| stand.filter = Some("filter.trace"));
                 cx.open("23.1.1");
             }
+            let of = || act::picture_at(here, place);
+            let (adjusts, masks) = adjustments::takes(cx, &of());
+            if adjusts {
+                submenu(ui, "Add Adjustment", |ui| {
+                    for (kind, label, _) in adjustments::KINDS {
+                        if menu_row(ui, label, true) {
+                            adjustments::add(cx, of(), kind);
+                        }
+                    }
+                });
+                if menu_row(ui, "Add Mask", masks) {
+                    adjustments::add_mask(cx, of());
+                }
+            }
             if menu_row(ui, "Show in Links", true) {
-                links::show(cx, PictureAt { glyph: here.glyph.name.clone(), layer: place.layer.clone(), background: place.background });
+                links::show(cx, of());
             }
             if menu_row(ui, "Relink\u{2026}", true) {
-                links::relink_picture(cx, PictureAt { glyph: here.glyph.name.clone(), layer: place.layer.clone(), background: place.background });
+                links::relink_picture(cx, of());
             }
             if !image.locked && menu_row(ui, "Delete", true) {
                 cx.run("edit.delete", act::at(here, place, json!({"image": true})));
+            }
+        }),
+        (Key::Adjustment(..), _) => context_menu(ui, on, MENU, |ui| {
+            if menu_row(ui, "Delete", true) {
+                act::delete_row(panel, cx, here, line);
             }
         }),
         (Key::Versions(master), _) => context_menu(ui, on, MENU, |ui| {

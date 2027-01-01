@@ -88,7 +88,7 @@ fn going_out_ends_at_the_front_of_the_letter() {
     let mut desk = Desk::default();
     let id = desk.add(letters("abc")).unwrap();
     let tab = desk.tab_mut(id).unwrap();
-    let behind = Drawing { layer: None, background: true };
+    let behind = Drawing { background: true, ..Drawing::default() };
     tab.open_drawing(behind.clone());
     tab.go_inside(1, "dot".to_owned());
     tab.open_drawing(behind.clone());

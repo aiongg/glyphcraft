@@ -8,10 +8,11 @@ use craft::keymap::Mods;
 use craft::ui::menu::Alternate;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_kit::engine::EngineError;
+use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::times::timed;
-use glyphcraft_kit::{Cx, Front, Value, json, plain};
+use glyphcraft_kit::{Cx, Front, NOT_IN_BACKGROUND, NOT_IN_MASK, Value, json, plain};
 use glyphcraft_tools::Selection;
 
 use crate::app::App;
@@ -73,7 +74,19 @@ const IN_FRONT: [&str; 6] = [
     "glyph.setAnchors",
     "glyph.setAnchorsForAllMasters",
 ];
-const NOT_IN_BACKGROUND: &str = "Not in a background";
+/// Change the letter or its background, and not the mask that is open, like [`IN_FRONT`].
+const BESIDE_MASK: [&str; 4] = ["path.clearBackground", "path.swapWithBackground", "path.clearLayer", "path.clearLayerForAllMasters"];
+/// The same of rows that are no single command, beside all of the menu Filter.
+const ROWS_BESIDE_MASK: [&str; 7] = [
+    "edit.paste-after",
+    "edit.paste-special",
+    "glyph.add-component",
+    "glyph.create-component-from-selection",
+    DECOMPOSE,
+    "glyph.reorder-shapes",
+    "path.background-from-file",
+];
+const DECOMPOSE: &str = "glyph.decompose";
 /// Work in the open letter although its master has no layer of it yet: they make it, or change no drawing of that master alone.
 const WITHOUT_LAYER: [&str; 4] = ["file.revertGlyph", "glyph.createComposite", "glyph.createCompositeAllMasters", "path.toggleMoveAlongSlant"];
 const NOTHING_DRAWN: &str = "Nothing is drawn yet";
@@ -95,7 +108,7 @@ struct Chosen {
     letter: Option<String>,
     master: Option<String>,
     layer: Option<String>,
-    background: bool,
+    side: LayerSide,
     /// The master of the open letter has no layer of it.
     undrawn: bool,
     selection: Selection,
@@ -112,7 +125,7 @@ impl Chosen {
             letter: own(tab.and_then(|tab| tab.open_letter())),
             master: own(cx.master()),
             layer: own(cx.layer()),
-            background: cx.in_background(),
+            side: cx.side(),
             undrawn: tab.is_some_and(|tab| {
                 let glyph = tab.open_letter().and_then(|name| cx.font()?.glyph(name));
                 glyph.zip(cx.layer()).is_some_and(|(glyph, id)| glyph.layers.iter().all(|layer| layer.id != id))
@@ -124,6 +137,15 @@ impl Chosen {
     /// Whether something is selected that can go to the background.
     fn copies_part(&self) -> bool {
         !(self.selection.points.is_empty() && self.selection.shapes.is_empty() && self.selection.anchors.is_empty())
+    }
+
+    /// Why `command` is not for the side that is worked on.
+    fn not_here(&self, command: &str) -> Option<&'static str> {
+        let in_front = IN_FRONT.contains(&command);
+        if self.side.is_mask() && (in_front || TO_BACKGROUND.contains(&command) || BESIDE_MASK.contains(&command)) {
+            return Some(NOT_IN_MASK);
+        }
+        (in_front && !self.side.is_outline()).then_some(NOT_IN_BACKGROUND)
     }
 
     /// Whether `command` needs a layer that the open letter doesn't have.
@@ -149,7 +171,7 @@ impl Chosen {
                 map.insert("anchors".to_owned(), json!([anchor]));
             }
         }
-        let ids: BTreeSet<&str> = ROWS.iter().flat_map(|row| [Some(row.command), row.held]).flatten().collect();
+        let ids: BTreeSet<&str> = commands().collect();
         json!({ "ids": ids, "view": if self.overview { "fontView" } else { "edit" }, "targets": targets })
     }
 
@@ -158,7 +180,7 @@ impl Chosen {
         let mut asked = json!({
             "command": command,
             "front": if self.overview { "fontView" } else { "editView" },
-            "side": if self.background { "background" } else { "foreground" },
+            "side": self.side.as_str(),
             "selection": self.selection,
         });
         if let Some(map) = asked.as_object_mut() {
@@ -176,7 +198,7 @@ impl Chosen {
 
     /// What a command of [`TOGETHER`] gets instead of the layer that shows, which it would get as `params`.
     fn together(&self, command: &str, params: Option<&Value>) -> Option<Value> {
-        let own = self.background || (!self.overview && self.layer != self.master);
+        let own = !self.side.is_outline() || (!self.overview && self.layer != self.master);
         let glyphs: Vec<&String> = if self.overview { self.picked.iter().collect() } else { self.letter.iter().collect() };
         if !TOGETHER.contains(&command) || own {
             return None;
@@ -234,6 +256,20 @@ pub fn held_rows() -> impl Iterator<Item = (String, &'static str)> {
     ROWS.iter().filter(|own| own.held.is_some()).map(|own| (format!("{}{HELD}", own.row), own.row))
 }
 
+/// Every command a row can run.
+fn commands() -> impl Iterator<Item = &'static str> {
+    ROWS.iter().flat_map(|own| [Some(own.command), own.held]).flatten()
+}
+
+/// Why the row `id` can't be used while a mask or a background is open.
+pub(crate) fn not_behind(cx: &Cx<'_>, id: &str) -> Option<&'static str> {
+    if cx.in_mask() {
+        return (id.starts_with("filter.") || ROWS_BESIDE_MASK.contains(&id)).then_some(NOT_IN_MASK);
+    }
+    // It widens the letter, which one doesn't work on then.
+    (id == "edit.paste-after" && cx.in_background()).then_some(NOT_IN_BACKGROUND)
+}
+
 impl App {
     /// Asks the engine again which rows can be used, when the font or what is chosen changed.
     pub(crate) fn offer(&mut self) {
@@ -249,17 +285,17 @@ impl App {
         let id = |entry: &Value| entry.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
         let mut refused: HashMap<String, String> =
             list("commands").filter_map(|entry| Some((id(entry), entry.get("reason")?.as_str()?.to_owned()))).collect();
+        for command in commands() {
+            if let Some(words) = about.2.not_here(command) {
+                refused.insert(command.to_owned(), words.to_owned());
+            }
+        }
         if self.nothing_to_copy(&about.2) {
             for command in TO_BACKGROUND {
                 refused.entry(command.to_owned()).or_insert_with(|| NOTHING_TO_COPY.to_owned());
             }
         }
-        if about.2.background {
-            for command in IN_FRONT {
-                refused.entry(command.to_owned()).or_insert_with(|| NOT_IN_BACKGROUND.to_owned());
-            }
-        }
-        for command in ROWS.iter().flat_map(|own| [Some(own.command), own.held]).flatten().filter(|command| about.2.lacks_layer(command)) {
+        for command in commands().filter(|command| about.2.lacks_layer(command)) {
             refused.entry(command.to_owned()).or_insert_with(|| NOTHING_DRAWN.to_owned());
         }
         let checked = list("switches").filter_map(|entry| Some((id(entry), entry.get("checked")?.as_bool()?))).collect();
@@ -287,23 +323,23 @@ impl App {
     /// With nothing selected the whole drawing goes to the background: not an empty one, which would only clear it, and
     /// not the background itself.
     fn nothing_to_copy(&self, chosen: &Chosen) -> bool {
-        !chosen.overview && !chosen.copies_part() && (chosen.background || !self.read(has_drawing))
+        !chosen.overview && !chosen.copies_part() && (!chosen.side.is_outline() || !self.read(has_drawing))
     }
 
     fn run_on_chosen(&mut self, command: &str) -> Result<(), String> {
         let chosen = self.read(Chosen::of);
         // A key runs its row without looking whether it is gray.
+        if let Some(words) = chosen.not_here(command) {
+            return Err(words.to_owned());
+        }
         if TO_BACKGROUND.contains(&command) && self.nothing_to_copy(&chosen) {
             return Err(NOTHING_TO_COPY.to_owned());
-        }
-        if chosen.background && IN_FRONT.contains(&command) {
-            return Err(NOT_IN_BACKGROUND.to_owned());
         }
         if chosen.lacks_layer(command) {
             return Err(NOTHING_DRAWN.to_owned());
         }
         // The layer that is cleared is the one worked on.
-        let command = if chosen.background && command == "path.clearLayer" { "path.clearBackground" } else { command };
+        let command = if chosen.side == LayerSide::Background && command == "path.clearLayer" { "path.clearBackground" } else { command };
         let found = timed("a menu command: what it is for", || self.session.query("commands.resolveTargets", &chosen.targets(command)));
         let found = found.map_err(|e| plain(&e))?;
         if let Some(words) = found.get("refused").and_then(Value::as_str) {
@@ -375,5 +411,114 @@ impl App {
             });
         };
         self.window.help = Some(Help { words: self.window.say.clone(), label: label.to_owned(), then: Box::new(then) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glyphcraft_kit::list::{self, Node};
+    use glyphcraft_kit::state::Drawing;
+
+    use super::*;
+
+    /// A black and white page of 2 × 2 pixels.
+    const PAGE: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x02\x00\x00\x00\x02\x08\x00\x00\x00\x00\x57\xdd\x52\xf8\x00\x00\x00\x0c\x49\x44\x41\x54\x78\xda\x63\x60\xf8\x0f\x84\x00\x06\x00\x01\xff\xad\x2c\x37\x25\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+
+    /// Rows of the menus Edit, Glyph and Path that are neither refused in a mask nor run below. The canvas carries out the first
+    /// seven (`edit_tests.rs` there); the others work on the mask, or change no drawing of the open letter.
+    const KNOWN: [&str; 31] = [
+        "edit.cut",
+        "edit.copy",
+        "edit.paste",
+        "edit.duplicate",
+        "edit.delete",
+        "edit.select-all",
+        "edit.deselect-all",
+        "edit.undo",
+        "edit.redo",
+        "edit.find-glyph",
+        "edit.rename-glyphs",
+        "edit.new-line",
+        "edit.sample-text",
+        "edit.add-placeholder",
+        "edit.show-all-masters",
+        "edit.kerning-groups",
+        "glyph.add-glyphs",
+        "glyph.new-glyph",
+        "glyph.duplicate",
+        "glyph.add-form",
+        "glyph.delete-glyph",
+        "glyph.update-glyph-info",
+        "glyph.reviewed",
+        "glyph.to-review",
+        // They move the sidebearings, which belong to the letter whatever is open in it.
+        "glyph.transform-metrics",
+        "glyph.auto-space",
+        "path.subtract",
+        "path.intersect",
+        "path.exclude",
+        "path.transformations",
+        "path.edit-background",
+    ];
+
+    /// Turns red when a row reaches past the mask that is open: what it did to the letter or its background isn't seen there.
+    /// A new row is red until it is refused there, or stands among the known ones.
+    #[test]
+    fn no_row_changes_the_letter_or_its_background_while_a_mask_is_open() {
+        let page = std::env::temp_dir().join(format!("glyphcraft-mask-rows-{}.png", std::process::id()));
+        std::fs::write(&page, PAGE).unwrap();
+        let mut app = App::for_test();
+        let square = |x: i32, side: &str| {
+            let node = |x: i32, y: i32| json!({ "x": x, "y": y, "type": "line" });
+            json!({ "glyph": "A", "side": side, "closed": true, "nodes": [node(x, 0), node(x + 200, 0), node(x + 200, 300), node(x, 300)] })
+        };
+        for (id, params) in [
+            ("file.new", json!({})),
+            ("path.addPath", square(0, "foreground")),
+            ("path.addPath", square(50, "background")),
+            ("glyph.addComponent", json!({ "glyph": "A", "side": "background", "component": "B" })),
+            ("anchor.add", json!({ "glyph": "A", "name": "top", "x": 100, "y": 300 })),
+            ("glyph.addImage", json!({ "files": [page], "glyphs": ["A"] })),
+            ("image.addMask", json!({ "glyph": "A" })),
+            ("path.addPath", square(100, "mask")),
+        ] {
+            app.session.execute(id, &params).unwrap();
+        }
+        app.settle();
+        let tab = app.desk().add(vec!["A".to_owned()]).unwrap();
+        app.desk().tab_mut(tab).unwrap().leave_text();
+        app.window.stand.front = Front::Tab(tab);
+
+        let side = |app: &mut App, side: &str| app.session.query("layer.inspect", &json!({ "glyph": "A", "side": side })).unwrap();
+        let beside = |app: &mut App| (side(app, "foreground"), side(app, "background"));
+        let (before, mask) = (beside(&mut app), side(&mut app, "mask"));
+        let (mut wrong, mut edited) = (Vec::new(), 0);
+        let held = ROWS.iter().filter(|own| own.held.is_some()).map(|own| format!("{}{HELD}", own.row));
+        // Revert Glyph is about the whole letter.
+        for row in ROWS.iter().map(|own| own.row.to_owned()).filter(|row| row != "glyph.revert-glyph").chain(held) {
+            let open = app.desk().tab_mut(tab).unwrap();
+            open.open_drawing(Drawing { layer: None, background: false, mask: true });
+            open.selection = Selection { shapes: BTreeSet::from([1]), ..Selection::new() };
+            app.act("a row", |app| drop(app.run_row(&row)));
+            app.settle();
+            if beside(&mut app) != before {
+                wrong.push(row);
+            }
+            if side(&mut app, "mask") != mask {
+                edited += 1;
+                app.act(UNDO, |app| drop(app.run_row(UNDO)));
+            }
+            assert_eq!(side(&mut app, "mask"), mask);
+        }
+        let _ = std::fs::remove_file(&page);
+        let menus = list::menus().iter().filter(|menu| ["Edit", "Glyph", "Path"].contains(&menu.name));
+        for row in menus.flat_map(|menu| &menu.rows).filter_map(|node| if let Node::Row(row) = node { Some(row) } else { None }) {
+            let refused = app.read(|cx| not_behind(cx, row.id)).is_some();
+            if !(row.later || refused || KNOWN.contains(&row.id) || ROWS.iter().any(|own| own.row == row.id)) {
+                wrong.push(row.id.to_owned());
+            }
+        }
+        assert_eq!(wrong, Vec::<String>::new());
+        assert!(edited > 3, "{edited} rows changed the mask");
     }
 }

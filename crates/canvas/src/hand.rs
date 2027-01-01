@@ -413,6 +413,11 @@ impl Hand {
         self.tools.set_selection(session, selection).selection
     }
 
+    /// Ends the tool: it is chosen anew with the next press, and hears nothing of the one that is down.
+    pub fn let_go(&mut self) {
+        (self.given, self.deaf, self.busy) = (None, true, false);
+    }
+
     /// Selects the width point a command made or moved.
     pub fn take_width_point(&mut self, session: &mut Session, glyph: &str, place: Place) {
         self.tools.select_width(session, place);
@@ -635,7 +640,10 @@ impl Hand {
                     let now = self.tools.selection().clone();
                     let done = match row {
                         "edit.select-all" => Ok(letter.all(session, &now)),
-                        "edit.deselect-all" => Ok(Some(Selection::new())),
+                        "edit.deselect-all" => {
+                            self.tools.deselect_all(session);
+                            continue;
+                        }
                         // The row of the picture in Layers.
                         "edit.select-picture" => {
                             self.tools.select_image(session);

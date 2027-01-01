@@ -4,12 +4,15 @@ use std::sync::Arc;
 
 use egui::{Align2, Color32, CursorIcon, FontId, Rect, Response, Sense, Stroke, StrokeKind, pos2, vec2};
 use glyphcraft_kit::controls::{Face, font_as, fresh, list_row, name_in, rename_field, words_as, words_in};
+use glyphcraft_kit::engine::links::is_inside;
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap, is_segment};
-use glyphcraft_kit::engine::model::{Hint, Layer, Shape};
+use glyphcraft_kit::engine::model::{Hint, Image, Layer, Shape};
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::pointed::{self, Pointed};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
+use glyphcraft_kit::{Cx, Look, Ui, gap, icons, json, size};
+use glyphcraft_widgets::adjustments;
+use glyphcraft_widgets::scans::Have;
 
 use super::editor::Editor;
 use super::matching;
@@ -37,6 +40,8 @@ pub(super) enum Held {
     Version(String, String),
     /// A background: one that a drawing holds itself, or a layer.
     Background(Place),
+    /// An adjustment of the picture there: its number, and its place among them.
+    Adjustment(Place, u32, usize),
 }
 
 /// The pointer goes down a column and sets what it passes.
@@ -55,6 +60,8 @@ enum Landing {
     Order(String, usize, f32),
     /// Below all rows, where the backgrounds of all masters are.
     Below,
+    /// Among the adjustments of a picture: the place it gets, and the edge of the row that shows it.
+    Step(usize, f32),
 }
 
 /// The first row while a component or a path is open alone: what is open, and the way back.
@@ -116,6 +123,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         if panel.held.is_some() && landing.is_none() {
             landing = match &panel.held {
                 Some(Held::Background(from)) => orders(ui, here, from, line, rect).or_else(|| lands(ui, here, line, rect)),
+                Some(Held::Adjustment(place, _, from)) => steps(ui, place, *from, line, rect),
                 _ => lands(ui, here, line, rect),
             };
         }
@@ -126,7 +134,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
             && panel.held.is_none()
             && ui.rect_contains_pointer(rect)
         {
-            under = Some(Pointed { glyph: here.glyph.name.to_string(), layer: place.layer.clone(), background: place.background, shape: *shape });
+            under = Some(Pointed { glyph: here.glyph.name.to_string(), layer: place.layer.clone(), side: place.side(), shape: *shape });
         }
         let row = Row { cx, here, line, lines: &lines, rect, chosen: chosen(cx, here, line, panel.picked.as_ref()) };
         let wrong = reasons.get(&line.key);
@@ -242,10 +250,13 @@ fn chosen(cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, picked: Option<&Key>) -
         (Key::Attached(_, index), Some(selection)) => current && selection.hints.contains(index),
         (Key::Anchor(_, name), Some(selection)) => current && selection.anchors.contains(name),
         (Key::Layer(_) | Key::Background(_), Some(selection)) => {
-            let other =
-                picked.is_some_and(|picked| matches!(picked, Key::Set(_) | Key::Versions(_) | Key::Anchors(_) | Key::Picture(_) | Key::Axis(_)));
+            let other = picked.is_some_and(|picked| {
+                matches!(picked, Key::Set(_) | Key::Versions(_) | Key::Anchors(_) | Key::Picture(_) | Key::Adjustment(..) | Key::Axis(_))
+            });
             current && selection.is_empty() && !other
         }
+        // The one whose mask is open.
+        (Key::Picture(place), _) if here.mask => Place { mask: true, ..place.clone() } == here.place(),
         _ => picked == Some(&line.key),
     }
 }
@@ -303,7 +314,7 @@ impl Row<'_, '_> {
         let quiet = matches!(line.what, What::Master(_, None)) || self.hidden();
         let ink = if quiet {
             look.pale
-        } else if line.apart {
+        } else if line.apart && !self.of_picture() {
             look.apart
         } else {
             look.text
@@ -319,6 +330,9 @@ impl Row<'_, '_> {
         }
         left += ARROW;
         left = self.pictures(ui, left, ink);
+        if let What::Picture(image) = line.what {
+            left = self.mask(panel, ui, id, left, image);
+        }
         // A master's signs stand in the column of the lock, so that its name keeps the room. Two fit there: the colors of
         // a master that has the other two as well stay at the right.
         let colors_move = signs && !(wrong.is_some() && has);
@@ -335,7 +349,54 @@ impl Row<'_, '_> {
     }
 
     fn hidden(&self) -> bool {
-        matches!(self.line.what, What::Shape(shape) if self.cx.desk.hidden.contains(&shape.id()))
+        match &self.line.what {
+            What::Shape(shape) => self.cx.desk.hidden.contains(&shape.id()),
+            What::Adjustment(one, _) => one.hidden,
+            _ => false,
+        }
+    }
+
+    fn of_picture(&self) -> bool {
+        matches!(self.line.what, What::Picture(_) | What::Adjustment(..))
+    }
+
+    /// The mask of the picture, white on black; gives where the name begins. A click opens it, with ⇧ it is hidden.
+    fn mask(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, left: f32, image: &Image) -> f32 {
+        let (Some(mask), Some(place)) = (&image.mask, self.line.place()) else { return left };
+        let Some(layer) = self.here.layer(&place.layer) else { return left };
+        let look = Look::of(ui);
+        let square = picture::place(self.rect.with_min_x(left));
+        picture::paint_mask(ui, square, self.here.font, layer, image, look.edge);
+        if mask.hidden {
+            let (cross, line) = (square.shrink(3.0), Stroke::new(2.0, look.bad));
+            ui.painter().line_segment([cross.left_top(), cross.right_bottom()], line);
+            ui.painter().line_segment([cross.right_top(), cross.left_bottom()], line);
+        }
+        let open = Place { mask: true, ..place.clone() } == self.here.place();
+        if open {
+            ui.painter().rect_stroke(square, 0.0, Stroke::new(2.0, look.hold), StrokeKind::Outside);
+        }
+        // A press that moves a little is a drag for egui, and a long one without a frame in between is nothing. Both count
+        // here, and don't take hold of the row.
+        let press = ui.interact(square, id.with("mask"), Sense::click_and_drag());
+        let down = id.with("mask is pressed");
+        let was_down = ui.data(|data| data.get_temp(down)).unwrap_or(false);
+        if fresh(ui) {
+            ui.data_mut(|data| data.insert_temp(down, press.is_pointer_button_down_on()));
+        }
+        let let_go = was_down && ui.input(|input| input.pointer.primary_released()) && press.contains_pointer();
+        press.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, "Mask"));
+        if (press.clicked() || let_go) && fresh(ui) {
+            if ui.input(|input| input.modifiers.shift) {
+                self.cx.run("image.setMask", act::at(self.here, &place, json!({"hidden": !mask.hidden})));
+            } else {
+                panel.own = true;
+                panel.picked = None;
+                adjustments::open_mask(self.cx, act::picture_at(self.here, &place));
+            }
+        }
+        press.on_hover_text(if mask.hidden { "Mask (⇧ click: show)" } else { "Mask (⇧ click: hide)" });
+        square.right() + gap::s()
     }
 
     /// The eye or the lock of the row.
@@ -447,7 +508,14 @@ impl Row<'_, '_> {
                 self.shape(ui, room.with_min_x(sign(left, icon, color)), shape)
             }
             What::Attached(hint) => sign(left, attached_icon(hint), look.component),
-            What::Picture(_) => sign(left, "picture", look.quiet),
+            What::Picture(image) => {
+                let square = picture::place(room);
+                if let Some((layer, place)) = line.place().and_then(|place| Some((here.layer(&place.layer)?, place))) {
+                    picture::paint_scan(ui, cx, square, &here.glyph.name, (layer, place.side()), image);
+                }
+                square.right() + gap::s()
+            }
+            What::Adjustment(one, _) => sign(left, adjustments::sign(&one.kind).1, look.icon),
             What::Axis => sign(left, "axis", ink),
         }
     }
@@ -540,6 +608,20 @@ impl Row<'_, '_> {
             self.colors(panel, ui, id, room, room.expand(3.0), &colors);
             right = room.left() - gap::xs();
         }
+        if let What::Picture(image) = line.what
+            && let Some(path) = &image.path
+        {
+            let lost = line.place().and_then(|place| picture::scan_of(ui, self.cx, self.here.layer(&place.layer)?, image));
+            let lost = matches!(lost, Some(Have::Nothing));
+            if lost || !is_inside(path) {
+                let (icon, color) = if lost { ("link-broken", look.bad) } else { ("link", look.icon) };
+                let sign = pos2(right - size::ICON / 2.0, rect.center().y);
+                icons::paint(ui.painter(), sign, icon, size::ICON, color);
+                let over = ui.interact(Rect::from_center_size(sign, vec2(size::ICON, size::row(ROW))), id.with("link"), Sense::hover());
+                over.on_hover_text(if lost { format!("Missing: {path}") } else { path.clone() });
+                right -= size::ICON + gap::s();
+            }
+        }
         let mut note = line.note.clone();
         // A version's date gives way to its name: first the year goes, then the date, which stays on the pointer.
         if matches!(line.what, What::Drawing(_, Sort::Version)) && !note.is_empty() {
@@ -555,7 +637,7 @@ impl Row<'_, '_> {
             let font = FontId::proportional(size::SMALL);
             // The name keeps half of the row.
             let least = rect.left() + rect.width() * 0.55;
-            let color = if line.apart { look.apart } else { look.quiet };
+            let color = if line.apart && !self.of_picture() { look.apart } else { look.quiet };
             let width = ui.painter().layout_no_wrap(note.clone(), font.clone(), color).size().x.min(right - least);
             let pill = if matches!(line.what, What::Set(_)) { gap::xs() } else { 0.0 };
             let room = Rect::from_min_max(pos2(right - width - 1.0 - pill, rect.top()), pos2(right - pill, rect.bottom()));
@@ -663,6 +745,7 @@ impl Row<'_, '_> {
                     Some(Held::Shapes(place.clone(), if several.contains(index) { several } else { vec![*index] }))
                 }
                 (Key::Background(_), _) | (_, What::Drawing(_, Sort::Background)) => line.place().map(Held::Background),
+                (Key::Adjustment(place, id), What::Adjustment(_, at)) => Some(Held::Adjustment(place.clone(), *id, *at)),
                 (Key::Layer(id), What::Drawing(layer, Sort::Version)) => Some(Held::Version(id.clone(), layer.master.clone())),
                 _ => None,
             };
@@ -710,6 +793,21 @@ fn orders(ui: &Ui, here: &Here<'_>, from: &Place, line: &Line<'_>, rect: Rect) -
     Some(if now == was { Landing::Onto(from.clone()) } else { Landing::Order(master, now, if below { rect.bottom() } else { rect.top() }) })
 }
 
+/// The place among the adjustments of the picture `place` that the row `line` offers to the one that is the `from`th. The last one
+/// applied is listed first.
+fn steps(ui: &Ui, place: &Place, from: usize, line: &Line<'_>, rect: Rect) -> Option<Landing> {
+    let at = ui.input(|input| input.pointer.latest_pos())?;
+    let (Key::Adjustment(own, _), What::Adjustment(_, onto)) = (&line.key, &line.what) else { return None };
+    if own != place || !rect.contains(at) || !ui.clip_rect().contains(at) {
+        return None;
+    }
+    // The gap it goes into, counted from the first one applied, and that without itself.
+    let above = at.y < rect.center().y;
+    let gap = onto + usize::from(above);
+    let to = if gap > from { gap - 1 } else { gap };
+    (to != from).then(|| Landing::Step(to, if above { rect.top() } else { rect.bottom() }))
+}
+
 /// Where in the row `line` the pointer is, for what it holds.
 fn lands(ui: &Ui, here: &Here<'_>, line: &Line<'_>, rect: Rect) -> Option<Landing> {
     let at = ui.input(|input| input.pointer.latest_pos())?;
@@ -755,6 +853,9 @@ fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Opti
             (Some(Landing::Between(_, _, y)), Held::Shapes(..)) | (Some(Landing::Order(_, _, y)), Held::Background(_)) if !copies => {
                 ui.painter().hline(across, *y, line);
             }
+            (Some(Landing::Step(_, y)), Held::Adjustment(..)) => {
+                ui.painter().hline(across, *y, line);
+            }
             (Some(Landing::Onto(place)), Held::Shapes(from, _)) if place != from || copies => onto(ui),
             (Some(Landing::Onto(place)), Held::Version(_, master)) if place.layer == *master && !place.background => onto(ui),
             (Some(Landing::Onto(place) | Landing::Between(place, ..)), Held::Background(from)) if act::carries(here, from, Some(place), copies) => {
@@ -789,6 +890,9 @@ fn drag(panel: &mut Layers, ui: &Ui, cx: &Cx<'_>, here: &Here<'_>, landing: Opti
         }
         (Some(Landing::Order(master, ..)), Held::Background(from)) => {
             act::put_background(cx, here, &from, Some(&Place::front(&master)), copies);
+        }
+        (Some(Landing::Step(to, _)), Held::Adjustment(place, id, _)) => {
+            cx.run("image.moveAdjustment", act::at(here, &place, json!({"adjustment": id, "to": to})));
         }
         (Some(Landing::Below), Held::Background(from)) => {
             act::put_background(cx, here, &from, None, copies);

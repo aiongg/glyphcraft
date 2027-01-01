@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use glyphcraft_engine::beside::About;
-use glyphcraft_engine::model::Font;
+use glyphcraft_engine::model::{Font, LayerSide};
 use glyphcraft_engine::{BaseSession, DocState, EngineError, Session};
-use glyphcraft_state::{Caret, Desk, Place, Stand, Tab, Tool};
+use glyphcraft_state::{Caret, Desk, Drawing, Place, Stand, Tab, Tool};
 use serde_json::Value;
 
 use crate::dialog::{Dialog, Given, Show};
@@ -18,6 +18,10 @@ use crate::part::Live;
 
 /// The row that turns full screen on and off.
 pub const FULL_SCREEN: &str = "view.enter-full-screen";
+/// Why something that changes the letter can't be done while the mask of a picture is open.
+pub const NOT_IN_MASK: &str = "Not in a mask";
+/// The same while the background of a drawing is open.
+pub const NOT_IN_BACKGROUND: &str = "Not in a background";
 /// Why the pair at the cursor can't be kerned.
 pub const TWO_MASTERS: &str = "These letters are in two masters. Kerning belongs to one master.";
 
@@ -433,9 +437,27 @@ impl<'a> Cx<'a> {
         Some(chosen().unwrap_or(master))
     }
 
-    /// Whether the background of [`Cx::layer`] is worked on.
+    /// The side of [`Cx::layer`] that is worked on. Every command that takes a `side` gets this one.
+    pub fn side(&self) -> LayerSide {
+        let Some(drawing) = self.tab().and_then(|tab| tab.drawing()) else { return LayerSide::default() };
+        // The master's own picture can have a mask too, and that one was never opened.
+        if drawing.mask && !self.has_layer_of(drawing) { drawing.side().of_image() } else { drawing.side() }
+    }
+
+    /// Whether the open letter has the layer `drawing` names: it may have been deleted, or another master is shown.
+    fn has_layer_of(&self, drawing: &Drawing) -> bool {
+        // The open letter's own master, not the one in hand, which depends on this.
+        let shown = || self.layer_in(self.master_at(self.tab()?.open_place()?)?);
+        drawing.layer.is_none() || drawing.layer.as_deref() == shown()
+    }
+
+    /// Whether something behind [`Cx::layer`] is worked on: its background, or the mask of a picture.
     pub fn in_background(&self) -> bool {
-        self.tab().and_then(|tab| tab.drawing()).is_some_and(|drawing| drawing.background)
+        !self.side().is_outline()
+    }
+
+    pub fn in_mask(&self) -> bool {
+        self.side().is_mask()
     }
 
     /// Whether the drawing that is worked on is a background: the one a drawing holds itself, or a layer of its own.

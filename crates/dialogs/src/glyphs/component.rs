@@ -64,12 +64,12 @@ impl Part for Component {
             return false;
         }
         let all = self.all_masters;
-        let behind = cx.in_background();
+        let side = cx.side();
         cx.work(move |session, desk, stand| {
             let step = |glyph: &str, part: &Named| {
                 let mut step = json!({ "glyph": glyph, "layer": layer, "component": part.name, "allMasters": all });
-                if let Some(step) = step.as_object_mut().filter(|_| behind) {
-                    step.insert("side".to_owned(), json!("background"));
+                if let Some(step) = step.as_object_mut().filter(|_| !side.is_outline()) {
+                    step.insert("side".to_owned(), json!(side.as_str()));
                 }
                 step
             };

@@ -66,6 +66,8 @@ struct Here<'a> {
     open: &'a str,
     /// The background of that drawing is worked on.
     background: bool,
+    /// The mask of the picture there is worked on.
+    mask: bool,
     /// The other shapes, while one path is open alone.
     alone: Option<std::collections::HashSet<glyphcraft_tools::ShapeId>>,
 }
@@ -76,7 +78,16 @@ impl<'a> Here<'a> {
         let glyph = font.glyph(cx.letter()?)?;
         let rows = panel_rows(font, std::slice::from_ref(&glyph.name));
         let alone = cx.tab().and_then(|tab| tab.alone()).map(|alone| alone.others.clone());
-        Some(Here { font, glyph, rows, master: cx.master()?, open: cx.layer()?, background: cx.in_background(), alone })
+        Some(Here {
+            font,
+            glyph,
+            rows,
+            master: cx.master()?,
+            open: cx.layer()?,
+            background: !cx.side().of_image().is_outline(),
+            mask: cx.in_mask(),
+            alone,
+        })
     }
 
     fn layer(&self, id: &str) -> Option<&'a Layer> {
@@ -89,7 +100,7 @@ impl<'a> Here<'a> {
 
     /// The side of the drawing one works on.
     fn place(&self) -> Place {
-        Place { layer: self.open.to_owned(), background: self.background }
+        Place { layer: self.open.to_owned(), background: self.background, mask: self.mask }
     }
 
     /// What a drawing is for; `None` for a master's own.
@@ -135,6 +146,29 @@ impl<'a> Here<'a> {
     }
 }
 
+impl Layers {
+    /// An adjustment is selected here, in a menu on the canvas, and let go by a click on the canvas: **−** deletes the one that is
+    /// marked. While a mask is open it is about the mask.
+    fn follow_adjustment(&mut self, cx: &Cx<'_>, here: &Here<'_>) {
+        let now = cx.stand.adjustment.as_ref().filter(|one| one.of.glyph == here.glyph.name).and_then(|one| {
+            let place = Place { background: one.of.background, ..Place::front(&one.of.layer) };
+            let image = here.layer(&place.layer)?.image_on(place.side())?;
+            here.font.scan_of(image)?.adjustment(one.id)?;
+            (place == here.place()).then_some(Key::Adjustment(place, one.id))
+        });
+        if now.is_some() {
+            self.picked = now;
+            return;
+        }
+        if cx.stand.adjustment.is_some() {
+            cx.desk(|_, stand| stand.adjustment = None);
+        }
+        if here.mask || matches!(self.picked, Some(Key::Adjustment(..))) {
+            self.picked = None;
+        }
+    }
+}
+
 impl Part for Layers {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let here = Here::of(cx);
@@ -146,6 +180,9 @@ impl Part for Layers {
         }
         if self.touched.len() > REMEMBERED {
             self.touched.clear();
+        }
+        if let Some(here) = &here {
+            self.follow_adjustment(cx, here);
         }
         ui.spacing_mut().item_spacing.y = 0.0;
         let foot = self.foot.max(size::foot());
