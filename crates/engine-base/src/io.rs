@@ -2073,6 +2073,13 @@ impl Created {
         Ok(glyphcraft_format::write_atomic(path, bytes)?)
     }
 
+    /// Writes the file `path`, which was chosen because nothing was there. One that another program made since stays, and is an
+    /// error.
+    pub fn new_file(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
+        self.files.push(path.to_path_buf());
+        Ok(glyphcraft_format::write_new(path, bytes)?)
+    }
+
     /// Removes the files, then the folders that are empty again. What cannot be removed stays.
     pub fn remove(self) {
         use glyphcraft_format::output;

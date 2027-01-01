@@ -112,7 +112,7 @@ pub(crate) fn write(writes: &Writes, created: &mut crate::io::Created) -> Result
         if let Some(parent) = path.parent() {
             created.folder(parent)?;
         }
-        created.file(path, bytes)?;
+        created.new_file(path, bytes)?;
     }
     Ok(())
 }

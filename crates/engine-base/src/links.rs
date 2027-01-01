@@ -27,6 +27,8 @@ use crate::{Result, Session};
 pub const PACKED: &str = "packed images/";
 /// What the path of an image starts with whose file did not come along into the font: no file is there, and it shows as missing.
 const LEFT: &str = "missing images/";
+/// On a copied image, the checksum of the file the font it comes from holds for it.
+const HELD: &str = "held";
 /// Most bytes of one image a font holds: a larger file is not read either.
 pub const MAX_PACKED_ONE: usize = MAX_ASSET_BYTES;
 /// Most bytes of all images a font holds. In the file they take a third more.
@@ -429,37 +431,41 @@ impl Session {
 
 impl Session {
     /// The files of the copied `layers` that the font they come from holds itself, for [`crate::image_carry::settle`] in the edit
-    /// that pastes them, which the images then name as [`crate::image_carry::keyed`] does. The clipboard has only their paths. They
-    /// come from the open documents and their steps of Undo. An image that remembers its file gets no other one: where that is gone
-    /// it shows as missing.
+    /// that pastes them, which the images then name as [`crate::image_carry::keyed`] does. The clipboard has only their paths and
+    /// the checksum [`note_held`] left. They come from the open documents and their steps of Undo. Where the file is gone the
+    /// image shows as missing, and never another one of that name.
     pub fn bring_packed<'l>(&self, layers: impl Iterator<Item = &'l mut Layer>) -> FileStore {
         let mut out = FileStore::default();
+        let mut found: HashMap<String, Vec<(Arc<[u8]>, String)>> = HashMap::new();
         for image in layers.flat_map(crate::assets::images_mut) {
+            let held = image.extra.remove(Family::Native, HELD);
             let Some(path) = image.path.clone().filter(|path| path.starts_with(PACKED)) else { continue };
-            let linked = Linked::of(image);
-            if self.holds_as(&path, linked.as_ref()) {
+            let files = found.entry(path.clone()).or_insert_with(|| self.held_at(&path));
+            // What it was fitted to is asked only where nobody noted what was held: that file can have changed since.
+            let sum = held
+                .as_ref()
+                .and_then(Plist::as_str)
+                .map(str::to_owned)
+                .or_else(|| Linked::of(image).filter(|_| files.len() > 1).map(|linked| linked.sum));
+            let bytes = match sum {
+                Some(sum) => files.iter().find(|(_, one)| *one == sum),
+                None => files.first().filter(|_| files.len() == 1),
+            };
+            let bytes = bytes.map(|(bytes, _)| bytes);
+            let here = self.font().ok().and_then(|font| font.files.0.get(&path));
+            if bytes.zip(here).is_some_and(|(bytes, here)| bytes == here) {
                 continue;
             }
-            if !out.0.contains_key(&path)
-                && let Some(bytes) = self.held_anywhere(&path, linked.as_ref())
-            {
-                out.0.insert(path.clone(), bytes);
+            if let Some(bytes) = bytes {
+                out.0.insert(path.clone(), Arc::clone(bytes));
             }
             image.path = Some(format!("{KEYED}{path}"));
         }
         out
     }
 
-    /// Whether the active font has an image of its own at `path` that remembers the same.
-    fn holds_as(&self, path: &str, linked: Option<&Linked>) -> bool {
-        let Ok(font) = self.font() else { return false };
-        let images = || font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of);
-        is_packed(&font.files, path)
-            && linked.is_none_or(|linked| images().any(|one| one.path.as_deref() == Some(path) && Linked::of(one).as_ref() == Some(linked)))
-    }
-
-    /// The file `linked` remembers among those open documents hold at `path`, now or in a step of Undo; without a record the only one.
-    fn held_anywhere(&self, path: &str, linked: Option<&Linked>) -> Option<Arc<[u8]>> {
+    /// The files open documents hold at `path`, now or in a step of Undo, with their checksums.
+    fn held_at(&self, path: &str) -> Vec<(Arc<[u8]>, String)> {
         let mut found: Vec<Arc<[u8]>> = Vec::new();
         for doc in self.documents() {
             let steps = doc.history.undo.iter().rev().chain(&doc.history.redo).map(|step| &step.font);
@@ -469,15 +475,75 @@ impl Session {
                 }
             }
         }
-        match linked {
-            Some(linked) => found.into_iter().find(|bytes| bytes.len() as u64 == linked.bytes && sum_of(bytes) == linked.sum),
-            None if found.len() == 1 => found.pop(),
-            None => None,
-        }
+        found.into_iter().map(|bytes| (Arc::clone(&bytes), sum_of(&bytes))).collect()
     }
 }
 
+/// Notes on the images of copied `layers` which file `font` holds for them, for [`Session::bring_packed`].
+pub fn note_held<'l>(font: &Font, layers: impl Iterator<Item = &'l mut Layer>) {
+    if !has_packed(&font.files) {
+        return;
+    }
+    let mut sums: HashMap<String, String> = HashMap::new();
+    for image in layers.flat_map(crate::assets::images_mut) {
+        let Some(path) = image.path.as_deref().filter(|path| path.starts_with(PACKED)) else { continue };
+        let Some(bytes) = font.files.0.get(path) else { continue };
+        let sum = sums.entry(path.to_owned()).or_insert_with(|| sum_of(bytes));
+        image.extra.insert(Family::Native, HELD, Plist::String(sum.as_str().into()));
+    }
+}
+
+/// Gives `font` the images it lacks of the glyphs `names` that came back from `state`, an earlier state of it, where `state`
+/// holds them itself. One whose path has another file by now gets a path of its own. Says which found no room.
+pub fn bring_back<'n>(font: &mut Font, state: &Font, names: impl Iterator<Item = &'n String>) -> Vec<String> {
+    let mut left = BTreeSet::new();
+    if !has_packed(&state.files) {
+        return Vec::new();
+    }
+    let mut placed: HashMap<String, String> = HashMap::new();
+    for name in names {
+        let (Some(old), Some(at)) = (state.glyph(name), font.glyphs.position(name)) else { continue };
+        let old = Arc::clone(old);
+        let came = |layer: &str, image: &Image| {
+            let path = image.path.as_deref().filter(|path| path.starts_with(PACKED))?;
+            let was = old.layers.iter().filter(|one| one.id == layer).flat_map(crate::assets::images_of).any(|one| one == image);
+            state.files.0.get(path).filter(|_| was).map(|bytes| (path.to_owned(), Arc::clone(bytes)))
+        };
+        let Some(glyph) = font.glyph(name).cloned() else { continue };
+        let back: Vec<_> =
+            glyph.layers.iter().flat_map(|layer| crate::assets::images_of(layer).into_iter().filter_map(|image| came(&layer.id, image))).collect();
+        for (path, bytes) in back {
+            if font.files.0.get(&path).is_some_and(|now| *now == bytes) || placed.contains_key(&path) {
+                continue;
+            }
+            let new = pack(font, path.trim_start_matches(PACKED), &bytes).unwrap_or_else(|why| {
+                left.insert(why);
+                left_path(&path)
+            });
+            placed.insert(path, new);
+        }
+        if placed.is_empty() {
+            continue;
+        }
+        let Some(mut glyph) = font.glyphs.get_mut_at(at) else { continue };
+        for layer in glyph.layers.iter_mut() {
+            let id = layer.id.clone();
+            for image in crate::assets::images_mut(layer) {
+                if let Some(new) = came(&id, image).and_then(|(path, _)| placed.get(&path)) {
+                    image.path = Some(new.clone());
+                }
+            }
+        }
+    }
+    left.into_iter().collect()
+}
+
 // ── images the font holds ───────────────────────────────────────────────────────────────────────
+
+/// Whether `stored`, as [`AssetStore::on_layer`] gives it, is a file in the font and not one on the disk.
+pub fn is_inside(stored: &str) -> bool {
+    stored.starts_with(KEYED) || stored.starts_with(PACKED)
+}
 
 /// Whether `path` is that of an image `files` holds.
 pub fn is_packed(files: &FileStore, path: &str) -> bool {

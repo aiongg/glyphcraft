@@ -1,6 +1,6 @@
 //! 20.2.6 Picture: the file of the picture behind the letter and the part of it that is shown.
 
-use egui::{Align, Layout, Sense, vec2};
+use egui::{Align, Event, Layout, Sense, vec2};
 use glyphcraft_kit::controls::{button, words};
 use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Cx, Look, Ui, Value, json, size};
@@ -19,6 +19,10 @@ pub struct Images {
 
 impl Images {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str) {
+        // The file may have changed while another window had the keys.
+        if ui.input(|input| input.events.iter().any(|event| matches!(event, Event::WindowFocused(true)))) {
+            self.about.forget();
+        }
         let question = json!({"glyph": glyph, "layer": layer});
         let Some(answer) = self.about.get(ui, cx, "image.getInfo", &question).filter(|answer| *answer.asked == question) else { return };
         let image = &answer.value["image"];
@@ -50,7 +54,12 @@ impl Images {
 
 /// The last two folders of a path.
 fn shortened(folder: &str) -> String {
-    let parts: Vec<&str> = folder.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
+    let mut parts: Vec<&str> = Vec::new();
+    for part in folder.split(['/', '\\']).filter(|part| !part.is_empty() && *part != ".") {
+        if part != ".." || parts.pop().is_none() {
+            parts.push(part);
+        }
+    }
     parts.get(parts.len().saturating_sub(2)..).unwrap_or_default().join(" › ")
 }
 

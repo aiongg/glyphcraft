@@ -343,7 +343,7 @@ fn lead_zero(s: &mut Session, mut pairs: Vec<(String, String)>) -> Result<()> {
 }
 
 /// Adds `warnings` to a result when there are any.
-fn warn(out: &mut Value, warnings: Vec<String>) {
+pub(super) fn warn(out: &mut Value, warnings: Vec<String>) {
     if !warnings.is_empty()
         && let Some(o) = out.as_object_mut()
     {
@@ -813,7 +813,8 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         glyph.layers.iter_mut().for_each(|l| l.leave_axes(&font.axes));
         ClipGlyph { glyph, metrics: Vec::new() }
     });
-    let parts = parts.collect();
+    let mut parts: Vec<ClipGlyph> = parts.collect();
+    crate::links::note_held(font, glyphs.iter_mut().chain(&mut parts).flat_map(|copied| &mut copied.glyph.layers));
     let side_by_side = if shown.is_none() { svg_of_all(font, &glyphs, &active) } else { None };
     let maps: Vec<_> = (0..font.axes.len()).map(|i| glyphcraft_model::axes::mapping(font, i)).collect();
     let clip_master = |m: &Master| {

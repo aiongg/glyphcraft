@@ -1,13 +1,16 @@
 //! *Show Image*: the picture behind the open letter. Its file is read and decoded on a thread of its own and kept while the
 //! letter is worked on; a file that is missing or can't be drawn shows a mark in its place.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::epaint::Vertex;
 use egui::{Align2, Color32, ColorImage, FontId, Mesh, Pos2, Rect, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2};
 use glyphcraft_kit::engine::guard::catch_panic;
 use glyphcraft_kit::engine::imagery::ImageFormat;
+use glyphcraft_kit::engine::links::is_inside;
 use glyphcraft_kit::engine::model::{self, Image, Layer, LayerSide};
 use glyphcraft_kit::{Cx, size};
 use glyphcraft_tools::image::ImageGeom;
@@ -42,6 +45,16 @@ pub(crate) struct Images {
     kept: HashMap<Key, Kept>,
     /// What the threads found.
     found: Arc<Mutex<Vec<(Key, Found)>>>,
+    /// The files on the disk in the state they were read in, and those that were seen in another one since.
+    states: Rc<RefCell<States>>,
+    /// The state of the font the files were last compared for.
+    compared: Option<(u64, u64)>,
+}
+
+#[derive(Default)]
+struct States {
+    read: HashMap<Key, Option<u64>>,
+    other: Vec<Key>,
 }
 
 fn of_side(layer: &Layer, side: LayerSide) -> Option<(&Image, bool)> {
@@ -62,6 +75,7 @@ impl Images {
     /// `selected` is `true` while the one in hand is selected.
     pub fn paint(&mut self, ui: &Ui, page: &Page<'_>, selected: bool) {
         self.take_in(ui);
+        self.compare(ui, page.cx);
         let Some(open) = Open::of(page) else { return };
         let own = open.glyph.layers.iter().find(|layer| layer.id == open.layer.id).unwrap_or(&open.layer);
         let seen = |layer: &&Layer| layer.id != own.id && layer.info.visible && layer.lies_behind(&open.master.id);
@@ -100,6 +114,45 @@ impl Images {
             };
             self.kept.insert(key, kept);
         }
+        let kept = &mut self.kept;
+        self.states.borrow_mut().other.retain(|key| {
+            let reading = matches!(kept.get(key), Some(Kept::Reading));
+            if !reading {
+                kept.remove(key);
+            }
+            reading
+        });
+    }
+
+    /// Once the font is another one, looks which files are others than those read: *Update* in the window Links takes one in
+    /// while the main window stays behind.
+    fn compare(&mut self, ui: &Ui, cx: &Cx<'_>) {
+        let now = cx.doc().map(|doc| (doc.id, doc.revision));
+        if self.compared == now || ui.input(|input| input.pointer.any_down()) {
+            return;
+        }
+        self.compared = now;
+        if self.kept.is_empty() {
+            return;
+        }
+        let (states, ctx) = (Rc::clone(&self.states), ui.ctx().clone());
+        cx.work(move |session, _, _| {
+            let Some(font) = session.active().map(|doc| doc.id) else { return None };
+            let assets = session.assets();
+            let mut states = states.borrow_mut();
+            let States { read, other } = &mut *states;
+            read.retain(|key, version| {
+                let same = key.0 != font || assets.version(&assets.on_layer(&key.1, &key.2)) == *version;
+                if !same {
+                    other.push(key.clone());
+                }
+                same
+            });
+            if !other.is_empty() {
+                ctx.request_repaint();
+            }
+            None
+        });
     }
 
     fn read(&mut self, ui: &Ui, cx: &Cx<'_>, key: &Key) {
@@ -109,9 +162,14 @@ impl Images {
         self.kept.insert(key.clone(), Kept::Reading);
         let (found, ctx, key) = (Arc::clone(&self.found), ui.ctx().clone(), key.clone());
         let side = u32::try_from(ctx.input(|input| input.max_texture_side)).unwrap_or(SIDE).min(SIDE);
+        let states = Rc::clone(&self.states);
         cx.work(move |session, _, _| {
             let assets = session.assets();
             let file = assets.on_layer(&key.1, &key.2).into_owned();
+            // The state of a file the font holds would be worked out of all its bytes.
+            if !is_inside(&file) {
+                states.borrow_mut().read.insert(key.clone(), assets.version(&file));
+            }
             let work = move || {
                 let read = catch_panic(|| decoded(assets.as_ref(), &file, side)).unwrap_or(Found::Nothing);
                 found.lock().unwrap_or_else(PoisonError::into_inner).push((key, read));

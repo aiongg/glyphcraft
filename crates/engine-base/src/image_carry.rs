@@ -132,7 +132,13 @@ pub fn settle(font: &mut Font, files: &FileStore) -> Vec<String> {
                 });
                 // Without a place it stays a file its UFO lacks, which the loss report names.
                 let held_itself = key.starts_with(crate::links::PACKED);
-                let new = new.unwrap_or_else(|| if held_itself { crate::links::left_path(key) } else { file_name(key) });
+                let new = new.unwrap_or_else(|| {
+                    if !held_itself {
+                        return file_name(key);
+                    }
+                    left.insert(format!("the image `{}` did not come along", file_name(key)));
+                    crate::links::left_path(key)
+                });
                 renames.insert((layer.master.clone(), path.to_string()), new);
             }
         }

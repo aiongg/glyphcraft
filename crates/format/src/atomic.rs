@@ -48,7 +48,7 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
             }
         })
     };
-    crate::rollback::changing(path, true, write)?.map_err(|e| {
+    crate::rollback::creating(path, write)?.map_err(|e| {
         crate::written::touched();
         FormatError::Io(unconfirmed(path, &e).unwrap_or_else(|| e.to_string()))
     })?;

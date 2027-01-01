@@ -24,7 +24,7 @@ use crate::OpenedThrough;
 /// The folder's name.
 pub const FOLDER: &str = "Recovery";
 /// Largest sidecar read.
-const MAX_SIDECAR: u64 = 1 << 20;
+const MAX_SIDECAR: u64 = 1 << 24;
 /// A temporary file of an interrupted write is removed, as a run starts, once nothing was written to it for this long. A
 /// write of another run goes on all the time.
 const ORPHAN_AGE: Duration = Duration::from_secs(10 * 60);
@@ -103,6 +103,25 @@ struct Sidecar {
     meta: Meta,
     #[serde(default)]
     instance: Option<String>,
+    /// The copy it was written for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copy: Option<Written>,
+}
+
+/// A copy as it was when its sidecar was written. A run that ended between the two left one that the sidecar tells nothing of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Written {
+    size: u64,
+    seconds: u64,
+    nanos: u32,
+}
+
+impl Written {
+    fn of(path: &Path) -> Option<Written> {
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        let since = meta.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+        Some(Written { size: meta.len(), seconds: since.as_secs(), nanos: since.subsec_nanos() })
+    }
 }
 
 /// The copies of one run.
@@ -158,8 +177,10 @@ impl Store {
         let key = self.key(id);
         let mut meta = meta.clone();
         meta.extension = clean_extension(&meta.extension);
-        glyphcraft_format::stage(&self.dir.join(format!("{key}.{}", meta.extension)), content)?;
-        let json = serde_json::to_vec(&Sidecar { meta, instance: Some(self.instance.clone()) }).map_err(std::io::Error::other)?;
+        let copy = self.dir.join(format!("{key}.{}", meta.extension));
+        glyphcraft_format::stage(&copy, content)?;
+        let json =
+            serde_json::to_vec(&Sidecar { meta, instance: Some(self.instance.clone()), copy: Written::of(&copy) }).map_err(std::io::Error::other)?;
         Ok(craft_atomic::atomic_write(&self.dir.join(format!("{key}.json")), &json)?)
     }
 
@@ -226,15 +247,14 @@ impl Store {
     }
 
     /// The images the copies with `extension` name, also those of runs that are gone. `None` when that can't be said of all: the
-    /// folder or a sidecar can't be read.
+    /// folder or a sidecar can't be read, or a copy is not the one its sidecar was written for.
     pub(super) fn pictures(&self, extension: &str) -> Option<HashSet<String>> {
         let mut out = HashSet::new();
         for (at, file) in std::fs::read_dir(&self.dir).ok()?.enumerate() {
             let path = file.ok().filter(|_| at < MAX_ENTRIES)?.path();
             if path.extension().is_some_and(|x| x == extension) {
-                let (side, written) = read_sidecar(&path.with_extension("json"))?;
-                // A run that ended between the two wrote a copy the sidecar does not tell of.
-                std::fs::metadata(&path).ok()?.modified().ok().filter(|copy| *copy <= written)?;
+                let (side, _) = read_sidecar(&path.with_extension("json"))?;
+                side.copy.filter(|copy| Written::of(&path).as_ref() == Some(copy))?;
                 out.extend(side.meta.pictures);
             }
         }
@@ -287,7 +307,9 @@ impl Store {
         if clean_key(&entry.key) != entry.key || self.taken_by_another(&entry.key) {
             return false;
         }
-        let side = Sidecar { meta: entry.meta.clone(), instance: Some(self.instance.clone()) };
+        // The copy stays the one the sidecar was written for, or not.
+        let copy = read_sidecar(&self.dir.join(format!("{}.json", entry.key))).and_then(|(side, _)| side.copy);
+        let side = Sidecar { meta: entry.meta.clone(), instance: Some(self.instance.clone()), copy };
         let written = serde_json::to_vec(&side)
             .map_err(std::io::Error::other)
             .and_then(|json| craft_atomic::atomic_write(&self.dir.join(format!("{}.json", entry.key)), &json));
