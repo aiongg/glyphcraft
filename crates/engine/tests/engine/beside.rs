@@ -167,3 +167,27 @@ fn what_was_typed_is_about_its_glyphs_and_pairs() {
         assert_eq!(About::of(command, &params).comes_last(), last, "{command}");
     }
 }
+
+/// A macro that is being recorded gets what ran on a copy for an export, at the place where the export was asked for, and nothing of
+/// one that was stopped.
+#[test]
+fn a_recorded_macro_has_the_exports_where_they_were_asked_for() {
+    for done in [true, false] {
+        let mut s = with_glyph();
+        s.execute("script.recordMacro", &json!({ "action": "start" })).unwrap();
+        s.execute("glyph.newGlyph", &json!({ "name": "first" })).unwrap();
+        let mut copy = s.for_export().unwrap();
+        copy.execute(COMMAND, &params()).unwrap();
+        s.execute("glyph.newGlyph", &json!({ "name": "meanwhile" })).unwrap();
+        s.end_export(copy, done);
+        let recorded = s.extensions().recording.clone().unwrap().finish("m");
+        let steps: Vec<(&str, &Value)> = recorded.steps.iter().map(|step| (step.command.as_str(), &step.params)).collect();
+        let (first, last) = (json!({ "name": "first" }), json!({ "name": "meanwhile" }));
+        let export = params();
+        let mut expected = vec![("glyph.newGlyph", &first), (COMMAND, &export), ("glyph.newGlyph", &last)];
+        if !done {
+            expected.remove(1);
+        }
+        assert_eq!(steps, expected);
+    }
+}
