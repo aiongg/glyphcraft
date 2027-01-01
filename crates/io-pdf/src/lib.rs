@@ -302,6 +302,11 @@ pub fn page_size_at(data: &[u8], index: usize) -> Result<(f64, f64), PdfError> {
     frame_size(&load::page_drawing(data, index)?)
 }
 
+/// How many pages the file has. None of them is drawn, and the file is read each time.
+pub fn page_count(data: &[u8]) -> Result<usize, PdfError> {
+    load::page_count(data)
+}
+
 fn frame_size(page: &content::PageDrawing) -> Result<(f64, f64), PdfError> {
     let [x0, y0, x1, y1] = page.frame.or_else(|| outline::bounds(&page.painted)).ok_or(PdfError::NoPage)?;
     let (w, h) = (x1 - x0, y1 - y0);

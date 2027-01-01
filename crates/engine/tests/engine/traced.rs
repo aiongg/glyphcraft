@@ -203,7 +203,7 @@ fn what_cannot_lie_behind_its_outline_is_refused_and_changes_nothing() {
     let sum = glyphcraft_engine_base::links::sum_of(&read);
     let huge = "M0 0 A1e75 1e75 0 0 1 1e75 0 Z";
     let refused = [
-        ("another one", with(&|p| p["pages"][0]["sum"] = json!("00"))),
+        ("changed since", with(&|p| p["pages"][0]["sum"] = json!("00"))),
         ("one page only", with(&|p| p["pages"][0]["page"] = json!(2))),
         ("PNG, JPEG", with(&|p| p["pages"][0]["file"] = json!(dir.join("page.svg")))),
         ("outline", with(&|p| p["drawings"][0]["outline"] = json!(huge))),
@@ -219,7 +219,8 @@ fn what_cannot_lie_behind_its_outline_is_refused_and_changes_nothing() {
     run(&mut s, "glyph.addTraced", with(&|p| p["pages"][0]["sum"] = json!(sum)));
 }
 
-/// Turns red when a page that was opened twice is cleaned up twice: a change of one would leave half of its letters as they were.
+/// Turns red when a page that was opened twice, or is added from again, is cleaned up twice: a change of one would leave half of its
+/// letters as they were. What the person changed in between would be lost.
 #[test]
 fn a_page_given_twice_has_one_record() {
     let dir = temp_dir("traced").join("twice");
@@ -231,10 +232,34 @@ fn a_page_given_twice_has_one_record() {
     other["scan"]["page"] = json!(1);
     params["drawings"].as_array_mut().unwrap().push(other);
     params["pages"].as_array_mut().unwrap().push(page);
-    let mut s = Session::with_document();
-    run(&mut s, "glyph.addTraced", params);
-    let font = s.font().unwrap();
-    assert_eq!(font.scans.len(), 1);
-    let of = |glyph: &str| font.glyph(glyph).unwrap().layers.iter().find_map(|l| l.info.image.as_ref()?.scan.clone()).unwrap();
-    assert_eq!(of("a"), of("b"));
+    // As a photo, too: its lean and its height are two more numbers that have to be equal.
+    for photo in [None, Some(json!([0.01, 1.1]))] {
+        let mut params = params.clone();
+        for page in params["pages"].as_array_mut().unwrap() {
+            if let Some(photo) = &photo {
+                page["adjustments"][0]["tilt"] = json!([2, 1]);
+                page["adjustments"][0]["photo"] = photo.clone();
+            }
+        }
+        let mut s = Session::with_document();
+        run(&mut s, "glyph.addTraced", params.clone());
+        let of = |s: &Session, glyph: &str| {
+            let font = s.font().unwrap();
+            assert_eq!(font.scans.len(), 1, "{photo:?} {glyph}");
+            let layers = &font.glyph(glyph).unwrap().layers;
+            layers.iter().find_map(|l| Some((l.id.clone(), l.info.image.as_ref()?.scan.clone().unwrap()))).unwrap()
+        };
+        let (layer, page) = of(&s, "a");
+        assert_eq!(of(&s, "b").1, page);
+
+        // Its even paper is hidden, then another letter is added from it.
+        run(&mut s, "image.setAdjustment", json!({"glyph": "a", "layer": layer, "adjustment": 2, "hidden": true}));
+        let changed = s.font().unwrap().scans.clone();
+        params["drawings"] = json!([params["drawings"][0]]);
+        params["drawings"][0]["name"] = json!("c");
+        run(&mut s, "glyph.addTraced", params);
+        assert_eq!(of(&s, "c").1, page);
+        assert!(s.font().unwrap().scans[0].adjustments[1].hidden);
+        assert_eq!(s.font().unwrap().scans, changed);
+    }
 }

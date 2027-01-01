@@ -306,6 +306,7 @@ fn any_page_of_a_pdf_is_drawn() {
         let middle = drawn.image.pixels.len() / 8 * 4 + 40;
         assert_eq!(drawn.image.pixels[middle..middle + 4], ink, "page {page}");
     }
+    assert_eq!(page_count(&bytes).unwrap(), 3);
     assert_eq!(render_pdf_page(&bytes, 3, 0.1, 1 << 20).unwrap_err(), PdfError::NoPage);
     assert_eq!(render_pdf_page(&bytes, usize::MAX, 0.1, 1 << 20).unwrap_err(), PdfError::NoPage);
 }

@@ -333,12 +333,23 @@ pub(crate) fn page_drawing(data: &[u8], index: usize) -> Result<PageDrawing, Pdf
     page_drawing_with(data, index, true)
 }
 
+/// How many pages the page tree has.
+pub(crate) fn page_count(data: &[u8]) -> Result<usize, PdfError> {
+    let (doc, _) = load(data)?;
+    let mut search = PageSearch { visited: 0, skip: usize::MAX };
+    search.page(&doc, page_tree(&doc)?, Inherited::default(), 0)?;
+    Ok(usize::MAX - search.skip)
+}
+
+fn page_tree(doc: &Document) -> Result<&Dictionary, PdfError> {
+    let catalog = doc.trailer.get(b"Root").ok().and_then(|r| dict(doc, r)).ok_or(PdfError::NoPage)?;
+    catalog.get(b"Pages").ok().and_then(|p| dict(doc, p)).ok_or(PdfError::NoPage)
+}
+
 fn page_drawing_with(data: &[u8], index: usize, pictures: bool) -> Result<PageDrawing, PdfError> {
     let (doc, budget) = load(data)?;
-    let catalog = doc.trailer.get(b"Root").ok().and_then(|r| dict(&doc, r)).ok_or(PdfError::NoPage)?;
-    let root = catalog.get(b"Pages").ok().and_then(|p| dict(&doc, p)).ok_or(PdfError::NoPage)?;
     let mut search = PageSearch { visited: 0, skip: index };
-    let (page, inherited) = search.page(&doc, root, Inherited::default(), 0)?.ok_or(PdfError::NoPage)?;
+    let (page, inherited) = search.page(&doc, page_tree(&doc)?, Inherited::default(), 0)?.ok_or(PdfError::NoPage)?;
     let unit = user_unit(&doc, page);
     let page_box = match (inherited.crop_box, inherited.media_box) {
         (Some(crop), Some(media)) => Some(common(crop, media).unwrap_or(media)),

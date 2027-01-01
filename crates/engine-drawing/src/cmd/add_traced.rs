@@ -498,12 +498,13 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
     let space = options.space.filter(|width| *width > 0.0 && !(begun && there.is_some()));
 
     let mut links: BTreeMap<usize, Image> = BTreeMap::new();
+    let mut counted = HashMap::new();
     for job in &jobs {
         if let Some((_, Shown::Scan(at))) = &job.behind
             && !links.contains_key(at)
             && let Some(page) = pages.get(*at)
         {
-            links.insert(*at, link(s, page)?);
+            links.insert(*at, link(s, page, &mut counted)?);
         }
     }
 
@@ -601,7 +602,8 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
 }
 
 /// An image of `page`: its path, the page and what it remembers of the file.
-fn link(s: &Session, page: &Scanned) -> Result<Image> {
+/// `counted` has the number of pages of each PDF, so that a book is read once and not for each of its pages.
+fn link(s: &Session, page: &Scanned, counted: &mut HashMap<String, usize>) -> Result<Image> {
     let path = stored_path(s, &page.file)?;
     let facts = s.link_facts(&path);
     let Some(linked) = facts.linked.as_ref().filter(|_| facts.is_image()) else {
@@ -609,13 +611,21 @@ fn link(s: &Session, page: &Scanned) -> Result<Image> {
         return Err(EngineError::Io(format!("{}: {why}", page.file)));
     };
     if page.sum.as_ref().is_some_and(|sum| *sum != linked.sum) {
-        return Err(EngineError::Io(format!("{}: the file is another one than when it was read", page.file)));
+        return Err(EngineError::Io(format!("{}: the file has changed since it was read", page.file)));
     }
     let refuse = |why: String| Err(EngineError::Io(format!("{}: {why}", page.file)));
     if facts.format == ImageFormat::Pdf {
-        let bytes = s.assets().read(&path).map_err(|e| EngineError::Io(format!("{}: {e}", page.file)))?;
-        if let Err(why) = crate::cmd::image::pdf_page_size(&bytes, page.page) {
-            return refuse(why);
+        let count = match counted.get(&path) {
+            Some(count) => *count,
+            None => {
+                let bytes = s.assets().read(&path).map_err(|e| EngineError::Io(format!("{}: {e}", page.file)))?;
+                let count = glyphcraft_io_pdf::page_count(&bytes).map_err(|e| EngineError::Io(format!("{}: {e}", page.file)))?;
+                counted.insert(path.clone(), count);
+                count
+            }
+        };
+        if page.page as usize > count {
+            return refuse(format!("the PDF has no page {}", page.page));
         }
     } else if !facts.format.decodable() {
         return refuse("this is no PNG, JPEG, TIFF, PSD or PDF".to_owned());
@@ -627,15 +637,30 @@ fn link(s: &Session, page: &Scanned) -> Result<Image> {
     Ok(image)
 }
 
-/// How a page is straightened.
-fn straightened<'a>(mut all: impl Iterator<Item = &'a AdjustmentKind>) -> Option<[f64; 5]> {
+/// How a page is straightened: its angle and its tilt, and what a photo has beside them.
+type Straightened = ([f64; 3], Option<[f64; 2]>);
+
+fn straightened<'a>(mut all: impl Iterator<Item = &'a AdjustmentKind>) -> Option<Straightened> {
     all.find_map(|kind| match *kind {
-        AdjustmentKind::Straighten { angle, tilt: [across, down], photo } => {
-            let [lean, flat] = photo.unwrap_or([0.0, f64::NAN]);
-            Some([angle, across, down, lean, flat])
-        }
+        AdjustmentKind::Straighten { angle, tilt: [across, down], photo } => Some(([angle, across, down], photo)),
         _ => None,
     })
+}
+
+fn straightened_alike(one: Option<Straightened>, other: Option<Straightened>) -> bool {
+    let near = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < ALIKE);
+    match (one, other) {
+        (None, None) => true,
+        (Some((turned, photo)), Some((other, other_photo))) => {
+            near(&turned, &other)
+                && match (photo, other_photo) {
+                    (None, None) => true,
+                    (Some(photo), Some(other)) => near(&photo, &other),
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
 }
 
 /// Names on each of the `links` how its page is cleaned up. Where the font straightens the page in the same way already, it stays as it
@@ -646,11 +671,7 @@ fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned
     for (at, image) in links {
         let Some(page) = pages.get(*at) else { continue };
         let wanted = straightened(page.adjustments.iter());
-        let alike = |own: &ScanPage| match (straightened(own.adjustments.iter().map(|one| &one.kind)), wanted) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a.iter().zip(b).all(|(a, b)| (a - b).abs() < ALIKE),
-            _ => false,
-        };
+        let alike = |own: &ScanPage| straightened_alike(straightened(own.adjustments.iter().map(|one| &one.kind)), wanted);
         let sides = [LayerSide::Foreground, LayerSide::Background];
         let images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(|layer| sides.into_iter().filter_map(|side| layer.image_on(side)));
         let known = images
