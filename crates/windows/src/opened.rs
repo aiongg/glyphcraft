@@ -23,6 +23,7 @@ pub struct Spotted {
     pub master: Option<String>,
     /// The layer, when it is not that of the master.
     pub layer: Option<String>,
+    pub background: bool,
     pub nodes: Vec<(usize, usize)>,
     pub shapes: Vec<usize>,
 }
@@ -38,12 +39,12 @@ impl Opened {
 
     /// Opens the glyph in its master with the faulty nodes selected.
     pub fn spot(&self, cx: &Cx<'_>, spot: Spotted) {
-        let Spotted { glyph, master, layer, nodes, shapes } = spot;
+        let Spotted { glyph, master, layer, background, nodes, shapes } = spot;
         self.open(cx, glyph, move |tab| {
             if let Some(master) = &master {
                 tab.set_line_master(master);
             }
-            tab.open_drawing(Drawing { layer, background: false });
+            tab.open_drawing(Drawing { layer, background });
             tab.selection = Default::default();
             tab.selection.points.extend(nodes);
             tab.selection.shapes.extend(shapes);

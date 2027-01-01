@@ -164,7 +164,7 @@ pub fn sum_of(bytes: &[u8]) -> String {
     digest.iter().take(16).map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// What is known of each file by its path on disk, with the version it was read at, and as the session first saw it.
+/// What is known of each file by its [`Session::facts_key`], with the version it was read at, and as the session first saw it.
 #[derive(Debug, Default)]
 pub struct KeptFacts {
     now: Mutex<HashMap<PathBuf, (u64, Facts)>>,
@@ -356,7 +356,7 @@ impl Session {
     /// [`Session::link_facts`] for a thread of its own: a large scan takes a while. The answer is kept for this session too.
     pub fn link_reader(&self, stored: &str) -> impl FnOnce() -> Facts + Send + 'static {
         let (store, kept, stored) = (self.assets(), Arc::clone(&self.assets.facts), stored.to_owned());
-        let file = self.asset_file(&stored).filter(|_| !stored.starts_with(KEYED));
+        let file = self.facts_key(&stored);
         move || kept.read(store.as_ref(), file, &stored)
     }
 
@@ -366,9 +366,17 @@ impl Session {
         if !store.exists(stored) {
             return Some(Facts::read(store.as_ref(), stored));
         }
-        let (file, version) = (self.asset_file(stored).filter(|_| !stored.starts_with(KEYED))?, store.version(stored)?);
+        let (file, version) = (self.facts_key(stored)?, store.version(stored)?);
         let kept = self.assets.facts.now.lock().unwrap_or_else(PoisonError::into_inner);
         kept.get(&file).filter(|(then, _)| *then == version).map(|(_, facts)| facts.clone())
+    }
+
+    /// What the facts of a file are kept by: its path on disk, and for one the font holds its path there with the document.
+    fn facts_key(&self, stored: &str) -> Option<PathBuf> {
+        if stored.starts_with(KEYED) {
+            return self.active().map(|doc| PathBuf::from(format!("{stored}@{}", doc.id)));
+        }
+        self.asset_file(stored)
     }
 
     /// The file of `link` as this session first saw it: what an image that remembers none is fitted to.

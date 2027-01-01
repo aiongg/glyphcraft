@@ -32,7 +32,7 @@ pub struct File {
 }
 
 /// The texture of a file, and the size of the picture itself. `None` for a file that is not drawn.
-type Drawn = Option<(TextureHandle, [u32; 2])>;
+pub type Drawn = Option<(TextureHandle, [u32; 2])>;
 
 /// Files as textures. Those not seen for longest go first.
 pub struct Pictures {
@@ -69,6 +69,21 @@ impl Pictures {
             }
             self.kept.insert(file, (drawn, now));
         }
+    }
+
+    /// Whether no file is being read.
+    pub fn is_idle(&self) -> bool {
+        self.reading.is_empty()
+    }
+
+    /// Whether `file` was read, also when it can't be drawn.
+    pub fn is_known(&self, file: &File) -> bool {
+        self.kept.contains_key(file)
+    }
+
+    /// [`Pictures::get`], which reads `file` only when it `reads`.
+    pub fn get_if(&mut self, ui: &Ui, cx: &Cx<'_>, file: &File, reads: bool) -> Drawn {
+        if reads || self.is_known(file) { self.get(ui, cx, file) } else { None }
     }
 
     /// The texture of `file`; `None` until it is read, which begins when few others are, and for one that is not drawn.

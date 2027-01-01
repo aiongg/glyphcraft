@@ -6,6 +6,7 @@ mod checks;
 mod compare;
 mod export;
 mod extensions;
+mod links;
 mod opened;
 mod project;
 mod proof;
@@ -29,4 +30,5 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("22.2.7", || Box::<tables::Tables>::default()),
     PartDef::new("22.2.12", || Box::<extensions::Extensions>::default()),
     PartDef::new("22.2.13", || Box::<project::ExportProject>::default()),
+    PartDef::new("22.2.20", || Box::<links::Links>::default()),
 ];
