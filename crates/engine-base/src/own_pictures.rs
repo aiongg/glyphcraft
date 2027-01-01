@@ -222,7 +222,7 @@ pub fn carry(font: &mut Font, from: Option<&Path>, to: &Path, writes: &mut Write
 }
 
 /// Gives the finished pictures of `font`, which is on its way to `to`, their places in its folder for images: in `writes` what is
-/// still to write. A picture that lies there already is used again, and none is ever removed: whether another font names it cannot be
+/// still to write. A picture that lies there already is used again. No save removes one: whether another font names it cannot be
 /// told.
 pub fn place_finished(font: &mut Font, finished: &crate::scan_view::Finished, to: &Path, writes: &mut Writes) -> Result<()> {
     let base = std::path::absolute(to).ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();

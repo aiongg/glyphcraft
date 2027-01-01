@@ -195,7 +195,7 @@ fn masked(s: &mut Session, scan: &Path, glyph: &str, black: u32) {
 }
 
 /// Turns red when a save into a layer of a UFO takes the masks and the adjustments out of the open document, or writes the scan as it
-/// is into that layer, or removes the picture the default layer names.
+/// is into that layer, or takes the picture the default layer names.
 #[test]
 fn a_save_into_a_layer_leaves_the_masks_of_the_document() {
     let dir = folder("layer");
@@ -312,6 +312,48 @@ fn a_letter_that_comes_back_brings_its_page() {
     assert_eq!(s.font().unwrap().adjustments_of(&image(&s, "b")).len(), 2, "what was done to the other page stays");
     run(&mut s, "edit.redo", json!({ "glyph": "a" }));
     assert_eq!(s.font().unwrap().scans.len(), 1);
+}
+
+/// Turns red when Redo of a letter that left its page is refused, or takes the page from a letter that came onto it, because the page
+/// was changed since.
+#[test]
+fn redo_of_a_letter_leaves_the_page_to_the_others() {
+    let dir = folder("redo");
+    let scan = page(&dir, 400, 300);
+    let mut s = Session::with_document();
+    masked(&mut s, &scan, "a", 20);
+    run(&mut s, "edit.delete", json!({ "glyph": "a", "image": true }));
+    run(&mut s, "edit.undo", json!({ "glyph": "a" }));
+    run(&mut s, "glyph.addImage", json!({ "files": [scan], "glyphs": ["b"] }));
+    let id = run(&mut s, "image.getInfo", json!({ "glyph": "b" }))["image"]["adjustments"][0]["id"].clone();
+    run(&mut s, "image.setAdjustment", json!({ "glyph": "b", "adjustment": id, "black": 60 }));
+    run(&mut s, "edit.redo", json!({ "glyph": "a" }));
+    assert!(s.font().unwrap().glyph("a").unwrap().layers[0].info.image.is_none());
+    let info = run(&mut s, "image.getInfo", json!({ "glyph": "b" }));
+    assert_eq!(info["image"]["adjustments"][0]["black"].as_f64(), Some(60.0), "{info}");
+}
+
+/// Turns red when a second save takes a scan that cannot be decoded for the finished picture of the save before.
+#[test]
+fn a_scan_that_cannot_be_drawn_stays_the_scan() {
+    for (format, name) in [("glyphs", "Font.glyphs"), ("ufo", "Font.ufo")] {
+        let dir = folder(&format!("broken-{format}"));
+        let scan = page(&dir, 400, 300);
+        let mut s = Session::with_document();
+        masked(&mut s, &scan, "a", 20);
+        // The head is whole, the pixels are not there.
+        let bytes = std::fs::read(&scan).unwrap();
+        std::fs::write(&scan, &bytes[..60]).unwrap();
+        let file = dir.join(name);
+        run(&mut s, "file.saveAs", json!({ "path": file, "format": format }));
+        run(&mut s, "path.addPath", json!({ "glyph": "a", "nodes": [{ "x": 10, "y": 10 }, { "x": 400, "y": 15 }, { "x": 40, "y": 500 }] }));
+        let saved = run(&mut s, "file.save", json!({}));
+        assert!(!saved["losses"].to_string().contains("last save"), "{format}: {}", saved["losses"]);
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": file }));
+        let path = image(&s, "a").path.unwrap();
+        assert!(path.ends_with("page.png"), "{format}: {path}");
+    }
 }
 
 /// Turns red when a save names the bare scan, which is not there, where the save before made a good picture.

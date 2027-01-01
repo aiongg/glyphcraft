@@ -11,7 +11,7 @@
 //! A scan counts its pixels from the top left, an image its own units from the bottom left: pixels, or points for a PDF.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use glyphcraft_color::{AssetError, AssetStore};
@@ -275,6 +275,8 @@ pub struct Finished {
     files: BTreeMap<String, Arc<[u8]>>,
     /// The images it changed, with what they were.
     was: Vec<(Spot, Image)>,
+    /// Those of them that got a picture.
+    drawn: BTreeSet<Spot>,
     /// The glyphs whose scan cannot be read, and whose picture is that of an earlier save.
     earlier: BTreeSet<String>,
     /// The glyphs whose image the file shows as it was scanned: it cannot be read or drawn.
@@ -345,6 +347,7 @@ pub fn finish(font: &mut Font, assets: &dyn AssetStore, told_from: Option<&Path>
             match picture {
                 Some((path, png, transform)) => {
                     (now.path, now.transform, now.crop) = (Some(path), transform, None);
+                    out.drawn.insert(spot.clone());
                     crate::links::Linked::of_bytes(&png).keep(&mut now);
                 }
                 None => _ = out.as_scanned.insert(spot.0.clone()),
@@ -371,8 +374,17 @@ fn earlier_picture(
     assets: &dyn AssetStore,
 ) -> Option<(Arc<[u8]>, Transform)> {
     let held = doc.ext::<Whole>()?;
-    let name = renames.iter().find(|renamed| renamed.to == spot.0).map_or(&spot.0, |renamed| &renamed.from);
+    let name = match renames.iter().find(|renamed| renamed.to == spot.0) {
+        Some(renamed) => &renamed.from,
+        // Another glyph had the name.
+        None if renames.iter().any(|renamed| renamed.from == spot.0) => return None,
+        None => &spot.0,
+    };
     let (at, picture) = held.made.iter().find(|((glyph, layer, side), _)| (glyph, layer, side) == (name, &spot.1, &spot.2))?;
+    // Else the file names the scan itself there.
+    if !held.drawn.contains(at) {
+        return None;
+    }
     // A file that goes elsewhere tells the path of the scan anew.
     let was = image_at(&held.whole.glyph(name)?.layers, at)?;
     let named = |image: &Image| image.path.as_deref().and_then(|path| Path::new(path).file_name()).map(std::ffi::OsStr::to_os_string);
@@ -500,18 +512,6 @@ impl Finished {
         Ok(())
     }
 
-    /// The finished pictures that `font`, a font of a UFO, holds as files of its own: where each lies below `folder`, and the
-    /// checksum of its content.
-    pub fn held(&self, font: &Font, folder: &Path) -> Vec<(PathBuf, String)> {
-        let mut keys = BTreeSet::new();
-        for ((name, ..), _) in &self.was {
-            keys.extend(font.glyph(name).map(|glyph| crate::image_carry::stored(font, glyph)).unwrap_or_default().into_values());
-        }
-        let made = |bytes: &Arc<[u8]>| self.files.values().any(|png| png == bytes);
-        let found = keys.into_iter().filter_map(|key| Some((folder.join(&key), font.files.0.get(&key).filter(|bytes| made(bytes))?)));
-        found.map(|(file, bytes)| (file, crate::links::sum_of(bytes))).collect()
-    }
-
     /// The font the document goes on with after a save wrote `written`: the same one with its masks, adjustments and scans.
     /// `before` is the font of the document, and `rebased` the same with the paths of its images told from the saved file.
     pub fn undone(&self, written: &Font, before: &Font, rebased: &Font) -> Font {
@@ -561,13 +561,15 @@ pub struct Whole {
     whole: Arc<Font>,
     /// The images with finished pictures as the file has them.
     made: Vec<(Spot, Image)>,
+    /// Those of them that are pictures of their own.
+    drawn: BTreeSet<Spot>,
     /// A saved font of the document that is another one by now, and what [`DocState::saved_whole`] made of it.
     followed: Mutex<Option<(Arc<Font>, Arc<Font>)>>,
 }
 
 impl Whole {
-    fn new(saved: &Arc<Font>, whole: Arc<Font>, made: Vec<(Spot, Image)>) -> Whole {
-        Whole { saved: Arc::clone(saved), whole, made, followed: Mutex::default() }
+    fn new(saved: &Arc<Font>, whole: Arc<Font>, made: Vec<(Spot, Image)>, drawn: BTreeSet<Spot>) -> Whole {
+        Whole { saved: Arc::clone(saved), whole, made, drawn, followed: Mutex::default() }
     }
 
     /// After a save wrote `saved` with the pictures of `finished`, and the document went on with `after`. `earlier`, of a save that
@@ -576,13 +578,15 @@ impl Whole {
         let of_file = |spot: &Spot| Some((spot.clone(), image_at(&saved.glyph(&spot.0)?.layers, spot)?.clone()));
         let mut made: Vec<(Spot, Image)> = finished.was.iter().filter_map(|(spot, _)| of_file(spot)).collect();
         let Some(earlier) = earlier else {
-            return (!made.is_empty()).then(|| Whole::new(saved, Arc::clone(after), made));
+            return (!made.is_empty()).then(|| Whole::new(saved, Arc::clone(after), made, finished.drawn.clone()));
         };
         let mut whole = Font::clone(saved);
         put_back(&mut whole, &earlier.made, &earlier.whole);
         put_back(&mut whole, &made, after);
-        made.extend(earlier.made.iter().filter(|(spot, _)| finished.was.iter().all(|(other, _)| other != spot)).cloned());
-        Some(Whole::new(saved, Arc::new(whole), made))
+        let replaced: BTreeSet<&Spot> = finished.was.iter().map(|(spot, _)| spot).collect();
+        made.extend(earlier.made.iter().filter(|(spot, _)| !replaced.contains(spot)).cloned());
+        let drawn = earlier.drawn.iter().filter(|spot| !replaced.contains(spot)).chain(&finished.drawn).cloned().collect();
+        Some(Whole::new(saved, Arc::new(whole), made, drawn))
     }
 }
 
@@ -610,8 +614,8 @@ impl crate::DocState {
     /// Has [`DocState::saved_whole`] go by a saved font that changed with the file.
     pub fn follow_saved(&mut self) {
         let whole = self.saved_whole();
-        if let Some(made) = self.ext::<Whole>().map(|held| held.made.clone()) {
-            let now = Whole::new(&self.saved, whole, made);
+        if let Some((made, drawn)) = self.ext::<Whole>().map(|held| (held.made.clone(), held.drawn.clone())) {
+            let now = Whole::new(&self.saved, whole, made, drawn);
             self.set_ext(now);
         }
     }

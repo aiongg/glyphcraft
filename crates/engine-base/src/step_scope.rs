@@ -150,7 +150,7 @@ impl Session {
         let data = self.glyph_data_of(self.documents().get(at).ok_or(EngineError::NoDocument)?)?;
         let (doc_id, current) = self.documents().get(at).map(|d| (d.id, Arc::clone(&d.font))).ok_or(EngineError::NoDocument)?;
         // A letter that comes back brings the page its scan lies on along.
-        let pages: Vec<_> = before_step.scans.iter().chain(current.scans.iter()).cloned().collect();
+        let pages: Vec<_> = current.scans.iter().chain(before_step.scans.iter()).cloned().collect();
         restored.take_scans(&pages);
         restored.settle_scans(&current).map_err(crate::EngineError::Interaction)?;
         restored.check_changed(&current)?;

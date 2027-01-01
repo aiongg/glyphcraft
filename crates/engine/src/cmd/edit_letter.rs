@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, Renamed, ScanPage, Shape};
+use glyphcraft_model::{Font, Glyph, LayerSide, Renamed, ScanPage, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -256,6 +256,7 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
 
 /// The pages of scans for [`reapply`], page by page. One that came or went with its last letter and is there again stays as it is now.
 fn reapply_pages(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Arc<Vec<ScanPage>>> {
+    let (before, after) = (want, had);
     if same(&want.scans, &had.scans) {
         return Some(Arc::clone(&current.scans));
     }
@@ -271,6 +272,11 @@ fn reapply_pages(current: &Font, want: &Font, had: &Font, checked: bool) -> Opti
             continue;
         }
         if checked && now != had {
+            // Letters that came since keep their page as it is now. One that only got its adjustments in the step would lose those
+            // made since.
+            if want.is_none() && !got_page(before, after, &page.id) {
+                continue;
+            }
             return None;
         }
         let at = pages.iter().position(|one| one.id == page.id);
@@ -281,6 +287,20 @@ fn reapply_pages(current: &Font, want: &Font, had: &Font, checked: bool) -> Opti
         }
     }
     Some(Arc::new(pages))
+}
+
+/// Whether an image that is in both fonts lies on the page `id` in `after` and did not in `before`.
+fn got_page(before: &Font, after: &Font, id: &str) -> bool {
+    const SIDES: [LayerSide; 2] = [LayerSide::Foreground, LayerSide::Background];
+    after.glyphs.changed_since(&before.glyphs).any(|(now, was)| {
+        now.layers.iter().any(|layer| {
+            let was = was.and_then(|was| was.layers.iter().find(|one| one.id == layer.id));
+            SIDES.into_iter().any(|side| {
+                let (now, was) = (layer.image_on(side), was.and_then(|was| was.image_on(side)));
+                now.zip(was).is_some_and(|(now, was)| now.scan.as_deref() == Some(id) && was.scan.is_none() && now.same_page(was))
+            })
+        })
+    })
 }
 
 /// The same glyphs in the same order, by name.
