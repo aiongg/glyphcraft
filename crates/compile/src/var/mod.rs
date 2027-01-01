@@ -1057,6 +1057,16 @@ pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(S
     in_designspace(font, setting, incompatible)
 }
 
+/// Refuses, as [`compile_variable`] does, the variable font of `setting` with more glyphs than one font file holds
+/// (Keep and Remove Glyphs applied), `.notdef` counted. What the export makes itself, such as the shapes of color layers, is
+/// not counted.
+pub fn fits_in_one_file(font: &Font, setting: Option<usize>) -> Result<(), CompileError> {
+    in_designspace(font, setting, |_, _, output| {
+        let count = output.exported.len().saturating_add(usize::from(!output.exported.contains(crate::order::NOTDEF)));
+        if count > crate::MAX_FONT_GLYPHS { Err(CompileError::TooManyGlyphs(count)) } else { Ok(()) }
+    })
+}
+
 /// The axes of the variable font of `setting` that turn back, each with the reason
 /// ([`glyphcraft_interp::Designspace::axis_faults`]): [`compile_variable`] refuses the font while there is one. Refused where
 /// no designspace can be built.

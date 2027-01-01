@@ -383,6 +383,25 @@ fn incompatible_glyph_gate_uses_the_exported_glyph_set() {
     assert_eq!(incompatible_glyphs(&added, None).unwrap().first().map(|(g, _)| g.as_str()), Some("o"));
 }
 
+/// The check of an export says that a variable font is too large, with `.notdef` counted and Remove Glyphs applied.
+#[test]
+fn a_variable_font_of_more_glyphs_than_one_file_holds_is_told_before_the_export() {
+    let mut f = two_masters();
+    let masters: Vec<String> = f.masters.iter().map(|m| m.id.clone()).collect();
+    let filler = |i: usize| Glyph { layers: masters.iter().map(|m| Layer::new(m, 500.0)).collect(), ..Glyph::new(format!("x{i}")) };
+    let (there, notdef) = (f.glyphs.len(), usize::from(f.glyph(crate::order::NOTDEF).is_none()));
+    for i in there..crate::MAX_FONT_GLYPHS - notdef {
+        f.glyphs.push(filler(i));
+    }
+    assert!(fits_in_one_file(&f, None).is_ok());
+    f.glyphs.push(filler(0));
+    let told = fits_in_one_file(&f, None).unwrap_err();
+    assert!(matches!(told, CompileError::TooManyGlyphs(n) if n == crate::MAX_FONT_GLYPHS + 1), "{told}");
+    let list = glyphcraft_model::plist::Array { items: vec![glyphcraft_model::plist::Value::String("x0".into())], ..Default::default() };
+    Arc::make_mut(&mut f.info).params.0.push(Param::new("Remove Glyphs", glyphcraft_model::plist::Value::Array(list)));
+    assert!(fits_in_one_file(&f, None).is_ok());
+}
+
 /// Anchors that differ in a glyph that is only drawn in others stop nothing; outlines that differ do.
 #[test]
 fn the_gate_compares_the_outlines_of_a_component_that_does_not_export() {

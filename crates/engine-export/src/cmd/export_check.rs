@@ -223,6 +223,10 @@ impl Subject<'_> {
                         }),
                         Err(e) => found.add("font", e.to_string(), label, Value::Null),
                     }
+                    // Any other error is said above.
+                    if let Err(e @ CompileError::TooManyGlyphs(_)) = glyphcraft_compile::var::fits_in_one_file(font, setting) {
+                        found.add("font", e.to_string(), label, Value::Null);
+                    }
                     // Where no designspace can be built, that is said above.
                     for fault in glyphcraft_compile::var::turned_axes(font, setting).unwrap_or_default() {
                         let tag = font.axes.get(fault.axis).map(|axis| axis.tag.as_str());
