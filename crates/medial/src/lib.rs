@@ -117,8 +117,17 @@ const SQUARE_TO: f64 = 0.7;
 /// rounded end of a stroke the ink goes on less.
 const THICK_SPOTS: usize = 24;
 const ALL_STROKE: f64 = 2.0 / 3.0;
-/// The part of the width of a letter that its one upright stroke fills at least, as in a sans I: see [`lone`].
-const LONE: f64 = 0.9;
+/// The part of its width that a plain upright stroke fills at least, as in a sans I, and the part of its height that a level one
+/// does, also where it swings like a tilde: see [`Mark`].
+const UPRIGHT_FILLS: f64 = 0.9;
+const LEVEL_FILLS: f64 = 0.5;
+/// The part of the width of a comma that its head has at least, in how many heights the head is looked for, and how much of a
+/// circle around its middle is ink.
+const HEAD: f64 = 0.7;
+const HEAD_SPOTS: usize = 24;
+const HEAD_ROUND: f64 = 0.8;
+/// How far to the side of its head, in parts of its width, the tail of a comma is at least. A straight quote goes straight down.
+const TAIL_ASIDE: f64 = 0.1;
 
 /// Weights of the equations.
 const RIB: f64 = 6.0;
@@ -185,8 +194,9 @@ pub struct Kept {
     pub points: Vec<Vec<Point>>,
     /// The part of the asked thickness the strokes got: 1 all of it, 0 none, which is plain scaling.
     pub share: f64,
-    /// How much wider than plain scaling makes it the drawing is: only one of a single upright stroke ([`lone`]), as much on both sides.
-    pub wider: f64,
+    /// How much farther than plain scaling puts them the left and the right side are out: only in a drawing of nothing but plain
+    /// upright strokes, dots and commas, as a sans I, a period or quotes.
+    pub wider: (f64, f64),
 }
 
 // ── The drawing ─────────────────────────────────────────────────────────────────────────────────
@@ -398,8 +408,13 @@ fn area(lines: &[(Point, Point)]) -> f64 {
 }
 
 fn bounds_of(lines: &[(Point, Point)]) -> [f64; 4] {
-    let start = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
-    lines.iter().fold(start, |r, (a, _)| [r[0].min(a.x), r[1].min(a.y), r[2].max(a.x), r[3].max(a.y)])
+    lines.iter().fold(NO_BOX, |r, (a, _)| [r[0].min(a.x), r[1].min(a.y), r[2].max(a.x), r[3].max(a.y)])
+}
+
+const NO_BOX: [f64; 4] = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+
+fn around(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
 /// Whether two lines cross or come within `within` of one another.
@@ -1018,20 +1033,174 @@ fn in_place(d: &Drawing, s: Vec2, serif: impl Fn(&Piece) -> bool) -> Vec<Row> {
     rows
 }
 
-/// The ribs of the one upright stroke that is all there is of the letter from left to right, as in a sans I, a bar or an i; none
-/// for any other. Its sides are the letter's left and right, which are held for other letters. A dot is no such stroke.
-fn lone<'a>(d: &Drawing, flat: &[&Piece], ribs: &'a [Pair], dots: &[BTreeSet<usize>], feet: &[BTreeSet<usize>]) -> Vec<&'a Pair> {
-    let lines: Vec<(Point, Point)> = d.contours.iter().flat_map(|list| flattened(d, list)).collect();
-    let [left, bottom, right, top] = bounds_of(&lines);
-    if !feet.is_empty() || top - bottom <= DOT.1 * (right - left) {
-        return Vec::new();
-    }
-    let of_dot = |k: usize| flat.get(k).is_some_and(|piece| dots.iter().any(|dot| piece.nodes().all(|i| dot.contains(&i))));
-    ribs.iter().filter(|r| r.normal.x.abs() > 0.9 && r.length >= LONE * (right - left) && !of_dot(r.piece)).collect()
+/// What a part of a drawing that stands by itself is when it is one plain stroke. Such a stroke is the whole of the drawing's
+/// box, or one side of it, so the box does not hold its edges: it gets its share around its own middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mark {
+    /// As of an i, a period or a colon.
+    Dot,
+    /// A head with a tail, as a comma or a curly quote, and how wide the head is. It is drawn anew, as much larger as its head.
+    Comma(f64),
+    /// A sans I, a bar, a straight quote, the body of an i.
+    Upright,
+    /// A hyphen, a dash, each bar of an equal sign, a tilde.
+    Level,
 }
 
-/// The places of the nodes of `d` scaled by `s`, with `shares` of the strokes kept. The stroke of `lone` ribs is as wide as its
-/// share, around its place.
+/// The paths that touch or lie in one another.
+struct Part {
+    nodes: BTreeSet<usize>,
+    /// Left, bottom, right, top.
+    bounds: [f64; 4],
+    mark: Option<Mark>,
+}
+
+impl Part {
+    /// Whether it stands on the baseline, or goes below it a little as round dots do.
+    fn on_baseline(&self, em: f64) -> bool {
+        self.bounds[1].abs() < PART_EDGES * em
+    }
+}
+
+struct Marks<'a> {
+    parts: Vec<Part>,
+    /// Whether every part is a dot, a comma or an upright stroke: then the left and right side of the drawing are those of strokes.
+    sideways: bool,
+    /// The nodes whose height the box does not hold.
+    unheld: BTreeSet<usize>,
+    /// The nodes of the dots and commas, which [`drawn_anew`] places.
+    anew: BTreeSet<usize>,
+    /// The ribs whose middle stays, and on which axis.
+    middles: Vec<(&'a Pair, usize)>,
+}
+
+impl Marks<'_> {
+    /// Whether the box of the drawing does not hold the node `i` on the axis `k`.
+    fn free(&self, i: usize, k: usize) -> bool {
+        self.anew.contains(&i) || if k == 0 { self.sideways } else { self.unheld.contains(&i) }
+    }
+
+    /// Whether the edge `way` from the node `i` is the cut end of a plain stroke: as long as the stroke is thick.
+    fn cut_end(&self, i: usize, way: Vec2) -> bool {
+        self.parts.iter().filter(|part| part.nodes.contains(&i)).any(|part| match part.mark {
+            Some(Mark::Upright) => way.x.abs() > way.y.abs(),
+            Some(Mark::Level) => way.y.abs() > way.x.abs(),
+            _ => false,
+        })
+    }
+}
+
+/// How wide the head of a comma is: the widest place of the path, with a circle of ink around its middle. `None` for a path
+/// without one, as a slanted stroke.
+fn head(lines: &[(Point, Point)], [left, bottom, right, top]: [f64; 4]) -> Option<f64> {
+    let fine: Vec<Fine> = lines.iter().map(|&(a, b)| Fine { piece: 0, t0: 0.0, t1: 0.0, a, b }).collect();
+    let chord = |i: usize| {
+        let y = bottom + (top - bottom) * (i as f64 + 0.5) / HEAD_SPOTS as f64;
+        let mut at: Vec<f64> =
+            lines.iter().filter(|(a, b)| (a.y > y) != (b.y > y)).map(|(a, b)| a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x)).collect();
+        at.sort_by(f64::total_cmp);
+        match at.as_slice() {
+            [a, b] => Some((b - a, Point::new((a + b) / 2.0, y))),
+            _ => None,
+        }
+    };
+    let chords: Vec<(f64, Point)> = (0..HEAD_SPOTS).filter_map(chord).collect();
+    let widest = chords.iter().map(|c| c.0).fold(0.0, f64::max);
+    let round = |middle: Point| {
+        let way = |i: usize| Vec2::from_angle(i as f64 * std::f64::consts::FRAC_PI_4) * (0.5 * HEAD_ROUND * widest);
+        (0..8).all(|i| inked(&fine, middle + way(i)))
+    };
+    // The head is as wide as that in more than one place.
+    let found = chords.iter().any(|(wide, middle)| *wide > 0.95 * widest && round(*middle));
+    let (from, to) = chords.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, (_, middle)| (b.0.min(middle.x), b.1.max(middle.x)));
+    (found && widest >= HEAD * (right - left) && to - from >= TAIL_ASIDE * widest).then_some(widest)
+}
+
+/// The parts of `d`, and what each of them is.
+fn marks<'a>(
+    d: &Drawing,
+    flat: &[&Piece],
+    ribs: &'a [Pair],
+    (dots, feet): (&[BTreeSet<usize>], &[BTreeSet<usize>]),
+    heights: &[f64],
+    em: f64,
+) -> Marks<'a> {
+    let lines: Vec<Vec<(Point, Point)>> = d.contours.iter().map(|list| flattened(d, list)).collect();
+    let boxes: Vec<[f64; 4]> = lines.iter().map(|l| bounds_of(l)).collect();
+    let areas: Vec<f64> = lines.iter().map(|l| area(l) * d.side).collect();
+    // The part of each path: a white is one with the path around it.
+    let mut part: Vec<usize> = (0..lines.len()).collect();
+    let mut join = |a: usize, b: usize| {
+        if let (Some(&a), Some(&b)) = (part.get(a), part.get(b)) {
+            part.iter_mut().filter(|p| **p == b).for_each(|p| *p = a);
+        }
+    };
+    d.fused.iter().for_each(|&(a, b)| join(a, b));
+    let inks: Vec<(usize, &[f64; 4])> = boxes.iter().enumerate().filter(|(i, _)| areas.get(*i).is_some_and(|a| *a > 0.0)).collect();
+    for (white, b) in boxes.iter().enumerate().filter(|(i, _)| areas.get(*i).is_some_and(|a| *a <= 0.0)) {
+        for (ink, a) in &inks {
+            if a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3] {
+                join(*ink, white);
+            }
+        }
+    }
+    let whole = boxes.iter().fold(NO_BOX, |a, b| around(a, *b));
+    let high_enough = |[left, bottom, right, top]: [f64; 4]| top - bottom > DOT.1 * (right - left);
+    let mut parts = Vec::new();
+    let mut middles = Vec::new();
+    let mut unheld = BTreeSet::new();
+    let mut anew = BTreeSet::new();
+    let several = part.iter().any(|p| Some(p) != part.first());
+    for id in 0..lines.len() {
+        let own: Vec<usize> = part.iter().enumerate().filter(|(_, p)| **p == id).map(|(i, _)| i).collect();
+        if own.is_empty() {
+            continue;
+        }
+        let nodes: BTreeSet<usize> = own.iter().filter_map(|&i| d.contours.get(i)).flatten().flat_map(Piece::nodes).collect();
+        let bounds = own.iter().filter_map(|&i| boxes.get(i)).fold(NO_BOX, |a, b| around(a, *b));
+        let [left, bottom, right, top] = bounds;
+        let (wide, high) = (right - left, top - bottom);
+        let ours = || ribs.iter().filter(|r| flat.get(r.piece).is_some_and(|piece| piece.nodes().all(|i| nodes.contains(&i))));
+        let upright: Vec<&Pair> = ours().filter(|r| r.normal.x.abs() > 0.9 && r.length >= UPRIGHT_FILLS * wide).collect();
+        let level: Vec<&Pair> = ours().filter(|r| r.normal.y.abs() > 0.9 && r.length >= LEVEL_FILLS * high).collect();
+        let one = own.len() == 1;
+        let comma = || {
+            let small = wide.max(high) <= DOT.0 * em && high > wide;
+            own.first().filter(|_| one && small).and_then(|&i| head(lines.get(i)?, bounds))
+        };
+        let mut part = Part { nodes, bounds, mark: None };
+        part.mark = if feet.iter().any(|foot| foot.iter().any(|i| part.nodes.contains(i))) {
+            None
+        } else if one && dots.iter().any(|dot| dot.iter().all(|i| part.nodes.contains(i))) {
+            Some(Mark::Dot)
+        } else if let Some(head) = comma() {
+            Some(Mark::Comma(head))
+        } else if !upright.is_empty() && (high_enough(bounds) || high_enough(whole)) {
+            Some(Mark::Upright)
+        } else if !level.is_empty() && wide > DOT.1 * high {
+            Some(Mark::Level)
+        } else {
+            None
+        };
+        match part.mark {
+            Some(Mark::Dot | Mark::Comma(_)) => anew.extend(part.nodes.iter().copied()),
+            // One of several bars stays on the baseline, or under the height it reaches, as those of a Xi.
+            Some(Mark::Level) if !(several && (bottom.abs() < 1.0 || heights.iter().any(|z| *z > 0.0 && (top - z).abs() < 1.0))) => {
+                unheld.extend(part.nodes.iter().copied());
+                middles.extend(level.into_iter().map(|r| (r, 1)));
+            }
+            Some(Mark::Upright) => middles.extend(upright.into_iter().map(|r| (r, 0))),
+            _ => {}
+        }
+        parts.push(part);
+    }
+    let sideways = !parts.is_empty() && parts.iter().all(|part| matches!(part.mark, Some(Mark::Dot | Mark::Comma(_) | Mark::Upright)));
+    middles.retain(|(_, k)| *k == 1 || sideways);
+    Marks { parts, sideways, unheld, anew, middles }
+}
+
+/// The places of the nodes of `d` scaled by `s`, with `shares` of the strokes kept. The strokes of `marks` stay around their middle, and
+/// its dots and commas where they are `placed`.
 #[allow(clippy::too_many_arguments)]
 fn settle(
     d: &Drawing,
@@ -1041,7 +1210,7 @@ fn settle(
     s: Vec2,
     short: f64,
     shares: Shares,
-    (standing, lone, em): (&BTreeSet<usize>, &[&Pair], f64),
+    (standing, marks, placed, em): (&BTreeSet<usize>, &Marks, &[Point], f64),
 ) -> Result<Vec<Point>, Error> {
     let plain: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
     let serif = |piece: &Piece| feet.iter().any(|f| piece.nodes().all(|i| f.contains(&i)));
@@ -1101,7 +1270,7 @@ fn settle(
             let u = f / length;
             rows.push(row(across(&from, &to, Vec2::new(-u.y, u.x)), 0.0, TURN));
             let weight = match piece.c.len() {
-                2 if e.hypot() > 0.5 * short => ALONG,
+                2 if e.hypot() > 0.5 * short || marks.cut_end(a.a, e) => ALONG,
                 2 => TINY,
                 _ if cubic && k == 1 => ALONG,
                 _ => HANDLE,
@@ -1128,13 +1297,16 @@ fn settle(
             *b = (b.0.min(v), b.1.max(v));
         }
     }
-    for r in lone {
-        let terms = r.from.iter().chain(&r.to).map(|&(i, k)| (2 * i, 0.5 * k)).collect();
-        rows.push(row(terms, 0.5 * s.x * (value(&d.points, &r.from).x + value(&d.points, &r.to).x), EDGE));
+    for &(r, axis_of) in &marks.middles {
+        let terms = r.from.iter().chain(&r.to).map(|&(i, k)| (2 * i + axis_of, 0.5 * k)).collect();
+        rows.push(row(terms, 0.5 * (axis(value(&plain, &r.from), axis_of) + axis(value(&plain, &r.to), axis_of)), EDGE));
     }
-    let boxed = |k: usize| k == 1 || lone.is_empty();
-    for (k, (low, high)) in bounds.iter().enumerate().filter(|(k, _)| boxed(*k)) {
-        for &i in &d.on {
+    for &i in &marks.anew {
+        let to = at(placed, i);
+        rows.extend([row(vec![(2 * i, 1.0)], to.x, EDGE), row(vec![(2 * i + 1, 1.0)], to.y, EDGE)]);
+    }
+    for (k, (low, high)) in bounds.iter().enumerate() {
+        for &i in d.on.iter().filter(|i| !marks.free(**i, k)) {
             let v = axis(at(&d.points, i), k);
             if v - low < 0.5 || high - v < 0.5 {
                 rows.push(row(vec![(2 * i + k, 1.0)], axis(at(&plain, i), k), EDGE));
@@ -1144,7 +1316,7 @@ fn settle(
             }
         }
     }
-    rows.extend(standing.iter().map(|&i| row(vec![(2 * i + 1, 1.0)], at(&plain, i).y, EDGE)));
+    rows.extend(standing.iter().filter(|i| !marks.free(**i, 1)).map(|&i| row(vec![(2 * i + 1, 1.0)], at(&plain, i).y, EDGE)));
     rows.extend(buried(d, em));
     rows.extend(in_place(d, s, serif));
     let whites: Vec<Row> = found.whites.iter().map(|w| row(across(&w.from, &w.to, w.dir), ROOM * w.length, WHITE)).collect();
@@ -1177,9 +1349,9 @@ fn settle(
                 short_legs.insert(i);
             }
         }
-        for (k, (low, high)) in bounds.iter().enumerate().filter(|(k, _)| boxed(*k)) {
+        for (k, (low, high)) in bounds.iter().enumerate() {
             let scale = if k == 0 { s.x } else { s.y };
-            for &i in &d.on {
+            for &i in d.on.iter().filter(|i| !marks.free(**i, k)) {
                 let v = axis(at(&x, i), k);
                 if v < low * scale - 1.0 {
                     outside.insert((i, k, false));
@@ -1381,15 +1553,24 @@ fn dots(d: &Drawing, em: f64) -> Vec<BTreeSet<usize>> {
         let hollow = turns.fold(0.0, |most: f64, turn| most.max(-turn)) > 1e-4 * em * em;
         let [left, bottom, right, top] = bounds_of(&flattened(d, list));
         let (wide, high) = (right - left, top - bottom);
-        !hollow && wide.min(high) > 0.0 && wide.max(high) <= DOT.0 * em && wide.max(high) <= DOT.1 * wide.min(high)
+        // A slanted stroke, as an acute accent, is long along the one diagonal and short along the other.
+        let diagonal = |sign: f64| {
+            let (low, high) = corners.iter().map(|p| p.x + sign * p.y).fold((f64::INFINITY, f64::NEG_INFINITY), |b, v| (b.0.min(v), b.1.max(v)));
+            high - low
+        };
+        let (up, down) = (diagonal(1.0), diagonal(-1.0));
+        let leans = up.max(down) > DOT.1 * up.min(down);
+        !hollow && !leans && wide.min(high) > 0.0 && wide.max(high) <= DOT.0 * em && wide.max(high) <= DOT.1 * wide.min(high)
     };
     let found = d.contours.iter().enumerate().filter(|(k, list)| alone(*k) && round(list));
     found.map(|(_, list)| list.iter().flat_map(Piece::nodes).collect()).collect()
 }
 
-/// Gives each dot its own form in the size `shares` around its place in `plain`, and no more room than the letter has there.
-/// Over a `lone` stroke it gets as much wider as that.
-fn keep_dots(d: &Drawing, dots: &[BTreeSet<usize>], plain: &[Point], shares: Vec2, lone: bool, x: &mut [Point]) {
+/// `plain` with each dot and comma in its own form and the size `shares` asks for. Sideways it stays around its place in `plain`, with no more
+/// room than the letter has there. What is on the baseline gets higher from there, a comma above it hangs from its top as a quote
+/// does, and any other dot stays around its middle.
+fn drawn_anew(d: &Drawing, marks: &Marks, plain: &[Point], shares: Vec2, em: f64) -> Vec<Point> {
+    let mut x = plain.to_vec();
     let axis = |p: Point, k: usize| if k == 0 { p.x } else { p.y };
     for (k, share) in [(0, shares.x), (1, shares.y)] {
         let span = |points: &[Point], of: &dyn Fn(usize) -> bool| {
@@ -1397,40 +1578,57 @@ fn keep_dots(d: &Drawing, dots: &[BTreeSet<usize>], plain: &[Point], shares: Vec
             places.fold((f64::INFINITY, f64::NEG_INFINITY), |b, v| (b.0.min(v), b.1.max(v)))
         };
         let (low, high) = span(plain, &|_| true);
-        for dot in dots {
-            let (from, to) = span(&d.points, &|i| dot.contains(&i));
-            let (plain_from, plain_to) = span(plain, &|i| dot.contains(&i));
+        for part in &marks.parts {
+            let (from, to) = span(&d.points, &|i| part.nodes.contains(&i));
+            let (plain_from, plain_to) = span(plain, &|i| part.nodes.contains(&i));
             let size = to - from;
             if !size.is_finite() || size <= 0.0 || high <= low {
                 continue;
             }
+            let asked = match part.mark {
+                Some(Mark::Dot) => size * share,
+                // Its head gets the share, and the tail is as long as plain scaling makes it.
+                Some(Mark::Comma(head)) => {
+                    let head = head.min(size);
+                    head * share + (size - head) * (plain_to - plain_from) / size
+                }
+                _ => continue,
+            };
             let middle = (plain_from + plain_to) / 2.0;
-            // Where the letter ends with the dot, it still does.
-            let (first, last) = (plain_from - low < 0.5, high - plain_to < 0.5);
-            let free = lone && k == 0;
-            let now = if free {
-                size * share
-            } else if first && last {
-                high - low
+            let comma = part.mark != Some(Mark::Dot);
+            let (now, start) = if k == 1 {
+                let below = comma && part.bounds[1] < 0.0 && part.bounds[3] > PART_EDGES * em;
+                let start = if part.on_baseline(em) || below {
+                    plain_from
+                } else if comma {
+                    plain_to - asked
+                } else {
+                    middle - asked / 2.0
+                };
+                (asked, start)
+            } else if marks.sideways {
+                (asked, middle - asked / 2.0)
             } else {
-                (size * share).min(high - low)
+                // Where the letter ends with the dot, it still does.
+                let (first, last) = (plain_from - low < 0.5, high - plain_to < 0.5);
+                let now = if first && last { high - low } else { asked.min(high - low) };
+                let start = if first {
+                    low
+                } else if last {
+                    high - now
+                } else {
+                    (middle - now / 2.0).min(high - now).max(low)
+                };
+                (now, start)
             };
-            let start = if free {
-                middle - now / 2.0
-            } else if first {
-                low
-            } else if last {
-                high - now
-            } else {
-                (middle - now / 2.0).min(high - now).max(low)
-            };
-            for &i in dot {
+            for &i in &part.nodes {
                 if let Some(to) = x.get_mut(i) {
                     *(if k == 0 { &mut to.x } else { &mut to.y }) = start + (axis(at(&d.points, i), k) - from) * now / size;
                 }
             }
         }
     }
+    x
 }
 
 /// Whether a counter is all but closed in `after`.
@@ -1463,7 +1661,7 @@ fn placed(contours: &[Contour], points: &[Point]) -> Vec<Contour> {
 }
 
 fn kept(contours: &[Contour], share: f64) -> Kept {
-    Kept { points: contours.iter().map(|c| c.nodes.iter().map(|n| n.point).collect()).collect(), share, wider: 0.0 }
+    Kept { points: contours.iter().map(|c| c.nodes.iter().map(|n| n.point).collect()).collect(), share, wider: (0.0, 0.0) }
 }
 
 fn check_scaling(s: &Scaling) -> Result<(), Error> {
@@ -1633,36 +1831,45 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     let feet = serifs(&d, &scaling.heights, scaling.em, &mut Vec::new());
     let shares = scaling.shares;
     let dots = dots(&d, scaling.em);
+    let marks = marks(&d, &flat, &found.ribs, (&dots, &feet), &scaling.heights, scaling.em);
+    let dotted = marks.parts.iter().filter(|part| matches!(part.mark, Some(Mark::Dot | Mark::Comma(_))));
     // Drawn anew to a size of their own.
-    let anew = [feet.as_slice(), dots.as_slice()].concat();
+    let redrawn: Vec<BTreeSet<usize>> = feet.iter().cloned().chain(dotted.map(|part| part.nodes.clone())).collect();
     let (bottom, top) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).y), b.1.max(at(&d.points, i).y)));
     let (left, right) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).x), b.1.max(at(&d.points, i).x)));
     let near = |a: f64, b: f64| (a - b).abs() < 0.5;
     let standing = standing(&d, &scaling.heights, scaling.em);
-    let lone = lone(&d, &flat, &found.ribs, &dots, &feet);
     let held = |i: usize, k: usize| {
         let p = at(&d.points, i);
+        if marks.free(i, k) {
+            return false;
+        }
         if k == 0 {
-            return lone.is_empty() && (near(p.x, left) || near(p.x, right));
+            return near(p.x, left) || near(p.x, right);
         }
         near(p.y, 0.0) || near(p.y, bottom) || near(p.y, top) || standing.contains(&i)
     };
     let mut kept = untangled(plain, &d, scaling.em, s, Vec2::new(shares.upright, shares.level), |now| {
         let shares = Shares { upright: now.x, level: now.y, ..shares };
-        let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&standing, &lone, scaling.em))?;
-        keep_dots(&d, &dots, &plain_points, now, !lone.is_empty(), &mut points);
-        if closed(&d, &found.whites, s, scaling.em, &points) || bent(&d, &flat, &anew, s, scaling.em, &points) {
+        let anew = drawn_anew(&d, &marks, &plain_points, now, scaling.em);
+        let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&standing, &marks, &anew, scaling.em))?;
+        for &i in &marks.anew {
+            if let Some(to) = points.get_mut(i) {
+                *to = at(&anew, i);
+            }
+        }
+        if closed(&d, &found.whites, s, scaling.em, &points) || bent(&d, &flat, &redrawn, s, scaling.em, &points) {
             return Ok(None);
         }
         square(&d, held, &plain_points, &mut points);
         smooth(&d, &mut points);
         Ok(Some(placed(contours, &points)))
     })?;
-    if !lone.is_empty() {
+    if marks.sideways {
         let places = contours.iter().zip(&kept.points).filter(|(c, _)| c.closed).flat_map(|(c, points)| c.nodes.iter().zip(points));
         let (from, to) =
             places.filter(|(node, _)| node.on_curve()).fold((f64::INFINITY, f64::NEG_INFINITY), |b, (_, p)| (b.0.min(p.x), b.1.max(p.x)));
-        kept.wider = Some(to - from - s.x * (right - left)).filter(|by| by.is_finite()).unwrap_or(0.0);
+        kept.wider = Some((s.x * left - from, to - s.x * right)).filter(|by| by.0.is_finite() && by.1.is_finite()).unwrap_or_default();
     }
     Ok(kept)
 }
@@ -2126,7 +2333,43 @@ mod tests {
         let kept = small("M100 0 L180 0 L180 700 L100 700 Z");
         let (left, right) = (kept.points[0][0].x, kept.points[0][1].x);
         assert!((right - left - 66.4).abs() < 0.5 && ((left + right) / 2.0 - 91.0).abs() < 0.5, "{left} {right}");
-        assert!((kept.wider - 14.4).abs() < 0.5, "{}", kept.wider);
+        assert!((kept.wider.0 - 7.2).abs() < 0.5 && (kept.wider.1 - 7.2).abs() < 0.5, "{:?}", kept.wider);
+    }
+
+    /// The box of a mark is its stroke, and is not held: each bar stays around its middle, a dot on the baseline stays there, any other
+    /// around its middle, and a comma's tail keeps its length.
+    #[test]
+    fn marks_get_heavier_around_their_place() {
+        let rect = |x0: f64, y0: f64, x1: f64, y1: f64| format!("M{x0} {y0} L{x1} {y0} L{x1} {y1} L{x0} {y1} Z ");
+        let (dot, high_dot) = (rect(60., 0., 160., 100.), rect(60., 400., 160., 500.));
+        let comma = "M60 0 L100 0 L70 -120 L110 -120 L160 0 L160 100 L60 100 Z ";
+        // Each box after strokes of 150 %: left, bottom, right, top of every path.
+        let cases: [(&str, String, &[[f64; 4]]); 9] = [
+            ("hyphen", rect(50., 250., 350., 330.), &[[50., 230., 350., 350.]]),
+            ("underscore", rect(0., -130., 500., -50.), &[[0., -150., 500., -30.]]),
+            ("equal", rect(50., 200., 550., 260.) + &rect(50., 400., 550., 460.), &[[50., 185., 550., 275.], [50., 385., 550., 475.]]),
+            (
+                "Xi",
+                rect(50., 0., 550., 80.) + &rect(80., 310., 520., 390.) + &rect(50., 620., 550., 700.),
+                &[[50., 0., 550., 120.], [80., 290., 520., 410.], [50., 580., 550., 700.]],
+            ),
+            ("period", dot.clone(), &[[35., 0., 185., 150.]]),
+            ("colon", dot.clone() + &high_dot, &[[35., 0., 185., 150.], [35., 375., 185., 525.]]),
+            ("comma", comma.to_owned(), &[[35., -120., 185., 150.]]),
+            ("i", rect(70., 0., 150., 500.) + &rect(60., 600., 160., 700.), &[[50., 0., 170., 500.], [35., 575., 185., 725.]]),
+            ("quotes", rect(60., 450., 140., 700.) + &rect(260., 450., 340., 700.), &[[40., 450., 160., 700.], [240., 450., 360., 700.]]),
+        ];
+        let mut heavier = scaling(1.0, 1.0);
+        (heavier.shares.upright, heavier.shares.level) = (1.5, 1.5);
+        heavier.heights = vec![0.0, 500.0, 700.0];
+        for (name, svg, boxes) in cases {
+            let kept = keep(&drawn(&svg), &heavier).unwrap();
+            assert_eq!(kept.points.len(), boxes.len());
+            for (points, wanted) in kept.points.iter().zip(boxes) {
+                let got = points.iter().fold(NO_BOX, |b, p| around(b, [p.x, p.y, p.x, p.y]));
+                assert!(got.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1.0), "{name}: {got:?}, not {wanted:?}");
+            }
+        }
     }
 
     /// From the cut end of the flag to the far side of the stem is no stroke: kept as one, it takes the flat top's place.

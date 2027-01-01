@@ -70,7 +70,7 @@ const SMALL_WIDTH: f64 = 0.65;
 /// How thick their upright and level strokes are, in parts of the figure's: in the lightest weight, and in those whose stems are
 /// [`HEAVY_STEM`] of the em or more.
 const SMALL_UPRIGHT: (f64, f64) = (1.0, 0.73);
-const SMALL_LEVEL: (f64, f64) = (0.93, 0.71);
+const SMALL_LEVEL: (f64, f64) = (0.98, 0.71);
 const HEAVY_STEM: f64 = 0.14;
 /// The stem, in parts of the em, of a font without one to measure.
 const USUAL_STEM: f64 = 0.085;
@@ -102,7 +102,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Subscripts / Superscripts…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (height and width ÷ the source's; default: as in the small figures the font has, else 0.6 of the height and 0.65 of the width), height?: units (the height of the small figures, in place of what `scale` makes of the figures' height; without `scale`, and without small figures in the font, the width follows it), stemScale?: number or {h?: number, v?: number} (new stem width ÷ the source's: `v` for vertical stems, `h` for horizontal ones, a number for both; default: as in the small figures the font has, else by how thick the stem of one is on each master: `v` from 1 in the lightest weight down to 0.73 at 0.14 of the em, `h` from 0.93 down to 0.71; `h` is the same as `v` when only `v` is given), shiftY?: units (default: where the font's own small figures for the feature stand, if they are of the same style, as one.lf.sups for two.lf; else 450 units per 1000 of the em up for every feature but subs, sinf, numr and dnom; 150 per 1000 down for subs and sinf; 0 for dnom; for numr, on each master, what puts the numerators' top at the figures' top: the figures' height × (1 − the share of the height), the height being the top of one, else of seven, else the cap height, and 450 per 1000 up without any of them)} makes a smaller copy of each glyph, raised or lowered, under the suffixed name and maps each original to its copy in the feature. Its strokes are kept along the medial axis: no node is added or removed, and an italic keeps its angle. The small figures the font has are measured on each master, each beside its figure, without those this run makes again: for the feature, the names with the suffix or the feature's tag as ending, and for sups, subs and sinf also the characters ⁰ to ⁹ and ₀ to ₉; letters count where there is no figure. numr, dnom and sinf without any of their own take size and strokes, not the place, from those of another of the five features. A glyph built from components takes the width of its base's copy, with its accents centered on it again; one built only of glyphs without such a copy (two of two.lf) gets their outlines, unless a part is an accent. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, regenerated when that feature is automatic, or added as a new feature, which is automatic where the glyph names alone give the substitutions. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action (as for glyph.addSmallCaps), lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (height and width ÷ the source's; default: as in the small figures the font has, else 0.6 of the height and 0.65 of the width), height?: units (the height of the small figures, in place of what `scale` makes of the figures' height; without `scale`, and without small figures in the font, the width follows it), stemScale?: number or {h?: number, v?: number} (new stem width ÷ the source's: `v` for vertical stems, `h` for horizontal ones, a number for both; default: as in the small figures the font has, else by how thick the stem of one is on each master: `v` from 1 in the lightest weight down to 0.73 at 0.14 of the em, `h` from 0.98 down to 0.71; `h` is the same as `v` when only `v` is given), shiftY?: units (default: where the font's own small figures for the feature stand, if they are of the same style, as one.lf.sups for two.lf; else 450 units per 1000 of the em up for every feature but subs, sinf, numr and dnom; 150 per 1000 down for subs and sinf; 0 for dnom; for numr, on each master, what puts the numerators' top at the figures' top: the figures' height × (1 − the share of the height), the height being the top of one, else of seven, else the cap height, and 450 per 1000 up without any of them)} makes a smaller copy of each glyph, raised or lowered, under the suffixed name and maps each original to its copy in the feature. Its strokes are kept along the medial axis: no node is added or removed, and an italic keeps its angle. The small figures the font has are measured on each master, each beside its figure, without those this run makes again: for the feature, the names with the suffix or the feature's tag as ending, and for sups, subs and sinf also the characters ⁰ to ⁹ and ₀ to ₉; letters count where there is no figure. numr, dnom and sinf without any of their own take size and strokes, not the place, from those of another of the five features. A glyph built from components takes the width of its base's copy, with its accents centered on it again; one built only of glyphs without such a copy (two of two.lf) gets their outlines, unless a part is an accent. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, regenerated when that feature is automatic, or added as a new feature, which is automatic where the glyph names alone give the substitutions. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action (as for glyph.addSmallCaps), lines}], warnings: [text]}",
             has_doc,
             add_sub_superscripts
         )
@@ -588,8 +588,8 @@ fn keep_strokes(
     let on_grid = |p: Point| Point::new(snap(p.x, step), snap(p.y, step));
 
     let mut moved = was.clone();
-    // How much wider than scaled the glyph gets: a sans I, whose one stroke is all its width.
-    let mut wider = 0.0;
+    // How much farther out than scaled its sides are: those of a sans I or a period, whose stroke is all its width.
+    let mut wider = (0.0, 0.0);
     for (to, from) in moved.iter_mut().zip(&whole) {
         to.nodes.iter_mut().zip(&from.nodes).for_each(|(to, from)| to.point = on_grid(full * from.point));
     }
@@ -598,7 +598,10 @@ fn keep_strokes(
         let scaling = Scaling { x: m.across, y: m.scale, em, heights: m.heights.clone(), shares: m.shares, slant };
         match medial::keep(&chosen, &scaling) {
             Ok(found) => {
-                wider = found.wider;
+                // A mark without a width of its own stays over its place.
+                if src.width > 0.0 {
+                    wider = found.wider;
+                }
                 for (at, points) in outlines.iter().zip(&found.points) {
                     let Some(to) = moved.get_mut(*at) else { continue };
                     to.nodes.iter_mut().zip(points).for_each(|(node, p)| node.point = on_grid(Point::new(p.x, p.y + m.shift)));
@@ -612,11 +615,11 @@ fn keep_strokes(
         }
     }
     // The space beside it stays as it is scaled.
-    let aside = Vec2::new(wider / 2.0, 0.0);
+    let aside = Vec2::new(wider.0, 0.0);
     moved.iter_mut().flat_map(|c| &mut c.nodes).for_each(|node| node.point = on_grid(node.point + aside));
     write_back(layer, &slots, &was, &moved, step)?;
     let full = Affine::translate(aside) * full;
-    layer.width = snap(src.width * m.across + wider, step);
+    layer.width = snap(src.width * m.across + wider.0 + wider.1, step);
     for (new, old) in layer.anchors.iter_mut().zip(&src.anchors) {
         let at = on_grid(full * Point::new(old.x, old.y));
         (new.x, new.y) = (at.x, at.y);
