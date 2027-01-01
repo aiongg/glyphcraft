@@ -164,7 +164,7 @@ details = [
   "Return lines the handles up, so the shape can change.",
   "⌥Return: smooth without moving anything.",
   "Smooth between a line and a curve: the handle stays in line with the line.",
-  "Double-click does nothing on a corner between two straight lines.",
+  "A corner between two straight lines gets two handles at once, in all masters, ready to drag. *(ours)*",
   "Works on all selected nodes at once.",
 ]
 
@@ -210,7 +210,7 @@ how = "Click the line with ⌥, or drag a corner with ⌥"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "Two handles appear on the line. The shape stays until you move them.",
+  "Two handles appear on the line, in all masters. The shape stays until you move them.",
   "⌥⇧-click: one handle level and one upright, like a quarter circle.",
   "⌥-drag on a corner: a handle comes out of it, on the side you drag to. The other masters get the handles on their line.",
   "The Pen does the same on every node.",
@@ -534,7 +534,7 @@ details = [
   "A closed path gives a ring. *Fill* fills the inside too.",
   "Widths blend between masters.",
   "The font gets the outline. A message at export names strokes that don’t match between masters.",
-  "A width of `0` or an empty field removes the stroke.",
+  "The trash beside the width removes the stroke. So does a width of `0` or an empty field.",
   "To give other paths the same stroke: right-click › *Copy Attributes*, then *Paste Attributes* on them.",
 ]
 
@@ -588,6 +588,24 @@ details = [
   "Selected paths, or all strokes of the letter. With ⌥: all masters.",
   "The outline can overlap itself. *Remove Overlap* cleans it.",
   "Not needed for export: strokes are expanded by themselves.",
+]
+
+[[group.f]]
+id = "1.4.5"
+name = "Nib"
+what = "Thick and thin from the direction of the line, as with a broad pen."
+how = "*Properties › Stroke* › width, thickness and angle"
+when = "v1"
+ref = "VectorCraft, Calligraphic brush"
+details = [
+  "Width and thickness are the two sizes of the nib, the angle is how it is held.",
+  "Two tips: oval, or flat with a straight edge.",
+  "A width point makes single places thicker or thinner.",
+  "Each master has its own nib. The weights in between are calculated.",
+  "The font gets the outline.",
+]
+open = [
+  ["Does the nib turn along the line?", "No, it is held at one angle, as a pen is. A width point can turn it at one place."],
 ]
 
 [[group]]

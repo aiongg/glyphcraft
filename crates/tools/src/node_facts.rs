@@ -4,6 +4,7 @@ use glyphcraft_geom::Point;
 use glyphcraft_model::{Layer, Path, Shape};
 use serde_json::{Map, Value, json};
 
+use crate::scene::Scene;
 use crate::selection::Selection;
 use crate::view::View;
 
@@ -18,9 +19,9 @@ pub fn owner(path: &Path, handle: usize) -> Option<usize> {
         .find_map(|g| if g.handles.first() == Some(&handle) { Some(g.start) } else { (g.handles.last() == Some(&handle)).then_some(g.end) })
 }
 
-/// Whether `node` is a corner with a straight segment on both sides.
+/// Whether `node` has a straight segment on both sides: it has no handles yet, also where it is called smooth.
 pub fn between_lines(path: &Path, node: usize) -> bool {
-    if path.nodes.get(node).is_none_or(|n| !n.on_curve() || n.smooth) {
+    if path.nodes.get(node).is_none_or(|n| !n.on_curve()) {
         return false;
     }
     let segments = path.segments();
@@ -28,11 +29,21 @@ pub fn between_lines(path: &Path, node: usize) -> bool {
     line(segments.iter().find(|g| g.end == node)) && line(segments.iter().find(|g| g.start == node))
 }
 
-/// The command that makes corners of `points` smooth and smooth nodes corners. A corner beside a curve gets the direction of
-/// its straight segment.
-pub(crate) fn change_type(points: &[(usize, usize)], mut params: Map<String, Value>) -> (&'static str, Value) {
-    params.insert("points".into(), json!(points.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
-    ("path.toggleNodeType", Value::Object(params))
+/// The command that makes corners of `points` smooth and smooth nodes corners. Nodes between straight segments get both
+/// handles at once where there is nothing else among `points`; else they stay as they are. A corner beside one curve gets
+/// the direction of its straight segment.
+pub(crate) fn change_type(scene: &Scene, points: &[(usize, usize)], mut params: Map<String, Value>) -> (&'static str, Value) {
+    let straight = |&&(s, n): &&(usize, usize)| scene.path(s).is_some_and(|path| between_lines(path, n));
+    let others: Vec<_> = points.iter().filter(|point| !straight(point)).collect();
+    let pulls = others.is_empty();
+    let points: Vec<_> = if pulls { points.iter().collect() } else { others };
+    params.insert("points".into(), json!(points.iter().map(|&&(s, n)| [s, n]).collect::<Vec<_>>()));
+    if pulls {
+        params.insert("to".into(), json!("smooth"));
+        // The other masters get handles too, or none would match any more.
+        params.insert("matchLayers".into(), json!(true));
+    }
+    (if pulls { "path.convertNodes" } else { "path.toggleNodeType" }, Value::Object(params))
 }
 
 /// A handle that moves only along the straight segment on the other side of its node.

@@ -59,6 +59,7 @@
 "1.4.2" = { engine = "mostly", window = "mostly", missing = "Width points made in another editor are not read yet" }
 "1.4.3" = { engine = "complete", window = "complete" }
 "1.4.4" = { engine = "complete", window = "complete" }
+"1.4.5" = { engine = "none", window = "none" }
 "1.5.1" = { engine = "complete", window = "mostly", missing = "Numbers in the control bar; opacity" }
 "1.5.2" = { engine = "mostly", window = "mostly", missing = "The settings of Trace Pages, the outline over the picture first, Replace and Background, the average again" }
 "1.5.3" = { engine = "complete", window = "complete" }

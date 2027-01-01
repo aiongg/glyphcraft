@@ -1,7 +1,7 @@
 //! 20.1.6 Layers: one tree of the masters of the open letter, their shapes and their drawings. `tree` says which rows there are,
 //! `rows` draws them and reads the pointer, `act` carries out what a person did, `foot` holds the buttons, `editor` the fields.
 
-mod act;
+pub(crate) mod act;
 mod editor;
 mod foot;
 mod matching;

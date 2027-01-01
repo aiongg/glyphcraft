@@ -597,13 +597,13 @@ fn alt_click_on_a_line_segment_makes_it_a_curve() {
         })
         .collect();
     assert_eq!(run.len(), 1);
-    assert_eq!(run[0].id, "path.convertSegmentToCurve");
+    assert_eq!(run[0].id, "path.convertSegmentToCurveInAllMasters");
     assert_eq!(run[0].params["segments"], json!([[0, 1]]));
     assert!(run[0].params.get("orthogonal").is_none());
     h.actions.clear();
     h.click(&mut t, 50.0, 1.0, Modifiers::SHIFT.with_alt());
     let Some(Action::Run { invocation }) = h.actions.last() else { panic!("{:?}", h.actions) };
-    assert_eq!((invocation.id.as_str(), &invocation.params["orthogonal"]), ("path.convertSegmentToCurve", &json!(true)));
+    assert_eq!((invocation.id.as_str(), &invocation.params["orthogonal"]), ("path.convertSegmentToCurveInAllMasters", &json!(true)));
 }
 
 #[test]
@@ -613,7 +613,7 @@ fn double_clicks_toggle_a_node_or_select_a_path() {
     h.pointer(&mut t, DoubleClick, 50.0, 1.0, NONE);
     assert_eq!(h.selection, points(&[(0, 0), (0, 1), (0, 2), (0, 3)]));
     let out = h.pointer(&mut t, DoubleClick, 0.0, 0.0, NONE);
-    assert!(runs(&out).is_empty(), "a corner between straight segments stays");
+    assert_eq!(runs(&out)[0].id, "path.convertNodes", "between straight segments both handles come at once");
     let mut beside_a_curve = Harness::new(smooth_layer());
     let out = beside_a_curve.pointer(&mut t, DoubleClick, 200.0, 200.0, NONE);
     assert_eq!(runs(&out)[0].id, "path.toggleNodeType");

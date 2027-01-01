@@ -448,7 +448,8 @@ Construction details where the handbook is silent (our design, `inferred`):
 ## 8. Converting nodes and segments
 
 - `path.toggleNodeType` (`Return`, or double-click a node): smooth ↔ corner for the selected
-  nodes. A straight segment stays straight. Corner → smooth lines up the two handles, or turns the
+  nodes. A straight segment stays straight. In the editor, a node between two straight segments gets both
+  handles instead (`path.convertNodes`), unless other nodes are selected with it. Corner → smooth lines up the two handles, or turns the
   handle beside a straight segment onto that line, which can change the outline. That handle
   stays where it is when it is the only one of a curve between two smooth nodes.
 - `path.toggleNodeTypeKeepingOutline` (`Alt+Return`, `Alt`+double-click): same, but nothing moves.

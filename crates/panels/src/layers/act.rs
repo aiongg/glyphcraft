@@ -35,7 +35,7 @@ pub(crate) fn batch(label: &str, steps: &[Step]) -> Value {
     json!({"label": label, "steps": steps})
 }
 
-pub(super) fn as_one(cx: &Cx<'_>, label: &'static str, mut steps: Vec<Step>) {
+pub(crate) fn as_one(cx: &Cx<'_>, label: &'static str, mut steps: Vec<Step>) {
     if steps.len() > 1 {
         cx.run("command.batch", batch(label, &steps));
     } else if let Some((command, params)) = steps.pop() {

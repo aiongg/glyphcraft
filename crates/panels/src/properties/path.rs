@@ -6,11 +6,13 @@ use glyphcraft_kit::controls::{check, icon_button};
 use glyphcraft_kit::engine::model::node_width::{self, Pen};
 use glyphcraft_kit::engine::model::{Dimension, Family, Layer, Path, Shape, ShapeAttrs, width_points};
 use glyphcraft_kit::{Cx, Ui, Value, json, size};
+use glyphcraft_tools::node_facts::between_lines;
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
 use glyphcraft_widgets::fields::{Line, Num};
 
 use super::{shared, width};
 use crate::head::{GAP, NUMBER, plain_row, row, sign};
+use crate::layers::act::as_one;
 use crate::target::with;
 
 /// The width of one of several small pictures.
@@ -111,10 +113,21 @@ fn kinds(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
     const KINDS: [&str; 3] = ["Corner", "Smooth", "Super-smooth"];
     let now = shared(nodes.iter().map(|node| node.1));
     if let Some(kind) = Tabs::new("Node Type", &KINDS, now).icons(&["node-corner", "node-smooth", "node-star"]).each(SEGMENT).show(ui) {
-        let points: Vec<(usize, usize)> = nodes.iter().map(|node| node.0).collect();
-        let params = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "points": points,
-            "to": if kind == 0 { "corner" } else { "smooth" }, "superSmooth": kind == 2});
-        cx.run("path.toggleNodeType", params);
+        // Smooth between two straight lines: the node gets both handles. They go last, since they move the numbers of the nodes.
+        let bare = |(shape, node): &(usize, usize)| kind == 1 && path(chosen.shapes, *shape).is_some_and(|path| between_lines(path, *node));
+        let (bare, others): (Vec<_>, Vec<_>) = nodes.iter().map(|node| node.0).partition(bare);
+        let of = |points: Vec<(usize, usize)>, more: Value| {
+            with(json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "points": points}), more)
+        };
+        let to = if kind == 0 { "corner" } else { "smooth" };
+        let mut steps = Vec::new();
+        if !others.is_empty() {
+            steps.push(("path.toggleNodeType", of(others, json!({"to": to, "superSmooth": kind == 2}))));
+        }
+        if !bare.is_empty() {
+            steps.push(("path.convertNodes", of(bare, json!({"to": to, "matchLayers": true}))));
+        }
+        as_one(cx, "Smooth", steps);
     }
 }
 
@@ -148,7 +161,7 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, 
     }
     row(ui, "stroke-width", "Stroke", |ui| {
         if let Some(new) = field("Stroke Width", width).held(ui.min_rect()).entered(ui, NUMBER) {
-            set("path.setStroke", json!({"width": new}));
+            set("path.setStroke", json!({"width": new.filter(|new| *new > 0.0)}));
         }
         // Without a height of its own the pen is as high as it is wide.
         let (height, follows) = if height == Some(None) { (width, matches!(width, Some(Some(_)))) } else { (height, false) };
@@ -156,6 +169,10 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, 
             set("path.setStroke", json!({"height": new}));
         }
         add(ui);
+        ui.add_space((ui.available_width() - size::control()).max(0.0));
+        if icon_button(ui, "trash", "Remove Stroke", true) {
+            set("path.setStroke", json!({"width": null}));
+        }
     });
     // The share of the stroke to the right of the line, from −100 (all left of it) to 100.
     let position = shared(paths.iter().map(|path| path.info.attrs.stroke_pos.as_ref().and_then(Dimension::number).unwrap_or(0.0) * 100.0));
