@@ -496,7 +496,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             _ => None,
         })
         .collect();
-    let mut no_bitmaps = Vec::new();
+    let (mut no_bitmaps, mut no_images) = (Vec::new(), Vec::new());
     if !plan.is_empty() {
         // Of a layer that only gets the place of some points back, the present hints stay.
         let whole_layers = layer_ids.as_deref().filter(|_| points.is_none()).unwrap_or_default();
@@ -522,12 +522,13 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             }
             put_back(font, saved, back);
             no_bitmaps = bring_along(font, saved, &along);
+            no_images = crate::links::bring_back(font, saved, reverted.iter());
             keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(saved)))
         })?;
         s.note_put_back(reverted.iter().cloned())?;
     }
     let mut out = json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped});
-    let mut warnings: Vec<String> = left_out(&crowded).into_iter().collect();
+    let mut warnings: Vec<String> = left_out(&crowded).into_iter().chain(no_images).collect();
     if !no_bitmaps.is_empty() {
         warnings.push(format!(
             "the bitmaps of the reverted glyphs do not fit into the strikes {} as they are now: they did not come back",

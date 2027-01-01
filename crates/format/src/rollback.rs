@@ -242,6 +242,20 @@ pub(crate) fn create_dir(path: &Path) -> io::Result<()> {
     made
 }
 
+/// [`changing`] for a file that `make` creates. One that another program made meanwhile is not the run's.
+pub(crate) fn creating(path: &Path, make: impl FnOnce() -> io::Result<()>) -> io::Result<io::Result<()>> {
+    let at = begin(path, true)?;
+    let made = make();
+    match at {
+        Some(at) if made.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::AlreadyExists) => {
+            with_state(|state| state.forget(at));
+        }
+        at if at.is_some() => settle(at, left_at(path, true)),
+        _ => {}
+    }
+    Ok(made)
+}
+
 /// What is at `path` right after a change; `None` when that cannot be told.
 fn left_at(path: &Path, through: bool) -> Option<Stamp> {
     std::path::absolute(path).and_then(|path| place(&path, through)).and_then(|place| stamp(&place)).ok()

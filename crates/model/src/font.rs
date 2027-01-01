@@ -858,9 +858,13 @@ impl FileStore {
 impl Serialize for FileStore {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use base64::Engine as _;
-        let m: std::collections::BTreeMap<&str, String> =
-            self.0.iter().map(|(k, v)| (k.as_str(), base64::engine::general_purpose::STANDARD.encode(v))).collect();
-        m.serialize(s)
+        use serde::ser::SerializeMap as _;
+        // The text of one file at a time: together they can have hundreds of MB.
+        let mut map = s.serialize_map(Some(self.0.len()))?;
+        for (path, bytes) in &self.0 {
+            map.serialize_entry(path, &base64::engine::general_purpose::STANDARD.encode(bytes))?;
+        }
+        map.end()
     }
 }
 

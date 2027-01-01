@@ -1,11 +1,13 @@
 //! 20.2.6 Picture: the file of the picture behind the letter and the part of it that is shown.
 
-use egui::{Sense, vec2};
-use glyphcraft_kit::controls::words;
+use egui::{Align, Event, Layout, Sense, vec2};
+use glyphcraft_kit::controls::{button, words};
+use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Cx, Look, Ui, Value, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::{Num, above_zero};
+use glyphcraft_widgets::links::relink_picture;
 
 use crate::head::{Head, row};
 use crate::target::with;
@@ -17,6 +19,10 @@ pub struct Images {
 
 impl Images {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str) {
+        // The file may have changed while another window had the keys.
+        if ui.input(|input| input.events.iter().any(|event| matches!(event, Event::WindowFocused(true)))) {
+            self.about.forget();
+        }
         let question = json!({"glyph": glyph, "layer": layer});
         let Some(answer) = self.about.get(ui, cx, "image.getInfo", &question).filter(|answer| *answer.asked == question) else { return };
         let image = &answer.value["image"];
@@ -33,7 +39,14 @@ impl Images {
             row(ui, "folder", "Folder", |ui| line(ui, &shortened(folder), folder, look.quiet));
         }
         if image["resolved"].as_bool() == Some(false) {
-            row(ui, "warning", "Missing File", |ui| line(ui, "The file is missing", path, look.bad));
+            row(ui, "warning", "Missing File", |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button(ui, "Relink…") {
+                        relink_picture(cx, PictureAt { glyph: glyph.to_owned(), layer: layer.to_owned(), background: false });
+                    }
+                    line(ui, "Missing", path, look.bad);
+                });
+            });
         }
         crop(ui, cx, &question, image);
     }
@@ -41,7 +54,12 @@ impl Images {
 
 /// The last two folders of a path.
 fn shortened(folder: &str) -> String {
-    let parts: Vec<&str> = folder.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
+    let mut parts: Vec<&str> = Vec::new();
+    for part in folder.split(['/', '\\']).filter(|part| !part.is_empty() && *part != ".") {
+        if part != ".." || parts.pop().is_none() {
+            parts.push(part);
+        }
+    }
     parts.get(parts.len().saturating_sub(2)..).unwrap_or_default().join(" › ")
 }
 

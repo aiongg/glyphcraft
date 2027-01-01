@@ -595,7 +595,7 @@ impl Matched<'_> {
             }
         }
         if keyed.is_some() {
-            image_carry::settle(font, &self.then.files);
+            taking.out.images = image_carry::settle(font, &self.then.files);
         }
         Ok(taking.out)
     }
@@ -625,6 +625,8 @@ pub(crate) struct Taken {
     pub unpinned: Vec<String>,
     /// The letters that lost the location of a component or the curve of a node, on an axis that does not go together with one there.
     pub off_axis: Vec<String>,
+    /// Why images the other font holds itself did not come along.
+    pub images: Vec<String>,
 }
 
 /// Adds `name` to `names`, to which the letters come one after the other.

@@ -108,6 +108,28 @@ pub fn format_name(f: ImageFormat) -> &'static str {
     }
 }
 
+/// The pixel size of the image file `bytes` (a PDF's first page in points), and its size as [`file_size`] gives it.
+pub fn sizes_of(bytes: &[u8]) -> (Option<(u32, u32)>, Option<(f64, f64)>) {
+    let wide = |(w, h): (u32, u32)| (f64::from(w), f64::from(h));
+    match imagery::sniff(bytes) {
+        Ok(info) if info.format == ImageFormat::Pdf => {
+            let size = pdf_size(bytes).ok();
+            (size, size.map(wide))
+        }
+        Ok(info) if info.format == ImageFormat::Svg => (None, viewport(bytes)),
+        Ok(info) => {
+            let size = (info.width > 0 && info.height > 0).then_some((info.width, info.height));
+            (size, size.map(wide))
+        }
+        Err(_) => (None, None),
+    }
+}
+
+fn viewport(svg: &[u8]) -> Option<(f64, f64)> {
+    let side = |v: f64| v.is_finite() && v > 0.0;
+    glyphcraft_color::svg_draw::viewport(svg).ok().filter(|(w, h)| side(*w) && side(*h))
+}
+
 /// The width and height of the file at `path` in the units an image's transform scales: its pixels (a PDF's first page
 /// in points), or those of an SVG file's viewport. The one size of an image file: its box, crop and reported size all
 /// come from here.
@@ -117,9 +139,7 @@ pub fn file_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
     if found.format != ImageFormat::Svg || !found.resolved {
         return found.pixels.map(|(w, h)| (f64::from(w), f64::from(h)));
     }
-    let bytes = store.read(path?).ok()?;
-    let side = |v: f64| v.is_finite() && v > 0.0;
-    glyphcraft_color::svg_draw::viewport(&bytes).ok().filter(|(w, h)| side(*w) && side(*h))
+    viewport(&store.read(path?).ok()?)
 }
 
 // ── the image as a target of other commands ─────────────────────────────────────────────────────

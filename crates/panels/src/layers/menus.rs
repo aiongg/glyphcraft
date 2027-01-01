@@ -5,9 +5,11 @@ use egui::Response;
 use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row, submenu};
+use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Cx, Front, Ui, Value, json};
 use glyphcraft_widgets::acting::{any, chosen};
 use glyphcraft_widgets::code_place::show_master;
+use glyphcraft_widgets::links;
 use glyphcraft_widgets::shape_menu;
 
 use super::editor::Editor;
@@ -88,6 +90,12 @@ pub(super) fn row(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>,
                 act::click(panel, cx, here, line, egui::Modifiers::NONE);
                 cx.desk(|_, stand| stand.filter = Some("filter.trace"));
                 cx.open("23.1.1");
+            }
+            if menu_row(ui, "Show in Links", true) {
+                links::show(cx, PictureAt { glyph: here.glyph.name.clone(), layer: place.layer.clone(), background: place.background });
+            }
+            if menu_row(ui, "Relink\u{2026}", true) {
+                links::relink_picture(cx, PictureAt { glyph: here.glyph.name.clone(), layer: place.layer.clone(), background: place.background });
             }
             if !image.locked && menu_row(ui, "Delete", true) {
                 cx.run("edit.delete", act::at(here, place, json!({"image": true})));

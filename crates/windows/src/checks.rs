@@ -20,6 +20,8 @@ mod left;
 mod places;
 mod values;
 
+pub(crate) use left::ring;
+
 use found::{Found, Kind, Shows, list, read, word};
 
 /// The choices of Range and the profile of the engine each one is.
@@ -680,7 +682,7 @@ fn spotted(cx: &Cx<'_>, shows: &Shows) -> Option<Spotted> {
             let nodes: Vec<(usize, usize)> = spot.nodes.iter().copied().filter(has).collect();
             let shapes = if nodes.is_empty() { spot.shapes.iter().copied().filter(|at| shape(*at).is_some()).collect() } else { Vec::new() };
             let layer = spot.layer.clone().filter(|_| layer.is_some());
-            Some(Spotted { glyph: spot.glyph.clone(), master, layer, nodes, shapes })
+            Some(Spotted { glyph: spot.glyph.clone(), master, layer, nodes, shapes, background: false })
         }
         Shows::Pair { letters, masters, .. } => {
             let glyph = letters.iter().flatten().next()?.clone();

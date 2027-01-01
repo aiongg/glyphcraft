@@ -397,7 +397,14 @@ fn write_document(
     // that is more than the file got.
     if let Some(own) = &mut layered {
         super::designspace_layout::apply(p, own, format)?;
-        prepare(p, doc, own, format, version, &images)?;
+        // Both can hold the same images.
+        for (file, bytes) in prepare(p, doc, own, format, version, &images)?.writes {
+            match writes.iter().find(|(listed, _)| *listed == file) {
+                None => writes.push((file, bytes)),
+                Some((_, listed)) if *listed == bytes => {}
+                Some(_) => return Err(p.bad(format!("two images would be saved as {}: give one of them another name", file.display()))),
+            }
+        }
     }
     // What stays outside the UFO's images folder keeps naming the same file.
     if format.is_ufo() {
@@ -734,7 +741,9 @@ pub(super) struct Images<'a> {
 ///
 /// Image files follow the font ([`crate::image_carry`]): out of a UFO's `images/` folder beside a
 /// `.glyphs`, package or native file, and into it from a font or a document that is not a UFO's.
-/// Images placed in a UFO's document from files on disk go into its `images/` folder too.
+/// Images placed in a UFO's document from files on disk go into its `images/` folder too. An image the font holds itself
+/// ([`crate::links::PACKED`]) leaves it only once its file is in the UFO or among [`Prepared::writes`]; a single file keeps
+/// those a layer names.
 pub(super) fn prepare(
     p: &Params,
     doc: &crate::DocState,
@@ -801,7 +810,30 @@ pub(super) fn prepare(
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
     }
-    let mut carried = if format.is_ufo() { Default::default() } else { crate::image_carry::out_of_ufo(font, images.to)? };
+    let packed = |key: &str| key.starts_with(crate::links::PACKED);
+    let told_from = doc.image_base();
+    let mut carried = if format.is_ufo() {
+        // What the UFO does not take goes beside it, once that is known.
+        crate::links::drop_packed(font, |_| true);
+        crate::image_carry::Carried::default()
+    } else {
+        // A single file keeps those it holds.
+        let carried = crate::image_carry::out_of_font(font, images.to, images.to, &|key, _| format != SaveFormat::Native || !packed(key))?;
+        if format != SaveFormat::Native {
+            crate::links::drop_packed(font, |key| carried.keys.contains(key));
+            all_carried(p, font, &doc.font, images)?;
+        }
+        crate::links::drop_unnamed(font);
+        carried
+    };
+    let main = |path: &std::path::Path| path.file_name().is_some_and(|name| name == glyphcraft_format::folder::MAIN);
+    if let (SaveFormat::Native, Some(from), Some(to)) = (format, told_from.as_deref().filter(|from| main(from)), images.to) {
+        let outside = crate::links::pack_folder(font, from, to);
+        if !outside.is_empty() {
+            let what = "images that stay in the folder of the font and are linked there";
+            converted.push(serde_json::json!({ "family": "glyphcraft", "entries": outside.len(), "what": what, "items": outside }));
+        }
+    }
     if let Some(to) = images.to.filter(|_| !format.is_ufo()) {
         crate::own_pictures::carry(font, doc.image_base().as_deref(), to, &mut carried.writes)?;
     }
@@ -843,6 +875,13 @@ pub(super) fn prepare(
         if !made.is_empty() {
             Arc::make_mut(&mut font.files).0.extend(made);
         }
+        let left: Vec<_> = still_packed(font, &doc.font).map(|(path, bytes)| (path.clone(), Arc::clone(bytes))).collect();
+        if !left.is_empty() {
+            Arc::make_mut(&mut font.files).0.extend(left);
+            carried = crate::image_carry::out_of_font(font, images.to, told_from.as_deref(), &|key, _| packed(key))?;
+            crate::links::drop_packed(font, |_| true);
+            all_carried(p, font, &doc.font, images)?;
+        }
     }
     // Files an earlier save parked are left out of this one too, unless it writes the file that
     // one wrote.
@@ -854,6 +893,32 @@ pub(super) fn prepare(
         losses.push(kept.loss());
     }
     Ok(Prepared { version, losses, parked, writes: carried.writes })
+}
+
+/// The images of `font` that name a file `held` holds itself and this one doesn't.
+fn still_packed<'f>(font: &Font, held: &'f Font) -> impl Iterator<Item = (&'f String, &'f Arc<[u8]>)> {
+    let named: std::collections::BTreeSet<&str> = if crate::links::has_packed(&held.files) {
+        let images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of);
+        images.filter_map(|image| image.path.as_deref()).filter(|path| path.starts_with(crate::links::PACKED)).collect()
+    } else {
+        Default::default()
+    };
+    let missing: Vec<_> =
+        named.into_iter().filter(|path| !font.files.0.contains_key(*path)).filter_map(|path| held.files.0.get_key_value(path)).collect();
+    missing.into_iter()
+}
+
+/// An error while an image the document holds has no place in what is written: the save would lose it. A report names none.
+fn all_carried(p: &Params, font: &Font, held: &Font, images: &Images<'_>) -> Result<()> {
+    if images.to.is_none() {
+        return Ok(());
+    }
+    let inside = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of);
+    let inside = inside.filter_map(|image| image.path.as_deref()).find(|path| crate::links::is_packed(&font.files, path)).map(str::to_owned);
+    match inside.or_else(|| still_packed(font, held).next().map(|(path, _)| path.clone())) {
+        Some(path) => Err(p.bad(format!("the image `{}` cannot be saved beside the font", path.trim_start_matches(crate::links::PACKED)))),
+        None => Ok(()),
+    }
 }
 
 /// Takes the files of `carried` out of the losses that list files left out, and the losses that
@@ -1313,7 +1378,8 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     // The native reader checks the font it returns; anything else in the recovery folder is refused.
     let bytes = crate::io::read_file(&copy)?;
     // A copy a newer version of the app left is read as far as this build understands it.
-    let (font, mut warnings, copy_version) = glyphcraft_format::load_any_version(&bytes)?;
+    let (mut font, mut warnings, copy_version) = glyphcraft_format::load_any_version(&bytes)?;
+    crate::recovery::put_back(&copy, &mut font, &mut warnings);
     if let Some(version) = copy_version {
         warnings.insert(0, format!("{}; it is view-only: Save As writes another file", crate::io::newer_than_this(version)));
     }

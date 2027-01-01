@@ -21,6 +21,7 @@ use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, menu_row_why, menu_valued, submenu};
+use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Cx, Fit, Front, Tool, Value, json, plain};
 use glyphcraft_tools::guide_drag::italic_guide_angle;
 use glyphcraft_tools::{Selection, side_view};
@@ -31,6 +32,7 @@ use crate::code_place::show_languages;
 use crate::color_rows::color_rows;
 use crate::forms;
 use crate::linked::{Linked, To};
+use crate::links;
 
 /// The most rows of corner components, brushes and the like.
 const PARTS: usize = 100;
@@ -116,6 +118,10 @@ impl Right {
         self.of_layer(question)
     }
 
+    fn picture(&self) -> PictureAt {
+        PictureAt { glyph: self.glyph.clone(), layer: self.layer.clone(), background: self.side == LayerSide::Background }
+    }
+
     fn of_layer(&self, mut params: Value) -> Value {
         if let Some(map) = params.as_object_mut() {
             map.insert("glyph".to_owned(), json!(self.glyph));
@@ -147,6 +153,9 @@ pub enum Act {
     Languages(String),
     /// The filter window with this row of the menu Filter.
     Filter(&'static str),
+    /// The picture in the window Links, and another file for it.
+    Links(PictureAt),
+    Relink(PictureAt),
     /// Copy Attributes.
     Take(Value),
     /// The color labels, for these glyphs.
@@ -422,6 +431,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             right.item("guide.makeLocal").and_then(|_| line(row.label, Some(Act::Dialog("23.1.6"))))
         }
         "trace" => line(row.label, (!is_locked(font, glyph)).then_some(Act::Filter("filter.trace"))),
+        "show-in-links" => line(row.label, Some(Act::Links(right.picture()))),
+        "relink" => line(row.label, Some(Act::Relink(right.picture()))),
         "create-component-from-selection" => line(row.label, Some(Act::Dialog("23.2.8"))),
         "copy-attributes" => line(row.label, Some(Act::Take(right.targets(None)))),
         "paste-attributes" => {
@@ -682,6 +693,8 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
             cx.desk(move |_, stand| stand.filter = Some(row));
             cx.open("23.1.1");
         }
+        Act::Links(at) => links::show(cx, at.clone()),
+        Act::Relink(at) => links::relink_picture(cx, at.clone()),
         Act::Take(question) => {
             let question = question.clone();
             cx.work(move |session, _, stand| match session.query("edit.copyAttributes", &question) {

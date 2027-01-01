@@ -42,6 +42,7 @@ pub const WORDS: &[(&str, &str)] = &[
         "names family designer license version metadata properties vertical metrics ascender descender x-height cap height units em upm axes masters instances features opentype",
     ),
     ("font.check", "validate verify audit errors problems quality lint fontbakery report"),
+    ("font.links", "images pictures scans missing files relink update embed"),
     ("font.compare", "difference diff changes versions another font"),
     ("font.generate-instances", "export static weights interpolate"),
     ("glyph.add-glyphs", "character set unicode encoding insert new slots"),

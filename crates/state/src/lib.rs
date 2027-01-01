@@ -340,6 +340,14 @@ pub enum NoteKind {
     Minus,
 }
 
+/// The picture behind a letter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PictureAt {
+    pub glyph: String,
+    pub layer: String,
+    pub background: bool,
+}
+
 /// What one window shows of a font: beside its tab, the tool and what is switched on.
 #[derive(Clone, Debug, Default)]
 pub struct Stand {
@@ -374,6 +382,8 @@ pub struct Stand {
     /// The side of the letters, `left` or `right`, and a group of it that the window Kerning Groups (22.2.14) is to show
     /// when it is drawn next.
     pub groups_at: Option<(&'static str, Option<String>)>,
+    /// The picture whose file the window Links (22.2.20) is to show when it is drawn next.
+    pub linked_at: Option<PictureAt>,
     /// The pairs selected in the panel Kerning, for the dialogs about kerning.
     pub pairs: KernPairs,
     /// The column of the font's color palettes that the canvas shows (20.1.1).

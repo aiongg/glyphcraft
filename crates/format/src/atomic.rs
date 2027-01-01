@@ -27,6 +27,40 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
     Ok(())
 }
 
+/// [`write_atomic`] for a file that is not there yet. One that another program makes at `path` meanwhile stays, and is an error.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
+    use std::io::ErrorKind;
+    crate::output::check_clobber(path)?;
+    if crate::output::diverted(path) {
+        return crate::output::plan_write(path, bytes);
+    }
+    crate::includes::check(path, bytes).map_err(|e| FormatError::Io(format!("refusing to write {}: {e}", path.display())))?;
+    let write = || {
+        // An empty file takes the name, and the whole one takes its place.
+        std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| {
+            let why = if e.kind() == ErrorKind::AlreadyExists { "another program has made a file of that name".to_owned() } else { e.to_string() };
+            std::io::Error::new(e.kind(), format!("cannot save {}: {why}", path.display()))
+        })?;
+        craft_atomic::atomic_write(path, bytes).inspect_err(|e| {
+            if !craft_atomic::written_but_not_flushed(e) {
+                let _ = std::fs::remove_file(path);
+            }
+        })
+    };
+    crate::rollback::creating(path, write)?.map_err(|e| {
+        crate::written::touched();
+        FormatError::Io(unconfirmed(path, &e).unwrap_or_else(|| e.to_string()))
+    })?;
+    crate::written::record(path);
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
+    write_atomic(path, bytes)
+}
+
 /// [`write_atomic`] for a file that `write` writes piece by piece; gives what `write` gave, the size. An error of `write`
 /// leaves the old file as it was and nothing beside it. What a process that was killed left of such a write in the
 /// folder is removed after [`LEFT_BEHIND`].

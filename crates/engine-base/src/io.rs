@@ -18,7 +18,7 @@ pub mod ufo_strikes;
 
 pub use bitmap_font::UNITS_PER_EM as BITMAP_FONT_UNITS_PER_EM;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1007,6 +1007,8 @@ pub fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     let none = |_: &glyphcraft_model::ExtraEntry| false;
     // Path data that the format's own writer either keeps or names in its loss report.
     let native = |e: &glyphcraft_model::ExtraEntry, keys: &[&str]| e.family == Family::Native && keys.contains(&e.key.as_str());
+    // What an image remembers of its file is no loss: it is there again with the next look at the links.
+    let placed = |e: &glyphcraft_model::ExtraEntry| own(e) || native(e, &[crate::links::LINKED]);
     let drawn = |e: &glyphcraft_model::ExtraEntry| native(e, &[CAP_AXIS_KEY, MASK_MODE_KEY, nib::ANGLE_KEY, nib::TIP_KEY]);
     count(&font.extra, &own);
     font.metrics.iter().for_each(|m| count(&m.extra, &own));
@@ -1019,13 +1021,13 @@ pub fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
             count(&l.info.attrs.extra, &own);
             l.info.guides.iter().for_each(|g| count(&g.extra, &own));
             l.info.annotations.iter().for_each(|a| count(&a.extra, &own));
-            l.info.image.iter().for_each(|i| count(&i.extra, &own));
+            l.info.image.iter().for_each(|i| count(&i.extra, &placed));
             let background = l.info.background.as_ref();
             if let Some(b) = background {
                 count(&b.extra, &own);
                 b.guides.iter().for_each(|g| count(&g.extra, &own));
                 b.annotations.iter().for_each(|a| count(&a.extra, &own));
-                b.image.iter().for_each(|i| count(&i.extra, &own));
+                b.image.iter().for_each(|i| count(&i.extra, &placed));
             }
             let anchors = l.anchors.iter().chain(background.into_iter().flat_map(|b| b.anchors.iter()));
             anchors.for_each(|a| count(&a.extra, &none));
@@ -1043,7 +1045,7 @@ pub fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
                         count(&c.extra, &none);
                         count(&c.info.attrs.extra, &drawn);
                     }
-                    Shape::Image(i) => count(&i.extra, &none),
+                    Shape::Image(i) => count(&i.extra, &|e| native(e, &[crate::links::LINKED])),
                     Shape::Raw(_) => {}
                 }
             }
@@ -1303,7 +1305,52 @@ pub fn ufo_images_as_png(font: &Font, files: FilesFrom) -> Option<Font> {
         let image = glyphcraft_imagery::decode_rgba(bytes, glyphcraft_imagery::MAX_PIXELS).ok()?;
         glyphcraft_imagery::to_png(&image).ok()
     };
-    glyphcraft_io_ufo::images::to_png(font, files, &convert)
+    let mut out = glyphcraft_io_ufo::images::to_png(font, files, &convert)?;
+    remember_converted(font, files, &mut out);
+    Some(out)
+}
+
+/// Gives the images of `to`, which is `from` with other files for some, the records of those files.
+fn remember_converted(from: &Font, files: FilesFrom, to: &mut Font) {
+    use crate::image_carry::Converted;
+    use crate::links::Linked;
+    use glyphcraft_io_ufo::images::stored_key;
+    // By the paths of the two files.
+    let mut known: HashMap<(String, String), Converted> = HashMap::new();
+    for i in 0..from.glyphs.len() {
+        let (Some(was), Some(now)) = (from.glyphs.as_arcs().get(i), to.glyphs.as_arcs().get(i)) else { return };
+        if Arc::ptr_eq(was, now) {
+            continue;
+        }
+        let mut changed: Vec<Option<Converted>> = Vec::new();
+        for (was, now) in was.layers.iter().zip(&now.layers) {
+            for (old, new) in crate::assets::images_of(was).into_iter().zip(crate::assets::images_of(now)) {
+                let (Some(path), Some(path_now)) = (&old.path, &new.path) else {
+                    changed.push(None);
+                    continue;
+                };
+                let keys = (path != path_now && Linked::of(old).is_some())
+                    .then(|| stored_key(from, files, &was.master, path).zip(stored_key(to, files, &now.master, path_now)))
+                    .flatten();
+                changed.push(keys.and_then(|keys| {
+                    if !known.contains_key(&keys) {
+                        let (old, new) = (from.files.0.get(&keys.0)?, to.files.0.get(&keys.1)?);
+                        known.insert(keys.clone(), Converted::new(old, new));
+                    }
+                    known.get(&keys).cloned()
+                }));
+            }
+        }
+        if changed.iter().all(Option::is_none) {
+            continue;
+        }
+        let Some(mut glyph) = to.glyphs.get_mut_at(i) else { continue };
+        for (image, converted) in glyph.layers.iter_mut().flat_map(crate::assets::images_mut).zip(changed) {
+            if let Some(converted) = converted {
+                converted.take_over(image);
+            }
+        }
+    }
 }
 
 /// The result of a save.
@@ -2016,13 +2063,21 @@ impl Created {
         Ok(())
     }
 
-    /// Writes the file `path` atomically.
+    /// Writes the file `path` atomically. One that another program makes there meanwhile stays, and is an error.
     pub fn file(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
         // Noted first: a write can fail after the file is in place.
         if !glyphcraft_format::output::exists(path) && std::fs::symlink_metadata(path).is_err() {
             self.files.push(path.to_path_buf());
+            return Ok(glyphcraft_format::write_new(path, bytes)?);
         }
         Ok(glyphcraft_format::write_atomic(path, bytes)?)
+    }
+
+    /// Writes the file `path`, which was chosen because nothing was there. One that another program made since stays, and is an
+    /// error.
+    pub fn new_file(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
+        self.files.push(path.to_path_buf());
+        Ok(glyphcraft_format::write_new(path, bytes)?)
     }
 
     /// Removes the files, then the folders that are empty again. What cannot be removed stays.

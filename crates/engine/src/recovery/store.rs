@@ -7,7 +7,7 @@
 //! gone; a run that recovers a copy writes its own name into the sidecar first, and only one run at a time does so. The
 //! folder is private to its owner (mode 0700 on Unix). The layout is the one the suite's other apps use.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -24,7 +24,7 @@ use crate::OpenedThrough;
 /// The folder's name.
 pub const FOLDER: &str = "Recovery";
 /// Largest sidecar read.
-const MAX_SIDECAR: u64 = 1 << 20;
+const MAX_SIDECAR: u64 = 1 << 24;
 /// A temporary file of an interrupted write is removed, as a run starts, once nothing was written to it for this long. A
 /// write of another run goes on all the time.
 const ORPHAN_AGE: Duration = Duration::from_secs(10 * 60);
@@ -57,6 +57,9 @@ pub struct Meta {
     /// The copy needs a password to open.
     #[serde(default)]
     pub protected: bool,
+    /// The checksums of the images the font holds, which lie beside the copies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<String>,
 }
 
 /// A copy an earlier run left.
@@ -100,6 +103,25 @@ struct Sidecar {
     meta: Meta,
     #[serde(default)]
     instance: Option<String>,
+    /// The copy it was written for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copy: Option<Written>,
+}
+
+/// A copy as it was when its sidecar was written. A run that ended between the two left one that the sidecar tells nothing of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Written {
+    size: u64,
+    seconds: u64,
+    nanos: u32,
+}
+
+impl Written {
+    fn of(path: &Path) -> Option<Written> {
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        let since = meta.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+        Some(Written { size: meta.len(), seconds: since.as_secs(), nanos: since.subsec_nanos() })
+    }
 }
 
 /// The copies of one run.
@@ -155,8 +177,10 @@ impl Store {
         let key = self.key(id);
         let mut meta = meta.clone();
         meta.extension = clean_extension(&meta.extension);
-        glyphcraft_format::stage(&self.dir.join(format!("{key}.{}", meta.extension)), content)?;
-        let json = serde_json::to_vec(&Sidecar { meta, instance: Some(self.instance.clone()) }).map_err(std::io::Error::other)?;
+        let copy = self.dir.join(format!("{key}.{}", meta.extension));
+        glyphcraft_format::stage(&copy, content)?;
+        let json =
+            serde_json::to_vec(&Sidecar { meta, instance: Some(self.instance.clone()), copy: Written::of(&copy) }).map_err(std::io::Error::other)?;
         Ok(craft_atomic::atomic_write(&self.dir.join(format!("{key}.json")), &json)?)
     }
 
@@ -211,6 +235,7 @@ impl Store {
                         extension: ext.clone(),
                         revision: 0,
                         protected: false,
+                        pictures: Vec::new(),
                     };
                     Entry { key: key.clone(), meta, saved, path: path.clone() }
                 }),
@@ -221,6 +246,21 @@ impl Store {
         out
     }
 
+    /// The images the copies with `extension` name, also those of runs that are gone. `None` when that can't be said of all: the
+    /// folder or a sidecar can't be read, or a copy is not the one its sidecar was written for.
+    pub(super) fn pictures(&self, extension: &str) -> Option<HashSet<String>> {
+        let mut out = HashSet::new();
+        for (at, file) in std::fs::read_dir(&self.dir).ok()?.enumerate() {
+            let path = file.ok().filter(|_| at < MAX_ENTRIES)?.path();
+            if path.extension().is_some_and(|x| x == extension) {
+                let (side, _) = read_sidecar(&path.with_extension("json"))?;
+                side.copy.filter(|copy| Written::of(&path).as_ref() == Some(copy))?;
+                out.extend(side.meta.pictures);
+            }
+        }
+        Some(out)
+    }
+
     /// Whether this run writes `key`: a new document's or an adopted one.
     fn owns_key(&self, key: &str) -> bool {
         let adopted = self.adopted.lock().unwrap_or_else(PoisonError::into_inner);
@@ -228,7 +268,7 @@ impl Store {
     }
 
     /// Whether another run holds its lock in this folder.
-    fn other_run_alive(&self) -> bool {
+    pub(super) fn other_run_alive(&self) -> bool {
         let Ok(read) = std::fs::read_dir(&self.dir) else { return false };
         let names: Vec<String> = read.flatten().take(MAX_ENTRIES).filter_map(|e| e.file_name().into_string().ok()).collect();
         names.iter().any(|n| n.starts_with("instance-") && n.ends_with(".lock") && *n != self.instance && self.held_by_another(n))
@@ -267,7 +307,9 @@ impl Store {
         if clean_key(&entry.key) != entry.key || self.taken_by_another(&entry.key) {
             return false;
         }
-        let side = Sidecar { meta: entry.meta.clone(), instance: Some(self.instance.clone()) };
+        // The copy stays the one the sidecar was written for, or not.
+        let copy = read_sidecar(&self.dir.join(format!("{}.json", entry.key))).and_then(|(side, _)| side.copy);
+        let side = Sidecar { meta: entry.meta.clone(), instance: Some(self.instance.clone()), copy };
         let written = serde_json::to_vec(&side)
             .map_err(std::io::Error::other)
             .and_then(|json| craft_atomic::atomic_write(&self.dir.join(format!("{}.json", entry.key)), &json));
@@ -350,7 +392,7 @@ fn remove_key(dir: &Path, key: &str) -> std::io::Result<()> {
     result
 }
 
-fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+pub(super) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

@@ -57,13 +57,17 @@ const WINDOW_PROOF_LEAST: egui::Vec2 = vec2(640.0, 480.0);
 /// The window Tables has the list of the tables beside the chosen one.
 const WINDOW_TABLES: egui::Vec2 = vec2(980.0, 560.0);
 const WINDOW_TABLES_LEAST: egui::Vec2 = vec2(640.0, 420.0);
+/// The window Links has the files beside the glyphs that use the chosen one.
+const LINKS: &str = "22.2.20";
+const WINDOW_LINKS: egui::Vec2 = vec2(932.0, 590.0);
+const WINDOW_LINKS_LEAST: egui::Vec2 = vec2(640.0, 420.0);
 /// The preview in a window of its own (22.2.17): the letters go to its edges, and its place is kept.
 pub const PREVIEW: &str = "22.2.17";
 const WINDOW_PREVIEW: egui::Vec2 = vec2(860.0, 420.0);
 const WINDOW_PREVIEW_LEAST: egui::Vec2 = vec2(320.0, 160.0);
 /// The windows that take the height of their page and scroll it themselves: craft keeps the height it measured first, and would
 /// scroll a page that got lower.
-const FITTED: [&str; 7] = ["22.2.1", "22.2.3", "22.2.4", "22.2.6", "22.2.7", ALTERNATES, TRACE_PAGES];
+const FITTED: [&str; 8] = ["22.2.1", "22.2.3", "22.2.4", "22.2.6", "22.2.7", LINKS, ALTERNATES, TRACE_PAGES];
 const PAGES: f32 = 130.0;
 
 /// The rows that open a part with another name than theirs.
@@ -324,6 +328,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
         "22.2.4" => WINDOW_COMPARE,
         "22.2.6" => WINDOW_PROOF,
         "22.2.7" => WINDOW_TABLES,
+        LINKS => WINDOW_LINKS,
         PREVIEW => WINDOW_PREVIEW,
         ALTERNATES => WINDOW_ALTERNATES,
         TRACE_PAGES => WINDOW_TRACE_PAGES,
@@ -336,6 +341,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
         "22.2.4" => WINDOW_COMPARE_LEAST,
         "22.2.6" => WINDOW_PROOF_LEAST,
         "22.2.7" => WINDOW_TABLES_LEAST,
+        LINKS => WINDOW_LINKS_LEAST,
         PREVIEW => WINDOW_PREVIEW_LEAST,
         ALTERNATES => WINDOW_ALTERNATES_LEAST,
         TRACE_PAGES => WINDOW_TRACE_PAGES_LEAST,

@@ -3276,7 +3276,6 @@ dependencies = [
  "glyphcraft-components",
  "glyphcraft-editing",
  "glyphcraft-geom",
- "glyphcraft-io-pdf",
  "glyphcraft-kit",
  "glyphcraft-spacing",
  "glyphcraft-textlayout",
@@ -3590,6 +3589,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "skrifa 0.48.0",
  "thiserror 2.0.21",
  "toml",
@@ -3836,6 +3836,7 @@ dependencies = [
  "glyphcraft-tools",
  "serde",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -4488,6 +4489,7 @@ dependencies = [
  "glyphcraft-engine-core",
  "glyphcraft-geom",
  "glyphcraft-glyphquery",
+ "glyphcraft-io-pdf",
  "glyphcraft-kit",
  "glyphcraft-render",
  "glyphcraft-spacing",

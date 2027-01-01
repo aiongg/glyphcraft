@@ -705,7 +705,7 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
             crate::work::advance(1, &row.key);
         }
         if any_glyph {
-            crate::image_carry::settle(font, &source.files);
+            warnings.extend(crate::image_carry::settle(font, &source.files));
         }
         Ok((warnings, skipped))
     })?;

@@ -10,6 +10,8 @@
 //! | [`glyph_cell`] | the cell of one glyph: its drawing, its name and its signs |
 //! | [`missing_cell`] | the pale cell of a glyph of a set that the font lacks |
 //! | [`part_picture`] | the pictures of the components of Han characters |
+//! | [`picture_file`] | an image file as a texture, read on a thread of its own |
+//! | [`links`] | the image files of the font: Relink, and a picture shown in the window Links |
 //! | [`name_field`] | the field in which one names a glyph, with the list of what fits, and putting glyphs into the line |
 //! | [`finder`] | the search behind a **+**: names at the left, what the chosen one does at the right |
 //! | [`grip`] | rows of a form that are dragged to another place |
@@ -68,6 +70,7 @@ pub mod isolate;
 pub mod kern_pairs;
 pub mod keyed;
 pub mod linked;
+pub mod links;
 pub mod missing_cell;
 pub mod name_field;
 pub mod nine;
@@ -76,6 +79,7 @@ pub mod offer;
 pub mod page_tabs;
 pub mod pair_context;
 pub mod part_picture;
+pub mod picture_file;
 pub mod pixels;
 pub mod print;
 pub mod rules;

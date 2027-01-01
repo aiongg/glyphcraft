@@ -186,6 +186,7 @@ pub(super) fn apply(
         drop_masters(&mut font, &removed_masters);
     }
     let mut warnings = missing;
+    warnings.extend(crate::links::join_held(&mut font, [a, b], &renamed(a, b, chosen)));
     warnings.extend(settle_places(a, &mut font));
     let mut links = StyleLinks::of(a);
     if let Some(from) = styles {

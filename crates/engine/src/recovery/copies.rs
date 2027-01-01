@@ -17,7 +17,8 @@
 //!
 //! A copy is written piece by piece on few threads, so that the window has the others, and takes the place of the last
 //! one when it is whole; it stops when its document is saved or closed. None is written that would bring the folder
-//! past [`MAX_BYTES`] or leave the disk less than [`KEEP_FREE`]. No copy is removed to make room.
+//! past [`MAX_BYTES`] or leave the disk less than [`KEEP_FREE`]. No copy is removed to make room. The images a font holds
+//! itself are written once, beside the copies ([`pictures`]).
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -33,8 +34,9 @@ use std::time::{Duration, Instant};
 use glyphcraft_format::FormatError;
 use glyphcraft_geom::{parallel, stop};
 
+use super::pictures::{self, Known};
 use super::store::{Entry, FOLDER, Meta, Store};
-use super::{EXTENSION, Leftover, MAX_DOCUMENTS, PROJECT_EXTENSION, Problem, RecoveryHost, Snapshot, WriteNow};
+use super::{Content, EXTENSION, Leftover, MAX_DOCUMENTS, PROJECT_EXTENSION, Problem, RecoveryHost, Snapshot, WriteNow};
 use crate::guard::catch_panic;
 use crate::settings_file::DIR_VARIABLE;
 
@@ -348,6 +350,9 @@ fn mark_offered(store: &Store, key: &str) -> std::io::Result<()> {
 fn work(store: &Store, jobs: &Receiver<Job>, shared: &Shared) {
     // The state each document's copy holds: its revision and the file the copy names.
     let mut whole: HashMap<u64, (u64, Option<PathBuf>)> = HashMap::new();
+    let mut known = Known::default();
+    // What a run that broke off left without a copy.
+    pictures::sweep(store, &mut known);
     while let Ok(job) = jobs.recv() {
         let done = match job {
             Job::Offered(key) => mark_offered(store, &key).map_err(|e| e.to_string()),
@@ -368,7 +373,7 @@ fn work(store: &Store, jobs: &Receiver<Job>, shared: &Shared) {
                 }
                 let start = Instant::now();
                 // Told before `request` goes and with it the count of open ones.
-                match write(store, &request) {
+                match write(store, &request, &mut known) {
                     Ok(true) => {
                         whole.insert(document, state);
                         shared.written.lock().unwrap_or_else(PoisonError::into_inner).push((document, start.elapsed()));
@@ -384,9 +389,15 @@ fn work(store: &Store, jobs: &Receiver<Job>, shared: &Shared) {
             }
             Job::Discard(document) => {
                 whole.remove(&document);
-                store.discard(document).map_err(|e| e.to_string())
+                let gone = store.discard(document).map_err(|e| e.to_string());
+                pictures::sweep(store, &mut known);
+                gone
             }
-            Job::Remove(entry) => store.remove(&entry).map_err(|e| e.to_string()),
+            Job::Remove(entry) => {
+                let gone = store.remove(&entry).map_err(|e| e.to_string());
+                pictures::sweep(store, &mut known);
+                gone
+            }
             Job::Done(answer) => {
                 let _ = answer.send(());
                 Ok(())
@@ -396,6 +407,7 @@ fn work(store: &Store, jobs: &Receiver<Job>, shared: &Shared) {
             tell(shared, e);
         }
     }
+    pictures::sweep(store, &mut Known::default());
 }
 
 /// The most bytes a copy may have, and why it is no more.
@@ -442,7 +454,7 @@ impl Write for Capped<'_> {
 }
 
 /// Writes a copy; false when it was stopped.
-fn write(store: &Store, request: &Request) -> Result<bool, Failed> {
+fn write(store: &Store, request: &Request, known: &mut Known) -> Result<bool, Failed> {
     let snapshot = &request.snapshot;
     let stopped = || request.stop.load(Ordering::Relaxed);
     if stopped() {
@@ -459,10 +471,26 @@ fn write(store: &Store, request: &Request) -> Result<bool, Failed> {
     }
     // The document's last copy goes when this one is there.
     let last = std::fs::symlink_metadata(store.dir().join(format!("{key}.{extension}"))).map_or(0, |m| m.len());
-    let room = room(folder_size(store.dir()).saturating_sub(last), fs4::available_space(store.dir()).ok());
-    if snapshot.content.least_size() > room.bytes {
+    let others = folder_size(store.dir()).saturating_sub(last).saturating_add(pictures::size(store.dir()));
+    let mut room = room(others, fs4::available_space(store.dir()).ok());
+    let (content, new, pictures) = match &snapshot.content {
+        Content::Font(font) => {
+            let (font, new, sums) = pictures::set_apart(store, font, known);
+            (Content::Font(font), new, sums)
+        }
+        Content::Project(_) => (snapshot.content.clone(), Vec::new(), Vec::new()),
+    };
+    let added = new.iter().map(|picture| picture.size()).fold(0, u64::saturating_add);
+    if content.least_size().saturating_add(added) > room.bytes {
         return Err(Failed::again(room.why));
     }
+    for picture in &new {
+        if stopped() {
+            return Ok(false);
+        }
+        picture.write().map_err(|e| failed(store, e))?;
+    }
+    room.bytes -= added;
     let meta = Meta {
         name: snapshot.title.clone(),
         // The file beside the copy is text.
@@ -473,6 +501,7 @@ fn write(store: &Store, request: &Request) -> Result<bool, Failed> {
         revision: snapshot.revision,
         // The copies open without a password.
         protected: false,
+        pictures,
     };
     let ask: stop::Ask = {
         let stop = Arc::clone(&request.stop);
@@ -485,7 +514,7 @@ fn write(store: &Store, request: &Request) -> Result<bool, Failed> {
         parallel::with(threads, || {
             store.write(snapshot.document, &meta, |out| {
                 let mut out = Capped { out, left: room.bytes, past: false };
-                let written = catch_panic(|| snapshot.content.write_to(&mut out)).unwrap_or_else(|e| Err(FormatError::Encode(e)));
+                let written = catch_panic(|| content.write_to(&mut out)).unwrap_or_else(|e| Err(FormatError::Encode(e)));
                 past = out.past;
                 written
             })
@@ -495,25 +524,31 @@ fn write(store: &Store, request: &Request) -> Result<bool, Failed> {
         Ok(()) => Ok(true),
         Err(_) if stopped() => Ok(false),
         Err(_) if past => Err(Failed::again(room.why)),
-        Err(FormatError::Write(e)) => Err(Failed::again(match e.kind() {
-            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "the disk is full".into(),
-            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => format!("nothing can be written to the folder {}", store.dir().display()),
-            _ => e.to_string(),
-        })),
-        // The font itself is why: the same one fails again.
-        Err(e) => Err(Failed { why: e.to_string(), lasting: true }),
+        Err(e) => Err(failed(store, e)),
     }
 }
 
-/// The bytes of the files in `dir`; one past the limit of files counts as full.
-fn folder_size(dir: &Path) -> u64 {
+fn failed(store: &Store, e: FormatError) -> Failed {
+    match e {
+        FormatError::Write(e) => Failed::again(match e.kind() {
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "the disk is full".into(),
+            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => format!("nothing can be written to the folder {}", store.dir().display()),
+            _ => e.to_string(),
+        }),
+        // The font itself is why: the same one fails again.
+        e => Failed { why: e.to_string(), lasting: true },
+    }
+}
+
+/// The bytes of the files in `dir`, without those of the folders in it; one past the limit of files counts as full.
+pub(super) fn folder_size(dir: &Path) -> u64 {
     let Ok(read) = std::fs::read_dir(dir) else { return 0 };
     let mut size = 0u64;
     for (at, file) in read.flatten().enumerate() {
         if at >= MAX_FILES {
             return u64::MAX;
         }
-        size = size.saturating_add(file.metadata().map_or(0, |m| m.len()));
+        size = size.saturating_add(file.metadata().ok().filter(|m| m.is_file()).map_or(0, |m| m.len()));
     }
     size
 }
@@ -628,7 +663,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("glyphcraft-copies-last-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::open(&dir).unwrap();
-        let meta = Meta { name: "a".into(), original: None, format: None, through: None, extension: EXTENSION.into(), revision: 1, protected: false };
+        let meta = Meta {
+            name: "a".into(),
+            original: None,
+            format: None,
+            through: None,
+            extension: EXTENSION.into(),
+            revision: 1,
+            protected: false,
+            pictures: Vec::new(),
+        };
         store.write(1, &meta, |out| Ok(out.write_all(b"whole").map(|()| 5)?)).unwrap();
         let files = || {
             let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();

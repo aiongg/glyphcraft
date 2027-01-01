@@ -23,8 +23,8 @@ use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::glyphdata::{Category, GlyphData, items, validate};
 use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::{
-    Axis, Component, Font, Glyph, GlyphTable, Layer, LayerAttrs, LayerSide, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS,
-    Master, Shape, glyph_order, insert_by_sort_key, place_by_sort_key,
+    Axis, Component, FileStore, Font, Glyph, GlyphTable, Layer, LayerAttrs, LayerSide, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN,
+    MAX_OUTLINE_ELEMENTS, Master, Shape, glyph_order, insert_by_sort_key, place_by_sort_key,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -343,7 +343,7 @@ fn lead_zero(s: &mut Session, mut pairs: Vec<(String, String)>) -> Result<()> {
 }
 
 /// Adds `warnings` to a result when there are any.
-fn warn(out: &mut Value, warnings: Vec<String>) {
+pub(super) fn warn(out: &mut Value, warnings: Vec<String>) {
     if !warnings.is_empty()
         && let Some(o) = out.as_object_mut()
     {
@@ -813,7 +813,8 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         glyph.layers.iter_mut().for_each(|l| l.leave_axes(&font.axes));
         ClipGlyph { glyph, metrics: Vec::new() }
     });
-    let parts = parts.collect();
+    let mut parts: Vec<ClipGlyph> = parts.collect();
+    crate::links::note_held(font, glyphs.iter_mut().chain(&mut parts).flat_map(|copied| &mut copied.glyph.layers));
     let side_by_side = if shown.is_none() { svg_of_all(font, &glyphs, &active) } else { None };
     let maps: Vec<_> = (0..font.axes.len()).map(|i| glyphcraft_model::axes::mapping(font, i)).collect();
     let clip_master = |m: &Master| {
@@ -1139,6 +1140,7 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
         other => return Err(p.bad(format!("`onExisting` must be \"copy\" or \"keep\", got \"{other}\""))),
     };
     let mut clip = decode(p, text)?;
+    let images = s.bring_packed(clip.all_mut().flat_map(|c| &mut c.glyph.layers));
     let font = s.font()?;
     let mut kept: Vec<String> = Vec::new();
     if keep {
@@ -1160,7 +1162,7 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
     let names: Vec<String> = clip.glyphs.iter().map(|c| c.glyph.name.clone()).collect();
     let unpaired = clip.unpaired(&map, font, &names);
     let glyphs = clip.glyphs.into_iter().map(|c| c.glyph).collect();
-    let mut out = add_pasted_glyphs(s, glyphs, parts, &map, "glyphs", unpaired)?;
+    let mut out = add_pasted_glyphs(s, glyphs, (parts, &images), &map, "glyphs", unpaired)?;
     if let Some(scale) = scale {
         scale.report(&mut out);
     }
@@ -1173,11 +1175,11 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
 /// Adds pasted glyphs as new glyphs, their layers moved to the target's masters by `map`
 /// (pasted master id → target master id) and on its axes already, in one undo step. A name the font has already is
 /// given the first free counter suffix, and the renamed glyph drops its code points. `parts` are the new glyphs that come with
-/// them ([`missing_parts`]); `warnings` are said with those found here.
+/// them ([`missing_parts`]), with the image files of all of them ([`Session::bring_packed`]); `warnings` are said with those found here.
 pub(crate) fn add_pasted_glyphs(
     s: &mut Session,
     pasted: Vec<Glyph>,
-    parts: Vec<Glyph>,
+    (parts, images): (Vec<Glyph>, &FileStore),
     map: &HashMap<String, String>,
     flavour: &str,
     mut warnings: Vec<String>,
@@ -1221,7 +1223,10 @@ pub(crate) fn add_pasted_glyphs(
             }
         }
     }
-    s.edit("Paste", |font| Ok(insert_by_sort_key(font, &data, glyphs)?))?;
+    warnings.extend(s.edit("Paste", |font| {
+        insert_by_sort_key(font, &data, glyphs)?;
+        Ok(crate::image_carry::settle(font, images))
+    })?);
     let mut out = json!({"pasted": names.len(), "flavour": flavour, "glyphs": names, "renamed": renamed, "baseGlyphs": added});
     warnings.extend(set_aside(&with_backups));
     warn(&mut out, warnings);
@@ -1614,6 +1619,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     let background = p.bool_or("background", true)?;
     let text = glyphs_text(&p)?.ok_or_else(|| p.bad("give the copied glyphs (what edit.copy returns for `glyphs`) as `json` or `text`"))?;
     let mut clip = decode(&p, text)?;
+    let images = s.bring_packed(clip.all_mut().flat_map(|c| &mut c.glyph.layers));
     let data = s.glyph_data()?;
     let font = s.font()?;
     keep_clip_masks(&mut clip, font);
@@ -1770,7 +1776,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     warnings.extend(leave_taken_codes(font, &mut new_glyphs));
     warnings.extend(undrawn(font, copied_layers(&parts, &writes).chain(new_glyphs.iter().flat_map(|g| &g.layers)), &new_glyphs));
     // The hints and guides of a pasted layer come with its drawing, so they are on their nodes as they are.
-    let notes = s.edit_told("Paste Special", |font, told| {
+    let (notes, left) = s.edit_told("Paste Special", |font, told| {
         let before = font.clone();
         let mut notes = Vec::new();
         for o in &writes {
@@ -1790,9 +1796,10 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
         }
         insert_by_sort_key(font, &data, new_glyphs)?;
         keep_all_own_values(p.command(), font, &before, &Along::Nothing)?;
-        Ok(notes)
+        Ok((notes, crate::image_carry::settle(font, &images)))
     })?;
     skipped.extend(notes);
+    warnings.extend(left);
     let mut out = json!({"mode": mode, "glyphs": changed, "added": added, "baseGlyphs": with, "skipped": skipped});
     warnings.extend(set_aside(&with_backups));
     warn(&mut out, warnings);

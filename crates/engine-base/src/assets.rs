@@ -15,6 +15,7 @@
 //! - In the document of a UFO an image with a bare file name is read from the `images/` folder of the UFO of its layer's
 //!   master ([`AssetStore::on_layer`]), as the font holds that folder ([`glyphcraft_model::Font::files`]), so nothing outside
 //!   the UFO is reached that way. A name the folder lacks is looked up beside the document. A save looks only in the folder.
+//! - An image the font holds itself ([`crate::links::PACKED`]) is read from [`glyphcraft_model::Font::files`] in every document.
 //! - [`FsAssets`] reads regular files at most [`glyphcraft_color::MAX_ASSET_BYTES`] long and
 //!   caches their bytes by absolute path and state ([`AssetStore::version`]), at most [`MAX_CACHE_BYTES`] in
 //!   all, least recently used evicted. The cache is shared by every store of one session.
@@ -260,33 +261,37 @@ impl AssetStore for FsAssets {
     }
 }
 
-/// The files of the `images/` folders of a document's UFOs, as its font holds them.
+/// The image files a document's font holds: those of the `images/` folders of its UFOs, and those packed into a single file.
 #[derive(Clone, Debug)]
 pub struct UfoImages {
     files: Arc<FileStore>,
     masters: Arc<Vec<Master>>,
+    /// The document is one of UFOs.
+    in_ufo: bool,
     /// Where `files` holds the UFO of each master of a designspace; `None` for the document of one UFO, whose files are at
     /// the root for every master.
     prefixes: Option<HashMap<String, String>>,
 }
 
 impl UfoImages {
-    /// Those of `doc`; `None` when it is no document of UFOs or they hold no such files.
+    /// Those of `doc`; `None` when it holds no such files.
     pub fn of(doc: Option<&DocState>) -> Option<UfoImages> {
-        let font = &doc.filter(|d| has_ufo_files(d))?.font;
+        let doc = doc.filter(|d| holds_images(d))?;
+        let (font, in_ufo) = (&doc.font, has_ufo_files(doc));
         let prefix = |m: &Master| Some((m.id.clone(), images::folder(font, FilesFrom::Designspace, &m.id)?));
-        let prefixes = (font.source.format == SourceFormat::Designspace).then(|| font.masters.iter().filter_map(prefix).collect());
-        Some(UfoImages { files: Arc::clone(&font.files), masters: Arc::clone(&font.masters), prefixes })
+        let prefixes = (in_ufo && font.source.format == SourceFormat::Designspace).then(|| font.masters.iter().filter_map(prefix).collect());
+        Some(UfoImages { files: Arc::clone(&font.files), masters: Arc::clone(&font.masters), in_ufo, prefixes })
     }
 
     /// Whether `kept` is certainly what [`UfoImages::of`] gives for `doc`, found without working it out.
     pub fn is_of(kept: Option<&UfoImages>, doc: Option<&DocState>) -> bool {
-        match (kept, doc.filter(|d| has_ufo_files(d))) {
+        match (kept, doc.filter(|d| holds_images(d))) {
             (None, None) => true,
             (Some(kept), Some(doc)) => {
                 Arc::ptr_eq(&kept.files, &doc.font.files)
                     && Arc::ptr_eq(&kept.masters, &doc.font.masters)
-                    && kept.prefixes.is_some() == (doc.font.source.format == SourceFormat::Designspace)
+                    && kept.in_ufo == has_ufo_files(doc)
+                    && kept.prefixes.is_some() == (kept.in_ufo && doc.font.source.format == SourceFormat::Designspace)
             }
             _ => false,
         }
@@ -296,14 +301,17 @@ impl UfoImages {
     pub fn same(a: Option<&UfoImages>, b: Option<&UfoImages>) -> bool {
         match (a, b) {
             (None, None) => true,
-            (Some(a), Some(b)) => Arc::ptr_eq(&a.files, &b.files) && a.prefixes == b.prefixes,
+            (Some(a), Some(b)) => Arc::ptr_eq(&a.files, &b.files) && a.in_ufo == b.in_ufo && a.prefixes == b.prefixes,
             _ => false,
         }
     }
 
     /// The path in [`glyphcraft_model::Font::files`] of the file that the image path `path` of a layer of `master` names.
     fn key(&self, master: &str, path: &str) -> Option<String> {
-        if path.is_empty() || crate::image_carry::on_disk(path) {
+        if crate::links::is_packed(&self.files, path) {
+            return Some(path.to_owned());
+        }
+        if !self.in_ufo || path.is_empty() || crate::image_carry::on_disk(path) {
             return None;
         }
         let prefix = match &self.prefixes {
@@ -313,6 +321,10 @@ impl UfoImages {
         let key = format!("{prefix}images/{path}");
         self.files.0.contains_key(&key).then_some(key)
     }
+}
+
+fn holds_images(doc: &DocState) -> bool {
+    has_ufo_files(doc) || crate::links::has_packed(&doc.font.files)
 }
 
 fn has_ufo_files(doc: &DocState) -> bool {
@@ -326,9 +338,10 @@ struct UfoAssets {
 }
 
 impl UfoAssets {
-    /// For a path [`AssetStore::on_layer`] made of a file of a UFO: its name and its bytes. `None` for another path.
+    /// For a path [`AssetStore::on_layer`] made of a file the font holds, and for that of a packed one as an image has it: its
+    /// name and its bytes. `None` for another path.
     fn held(&self, path: &str) -> Option<(String, Option<&Arc<[u8]>>)> {
-        let key = path.strip_prefix(KEYED)?;
+        let key = path.strip_prefix(KEYED).or_else(|| crate::links::is_packed(&self.images.files, path).then_some(path))?;
         Some((crate::image_carry::file_name(key), self.images.files.0.get(key)))
     }
 }
@@ -350,7 +363,7 @@ impl AssetStore for UfoAssets {
     }
 
     fn read_head(&self, path: &str, max: usize) -> Result<Arc<[u8]>, AssetError> {
-        if path.starts_with(KEYED) { self.read(path) } else { self.beside.read_head(path, max) }
+        if self.held(path).is_some() { self.read(path) } else { self.beside.read_head(path, max) }
     }
 
     fn exists(&self, path: &str) -> bool {
@@ -379,6 +392,8 @@ pub struct SessionAssets {
     /// Files added to the session in memory (the web build's uploads, tests).
     pub memory: MemoryAssets,
     pub(crate) looks: crate::kept_files::KeptLooks,
+    /// Shared with the sessions detached from this one.
+    pub(crate) facts: Arc<crate::links::KeptFacts>,
 }
 
 impl Session {
@@ -485,7 +500,7 @@ pub fn relative_to(stored: &str, old_base: Option<&Path>, new_base: &Path) -> Op
 
 /// An absolute `path` with `.` dropped and `..` applied; `None` for a relative path or one that
 /// climbs above its root.
-pub(crate) fn normalize(path: &Path) -> Option<PathBuf> {
+pub fn normalize(path: &Path) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
     }

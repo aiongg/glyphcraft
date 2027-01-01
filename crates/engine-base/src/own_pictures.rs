@@ -149,17 +149,25 @@ impl Session {
                 if let Some(folder) = file.parent() {
                     std::fs::create_dir_all(folder).map_err(|e| EngineError::Io(format!("cannot make {}: {e}", folder.display())))?;
                 }
-                Ok(glyphcraft_format::write_atomic(file, bytes)?)
+                Ok(glyphcraft_format::write_new(file, bytes)?)
             };
             // The app's own folder is at a place no parameter names; the others were checked when they were placed.
             if let Err(why) = if holds(file) { file_access::unguarded(write) } else { write() } {
-                for (file, _) in writes.iter().take(n) {
-                    let _ = std::fs::remove_file(file);
-                }
+                take_back(writes.get(..n).unwrap_or_default());
                 return Err(why);
             }
         }
         Ok(())
+    }
+}
+
+/// Removes the files `written`, where nothing could be finished. One that another program changed since stays.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn take_back(written: &[(PathBuf, Arc<[u8]>)]) {
+    for (file, bytes) in written {
+        if std::fs::read(file).is_ok_and(|now| now.as_slice() == bytes.as_ref()) {
+            let _ = std::fs::remove_file(file);
+        }
     }
 }
 

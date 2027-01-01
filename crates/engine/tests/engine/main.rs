@@ -270,6 +270,7 @@ mod layout_convert;
 mod layout_features;
 mod layout_normalize;
 mod ligature;
+mod linked_images;
 mod linked_sources;
 mod locked_glyphs;
 mod loss_report;

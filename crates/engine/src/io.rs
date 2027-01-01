@@ -64,6 +64,8 @@ pub struct ImageFiles<'a> {
 pub(crate) fn export_losses_with(font: &Font, images: Option<ImageFiles<'_>>) -> Vec<Value> {
     let mut font = font.clone();
     font.source.ufo_version = Some(3);
+    // The store reads them all the same, and a UFO has its own place for images.
+    crate::links::drop_packed(&mut font, |_| true);
     let converted = ufo_images_as_png_by_header(&font, FilesFrom::PerMaster);
     let font = converted.as_ref().unwrap_or(&font);
     match images {
@@ -113,6 +115,7 @@ fn export_loss_report(font: &Font) -> Vec<Value> {
 pub fn export_ufos(font: &Font, data: &GlyphData, masters: &[String], destination: &Path, images: Option<ImageFiles<'_>>) -> Result<Exported> {
     let mut font = crate::stated_placement::as_stated(font, data).unwrap_or_else(|| font.clone());
     font.source.ufo_version = Some(3);
+    crate::links::drop_packed(&mut font, |_| true);
     keep_anchors(&mut font, SaveFormat::Ufo);
     keep_lists(&mut font, SaveFormat::Ufo);
     if let Some(converted) = ufo_images_as_png(&font, FilesFrom::PerMaster) {

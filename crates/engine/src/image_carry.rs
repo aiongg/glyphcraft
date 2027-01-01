@@ -13,20 +13,22 @@ use glyphcraft_model::Font;
 pub(crate) use crate::own_pictures::Writes;
 use crate::{EngineError, Result};
 
-/// What [`out_of_ufo`] did.
+/// What [`out_of_font`] did.
 #[derive(Default)]
 pub(crate) struct Carried {
     /// The files to write beside the new file.
     pub writes: Writes,
-    /// The paths in [`Font::files`] of the images that leave the UFO.
+    /// The paths in [`Font::files`] of the images that leave the font.
     pub keys: BTreeSet<String>,
 }
 
-/// Writes the images `font`'s layers name in its UFO's `images/` folder into the folder for images that goes with `to`
-/// ([`crate::own_pictures::beside`]), and names them there: the changes to `font`, and the files still to write
-/// ([`write`]). Without `to`, only says which files would leave the UFO. An error when a file would
+/// Writes the images `font` holds, of its UFO's `images/` folder or packed, into the folder for images that goes with `to`
+/// ([`crate::own_pictures::beside`]), and names them there, told from the folder of `told_from`: the changes to `font`, and the
+/// files still to write ([`write`]). Only those go that `which` says by their path in [`Font::files`] and their bytes. Without
+/// `to`, only says which files would leave. An error when a file would
 /// be written outside the automation write root; nothing is written here.
-pub(crate) fn out_of_ufo(font: &mut Font, to: Option<&Path>) -> Result<Carried> {
+pub(crate) fn out_of_font(font: &mut Font, to: Option<&Path>, told_from: Option<&Path>, which: &dyn Fn(&str, &[u8]) -> bool) -> Result<Carried> {
+    let base = told_from.and_then(|path| std::path::absolute(path).ok()).and_then(|path| path.parent().map(Path::to_path_buf));
     let mut out = Carried::default();
     let folder = to.map(|to| {
         let dir = crate::own_pictures::beside(to);
@@ -46,7 +48,7 @@ pub(crate) fn out_of_ufo(font: &mut Font, to: Option<&Path>) -> Result<Carried> 
                 renames.insert((master, path), new.clone());
                 continue;
             }
-            let Some(bytes) = font.files.0.get(&key).cloned() else { continue };
+            let Some(bytes) = font.files.0.get(&key).filter(|bytes| which(&key, bytes)).cloned() else { continue };
             if placed.len() >= MAX_CONVERTED || total.saturating_add(bytes.len()) > MAX_CARRIED_BYTES {
                 continue;
             }
@@ -81,7 +83,14 @@ pub(crate) fn out_of_ufo(font: &mut Font, to: Option<&Path>) -> Result<Carried> 
                 break;
             }
             let Some(name) = chosen else { continue };
-            let new = format!("{dir_name}/{name}");
+            let new = if told_from == to {
+                format!("{dir_name}/{name}")
+            } else {
+                // Beside another file than its paths are told from until the save tells them anew.
+                let file = std::path::absolute(dir.join(&name)).unwrap_or_else(|_| dir.join(&name));
+                let Some(file) = file.to_str() else { continue };
+                base.as_deref().and_then(|base| crate::assets::relative_to(file, None, base)).unwrap_or_else(|| file.to_owned())
+            };
             placed.insert(key.clone(), new.clone());
             out.keys.insert(key);
             renames.insert((master, path), new);
@@ -97,13 +106,13 @@ pub(crate) fn out_of_ufo(font: &mut Font, to: Option<&Path>) -> Result<Carried> 
     Ok(out)
 }
 
-/// Writes the files [`out_of_ufo`] planned; `created` takes them back when the save fails.
+/// Writes the files [`out_of_font`] planned; `created` takes them back when the save fails.
 pub(crate) fn write(writes: &Writes, created: &mut crate::io::Created) -> Result<()> {
     for (path, bytes) in writes {
         if let Some(parent) = path.parent() {
             created.folder(parent)?;
         }
-        created.file(path, bytes)?;
+        created.new_file(path, bytes)?;
     }
     Ok(())
 }

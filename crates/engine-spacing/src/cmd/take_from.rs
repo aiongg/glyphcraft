@@ -210,7 +210,7 @@ fn take_from(s: &mut Session, p: &Value) -> Result<Value> {
     let here = |names: &[String]| -> Vec<String> { names.iter().map(|n| matched.name_here(n).to_string()).collect() };
     let mut reply = json!({"glyphs": here(&plan.letters), "parts": here(&plan.along), "added": added, "pairs": writes.changed});
     let warnings = [stayed_behind(&taken.behind), unpinned(&taken.unpinned), off_axis(&taken.off_axis), left_out(&taken.crowded)];
-    let warnings: Vec<String> = warnings.into_iter().flatten().collect();
+    let warnings: Vec<String> = warnings.into_iter().flatten().chain(taken.images).collect();
     if let Some(o) = reply.as_object_mut() {
         if keeps {
             o.insert("existing".into(), json!(existing));
