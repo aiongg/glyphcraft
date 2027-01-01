@@ -5,10 +5,15 @@ use std::collections::BTreeSet;
 use std::fs::{File, Metadata, Permissions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use craft_atomic::{AtomicFs, NewFilePermissions, RealFs, RenameRetry};
+use glyphcraft_geom::parallel::{Failure, map};
 
 use crate::FormatError;
+
+/// How many files go to the threads at once. Between two lots a save can be stopped, and says how far it is.
+const LOT: usize = 1_024;
 
 /// Files that are first written beside their places, all of them. [`Batch::put`] waits once until the disk has them and
 /// then renames each into its place, so a file in its place is always whole, also after the power went. A batch that is
@@ -29,22 +34,51 @@ struct Staged {
 }
 
 impl Batch {
-    /// Writes `bytes` beside `path`, with the permissions of the file that is there. Refuses what
-    /// [`write_atomic`](crate::write_atomic) refuses. Not for a path [`diverted`](crate::output::diverted) from the disk.
-    pub fn add(&mut self, path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
-        crate::output::check_clobber(path)?;
-        crate::includes::check(path, bytes).map_err(|e| FormatError::Io(format!("refusing to write {}: {e}", path.display())))?;
-        let staging = Staging::default();
-        craft_atomic::atomic_write_custom(&staging, RenameRetry::platform(), path, bytes).map_err(|e| FormatError::Io(e.to_string()))?;
-        let staged = staging.0.into_inner().into_iter();
-        self.files.extend(staged.map(|(temp, place)| Staged { path: path.to_path_buf(), temp, place }));
+    /// Writes each of `files` beside its path, with the permissions of the file that is there. Refuses what
+    /// [`write_atomic`](crate::write_atomic) refuses, before the first is written. Not for a path
+    /// [`diverted`](crate::output::diverted) from the disk. `done` hears how many more are written, and stops the rest with
+    /// an error.
+    pub fn add(&mut self, files: &[(PathBuf, &[u8])], mut done: impl FnMut(usize) -> Result<(), FormatError>) -> Result<(), FormatError> {
+        // What this thread may write, the others don't know.
+        for (path, bytes) in files {
+            crate::output::check_clobber(path)?;
+            crate::includes::check(path, bytes).map_err(|e| FormatError::Io(format!("refusing to write {}: {e}", path.display())))?;
+        }
+        for lot in files.chunks(LOT) {
+            // Also those of a lot that fails, which are removed with the others.
+            let staged: Mutex<Vec<(usize, Staged)>> = Mutex::default();
+            let written = map(
+                lot,
+                || (),
+                |(), at, (path, bytes)| {
+                    let staging = Staging::default();
+                    let wrote = craft_atomic::atomic_write_custom(&staging, RenameRetry::platform(), path, bytes);
+                    let ready = staging.0.into_inner().into_iter().map(|(temp, place)| (at, Staged { path: path.clone(), temp, place }));
+                    staged.lock().unwrap_or_else(PoisonError::into_inner).extend(ready);
+                    wrote.map(drop).map_err(|e| FormatError::Io(e.to_string()))
+                },
+            );
+            let mut staged = staged.into_inner().unwrap_or_else(PoisonError::into_inner);
+            staged.sort_by_key(|(at, _)| *at);
+            self.files.extend(staged.into_iter().map(|(_, file)| file));
+            written.map_err(stopped)?;
+            done(lot.len())?;
+        }
         Ok(())
     }
 
     /// Puts the files in place in the order they came; `before_each` runs before each. [`flush_folders`] makes that last.
-    /// What is in place when it fails, a [`rollback::atomic`](crate::rollback::atomic) run around it takes back.
-    pub fn put(mut self, mut before_each: impl FnMut()) -> Result<(), FormatError> {
-        self.flush()?;
+    /// What is in place when it fails, a [`rollback::atomic`](crate::rollback::atomic) run around it takes back. `done` is
+    /// that of [`Batch::add`]: it hears of every file twice, once the disk has it and once it is in its place. `ready` runs
+    /// between the two, before the first file changes: with its error everything stays as it was.
+    pub fn put(
+        mut self,
+        ready: impl FnOnce() -> Result<(), FormatError>,
+        mut before_each: impl FnMut(),
+        mut done: impl FnMut(usize) -> Result<(), FormatError>,
+    ) -> Result<(), FormatError> {
+        self.flush(&mut done)?;
+        ready()?;
         for file in &self.files {
             before_each();
             let rename = || craft_atomic::retry_rename(RenameRetry::platform(), || std::fs::rename(&file.temp, &file.place));
@@ -54,29 +88,38 @@ impl Batch {
             })?;
             crate::written::record(&file.path);
             self.placed = self.placed.saturating_add(1);
+            if self.placed.is_multiple_of(LOT) {
+                done(LOT)?;
+            }
         }
-        Ok(())
+        done(self.placed % LOT)
     }
 
     /// Waits until the disk has every file.
-    fn flush(&self) -> Result<(), FormatError> {
-        use glyphcraft_geom::parallel::{Failure, map};
+    fn flush(&self, done: &mut dyn FnMut(usize) -> Result<(), FormatError>) -> Result<(), FormatError> {
         let unconfirmed = |path: &Path, e: io::Error| {
             FormatError::Io(format!("cannot save {}: the disk did not confirm that the file is written: {e}", path.display()))
         };
         // On several threads: the disk confirms many files at once.
-        let flushed = map(&self.files, || (), |(), _, file| open(&file.temp).and_then(|open| sync(&open)).map_err(|e| (file.path.clone(), e)));
-        flushed.map_err(|failure| match failure {
-            Failure::Failed((path, e)) => unconfirmed(&path, e),
-            Failure::Cancelled => FormatError::Io("the save was stopped".into()),
-            Failure::Panicked { message, .. } => FormatError::Io(message),
-        })?;
+        for lot in self.files.chunks(LOT) {
+            let sync = |file: &Staged| open(&file.temp).and_then(|open| sync(&open)).map_err(|e| unconfirmed(&file.path, e));
+            map(lot, || (), |(), _, file| sync(file)).map_err(stopped)?;
+            done(lot.len())?;
+        }
         // Apple's disks may still hold them in a cache, which one full flush empties for all.
         #[cfg(target_vendor = "apple")]
         if let Some(last) = self.files.last() {
             open(&last.temp).and_then(|open| craft_atomic::sync_file(&open)).map_err(|e| unconfirmed(&last.path, e))?;
         }
         Ok(())
+    }
+}
+
+fn stopped(failure: Failure<FormatError>) -> FormatError {
+    match failure {
+        Failure::Failed(e) => e,
+        Failure::Cancelled => FormatError::Io("the save was stopped".into()),
+        Failure::Panicked { message, .. } => FormatError::Io(message),
     }
 }
 

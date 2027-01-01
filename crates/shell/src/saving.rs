@@ -1,12 +1,15 @@
 //! Saving a large font on a thread of its own: the window goes on, and what is changed meanwhile stays unsaved. While a font
 //! gets another file, or closing waits for the save, a dialog keeps people from changing it.
 
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use egui::Ui;
 use glyphcraft_kit::dialog::{Dialog, QUESTION};
 use glyphcraft_kit::engine::save_beside::SaveRun;
+use glyphcraft_kit::engine::{EngineError, work};
 use glyphcraft_kit::{Value, plain};
 
 use crate::app::App;
@@ -29,11 +32,20 @@ pub struct Saving {
     command: &'static str,
     params: Value,
     landing: Arc<Mutex<Option<SaveRun>>>,
+    token: Arc<work::Token>,
+    far: Arc<Far>,
     began: Instant,
     /// The font can't be changed until it ends.
     alone: bool,
     /// Save was chosen again meanwhile.
     again: bool,
+}
+
+/// How far a save is: units done, and those known of so far.
+#[derive(Default)]
+struct Far {
+    done: AtomicU64,
+    total: AtomicU64,
 }
 
 /// The saves under way, one for a font at most.
@@ -52,6 +64,17 @@ impl Saves {
     /// The fonts being saved.
     pub fn fonts(&self) -> Vec<u64> {
         self.running.iter().filter_map(|save| save.whose.font).collect()
+    }
+
+    /// How much of the save of `font` is done, and how much there is to do as far as it is known.
+    pub fn progress(&self, font: u64) -> Option<(u64, u64)> {
+        let save = self.running.iter().find(|save| save.whose.font == Some(font))?;
+        Some((save.far.done.load(Ordering::Relaxed), save.far.total.load(Ordering::Relaxed)))
+    }
+
+    /// Stops the save of `font`, which then leaves the files as they were. False when it is too late.
+    pub fn cancel(&self, font: u64) -> bool {
+        self.running.iter().find(|save| save.whose.font == Some(font)).is_some_and(|save| save.token.cancel())
     }
 
     /// Whether a font is being saved that must not be changed.
@@ -103,9 +126,15 @@ impl App {
         let Some(job) = self.session.begin_save(command, params) else { return false };
         let landing = Arc::new(Mutex::new(None));
         let land = Landing { place: Some(Arc::clone(&landing)), ctx: self.ctx.clone() };
+        let (token, far) = (work::Token::new(), Arc::new(Far::default()));
+        let (cancel, told) = (Arc::clone(&token), Arc::clone(&far));
         let run = move || {
             let land = land;
-            let done = job.run();
+            let report: work::Report = Rc::new(move |done: u64, total: u64, _: &str| {
+                told.done.store(done, Ordering::Relaxed);
+                told.total.store(total, Ordering::Relaxed);
+            });
+            let done = work::with(cancel, Some(report), || job.run());
             if let Some(mut place) = land.place.as_ref().and_then(|place| place.lock().ok()) {
                 *place = Some(done);
             }
@@ -115,7 +144,7 @@ impl App {
             return false;
         }
         let alone = !plain || self.closing.is_some();
-        self.saves.running.push(Saving { whose, command, params: params.clone(), landing, began: Instant::now(), alone, again: false });
+        self.saves.running.push(Saving { whose, command, params: params.clone(), landing, token, far, began: Instant::now(), alone, again: false });
         self.ctx.request_repaint_after(SAY);
         true
     }
@@ -155,7 +184,15 @@ impl App {
         }
         let done = match run {
             Some(SaveRun::Asks(questions)) => return self.ask_about(whose, command, questions),
-            Some(SaveRun::Ended(ended)) => self.session.end_save(*ended).map(|_| ()).map_err(|e| plain(&e)),
+            Some(SaveRun::Ended(ended)) => match self.session.end_save(*ended) {
+                // Nothing was saved, and the person knows. Whoever wanted to leave stays.
+                Err(EngineError::Cancelled) => {
+                    self.saves.stay();
+                    self.save_failed(whose.font);
+                    return self.save_given_up();
+                }
+                done => done.map(|_| ()).map_err(|e| plain(&e)),
+            },
             None => Err("The font could not be saved.".to_owned()),
         };
         if done.is_ok() && again && whose.font.and_then(|font| self.doc_of(font)).is_some_and(|doc| doc.modified()) {

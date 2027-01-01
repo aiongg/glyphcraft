@@ -2,8 +2,14 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use glyphcraft_engine::Session;
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
 use glyphcraft_engine::save_beside::SaveRun;
+use glyphcraft_engine::{EngineError, Session, folder_save, work};
 use serde_json::json;
 
 /// What is changed during a save stays, is unsaved, and an undo back to the saved font leaves nothing unsaved.
@@ -33,6 +39,144 @@ fn a_font_changed_while_it_is_saved_keeps_the_change_as_unsaved() {
         s.execute("edit.redo", &json!({})).unwrap();
         s.execute("file.save", &json!({})).unwrap();
         s.execute("edit.undo", &json!({ "steps": 2 })).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The files below `dir` with what they hold.
+fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let (mut out, mut open) = (BTreeMap::new(), vec![dir.to_path_buf()]);
+    while let Some(folder) = open.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                open.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                out.insert(path, bytes);
+            }
+        }
+    }
+    out
+}
+
+/// A font saved as `file` in the new folder `dir`, with a glyph added, one changed and one removed since.
+fn changed_since_saved(dir: &Path, file: &str, format: &str) -> Session {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).unwrap();
+    let mut s = Session::with_document();
+    if format == "designspace" {
+        s.execute("font.master.add", &json!({"name": "Bold"})).unwrap();
+    }
+    for name in ["kept", "changed", "gone"] {
+        s.execute("glyph.newGlyph", &json!({ "name": name })).unwrap();
+    }
+    s.execute("file.saveAs", &json!({ "path": dir.join(file), "format": format })).unwrap();
+    s.execute("glyph.newGlyph", &json!({"name": "added"})).unwrap();
+    s.execute("glyph.removeGlyph", &json!({"glyphs": ["gone"]})).unwrap();
+    s.execute("glyph.rename", &json!({"glyph": "changed", "newName": "changed.alt", "updateInfo": false})).unwrap();
+    s
+}
+
+const FORMATS: [(&str, &str); 6] = [
+    ("a.glyphcraft", "glyphcraftfolder"),
+    ("b.glyphcraft", "glyphcraft"),
+    ("c.glyphs", "glyphs"),
+    ("d.glyphspackage", "glyphspackage"),
+    ("e.ufo", "ufo"),
+    ("f.designspace", "designspace"),
+];
+
+/// A save that is cancelled, at whatever place, leaves every file as it was and the font unsaved, or comes too late and
+/// saves all of it.
+#[test]
+fn a_cancelled_save_leaves_the_old_files_whole() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-save-cancelled-{}", std::process::id()));
+    for (file, format) in FORMATS {
+        let mut s = changed_since_saved(&dir, file, format);
+        let old = tree(&dir);
+        let mut stopped = 0;
+        for at in 0.. {
+            assert!(at < 50, "{file}: no save came to its end");
+            let token = work::Token::new();
+            let (cancel, told) = (Arc::clone(&token), Rc::new(Cell::new(0)));
+            let report: work::Report = Rc::new(move |_, _, _: &str| {
+                told.set(told.get() + 1);
+                if told.get() == at {
+                    cancel.cancel();
+                }
+            });
+            if at == 0 {
+                token.cancel();
+            }
+            match work::with(token, Some(report), || s.execute("file.save", &json!({}))) {
+                Err(EngineError::Cancelled) => {
+                    assert!(tree(&dir) == old, "{file}, cancelled at report {at}");
+                    assert!(s.active().unwrap().modified(), "{file}, cancelled at report {at}");
+                    stopped += 1;
+                }
+                saved => {
+                    saved.unwrap();
+                    break;
+                }
+            }
+        }
+        assert!(stopped > 1, "{file}: {stopped}");
+        assert!(!s.active().unwrap().modified(), "{file}");
+        let mut again = Session::new();
+        again.execute("file.open", &json!({ "path": dir.join(file) })).unwrap();
+        let font = &again.active().unwrap().font;
+        assert!(font.glyph("added").is_some() && font.glyph("gone").is_none() && font.glyph("changed.alt").is_some(), "{file}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A save that fails halfway, at whatever step, puts back what it changed.
+#[test]
+fn a_save_cut_off_halfway_leaves_the_old_files_whole() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-save-cut-off-{}", std::process::id()));
+    for (file, format) in FORMATS.into_iter().filter(|(_, format)| !matches!(*format, "glyphcraft" | "glyphs")) {
+        let mut s = changed_since_saved(&dir, file, format);
+        let old = tree(&dir);
+        let mut cut = 0;
+        loop {
+            let left = Cell::new(cut);
+            folder_save::watch(Some(Box::new(move || {
+                if left.get() == 0 {
+                    panic!("cut off");
+                }
+                left.set(left.get() - 1);
+            })));
+            let saved = s.execute("file.save", &json!({}));
+            folder_save::watch(None);
+            if saved.is_ok() {
+                break;
+            }
+            assert!(tree(&dir) == old, "{file}, cut off at step {cut}");
+            assert!(s.active().unwrap().modified(), "{file}, cut off at step {cut}");
+            cut += 1;
+        }
+        assert!(cut > 4, "{file}: {cut}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What is saved is the same, byte for byte, on one thread and on many.
+#[test]
+fn the_files_of_a_save_do_not_depend_on_the_threads() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-save-threads-{}", std::process::id()));
+    for (file, format) in FORMATS {
+        let mut s = changed_since_saved(&dir, file, format);
+        // Names whose files differ only by a number: who comes first gets the plain one.
+        s.execute("glyph.addGlyphs", &json!({"text": "Con con CON a_ A", "keepNames": true})).unwrap();
+        let [one, many] = [1, 8].map(|threads| {
+            let to = dir.join(threads.to_string());
+            std::fs::create_dir_all(&to).unwrap();
+            let save = || s.execute("file.saveAs", &json!({"path": to.join(file), "format": format}));
+            glyphcraft_geom::parallel::with(threads, save).unwrap();
+            tree(&to).into_iter().map(|(path, bytes)| (path.strip_prefix(&to).unwrap().to_path_buf(), bytes)).collect::<Vec<_>>()
+        });
+        assert!(one == many, "{file}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

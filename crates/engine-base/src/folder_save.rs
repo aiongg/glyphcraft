@@ -9,7 +9,7 @@
 //! 3. They are renamed into their places, and the files the font no longer has are removed.
 //!
 //! An error on the way is another matter: the run around the save puts every file back as it was
-//! ([`glyphcraft_format::rollback`]).
+//! ([`glyphcraft_format::rollback`]). A cancel counts until the first file goes into its place; from then on it is too late.
 //!
 //! A save writes nothing outside the folder, whatever the links in it say ([`inside`]), and leaves nothing in it that a
 //! later reading acts on.
@@ -157,8 +157,7 @@ pub(crate) fn replace_file(path: &Path, files: &UfoFiles, keep: &mut dyn FnMut()
     crate::io::write_allowed(&temp)?;
     let mut created = Created::default();
     created.folder(&temp)?;
-    let mut batch = glyphcraft_format::Batch::default();
-    let mut written = Vec::new();
+    let mut staged = Vec::with_capacity(files.len());
     // The main file first: an agent may write it only into a folder without files.
     let is_main = |rel: &str| rel == glyphcraft_format::folder::MAIN;
     for (rel, bytes) in files.iter().filter(|(rel, _)| is_main(rel)).chain(files.iter().filter(|(rel, _)| !is_main(rel))) {
@@ -167,12 +166,12 @@ pub(crate) fn replace_file(path: &Path, files: &UfoFiles, keep: &mut dyn FnMut()
         if let Some(folder) = target.parent() {
             created.folder(folder)?;
         }
-        batch.add(&target, bytes)?;
-        written.push(target);
+        staged.push((target, bytes.as_slice()));
     }
-    batch.put(step)?;
-    glyphcraft_format::flush_folders(&written)?;
+    // Nobody sees the folder yet.
+    put_all(&staged, || Ok(()))?;
     keep();
+    crate::work::seal()?;
     step();
     output::put(&temp, path).map_err(|e| io_err("write", path, e))?;
     glyphcraft_format::written::record(path);
@@ -185,9 +184,32 @@ pub(crate) fn replace_file(path: &Path, _: &UfoFiles, _: &mut dyn FnMut()) -> Re
     Err(EngineError::Io(format!("cannot write a font folder to {}: a file is there", path.display())))
 }
 
+/// What a save says of its progress.
+#[cfg(not(target_arch = "wasm32"))]
+const SAVING: &str = "Saving";
+
+/// Writes `files`, puts each in its place and waits until the disk has them. `ready` runs before the first is in its place.
+#[cfg(not(target_arch = "wasm32"))]
+fn put_all(files: &[(PathBuf, &[u8])], ready: impl FnOnce() -> Result<()>) -> Result<()> {
+    use crate::work;
+    use glyphcraft_format::FormatError;
+
+    let stopped = || FormatError::Io("the save was stopped".into());
+    let done = |units: usize| {
+        work::advance(units, SAVING);
+        if work::cancelled() { Err(stopped()) } else { Ok(()) }
+    };
+    // Each is written, confirmed by the disk and put in its place.
+    work::plan(files.len().saturating_mul(3));
+    let mut batch = glyphcraft_format::Batch::default();
+    batch.add(files, done)?;
+    batch.put(|| ready().map_err(|_| stopped()), step, done)?;
+    let places: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
+    Ok(glyphcraft_format::flush_folders(&places)?)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn write_disk(plans: &mut [Plan<'_>], document: Option<(&Path, &[u8])>) -> Result<()> {
-    let mut batch = glyphcraft_format::Batch::default();
     let mut files = Vec::new();
     for plan in plans.iter_mut() {
         for (path, bytes) in plan.changes() {
@@ -196,23 +218,22 @@ fn write_disk(plans: &mut [Plan<'_>], document: Option<(&Path, &[u8])>) -> Resul
             if let Some(folder) = target.parent() {
                 plan.created.folder(folder)?;
             }
-            batch.add(&target, bytes)?;
-            files.push(target);
+            files.push((target, bytes));
         }
     }
     // Last, so that it names UFOs that are there.
     if let Some((path, bytes)) = document {
         step();
-        batch.add(path, bytes)?;
-        files.push(path.to_path_buf());
+        files.push((path.to_path_buf(), bytes));
     }
-    batch.put(step)?;
+    put_all(&files, crate::work::seal)?;
+    let mut removed = Vec::new();
     for plan in plans.iter_mut() {
         // The run around the save has the folders too.
         plan.new = false;
-        files.extend(remove_stale(plan)?);
+        removed.extend(remove_stale(plan)?);
     }
-    Ok(glyphcraft_format::flush_folders(&files)?)
+    Ok(glyphcraft_format::flush_folders(&removed)?)
 }
 
 /// The browser has no disk: what is not held in memory is refused.

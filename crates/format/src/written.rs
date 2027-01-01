@@ -1,6 +1,7 @@
 //! The files the work on this thread has put in place, for an error that has to say which of them stay.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Most files kept; more are only counted.
@@ -11,16 +12,19 @@ const MAX_KEPT: usize = 1_000;
 pub struct Written {
     pub files: Vec<PathBuf>,
     pub count: usize,
+    /// The same files, to find one again at once.
+    known: HashSet<PathBuf>,
 }
 
 impl Written {
     fn add(&mut self, path: &Path) {
-        if self.files.iter().any(|f| f == path) {
+        if self.known.contains(path) {
             return;
         }
         self.count = self.count.saturating_add(1);
         if self.files.len() < MAX_KEPT {
             self.files.push(path.to_path_buf());
+            self.known.insert(path.to_path_buf());
         }
     }
 }

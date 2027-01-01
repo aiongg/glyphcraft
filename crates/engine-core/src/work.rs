@@ -139,6 +139,12 @@ pub fn seal() -> Result<()> {
     }
 }
 
+/// `done`, whose error is that of a cancel once the work was cancelled: what stopped on the way may have said so in its own
+/// words.
+pub fn or_cancelled<T>(done: Result<T>) -> Result<T> {
+    done.map_err(|e| if cancelled() { EngineError::Cancelled } else { e })
+}
+
 /// Says that the work was done even if it was cancelled meanwhile: what it did stands (a written file).
 pub fn keep() {
     read(|scope| {

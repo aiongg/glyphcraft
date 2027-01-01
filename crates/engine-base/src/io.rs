@@ -1717,7 +1717,12 @@ impl PreparedSave {
 
     /// [`PreparedSave::write`], where `keep` puts the whole font in a safe place. It runs before the first of several files
     /// is changed, since a process that is killed after that leaves a mix ([`folder_save`]); not for one file alone.
+    /// Cancelled before the first file is in its place, it changes nothing; after that it is too late to cancel.
     pub fn write_keeping(self, path: &Path, keep: &mut dyn FnMut()) -> Result<Saved> {
+        crate::work::or_cancelled(self.write_body(path, keep))
+    }
+
+    fn write_body(self, path: &Path, keep: &mut dyn FnMut()) -> Result<Saved> {
         let losses = self.losses;
         match self.body {
             Body::Folder(mut files) => {
@@ -1738,11 +1743,17 @@ impl PreparedSave {
             }
             Body::Native(font) => {
                 check_single_native(path)?;
-                let bytes = glyphcraft_format::write_atomic_with(path, |out| glyphcraft_format::write_to(&font, out))?;
+                let bytes = glyphcraft_format::write_atomic_with(path, |out| {
+                    let bytes = glyphcraft_format::write_to(&font, out)?;
+                    // The old file is still there.
+                    crate::work::seal().map_err(|_| glyphcraft_format::FormatError::Io("the save was stopped".into()))?;
+                    Ok(bytes)
+                })?;
                 let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
                 Ok(Saved { bytes, files_written: 1, files_removed: 0, losses, left: LeftFiles::default() })
             }
             Body::File(bytes) => {
+                crate::work::seal()?;
                 glyphcraft_format::write_atomic(path, &bytes)?;
                 Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses, left: LeftFiles::default() })
             }
@@ -1750,6 +1761,7 @@ impl PreparedSave {
                 if path.is_dir() {
                     return Err(EngineError::Io(format!("cannot write a UFOZ to {}: it is a folder", path.display())));
                 }
+                crate::work::seal()?;
                 glyphcraft_format::write_atomic(path, &bytes)?;
                 Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses, left: LeftFiles::default() })
             }

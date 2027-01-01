@@ -2241,7 +2241,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     for (name, items) in &plan {
         for (_, part) in items {
             if let Part::Layer(l) = part {
-                placed_in.insert(std::ptr::from_ref::<Layer>(l), name.as_str());
+                placed_in.insert(std::ptr::from_ref::<Layer>(l).addr(), name.as_str());
             }
         }
     }
@@ -2512,11 +2512,8 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         }
         let kept_contents = kept_contents.and_then(|c| c.get(dir)).and_then(Value::as_dict);
         let kept_names: HashSet<&str> = kept_contents.into_iter().flat_map(|d| &d.entries).map(|(n, _)| n.as_str()).collect();
-        for (name, file, g, layer, is_background) in &mut entries {
-            if file.is_empty() {
-                *file = glyph_file_name(name, &files_taken).ok_or_else(|| bad(name, "no free file name for the glyph"))?;
-                files_taken.insert(file.to_lowercase());
-            }
+        // On several threads: no text depends on another glyph's, nor on a file name.
+        let text_of_entry = |(name, _, g, layer, is_background): &(String, String, &Glyph, Cow<'_, Layer>, bool)| -> Result<Vec<u8>> {
             let own = code_points_of(ufo_get(&layer.extra, "unicodes"));
             let unicodes: Vec<u32> = if is_default {
                 // A master's own code points, where they differed from the default master's
@@ -2622,7 +2619,18 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
                 Cow::Borrowed(&**layer)
             };
             let head = glif::Head { name: glif_name, unicodes: &unicodes, note: &note, mark_color, vertical_origin, height, lib_keys: &keys.map };
-            let text = glif::write(head, &shaped, format, &style)?.into_bytes();
+            Ok(glif::write(head, &shaped, format, &style)?.into_bytes())
+        };
+        let texts = map(&entries, || (), |(), _, entry| text_of_entry(entry)).map_err(|failure| match failure {
+            Failure::Failed(e) => e,
+            Failure::Cancelled => bad(dir, "writing was stopped"),
+            Failure::Panicked { index, message } => bad(entries.get(index).map_or(dir, |(name, ..)| name), format!("writing it failed: {message}")),
+        })?;
+        for ((name, file, ..), text) in entries.iter_mut().zip(texts) {
+            if file.is_empty() {
+                *file = glyph_file_name(name, &files_taken).ok_or_else(|| bad(name, "no free file name for the glyph"))?;
+                files_taken.insert(file.to_lowercase());
+            }
             // Two glyphs may share a file while they hold the same; one that changed gets its own.
             if out.get(&format!("{dir}/{file}")).is_some_and(|other| *other != text) {
                 *file = glyph_file_name(name, &files_taken).ok_or_else(|| bad(name, "no free file name for the glyph"))?;

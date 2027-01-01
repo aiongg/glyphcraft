@@ -366,8 +366,8 @@ fn annotation_from_ufo(v: &Value) -> Option<Annotation> {
 }
 
 /// The UFO layer the writer puts each layer in, for the layers that share a name with another of
-/// their glyph and so go to one of a name of their own.
-pub(crate) type LayerNames<'a> = HashMap<*const Layer, &'a str>;
+/// their glyph and so go to one of a name of their own. By the address of the layer, as several threads read it.
+pub(crate) type LayerNames<'a> = HashMap<usize, &'a str>;
 
 /// The colour layer mapping of a master layer: each colour palette layer of its master, in the
 /// glyph's order, with the UFO layer it goes to and its palette index (65535 for the text colour).
@@ -386,7 +386,7 @@ fn color_mapping(font: &Font, glyph: &Glyph, layer: &Layer, names: Option<&Layer
                 PaletteEntry::Index(i) => i,
                 PaletteEntry::Foreground => u16::MAX,
             };
-            let name = match names.and_then(|n| n.get(&std::ptr::from_ref(l))) {
+            let name = match names.and_then(|n| n.get(&std::ptr::from_ref::<Layer>(l).addr())) {
                 Some(n) => (*n).to_string(),
                 None => {
                     let name = crate::ufo::ufo_layer_name(font, l)?;

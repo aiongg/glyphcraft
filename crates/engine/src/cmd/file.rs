@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
+use glyphcraft_engine_base::work;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -435,7 +436,11 @@ fn write_document(
         losses.extend(smart.dropped.iter().cloned());
         refuse_losses(p, format.name(), &losses)?;
     }
-    let mut save = io::prepare_save(written, &data, &path, format)?;
+    // Making the texts is about a third of the work.
+    let glyphs = written.glyphs.len();
+    work::plan(glyphs);
+    let mut save = work::or_cancelled(io::prepare_save(written, &data, &path, format))?;
+    work::advance(glyphs, "Saving");
     save.take_images(&path, &mut writes);
     let kept = unchanged_own_files(doc);
     let mut own = unchanged_known_files(doc, Some(&path));
