@@ -13,15 +13,17 @@
 //! the place of the letter on the page. The work on a page goes with its last letter.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_geom::Point;
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{At, Font, Image, LayerSide, PageWork, ScanPage, plain_path, share};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::links::Linked;
+use crate::own_pictures::{Placing, Writes};
+use crate::{EngineError, Result};
 
 pub const KEY: &str = "com.glyphcraft.tracedPages";
 /// Most bytes of the text, and most pages in it.
@@ -284,6 +286,35 @@ pub fn gather(font: &Font) -> Gathered {
     Gathered(spots(font))
 }
 
+impl Gathered {
+    /// Puts the scans that the font holds itself, in `held`, beside the file at `to`, where its pages can be opened again: in `writes` what
+    /// is still to write. `told_from` is the file whose folder the paths of its images start from until they are told from that of `to`.
+    pub fn take_out(&mut self, held: &glyphcraft_model::FileStore, to: &Path, told_from: Option<&Path>, writes: &mut Writes) -> Result<()> {
+        let folder = |path: &Path| std::path::absolute(path).ok().and_then(|path| path.parent().map(Path::to_path_buf));
+        let Some(base) = folder(to) else { return Ok(()) };
+        let stays = told_from.and_then(folder).as_ref() == Some(&base);
+        let mut placing = Placing::beside(to, writes);
+        let mut placed: HashMap<String, String> = HashMap::new();
+        for (_, page, _) in &mut self.0 {
+            let Some(name) = page.file.strip_prefix(crate::links::PACKED) else { continue };
+            let Some(bytes) = held.0.get(&page.file) else { continue };
+            let file = match placed.get(&page.file) {
+                Some(file) => file.clone(),
+                None => {
+                    let file = placing.put(name.rsplit(['/', '\\']).next().unwrap_or(name), bytes)?;
+                    let file = std::path::absolute(&file).ok().and_then(|file| file.to_str().map(str::to_owned));
+                    let told = file.and_then(|file| if stays { crate::assets::relative_to(&file, None, &base) } else { Some(file) });
+                    let told = told.ok_or_else(|| EngineError::Io(format!("{name} cannot be named in a font")))?;
+                    placed.insert(page.file.clone(), told.clone());
+                    told
+                }
+            };
+            page.file = file;
+        }
+        placing.finish(writes)
+    }
+}
+
 /// Gives the finished pictures a record of their page, as [`read_in`] makes them of the file.
 pub fn mark(font: &mut Font, gathered: Gathered) {
     if gathered.0.is_empty() {
@@ -320,6 +351,18 @@ pub(crate) fn rewrite_paths(font: &mut Font, rewrite: impl Fn(&str) -> Option<St
     for (at, file) in changed {
         if let Some(page) = Arc::make_mut(&mut font.scans).get_mut(at) {
             page.file = Some(file);
+        }
+    }
+    if count > 0 {
+        // In the order of [`read_in`], or the font read from the file would be another one than the one that was saved.
+        let scans = Arc::make_mut(&mut font.scans);
+        let (slots, mut pages): (Vec<usize>, Vec<ScanPage>) =
+            scans.iter().enumerate().filter(|(_, page)| page.file.is_some()).map(|(at, page)| (at, page.clone())).unzip();
+        pages.sort_by(|a, b| (&a.file, a.page).cmp(&(&b.file, b.page)));
+        for (at, page) in slots.into_iter().zip(pages) {
+            if let Some(slot) = scans.get_mut(at) {
+                *slot = page;
+            }
         }
     }
     count

@@ -630,6 +630,7 @@ rows = [
   { label = "Show All Glyphs That Use This", serves = ["5.2.7"], note = "in a glyph that serves as a component" },
   { label = "Show in Glyphs View", serves = ["10.1.1"] },
   { label = "Set Contextual Alternate…", serves = ["7.1.5"], note = "this letter changes" },
+  { label = "Open in Trace Pages", serves = ["1.5.4"], note = "with a scan behind the letter whose page was worked on there; of two scans the one at this spot" },
   { line = true },
   { label = "Autohint", serves = ["15.1"] },
   { label = "Remove Hints", serves = ["15.4"], note = "⌥: in all masters" },
@@ -814,6 +815,7 @@ rows = [
   { label = "Change Range…", serves = ["9.2.6"] },
   { label = "Change Value…", serves = ["5.2.5"] },
   { label = "Show Behind", serves = ["4.2.1"], note = "for a background" },
+  { label = "Open in Trace Pages", serves = ["1.5.4"], note = "for a scan, and a background that holds one, when its page was worked on there" },
   { label = "Isolate", serves = ["4.1.4"], note = "a path alone; *Edit Component* for a component" },
 ]
 

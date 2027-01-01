@@ -74,6 +74,8 @@ pub struct Right {
     pub lines: Vec<[usize; 2]>,
     /// The guide or the height that was clicked, which nodes can be linked to.
     pub line: Option<To>,
+    /// The scan behind the letter, when the font keeps the work on its page.
+    pub scan_behind: Option<PictureAt>,
     /// What the engine says about the rows: [`Right::ask`] fills it in.
     pub items: Value,
     /// The answer of `glyph.formPlaces` about it: [`forms::places`] asks.
@@ -460,6 +462,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             right.item("guide.makeLocal").and_then(|_| line(row.label, Some(Act::Dialog("23.1.6"))))
         }
         "trace" => line(row.label, (!is_locked(font, glyph)).then_some(Act::Filter("filter.trace"))),
+        // Beside the drawing the row is there only in front of such a scan.
+        "open-in-trace-pages" if right.number == "21.2.10" => line(row.label, Some(Act::TracedPage(right.scan_behind.clone()?))),
         "open-in-trace-pages" => {
             let at = right.picture();
             let kept = files_in::traced_image(font, &at).is_some();

@@ -38,8 +38,14 @@ fn full() -> Font {
     for path in ["images/a.png", "Images/A.png", "../out", "/root", "C:\\x", "nul.txt", "a/b", "a"] {
         Arc::make_mut(&mut font.files).0.insert(path.into(), Arc::from(path.as_bytes()));
     }
-    let page = |id: &str, work: Option<PageWork>| ScanPage { id: id.into(), work: work.map(Arc::new), ..ScanPage::default() };
-    font.scans = Arc::new(vec![page("Page 1", Some(work())), page("page 1", Some(PageWork::default())), page("plain", None)]);
+    let page = |id: &str, file: &str, work: Option<PageWork>| ScanPage {
+        id: id.into(),
+        file: Some(file.into()),
+        work: work.map(Arc::new),
+        ..ScanPage::default()
+    };
+    let plain = PageWork { script: "latin".into(), ..PageWork::default() };
+    font.scans = Arc::new(vec![page("Page 1", "a.png", Some(work())), page("page 1", "b.png", Some(plain)), page("plain", "c.png", None)]);
     font
 }
 

@@ -924,7 +924,12 @@ pub(super) fn prepare(
             all_carried(p, font, &doc.font, images)?;
         }
     }
-    if let Some(traced) = traced {
+    if let Some(mut traced) = traced {
+        if let Some(to) = images.to {
+            // The paths of a UFO are told from its folder only after this.
+            let from = if format.is_ufo() { told_from.as_deref() } else { Some(to) };
+            traced.take_out(&doc.font.files, to, from, &mut carried.writes)?;
+        }
         crate::kept_pages::mark(font, traced);
     }
     // Files an earlier save parked are left out of this one too, unless it writes the file that

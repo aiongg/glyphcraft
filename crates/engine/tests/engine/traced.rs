@@ -452,3 +452,141 @@ fn finished_pictures_stay_as_they_are_and_take_an_adjustment_once() {
         assert!(s.font().unwrap().scans[0].adjustments.is_empty() && !typed(&mut s, "a").is_null(), "{file}");
     }
 }
+
+/// Two lines of letters of straight strokes, as a printed page.
+fn printed(dir: &std::path::Path) -> std::path::PathBuf {
+    let strokes = |c: char| -> Vec<[f64; 4]> {
+        match c {
+            'n' => vec![[0.0, 0.0, 1.0, 4.0], [3.0, 0.0, 4.0, 4.0], [0.0, 3.0, 4.0, 4.0]],
+            'u' => vec![[0.0, 0.0, 1.0, 4.0], [3.0, 0.0, 4.0, 4.0], [0.0, 0.0, 4.0, 1.0]],
+            'h' => vec![[0.0, 0.0, 1.0, 7.0], [3.0, 0.0, 4.0, 4.0], [0.0, 3.0, 4.0, 4.0]],
+            'd' => vec![[3.0, 0.0, 4.0, 7.0], [0.0, 0.0, 1.0, 4.0], [0.0, 0.0, 4.0, 1.0], [0.0, 3.0, 4.0, 4.0]],
+            _ => Vec::new(),
+        }
+    };
+    let mut boxes = Vec::new();
+    for (row, line) in ["hund nud hun", "nudn hud dun"].iter().enumerate() {
+        let (mut x, base) = (60.0, 110.0 + 100.0 * row as f64);
+        for c in line.chars() {
+            let own = strokes(c);
+            x += if own.is_empty() { 21.0 } else { 0.0 };
+            boxes.extend(own.iter().map(|b| [x + 7.0 * b[0], base - 7.0 * b[3], x + 7.0 * b[2], base - 7.0 * b[1]]));
+            x += if own.is_empty() { 0.0 } else { 35.0 };
+        }
+    }
+    let inked = |x: f64, y: f64| boxes.iter().any(|b| (b[0]..b[2]).contains(&x) && (b[1]..b[3]).contains(&y));
+    let pixels = (0..280)
+        .flat_map(|y| (0..560).map(move |x| (x, y)))
+        .flat_map(|(x, y)| if inked(f64::from(x) + 0.5, f64::from(y) + 0.5) { [30, 30, 30, 255] } else { [235, 235, 235, 255] });
+    let file = dir.join("printed.png");
+    std::fs::write(&file, to_png(&Rgba8 { width: 560, height: 280, pixels: pixels.collect() }).unwrap()).unwrap();
+    file
+}
+
+/// If this breaks, an agent that traces a page again wipes out what a person typed and set on it.
+#[test]
+fn tracing_a_page_again_starts_from_what_was_done_on_it() {
+    let dir = temp_dir("traced-work").join("again-by-command");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = printed(&dir);
+    let mut s = Session::with_document();
+    let trace = |s: &mut Session, more: Value| {
+        let mut params = json!({"files": [&file], "computerFonts": false});
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        run(s, "file.tracePages", params)
+    };
+    let reply = trace(&mut s, json!({"text": "hund nud hun\nnudn hud dun", "corners": 52, "letters": [{"name": "n", "offset": 3}]}));
+    assert!(reply["pages"][0].get("keptWork").is_none(), "{reply}");
+    let was = traced_page(&mut s, "n")["work"].clone();
+    assert_eq!((&was["lines"][1]["typed"], &was["outlines"]["all"]["corners"]), (&json!("nudn hud dun"), &json!(52.0)), "{was}");
+
+    // Of another letter alone: nothing that was done on the page is lost.
+    let reply = trace(&mut s, json!({"only": ["u"]}));
+    assert_eq!(reply["pages"][0]["keptWork"], true, "{reply}");
+    assert_eq!(traced_page(&mut s, "n")["work"], was);
+
+    // What is given goes before what was kept.
+    trace(&mut s, json!({"corners": 40}));
+    let now = traced_page(&mut s, "n")["work"].clone();
+    assert_eq!((&now["lines"], &now["outlines"]["all"]["corners"]), (&was["lines"], &json!(40.0)));
+
+    let reply = trace(&mut s, json!({"fresh": true, "text": "hund nud hun"}));
+    assert!(reply["pages"][0].get("keptWork").is_none(), "{reply}");
+    let fresh = traced_page(&mut s, "n")["work"].clone();
+    assert!(fresh["lines"][1].get("typed").is_none() && fresh["outlines"].get("own").is_none(), "{fresh}");
+}
+
+/// If this breaks, the work on a page that Git left with the marks of a conflict is deleted by the next save.
+#[test]
+fn a_file_of_work_that_cannot_be_read_is_still_there_after_a_save() {
+    let dir = temp_dir("traced-work").join("conflict");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (params, _) = with_work(&dir);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addTraced", params.clone());
+    let path = dir.join("Conflict.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": path, "format": "glyphcraftfolder"}));
+    let files = || files_below(&path.join("scans"));
+    let (file, text) = files().pop_first().unwrap();
+    let damaged = [b"<<<<<<< HEAD\n".as_slice(), &text].concat();
+    std::fs::write(&file, &damaged).unwrap();
+
+    let mut s = Session::new();
+    let reply = run(&mut s, "file.open", json!({"path": path}));
+    let name = file.file_name().unwrap().to_str().unwrap();
+    assert!(reply["warnings"].to_string().contains(name), "{reply}");
+    run(&mut s, "glyph.addTraced", params);
+    run(&mut s, "file.save", json!({}));
+    let after = files();
+    assert_eq!(after.get(&file), Some(&damaged));
+    assert_eq!(after.len(), 2, "the new work has a file of its own: {:?}", after.keys());
+}
+
+/// If this breaks, a number too large in the work on a page keeps a whole font from opening.
+#[test]
+fn a_font_opens_whatever_stands_in_its_work() {
+    let dir = temp_dir("traced-work").join("too-large");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (params, _) = with_work(&dir);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addTraced", params);
+    let path = dir.join("TooLarge.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let at = text.find("\"threshold\"").unwrap();
+    let (start, rest) = text.split_at(at);
+    let end = rest.find([',', '}', '\n']).unwrap();
+    std::fs::write(&path, format!("{start}\"threshold\": 1e999{}", &rest[end..])).unwrap();
+    let mut s = Session::new();
+    let reply = run(&mut s, "file.open", json!({"path": path}));
+    assert!(s.font().unwrap().glyph("a").is_some());
+    assert!(reply["warnings"].as_array().is_some_and(|warnings| !warnings.is_empty()), "{reply}");
+}
+
+/// If this breaks, a scan that a single file holds cannot be found again once the font was saved as `.glyphs` or UFO.
+#[test]
+fn a_scan_the_font_holds_lies_beside_the_file_of_another_format() {
+    for file in ["Held.glyphs", "Held.ufo"] {
+        let dir = temp_dir("traced-work").join(file.replace('.', "-"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("other")).unwrap();
+        let (params, work) = with_work(&dir);
+        let mut s = Session::with_document();
+        run(&mut s, "glyph.addTraced", params);
+        run(&mut s, "file.saveAs", json!({"path": dir.join("Held.glyphcraft")}));
+        run(&mut s, "links.copyToFontFolder", json!({}));
+        let scan = std::fs::read(dir.join("page.png")).unwrap();
+        std::fs::remove_file(dir.join("page.png")).unwrap();
+        let path = dir.join("other").join(file);
+        run(&mut s, "file.saveAs", json!({"path": path}));
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": path}));
+        let page = traced_page(&mut s, "a");
+        assert_eq!((&page["work"], &page["exists"]), (&work, &json!(true)), "{file}: {page}");
+        let beside = files_below(&dir.join("other/Held images"));
+        assert!(beside.values().any(|bytes| *bytes == scan), "{file}: {:?}", beside.keys());
+    }
+}

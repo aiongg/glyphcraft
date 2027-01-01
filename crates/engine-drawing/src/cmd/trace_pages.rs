@@ -4,22 +4,24 @@
 //! | Step | Where |
 //! |---|---|
 //! | The files as pages | [`pages_of`] |
+//! | What was done on them before | [`kept_pages`], left aside with `fresh` |
 //! | Lines, letters and their names | [`glyphcraft_scan::reading`], with the fonts of [`crate::compare_fonts`] |
 //! | Which drawings are taken | [`drawn::at_start`], or as told |
 //! | Outlines | [`outlines`] |
 //! | Into the font | [`add_traced::add`] |
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 
-use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_geom::{Affine, BezPath, Point};
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, sniff};
 use glyphcraft_io_pdf::{PdfError, looks_like_pdf, render_pdf_page};
 use glyphcraft_scan::drawn::{self, Choice, Drawn, MOST_AT_START};
 use glyphcraft_scan::reading::{Place, Reading};
 use glyphcraft_scan::scripts::Script;
-use glyphcraft_scan::{Kind, Picture, ends, ink, outline, page, tidy};
+use glyphcraft_scan::{Kind, Picture, ends, outline, tidy};
 use serde_json::{Map, Value, json};
 
 use super::add_traced::{self, Behind, Drawing, Existing, Options, Scanned};
@@ -27,10 +29,11 @@ use super::common::master_metrics;
 use super::image::PDF_PIXELS_PER_POINT;
 use super::*;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{At, OutlineNumbers, OutlineWork, OwnOutline};
+use glyphcraft_model::{At, OutlineNumbers, OutlineWork, OwnOutline, PageWork, Shape, plain_path};
 
 use crate::EngineError;
 use crate::compare_fonts::{self, Letters};
+use crate::kept_pages;
 use crate::page_work;
 use crate::params::Params;
 
@@ -49,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Trace Pages",
             [],
             None,
-            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), script?: \"latin\" | \"greek\" | \"cyrillic\" | \"hebrew\" (default: latin; the letters that are suggested where nothing is typed), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), computerFonts?: bool (default true: compare with the fonts on this computer too)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
+            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), script?: \"latin\" | \"greek\" | \"cyrillic\" | \"hebrew\" (default: latin; the letters that are suggested where nothing is typed), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), computerFonts?: bool (default true: compare with the fonts on this computer too), fresh?: bool (default false: a page whose work the font keeps is read with what was set, typed, repaired and chosen on it, and what is given here goes before that; true: that work is left aside and replaced)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters, keptWork?: true (it was read with the work the font kept), changed?: true (the file is another one than that work was done on)}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
             has_doc,
             trace_pages
         )
@@ -57,33 +60,74 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// What the letters are traced with.
-#[derive(Clone, Copy, Debug)]
-struct Numbers {
-    outline: outline::Settings,
+/// What the caller says of the outlines, for all letters or for one.
+#[derive(Clone, Copy, Debug, Default)]
+struct Given {
+    tolerance: Option<f64>,
+    corners: Option<f64>,
+    offset: Option<f64>,
+    upright: Option<f64>,
+    level: Option<f64>,
     /// Most drawings.
     most: Option<usize>,
     average: Option<bool>,
 }
 
-fn numbers(p: &Params, given: &Map<String, Value>, base: Numbers) -> Result<Numbers> {
-    let number = |key: &str, least: f64, most: f64| -> Result<Option<f64>> {
-        let Some(v) = given.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
-        let v = v.as_f64().filter(|v| (least..=most).contains(v));
-        v.map(Some).ok_or_else(|| p.bad(format!("`{key}` is a number from {least} to {most}")))
-    };
-    let mut out = base;
-    out.outline.tolerance = number("tolerance", 0.01, 1_000.0)?.or(base.outline.tolerance);
-    out.outline.corners = number("corners", 6.0, 174.0)?.unwrap_or(base.outline.corners);
-    out.outline.offset = number("offset", -1_000.0, 1_000.0)?.unwrap_or(base.outline.offset);
-    out.outline.upright = number("upright", 0.1, 10_000.0)?.or(base.outline.upright);
-    out.outline.level = number("level", 0.1, 10_000.0)?.or(base.outline.level);
-    if let Some(most) = given.get("drawings").filter(|v| !v.is_null()) {
-        let most = most.as_u64().and_then(|most| usize::try_from(most).ok()).filter(|most| (1..=MAX_DRAWINGS).contains(most));
-        out.most = Some(most.ok_or_else(|| p.bad(format!("`drawings` is a number from 1 to {MAX_DRAWINGS}")))?);
+impl Given {
+    fn over(&self, base: outline::Settings) -> outline::Settings {
+        let mut out = base;
+        out.tolerance = self.tolerance.or(base.tolerance);
+        out.corners = self.corners.unwrap_or(base.corners);
+        out.offset = self.offset.unwrap_or(base.offset);
+        out.upright = self.upright.or(base.upright);
+        out.level = self.level.or(base.level);
+        out
     }
-    out.average = given.get("average").and_then(Value::as_bool).or(base.average);
-    Ok(out)
+}
+
+const TOLERANCE: RangeInclusive<f64> = 0.01..=1_000.0;
+const CORNERS: RangeInclusive<f64> = 6.0..=174.0;
+const OFFSET: RangeInclusive<f64> = -1_000.0..=1_000.0;
+const STEM: RangeInclusive<f64> = 0.1..=10_000.0;
+const X_HEIGHT: RangeInclusive<f64> = 1.0..=100_000.0;
+
+fn given(p: &Params, map: &Map<String, Value>) -> Result<Given> {
+    let number = |key: &str, range: RangeInclusive<f64>| -> Result<Option<f64>> {
+        let Some(v) = map.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
+        let v = v.as_f64().filter(|v| range.contains(v));
+        v.map(Some).ok_or_else(|| p.bad(format!("`{key}` is a number from {} to {}", range.start(), range.end())))
+    };
+    let most = match map.get("drawings").filter(|v| !v.is_null()) {
+        Some(most) => {
+            let most = most.as_u64().and_then(|most| usize::try_from(most).ok()).filter(|most| (1..=MAX_DRAWINGS).contains(most));
+            Some(most.ok_or_else(|| p.bad(format!("`drawings` is a number from 1 to {MAX_DRAWINGS}")))?)
+        }
+        None => None,
+    };
+    Ok(Given {
+        tolerance: number("tolerance", TOLERANCE)?,
+        corners: number("corners", CORNERS)?,
+        offset: number("offset", OFFSET)?,
+        upright: number("upright", STEM)?,
+        level: number("level", STEM)?,
+        most,
+        average: map.get("average").and_then(Value::as_bool),
+    })
+}
+
+/// The numbers a font keeps, with how far handwriting is tidied. One that no command takes counts as not set.
+fn numbers_of(kept: &OutlineNumbers) -> (outline::Settings, f64) {
+    let within = |v: Option<f64>, range: RangeInclusive<f64>| v.filter(|v| range.contains(v));
+    let usual = outline::Settings::default();
+    let outline = outline::Settings {
+        tolerance: within(kept.tolerance, TOLERANCE),
+        corners: within(kept.corners, CORNERS).unwrap_or(usual.corners),
+        offset: within(kept.offset, OFFSET).unwrap_or(usual.offset),
+        upright: within(kept.upright, STEM),
+        level: within(kept.level, STEM),
+        ..usual
+    };
+    (outline, kept.tidy.map(|percent| percent / 100.0).filter(|amount| (0.0..=1.0).contains(amount)).unwrap_or(tidy::DEFAULT_AMOUNT))
 }
 
 /// Ink on white paper.
@@ -181,9 +225,9 @@ fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, &dyn Fn() -
     Ok(out)
 }
 
-fn script_of(p: &Params) -> Result<Script> {
-    let Some(id) = p.opt_str("script")? else { return Ok(Script::Latin) };
-    page_work::script_of(id).ok_or_else(|| p.bad(format!("`script` is \"latin\", \"greek\", \"cyrillic\" or \"hebrew\", not \"{id}\"")))
+fn script_of(p: &Params) -> Result<Option<Script>> {
+    let Some(id) = p.opt_str("script")? else { return Ok(None) };
+    page_work::script_of(id).map(Some).ok_or_else(|| p.bad(format!("`script` is \"latin\", \"greek\", \"cyrillic\" or \"hebrew\", not \"{id}\"")))
 }
 
 /// What the font keeps of the numbers of outlines: those that are not as at the start.
@@ -223,40 +267,58 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     if files.is_empty() || files.len() > MAX_FILES {
         return Err(p.bad(format!("`files` names 1 to {MAX_FILES} files")));
     }
+    let font = s.font()?;
+    let mut kept: HashMap<(String, usize), Arc<PageWork>> = HashMap::new();
+    if !p.bool_or("fresh", false)? {
+        for (page, _) in kept_pages::all(font) {
+            let number = usize::try_from(page.page).unwrap_or(usize::MAX);
+            kept.insert((plain_path(&page.file).to_owned(), number), page.work);
+        }
+    }
+    let stored = files.iter().map(|file| Ok(plain_path(&add_traced::stored_path(s, file)?).to_owned())).collect::<Result<Vec<String>>>()?;
+    // The settings of the first page that was worked on are those of all pages, as in the window.
+    let first = stored.iter().find_map(|file| kept.iter().filter(|((own, _), _)| own == file).min_by_key(|((_, page), _)| *page));
+    let first = first.map(|(_, work)| Arc::clone(work));
     let kind = match p.opt_str("kind")? {
-        None | Some("print") => Kind::Print,
+        None => first.as_deref().map_or(Kind::Print, page_work::kind_of),
+        Some("print") => Kind::Print,
         Some("handwriting") => Kind::Handwriting,
         Some(other) => return Err(p.bad(format!("`kind` is \"print\" or \"handwriting\", not \"{other}\""))),
     };
-    let (script, texts) = (script_of(&p)?, texts(&p)?);
+    // What was chosen and set in the outlines of print says nothing of handwriting.
+    let first = first.as_deref().filter(|work| page_work::kind_of(work) == kind);
+    let script = script_of(&p)?.or_else(|| first.and_then(|work| page_work::script_of(&work.script))).unwrap_or(Script::Latin);
+    let texts = texts(&p)?;
     let empty = Map::new();
-    let of_all = numbers(&p, v.as_object().unwrap_or(&empty), Numbers { outline: outline::Settings::default(), most: None, average: None })?;
-    let mut single: HashMap<&str, Numbers> = HashMap::new();
+    let for_all = given(&p, v.as_object().unwrap_or(&empty))?;
+    let mut single: HashMap<&str, Given> = HashMap::new();
     for one in p.opt_array("letters")?.into_iter().flatten() {
         let (Some(map), Some(name)) = (one.as_object(), one.get("name").and_then(Value::as_str)) else {
             return Err(p.bad("each of `letters` has a `name`"));
         };
-        single.insert(name, numbers(&p, map, of_all)?);
+        single.insert(name, given(&p, map)?);
     }
-    let amount = p.opt_f64("tidy")?.unwrap_or(tidy::DEFAULT_AMOUNT);
-    if !(0.0..=1.0).contains(&amount) {
+    let tidied = p.opt_f64("tidy")?;
+    if tidied.is_some_and(|amount| !(0.0..=1.0).contains(&amount)) {
         return Err(p.bad("`tidy` is a number from 0 to 1"));
     }
+    let (of_all, amount) = first.map_or((outline::Settings::default(), tidy::DEFAULT_AMOUNT), |work| numbers_of(&work.outlines.all));
+    let (of_all, amount) = (for_all.over(of_all), tidied.unwrap_or(amount));
     let only = p.opt_strings("only")?;
-    let font = s.font()?;
     let master = match p.opt_str("master")? {
         Some(id) => font.master(id).map_err(|_| p.bad(format!("there is no master `{id}`")))?,
         None => font.default_master()?,
     };
-    let x_height = p.opt_f64("xHeight")?.unwrap_or_else(|| master_metrics(font, master).x_height);
-    if !(1.0..=100_000.0).contains(&x_height) {
+    let chosen_height = p.opt_f64("xHeight")?.or_else(|| first.and_then(|work| work.outlines.x_height).filter(|height| X_HEIGHT.contains(height)));
+    let x_height = chosen_height.unwrap_or_else(|| master_metrics(font, master).x_height);
+    if !X_HEIGHT.contains(&x_height) {
         return Err(p.bad("`xHeight` is a number from 1 to 100000"));
     }
     let options = Options {
         master: Some(master.id.clone()),
         existing: Existing::read(&p)?,
         space: None,
-        in_turn: p.bool_or("alternatesInTurn", kind == Kind::Handwriting)?,
+        in_turn: p.bool_or("alternatesInTurn", kind == Kind::Handwriting && !first.is_some_and(|work| work.outlines.not_in_turn))?,
     };
 
     let cancel: &dyn Fn() -> bool = &crate::work::cancelled;
@@ -275,17 +337,27 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     let mut sources: Vec<(String, usize, f64)> = Vec::new();
     let mut sums: Vec<String> = Vec::new();
     let invert = p.get("invert").map(|_| p.bool_or("invert", false)).transpose()?;
-    let straight = page::Settings { invert, ..page::Settings::default() };
+    // For each page of the reading, the work on it that the font keeps.
+    let mut works: Vec<Option<Arc<PageWork>>> = Vec::new();
     // The number in the reading of each page of the files; none for an empty one.
     let (mut numbers, mut empty_pages): (Vec<Option<usize>>, Vec<Value>) = (Vec::new(), Vec::new());
-    for file in &files {
+    for (file, stored) in files.iter().zip(&stored) {
         pages_of(s, file, |n, picture, unit, sum| {
             if numbers.len() >= MAX_PAGES {
                 return Err(p.bad(format!("more than {MAX_PAGES} pages")));
             }
             let called = compare_fonts::letter_of_file(&data, std::path::Path::new(file)).filter(|_| n == 0);
-            match reading.add_called(picture, called.as_deref(), straight, ink::Settings::default(), cancel) {
-                Ok(scan) => numbers.push(Some(scan)),
+            let work = kept.get(&(stored.clone(), n + 1));
+            let size = (picture.width(), picture.height());
+            let (mut page, ink) = work.map(|work| page_work::settings(work, size)).unwrap_or_default();
+            page.invert = invert.or(page.invert);
+            match reading.add_called(picture, called.as_deref(), page, ink, cancel) {
+                Ok(scan) => {
+                    if let Some(work) = work {
+                        reading.restore(scan, &page_work::before(work, size), cancel).map_err(scan_error)?;
+                    }
+                    numbers.push(Some(scan));
+                }
                 // An empty page of a book keeps the others.
                 Err(glyphcraft_scan::Error::NoText) => {
                     numbers.push(None);
@@ -296,9 +368,17 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
             }
             sources.push(((*file).to_owned(), n + 1, unit));
             sums.push(sum.to_owned());
+            works.push(work.cloned());
             Ok(())
         })?;
     }
+    // A page that was read later can have given the letters of an earlier one other names.
+    for (scan, work) in works.iter().enumerate() {
+        if let Some((work, size)) = work.as_deref().zip(reading.size(scan)) {
+            reading.name_as(scan, &page_work::before(work, size), cancel);
+        }
+    }
+    crate::work::check()?;
     if sources.is_empty() {
         return Err(scan_error(glyphcraft_scan::Error::NoText));
     }
@@ -314,14 +394,21 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     if letters.is_empty() {
         return Err(p.bad("no letter of the pages has a name: give `text`, or fonts to compare with"));
     }
-    let of = |name: &str| single.get(name).copied().unwrap_or(of_all);
+    let before = Earlier::of(&reading, &works, kind, &examples);
     let choices = beside(letters.len(), "Choosing drawings", |n, cancel| {
         let (name, places) = letters.get(n)?;
-        let numbers = of(name);
-        let mut choice = drawn::at_start(&reading, name, places, numbers.most.unwrap_or(MOST_AT_START), cancel).ok()?;
+        let own = single.get(name.as_str()).copied().unwrap_or_default();
+        let (most, average) = (own.most.or(for_all.most), own.average.or(for_all.average));
+        if most.is_none()
+            && average.is_none()
+            && let Some(choice) = before.choices.get(name.as_str())
+        {
+            return Some(choice.clone());
+        }
+        let mut choice = drawn::at_start(&reading, name, places, most.unwrap_or(MOST_AT_START), cancel).ok()?;
         if kind == Kind::Print {
-            choice.average = numbers.average.unwrap_or(true);
-            let more = numbers.most.unwrap_or(1).saturating_sub(usize::from(choice.average));
+            choice.average = average.unwrap_or(true);
+            let more = most.unwrap_or(1).saturating_sub(usize::from(choice.average));
             choice.examples = drawn::best_prints(&reading, name, more, cancel).ok()?;
         }
         Some(choice)
@@ -336,10 +423,18 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     let pen = drawn::pen(&reading, &taken, cancel).map_err(scan_error)?;
     let joined = p.bool_or("joined", drawn::joined(&reading))?;
     let meet = if joined { ends::height(&reading, &taken, cancel).map_err(scan_error)? } else { None };
-    let hand = Hand { pen, tidy: amount, meet };
+    // What a drawing is traced with, and how far it is tidied: a letter's own numbers, else those of all; what the caller says goes before.
+    let numbers_for = |name: &str, place: Option<Place>| {
+        let own = before.outline(name, place).and_then(|own| own.numbers.as_ref()).map(numbers_of);
+        let (outline, tidy) = own.map_or((of_all, amount), |(outline, tidy)| (for_all.over(outline), tidied.unwrap_or(tidy)));
+        (single.get(name).map_or(outline, |given| given.over(outline)), tidy)
+    };
     let traced = beside(taken.len(), "Tracing", |n, cancel| {
         let choice = taken.get(n)?;
-        Some(outlines(&reading, choice, hand, (x_height, &of(&choice.name).outline), cancel))
+        let places = places_of(choice);
+        let numbers = places.iter().map(|place| numbers_for(&choice.name, *place)).collect::<Vec<_>>();
+        let by_hand = places.iter().map(|place| before.by_hand(&choice.name, *place, x_height)).collect::<Vec<_>>();
+        Some(outlines(&reading, choice, Hand { pen, meet }, x_height, (&numbers, &by_hand), cancel))
     })?;
 
     let rooms = p.bool_or("spacing", true)?.then(|| drawn::rooms(&reading));
@@ -377,32 +472,64 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("no letter could be traced"));
     }
     let options = Options { space: rooms.map(|rooms| rooms.space() * x_height), ..options };
-    let sets = page_work::sets_of(sources.iter().zip(&sums).map(|((_, page, _), sum)| (sum.as_str(), *page, None)));
-    // The numbers of single letters go with each of their drawings.
-    let own_numbers = |scan: usize| -> Vec<OwnOutline> {
+    let sets = page_work::sets_of(
+        sources
+            .iter()
+            .zip(&sums)
+            .zip(&works)
+            .map(|(((_, page, _), sum), work)| (sum.as_str(), *page, work.as_deref().and_then(|work| work.set.as_deref()))),
+    );
+    // The numbers of single letters go with each of their drawings. What was set for letters that are not traced this time stays.
+    let own_outlines = |scan: usize| -> Vec<OwnOutline> {
         let Some((size, page)) = reading.size(scan).zip(reading.page(scan)) else { return Vec::new() };
         let lines = reading.lines(scan);
         let mut out = Vec::new();
-        for choice in taken.iter().filter(|choice| single.contains_key(choice.name.as_str())) {
+        let mut told: HashSet<(&str, Option<Place>)> = HashSet::new();
+        for choice in &taken {
             let here = examples.get(&choice.name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
-            let numbers = Some(kept_numbers(&of(&choice.name).outline, amount));
-            let one = |example: Option<At>| OwnOutline { name: choice.name.clone(), example, numbers, ..OwnOutline::default() };
-            out.extend((here && choice.average).then(|| one(None)));
-            let places = choice.examples.iter().filter(|place| place.0 == scan);
-            let letters = places.filter_map(|place| lines.get(place.1)?.letters.get(place.2));
-            out.extend(letters.map(|letter| one(Some(page_work::kept(page.to_scan(letter.bounds.center()), size)))));
+            for place in places_of(choice).into_iter().filter(|place| place.map_or(here, |place| place.0 == scan)) {
+                let own = before.outline(&choice.name, place);
+                let numbers = (single.contains_key(choice.name.as_str()) || own.is_some_and(|own| own.numbers.is_some())).then(|| {
+                    let (outline, tidy) = numbers_for(&choice.name, place);
+                    kept_numbers(&outline, tidy)
+                });
+                if own.is_none() && numbers.is_none() {
+                    continue;
+                }
+                let example = match place {
+                    Some(place) => {
+                        let Some(letter) = lines.get(place.1).and_then(|line| line.letters.get(place.2)) else { continue };
+                        Some(page_work::kept(page.to_scan(letter.bounds.center()), size))
+                    }
+                    None => None,
+                };
+                let own = own.cloned().unwrap_or_default();
+                told.insert((choice.name.as_str(), place));
+                out.push(OwnOutline { name: choice.name.clone(), example, numbers, ..own });
+            }
         }
+        let others =
+            before.outlines.iter().filter(|own| own.scan == scan && (own.is_lost() || !told.contains(&(own.outline.name.as_str(), own.place))));
+        out.extend(others.map(|own| own.outline.clone()));
+        // The order of the window, so that the file of a page differs only where the work does.
+        let by = |own: &OwnOutline| own.example.map_or([f64::NEG_INFINITY; 2], |at| [at.x, at.y]);
+        out.sort_by(|a, b| {
+            let ([ax, ay], [bx, by]) = (by(a), by(b));
+            a.name.cmp(&b.name).then(ax.total_cmp(&bx)).then(ay.total_cmp(&by))
+        });
         out
     };
+    let traced: HashSet<&str> = taken.iter().map(|choice| choice.name.as_str()).collect();
+    let others = || before.choices.values().filter(|choice| !traced.contains(choice.name.as_str()));
     let work = |scan: usize| {
         let outlines = OutlineWork {
-            all: kept_numbers(&of_all.outline, amount),
-            own: own_numbers(scan),
-            x_height: p.opt_f64("xHeight").ok().flatten(),
+            all: kept_numbers(&of_all, amount),
+            own: own_outlines(scan),
+            x_height: chosen_height,
             not_in_turn: kind == Kind::Handwriting && !options.in_turn,
         };
         let set = sets.get(scan).and_then(Option::as_deref);
-        page_work::of(&reading, scan, script, (set, sums.get(scan)?), taken.iter().cloned(), outlines).map(Arc::new)
+        page_work::of(&reading, scan, script, (set, sums.get(scan)?), taken.iter().chain(others()).cloned(), outlines).map(Arc::new)
     };
     let pages: Vec<Scanned> = sources
         .iter()
@@ -420,7 +547,14 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         let pages = sources.iter().enumerate().map(|(scan, (file, page, _))| {
             let lines = reading.lines(scan);
             let letters: usize = lines.iter().map(|line| line.letters.len()).sum();
-            json!({"file": file, "page": page, "lines": lines.len(), "letters": letters})
+            let mut told = json!({"file": file, "page": page, "lines": lines.len(), "letters": letters});
+            if let (Some(work), Some(told)) = (works.get(scan).and_then(Option::as_ref), told.as_object_mut()) {
+                told.insert("keptWork".into(), true.into());
+                if work.sum.is_some() && work.sum.as_ref() != sums.get(scan) {
+                    told.insert("changed".into(), true.into());
+                }
+            }
+            told
         });
         reply.insert("pages".into(), pages.collect());
         if !empty_pages.is_empty() {
@@ -432,22 +566,110 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(reply)
 }
 
+/// What was chosen and set for the letters of pages whose work the font keeps, with the places it is at now.
+struct Earlier {
+    /// By the name of the letter.
+    choices: BTreeMap<String, Choice>,
+    outlines: Vec<EarlierOutline>,
+}
+
+struct EarlierOutline {
+    scan: usize,
+    /// The example; `None` for the average, and for an example that is not found.
+    place: Option<Place>,
+    outline: OwnOutline,
+}
+
+impl EarlierOutline {
+    fn is_lost(&self) -> bool {
+        self.place.is_none() && self.outline.example.is_some()
+    }
+}
+
+impl Earlier {
+    /// Only from pages of this `kind`.
+    fn of(reading: &Reading, works: &[Option<Arc<PageWork>>], kind: Kind, examples: &BTreeMap<String, Vec<Place>>) -> Earlier {
+        let mut out = Earlier { choices: BTreeMap::new(), outlines: Vec::new() };
+        for (scan, work) in works.iter().enumerate() {
+            let Some(work) = work.as_deref().filter(|work| page_work::kind_of(work) == kind) else { continue };
+            let Some((size, page)) = reading.size(scan).zip(reading.page(scan)) else { continue };
+            let lines = reading.lines(scan);
+            let find = |name: &str, at: At| {
+                let at = page.from_scan(page_work::place(at, size));
+                let here = examples.get(name)?.iter().filter(|place| place.0 == scan);
+                here.copied().find(|place| {
+                    let letter = lines.get(place.1).and_then(|line| line.letters.get(place.2));
+                    letter.is_some_and(|letter| letter.bounds.contains(at))
+                })
+            };
+            for one in work.letters.iter().filter(|one| examples.contains_key(&one.name)) {
+                let choice = out.choices.entry(one.name.clone()).or_insert_with(|| Choice { name: one.name.clone(), ..Choice::default() });
+                choice.average |= one.average && kind == Kind::Print;
+                for place in one.examples.iter().filter_map(|at| find(&one.name, *at)) {
+                    if !choice.examples.contains(&place) {
+                        choice.examples.push(place);
+                    }
+                }
+            }
+            out.outlines.extend(work.outlines.own.iter().map(|own| EarlierOutline {
+                scan,
+                place: own.example.and_then(|at| find(&own.name, at)),
+                outline: own.clone(),
+            }));
+        }
+        // A letter none of whose examples is found is chosen anew.
+        out.choices.retain(|_, choice| choice.average || !choice.examples.is_empty());
+        out
+    }
+
+    fn outline(&self, name: &str, place: Option<Place>) -> Option<&OwnOutline> {
+        let own = self.outlines.iter().find(|own| own.place == place && own.outline.name == name && !own.is_lost());
+        own.map(|own| &own.outline)
+    }
+
+    /// The outline somebody drew by hand, for letters of the height `x_height`.
+    fn by_hand(&self, name: &str, place: Option<Place>, x_height: f64) -> Option<BezPath> {
+        let own = self.outline(name, place)?;
+        let height = own.x_height.filter(|height| X_HEIGHT.contains(height))?;
+        let paths = own.shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { path.to_bez().ok() } else { None });
+        let path: BezPath = paths.flatten().collect();
+        (!path.elements().is_empty()).then(|| Affine::scale(x_height / height) * path)
+    }
+}
+
+/// The drawings of a letter in the order [`drawn::draw`] gives them: the average, which is `None`, and its examples.
+fn places_of(choice: &Choice) -> Vec<Option<Place>> {
+    choice.average.then_some(None).into_iter().chain(choice.examples.iter().copied().map(Some)).collect()
+}
+
 /// How handwriting is evened out.
 #[derive(Clone, Copy, Debug)]
 struct Hand {
     pen: Option<f64>,
-    tidy: f64,
     /// The height at which joined letters meet.
     meet: Option<f64>,
 }
 
-/// The drawings of one letter with their pictures.
-fn outlines(reading: &Reading, choice: &Choice, hand: Hand, (x_height, settings): (f64, &outline::Settings), cancel: &dyn Fn() -> bool) -> Traced {
-    let pictures = drawn::draw(reading, choice, hand.pen, &[hand.tidy], cancel).map_err(|e| e.to_string())?;
+/// The drawings of one letter with their pictures. For each of [`places_of`] there are its numbers and the outline drawn by hand.
+fn outlines(
+    reading: &Reading,
+    choice: &Choice,
+    hand: Hand,
+    x_height: f64,
+    (numbers, by_hand): (&[(outline::Settings, f64)], &[Option<BezPath>]),
+    cancel: &dyn Fn() -> bool,
+) -> Traced {
+    // Handwriting has no average: each amount is that of an example.
+    let amounts: Vec<f64> = numbers.iter().map(|(_, tidy)| *tidy).collect();
+    let pictures = drawn::draw(reading, choice, hand.pen, &amounts, cancel).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(pictures.len());
-    for mut drawn in pictures {
+    for ((mut drawn, (settings, _)), by_hand) in pictures.into_iter().zip(numbers).zip(by_hand) {
         if let Some(height) = hand.meet {
             drawn = ends::meet(drawn, height).map_err(|e| e.to_string())?;
+        }
+        if let Some(path) = by_hand {
+            out.push((path.clone(), drawn));
+            continue;
         }
         let traced = outline::trace(&drawn.picture, &drawn.scale(x_height), settings, cancel).map_err(|e| e.to_string())?;
         let mut path = BezPath::new();
