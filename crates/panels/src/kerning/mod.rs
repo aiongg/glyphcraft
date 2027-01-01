@@ -9,7 +9,7 @@ mod spread;
 
 use std::collections::HashMap;
 
-use egui::{Color32, Rect, Sense, Stroke, pos2, vec2};
+use egui::{Color32, EventFilter, Id, Rect, Sense, Stroke, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, icon_toggle, search};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Glyph};
@@ -92,6 +92,15 @@ fn menu(ui: &mut Ui, cx: &Cx<'_>) {
 /// A number as the list shows it, with a minus sign.
 fn number(value: f64) -> String {
     glyphcraft_widgets::fields::trimmed(value, 1).replace('-', "−")
+}
+
+/// The keys a list takes itself while it has them.
+const OWN_KEYS: EventFilter = EventFilter { tab: false, vertical_arrows: true, horizontal_arrows: true, escape: false };
+
+/// Gives the keys to a list. What asks for them without its filter loses them in the same frame (`controls::free_keys`), and Copy
+/// would then copy the open letter.
+fn take_keys(ui: &Ui, keys: Id) {
+    ui.memory_mut(|memory| memory.request_focus_with_filter(keys, OWN_KEYS));
 }
 
 /// The columns of a row: the picture of the pair, its two sides and a number.

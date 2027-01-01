@@ -15,7 +15,7 @@ use glyphcraft_widgets::fields::trimmed;
 use glyphcraft_widgets::kern_pairs::{self, pairs_of};
 
 use super::line;
-use super::{Columns, Letters, Shown, number, picture};
+use super::{Columns, Letters, OWN_KEYS, Shown, number, picture, take_keys};
 
 /// The height of a row: the pair, and the letters beside it.
 const HIGH: f32 = 42.0;
@@ -129,7 +129,7 @@ impl Contexts {
                 Act::Choose(at) => {
                     self.choose(cx, at);
                     if self.editing.is_none() {
-                        ui.memory_mut(|memory| memory.request_focus(keys));
+                        take_keys(ui, keys);
                     }
                 }
                 Act::Edit(at, value) if self.follows.is_none() => {
@@ -142,7 +142,7 @@ impl Contexts {
             }
         }
         if std::mem::take(&mut self.refocus) {
-            ui.memory_mut(|memory| memory.request_focus(keys));
+            take_keys(ui, keys);
         }
         self.keys(ui, cx, keys, &seen);
         ui.add_space(gap::s());
@@ -319,8 +319,7 @@ impl Contexts {
             ui.memory_mut(|memory| memory.surrender_focus(keys));
             return;
         }
-        let filter = egui::EventFilter { vertical_arrows: true, horizontal_arrows: true, ..egui::EventFilter::default() };
-        ui.memory_mut(|memory| memory.set_focus_lock_filter(keys, filter));
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(keys, OWN_KEYS));
         if !fresh(ui) {
             return;
         }

@@ -23,7 +23,7 @@ use glyphcraft_widgets::kern_pairs::{self, pairs_of};
 
 use super::line;
 use super::spread::{Covered, Row, Said, Spread};
-use super::{Columns, Dragged, Letters, PICTURE, ROW, Shown, VALUE, number, picture};
+use super::{Columns, Dragged, Letters, OWN_KEYS, PICTURE, ROW, Shown, VALUE, number, picture, take_keys};
 
 /// The height of the headings of the columns.
 const HEAD: f32 = 20.0;
@@ -178,7 +178,7 @@ impl Pairs {
             self.carry_out(ui, cx, keys, act);
         }
         if std::mem::take(&mut self.refocus) {
-            ui.memory_mut(|memory| memory.request_focus(keys));
+            take_keys(ui, keys);
         }
         self.keys(ui, cx, keys);
         self.tell(ui, cx);
@@ -568,7 +568,7 @@ impl Pairs {
                 }
                 self.current = at;
                 if self.editing.is_none() {
-                    ui.memory_mut(|memory| memory.request_focus(keys));
+                    take_keys(ui, keys);
                 }
             }
             Act::Point(at) => {
@@ -577,7 +577,7 @@ impl Pairs {
                     self.chosen = HashSet::from([sides]);
                     (self.anchor, self.current) = (at, at);
                 }
-                ui.memory_mut(|memory| memory.request_focus(keys));
+                take_keys(ui, keys);
             }
             Act::Edit(at, column) => {
                 let Some(pair) = self.rows.get(at) else { return };
@@ -600,7 +600,7 @@ impl Pairs {
             }
             Act::Copy => self.copy(ui, cx),
             Act::Paste => {
-                ui.memory_mut(|memory| memory.request_focus(keys));
+                take_keys(ui, keys);
                 ask_paste(ui.ctx());
             }
             // With ⌥ in every master, as the key and the button.
@@ -721,8 +721,7 @@ impl Pairs {
             return;
         }
         no_cut(ui);
-        let filter = egui::EventFilter { vertical_arrows: true, horizontal_arrows: true, ..egui::EventFilter::default() };
-        ui.memory_mut(|memory| memory.set_focus_lock_filter(keys, filter));
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(keys, OWN_KEYS));
         if !fresh(ui) {
             return;
         }
