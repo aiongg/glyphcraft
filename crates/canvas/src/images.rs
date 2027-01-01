@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::epaint::Vertex;
 use egui::{Align2, Color32, ColorImage, FontId, Mesh, Pos2, Rect, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2};
+use glyphcraft_kit::engine::color::AssetStore;
 use glyphcraft_kit::engine::guard::catch_panic;
 use glyphcraft_kit::engine::imagery::ImageFormat;
 use glyphcraft_kit::engine::links::is_inside;
@@ -45,7 +46,7 @@ pub(crate) struct Images {
     kept: HashMap<Key, Kept>,
     /// What the threads found.
     found: Arc<Mutex<Vec<(Key, Found)>>>,
-    /// The files on the disk in the state they were read in, and those that were seen in another one since.
+    /// The files kept in the state they were read in, and those that were seen in another one since.
     states: Rc<RefCell<States>>,
     /// The state of the font the files were last compared for.
     compared: Option<(u64, u64)>,
@@ -53,8 +54,31 @@ pub(crate) struct Images {
 
 #[derive(Default)]
 struct States {
-    read: HashMap<Key, Option<u64>>,
+    read: HashMap<Key, State>,
     other: Vec<Key>,
+}
+
+/// By what a file is known to be the same one.
+enum State {
+    /// The version of a file on the disk.
+    Disk(Option<u64>),
+    /// The bytes the font holds. A path can get others, and Undo brings the first ones back.
+    Held(Option<Arc<[u8]>>),
+}
+
+impl State {
+    fn of(assets: &dyn AssetStore, file: &str) -> State {
+        if is_inside(file) { State::Held(assets.read(file).ok()) } else { State::Disk(assets.version(file)) }
+    }
+
+    fn same(&self, other: &State) -> bool {
+        match (self, other) {
+            (State::Disk(one), State::Disk(two)) => one == two,
+            (State::Held(None), State::Held(None)) => true,
+            (State::Held(Some(one)), State::Held(Some(two))) => Arc::ptr_eq(one, two),
+            _ => false,
+        }
+    }
 }
 
 fn of_side(layer: &Layer, side: LayerSide) -> Option<(&Image, bool)> {
@@ -132,6 +156,7 @@ impl Images {
             return;
         }
         self.compared = now;
+        self.states.borrow_mut().read.retain(|key, _| self.kept.contains_key(key));
         if self.kept.is_empty() {
             return;
         }
@@ -141,8 +166,8 @@ impl Images {
             let assets = session.assets();
             let mut states = states.borrow_mut();
             let States { read, other } = &mut *states;
-            read.retain(|key, version| {
-                let same = key.0 != font || assets.version(&assets.on_layer(&key.1, &key.2)) == *version;
+            read.retain(|key, state| {
+                let same = key.0 != font || State::of(assets.as_ref(), &assets.on_layer(&key.1, &key.2)).same(state);
                 if !same {
                     other.push(key.clone());
                 }
@@ -158,6 +183,7 @@ impl Images {
     fn read(&mut self, ui: &Ui, cx: &Cx<'_>, key: &Key) {
         if self.kept.len() >= KEPT {
             self.kept.retain(|_, kept| matches!(kept, Kept::Reading));
+            self.states.borrow_mut().read.retain(|key, _| self.kept.contains_key(key));
         }
         self.kept.insert(key.clone(), Kept::Reading);
         let (found, ctx, key) = (Arc::clone(&self.found), ui.ctx().clone(), key.clone());
@@ -166,10 +192,7 @@ impl Images {
         cx.work(move |session, _, _| {
             let assets = session.assets();
             let file = assets.on_layer(&key.1, &key.2).into_owned();
-            // The state of a file the font holds would be worked out of all its bytes.
-            if !is_inside(&file) {
-                states.borrow_mut().read.insert(key.clone(), assets.version(&file));
-            }
+            states.borrow_mut().read.insert(key.clone(), State::of(assets.as_ref(), &file));
             let work = move || {
                 let read = catch_panic(|| decoded(assets.as_ref(), &file, side)).unwrap_or(Found::Nothing);
                 found.lock().unwrap_or_else(PoisonError::into_inner).push((key, read));

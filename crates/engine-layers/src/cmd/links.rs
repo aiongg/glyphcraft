@@ -23,7 +23,7 @@ use super::*;
 use crate::EngineError;
 use crate::links::{self, Facts, Link, Linked, Trouble};
 use crate::locks::Lock;
-use crate::own_pictures::{Placing, beside};
+use crate::own_pictures::{Placing, Writes, beside};
 use crate::params::Params;
 
 /// Most files of a folder looked at for missing ones.
@@ -353,14 +353,13 @@ enum Copy {
 /// The files and the folder made for copies, which go again when not everything was copied.
 struct Made {
     folder: Option<PathBuf>,
-    files: Vec<PathBuf>,
+    files: Writes,
 }
 
 impl Made {
     fn take_back(self) {
-        for file in self.files {
-            let _ = std::fs::remove_file(file);
-        }
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::own_pictures::take_back(&self.files);
         // Only an empty one goes.
         if let Some(folder) = self.folder {
             let _ = std::fs::remove_dir(folder);
@@ -425,8 +424,8 @@ fn copy_all(s: &mut Session, p: &Params, place: &Place, links: Vec<Link>, asked:
                 let file = placing.put(link.name(), &bytes)?;
                 let cannot = || EngineError::Io(format!("{} cannot be named in a font", file.display()));
                 let path = file.to_str().and_then(|file| s.stored_image_path(file)).ok_or_else(cannot)?;
-                let new: Vec<PathBuf> = placing.writes.iter().map(|(file, _)| file.clone()).collect();
-                for file in &new {
+                let new = placing.writes.clone();
+                for (file, _) in &new {
                     crate::cmd::file_io::check_write(file)?;
                 }
                 s.write_pictures(placing.writes)?;

@@ -515,3 +515,42 @@ fn a_picture_goes_with_the_last_safety_copy_that_names_it() {
     drop(next);
     assert_eq!(names(), [picture(1, 2)]);
 }
+
+#[test]
+fn a_copy_of_an_image_whose_file_was_gone_shows_no_other_one() {
+    let dir = folder("gone-copy");
+    let mut s = holding(&dir, &[("a", "p.png", picture(1, 2))]);
+    // A font that names a file it does not hold, as after a recovery without its images.
+    let mut font = s.font().unwrap().clone();
+    glyphcraft_engine::links::drop_packed(&mut font, |_| true);
+    s.add_document(font, None).unwrap();
+    assert_eq!(states(&mut s), [("p.png".to_owned(), "missing".to_owned())]);
+    let text = run(&mut s, "edit.copy", json!({ "glyph": "a", "image": true }))["json"].clone();
+    run(&mut s, "file.close", json!({ "discard": true }));
+    run(&mut s, "edit.paste", json!({ "glyph": "b", "text": text }));
+    assert!(path(&s, "b").starts_with("missing images/"), "{}", path(&s, "b"));
+}
+
+#[test]
+fn changes_on_disk_and_unsaved_ones_each_keep_the_image_they_hold() {
+    for accept in [json!("all"), json!([{ "glyph": "a" }]), json!([{ "part": "other" }])] {
+        let dir = folder("external");
+        let mut s = holding(&dir, &[]);
+        let file = dir.join("Font.glyphcraft");
+        // Another program puts p.png on a; here another p.png goes on b, and is not saved.
+        let mut other = Session::new();
+        run(&mut other, "file.open", json!({ "path": file }));
+        write(&dir.join("x/p.png"), &picture(1, 2));
+        write(&dir.join("y/p.png"), &picture(2, 2));
+        add(&mut other, "a", &dir.join("x/p.png"), "foreground");
+        run(&mut other, "links.copyToFontFolder", json!({}));
+        run(&mut other, "file.save", json!({}));
+        add(&mut s, "b", &dir.join("y/p.png"), "foreground");
+        run(&mut s, "links.copyToFontFolder", json!({}));
+        run(&mut s, "file.reviewExternalChanges", json!({ "accept": accept }));
+        assert_eq!(shown(&s, "b"), picture(2, 2), "{accept}");
+        if accept != json!([{ "part": "other" }]) {
+            assert_eq!(shown(&s, "a"), picture(1, 2), "{accept}");
+        }
+    }
+}

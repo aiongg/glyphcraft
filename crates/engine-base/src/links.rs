@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use glyphcraft_color::{AssetError, AssetStore, MAX_ASSET_BYTES};
 use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, MAX_SIDE};
 use glyphcraft_model::plist::{Dict, Number, Value as Plist};
-use glyphcraft_model::{Family, FileStore, Font, Image, Layer, Shape, Transform};
+use glyphcraft_model::{Family, FileStore, Font, Glyph, Image, Layer, Shape, Transform};
 use sha2::{Digest as _, Sha256};
 
 use crate::image_carry::{KEYED, name_parts, numbered};
@@ -480,16 +480,13 @@ impl Session {
     }
 }
 
-/// Notes on the images of copied `layers` which file `font` holds for them, for [`Session::bring_packed`].
+/// Notes on the images of copied `layers` which file `font` holds for them, for [`Session::bring_packed`]: an empty note where
+/// it holds none, so that the image shows as missing wherever it is pasted.
 pub fn note_held<'l>(font: &Font, layers: impl Iterator<Item = &'l mut Layer>) {
-    if !has_packed(&font.files) {
-        return;
-    }
     let mut sums: HashMap<String, String> = HashMap::new();
     for image in layers.flat_map(crate::assets::images_mut) {
         let Some(path) = image.path.as_deref().filter(|path| path.starts_with(PACKED)) else { continue };
-        let Some(bytes) = font.files.0.get(path) else { continue };
-        let sum = sums.entry(path.to_owned()).or_insert_with(|| sum_of(bytes));
+        let sum = sums.entry(path.to_owned()).or_insert_with(|| font.files.0.get(path).map(|bytes| sum_of(bytes)).unwrap_or_default());
         image.extra.insert(Family::Native, HELD, Plist::String(sum.as_str().into()));
     }
 }
@@ -534,6 +531,83 @@ pub fn bring_back<'n>(font: &mut Font, state: &Font, names: impl Iterator<Item =
                     image.path = Some(new.clone());
                 }
             }
+        }
+    }
+    left.into_iter().collect()
+}
+
+/// Gives each image of `font`, which was put together from the two fonts `sides`, the file that the one it comes from holds for
+/// it. `font` has the files of one of them, or none of their images. Where two files have one path, one of them gets another; an
+/// image whose own side holds no file shows as missing. Says which found no room.
+pub fn join_held(font: &mut Font, sides: [&Font; 2]) -> Vec<String> {
+    if sides.iter().all(|side| !has_packed(&side.files)) {
+        return Vec::new();
+    }
+    let in_glyph = |glyph: &Glyph, image: &Image| glyph.layers.iter().flat_map(crate::assets::images_of).any(|one| one == image);
+    let files = Arc::clone(&font.files);
+    // The files at a path in `font` and its sides, equal ones as one and the same: many glyphs can show one large page.
+    let mut at_path: HashMap<String, [Option<Arc<[u8]>>; 3]> = HashMap::new();
+    let same = |one: &Option<Arc<[u8]>>, two: &Option<Arc<[u8]>>| match (one, two) {
+        (Some(one), Some(two)) => Arc::ptr_eq(one, two),
+        (one, two) => one.is_none() && two.is_none(),
+    };
+    // The images that don't find their file at their path: the glyph, the layer and the place there, with the path and the file.
+    let mut moves: Vec<([usize; 3], String, Option<Arc<[u8]>>)> = Vec::new();
+    for (at, glyph) in font.glyphs.iter().enumerate() {
+        for (on, layer) in glyph.layers.iter().enumerate() {
+            for (n, image) in crate::assets::images_of(layer).into_iter().enumerate() {
+                let Some(path) = image.path.as_deref().filter(|path| path.starts_with(PACKED)) else { continue };
+                let [here, mine, theirs] = at_path.entry(path.to_owned()).or_insert_with(|| {
+                    let [one, two] = sides.map(|side| side.files.0.get(path).cloned());
+                    let here = files.0.get(path).cloned();
+                    let one = if one == here { here.clone() } else { one };
+                    let two = [&here, &one].into_iter().find(|held| **held == two).cloned().unwrap_or(two);
+                    [here, one, two]
+                });
+                if same(mine, theirs) && same(here, mine) {
+                    continue;
+                }
+                let mut from = sides.map(|side| side.glyph(&glyph.name).is_some_and(|glyph| in_glyph(glyph, image)));
+                // A glyph can have got another name.
+                if from == [false, false] {
+                    from = sides.map(|side| side.glyphs.iter().any(|glyph| in_glyph(glyph, image)));
+                }
+                let bytes = match from {
+                    [true, false] => mine,
+                    [false, true] => theirs,
+                    _ => [&*here, &*mine, &*theirs].into_iter().find(|held| held.is_some()).unwrap_or(here),
+                };
+                if bytes.is_none() || !same(bytes, here) {
+                    moves.push(([at, on, n], path.to_owned(), bytes.clone()));
+                }
+            }
+        }
+    }
+    let mut left = BTreeSet::new();
+    let mut placed: Vec<(String, Arc<[u8]>, String)> = Vec::new();
+    for (place, path, bytes) in moves {
+        let new = match bytes {
+            None => left_path(&path),
+            Some(bytes) => match placed.iter().find(|(was, held, _)| *was == path && Arc::ptr_eq(held, &bytes)) {
+                Some((_, _, new)) => new.clone(),
+                None => {
+                    let new = pack(font, path.trim_start_matches(PACKED), &bytes).unwrap_or_else(|why| {
+                        left.insert(why);
+                        left_path(&path)
+                    });
+                    placed.push((path.clone(), bytes, new.clone()));
+                    new
+                }
+            },
+        };
+        let [at, on, n] = place;
+        if new == path {
+            continue;
+        }
+        let Some(mut glyph) = font.glyphs.get_mut_at(at) else { continue };
+        let Some(layer) = glyph.layers.get_mut(on) else { continue };
+        if let Some(image) = crate::assets::images_mut(layer).into_iter().nth(n) {
+            image.path = Some(new);
         }
     }
     left.into_iter().collect()
