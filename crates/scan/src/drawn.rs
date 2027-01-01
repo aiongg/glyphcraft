@@ -9,11 +9,11 @@
 
 use std::collections::BTreeMap;
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Affine, BezPath, Point, Vec2};
 
 use crate::average::{self, Example, MAX_PRINTS};
 use crate::outline::Scale;
-use crate::reading::{Cut, DOUBTFUL, Letter, Place, Reading, TYPE_PER_X};
+use crate::reading::{Behind, Cut, DOUBTFUL, Letter, Place, Reading, TYPE_PER_X};
 use crate::{Error, Kind, Picture, progress, tidy};
 
 /// Examples are cut out at this x-height in pixels at least, and at most.
@@ -58,6 +58,21 @@ pub struct Drawn {
     /// Where it was cut from its neighbours, in pixels from the bottom left.
     pub left_cut: Option<Point>,
     pub right_cut: Option<Point>,
+    /// The scan under it: that of the example, or of the best one of an average.
+    pub behind: Option<Behind>,
+}
+
+/// How the scan lies behind an outline, in the units of the outline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lying {
+    /// The number of the page.
+    pub scan: usize,
+    /// Where the lower left corner of the file lies, before the page is straightened around `pivot`.
+    pub position: Point,
+    /// Units for one unit of the file: a pixel, or a point of a PDF.
+    pub scale: f64,
+    pub pivot: Point,
+    pub mask: BezPath,
 }
 
 impl Drawn {
@@ -73,6 +88,21 @@ impl Drawn {
     /// A place in the picture in the units of the outline.
     pub fn cut_in_units(&self, cut: Point, x_height: f64) -> Point {
         ((cut - self.anchor) * self.units_per_pixel(x_height)).to_point()
+    }
+
+    /// How its scan lies behind the outline; a pixel of the scan is `unit` units of its file.
+    pub fn lying(&self, reading: &Reading, unit: f64, x_height: f64) -> Option<Lying> {
+        let behind = self.behind.as_ref()?;
+        let (_, high) = reading.size(behind.scan)?;
+        let to_units = Affine::scale(self.units_per_pixel(x_height)) * Affine::translate(-self.anchor.to_vec2());
+        let place = to_units * behind.place;
+        Some(Lying {
+            scan: behind.scan,
+            position: place * Point::new(0.0, f64::from(high)),
+            scale: place.determinant().abs().sqrt() / unit,
+            pivot: place * behind.pivot,
+            mask: to_units * behind.mask.clone(),
+        })
     }
 
     /// Without the paper far from the ink.
@@ -98,6 +128,7 @@ impl Drawn {
             type_px: self.type_px,
             left_cut: self.left_cut.map(to),
             right_cut: self.right_cut.map(to),
+            behind: self.behind.map(|behind| behind.moved(Affine::translate(-Vec2::new(x0 as f64, (h - y1) as f64)))),
         })
     }
 }
@@ -218,7 +249,8 @@ pub fn draw(reading: &Reading, choice: &Choice, pen: Option<f64>, tidied: &[f64]
     let mut out = Vec::new();
     let print = reading.kind() == Kind::Print;
     if choice.average && print {
-        let cuts: Vec<Cut> = prints(reading, &choice.name).into_iter().filter_map(|place| reading.cut(place, x).ok()).collect();
+        let (places, cuts): (Vec<Place>, Vec<Cut>) =
+            prints(reading, &choice.name).into_iter().filter_map(|place| Some((place, reading.cut(place, x).ok()?))).unzip();
         let examples: Vec<Example<'_>> = cuts.iter().map(example).collect();
         let type_px = cuts.first().map_or(1.0, |cut| cut.type_px);
         let average = progress::part(0.0, 0.8, || average::average(&examples, type_px, cancel))?;
@@ -235,21 +267,32 @@ pub fn draw(reading: &Reading, choice: &Choice, pen: Option<f64>, tidied: &[f64]
             Some(Point::new(average.anchor.x + at.0 * zoom, average.anchor.y + at.1 * zoom))
         };
         let (left_cut, right_cut) = (side(|cut| cut.left_cut), side(|cut| cut.right_cut));
-        out.push(Drawn { picture: average.picture, anchor: average.anchor, type_px: average.type_px, left_cut, right_cut }.trimmed()?);
+        let order = average.best_first();
+        let whole = |at: &&usize| cuts.get(**at).is_some_and(|cut| !cut.cut);
+        let best = order.iter().find(whole).or(order.first()).copied().unwrap_or(0);
+        let behind = match (places.get(best), cuts.get(best), average.slid.get(best)) {
+            (Some(place), Some(cut), Some(slid)) => {
+                let on_canvas = Affine::translate(average.anchor.to_vec2() + *slid) * Affine::scale(zoom) * Affine::translate(-cut.anchor.to_vec2());
+                Some(reading.behind(*place, cut, cancel)?.moved(on_canvas))
+            }
+            _ => None,
+        };
+        let (anchor, type_px) = (average.anchor, average.type_px);
+        out.push(Drawn { picture: average.picture, anchor, type_px, left_cut, right_cut, behind }.trimmed()?);
     }
     let cuts = choice.examples.iter().map(|place| reading.cut(*place, x)).collect::<Result<Vec<Cut>, Error>>()?;
     let Some(type_px) = cuts.first().map(|cut| cut.type_px) else { return Ok(out) };
     if print {
-        for cut in cuts {
-            out.push(
-                Drawn { anchor: cut.anchor, type_px: cut.type_px, left_cut: cut.left_cut, right_cut: cut.right_cut, picture: cut.picture }
-                    .trimmed()?,
-            );
+        for (place, cut) in choice.examples.iter().zip(cuts) {
+            let behind = Some(reading.behind(*place, &cut, cancel)?);
+            let Cut { picture, anchor, type_px, left_cut, right_cut, .. } = cut;
+            out.push(Drawn { picture, anchor, type_px, left_cut, right_cut, behind }.trimmed()?);
         }
         return Ok(out);
     }
     let examples: Vec<Example<'_>> = cuts.iter().map(example).collect();
-    for (own, cut) in tidy::tidy(&examples, type_px, pen, tidied, cancel)?.into_iter().zip(&cuts) {
+    let tidied = tidy::tidy(&examples, type_px, pen, tidied, cancel)?;
+    for ((own, cut), place) in tidied.into_iter().zip(&cuts).zip(&choice.examples) {
         let to = |p: Point| own.place * p;
         out.push(
             Drawn {
@@ -258,6 +301,7 @@ pub fn draw(reading: &Reading, choice: &Choice, pen: Option<f64>, tidied: &[f64]
                 type_px: own.type_px,
                 left_cut: cut.left_cut.map(to),
                 right_cut: cut.right_cut.map(to),
+                behind: Some(reading.behind(*place, cut, cancel)?.moved(own.place)),
             }
             .trimmed()?,
         );

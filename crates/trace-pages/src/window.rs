@@ -8,7 +8,7 @@ use craft::theme::Variant;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Align2, Event, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::controls::{ask_paste, button, clip_free, fresh, icon_button, pick, words_in};
+use glyphcraft_kit::controls::{ask_paste, button, check, clip_free, fresh, icon_button, pick, words_in};
 use glyphcraft_kit::engine::cmd::add_traced::glyph_of;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::{Cx, FilePick, Front, Look, Part, gap, icons, size};
@@ -250,20 +250,30 @@ impl TracePages {
         let threshold = 100.0 * now.1.threshold.or(ink.map(|ink| ink.threshold)).unwrap_or(0.5);
         let dot = now.1.smallest_dot.or(ink.map(|ink| ink.smallest_dot)).unwrap_or(0.0);
         let of = sheet.id.to_string();
-        let mut number = |ui: &mut Ui, name: &str, num: Num<'_>| {
-            top += size::row(ROW);
-            label(ui, row(top), name);
+        let number = |ui: &mut Ui, top: &mut f32, name: &str, num: Num<'_>| {
+            *top += size::row(ROW);
+            label(ui, row(*top), name);
             let mut entered = None;
-            at(ui, row(top).with_min_x(rect.right() - 112.0), name, |ui| entered = num.of(&of).show(ui, 112.0));
+            at(ui, row(*top).with_min_x(rect.right() - 112.0), name, |ui| entered = num.of(&of).show(ui, 112.0));
             entered
         };
-        if let Some(angle) = number(ui, "Angle", Num::new("Angle", angle).icon("angle").unit("°").decimals(1).between(-180.0, 180.0)) {
+        if let Some(angle) = number(ui, &mut top, "Angle", Num::new("Angle", angle).icon("angle").unit("°").decimals(1).between(-180.0, 180.0)) {
             now.0.angle = Some(angle);
         }
-        if let Some(threshold) = number(ui, "Threshold", Num::new("Threshold", threshold).icon("dark").unit("%").decimals(0).between(1.0, 99.0)) {
+        top += size::row(ROW);
+        at(ui, row(top), "invert", |ui| {
+            if let Some(on) = check(ui, "Invert", now.0.invert) {
+                now.0.invert = on;
+            }
+        });
+        if let Some(threshold) =
+            number(ui, &mut top, "Threshold", Num::new("Threshold", threshold).icon("dark").unit("%").decimals(0).between(1.0, 99.0))
+        {
             now.1.threshold = Some(threshold / 100.0);
         }
-        if let Some(dot) = number(ui, "Smallest dot", Num::new("Smallest dot", dot).icon("diameter").unit("px").decimals(0).between(0.0, 1000.0)) {
+        if let Some(dot) =
+            number(ui, &mut top, "Smallest dot", Num::new("Smallest dot", dot).icon("diameter").unit("px").decimals(0).between(0.0, 1000.0))
+        {
             now.1.smallest_dot = Some(dot);
         }
         if now != before {

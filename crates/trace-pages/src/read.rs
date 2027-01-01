@@ -6,10 +6,9 @@ use std::sync::Arc;
 use egui::{Color32, ColorImage};
 use glyphcraft_imagery::{MAX_FILE_BYTES, MAX_PIXELS, Rgba8, decode_rgba, sniff};
 use glyphcraft_io_pdf::{MAX_PDF_BYTES, PdfError, looks_like_pdf, render_pdf_page};
+use glyphcraft_kit::engine::cmd::image::PDF_PIXELS_PER_POINT;
 use glyphcraft_scan::Picture;
 
-/// What a page of a PDF is drawn with: 300 pixels to the inch.
-const PDF_PIXELS: f64 = 300.0 / 72.0;
 /// The longer side of the small picture, in pixels.
 const SMALL: u32 = 260;
 
@@ -31,6 +30,8 @@ impl Source {
 pub struct Scanned {
     pub picture: Arc<Picture>,
     pub small: Arc<ColorImage>,
+    /// The size of a pixel in the units of the file: pixels, or points of a PDF.
+    pub unit: f64,
     /// The file may have another page after this one.
     pub more: bool,
 }
@@ -39,9 +40,10 @@ pub struct Scanned {
 pub fn read(source: &Source) -> Result<Option<Scanned>, String> {
     let bytes = bytes(&source.file)?;
     let pdf = looks_like_pdf(&bytes);
-    let image = if pdf {
-        match render_pdf_page(&bytes, source.index, PDF_PIXELS, MAX_PIXELS) {
-            Ok(page) => page.image,
+    let (image, unit) = if pdf {
+        // As it is drawn behind a letter: pixel for pixel the same.
+        match render_pdf_page(&bytes, source.index, PDF_PIXELS_PER_POINT, MAX_PIXELS) {
+            Ok(page) => (page.image, page.pixels_per_point.recip()),
             Err(PdfError::NoPage) if source.index > 0 => return Ok(None),
             Err(e) => return Err(e.to_string()),
         }
@@ -49,10 +51,10 @@ pub fn read(source: &Source) -> Result<Option<Scanned>, String> {
         if !sniff(&bytes).is_ok_and(|info| info.format.decodable()) {
             return Err("this is no PNG, JPEG, TIFF, PSD or PDF".to_owned());
         }
-        decode_rgba(&bytes, MAX_PIXELS).map_err(|e| e.to_string())?
+        (decode_rgba(&bytes, MAX_PIXELS).map_err(|e| e.to_string())?, 1.0)
     };
     let picture = ink(&image).map_err(|e| e.to_string())?;
-    Ok(Some(Scanned { picture: Arc::new(picture), small: Arc::new(small(&image)), more: pdf }))
+    Ok(Some(Scanned { picture: Arc::new(picture), small: Arc::new(small(&image)), unit, more: pdf }))
 }
 
 fn bytes(file: &Path) -> Result<Vec<u8>, String> {

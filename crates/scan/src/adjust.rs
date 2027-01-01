@@ -13,9 +13,9 @@
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use glyphcraft_geom::{Point, Rect, Vec2};
+use glyphcraft_geom::{Affine, Point, Rect, Vec2};
 
-use crate::page::{self, Map};
+use crate::page::{self, Map, Page};
 use crate::raster::Field;
 use crate::{Error, MAX_PIXELS, Picture};
 
@@ -367,6 +367,13 @@ impl Turn {
     fn back(&self, p: Point) -> Point {
         self.map.to_scan((self.on_page + (p - self.pivot) * self.by).to_point())
     }
+}
+
+/// From a place on `page` to where the scan shows it once the page is straightened around `pivot`, a place of the scan. Both are
+/// the same picture, at another size and place.
+pub fn from_page(page: &Page, pivot: Point) -> Affine {
+    let turn = Turn::new(page.scan_size(), &page.straighten(), pivot);
+    Affine::translate(pivot.to_vec2()) * Affine::scale(turn.by.recip()) * Affine::translate(-page.from_scan(pivot).to_vec2())
 }
 
 /// How a page lies once `straighten` turned it around `pivot`. Letters on one page have pivots of their own, so the same picture of it

@@ -58,6 +58,8 @@ pub struct Settings {
     pub angle: Option<f64>,
     /// Leave a page photographed at an angle as it is.
     pub keep_tilt: bool,
+    /// The letters are light on dark.
+    pub invert: bool,
 }
 
 /// Where a pixel of the page comes from in the scan. Both count from the top left, y down.
@@ -120,6 +122,11 @@ impl Page {
 
     pub fn to_scan(&self, p: Point) -> Point {
         self.map.to_scan(p)
+    }
+
+    /// Width and height of the scan in pixels.
+    pub(crate) fn scan_size(&self) -> Vec2 {
+        self.map.middle * 2.0
     }
 
     /// How the page lies in the scan, for [`crate::adjust`].
@@ -443,6 +450,13 @@ pub fn page(scan: &Picture, settings: &Settings, cancel: &dyn Fn() -> bool) -> R
     if settings.angle.is_some_and(|a| !(a.abs() <= 180.0)) {
         return Err(Error::BadSetting("the angle must be from -180 to 180 degrees"));
     }
+    let inverted;
+    let scan = if settings.invert {
+        inverted = Picture { ink: scan.ink.iter().map(|ink| 255 - ink).collect(), ..*scan };
+        &inverted
+    } else {
+        scan
+    };
     let Paper { even: paper, with_solids, scale: paper_scale } = paper(scan);
     if cancel() {
         return Err(Error::Cancelled);
@@ -489,7 +503,7 @@ mod tests {
     /// How dark the places of a picture of 1000 × 1000 pixels are on its page. `ink` is the darkness at a pixel.
     fn on_page(ink: impl Fn(f64, f64) -> f64, places: &[(usize, usize)]) -> Vec<u8> {
         let pixels = (0..1_000_000).map(|i| (ink(f64::from(i % 1000), f64::from(i / 1000)) * 255.0) as u8).collect();
-        let still = Settings { angle: Some(0.0), keep_tilt: true };
+        let still = Settings { angle: Some(0.0), keep_tilt: true, invert: false };
         let page = page(&Picture::new(1000, 1000, pixels).unwrap(), &still, &|| false).unwrap();
         places.iter().map(|&(x, y)| page.ink.ink[y * 1000 + x]).collect()
     }

@@ -21,6 +21,9 @@ use crate::window::glyph_data;
 pub struct Sheet {
     pub id: u64,
     pub name: Arc<str>,
+    pub source: Arc<Source>,
+    /// The size of a pixel of the page in the units of its file.
+    pub unit: f64,
     pub small: Arc<ColorImage>,
     picture: Arc<Picture>,
     pub lines: Arc<Vec<Line>>,
@@ -348,7 +351,8 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
                 Ok(_) => {
                     let id = version;
                     let (name, small, picture) = (source.name().into(), scanned.small, scanned.picture);
-                    state.sheets.push(Sheet { id, name, small, picture, lines: Arc::default(), drawn: version });
+                    let (source, unit) = (Arc::new(source.clone()), scanned.unit);
+                    state.sheets.push(Sheet { id, name, source, unit, small, picture, lines: Arc::default(), drawn: version });
                     show = Some(id);
                 }
                 // An empty page of a book.

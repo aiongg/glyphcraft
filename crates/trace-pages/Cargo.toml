@@ -12,7 +12,6 @@ workspace = true
 
 [dependencies]
 craft = { workspace = true, features = ["ui"] }
-base64.workspace = true
 egui.workspace = true
 glyphcraft-canvas.workspace = true
 glyphcraft-geom.workspace = true

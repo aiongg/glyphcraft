@@ -178,6 +178,19 @@ impl Ink {
         (self.labels, self.w) = (labels, wide);
     }
 
+    /// The darkness of full ink: that of most of the ink of the letters.
+    pub fn level(&self) -> f64 {
+        let mut all: Vec<(f32, usize)> = self.parts.iter().map(|part| (part.dark, part.area)).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let half = all.iter().map(|(_, area)| area).sum::<usize>() / 2;
+        let mut below = 0;
+        let middle = all.iter().find(|(_, area)| {
+            below += area;
+            below > half
+        });
+        middle.map_or(1.0, |(dark, _)| f64::from(*dark))
+    }
+
     /// The x-height in pixels of the page.
     pub fn x_height(&self) -> f64 {
         self.x_height / self.scale

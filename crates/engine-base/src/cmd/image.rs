@@ -12,7 +12,7 @@ use crate::params::{Params, Targets};
 
 /// Pixels per point a placed PDF's page is drawn at by [`decode_pixels`], before it is lowered to
 /// fit the caller's pixel budget.
-pub(crate) const PDF_PIXELS_PER_POINT: f64 = 4.0;
+pub const PDF_PIXELS_PER_POINT: f64 = 4.0;
 
 // ── addressing ──────────────────────────────────────────────────────────────────────────────────
 

@@ -1,25 +1,28 @@
 //! The traced letters into the font: the parameters of `glyph.addTraced`, and the command itself.
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use glyphcraft_geom::BezPath;
-use glyphcraft_imagery::{Rgba8, to_png};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Shape;
 use glyphcraft_kit::{Value, json, plain};
-use glyphcraft_scan::{Kind, Picture, drawn};
+use glyphcraft_scan::adjust::{Step, Straighten};
+use glyphcraft_scan::{Kind, drawn};
 
 use crate::drawings::Drawings;
 use crate::numbers::Outlines;
-use crate::work::State;
+use crate::work::{Sheet, State};
 
 const COMMAND: &str = "glyph.addTraced";
 
-/// Black ink on white paper, as a scan is.
-fn png(picture: &Picture) -> Option<String> {
-    let pixels = picture.ink().iter().flat_map(|ink| [255 - ink, 255 - ink, 255 - ink, 255]).collect();
-    let bytes = to_png(&Rgba8 { width: picture.width(), height: picture.height(), pixels }).ok()?;
-    Some(STANDARD.encode(bytes))
+/// An adjustment of a page, as the command takes it.
+fn adjustment(step: &Step) -> Value {
+    match step {
+        Step::Levels { black, white } => json!({ "kind": "levels", "black": 100.0 * black, "white": 100.0 * white }),
+        Step::Invert => json!({ "kind": "invert" }),
+        Step::EvenPaper => json!({ "kind": "evenPaper" }),
+        Step::Straighten(Straighten { angle, tilt: (across, down), lean, flat }) => {
+            json!({ "kind": "straighten", "angle": angle, "tilt": [100.0 * across, 100.0 * down], "photo": [lean, flat] })
+        }
+    }
 }
 
 pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: Option<&str>, x_height: f64) -> Value {
@@ -42,12 +45,12 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: O
             }
         };
         if let Some((_, pictures)) = drawings.pictures(drawing) {
-            let written = &pictures.written;
-            if let Some(png) = png(&written.picture) {
-                let (anchor, by) = ([written.anchor.x, written.anchor.y], written.units_per_pixel(x_height));
-                say("picture", json!({ "png": png, "anchor": anchor, "unitsPerPixel": by }));
-            }
             let drawn = &pictures.drawn;
+            let sheet = drawn.behind.as_ref().and_then(|behind| state.sheets.get(behind.scan));
+            if let Some(lying) = sheet.and_then(|sheet| drawn.lying(&state.reading, sheet.unit, x_height)) {
+                let (at, pivot) = ([lying.position.x, lying.position.y], [lying.pivot.x, lying.pivot.y]);
+                say("scan", json!({ "page": lying.scan, "position": at, "scale": lying.scale, "pivot": pivot, "mask": lying.mask.to_svg() }));
+            }
             for (key, cut) in [("leftCut", drawn.left_cut), ("rightCut", drawn.right_cut)] {
                 if let Some(cut) = cut.filter(|_| joined).map(|cut| drawn.cut_in_units(cut, x_height)) {
                     say(key, json!([cut.x, cut.y]));
@@ -60,8 +63,13 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: O
         }
         all.push(one);
     }
+    let page = |(scan, sheet): (usize, &Sheet)| {
+        let adjustments: Vec<Value> = state.reading.steps(scan).iter().map(adjustment).collect();
+        json!({ "file": sheet.source.file, "page": sheet.source.index + 1, "adjustments": adjustments })
+    };
+    let pages: Vec<Value> = state.sheets.iter().enumerate().map(page).collect();
     let mut params = json!({
-        "drawings": all, "existing": outlines.existing.id(), "alternatesInTurn": hand && outlines.in_turn,
+        "drawings": all, "pages": pages, "existing": outlines.existing.id(), "alternatesInTurn": hand && outlines.in_turn,
     });
     if let Some(params) = params.as_object_mut() {
         if let Some(master) = master {

@@ -134,6 +134,27 @@ fn step(one: &Adjustment) -> Step {
     }
 }
 
+/// An id for the page `image` shows, by what its file holds, so that two fonts of one scan give it the same one.
+pub fn new_id(font: &Font, image: &Image) -> String {
+    let file = crate::links::Linked::of(image).map(|linked| linked.sum).or_else(|| image.path.clone()).unwrap_or_default();
+    let sum = crate::links::sum_of(format!("{file}#{}", image.page.unwrap_or(1)).as_bytes());
+    let stem: String = sum.chars().take(12).collect();
+    let mut names = std::iter::once(stem.clone()).chain((2..).map(|n| format!("{stem}-{n}")));
+    names.find(|id| font.scans.iter().all(|page| page.id != *id)).unwrap_or(stem)
+}
+
+/// A step as a font holds it.
+pub fn kind_of(step: &Step) -> AdjustmentKind {
+    match *step {
+        Step::Levels { black, white } => AdjustmentKind::Levels { black, white },
+        Step::Invert => AdjustmentKind::Invert,
+        Step::EvenPaper => AdjustmentKind::EvenPaper,
+        Step::Straighten(Straighten { angle, tilt: (across, down), lean, flat }) => {
+            AdjustmentKind::Straighten { angle, tilt: [across, down], photo: Some([lean, flat]) }
+        }
+    }
+}
+
 /// Whether `image` shows something else than the part [`Image::stored_crop`] of the first page of its file.
 pub fn is_changed(font: &Font, image: &Image) -> bool {
     let masked = image.mask.as_ref().is_some_and(|mask| mask.outline().is_some()) && image.stored_crop().is_none();

@@ -10,7 +10,7 @@
 //! The picture is bent, not the outline, so that both stay the same. An end further away than [`MOST_BENT`], such as that
 //! of an `o` or `v` at the top, stays as written: the next letter begins beside it, on the line.
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Affine, Point, Vec2};
 
 use crate::drawn::{Choice, Drawn};
 use crate::raster::Field;
@@ -74,6 +74,7 @@ pub fn meet(drawn: Drawn, height: f64) -> Result<Drawn, Error> {
         type_px: drawn.type_px,
         left_cut: to(left, 1.0),
         right_cut: to(right, -1.0),
+        behind: drawn.behind.map(|behind| behind.moved(Affine::translate(Vec2::new(pad as f64, pad as f64)))),
     }
     .trimmed()
 }
@@ -117,7 +118,14 @@ mod tests {
                 (0..160 * 80).map(|i| if (20..140).contains(&(i % 160)) && (foot..foot + 6).contains(&(79 - i / 160)) { 255 } else { 0 }).collect();
             let at = |x: f64| Some(Point::new(x, foot as f64 + 3.0));
             let picture = Picture::new(160, 80, ink).unwrap();
-            let drawn = Drawn { picture, anchor: Point::new(80.0, 10.0), type_px: 100.0 * TYPE_PER_X, left_cut: at(20.0), right_cut: at(140.0) };
+            let drawn = Drawn {
+                picture,
+                anchor: Point::new(80.0, 10.0),
+                type_px: 100.0 * TYPE_PER_X,
+                left_cut: at(20.0),
+                right_cut: at(140.0),
+                behind: None,
+            };
             let met = meet(drawn, 0.18).unwrap();
             for (cut, x) in [(met.left_cut.unwrap(), -58.0), (met.right_cut.unwrap(), 57.0)] {
                 assert!((cut.y - met.anchor.y - 18.0).abs() < 1e-6);
