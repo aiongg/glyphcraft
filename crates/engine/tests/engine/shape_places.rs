@@ -228,9 +228,9 @@ fn every_letter_has_the_places_it_should() {
     let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["T"]}));
     let drawings: Vec<&Value> = r["glyphs"][0]["places"].as_array().unwrap().iter().map(|p| &p["drawings"]).collect();
     assert_eq!(drawings, [&json!([{"first": [0, 6], "last": [0, 0]}]), &json!([{"first": [0, 1], "last": [0, 3]}])]);
-    // The shape drawn for the right foot would have to be mirrored on the other side.
+    // One drawn for the right foot is mirrored on the other side.
     let turned = told(&mut s, "I", "_corner.right", "baseline", json!({})).1;
-    assert_eq!(turned.iter().map(|p| (p.2, p.3.as_str())).collect::<Vec<_>>(), [(true, "rightOnly"), (false, "free")]);
+    assert_eq!(turned.iter().map(|p| (p.2, p.3.as_str())).collect::<Vec<_>>(), [(true, "free"), (false, "free")]);
     // One side only.
     assert_eq!(told(&mut s, "I", "_corner.serif", "baseline", json!({"side": "right"})).1, [free(1, "right")]);
     assert_eq!(told(&mut s, "E", "_corner.serif", "baseline", json!({"side": "right"})), ("side".to_string(), vec![]));
@@ -322,19 +322,16 @@ fn a_serif_is_hung_on_every_foot_in_every_master() {
     }
 }
 
-/// A shape drawn for the right foot stands there as the other one does, and the left foot says why it stays plain.
+/// A shape drawn for the right foot stands on both feet as the other one does, outward and on the line.
 #[test]
-fn a_shape_drawn_for_the_right_foot_goes_there() {
+fn a_shape_drawn_for_the_right_foot_goes_on_both() {
     let mut s = session();
     let r = run(&mut s, "glyph.addShape", json!({"shape": "_corner.right", "height": "baseline", "glyphs": ["I", "S", "E"]}));
-    assert_eq!((r["glyphs"].clone(), r["places"].clone()), (json!(["I", "S"]), json!(2)), "{r}");
-    let left: Vec<[&str; 3]> =
-        r["skipped"].as_array().unwrap().iter().map(|e| ["glyph", "why", "side"].map(|k| e[k].as_str().unwrap_or(""))).collect();
-    assert_eq!(left, [["I", "rightOnly", "left"], ["S", "rightOnly", "left"], ["E", "rightOnly", ""]]);
+    assert_eq!((r["glyphs"].clone(), r["places"].clone()), (json!(["I", "S", "E"]), json!(5)), "{r}");
     for (master, w, reach, high) in [("light", 80.0, 40.0, 60.0), ("bold", 160.0, 60.0, 80.0)] {
         for glyph in ["I", "S"] {
             let nodes = fitted(&s, glyph, master);
-            for at in [(50.0 + w + reach, 0.0), (50.0 + w + reach, high)] {
+            for at in [(50.0 + w + reach, 0.0), (50.0 + w + reach, high), (50.0 - reach, 0.0), (50.0 - reach, high)] {
                 assert!(nodes.contains(&at), "{glyph} {master}: no {at:?} in {nodes:?}");
             }
         }
@@ -426,7 +423,7 @@ fn a_corner_that_gets_no_shape_takes_no_room() {
         ("I.short", |w| vec![lines(true, &[(50.0, 0.0), (50.0 + w, 0.0), (50.0 + w, 30.0), (50.0 + w, 700.0), (50.0, 700.0)])]),
     ]);
     for (glyph, shape, wanted) in [
-        ("I", "_corner.wide", ["rightOnly", "free"]),
+        ("I.short", "_corner.wide", ["free", "short"]),
         ("I.short", "_corner.long", ["free", "short"]),
         ("I", "_corner.long", ["short", "short"]),
         ("I", "_corner.large", ["short", "short"]),
@@ -789,10 +786,9 @@ fn a_drawn_serif_stays_where_the_shape_does_not_fit() {
     let nothing: Change = |_| {};
     // The change, the shape, more parameters, how many places take it, and why the others do not, with their first nodes afterwards.
     type Case = (Change, &'static str, Value, u64, &'static [(&'static str, u64)]);
-    let cases: [Case; 9] = [
+    let cases: [Case; 8] = [
         // Two of them are too large for the light stem.
         (nothing, "_corner.large", json!({}), 0, &[("short", 0), ("short", 1)]),
-        (nothing, "_corner.right", json!({}), 1, &[("rightOnly", 0)]),
         (|g| path(g, 1).nodes[7].locked = true, "_corner.serif", json!({}), 1, &[("lockedNode", 0)]),
         (|g| path(g, 1).info.locked = true, "_corner.serif", json!({}), 0, &[("lockedPath", 0), ("lockedPath", 1)]),
         // The other master would no longer match.
@@ -887,29 +883,21 @@ fn the_shape_has_the_size_it_has_in_the_source() {
 #[test]
 fn a_corner_added_to_a_node_can_mirror_itself() {
     let mut s = session();
-    // Left and right foot, then right and left head. One drawn for the right foot cannot be mirrored: a place that would need it
-    // is refused, by the command for many glyphs too.
+    // Left and right foot, then right and left head.
     let (left, right) = (CornerAlignment::Left, CornerAlignment::Right);
     let cases = [
-        ("_corner.serif", 0, "baseline", "left", Some((false, left))),
-        ("_corner.serif", 1, "baseline", "right", Some((true, right))),
-        ("_corner.serif", 2, "capHeight", "right", Some((false, left))),
-        ("_corner.serif", 3, "capHeight", "left", Some((true, right))),
-        ("_corner.right", 0, "baseline", "left", None),
-        ("_corner.right", 1, "baseline", "right", Some((false, right))),
-        ("_corner.right", 2, "capHeight", "right", None),
-        ("_corner.right", 3, "capHeight", "left", Some((false, right))),
+        ("_corner.serif", 0, "baseline", "left", (false, left)),
+        ("_corner.serif", 1, "baseline", "right", (true, right)),
+        ("_corner.serif", 2, "capHeight", "right", (false, left)),
+        ("_corner.serif", 3, "capHeight", "left", (true, right)),
+        ("_corner.right", 0, "baseline", "left", (true, left)),
+        ("_corner.right", 1, "baseline", "right", (false, right)),
+        ("_corner.right", 2, "capHeight", "right", (true, left)),
+        ("_corner.right", 3, "capHeight", "left", (false, right)),
     ];
     for (shape, node, height, side, wanted) in cases {
         let one = json!({"glyph": "I", "layer": "light", "points": [[0, node]], "corner": shape, "mirrored": "auto", "matchLayers": true});
         let many = json!({"shape": shape, "height": height, "side": side, "glyphs": ["I"]});
-        let Some(wanted) = wanted else {
-            let e = run_err(&mut s, "cornerComponent.add", one);
-            assert!(e.contains(&format!("[0, {node}]: The shape is drawn for the other side")), "{shape} on node {node}: {e}");
-            let r = run(&mut s, "glyph.addShape", many);
-            assert_eq!((&r["glyphs"], &r["skipped"][0]["why"]), (&json!([]), &json!("rightOnly")), "{shape} on node {node}: {r}");
-            continue;
-        };
         for (id, p) in [("cornerComponent.add", one), ("glyph.addShape", many)] {
             run(&mut s, id, p);
             for master in MASTERS {
@@ -920,9 +908,8 @@ fn a_corner_added_to_a_node_can_mirror_itself() {
             run(&mut s, "edit.undo", json!({}));
         }
     }
-    // One place that is refused takes the others with it; by the word of the user it is mirrored all the same.
+    // By the word of the user it is mirrored or not, wherever it stands.
     let p = |mirrored: Value| json!({"glyph": "I", "layer": "light", "points": [[0, 1], [0, 0]], "corner": "_corner.right", "mirrored": mirrored});
-    run_err(&mut s, "cornerComponent.add", p(json!("auto")));
     for (word, scale) in [(true, -1.0), (false, 1.0)] {
         run(&mut s, "cornerComponent.add", p(json!(word)));
         assert!(corners(&s, "I", "light").iter().all(|c| c.scale.x == scale));

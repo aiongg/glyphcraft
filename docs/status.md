@@ -39,9 +39,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   `file.exportWebPage` (`crates/engine-export/src/cmd/web_page.rs`) and the option "Test page for the web" in Export. To try: Safari with fonts from the disk, the list for more than nine
   styles, the text field that grows.
 - **ENG.1 (one shape in many glyphs): engine part done.** `glyph.shapePlaces` and `glyph.addShape`
-  (`crates/engine-drawing/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window, and
-  mirroring a corner glyph that is drawn for the right foot (the fitting in
-  `crates/model/src/corner.rs` would cut the stem at the wrong place, so both commands refuse it there).
+  (`crates/engine-drawing/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window.
 - **ENG.2 (a shared shape made of what is drawn): on branch `eng-make`, not built or tested yet.** `cornerComponent.fromSelection` and
   `capComponent.fromSelection` (`crates/engine-drawing/src/cmd/make_shape.rs`, geometry in `drawn_shape.rs`), and
   `glyph.componentFromSelection` (`make_component.rs`), which links equal drawings and gives an accent its name and anchors.

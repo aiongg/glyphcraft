@@ -438,7 +438,7 @@ impl<'f> Making<'f> {
             let hint = match self.kind {
                 Kind::Corner => {
                     let mut hint = CornerHint { alignment: alignment(run.leaves), ..CornerHint::new(name, run.shape, node) };
-                    if mirrored(for_right, run.leaves).map_err(|why| part.unfit(why.reason()))? {
+                    if mirrored(for_right, run.leaves) {
                         hint.scale.x = -1.0;
                     }
                     hint.to_hint()

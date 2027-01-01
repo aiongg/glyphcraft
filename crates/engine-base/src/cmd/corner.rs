@@ -354,23 +354,19 @@ impl Copied {
     /// stroke there as it stood where it was copied, so a serif from a left foot is mirrored on a right one. A corner whose own
     /// place says nothing is turned as `cornerComponent.add` with `mirrored: "auto"` turns it. `for_right` is [`drawn_for_right`]
     /// for the master.
-    fn on(&self, target: CornerTarget, to: Option<bool>, for_right: bool) -> std::result::Result<CornerHint, &'static str> {
+    fn on(&self, target: CornerTarget, to: Option<bool>, for_right: bool) -> CornerHint {
         let mut corner = CornerHint { target, ..self.corner.clone() };
-        let Some(to) = to.filter(|to| self.leaves != Some(*to)) else { return Ok(corner) };
-        if for_right && to {
-            return Err("the shape is drawn for the other side and cannot be mirrored");
-        }
+        let Some(to) = to.filter(|to| self.leaves != Some(*to)) else { return corner };
         match self.leaves {
             Some(_) => corner.alignment = swapped(corner.alignment),
             None if matches!(corner.alignment, CornerAlignment::Left | CornerAlignment::Right) => corner.alignment = alignment(to),
             None => {}
         }
-        // Mirrored where the level edge ends at the node.
-        let flips = self.leaves.is_some() || (corner.scale.x < 0.0) == to;
-        if flips && !for_right {
+        // Where its own place says nothing, it is mirrored at the foot it is not drawn for.
+        if self.leaves.is_some() || (corner.scale.x < 0.0) != (for_right == to) {
             corner.scale.x = -corner.scale.x;
         }
-        Ok(corner)
+        corner
     }
 }
 
@@ -477,8 +473,7 @@ fn paste_on(p: &Params, font: &mut Font, t: &Targets, copied: &[Copied], points:
             let target = node_target(p, l, &mut segments, shape, node)?;
             let Some(source) = copied.get(k).or(copied.first()) else { continue };
             let for_right = for_right.get(&source.corner.name).copied().unwrap_or(false);
-            let corner =
-                source.on(target, leaves.get(k).copied().flatten(), for_right).map_err(|why| p.bad(format!("`points`: [{shape}, {node}]: {why}")))?;
+            let corner = source.on(target, leaves.get(k).copied().flatten(), for_right);
             let (i, _) = put(p, &mut l.info.hints, &mut targets, &corner)?;
             if !corners.contains(&i) {
                 corners.push(i);

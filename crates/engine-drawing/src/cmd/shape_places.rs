@@ -9,14 +9,13 @@
 //! - What is drawn at a corner counts as one drawing where it has the same nodes in every layer ([`Spot::unlike`]).
 //! - The layers that take part are the first master that is drawn and the layers that blend with it and are built the same.
 //!   The others are listed in `skipped`.
-//! - A corner shape is drawn for the left foot of a stem. The right foot and the left head are its mirror image, and the
-//!   shape is mirrored there. The alignment goes by the corner alone: the shape turns with the level edge, so a serif stands
+//! - A corner shape is drawn for the left foot of a stem or for the right one. The right foot and the left head are the mirror
+//!   image of the left foot, and the shape is mirrored where it is drawn for the other one ([`mirrored`]). The alignment goes by the corner alone: the shape turns with the level edge, so a serif stands
 //!   flat under a leaning stem.
 //! - Components are ink: a stem that a component's arm joins has no free corner there. Only the glyph's own nodes take a shape,
 //!   and each corner is tested for ink on every layer that takes part.
 //! - A place is free when the shape was hung and fitted there on every layer. The command leaves the hints of the same
 //!   try ([`Planner::hung`]).
-//! - A shape drawn for the right foot goes only where it need not be mirrored ([`mirrored`]).
 //! - On a path that runs clockwise around the ink no scale puts a shape right: such a corner is no place.
 
 pub use glyphcraft_engine_base::cmd::shape_places::*;
@@ -181,8 +180,6 @@ pub(super) enum Why {
     TwoPaths,
     Short,
     NoShape,
-    /// The shape is drawn for the right foot, and the corner is the mirror image of one.
-    RightOnly,
     Unfitted,
     Full,
     /// A drawing cannot give way: another layer would no longer match this one.
@@ -219,7 +216,6 @@ impl Why {
             Why::TwoPaths => "twoPaths",
             Why::Short => "short",
             Why::NoShape => "noShape",
-            Why::RightOnly => "rightOnly",
             Why::Unfitted => "unfitted",
             Why::Full => "full",
             Why::Unmatched => "unmatched",
@@ -252,7 +248,6 @@ impl Why {
             Why::TwoPaths => "The two corners are on different paths",
             Why::Short => "The stem end is too short for the shape",
             Why::NoShape => "The shape is not drawn in this master",
-            Why::RightOnly => "The shape is drawn for the other side and cannot be mirrored",
             Why::Unfitted => "The shape cannot be fitted there",
             Why::Full => "The layer has no room for more hints",
             Why::Unmatched => "What is drawn there stays, or another layer would no longer match this one",
@@ -444,7 +439,7 @@ impl Place {
             Kind::Corner => {
                 let scale = used.map_or(Vec2::new(1.0, 1.0), |u| u.scale);
                 let for_right = planner.sizes.get(master).copied().flatten().is_some_and(|s| s.for_right);
-                let scale = Vec2::new(if mirrored(for_right, self.leaves).ok()? { -scale.x } else { scale.x }, scale.y);
+                let scale = Vec2::new(if mirrored(for_right, self.leaves) { -scale.x } else { scale.x }, scale.y);
                 // Never the source's: turned by both strokes or by none, the shape points elsewhere at other corners.
                 CornerHint { scale, alignment: alignment(self.leaves), ..CornerHint::new(name, self.path, node) }.to_hint()
             }
@@ -490,15 +485,10 @@ pub(super) fn taking_part<'g>(font: &Font, glyph: &'g Glyph, own: &'g Layer) -> 
     (take, skipped)
 }
 
-/// Whether a corner shape is mirrored at such a corner. One drawn for the right foot (`for_right`) stands only where it need
-/// not be: the fitting, like that of the reference compilers, takes the start of a corner's path for its end on the stem, and
-/// would cut the stem at the wrong place.
-pub(super) fn mirrored(for_right: bool, leaves: bool) -> std::result::Result<bool, Why> {
-    match (for_right, leaves) {
-        (true, true) => Err(Why::RightOnly),
-        (true, false) => Ok(false),
-        (false, leaves) => Ok(!leaves),
-    }
+/// Whether a corner shape is mirrored at a corner whose level edge begins there (`leaves`), as at a left foot, or ends there:
+/// where it is drawn for the other one (`for_right`: for the right foot).
+pub(super) fn mirrored(for_right: bool, leaves: bool) -> bool {
+    for_right == leaves
 }
 
 /// How the source glyph uses the shape in one master.
@@ -1000,7 +990,7 @@ impl<'f> Planner<'f> {
                 Kind::Corner => "right",
             },
             leaves: first.leaves,
-            mirrored: self.wanted.kind == Kind::Corner && mirrored(for_right, first.leaves).unwrap_or(true),
+            mirrored: self.wanted.kind == Kind::Corner && mirrored(for_right, first.leaves),
             state: State::Free,
             detail: None,
             width: spot.width,
@@ -1073,7 +1063,6 @@ impl<'f> Planner<'f> {
         match (self.wanted.kind, seats, spot.corners.as_slice()) {
             (Kind::Cap, [first, _], [_, second]) if plain && first.next != second.node => return Err(Why::Between),
             (Kind::Corner, [own], [corner]) => {
-                mirrored(size.for_right, corner.leaves)?;
                 if !plain {
                     return Ok(out);
                 }

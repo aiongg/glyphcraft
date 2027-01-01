@@ -728,9 +728,9 @@ fn a_shape_that_draws_the_same_is_used_again() {
     assert_eq!(made(&mut s, json!({"glyph": "l", "points": left})), is("_corner.l.001", true));
 }
 
-/// A shape drawn by hand for the right foot stands on a right foot only.
+/// A shape drawn by hand for the right foot is found again on either foot.
 #[test]
-fn a_shape_for_the_right_foot_is_used_where_it_can_be() {
+fn a_shape_for_the_right_foot_is_used_on_both() {
     let mut s = changed(&[("l", foot), ("_corner.r", foot)], |font| {
         for ((_, m), layer) in MASTERS.iter().zip(&mut font.glyph_mut("_corner.r").unwrap().layers) {
             let nodes = [(-10.0, 0.0), (m.reach, 0.0), (m.reach, m.high), (0.0, m.high)];
@@ -738,13 +738,10 @@ fn a_shape_for_the_right_foot_is_used_where_it_can_be() {
         }
     });
     let was = outlines(&s, "l");
-    let r = run(&mut s, CORNER, json!({"glyph": "l", "points": points(&[6, 7, 0])}));
-    assert_eq!((&r["name"], &r["created"]), (&json!("_corner.l"), &json!(true)), "{r}");
-    assert_eq!(outlines(&s, "l"), was);
-    run(&mut s, "edit.undo", json!({}));
-    let r = run(&mut s, CORNER, json!({"glyph": "l", "points": points(&[1, 2, 3])}));
-    assert_eq!((&r["name"], &r["created"], &r["linked"]), (&json!("_corner.r"), &json!(false), &json!(0)), "{r}");
-    assert!(r["notLinked"][0]["reason"].as_str().unwrap().contains("other side"), "{r}");
-    assert_eq!(r["notLinked"][0]["nodes"], json!([[0, 6], [0, 0]]));
-    assert_eq!(outlines(&s, "l"), was);
+    for drawn in [[6, 7, 0], [1, 2, 3]] {
+        let r = run(&mut s, CORNER, json!({"glyph": "l", "points": points(&drawn)}));
+        assert_eq!((&r["name"], &r["created"], &r["linked"]), (&json!("_corner.r"), &json!(false), &json!(1)), "{r}");
+        assert_eq!(outlines(&s, "l"), was);
+        run(&mut s, "edit.undo", json!({}));
+    }
 }

@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Corner Component",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), points?: [[shape, node]], extraNodes?: [[x, y]], corner: name, mirrored?: bool | \"auto\" (default false), matchLayers?: bool} attaches the corner glyph `corner` (its name starts with _corner.) to each node in `points` and to each extra node in `extraNodes`, unscaled and aligned left. A corner glyph is drawn for the left foot of a stem; with `mirrored` true it is mirrored on the nodes in `points`, and with \"auto\" on those that are a right foot or a left head: a level edge meets a steep one there, and the shape as drawn would turn away from the stem. With either it is aligned to the level edge: left where that edge begins at the node, right where it ends there. A corner glyph whose path runs from the level edge to the stem is drawn for the right foot; it cannot be mirrored, so \"auto\" refuses it on a left foot and a right head. `mirrored` leaves extra nodes as they are. A node needs a segment on each side: an off-curve node or the end of an open path is refused. An extra node is where segments of the layer's paths cross: a point within 1 unit of two segments and more than 1 unit from their end nodes; at most 64. A node that already holds a corner gets the new one in its place. A corner that would reach past the end of a side of its node, alone or with the corner at the other end of that side, is refused and nothing changes. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the corner also goes onto the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types (extra nodes stay on this layer); the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, corners: [hint indices], added: count, replaced: count, warning?: why the layer's corners cannot be fitted, selection: {glyph, layer, corners}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), points?: [[shape, node]], extraNodes?: [[x, y]], corner: name, mirrored?: bool | \"auto\" (default false), matchLayers?: bool} attaches the corner glyph `corner` (its name starts with _corner.) to each node in `points` and to each extra node in `extraNodes`, unscaled and aligned left. A corner glyph is drawn for the left foot of a stem; with `mirrored` true it is mirrored on the nodes in `points`, and with \"auto\" on those that are a right foot or a left head: a level edge meets a steep one there, and the shape as drawn would turn away from the stem. With either it is aligned to the level edge: left where that edge begins at the node, right where it ends there. A corner glyph whose path runs from the level edge to the stem is drawn for the right foot; \"auto\" mirrors it on a left foot and a right head instead. `mirrored` leaves extra nodes as they are. A node needs a segment on each side: an off-curve node or the end of an open path is refused. An extra node is where segments of the layer's paths cross: a point within 1 unit of two segments and more than 1 unit from their end nodes; at most 64. A node that already holds a corner gets the new one in its place. A corner that would reach past the end of a side of its node, alone or with the corner at the other end of that side, is refused and nothing changes. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the corner also goes onto the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types (extra nodes stay on this layer); the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, corners: [hint indices], added: count, replaced: count, warning?: why the layer's corners cannot be fitted, selection: {glyph, layer, corners}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             add
         )
@@ -151,14 +151,14 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     // Settled on this layer and repeated on the others, as every choice of a matched edit is.
     let leaves = turn.level_edges(t.resolve(s.font()?)?.layer, &points);
     let (corners, added, replaced) = s.edit("Add Corner Component", |font| {
-        let turns = turn.of(&p, font, &t, &name, &points, &leaves)?;
+        let turns = turn.of(font, &t, &name, &leaves)?;
         let before = corner::overreaching(font, t.resolve(font)?.layer);
         let out = t.edit_layer(font, |l| add_corners(&p, l, &name, &points, &turns, &extra))?;
         refuse_overreach(&p, &before, &corner::overreaching(font, t.resolve(font)?.layer))?;
         if let Some(plan) = &plan {
             // Crossings lie elsewhere on each layer: only the nodes are matched.
             plan.apply_targets(font, &p, &t, |font, at| {
-                let turns = turn.of(&p, font, at, &name, &points, &leaves)?;
+                let turns = turn.of(font, at, &name, &leaves)?;
                 let before = corner::overreaching(font, at.resolve(font)?.layer);
                 at.edit_layer(font, |l| add_corners(&p, l, &name, &points, &turns, &[]).map(|_| ()))?;
                 refuse_overreach(&p, &before, &corner::overreaching(font, at.resolve(font)?.layer))
@@ -208,22 +208,19 @@ impl Turn {
         points.iter().map(|&(shape, node)| level_edge_leaves(segments.of(layer, shape), node)).collect()
     }
 
-    /// How the corner glyph `name` is put on each of `points` on the layer of `t`, by the way it is drawn in that master. An
-    /// error where it would have to be mirrored by itself and cannot be.
-    fn of(self, p: &Params, font: &Font, t: &Targets, name: &str, points: &[(usize, usize)], leaves: &[Option<bool>]) -> Result<Vec<Turned>> {
+    /// How the corner glyph `name` is put on each node of [`Turn::level_edges`] on the layer of `t`, by the way it is drawn in
+    /// that master.
+    fn of(self, font: &Font, t: &Targets, name: &str, leaves: &[Option<bool>]) -> Result<Vec<Turned>> {
         if self == Turn::AsDrawn {
-            return Ok(vec![AS_DRAWN; points.len()]);
+            return Ok(vec![AS_DRAWN; leaves.len()]);
         }
         let for_right = drawn_for_right(font, name, &t.resolve(font)?.layer.master);
-        let turned = |(&(shape, node), &leaves): (&(usize, usize), &Option<bool>)| match (self, leaves) {
-            (Turn::Auto, None) => Ok(AS_DRAWN),
-            (Turn::Auto, Some(leaves)) => match mirrored(for_right, leaves) {
-                Ok(mirrored) => Ok((mirrored, alignment(leaves))),
-                Err(why) => Err(p.bad(format!("`points`: [{shape}, {node}]: {}", why.reason()))),
-            },
-            (_, leaves) => Ok((true, leaves.map_or(CornerAlignment::Left, alignment))),
+        let turned = |&leaves: &Option<bool>| match (self, leaves) {
+            (Turn::Auto, None) => AS_DRAWN,
+            (Turn::Auto, Some(leaves)) => (mirrored(for_right, leaves), alignment(leaves)),
+            (_, leaves) => (true, leaves.map_or(CornerAlignment::Left, alignment)),
         };
-        points.iter().zip(leaves).map(turned).collect()
+        Ok(leaves.iter().map(turned).collect())
     }
 }
 
