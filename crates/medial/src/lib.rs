@@ -111,6 +111,12 @@ const SMOOTH: f64 = 0.035;
 /// is no more than this many times longer one way than the other.
 const DOT: (f64, f64) = (0.25, 1.7);
 
+/// Two edges are the sides of a stroke when there is ink halfway between them, at least this part of their distance wide, square
+/// to it: less, and they are its two ends.
+const SQUARE_TO: f64 = 0.7;
+/// The part of the width of a letter that its one upright stroke fills at least, as in a sans I: see [`lone`].
+const LONE: f64 = 0.9;
+
 /// Weights of the equations.
 const RIB: f64 = 6.0;
 const TURN: f64 = 12.0;
@@ -174,6 +180,8 @@ pub struct Kept {
     pub points: Vec<Vec<Point>>,
     /// The part of the asked thickness the strokes got: 1 all of it, 0 none, which is plain scaling.
     pub share: f64,
+    /// How much wider than plain scaling makes it the drawing is: only one of a single upright stroke ([`lone`]), as much on both sides.
+    pub wider: f64,
 }
 
 // ── The drawing ─────────────────────────────────────────────────────────────────────────────────
@@ -346,9 +354,11 @@ fn drawing(contours: &[Contour]) -> Result<Drawing, Error> {
         }
         let mut list = pieces(contour, base);
         list.retain(|piece| {
-            let still = piece.c.len() == 2 && piece.end(&d.points, false).distance(piece.end(&d.points, true)) <= 0.01;
-            if still && let [a, b] = piece.c.as_slice() {
-                d.joined.push((a.a, b.a));
+            // A line or a curve without length.
+            let start = piece.end(&d.points, false);
+            let still = piece.c.iter().all(|c| c.w == 0.0 && at(&d.points, c.a).distance(start) <= 0.01);
+            if still {
+                d.joined.extend(piece.c.iter().zip(piece.c.iter().skip(1)).map(|(a, b)| (a.a, b.a)));
             }
             !still
         });
@@ -534,6 +544,21 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, counter: f64, wh
         let length = from.distance(to);
         !d.fused.is_empty() && chord(k) < length && chord(other) < length && (ends_in_ink(k, from, -n) || ends_in_ink(other, to, n))
     };
+    // Whether `length` from `p` along `n` is how long a stroke is, as from the cut end of a flag to the far side of the stem it
+    // is on. Kept, it would push the rest of the letter away.
+    let endwise = |p: Point, n: Vec2, length: f64| {
+        let middle = p + n * (length / 2.0);
+        if !inked(&fine, middle) {
+            return true;
+        }
+        let ink = |way: Vec2| {
+            let hits = fine.iter().filter_map(|f| hit(middle, way, f.a, f.b)).map(|(l, _)| l).filter(|l| *l > 0.0 && *l < length);
+            // Where another path only runs through the ink, the ink goes on.
+            hits.filter(|l| !inked(&fine, middle + way * (l + 1.0))).fold(length, f64::min)
+        };
+        let side = Vec2::new(-n.y, n.x);
+        ink(side) + ink(-side) < SQUARE_TO * length
+    };
     // How far the line faces against `n`: -1 squarely.
     let opposed = |f: &Fine, n: Vec2| {
         let e = f.b - f.a;
@@ -584,6 +609,7 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, counter: f64, wh
             if let Some((length, on, f)) = found
                 && let Some(to) = other(f, on)
                 && !lengthwise((k, p), (f.piece, value(&d.points, &to)), n)
+                && !(whites && endwise(p, n, length))
             {
                 let dir = Vec2::new(n.x / s.x, n.y / s.y).normalize();
                 // The white that begins at `from` and goes `way`, up to the next stroke, however far that is.
@@ -977,7 +1003,20 @@ fn in_place(d: &Drawing, s: Vec2, serif: impl Fn(&Piece) -> bool) -> Vec<Row> {
     rows
 }
 
-/// The places of the nodes of `d` scaled by `s`, with `shares` of the strokes kept.
+/// The ribs of the one upright stroke that is all there is of the letter from left to right, as in a sans I, a bar or an i; none
+/// for any other. Its sides are the letter's left and right, which are held for other letters. A dot is no such stroke.
+fn lone<'a>(d: &Drawing, flat: &[&Piece], ribs: &'a [Pair], dots: &[BTreeSet<usize>], feet: &[BTreeSet<usize>]) -> Vec<&'a Pair> {
+    let lines: Vec<(Point, Point)> = d.contours.iter().flat_map(|list| flattened(d, list)).collect();
+    let [left, bottom, right, top] = bounds_of(&lines);
+    if !feet.is_empty() || top - bottom <= DOT.1 * (right - left) {
+        return Vec::new();
+    }
+    let of_dot = |k: usize| flat.get(k).is_some_and(|piece| dots.iter().any(|dot| piece.nodes().all(|i| dot.contains(&i))));
+    ribs.iter().filter(|r| r.normal.x.abs() > 0.9 && r.length >= LONE * (right - left) && !of_dot(r.piece)).collect()
+}
+
+/// The places of the nodes of `d` scaled by `s`, with `shares` of the strokes kept. The stroke of `lone` ribs is as wide as its
+/// share, around its place.
 #[allow(clippy::too_many_arguments)]
 fn settle(
     d: &Drawing,
@@ -987,7 +1026,7 @@ fn settle(
     s: Vec2,
     short: f64,
     shares: Shares,
-    (standing, em): (&BTreeSet<usize>, f64),
+    (standing, lone, em): (&BTreeSet<usize>, &[&Pair], f64),
 ) -> Result<Vec<Point>, Error> {
     let plain: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
     let serif = |piece: &Piece| feet.iter().any(|f| piece.nodes().all(|i| f.contains(&i)));
@@ -1074,7 +1113,12 @@ fn settle(
             *b = (b.0.min(v), b.1.max(v));
         }
     }
-    for (k, (low, high)) in bounds.iter().enumerate() {
+    for r in lone {
+        let terms = r.from.iter().chain(&r.to).map(|&(i, k)| (2 * i, 0.5 * k)).collect();
+        rows.push(row(terms, 0.5 * s.x * (value(&d.points, &r.from).x + value(&d.points, &r.to).x), EDGE));
+    }
+    let boxed = |k: usize| k == 1 || lone.is_empty();
+    for (k, (low, high)) in bounds.iter().enumerate().filter(|(k, _)| boxed(*k)) {
         for &i in &d.on {
             let v = axis(at(&d.points, i), k);
             if v - low < 0.5 || high - v < 0.5 {
@@ -1118,7 +1162,7 @@ fn settle(
                 short_legs.insert(i);
             }
         }
-        for (k, (low, high)) in bounds.iter().enumerate() {
+        for (k, (low, high)) in bounds.iter().enumerate().filter(|(k, _)| boxed(*k)) {
             let scale = if k == 0 { s.x } else { s.y };
             for &i in &d.on {
                 let v = axis(at(&x, i), k);
@@ -1182,7 +1226,7 @@ fn standing(d: &Drawing, heights: &[f64], em: f64) -> BTreeSet<usize> {
 }
 
 /// Makes the edges that were level or upright exactly so again: their nodes take one height or place, that of `plain` where
-/// one of them is `held` there, with their handles.
+/// one of them is `held` there, with their handles. Nodes that lay on one another do too.
 fn square(d: &Drawing, held: impl Fn(usize, usize) -> bool, plain: &[Point], x: &mut [Point]) {
     let axis = |p: Point, k: usize| if k == 0 { p.x } else { p.y };
     for k in [0, 1] {
@@ -1209,6 +1253,17 @@ fn square(d: &Drawing, held: impl Fn(usize, usize) -> bool, plain: &[Point], x: 
             {
                 line.extend(end);
             }
+        }
+        for &(a, b) in &d.joined {
+            let mut whole = vec![a, b];
+            lines.retain_mut(|line| {
+                let meets = line.contains(&a) || line.contains(&b);
+                if meets {
+                    whole.append(line);
+                }
+                !meets
+            });
+            lines.push(whole);
         }
         let mut moves: Vec<(usize, f64)> = Vec::new();
         for line in &lines {
@@ -1318,7 +1373,8 @@ fn dots(d: &Drawing, em: f64) -> Vec<BTreeSet<usize>> {
 }
 
 /// Gives each dot its own form in the size `shares` around its place in `plain`, and no more room than the letter has there.
-fn keep_dots(d: &Drawing, dots: &[BTreeSet<usize>], plain: &[Point], shares: Vec2, x: &mut [Point]) {
+/// Over a `lone` stroke it gets as much wider as that.
+fn keep_dots(d: &Drawing, dots: &[BTreeSet<usize>], plain: &[Point], shares: Vec2, lone: bool, x: &mut [Point]) {
     let axis = |p: Point, k: usize| if k == 0 { p.x } else { p.y };
     for (k, share) in [(0, shares.x), (1, shares.y)] {
         let span = |points: &[Point], of: &dyn Fn(usize) -> bool| {
@@ -1333,15 +1389,25 @@ fn keep_dots(d: &Drawing, dots: &[BTreeSet<usize>], plain: &[Point], shares: Vec
             if !size.is_finite() || size <= 0.0 || high <= low {
                 continue;
             }
+            let middle = (plain_from + plain_to) / 2.0;
             // Where the letter ends with the dot, it still does.
             let (first, last) = (plain_from - low < 0.5, high - plain_to < 0.5);
-            let now = if first && last { high - low } else { (size * share).min(high - low) };
-            let start = if first {
+            let free = lone && k == 0;
+            let now = if free {
+                size * share
+            } else if first && last {
+                high - low
+            } else {
+                (size * share).min(high - low)
+            };
+            let start = if free {
+                middle - now / 2.0
+            } else if first {
                 low
             } else if last {
                 high - now
             } else {
-                ((plain_from + plain_to - now) / 2.0).min(high - now).max(low)
+                (middle - now / 2.0).min(high - now).max(low)
             };
             for &i in dot {
                 if let Some(to) = x.get_mut(i) {
@@ -1382,7 +1448,7 @@ fn placed(contours: &[Contour], points: &[Point]) -> Vec<Contour> {
 }
 
 fn kept(contours: &[Contour], share: f64) -> Kept {
-    Kept { points: contours.iter().map(|c| c.nodes.iter().map(|n| n.point).collect()).collect(), share }
+    Kept { points: contours.iter().map(|c| c.nodes.iter().map(|n| n.point).collect()).collect(), share, wider: 0.0 }
 }
 
 fn check_scaling(s: &Scaling) -> Result<(), Error> {
@@ -1558,24 +1624,32 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     let (left, right) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).x), b.1.max(at(&d.points, i).x)));
     let near = |a: f64, b: f64| (a - b).abs() < 0.5;
     let standing = standing(&d, &scaling.heights, scaling.em);
+    let lone = lone(&d, &flat, &found.ribs, &dots, &feet);
     let held = |i: usize, k: usize| {
         let p = at(&d.points, i);
         if k == 0 {
-            return near(p.x, left) || near(p.x, right);
+            return lone.is_empty() && (near(p.x, left) || near(p.x, right));
         }
         near(p.y, 0.0) || near(p.y, bottom) || near(p.y, top) || standing.contains(&i)
     };
-    untangled(plain, &d, scaling.em, s, Vec2::new(shares.upright, shares.level), |now| {
+    let mut kept = untangled(plain, &d, scaling.em, s, Vec2::new(shares.upright, shares.level), |now| {
         let shares = Shares { upright: now.x, level: now.y, ..shares };
-        let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&standing, scaling.em))?;
-        keep_dots(&d, &dots, &plain_points, now, &mut points);
+        let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&standing, &lone, scaling.em))?;
+        keep_dots(&d, &dots, &plain_points, now, !lone.is_empty(), &mut points);
         if closed(&d, &found.whites, s, scaling.em, &points) || bent(&d, &flat, &anew, s, scaling.em, &points) {
             return Ok(None);
         }
         square(&d, held, &plain_points, &mut points);
         smooth(&d, &mut points);
         Ok(Some(placed(contours, &points)))
-    })
+    })?;
+    if !lone.is_empty() {
+        let places = contours.iter().zip(&kept.points).filter(|(c, _)| c.closed).flat_map(|(c, points)| c.nodes.iter().zip(points));
+        let (from, to) =
+            places.filter(|(node, _)| node.on_curve()).fold((f64::INFINITY, f64::NEG_INFINITY), |b, (_, p)| (b.0.min(p.x), b.1.max(p.x)));
+        kept.wider = Some(to - from - s.x * (right - left)).filter(|by| by.is_finite()).unwrap_or(0.0);
+    }
+    Ok(kept)
 }
 
 /// The middle one of `values`, each counted as long as its `weight`.
