@@ -146,19 +146,17 @@ fn came_apart(was: &Glyph, now: &Glyph, reach: &Reach) -> bool {
 /// The glyphs of `next` in which a path that was locked in `before` is gone or drawn differently, on a layer that is still there, or
 /// kept the layers of `reach` from changing alike. Only glyphs `next` no longer shares with `before` are looked into; none are under [`PathRule::Changes`].
 pub fn changed_paths(next: &Font, before: &Font, rule: PathRule, reach: &Reach) -> Vec<String> {
-    let (new, old) = (next.glyphs.as_arcs(), before.glyphs.as_arcs());
-    if rule == PathRule::Changes || std::ptr::eq(new, old) {
+    if rule == PathRule::Changes || std::ptr::eq(next.glyphs.as_arcs(), before.glyphs.as_arcs()) {
         return Vec::new();
     }
-    let changed = |now: &Glyph| -> Option<bool> {
-        let was = before.glyph(&now.name).filter(|was| !std::ptr::eq(&***was, now))?;
+    let changed = |now: &Glyph, was: &Glyph| {
         let redrawn = was.layers.iter().any(|was| {
             let now = now.layers.iter().find(|now| now.id == was.id);
             now.is_some_and(|now| [LayerSide::Foreground, LayerSide::Background].into_iter().any(|side| !keeps_locked(was, now, side)))
         });
-        Some(redrawn || came_apart(was, now, reach))
+        redrawn || came_apart(was, now, reach)
     };
-    new.iter().filter(|now| changed(now) == Some(true)).map(|now| now.name.clone()).collect()
+    next.glyphs.changed_since(&before.glyphs).filter(|(now, was)| was.is_some_and(|was| changed(now, was))).map(|(now, _)| now.name.clone()).collect()
 }
 
 /// Whether every path locked in `was` is drawn the same in `now`.
@@ -194,8 +192,8 @@ pub fn changed_held(next: &Font, before: &Font) -> Vec<(String, String)> {
         return Vec::new();
     }
     let mut changed = Vec::new();
-    for now in next.glyphs.as_arcs() {
-        let Some(was) = before.glyph(&now.name).filter(|was| !Arc::ptr_eq(was, now)) else { continue };
+    for (now, was) in next.glyphs.changed_since(&before.glyphs) {
+        let Some(was) = was else { continue };
         for was in was.layers.iter().filter(|layer| layer.is_held()) {
             let Some(layer) = now.layers.iter().find(|layer| layer.id == was.id) else { continue };
             // Without its mark it was unlocked.
@@ -212,8 +210,8 @@ pub const KEPT_VERSION: &str = "a kept version can't be changed";
 
 /// Whether the kept version `id` of a glyph is another in `next` than in `before`.
 pub fn changes_version(next: &Font, before: &Font, id: &str) -> bool {
-    next.glyphs.as_arcs().iter().any(|now| {
-        let Some(was) = before.glyph(&now.name).filter(|was| !Arc::ptr_eq(was, now)) else { return false };
+    next.glyphs.changed_since(&before.glyphs).any(|(now, was)| {
+        let Some(was) = was else { return false };
         let kept = |glyph: &Glyph| glyph.layers.iter().find(|layer| layer.id == id && layer.is_version()).cloned();
         kept(was).is_some_and(|was| kept(now).is_some_and(|now| now != was))
     })

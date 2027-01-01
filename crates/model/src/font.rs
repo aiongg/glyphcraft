@@ -938,6 +938,25 @@ impl GlyphTable {
         self.position(name).and_then(|i| self.order.get(i))
     }
 
+    /// The glyphs that are not the very same in `before`, each with the one of its name there. Most keep their place, so only
+    /// the others are looked up by name.
+    pub fn changed_since<'a>(&'a self, before: &'a GlyphTable) -> impl Iterator<Item = (&'a Arc<Glyph>, Option<&'a Arc<Glyph>>)> {
+        self.order.iter().enumerate().filter_map(|(at, now)| {
+            if before.order.get(at).is_some_and(|was| Arc::ptr_eq(was, now)) {
+                return None;
+            }
+            let was = before.get(&now.name);
+            (!was.is_some_and(|was| Arc::ptr_eq(was, now))).then_some((now, was))
+        })
+    }
+
+    /// The glyphs of `before` whose names this one lacks.
+    pub fn gone_since<'a>(&'a self, before: &'a GlyphTable) -> impl Iterator<Item = &'a Arc<Glyph>> {
+        let all = if Arc::ptr_eq(&self.index, &before.index) { &[] } else { before.order.as_slice() };
+        let in_place = |at: usize, was: &Glyph| self.order.get(at).is_some_and(|now| now.name == was.name);
+        all.iter().enumerate().filter(move |(at, was)| !in_place(*at, was) && self.get(&was.name).is_none()).map(|(_, was)| was)
+    }
+
     /// Makes [`GlyphTable::find_by_code`] fast until the next change. For code that asks it for many characters without
     /// changing the font: building the index takes longer than one search.
     pub fn index_codes(&self) {

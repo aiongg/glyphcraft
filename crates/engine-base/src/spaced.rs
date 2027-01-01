@@ -49,8 +49,8 @@ pub(crate) fn mark(old: &Font, new: &mut Font, data: &GlyphData, put_back: &dyn 
         return;
     }
     let mut found: Vec<(String, Vec<String>)> = Vec::new();
-    for glyph in new.glyphs.as_arcs() {
-        let Some(was) = old.glyph(&glyph.name).filter(|was| !Arc::ptr_eq(was, glyph)) else { continue };
+    for (glyph, was) in new.glyphs.changed_since(&old.glyphs) {
+        let Some(was) = was else { continue };
         if put_back(&glyph.name) {
             continue;
         }
