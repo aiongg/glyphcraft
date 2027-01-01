@@ -120,7 +120,7 @@ pub(crate) fn attrs_dict(a: &ShapeAttrs, locked: bool, glyphs_version: u32) -> V
 
 /// Whether the key keeps this entry of a shape's extra.
 fn held(x: &ExtraEntry) -> bool {
-    x.family == Family::Native && ([CAP_AXIS, MASK_MODE].contains(&x.key.as_str()) && x.value.as_str().is_some() || nib::is_value(&x.key, &x.value))
+    x.family == Family::Native && ([CAP_AXIS, MASK_MODE].contains(&x.key.as_str()) && x.value.as_str().is_some() || nib::is_value(x.key.as_str(), &x.value))
 }
 
 /// The attributes the key has no form for, alone: the gradient, the shadows and the other stored
@@ -312,6 +312,7 @@ mod tests {
                 ..Default::default()
             };
             line.info.attrs.extra.insert(Family::Native, CAP_AXIS, Value::String(Str::new("x")));
+            nib::set(&mut line.info.attrs, nib::Nib { angle: 32.5, flat: true });
             let plain = Path::rect(200.0, 0.0, 300.0, 100.0);
             let mut mask = Path::rect(0.0, 0.0, 50.0, 50.0);
             mask.info.attrs = ShapeAttrs { mask: Some(1), fill: true, color: Some(ColorLabel::Index(3)), opacity: Some(0.5), ..Default::default() };

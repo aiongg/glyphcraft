@@ -1,14 +1,17 @@
 //! 20.2.3 Path: the stroke and the mask of the selected shapes, and the stroke's width at selected nodes. Each value is one
 //! step of Undo.
 
+use std::collections::HashMap;
+
 use egui::Id;
 use glyphcraft_kit::controls::{check, icon_button};
+use glyphcraft_kit::engine::model::nib::{self, Kind};
 use glyphcraft_kit::engine::model::node_width::{self, Pen};
 use glyphcraft_kit::engine::model::{Dimension, Family, Layer, Path, Shape, ShapeAttrs, width_points};
 use glyphcraft_kit::{Cx, Ui, Value, json, size};
 use glyphcraft_tools::node_facts::between_lines;
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
-use glyphcraft_widgets::fields::{Line, Num};
+use glyphcraft_widgets::fields::Num;
 
 use super::{shared, width};
 use crate::head::{GAP, NUMBER, plain_row, row, sign};
@@ -54,19 +57,31 @@ const POSITIONS: [&str; 3] = ["Left of the Line", "On the Line", "Right of the L
 const POSITION_ICONS: [&str; 3] = ["stroke-left", "stroke-center", "stroke-right"];
 const SHARES: [f64; 3] = [-100.0, 0.0, 100.0];
 
+/// What a path is drawn with: name, icon, and the engine's word for it.
+const TIPS: [(Kind, &str, &str, &str); 4] = [
+    (Kind::Off, "No Stroke", "gone", ""),
+    (Kind::Even, "Even Stroke", "tip-round", "even"),
+    (Kind::Oval, "Oval Nib", "nib-oval", "oval"),
+    (Kind::Flat, "Flat Nib", "nib-flat", "flat"),
+];
+
+/// How wide the strokes were that were selected last, by the ids of the masters: a new one begins so.
+pub type Widths = HashMap<String, f64>;
+
 type Read = fn(&ShapeAttrs) -> Option<u8>;
 /// The ends of an open path: name, icon, the command's parameter, and where it is stored.
 const ENDS: [(&str, &str, &str, Read); 2] =
     [("Start", "node-start", "capStart", |attrs| attrs.line_cap_start), ("End", "node-end", "capEnd", |attrs| attrs.line_cap_end)];
 
-pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
+pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, last: &mut Widths) {
     let paths: Vec<&Path> = chosen.paths.iter().filter_map(|at| path(chosen.shapes, *at)).collect();
     let target = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "shapes": chosen.paths});
     let set = |command: &'static str, more: Value| cx.run(command, with(target.clone(), more));
     if !chosen.whole {
         kinds(ui, cx, chosen);
     }
-    stroke(ui, &paths, chosen.whole, &set, &|ui| add_point(ui, cx, chosen));
+    remember(cx, chosen, last);
+    stroke(ui, &paths, chosen.whole, last, &set, &|ui| add_point(ui, cx, chosen));
     widths(ui, cx, chosen);
     if !chosen.whole {
         return;
@@ -82,18 +97,39 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
     }
 }
 
-/// The field of shapes without a stroke: a number gives them one.
-fn no_stroke(ui: &mut Ui, set: &dyn Fn(&'static str, Value)) {
-    row(ui, "stroke-width", "Stroke Width", |ui| {
-        let width = ui.available_width();
-        if let Some(words) = Line::new("Stroke Width", Some("")).gray("No stroke").show(ui, width)
-            && let Ok(new) = words.trim().replace(',', ".").parse::<f64>()
-            && new > 0.0
-            && new.is_finite()
+/// Keeps the width of the selected stroke, in each master.
+fn remember(cx: &Cx<'_>, chosen: &Chosen<'_>, last: &mut Widths) {
+    let (Some(at), Some(glyph)) = (chosen.paths.first(), cx.font().and_then(|font| font.glyph(chosen.glyph))) else { return };
+    for layer in glyph.layers.iter().filter(|layer| layer.id == layer.master) {
+        let width = path(&layer.shapes, *at).filter(|path| Kind::of(&path.info.attrs) != Kind::Off);
+        if let Some(width) = width.and_then(|path| path.info.attrs.stroke_width.as_ref()?.number())
+            && last.get(&layer.master) != Some(&width)
         {
-            set("path.setStroke", json!({"width": new}));
+            last.insert(layer.master.clone(), width);
+        }
+    }
+}
+
+/// Without a stroke, an even one, an oval nib or a flat one, in every master that matches; then the angle of a nib.
+fn tip(ui: &mut Ui, paths: &[&Path], now: Option<Kind>, last: &Widths, set: &dyn Fn(&'static str, Value)) {
+    plain_row(ui, size::control(), |ui| {
+        let pressed = now.and_then(|now| TIPS.iter().position(|tip| tip.0 == now));
+        let tabs = Tabs::new("Stroke", &TIPS.map(|tip| tip.1), pressed).icons(&TIPS.map(|tip| tip.2)).each(SEGMENT).show(ui);
+        match tabs.and_then(|at| TIPS.get(at)) {
+            Some((Kind::Off, ..)) => set("path.setStroke", removed()),
+            Some((.., word)) => set("path.setStroke", json!({"tip": word, "startWidths": last, "matchLayers": true})),
+            None => {}
+        }
+        if paths.iter().all(|path| matches!(Kind::of(&path.info.attrs), Kind::Oval | Kind::Flat)) {
+            sign(ui, "angle", "Angle", size::ICON);
+            width::angle(ui, shared(paths.iter().map(|path| nib::stored(&path.info.attrs).angle)), &|angle| set("path.setStroke", angle));
         }
     });
+}
+
+/// What takes the stroke away, in every master that matches.
+fn removed() -> Value {
+    json!({"width": null, "matchLayers": true})
 }
 
 /// The kind of the selected nodes: none is pressed where they differ.
@@ -150,18 +186,19 @@ fn add_point(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
     }
 }
 
-fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, Value), add: &dyn Fn(&mut Ui)) {
+fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, last: &Widths, set: &dyn Fn(&'static str, Value), add: &dyn Fn(&mut Ui)) {
     let number =
         |read: fn(&ShapeAttrs) -> &Option<Dimension>| shared(paths.iter().map(|path| read(&path.info.attrs).as_ref().and_then(Dimension::number)));
     let width = number(|attrs| &attrs.stroke_width);
     let height = number(|attrs| &attrs.stroke_height);
-    if paths.iter().all(|path| path.info.attrs.stroke_width.is_none()) {
-        no_stroke(ui, set);
+    let kind = shared(paths.iter().map(|path| Kind::of(&path.info.attrs)));
+    tip(ui, paths, kind, last, set);
+    if kind == Some(Kind::Off) {
         return;
     }
     row(ui, "stroke-width", "Stroke", |ui| {
         if let Some(new) = field("Stroke Width", width).held(ui.min_rect()).entered(ui, NUMBER) {
-            set("path.setStroke", json!({"width": new.filter(|new| *new > 0.0)}));
+            set("path.setStroke", new.filter(|new| *new > 0.0).map_or_else(removed, |new| json!({"width": new})));
         }
         // Without a height of its own the pen is as high as it is wide.
         let (height, follows) = if height == Some(None) { (width, matches!(width, Some(Some(_)))) } else { (height, false) };
@@ -169,11 +206,21 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, 
             set("path.setStroke", json!({"height": new}));
         }
         add(ui);
-        ui.add_space((ui.available_width() - size::control()).max(0.0));
-        if icon_button(ui, "trash", "Remove Stroke", true) {
-            set("path.setStroke", json!({"width": null}));
-        }
     });
+    // A flat nib makes the ends and the corners, and lies on the line.
+    if kind != Some(Kind::Flat) {
+        shape(ui, paths, whole, set);
+    }
+    if whole && paths.iter().any(|path| path.closed) {
+        let fill = paths.iter().all(|path| path.info.attrs.fill);
+        if let Some(on) = check(ui, "Fill", fill) {
+            set("path.setStroke", json!({"fill": on}));
+        }
+    }
+}
+
+/// Where the stroke lies, and its ends and corners.
+fn shape(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, Value)) {
     // The share of the stroke to the right of the line, from −100 (all left of it) to 100.
     let position = shared(paths.iter().map(|path| path.info.attrs.stroke_pos.as_ref().and_then(Dimension::number).unwrap_or(0.0) * 100.0));
     plain_row(ui, size::control(), |ui| {
@@ -209,12 +256,6 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, 
     let icons: Vec<&str> = CORNERS.iter().take(shown).map(|corner| corner.1).collect();
     if let Some(corner) = Tabs::new("Corners", &names, now).icons(&icons).each(SEGMENT).show(ui).and_then(|at| CORNERS.get(at)) {
         set("path.setStroke", json!({"join": corner.2}));
-    }
-    if paths.iter().any(|path| path.closed) {
-        let fill = paths.iter().all(|path| path.info.attrs.fill);
-        if let Some(on) = check(ui, "Fill", fill) {
-            set("path.setStroke", json!({"fill": on}));
-        }
     }
 }
 

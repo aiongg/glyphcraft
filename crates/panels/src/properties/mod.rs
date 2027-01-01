@@ -41,6 +41,7 @@ pub struct Properties {
     image: image::Images,
     background: background::Source,
     handle: handle::Handles,
+    widths: path::Widths,
     /// How high it was when it was drawn last.
     high: f32,
 }
@@ -109,7 +110,7 @@ impl Properties {
             About::Path(chosen) => {
                 path_head(ui, chosen);
                 self.handle.show(ui, cx, chosen);
-                path::show(ui, cx, chosen);
+                path::show(ui, cx, chosen, &mut self.widths);
                 if chosen.side == "foreground" {
                     self.attached.show(ui, cx, (glyph, layer), &[], &chosen.nodes, true);
                 }

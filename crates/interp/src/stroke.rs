@@ -347,6 +347,24 @@ mod tests {
     }
 
     #[test]
+    fn the_angle_of_a_nib_blends_the_short_way_round() {
+        let with = |angle: f64, flat: bool| {
+            move |p: &mut Path| {
+                (p.info.attrs.stroke_width, p.info.attrs.stroke_height) = (Some(Dimension::Number(80.0)), Some(Dimension::Number(20.0)));
+                nib::set(&mut p.info.attrs, Nib { angle, flat });
+            }
+        };
+        for (a, b, want) in [(20.0, 40.0, 30.0), (80.0, -80.0, 90.0), (-70.0, 80.0, -85.0)] {
+            let (p, notes) = at(500.0, with(a, true), with(b, true));
+            let made = nib::stored(&p.info.attrs);
+            assert!((made.angle - want).abs() < 1e-9 && made.flat && notes.is_empty(), "{a} {b}: {made:?} {notes:?}");
+        }
+        let (p, notes) = at(500.0, width(20.0), with(30.0, false));
+        assert_eq!((nib::stored(&p.info.attrs).angle, notes.len()), (30.0, 0), "an even stroke has no angle of its own");
+        assert_eq!(at(500.0, with(30.0, false), with(30.0, true)).1.len(), 1, "other tips are told");
+    }
+
+    #[test]
     fn positions_interpolate_and_the_join_is_the_heaviest_masters() {
         let thin = |p: &mut Path| {
             width(20.0)(p);

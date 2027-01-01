@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_geom::{Point, Rect};
+use glyphcraft_model::nib::{self, Kind};
 use glyphcraft_model::{Dimension, Path, Shape};
 use glyphcraft_spacing::Problem;
 use glyphcraft_tools::bbox::{BoxPoint, FixedPoint, shown_box};
@@ -207,6 +208,8 @@ fn shared_glyph_box(s: &mut Session, glyph: &str, layer: &str, glyphs: &[String]
 struct OneStroke {
     width: f64,
     height: Option<f64>,
+    tip: &'static str,
+    angle: f64,
     position: f64,
     join: &'static str,
     cap_start: &'static str,
@@ -223,6 +226,12 @@ fn one_stroke(path: &Path) -> Option<OneStroke> {
     Some(OneStroke {
         width: style.width,
         height,
+        tip: match Kind::of(attrs) {
+            Kind::Oval => "oval",
+            Kind::Flat => "flat",
+            Kind::Off | Kind::Even => "even",
+        },
+        angle: nib::stored(attrs).angle,
         position: style.position * 100.0,
         join: style.join.name(),
         cap_start: style.cap_start.name(),
@@ -247,6 +256,8 @@ fn stroke_values(paths: &[(usize, &Path)]) -> Value {
         "anyClosed": paths.iter().any(|(_, p)| p.closed),
         "width": common(&strokes, |s| s.width),
         "height": common(&strokes, |s| s.height).flatten(),
+        "tip": common(&strokes, |s| s.tip),
+        "angle": common(&strokes, |s| s.angle),
         "position": common(&strokes, |s| s.position),
         "join": common(&strokes, |s| s.join),
         "capStart": common(&strokes, |s| s.cap_start),

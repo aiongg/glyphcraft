@@ -11,12 +11,16 @@
 use std::collections::HashSet;
 
 use glyphcraft_geom::BezPath;
+use glyphcraft_model::nib::{self, Kind};
 use glyphcraft_model::stroke_scale::is_restroked;
 use glyphcraft_model::{Font, Layer, Path, Shape};
 
 use crate::CompileError;
 use crate::drawing::{format_version, layer_outline, mask_mode, stroke_style};
 use crate::thickness::{path_of, strokes_alike};
+
+/// A nib that turns further than this between two sources gets a warning, in degrees.
+const MAX_NIB_TURN: f64 = 30.0;
 
 /// One source glyphs are drawn from: their layers of `master` in the font at `font`.
 pub(super) struct Drawn {
@@ -147,6 +151,12 @@ fn glyph_edits(fonts: &[Font], drawn: &[Drawn], name: &str, warnings: &mut Vec<S
             let labels: Vec<&str> = layers.iter().map(|(d, _, _)| d.label.as_str()).collect();
             match strokes_alike(&paths, &labels) {
                 Ok(built) => {
+                    let turn = nib_turn(&paths);
+                    if turn > MAX_NIB_TURN {
+                        warnings.push(format!(
+                            "glyph `{name}`: the nib of shape {i} turns by {turn:.0} degrees between its sources; its points move on straight lines, so the stroke is thinner between them: check its instances"
+                        ));
+                    }
                     for ((out, (contours, _)), template) in shapes.iter_mut().zip(built).zip(&paths) {
                         out.extend(contours.iter().filter_map(|c| path_of(c, template)).map(Shape::Path));
                     }
@@ -177,6 +187,17 @@ fn glyph_edits(fonts: &[Font], drawn: &[Drawn], name: &str, warnings: &mut Vec<S
 }
 
 /// Do `a` and `b` have the same contours of the same segment types?
+/// The widest turn between the nibs of two of `paths`, the short way round, in degrees. An even stroke has no angle.
+fn nib_turn(paths: &[&Path]) -> f64 {
+    let angles: Vec<f64> = paths
+        .iter()
+        .filter(|path| matches!(Kind::of(&path.info.attrs), Kind::Oval | Kind::Flat))
+        .map(|path| nib::drawn(&path.info.attrs).angle)
+        .collect();
+    let pairs = angles.iter().enumerate().flat_map(|(i, a)| angles.iter().skip(i + 1).map(move |b| nib::half_turn(a - b).abs()));
+    pairs.fold(0.0, f64::max)
+}
+
 fn same_structure(a: &[BezPath], b: &[BezPath]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(a, b)| {

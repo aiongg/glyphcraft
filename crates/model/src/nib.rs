@@ -33,6 +33,65 @@ impl Nib {
     }
 }
 
+/// What a path is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// No stroke.
+    Off,
+    /// A stroke as wide in every direction.
+    Even,
+    Oval,
+    Flat,
+}
+
+impl Kind {
+    /// The kind of the stroke of `attrs`. A level, oval nib as thick as it is wide is an even line.
+    pub fn of(attrs: &ShapeAttrs) -> Kind {
+        let number = |d: &Option<Dimension>| d.as_ref().and_then(Dimension::number);
+        let width = number(&attrs.stroke_width);
+        if attrs.stroke_width.is_none() || width.is_some_and(|width| width <= 0.0) {
+            return Kind::Off;
+        }
+        let nib = stored(attrs);
+        match () {
+            _ if !has_one(attrs) => Kind::Even,
+            _ if nib.flat => Kind::Flat,
+            _ if nib.is_plain() && width.is_some() && width == number(&attrs.stroke_height) => Kind::Even,
+            _ => Kind::Oval,
+        }
+    }
+}
+
+/// The angle a nib begins with, in degrees.
+pub const FIRST_ANGLE: f64 = 30.0;
+/// How thick a nib begins, as a share of its width.
+pub const FIRST_THICKNESS: f64 = 0.25;
+
+/// Draws the stroke of `attrs` with `kind`. A nib on a path without one begins at [`FIRST_ANGLE`] and [`FIRST_THICKNESS`]; from
+/// one nib to the other the numbers stay. A path without a stroke gets one `start` wide. [`Kind::Off`] changes nothing here:
+/// what goes with a stroke is more than a nib.
+pub fn change(attrs: &mut ShapeAttrs, kind: Kind, start: f64) {
+    let was = Kind::of(attrs);
+    if kind == Kind::Off || kind == was {
+        return;
+    }
+    if was == Kind::Off {
+        attrs.stroke_width = Some(Dimension::Number(start));
+    }
+    if kind == Kind::Even {
+        attrs.stroke_height = None;
+        set(attrs, Nib::default());
+        return;
+    }
+    if matches!(was, Kind::Off | Kind::Even) {
+        let width = attrs.stroke_width.as_ref().and_then(Dimension::number).unwrap_or(start);
+        let height = width * FIRST_THICKNESS;
+        attrs.stroke_height = Some(Dimension::Number(if height >= 1.0 { height.round() } else { height }));
+        set_angle(attrs, FIRST_ANGLE);
+    }
+    set_flat(attrs, kind == Kind::Flat);
+}
+
 /// The angle and tip that `attrs` state, whether or not their stroke has a nib.
 pub fn stored(attrs: &ShapeAttrs) -> Nib {
     let angle = attrs.extra.get(Family::Native, ANGLE_KEY).and_then(Value::as_num).map_or(0.0, |n| n.as_f64());

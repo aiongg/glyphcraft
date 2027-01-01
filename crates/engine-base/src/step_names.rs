@@ -40,6 +40,13 @@ pub fn label(id: &str, params: &Value) -> Option<&'static str> {
             _ => Some("Mask"),
         },
         "path.setNodeWidths" => way("clear", "Clear Node Widths", "Set Node Widths"),
+        "path.setStroke" => match text("tip") {
+            _ if params.get("width").is_some_and(Value::is_null) => Some("Remove Stroke"),
+            Some("even") => Some("Even Stroke"),
+            Some("oval") => Some("Oval Nib"),
+            Some("flat") => Some("Flat Nib"),
+            _ => None,
+        },
         "path.setReversePaths" => Some(if given("reverse") == Some(false) { "Stop Reversing Paths" } else { "Reverse Paths" }),
         "preview.toggleInstanceVisibility" => way("on", "Show Instance in Preview", "Hide Instance in Preview"),
         "smartGlyph.setLayerPole" if text("pole") == Some("none") => Some("Remove Layer from Property Value"),

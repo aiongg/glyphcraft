@@ -1,5 +1,6 @@
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
-use glyphcraft_model::{Background, Component, Family, Font, Path, Shape, UserData};
+use glyphcraft_model::nib::{self, Nib};
+use glyphcraft_model::{Background, Component, Dimension, Family, Font, Path, Shape, UserData};
 use glyphcraft_plist::{Array, Dict, Value};
 
 use super::{BACKGROUND_KEY, KEY};
@@ -116,6 +117,25 @@ fn a_list_that_does_not_fit_stays_user_data_with_a_warning() {
             assert!(warnings[0].contains(key) && warnings[0].contains("`A`"), "{warnings:?}");
             assert_eq!(user_keys(&back), [key]);
             assert_eq!(said(&back), said(&font));
+        }
+    }
+}
+
+#[test]
+fn a_nib_comes_back_from_both_versions_and_one_without_it_writes_no_key() {
+    for version in [3, 4] {
+        for nib in [Nib { angle: -32.5, flat: true }, Nib { angle: 30.0, flat: false }, Nib::default()] {
+            let mut font = font(version);
+            if let Some(Shape::Path(path)) = font.glyph_mut("A").unwrap().layers[0].shapes.first_mut() {
+                let attrs = &mut path.info.attrs;
+                (attrs.stroke_width, attrs.stroke_height) = (Some(Dimension::Number(100.0)), Some(Dimension::Number(24.0)));
+                nib::set(attrs, nib);
+            }
+            let written = write(&font).unwrap();
+            let (back, warnings) = read_reporting(&written).unwrap();
+            let Some(Shape::Path(path)) = back.glyph("A").unwrap().layers[0].shapes.first() else { panic!("no path") };
+            assert_eq!((nib::stored(&path.info.attrs), warnings.len()), (nib, 0), "{version}: {warnings:?}");
+            assert_eq!(written.contains("nibAngle") || written.contains("nibTip"), !nib.is_plain(), "{version}");
         }
     }
 }

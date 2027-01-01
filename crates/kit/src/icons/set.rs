@@ -144,6 +144,8 @@ icon_set![
     "move-left",
     "move-right",
     "move-up",
+    "nib-flat",
+    "nib-oval",
     "node-add",
     "node-corner",
     "node-curve-line",

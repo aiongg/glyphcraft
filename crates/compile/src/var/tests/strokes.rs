@@ -3,6 +3,7 @@
 use glyphcraft_geom::{BezPath, ParamCurve, Point};
 use glyphcraft_model::Dimension;
 use glyphcraft_model::PerAxis;
+use glyphcraft_model::nib;
 
 use super::*;
 
@@ -361,4 +362,37 @@ fn a_scaled_component_takes_its_share_of_the_scale_for_its_outlines() {
     }
     let bytes = |share| crate::compile_ttf(&font(share).0, &Options::default()).unwrap().bytes;
     assert_eq!(bytes(None), bytes(Some(100.0)));
+}
+
+/// `shape` with a nib 20 thick.
+fn with_nib(mut shape: Shape, angle: f64, flat: bool) -> Shape {
+    if let Shape::Path(path) = &mut shape {
+        path.info.attrs.stroke_height = Some(Dimension::Number(20.0));
+        nib::set(&mut path.info.attrs, nib::Nib { angle, flat });
+    }
+    shape
+}
+
+#[test]
+fn nibs_vary_with_their_angle_and_cover_the_static_fonts_of_the_masters() {
+    for flat in [false, true] {
+        let at = |width, angle| vec![with_nib(stroked(false, curve(), pen(width)), angle, flat)];
+        let font = tenfold(with_s(at(60.0, 20.0), at(120.0, 40.0)));
+        let v = build(&font, None);
+        for wght in [100.0, 900.0] {
+            covers(&v, &font, "s", wght, 0.01);
+        }
+        covers(&v, &font, "s", 500.0, 0.04);
+    }
+}
+
+#[test]
+fn an_oval_nib_against_a_flat_one_and_a_flat_one_with_widths_of_its_own_do_not_vary() {
+    let at = |width, flat| with_nib(stroked(false, curve(), pen(width)), 30.0, flat);
+    refusal(&with_s(vec![at(60.0, false)], vec![at(120.0, true)]));
+    let mut wide = at(120.0, true);
+    if let Shape::Path(path) = &mut wide {
+        glyphcraft_model::node_width::set(&mut path.nodes[0], Some([90.0, 90.0])).unwrap();
+    }
+    refusal(&with_s(vec![at(60.0, true)], vec![wide]));
 }

@@ -19,7 +19,7 @@
 //! Where the stroke has widths of its own at nodes, the nib grows and shrinks ([`swelling`]): each of its sides covers the area
 //! between the ways of its two corners.
 
-use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, Point, Shape, Vec2};
+use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, Point, Vec2};
 
 use crate::contour::unit_roots;
 use crate::stroke::{STROKE_TOLERANCE, StrokeStyle, Subpath, degenerate, oriented, path_of, straighten};
@@ -450,7 +450,7 @@ mod tests {
     use super::*;
     use crate::stroke::{Cap, stroke_outline};
     use crate::{StrokeSource, coverage_difference, stroke_outlines_compatible};
-    use glyphcraft_geom::PathEl;
+    use glyphcraft_geom::{PathEl, Shape as _};
 
     fn path(svg: &str) -> BezPath {
         BezPath::from_svg(svg).unwrap()
@@ -487,6 +487,16 @@ mod tests {
         for (line, a, b) in [("M0,0 L0,700", cos, sin), ("M0,0 L700,0", sin, cos)] {
             let got = [across(line, &nib(30.0, Tip::Oval)), across(line, &nib(30.0, Tip::Flat))];
             assert!((got[0] - oval(a, b)).abs() < 0.1 && (got[1] - flat(a, b)).abs() < 1e-3, "{line}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn a_level_oval_nib_gives_the_plain_stroke_of_a_width_and_a_height() {
+        for (line, want) in [("M0,0 L0,700", [-50.0, 0.0, 50.0, 700.0]), ("M0,0 L700,0", [0.0, -12.0, 700.0, 12.0])] {
+            let out = stroke_outline(&path(line), &nib(0.0, Tip::Oval)).unwrap();
+            let nodes = out.iter().flat_map(|p| p.elements()).filter(|e| !matches!(e, PathEl::ClosePath)).count();
+            let b = out.iter().map(|p| p.bounding_box()).reduce(|a, b| a.union(b)).unwrap();
+            assert!(nodes <= 5 && [b.x0, b.y0, b.x1, b.y1].iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9), "{line}: {nodes} {b:?}");
         }
     }
 

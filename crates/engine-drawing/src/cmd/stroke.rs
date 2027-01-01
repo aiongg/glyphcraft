@@ -15,7 +15,8 @@ use std::collections::HashMap;
 use glyphcraft_geom::cu2qu_multi::curves_to_quadratic;
 use glyphcraft_geom::{BezPath, CubicBez, PathEl, Point, round_point};
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Dimension, Family, Font, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs};
+use glyphcraft_model::nib::{self, Kind, Nib};
+use glyphcraft_model::{Dimension, Family, Font, Layer, LayerPartsMut, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs};
 use glyphcraft_pathops::{Cap, CapAxis, Join, MAX_STROKE_WIDTH, MaskMode, QUADRATIC_TOLERANCE, StrokeSource, stroke_outlines_compatible};
 use serde_json::{Value, json};
 
@@ -26,7 +27,10 @@ use crate::cmd::node::{Plan, with_matched};
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets};
 
 /// The keys `path.setStroke` reads besides the target.
-const STROKE_KEYS: [&str; 8] = ["width", "height", "fill", "position", "join", "capStart", "capEnd", "capAxis"];
+const STROKE_KEYS: [&str; 10] = ["width", "height", "tip", "angle", "fill", "position", "join", "capStart", "capEnd", "capAxis"];
+
+/// The largest angle a nib is given, either way; it is stored within a half turn.
+const MAX_NIB_ANGLE: f64 = 360.0;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -35,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Stroke",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes: [index] (paths), width?: number | null (font units, more than 0 and at most 10000; null removes the stroke and takes no other key), height?: number | null (the pen's vertical size; null: the same as width), fill?: bool (a closed path is also filled), position?: percent (−100 wholly left of the path direction, 0 centered, 100 wholly right), join?: \"miter\" | \"round\" | \"bevel\" | \"roundFull\", capStart?: \"butt\" | \"round\" | \"square\" | \"roundInset\" | \"axisAligned\", capEnd?: same as capStart, capAxis?: \"auto\" | \"x\" | \"y\" (the axis an axis-aligned cap cuts along)} write the stroke attributes of the paths; keys not given keep their values. Width and height may differ by a factor of at most 100. A locked glyph refuses it → {glyph, layer, shapes: [index], strokes: [{shape, width, height, position, join, capStart, capEnd, capAxis, fill}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes: [index] (paths), width?: number | null (font units, more than 0 and at most 10000; null removes the stroke and takes no other key), height?: number | null (the thickness of the nib; null: an even stroke), tip?: \"even\" | \"oval\" | \"flat\" (even: as wide in every direction; a nib on a stroke without one begins at 30 degrees and a quarter as thick as it is wide, and from one nib to the other the numbers stay; a path without a stroke gets one), angle?: degrees (how the nib is held, counter-clockwise from level; it needs a nib), startWidths?: {master id: number} (with `tip`: how wide the stroke of a path without one begins; default: the first vertical stem of the master, else a twelfth of the em), fill?: bool (a closed path is also filled), position?: percent (−100 wholly left of the path direction, 0 centered, 100 wholly right), join?: \"miter\" | \"round\" | \"bevel\" | \"roundFull\", capStart?: \"butt\" | \"round\" | \"square\" | \"roundInset\" | \"axisAligned\", capEnd?: same as capStart, capAxis?: \"auto\" | \"x\" | \"y\" (the axis an axis-aligned cap cuts along), matchLayers?: bool (with `tip` or `width: null`: the paths of every matching layer get that kind of stroke too, each with its own sizes, or lose theirs)} write the stroke attributes of the paths; keys not given keep their values. A flat nib is centered and makes ends and corners itself: position, join and caps are kept and count again with another tip. Width and height may differ by a factor of at most 100. A locked glyph refuses it → {glyph, layer, shapes: [index], strokes: [{shape, width, height, tip: \"even\" | \"oval\" | \"flat\" | null, angle, position, join, capStart, capEnd, capAxis, fill}], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_stroke
         )
@@ -111,6 +115,8 @@ struct StrokeEdit {
     width: Option<f64>,
     /// `Some(None)` clears the height.
     height: Option<Option<f64>>,
+    tip: Option<Kind>,
+    angle: Option<f64>,
     fill: Option<bool>,
     /// −1 to 1.
     position: Option<f64>,
@@ -133,6 +139,25 @@ fn named<T>(p: &Params, key: &str, parse: fn(&str) -> Option<T>, choices: &str) 
     parse(name).map(Some).ok_or_else(|| p.bad(format!("`{key}` must be one of {choices}, got \"{name}\"")))
 }
 
+fn tip_named(name: &str) -> Option<Kind> {
+    match name {
+        "even" => Some(Kind::Even),
+        "oval" => Some(Kind::Oval),
+        "flat" => Some(Kind::Flat),
+        _ => None,
+    }
+}
+
+/// The word of `path.setStroke` for the kind of a stroke; `None` without one.
+fn tip_name(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Off => None,
+        Kind::Even => Some("even"),
+        Kind::Oval => Some("oval"),
+        Kind::Flat => Some("flat"),
+    }
+}
+
 impl StrokeEdit {
     fn read(p: &Params, raw: &Value) -> Result<Self> {
         let is_null = |key: &str| raw.get(key).is_some_and(Value::is_null);
@@ -149,8 +174,23 @@ impl StrokeEdit {
             Some(v) if v.abs() > 100.0 => return Err(p.bad(format!("`position` must be from −100 to 100 (percent), got {v}"))),
             other => other.map(|v| v / 100.0),
         };
+        let tip = named(p, "tip", tip_named, "even, oval, flat")?;
+        if let Some(key) = ["height", "angle"].iter().find(|key| tip == Some(Kind::Even) && raw.get(**key).is_some_and(|v| !v.is_null())) {
+            return Err(p.bad(format!("an even stroke has no `{key}`")));
+        }
+        if is_null("height") && matches!(tip, Some(Kind::Oval | Kind::Flat)) {
+            return Err(p.bad("a nib needs a `height`; leave it out for a quarter of the width"));
+        }
+        if tip.is_none() && raw.get("startWidths").is_some() {
+            return Err(p.bad("`startWidths` goes with `tip`"));
+        }
+        if let Some(v) = p.opt_f64("angle")?.filter(|v| v.abs() > MAX_NIB_ANGLE) {
+            return Err(p.bad(format!("`angle` must be from −{MAX_NIB_ANGLE} to {MAX_NIB_ANGLE}, got {v}")));
+        }
         Ok(Self {
             remove: false,
+            tip,
+            angle: p.opt_f64("angle")?,
             width: size(p, "width")?,
             height: if is_null("height") { Some(None) } else { size(p, "height")?.map(Some) },
             fill: if p.get("fill").is_some() { Some(p.bool_or("fill", false)?) } else { None },
@@ -162,16 +202,34 @@ impl StrokeEdit {
         })
     }
 
-    fn apply(&self, attrs: &mut ShapeAttrs) {
+    /// What every matching layer gets: the kind of the stroke, or none.
+    fn kind_only(&self) -> Self {
+        Self { remove: self.remove, tip: self.tip, ..Self::default() }
+    }
+
+    /// Writes the edit. `start`: the width of a stroke that a path without one gets.
+    fn apply(&self, attrs: &mut ShapeAttrs, start: f64) -> std::result::Result<(), String> {
         if self.remove {
             clear_stroke(attrs);
-            return;
+            return Ok(());
         }
         if let Some(w) = self.width {
             attrs.stroke_width = Some(Dimension::Number(w));
         }
+        if let Some(kind) = self.tip {
+            nib::change(attrs, kind, start);
+        }
         if let Some(h) = self.height {
             attrs.stroke_height = h.map(Dimension::Number);
+            if h.is_none() {
+                nib::set(attrs, Nib::default());
+            }
+        }
+        if let Some(angle) = self.angle {
+            if !nib::has_one(attrs) {
+                return Err("an even stroke has no angle; give `tip` or `height` with it".into());
+            }
+            nib::set_angle(attrs, nib::half_turn(angle));
         }
         if let Some(f) = self.fill {
             attrs.fill = f;
@@ -195,7 +253,46 @@ impl StrokeEdit {
             }
             Some(axis) => attrs.extra.insert(Family::Native, CAP_AXIS_KEY, Plist::String(Str::from(axis.name()))),
         }
+        Ok(())
     }
+
+    /// Writes the edit to the paths `shapes`.
+    fn write(&self, parts: &mut LayerPartsMut, shapes: &[usize], start: f64) -> std::result::Result<Vec<Value>, String> {
+        let mut out = Vec::with_capacity(shapes.len());
+        for &i in shapes {
+            let path = parts.path_mut(i).ok_or_else(|| format!("shape {i} is not a path"))?;
+            self.apply(&mut path.info.attrs, start)?;
+            if let Ok(Some(style)) = stroke_style(&path.info.attrs) {
+                style.check().map_err(|e| e.to_string())?;
+            }
+            path.info.tidy();
+            out.push(describe(i, &path.info.attrs));
+        }
+        Ok(out)
+    }
+}
+
+/// The share of the em that a stroke is wide when nothing else says how wide it begins.
+const START_SHARE: f64 = 1.0 / 12.0;
+
+/// How wide the stroke of a path without one begins on each of `layers`, by their ids: as `given` for the layer's master, else
+/// its first vertical stem. The others begin as wide as the first of `layers`, whose own last resort is a share of the em.
+fn start_widths(font: &Font, p: &Params, given: Option<&Value>, layers: &[&Layer]) -> Result<HashMap<String, f64>> {
+    let mut stated = HashMap::new();
+    if let Some(given) = given {
+        let map = given.as_object().ok_or_else(|| p.bad("`startWidths` must be an object of master ids and widths"))?;
+        for (id, width) in map {
+            let width = width.as_f64().filter(|w| *w > 0.0 && *w <= MAX_STROKE_WIDTH);
+            let width = width.ok_or_else(|| p.bad(format!("`startWidths`: a width must be more than 0 and at most {MAX_STROKE_WIDTH}")))?;
+            stated.insert(id.as_str(), width);
+        }
+    }
+    let own = |layer: &Layer| {
+        let stem = || font.first_stem(font.master(&layer.master).ok()?, false).filter(|stem| *stem <= MAX_STROKE_WIDTH);
+        stated.get(layer.master.as_str()).copied().or_else(stem)
+    };
+    let first = layers.first().and_then(|layer| own(layer)).unwrap_or_else(|| (f64::from(font.units_per_em) * START_SHARE).round().max(1.0));
+    Ok(layers.iter().map(|layer| (layer.id.clone(), own(layer).unwrap_or(first))).collect())
 }
 
 /// The stroke attributes of a path as `path.setStroke` names them.
@@ -215,6 +312,8 @@ fn describe(index: usize, attrs: &ShapeAttrs) -> Value {
         "shape": index,
         "width": dim(&attrs.stroke_width),
         "height": dim(&attrs.stroke_height),
+        "tip": tip_name(Kind::of(attrs)),
+        "angle": nib::stored(attrs).angle,
         "position": position,
         "join": attrs.line_join.and_then(Join::from_code).unwrap_or_default().name(),
         "capStart": cap(attrs.line_cap_start),
@@ -244,24 +343,28 @@ fn set_stroke(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("path.setStroke", value)?;
     let edit = StrokeEdit::read(&p, value)?;
     let t = path_targets(&p, s)?;
-    let strokes = s.edit("Set Stroke", |font| {
-        t.edit_layer(font, |layer| {
-            let mut parts = layer.parts_mut(t.side);
-            let mut out = Vec::with_capacity(t.shapes.len());
-            for &i in &t.shapes {
-                let path = parts.path_mut(i).ok_or_else(|| p.bad(format!("shape {i} is not a path")))?;
-                edit.apply(&mut path.info.attrs);
-                if let Ok(Some(style)) = stroke_style(&path.info.attrs) {
-                    style.check().map_err(|e| p.bad(e.to_string()))?;
-                }
-                path.info.tidy();
-                out.push(describe(i, &path.info.attrs));
-            }
-            Ok(out)
-        })
-    })?;
+    let plan = Plan::of(s.font()?, &p, &t)?;
+    if plan.is_some() && edit.tip.is_none() && !edit.remove {
+        return Err(p.bad("`matchLayers` goes with `tip` or `width: null`"));
+    }
+    let starts = {
+        let font = s.font()?;
+        let mut layers = vec![t.resolve(font)?.layer];
+        layers.extend(plan.iter().flat_map(|plan| plan.layers(font)));
+        start_widths(font, &p, p.get("startWidths"), &layers)?
+    };
     let layer = t.layer_id(s.font()?)?;
-    Ok(json!({"glyph": t.glyph, "layer": layer, "shapes": t.shapes, "strokes": strokes}))
+    let start = |id: &str| starts.get(id).copied().unwrap_or(1.0);
+    let label = glyphcraft_engine_base::step_names::label("path.setStroke", value).unwrap_or("Set Stroke");
+    let strokes = s.edit(label, |font| {
+        let strokes = t.edit_layer(font, |l| edit.write(&mut l.parts_mut(t.side), &t.shapes, start(&layer)).map_err(|e| p.bad(e)))?;
+        if let Some(plan) = &plan {
+            let edit = edit.kind_only();
+            plan.apply(font, &p, |id, parts| edit.write(parts, &t.shapes, start(id)).map(drop))?;
+        }
+        Ok(strokes)
+    })?;
+    Ok(with_matched(json!({"glyph": t.glyph, "layer": layer, "shapes": t.shapes, "strokes": strokes}), plan))
 }
 
 // ── Mask ────────────────────────────────────────────────────────────────────────────────────────
