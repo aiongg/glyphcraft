@@ -1047,3 +1047,18 @@ rows = [
   { label = "More masters than a UFO holds", serves = ["14.1.3"], note = "at Save, with *Save As…*, which suggests a designspace" },
   { label = "No problems", serves = ["13.1.1"], note = "with the number of checks" },
 ]
+
+[[group.f]]
+id = "23.8.5"
+name = "While a command runs"
+what = "How far a slow command is, and a way to stop it."
+how = "At the foot of the window, one second after the start. In *Export*, beside the buttons."
+when = "v1"
+ref = "ours"
+serves = ["14.1.3", "14.2.1", "14.2.5", "5.5.1", "5.5.4", "6.1.4", "6.2.7", "1.5.7"]
+rows = [
+  { label = "Ring", serves = ["14.1.3", "5.5.1"], note = "how much is done; it turns when nobody knows how much is left" },
+  { label = "Name", serves = ["14.1.3", "5.5.1"], note = "*Saving Newsreader*, *Auto Kern*; in *Export*: *Exporting 4 / 11*" },
+  { label = "×", serves = ["14.1.3", "5.5.1"], note = "stops it: a command leaves the font as it was, *Save* the file; gone once the files are being replaced" },
+  { label = "Stopped", serves = ["14.1.3", "5.5.1"], note = "*Auto Kern stopped. Nothing changed.*" },
+]
