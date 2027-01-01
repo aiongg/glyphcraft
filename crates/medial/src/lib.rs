@@ -124,6 +124,10 @@ const WHITE: f64 = 14.0;
 /// The whites on the two sides of a stroke shrink by the same factor.
 const EVEN: f64 = 3.0;
 const SHORT: f64 = 10.0;
+/// A node between two straight edges that go on nearly in one line keeps its place along it.
+const PLACE: f64 = 12.0;
+/// Up to the first turn, in degrees, it does so wholly, and from the second on not at all.
+const GOES_ON: (f64, f64) = (15.0, 30.0);
 /// A level stroke without white on both sides stays at its height.
 const HEIGHT: f64 = 1.0;
 /// The part of the white of plain scaling that stays at least.
@@ -132,6 +136,8 @@ const ROOM: f64 = 0.55;
 const FOOT_PIECES: usize = 5;
 /// How far a height of the font may be from the letter's own top or bottom, in parts of the em, for what stands on it to stay.
 const EDGES: f64 = 0.05;
+/// How far it may be from the top or bottom of a part that lies under or over the rest, as the body of an i under its dot.
+const PART_EDGES: f64 = 0.02;
 /// The end of a stroke in the ink of another path.
 const INSIDE: f64 = 8.0;
 /// The thickest stroke, in parts of the em, that another one ends in.
@@ -939,6 +945,38 @@ fn buried(d: &Drawing, em: f64) -> Vec<Row> {
     rows
 }
 
+/// Each node between two straight edges in nearly the same direction stays as far along from the one neighbour to the other as it
+/// was. Else it could slide down a stem that gets thicker, to where a slanted edge above it meets the stem's new side at the
+/// angle it had.
+fn in_place(d: &Drawing, s: Vec2, serif: impl Fn(&Piece) -> bool) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for list in &d.contours {
+        for (before, after) in list.iter().zip(list.iter().cycle().skip(1)) {
+            let (Some(from), Some(node), Some(to)) = (before.c.first(), after.c.first(), after.c.get(1)) else { continue };
+            if before.c.len() != 2 || after.c.len() != 2 || serif(before) || serif(after) {
+                continue;
+            }
+            let place = |c: &Ctrl| {
+                let p = at(&d.points, c.a);
+                Point::new(p.x * s.x, p.y * s.y)
+            };
+            let (first, second, whole) = (place(node) - place(from), place(to) - place(node), place(to) - place(from));
+            let turn = first.cross(second).atan2(first.dot(second)).abs().to_degrees();
+            let length = whole.hypot();
+            if length < 1e-6 || turn >= GOES_ON.1 {
+                continue;
+            }
+            let firm = ((GOES_ON.1 - turn) / (GOES_ON.1 - GOES_ON.0)).min(1.0);
+            let along = whole / length;
+            let part = along.dot(first) / length;
+            let terms = [(node, 1.0), (from, part - 1.0), (to, -part)];
+            let terms = terms.into_iter().flat_map(|(c, k)| [(2 * c.a, along.x * k), (2 * c.a + 1, along.y * k)]).collect();
+            rows.push(row(terms, 0.0, PLACE * firm));
+        }
+    }
+    rows
+}
+
 /// The places of the nodes of `d` scaled by `s`, with `shares` of the strokes kept.
 #[allow(clippy::too_many_arguments)]
 fn settle(
@@ -949,7 +987,7 @@ fn settle(
     s: Vec2,
     short: f64,
     shares: Shares,
-    (heights, em): (&[f64], f64),
+    (standing, em): (&BTreeSet<usize>, f64),
 ) -> Result<Vec<Point>, Error> {
     let plain: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
     let serif = |piece: &Piece| feet.iter().any(|f| piece.nodes().all(|i| f.contains(&i)));
@@ -1047,14 +1085,9 @@ fn settle(
             }
         }
     }
-    // What stands on a height of the font at the letter's top or bottom stays on it, also where a horn or a curve goes beyond.
-    let (bottom, top) = bounds[1];
-    for z in edge_heights(heights, (bottom, top), em) {
-        for &i in d.on.iter().filter(|&&i| (at(&d.points, i).y - z).abs() < 0.5) {
-            rows.push(row(vec![(2 * i + 1, 1.0)], at(&plain, i).y, EDGE));
-        }
-    }
+    rows.extend(standing.iter().map(|&i| row(vec![(2 * i + 1, 1.0)], at(&plain, i).y, EDGE)));
     rows.extend(buried(d, em));
+    rows.extend(in_place(d, s, serif));
     let whites: Vec<Row> = found.whites.iter().map(|w| row(across(&w.from, &w.to, w.dir), ROOM * w.length, WHITE)).collect();
     let shape = Shape::new(d.points.len(), rows.iter().chain(&whites).map(|r| r.terms.as_slice()))?;
     let mut held = BTreeSet::new();
@@ -1104,9 +1137,48 @@ fn settle(
     Ok(x)
 }
 
-/// Those of `heights` that lie at the letter's own bottom or top.
-fn edge_heights(heights: &[f64], (bottom, top): (f64, f64), em: f64) -> Vec<f64> {
-    heights.iter().copied().filter(|z| (z - top).abs() < EDGES * em || (z - bottom).abs() < EDGES * em).collect()
+/// The nodes that keep their height: what stands on one of `heights` at the letter's top or bottom, also where a horn or a
+/// curve goes beyond, and the same for the parts of the letter that lie one over the other. There the edge nearest to the
+/// height stays with it: the top of the body of an i, not the bottom of its dot.
+fn standing(d: &Drawing, heights: &[f64], em: f64) -> BTreeSet<usize> {
+    let on: BTreeSet<usize> = d.on.iter().copied().collect();
+    // The parts from the bottom up: how far each reaches, and its nodes. Paths beside one another are one part.
+    let mut parts: Vec<(f64, f64, Vec<usize>)> = Vec::new();
+    let mut paths: Vec<(f64, f64, Vec<usize>)> = Vec::new();
+    for list in &d.contours {
+        let nodes: Vec<usize> = list.iter().flat_map(Piece::nodes).filter(|i| on.contains(i)).collect();
+        let ys = nodes.iter().map(|&i| at(&d.points, i).y);
+        let (bottom, top) = ys.fold((f64::INFINITY, f64::NEG_INFINITY), |b, y| (b.0.min(y), b.1.max(y)));
+        if bottom <= top {
+            paths.push((bottom, top, nodes));
+        }
+    }
+    paths.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (bottom, top, nodes) in paths {
+        match parts.last_mut().filter(|part| bottom <= part.1) {
+            Some(part) => {
+                part.1 = part.1.max(top);
+                part.2.extend(nodes);
+            }
+            None => parts.push((bottom, top, nodes)),
+        }
+    }
+    let (Some(bottom), Some(top)) = (parts.first().map(|p| p.0), parts.last().map(|p| p.1)) else { return BTreeSet::new() };
+    let level = |i: usize, z: f64| (at(&d.points, i).y - z).abs() < 0.5;
+    let mut out = BTreeSet::new();
+    for &z in heights {
+        if (z - top).abs() < EDGES * em || (z - bottom).abs() < EDGES * em {
+            out.extend(d.on.iter().copied().filter(|&i| level(i, z)));
+        }
+        let edges = parts.iter().flat_map(|(bottom, top, nodes)| [(*bottom, nodes), (*top, nodes)]);
+        if parts.len() > 1
+            && let Some((edge, nodes)) = edges.min_by(|a, b| (a.0 - z).abs().total_cmp(&(b.0 - z).abs()))
+            && (edge - z).abs() < PART_EDGES * em
+        {
+            out.extend(nodes.iter().copied().filter(|&i| level(i, z) || level(i, edge)));
+        }
+    }
+    out
 }
 
 /// Makes the edges that were level or upright exactly so again: their nodes take one height or place, that of `plain` where
@@ -1485,17 +1557,17 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     let (bottom, top) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).y), b.1.max(at(&d.points, i).y)));
     let (left, right) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).x), b.1.max(at(&d.points, i).x)));
     let near = |a: f64, b: f64| (a - b).abs() < 0.5;
+    let standing = standing(&d, &scaling.heights, scaling.em);
     let held = |i: usize, k: usize| {
         let p = at(&d.points, i);
         if k == 0 {
             return near(p.x, left) || near(p.x, right);
         }
-        let heights = edge_heights(&scaling.heights, (bottom, top), scaling.em);
-        near(p.y, 0.0) || near(p.y, bottom) || near(p.y, top) || heights.into_iter().any(|z| near(p.y, z))
+        near(p.y, 0.0) || near(p.y, bottom) || near(p.y, top) || standing.contains(&i)
     };
     untangled(plain, &d, scaling.em, s, Vec2::new(shares.upright, shares.level), |now| {
         let shares = Shares { upright: now.x, level: now.y, ..shares };
-        let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&scaling.heights, scaling.em))?;
+        let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&standing, scaling.em))?;
         keep_dots(&d, &dots, &plain_points, now, &mut points);
         if closed(&d, &found.whites, s, scaling.em, &points) || bent(&d, &flat, &anew, s, scaling.em, &points) {
             return Ok(None);
@@ -1873,6 +1945,36 @@ mod tests {
         assert_eq!(sizes(wedge), [(60.0, 40.0), (60.0, 40.0)]);
         // Rounded corners of a stem are no feet.
         assert!(sizes("M120 0 L160 0 C171 0 180 9 180 20 L180 600 L100 600 L100 20 C100 9 109 0 120 0 Z").is_empty());
+    }
+
+    #[test]
+    fn the_node_below_a_slanted_top_keeps_its_height_in_every_weight() {
+        // An l, thin and bold: node 8 lies between its slanted top and the right side of the stem.
+        for l in [
+            "M39 0 L39 24 L122 32 L122 688 L15 704 L15 723 L156 742 L165 742 L160 696 L160 32 L243 24 L243 0 Z",
+            "M34 0 L34 48 L117 68 L117 628 L8 668 L8 707 L205 742 L226 742 L216 639 L216 68 L295 48 L295 0 Z",
+        ] {
+            let l = drawn(l);
+            let shares = Shares { upright: 1.3, level: 1.3, serif_length: 1.0, serif_thickness: 1.0 };
+            let kept = keep(&l, &Scaling { shares, ..scaling(1.0, 1.0) }).unwrap();
+            let (was, now) = (l[0].nodes[8].point.y, kept.points[0][8].y);
+            assert!((was - now).abs() <= 5.0, "{was} {now}");
+            assert_eq!(kept.points[0][8].x, kept.points[0][9].x);
+        }
+    }
+
+    #[test]
+    fn the_body_of_an_i_stays_at_the_x_height() {
+        let i = drawn(
+            "M34 0 L34 48 L117 68 L117 400 L8 440 L8 477 L205 512 L226 512 L216 409 L216 68 L295 48 L295 0 Z M90 600 L220 600 L220 730 L90 730 Z",
+        );
+        for share in [1.3, 0.8] {
+            let shares = Shares { upright: share, level: share, serif_length: 1.0, serif_thickness: 1.0 };
+            let kept = keep(&i, &Scaling { shares, heights: vec![0.0, 500.0, 700.0], ..scaling(1.0, 1.0) }).unwrap();
+            let top = kept.points[0].iter().map(|p| p.y).fold(0.0, f64::max);
+            assert!((top - 512.0).abs() <= 1.0, "{share}: {top}");
+            assert!(kept.points[1].iter().all(|p| p.y > top), "{share}");
+        }
     }
 
     #[test]
