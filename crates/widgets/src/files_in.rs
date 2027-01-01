@@ -207,7 +207,7 @@ pub fn trace(cx: &Cx<'_>, files: Vec<PathBuf>) {
 pub fn traced_image(font: &Font, at: &PictureAt) -> Option<(KeptPage, Option<At>)> {
     let layer = font.glyph(&at.glyph)?.layers.iter().find(|layer| layer.id == at.layer)?;
     let image = layer.image_on(if at.background { LayerSide::Background } else { LayerSide::Foreground })?;
-    kept_pages::of_image(font, &at.glyph, image)
+    kept_pages::of_image(font, image)
 }
 
 /// Opens Trace Pages with the page a picture lies on, as it was left, before the letter of the picture.

@@ -130,7 +130,7 @@ pub use resolve::{
     blue_values, is_ufo_family, location_class, replaces_as_written, stated_class, strip_instance_info, user_class,
 };
 pub use review::Review;
-pub use scan::{Adjustment, AdjustmentKind, MAX_ADJUSTMENTS, MAX_SCANS, MOST_TILT, Mask, ScanPage};
+pub use scan::{Adjustment, AdjustmentKind, MAX_ADJUSTMENTS, MAX_SCANS, MOST_TILT, Mask, ScanPage, plain_path, written_once};
 pub use shape_info::{
     Alignment, AnchorInfo, AnchorInfoBox, ComponentInfo, ComponentInfoBox, Dimension, NodeInfo, NodeInfoBox, Orientation, PathInfo, PathInfoBox,
     ShapeAttrs, SmartValue,

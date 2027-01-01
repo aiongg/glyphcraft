@@ -334,6 +334,7 @@ fn read_font(mut file: FileIn<'_>, version: u32) -> Result<(Font, Vec<String>), 
         upgrade_stroke_positions(&mut font);
     }
     lost.extend(work_lost(font.take_damaged_work().len()));
+    font.share_work();
     font.check()?;
     Ok((font, lost))
 }

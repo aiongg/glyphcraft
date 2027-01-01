@@ -371,6 +371,8 @@ fn write_scans(font: &mut Font, out: &mut Out) -> Result<(), FormatError> {
     if font.scans.iter().all(|page| page.work.is_none()) {
         return Ok(());
     }
+    // The work on a page is in one file, however many records the page has.
+    font.scans = Arc::new(glyphcraft_model::written_once(&font.scans).map(std::borrow::Cow::into_owned).collect());
     let pages = Arc::make_mut(&mut font.scans);
     let ids: Vec<String> = pages.iter().filter(|page| page.work.is_some()).map(|page| page.id.clone()).collect();
     let files = glyph_files(&ids.iter().map(String::as_str).collect::<Vec<_>>());
@@ -793,6 +795,7 @@ fn read_parts(files: &Files, mut header: crate::FileIn<'_>) -> Result<(Font, Vec
     }
     report.warnings.extend(crate::work_lost(font.take_damaged_work().len()));
     read_scans(&mut font, files, &mut report);
+    font.share_work();
     let held: Vec<_> = files.iter().filter_map(|(path, bytes)| Some((path.strip_prefix(HELD)?, bytes))).collect();
     if !held.is_empty() {
         Arc::make_mut(&mut font.files).0.extend(held.into_iter().map(|(path, bytes)| (path.to_string(), Arc::from(bytes.as_slice()))));

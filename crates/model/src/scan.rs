@@ -5,7 +5,7 @@
 //! |---|---|---|
 //! | mask | [`Image::mask`] | font units, so that it is edited as an outline is |
 //! | adjustments of a page, for all letters on it | [`crate::Font::scans`], named by [`Image::scan`] | |
-//! | what was done with the page in Trace Pages | [`ScanPage::work`] | shares of the page |
+//! | what was done with the page in Trace Pages | [`ScanPage::work`], the same one in every record of a page | shares of the page |
 //! | the same adjustment with other values, for one letter | [`Image::own`] | |
 //! | what *Straighten* turns the page around | [`Image::pivot`] | font units |
 //!
@@ -131,9 +131,16 @@ impl Mask {
 }
 
 /// How a page is cleaned up, for all letters on it. An image names it by its id, which stays when the file gets another name.
+/// Two records are of one page when it is straightened in two ways.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ScanPage {
     pub id: String,
+    /// The scan, told as the paths of images are, where the images on this page are finished pictures of it. Else they name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// The page of a PDF that `file` is, from 1; the first one where there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
     /// The first one applied comes first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adjustments: Vec<Adjustment>,
@@ -402,12 +409,70 @@ impl Font {
             let Some(mut glyph) = self.glyphs.get_mut(&name) else { continue };
             for image in glyph.layers.iter_mut().flat_map(Layer::images_mut) {
                 if image.scan.as_ref().is_some_and(|id| !pages.iter().any(|page| page.id == *id)) {
-                    (image.scan, image.own) = (None, Vec::new());
+                    (image.scan, image.own, image.at) = (None, Vec::new(), None);
                 }
             }
         }
         if pages.len() != self.scans.len() {
             self.scans = std::sync::Arc::new(pages);
+            self.share_work();
+        }
+    }
+
+    /// The file and the page each record of [`Font::scans`] is of. `None` for one that names no file and has no image.
+    fn scanned(&self) -> Vec<Option<(String, u32)>> {
+        let mut of: std::collections::HashMap<&str, (&str, u32)> = std::collections::HashMap::new();
+        for (.., image) in self.glyphs.iter().flat_map(|glyph| images(glyph)) {
+            if let (Some(id), Some(path)) = (image.scan.as_deref(), image.path.as_deref()) {
+                of.entry(id).or_insert((path, image.page.unwrap_or(1)));
+            }
+        }
+        let mut out = Vec::with_capacity(self.scans.len());
+        for page in self.scans.iter() {
+            let at = match &page.file {
+                Some(file) => Some((file.as_str(), page.page.unwrap_or(1))),
+                None => of.get(page.id.as_str()).copied(),
+            };
+            out.push(at.map(|(file, page)| (plain_path(file).to_owned(), page)));
+        }
+        out
+    }
+
+    /// Has all records of one page hold the same work: that of the first one that has some.
+    pub fn share_work(&mut self) {
+        if self.scans.len() < 2 || self.scans.iter().all(|page| page.work.is_none()) {
+            return;
+        }
+        let of = self.scanned();
+        let mut first = std::collections::HashMap::new();
+        for (page, at) in self.scans.iter().zip(&of) {
+            if let (Some(at), Some(work)) = (at, &page.work) {
+                first.entry(at).or_insert_with(|| std::sync::Arc::clone(work));
+            }
+        }
+        let works: Vec<_> = of.iter().map(|at| first.get(at.as_ref()?).cloned()).collect();
+        self.set_works(works);
+    }
+
+    /// Gives every record of the page `page` of `file` this work. False where the font has none.
+    pub fn set_work(&mut self, file: &str, page: u32, work: &std::sync::Arc<crate::PageWork>) -> bool {
+        let here = |at: &Option<(String, u32)>| at.as_ref().is_some_and(|(own, number)| own == plain_path(file) && *number == page);
+        let works: Vec<_> = self.scanned().iter().map(|at| here(at).then(|| std::sync::Arc::clone(work))).collect();
+        let any = works.iter().any(Option::is_some);
+        self.set_works(works);
+        any
+    }
+
+    /// Puts each work into the record at its place; `None` leaves that one as it is.
+    fn set_works(&mut self, works: Vec<Option<std::sync::Arc<crate::PageWork>>>) {
+        let new = |page: &ScanPage, work: &Option<std::sync::Arc<crate::PageWork>>| match (work, &page.work) {
+            (Some(work), Some(own)) => !std::sync::Arc::ptr_eq(work, own),
+            (work, None) => work.is_some(),
+            (None, _) => false,
+        };
+        if self.scans.iter().zip(&works).any(|(page, work)| new(page, work)) {
+            let pages = std::sync::Arc::make_mut(&mut self.scans).iter_mut().zip(works);
+            pages.filter(|(_, work)| work.is_some()).for_each(|(page, work)| page.work = work);
         }
     }
 
@@ -468,7 +533,8 @@ impl Font {
 
     /// `image` of `layer` as [`Font::settle_scans`] leaves it; `None` where that is as it is.
     fn settled(&self, layer: &Layer, image: &Image) -> Result<Option<Image>, String> {
-        if image.crop.is_none() && image.mask.is_none() && image.scan.is_none() && image.own.is_empty() && image.pivot.is_none() {
+        if image.crop.is_none() && image.mask.is_none() && image.scan.is_none() && image.own.is_empty() && image.pivot.is_none() && image.at.is_none()
+        {
             return Ok(None);
         }
         let mut now = image.clone();
@@ -480,7 +546,7 @@ impl Font {
                 let shows = mask.outline().is_some();
                 now.crop = if shows { Some(mask.as_crop(&image.transform).ok_or("the mask of its image is no rectangle")?) } else { None };
             }
-            (now.scan, now.own, now.pivot) = (None, Vec::new(), None);
+            (now.scan, now.own, now.pivot, now.at) = (None, Vec::new(), None, None);
         } else {
             if let Some(crop) = now.crop {
                 now.mask = now.mask.or_else(|| Mask::of_crop(crop, &now.transform));
@@ -489,6 +555,7 @@ impl Font {
             let page = self.scan_of(image);
             now.own.retain(|own| page.and_then(|page| page.adjustment(own.id)).is_some_and(|one| one.kind.same_kind(&own.kind)));
             now.scan = now.scan.filter(|_| page.is_some());
+            now.at = now.at.filter(|_| page.is_some());
         }
         Ok((now != *image).then_some(now))
     }
@@ -544,6 +611,25 @@ fn images(glyph: &crate::Glyph) -> impl Iterator<Item = (usize, &Layer, LayerSid
         .flat_map(move |(at, layer)| sides.into_iter().filter_map(move |side| Some((at, layer, side, layer.image_on(side)?))))
 }
 
+/// A path as two of them are compared.
+pub fn plain_path(path: &str) -> &str {
+    path.strip_prefix("./").unwrap_or(path)
+}
+
+/// Writes the pages, the work on each of them once: with the first of its records. [`Font::share_work`] gives it to the others again.
+pub(crate) fn write_scans<S: serde::Serializer>(pages: &[ScanPage], to: S) -> Result<S::Ok, S::Error> {
+    to.collect_seq(written_once(pages))
+}
+
+/// The pages, each work with the first of its records alone.
+pub fn written_once(pages: &[ScanPage]) -> impl Iterator<Item = std::borrow::Cow<'_, ScanPage>> {
+    let mut written = std::collections::HashSet::new();
+    pages.iter().map(move |page| match &page.work {
+        Some(work) if !written.insert(std::sync::Arc::as_ptr(work)) => std::borrow::Cow::Owned(ScanPage { work: None, ..page.clone() }),
+        _ => std::borrow::Cow::Borrowed(page),
+    })
+}
+
 /// What [`crate::Font::check`] asks of the pages.
 pub(crate) fn check_scans(pages: &[ScanPage]) -> Result<(), String> {
     if pages.len() > MAX_SCANS {
@@ -553,6 +639,9 @@ pub(crate) fn check_scans(pages: &[ScanPage]) -> Result<(), String> {
     for page in pages {
         if page.id.is_empty() || page.id.len() > crate::MAX_NAME_LEN || !ids.insert(page.id.as_str()) {
             return Err("a page with adjustments has no id of its own".into());
+        }
+        if page.page == Some(0) || page.file.as_deref() == Some("") {
+            return Err("a page of a scan names no file or no page".into());
         }
         check_adjustments(&page.adjustments)?;
         if let Some(work) = page.work.as_ref().filter(|work| !work.damaged) {
@@ -635,7 +724,7 @@ mod tests {
             layer.info.image = Some(Image { path: Some("page.png".into()), scan: Some("page".into()), own, ..Image::default() });
             let mut glyph = crate::Glyph::new("a");
             glyph.layers.push(layer);
-            let page = ScanPage { id: "page".into(), adjustments: vec![one(1, kinds[0]), one(2, kinds[1])], work: None };
+            let page = ScanPage { id: "page".into(), adjustments: vec![one(1, kinds[0]), one(2, kinds[1])], ..ScanPage::default() };
             Font {
                 glyphs: crate::GlyphTable::from_glyphs(vec![std::sync::Arc::new(glyph)]),
                 scans: std::sync::Arc::new(vec![page]),

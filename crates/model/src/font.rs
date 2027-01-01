@@ -829,7 +829,7 @@ pub struct Font {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bitmap_strikes: Arc<Vec<BitmapStrike>>,
     /// The pages of scans that have adjustments or were traced in Trace Pages; an image says which one it lies on ([`crate::Image::scan`]).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty", serialize_with = "crate::scan::write_scans")]
     pub scans: Arc<Vec<ScanPage>>,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Arc<Extra>,

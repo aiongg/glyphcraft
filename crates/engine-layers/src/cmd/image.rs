@@ -787,9 +787,9 @@ fn get_traced_page(s: &mut Session, p: &Value) -> Result<Value> {
     let t = layer_targets(s, &p)?;
     let font = s.font()?;
     let r = t.resolve(font)?;
-    let kept = image_of(r.layer, t.side).and_then(|image| crate::kept_pages::of_image(font, &r.glyph.name, image));
+    let kept = image_of(r.layer, t.side).and_then(|image| crate::kept_pages::of_image(font, image));
     let page = kept.map(|(kept, at)| {
-        let glyphs = crate::kept_pages::all(font).into_iter().find(|(own, _)| *own == kept).map(|(_, glyphs)| glyphs).unwrap_or_default();
+        let glyphs = crate::kept_pages::all(font).into_iter().find(|(own, _)| own.is_same(&kept)).map(|(_, glyphs)| glyphs).unwrap_or_default();
         let resolved = s.asset_file(&kept.file).map(|file| file.to_string_lossy().into_owned());
         json!({
             "file": kept.file, "resolved": resolved, "exists": s.assets().exists(&kept.file), "page": kept.page, "position": at,

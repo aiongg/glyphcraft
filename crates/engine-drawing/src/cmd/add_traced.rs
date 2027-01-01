@@ -521,9 +521,9 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
         }
     }
 
-    // The work on a page none of whose letters comes now still goes to the record the font has of it.
-    let worked = pages.iter().enumerate().filter(|(at, page)| page.work.is_some() && !links.contains_key(at));
-    let mut others: BTreeMap<usize, Image> = worked.filter_map(|(at, page)| Some((at, link(s, page, &mut counted).ok()?))).collect();
+    // The work on a page none of whose letters comes now still goes to the records the font has of it.
+    let works = pages.iter().filter_map(|page| Some((page, page.work.as_ref()?)));
+    let works: Vec<_> = works.map(|(page, work)| Ok((stored_path(s, &page.file)?, page.page, work))).collect::<Result<_>>()?;
 
     // A UFO holds its pictures. Beside another font they are files, written before the font names them.
     let in_ufo = s.active().is_some_and(|doc| crate::assets::ImageBase::of(doc).in_ufo);
@@ -555,8 +555,7 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
         let mut new: Vec<Glyph> = Vec::new();
         let mut used: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
         let mut paths_of = paths.into_iter();
-        records(font, &mut links, pages, true);
-        records(font, &mut others, pages, false);
+        records(font, &mut links, pages);
         for mut job in jobs {
             let behind = job.behind.take().and_then(|(image, shown)| match shown {
                 Shown::Picture(_) => Some(Image { path: Some(paths_of.next()?), ..image }),
@@ -606,6 +605,9 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
         }
         if options.in_turn {
             turn(font, &letters);
+        }
+        for (file, page, work) in &works {
+            font.set_work(file, *page, work);
         }
         Ok(())
     })?;
@@ -682,9 +684,8 @@ fn straightened_alike(one: Option<Straightened>, other: Option<Straightened>) ->
 }
 
 /// Names on each of the `links` how its page is cleaned up. Where the font straightens the page in the same way already, it stays as it
-/// is there; another way has a record of its own, since the letters on it lie elsewhere. The record gets the work on the page. Without
-/// `new`, only those the font has.
-fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned], new: bool) {
+/// is there; another way has a record of its own, since the letters on it lie elsewhere.
+fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned]) {
     // The pages that are done: one that is given twice has one record.
     let mut done: Vec<Image> = Vec::new();
     for (at, image) in links {
@@ -699,19 +700,14 @@ fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned
             .filter_map(|other| font.scan_of(other))
             .find(|own| alike(own))
             .map(|own| own.id.clone());
-        if let (Some(id), Some(work)) = (&known, &page.work)
-            && let Some(own) = Arc::make_mut(&mut font.scans).iter_mut().find(|own| own.id == *id)
-        {
-            own.work = Some(Arc::clone(work));
-        }
-        if known.is_some() || !new || (page.adjustments.is_empty() && page.work.is_none()) {
+        if known.is_some() || (page.adjustments.is_empty() && page.work.is_none()) {
             image.scan = known;
             done.push(image.clone());
             continue;
         }
         let id = crate::scan_view::new_id(font, image);
         let adjustments = (1..).zip(&page.adjustments).map(|(id, kind)| Adjustment { id, hidden: false, kind: *kind }).collect();
-        Arc::make_mut(&mut font.scans).push(ScanPage { id: id.clone(), adjustments, work: page.work.clone() });
+        Arc::make_mut(&mut font.scans).push(ScanPage { id: id.clone(), adjustments, work: page.work.clone(), ..ScanPage::default() });
         image.scan = Some(id);
         done.push(image.clone());
     }

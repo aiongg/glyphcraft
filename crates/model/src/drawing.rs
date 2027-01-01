@@ -169,7 +169,7 @@ pub fn change_side<C: Change>(layer: &mut Layer, side: LayerSide, change: &mut C
 
 /// The placement of an image; its mask goes with it.
 fn change_image<C: Change>(image: &mut Image, side: LayerSide, shape: Option<usize>, change: &mut C) -> Result<(), C::Error> {
-    let Image { id: _, path: _, page: _, transform, crop: _, mask: _, scan: _, own: _, pivot: _, alpha: _, locked: _, extra: _ } = &*image;
+    let Image { id: _, path: _, page: _, transform, crop: _, mask: _, scan: _, own: _, pivot: _, at: _, alpha: _, locked: _, extra: _ } = &*image;
     let mut placed = *transform;
     change.image(side, shape, &mut placed)?;
     image.place(placed);

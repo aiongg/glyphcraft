@@ -697,8 +697,10 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
         }
         written += 1;
     }
-    // The adjustments of the images it got.
-    font.scans = Arc::clone(&doc.font.scans);
+    // The adjustments of the images it got, beside the pages its own are on.
+    let own = font.scans.iter().filter(|page| doc.font.scans.iter().all(|one| one.id != page.id));
+    font.scans = Arc::new(doc.font.scans.iter().chain(own).cloned().collect());
+    font.share_work();
     ids.number_state(&mut font, &doc.font);
     Ok((font, json!({"name": wanted, "glyphs": written, "skipped": skipped})))
 }
@@ -769,7 +771,7 @@ pub(super) struct Images<'a> {
 /// those a layer names.
 ///
 /// Where the format has no masks and adjustments, a letter that has some gets a finished picture ([`crate::scan_view::finish`]),
-/// an empty one without `draw`. The work on the pages of its scans goes into the font's user data ([`crate::kept_pages`]).
+/// an empty one without `draw`. The finished pictures keep the work on the pages of its scans ([`crate::kept_pages`]).
 pub(super) fn prepare(
     p: &Params,
     doc: &crate::DocState,
@@ -837,7 +839,7 @@ pub(super) fn prepare(
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
     }
-    let traced = crate::kept_pages::gather(font, format.is_native());
+    let traced = (!format.is_native()).then(|| crate::kept_pages::gather(font));
     // The save wrote the paths of the images anew for its file, but not for a UFO.
     let told = images.to.filter(|_| !format.is_ufo());
     let finished = if format.is_native() {
@@ -922,7 +924,9 @@ pub(super) fn prepare(
             all_carried(p, font, &doc.font, images)?;
         }
     }
-    crate::kept_pages::write(font, traced);
+    if let Some(traced) = traced {
+        crate::kept_pages::mark(font, traced);
+    }
     // Files an earlier save parked are left out of this one too, unless it writes the file that
     // one wrote.
     let own = doc.path.is_some() && SaveFormat::of_source(doc.file_format()) == Some(format);

@@ -335,7 +335,7 @@ fn damaged_work_in_another_format_is_left_out_and_told() {
         let value = glyphcraft_engine::model::plist::Value::String(text.into());
         Arc::make_mut(&mut font.info).user_data.0.insert(KEY, value);
         let mut warnings = Vec::new();
-        glyphcraft_engine_base::kept_pages::take_damaged(&mut font, &mut warnings);
+        glyphcraft_engine_base::kept_pages::read_in(&mut font, &mut warnings);
         assert_eq!(warnings.len(), 1, "{text}");
         assert!(font.info.user_data.get(KEY).is_none(), "{text}");
     }
@@ -354,4 +354,101 @@ fn adding_again_keeps_the_later_work() {
     run(&mut s, "glyph.addTraced", params);
     assert_eq!(traced_page(&mut s, "a")["work"]["lines"][0]["typed"], "other");
     assert_eq!(s.font().unwrap().scans.len(), 1);
+}
+
+/// What was typed on the page behind a glyph.
+fn typed(s: &mut Session, glyph: &str) -> Value {
+    traced_page(s, glyph)["work"]["lines"][0]["typed"].clone()
+}
+
+/// If this breaks, corrections of a page that gets no new letter, or that is straightened anew, are gone after Add, or older letters go
+/// on with the older work.
+#[test]
+fn the_later_work_of_every_page_is_kept_after_opening() {
+    for file in ["Later.glyphcraft", "Later.glyphs", "Later.ufo"] {
+        let dir = temp_dir("traced-work").join(format!("later-{}", file.replace('.', "-")));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("second")).unwrap();
+        // Two pages of one name in two folders, a letter on each.
+        let (mut params, _) = with_work(&dir);
+        let (second, _) = with_work(&dir.join("second"));
+        let (mut page, mut letter) = (second["pages"][0].clone(), params["drawings"][0].clone());
+        page["work"]["lines"][0]["typed"] = json!("second");
+        letter["name"] = json!("b");
+        letter["scan"]["page"] = json!(1);
+        params["pages"].as_array_mut().unwrap().push(page);
+        params["drawings"].as_array_mut().unwrap().push(letter);
+        let mut s = Session::with_document();
+        run(&mut s, "glyph.addTraced", params.clone());
+        assert_eq!((typed(&mut s, "a"), typed(&mut s, "b")), (json!("a \"b\" ü"), json!("second")), "{file}");
+        run(&mut s, "file.saveAs", json!({"path": dir.join(file)}));
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": dir.join(file)}));
+        // Both are corrected, the first one is turned, and one letter of it is new.
+        params["pages"][0]["work"]["lines"][0]["typed"] = json!("first, later");
+        params["pages"][1]["work"]["lines"][0]["typed"] = json!("second, later");
+        params["pages"][0]["adjustments"] = json!([{"kind": "straighten", "angle": 7.0}]);
+        params["drawings"][0]["name"] = json!("c");
+        params["drawings"].as_array_mut().unwrap().truncate(1);
+        run(&mut s, "glyph.addTraced", params);
+        run(&mut s, "file.save", json!({}));
+        for opened in [false, true] {
+            if opened {
+                s = Session::new();
+                run(&mut s, "file.open", json!({"path": dir.join(file)}));
+            }
+            let all = [typed(&mut s, "a"), typed(&mut s, "c"), typed(&mut s, "b")];
+            assert_eq!(all, [json!("first, later"), json!("first, later"), json!("second, later")], "{file}, opened: {opened}");
+        }
+    }
+}
+
+/// Every file below `dir` with its bytes.
+fn files_below(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() { out.extend(files_below(&path)) } else { _ = out.insert(path.clone(), std::fs::read(&path).unwrap()) }
+    }
+    out
+}
+
+/// Turns red when a font with finished pictures is changed by opening and saving it alone, or when an adjustment made there later is put
+/// into its pictures a second time by the next save.
+#[test]
+fn finished_pictures_stay_as_they_are_and_take_an_adjustment_once() {
+    for file in ["Same.glyphs", "Same.ufo"] {
+        let dir = temp_dir("traced-work").join(file.replace('.', "-"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (params, _) = with_work(&dir);
+        let path = dir.join(file);
+        let mut s = Session::with_document();
+        run(&mut s, "glyph.addTraced", params);
+        run(&mut s, "file.saveAs", json!({"path": path}));
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": path}));
+        assert!(!s.active().unwrap().modified(), "{file}: opening changes nothing");
+        run(&mut s, "file.save", json!({}));
+        let first = files_below(&dir);
+        run(&mut s, "file.save", json!({"force": true}));
+        assert!(files_below(&dir) == first, "{file}: a save without a change writes the same files");
+
+        let layers = s.font().unwrap().glyph("a").unwrap().layers.clone();
+        let layer = layers.iter().find(|l| l.info.image.is_some()).unwrap().id.clone();
+        run(&mut s, "image.addAdjustment", json!({"glyph": "a", "layer": layer, "kind": "invert"}));
+        assert_eq!(s.font().unwrap().scans.len(), 1, "{file}: it goes to the record of the page");
+        run(&mut s, "file.save", json!({}));
+        let pictures = |dir: &std::path::Path| {
+            let all = files_below(dir).into_iter().filter(|(path, _)| path.extension().is_some_and(|kind| kind == "png"));
+            all.collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let inverted = pictures(&dir);
+        assert!(!typed(&mut s, "a").is_null(), "{file}");
+        run(&mut s, "file.save", json!({"force": true}));
+        assert!(pictures(&dir) == inverted, "{file}: it is in the picture once");
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": path}));
+        assert!(s.font().unwrap().scans[0].adjustments.is_empty() && !typed(&mut s, "a").is_null(), "{file}");
+    }
 }

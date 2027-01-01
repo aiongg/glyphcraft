@@ -544,8 +544,7 @@ fn rebase(font: &mut glyphcraft_model::Font, old_path: Option<&Path>, new_path: 
     if old_base.as_deref() == Some(new_base.as_path()) {
         return 0;
     }
-    let held = |path: &str| path.starts_with(crate::links::PACKED);
-    let pages = crate::kept_pages::rewrite_paths(font, |file| if held(file) { None } else { relative_to(file, old_base.as_deref(), &new_base) });
+    let pages = crate::kept_pages::rewrite_paths(font, |file| relative_to(file, old_base.as_deref(), &new_base));
     pages
         + rewrite_image_paths(font, |stored| {
             if in_ufo && !crate::image_carry::on_disk(stored) {
@@ -583,17 +582,18 @@ impl ImageBase {
 pub fn carry_image_paths(font: &mut glyphcraft_model::Font, from: &ImageBase, to: &ImageBase) {
     let folder = |p: &Path| std::path::absolute(p).ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let (old, new) = (from.path.as_deref().and_then(folder), to.path.as_deref().and_then(folder));
+    let moved = |stored: &str| match (&old, &new) {
+        (Some(old), Some(new)) if old == new => None,
+        (old, Some(new)) => relative_to(stored, old.as_deref(), new),
+        (Some(old), None) => normalize(&old.join(stored)).and_then(|p| p.to_str().map(str::to_string)),
+        (None, None) => None,
+    };
+    crate::kept_pages::rewrite_paths(font, moved);
     rewrite_image_paths(font, |stored| {
         if stored.is_empty() || stored.contains('\0') || (from.in_ufo && !crate::image_carry::on_disk(stored)) {
             return None;
         }
-        let moved = match (&old, &new) {
-            (Some(old), Some(new)) if old == new => None,
-            (old, Some(new)) => relative_to(stored, old.as_deref(), new),
-            (Some(old), None) => normalize(&old.join(stored)).and_then(|p| p.to_str().map(str::to_string)),
-            (None, None) => None,
-        };
-        let moved = moved.unwrap_or_else(|| stored.to_string());
+        let moved = moved(stored).unwrap_or_else(|| stored.to_string());
         Some(if to.in_ufo { crate::image_carry::disk_path(moved) } else { moved })
     });
 }

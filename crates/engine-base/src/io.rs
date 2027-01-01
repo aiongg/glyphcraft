@@ -626,7 +626,7 @@ pub fn open_source_reporting(
 ) -> Result<(Font, Vec<String>)> {
     // Whatever stops a source from being read is an input error, whichever reader says it.
     let (mut font, mut warnings) = read_source(path, face, native, metrics_from, newer).map_err(EngineError::reading)?;
-    crate::kept_pages::take_damaged(&mut font, &mut warnings);
+    crate::kept_pages::read_in(&mut font, &mut warnings);
     font.crops_to_masks();
     Ok((font, warnings))
 }
@@ -1621,6 +1621,7 @@ pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
 /// the font was opened with: a UFO leaves out the alignment that opening worked out with it.
 pub fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: SaveFormat) -> Result<PreparedSave> {
     let own = crate::linked::unlinked(font);
+    let own = if format.is_native() { None } else { crate::kept_pages::for_file(&own) }.map_or(own, std::borrow::Cow::Owned);
     let (moved, dropped) = placed(&own, format).unzip();
     let font: &Font = moved.as_ref().unwrap_or(&own);
     let files_from = if format == SaveFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
@@ -1857,7 +1858,7 @@ impl PreparedSave {
     /// once they are written; and whether they are a native file.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn read_back(self, left: &LeftFiles) -> Result<(Font, bool)> {
-        let ((font, _), native) = match self.body {
+        let ((mut font, _), native) = match self.body {
             Body::Native(font) => (open_native(&glyphcraft_format::save(&font)?, None)?, true),
             Body::Folder(files) => (folder_font(&files, None)?, true),
             Body::File(bytes) => {
@@ -1883,6 +1884,7 @@ impl PreparedSave {
                 (designspace_font(&document, &ufos)?, false)
             }
         };
+        crate::kept_pages::read_in(&mut font, &mut Vec::new());
         Ok((font, native))
     }
 }
