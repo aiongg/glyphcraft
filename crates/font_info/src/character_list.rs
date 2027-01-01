@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::popover::Popover;
-use craft::ui::runtime::env::in_room;
 use egui::{Align2, FontId, Pos2, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, icon_button, pick, words, words_in};
 use glyphcraft_kit::engine::model::cid::{NO_ROS, Ros};
@@ -303,7 +302,7 @@ impl CharacterList {
         let known: String = letters(group).chars().filter(|letter| doc.font.encoded_glyph(u32::from(*letter)).is_some()).collect();
         let word = if known.is_empty() { set_of(cx, doc, master, &[text(values, "first")]) } else { set(cx, doc, master, &known) };
         ui.spacing_mut().item_spacing.y = gap::s();
-        zone_rows(ui, &zones(values), &change, word.reach, word.width, &|painter, at, scale, ink| {
+        zone_rows(ui, &zones(values), is(values, "edited"), &change, word.reach, word.width, &|painter, at, scale, ink| {
             paint(painter, cx, doc, master, &word, at, scale, ink);
         });
         ui.add_space(gap::s());
@@ -314,9 +313,6 @@ impl CharacterList {
         if let Some(outline) = outline.filter(|outline| !outline.elements().is_empty()) {
             let place = Rect::from_min_size(pos2(ui.max_rect().left() + WIDTH - STEM_DRAWN.x, ui.min_rect().bottom() - STEM_DRAWN.y), STEM_DRAWN);
             stem_marks(ui, place.shrink(gap::xs()), &outline, !up.is_empty(), !across.is_empty());
-        }
-        if is(values, "edited") && button(ui, "Measure Again") {
-            change(&[("measured", json!(true))]);
         }
     }
 }
@@ -331,22 +327,21 @@ fn first_of(word: &Set) -> Option<&str> {
     word.glyphs.first().map(|(name, _)| name.as_str())
 }
 
-/// A number in a room of its own: a pop-up fits its body, in which a field is as wide as its longest number.
-fn field(ui: &mut Ui, name: &str, number: f64, width: f32) -> Option<f64> {
-    let (room, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
-    in_room(ui, room, |ui| Num::new(name, number).show(ui, width))
-}
-
 type Draw<'a> = &'a dyn Fn(&egui::Painter, Pos2, f32, egui::Color32);
 
-/// The zones from the top down, each with its height and its overshoot, beside letters of the group.
-fn zone_rows(ui: &mut Ui, zones: &[[f64; 2]], change: &dyn Fn(&[(&str, Value)]), reach: (f64, f64), width: f64, draw: Draw<'_>) {
+/// The zones from the top down, each with its height and its overshoot, beside letters of the group. The heading has the
+/// button that takes back what was `edited` in the group.
+fn zone_rows(ui: &mut Ui, zones: &[[f64; 2]], edited: bool, change: &dyn Fn(&[(&str, Value)]), reach: (f64, f64), width: f64, draw: Draw<'_>) {
     let mut all = zones.to_vec();
-    let mut changed = false;
+    let (mut changed, mut again) = (false, false);
     page::heading(ui, "Zones", |ui| {
         if icon_button(ui, "plus", "Add a zone", true) {
             all.push([0.0, -10.0]);
             changed = true;
+        }
+        if edited {
+            ui.add_space(gap::s());
+            again = button(ui, "Measure Again");
         }
     });
     let mut order: Vec<usize> = (0..zones.len()).collect();
@@ -363,7 +358,7 @@ fn zone_rows(ui: &mut Ui, zones: &[[f64; 2]], change: &dyn Fn(&[(&str, Value)]),
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap::s();
                 for (name, number, width) in [("Height", position, HEIGHT), ("Overshoot", overshoot, ZONE)] {
-                    if let Some(new) = field(ui, name, *number, width) {
+                    if let Some(new) = Num::new(name, *number).show(ui, width) {
                         (*number, changed) = (new, true);
                     }
                 }
@@ -384,7 +379,9 @@ fn zone_rows(ui: &mut Ui, zones: &[[f64; 2]], change: &dyn Fn(&[(&str, Value)]),
         all.remove(at);
         changed = true;
     }
-    if changed {
+    if again {
+        change(&[("measured", json!(true))]);
+    } else if changed {
         change(&[("zones", json!(all))]);
     }
 }
@@ -417,7 +414,7 @@ fn stem_rows(ui: &mut Ui, across: &[f64], up: &[f64], change: &dyn Fn(&[(&str, V
                             }
                         }
                     });
-                    if let Some(new) = field(ui, "Width", *width, HEIGHT) {
+                    if let Some(new) = Num::new("Width", *width).show(ui, HEIGHT) {
                         (*width, changed) = (new, true);
                     }
                     if icon_button(ui, "minus", "Remove", true) {
