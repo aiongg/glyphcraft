@@ -687,7 +687,7 @@ fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned
         }
         let id = crate::scan_view::new_id(font, image);
         let adjustments = (1..).zip(&page.adjustments).map(|(id, kind)| Adjustment { id, hidden: false, kind: *kind }).collect();
-        Arc::make_mut(&mut font.scans).push(ScanPage { id: id.clone(), adjustments });
+        Arc::make_mut(&mut font.scans).push(ScanPage { id: id.clone(), adjustments, work: None });
         image.scan = Some(id);
         done.push(image.clone());
     }

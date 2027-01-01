@@ -1,5 +1,6 @@
+use glyphcraft_model::page_work::{At, ChangeKind, Chosen, LetterChange, LineWork, OutlineNumbers, OwnOutline, Writing};
 use glyphcraft_model::plist::Dict;
-use glyphcraft_model::{KernContext, Layer, Snippet, UserData};
+use glyphcraft_model::{KernContext, Layer, Path, ScanPage, Shape, Snippet, UserData};
 
 use super::*;
 
@@ -37,7 +38,81 @@ fn full() -> Font {
     for path in ["images/a.png", "Images/A.png", "../out", "/root", "C:\\x", "nul.txt", "a/b", "a"] {
         Arc::make_mut(&mut font.files).0.insert(path.into(), Arc::from(path.as_bytes()));
     }
+    let page = |id: &str, work: Option<PageWork>| ScanPage { id: id.into(), adjustments: Vec::new(), work: work.map(Arc::new) };
+    font.scans = Arc::new(vec![page("Page 1", Some(work())), page("page 1", Some(PageWork::default())), page("plain", None)]);
     font
+}
+
+/// A page with something in every part of its work.
+fn work() -> PageWork {
+    let line = |y: f64, typed: Option<&str>, read: Option<&str>| LineWork { x: 0.25, y, typed: typed.map(Into::into), read: read.map(Into::into) };
+    let change = |change, to: Option<(f64, f64)>, name: Option<&str>| LetterChange {
+        x: 0.5,
+        y: 0.123456,
+        change,
+        to_x: to.map(|to| to.0),
+        to_y: to.map(|to| to.1),
+        name: name.map(Into::into),
+    };
+    let mut work = PageWork {
+        kind: Writing::Handwriting,
+        script: "latin".into(),
+        set: Some("2027-01-01".into()),
+        angle: Some(-1.5),
+        invert: Some(true),
+        threshold: Some(0.4),
+        smallest_dot: Some(0.001),
+        lines: vec![line(0.1, Some("ein \"Wort\""), None), line(0.2, None, Some("noch ſo"))],
+        changes: vec![
+            change(ChangeKind::Split, Some((0.51, 0.13)), None),
+            change(ChangeKind::LeaveOut, None, None),
+            change(ChangeKind::Name, None, Some("germandbls")),
+        ],
+        letters: vec![Chosen { name: "a".into(), average: false, examples: vec![At { x: 0.1, y: 0.1 }, At { x: 0.3, y: 0.1 }] }],
+        ..PageWork::default()
+    };
+    work.outlines.all = OutlineNumbers { tolerance: Some(8.0), ..OutlineNumbers::default() };
+    work.outlines.not_in_turn = true;
+    let nodes = [(0.0, 0.0), (100.0, 0.0), (50.0, 80.0)].map(|(x, y)| glyphcraft_model::Node::new(x, y, glyphcraft_model::NodeKind::Line));
+    let shapes = vec![Shape::Path(Path::new(true, nodes.to_vec()))];
+    work.outlines.own =
+        vec![OwnOutline { name: "a".into(), example: Some(At { x: 0.1, y: 0.1 }), shapes, x_height: Some(500.0), ..OwnOutline::default() }];
+    work
+}
+
+/// Red when damaged work on a page keeps a font from opening, is lost without a word, or takes other work with it.
+#[test]
+fn damaged_work_on_a_page_is_left_out_and_told() {
+    let font = full();
+    let files = write(&font, &Texts::default()).unwrap();
+    let mut single = Vec::new();
+    crate::write_to(&font, &mut single).unwrap();
+    assert_eq!(crate::load_reporting(&single).unwrap(), (font.clone(), Vec::new()));
+    let single: Value = serde_json::from_slice(&single).unwrap();
+    let path = files.keys().find(|path| path.starts_with(SCANS) && String::from_utf8_lossy(&files[*path]).contains("latin")).unwrap();
+    let good: Value = serde_json::from_slice(&files[path]).unwrap();
+
+    let mut without = font;
+    Arc::make_mut(&mut without.scans)[0].work = None;
+    let far = json!([{"x": 1e9, "y": 0.5, "typed": "a"}]);
+    let many = Value::Array(vec![json!({"x": 0.5, "y": 0.5}); glyphcraft_model::page_work::MAX_PAGE_ITEMS + 1]);
+    for (key, value) in
+        [("lines", json!("a")), ("lines", far), ("lines", many), ("kind", json!("film")), ("threshold", json!(-3)), ("outlines", json!([1]))]
+    {
+        let mut work = good.clone();
+        work[key] = value;
+        let mut files = files.clone();
+        files.insert(path.clone(), serde_json::to_vec(&work).unwrap());
+        let (back, warnings, _) = read(&files, false).unwrap();
+        assert!(back == without, "{key} in a folder");
+        assert!(warnings.iter().any(|warning| warning.contains("Trace Pages")), "{key}: {warnings:?}");
+
+        let mut file = single.clone();
+        file["font"]["scans"][0]["work"] = work;
+        let (back, warnings) = crate::load_reporting(&serde_json::to_vec(&file).unwrap()).unwrap();
+        assert!(back == without, "{key} in a single file");
+        assert!(warnings.iter().any(|warning| warning.contains("Trace Pages")), "{key}: {warnings:?}");
+    }
 }
 
 /// Red when a part of the font is written to no file, or read from none.

@@ -235,7 +235,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     if known.is_some_and(|page| page.adjustments.len() >= MAX_ADJUSTMENTS) {
         return Err(p.bad(format!("a page has at most {MAX_ADJUSTMENTS} adjustments")));
     }
-    let mut page = known.cloned().unwrap_or_else(|| ScanPage { id: new_id(font, &image), adjustments: Vec::new() });
+    let mut page = known.cloned().unwrap_or_else(|| ScanPage { id: new_id(font, &image), ..ScanPage::default() });
     let (is_new, adjustment) = (known.is_none(), page.free_id());
     let to = to.unwrap_or(usize::MAX).min(page.adjustments.len());
     page.adjustments.insert(to, Adjustment { id: adjustment, hidden: false, kind });
@@ -336,7 +336,7 @@ fn delete(s: &mut Session, v: &Value) -> Result<Value> {
     s.edit("Delete Adjustment", |font| {
         let gone = change_page(font, &p, &id, |list| (at < list.len()).then(|| list.remove(at)))?;
         let page = font.scans.iter().find(|page| page.id == id);
-        let (empty, turned) = (page.is_none_or(|page| page.adjustments.is_empty()), page.is_some_and(straightens));
+        let (empty, turned) = (page.is_none_or(ScanPage::is_empty), page.is_some_and(straightens));
         on_images(
             font,
             |_, image| {

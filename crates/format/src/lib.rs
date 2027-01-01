@@ -333,8 +333,15 @@ fn read_font(mut file: FileIn<'_>, version: u32) -> Result<(Font, Vec<String>), 
     if version <= 2 && font.source.glyphs_version != Some(4) {
         upgrade_stroke_positions(&mut font);
     }
+    lost.extend(work_lost(font.take_damaged_work().len()));
     font.check()?;
     Ok((font, lost))
+}
+
+/// What a person is told when the work on `count` pages of scans cannot be read.
+fn work_lost(count: usize) -> Option<String> {
+    let pages = if count == 1 { "one page of a scan".to_owned() } else { format!("{count} pages of scans") };
+    (count > 0).then(|| format!("what was done in Trace Pages on {pages} cannot be read and is left out"))
 }
 
 /// Version 3 stores every stroke position from −1 (inside) to 1 (outside). Earlier versions stored

@@ -8,6 +8,7 @@
 //! | `glyphs/*.json` | one glyph each, with all its layers |
 //! | `kerning/*.json` | the pairs of one master, a pair per line |
 //! | `features/*.fea` | the code of one feature, `@class` or `_prefix` |
+//! | `scans/*.json` | what was done in Trace Pages with one page of a scan ([`glyphcraft_model::PageWork`]) |
 //! | `notes.md` | the font's note |
 //! | `strikes.json` | the bitmap strikes |
 //! | `files/` | the files the font holds from a source of another format ([`Font::files`]) |
@@ -35,7 +36,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::parallel::{Failure, map};
 use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{BitmapStrike, FileStore, Font, Glyph, GlyphTable, KernFirst, KernTable, MAX_GLYPHS, MasterKerning};
+use glyphcraft_model::{BitmapStrike, FileStore, Font, Glyph, GlyphTable, KernFirst, KernTable, MAX_GLYPHS, MasterKerning, PageWork};
 use serde::de::{DeserializeOwned, Error as _, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
@@ -65,6 +66,7 @@ const VIEW: &str = "view.json";
 const GLYPHS: &str = "glyphs/";
 const KERNING: &str = "kerning/";
 const FEATURES: &str = "features/";
+const SCANS: &str = "scans/";
 const HELD: &str = "files/";
 
 /// The kerning tables, as the model and the files name them.
@@ -74,6 +76,8 @@ const SNIPPETS: [(&str, &str); 3] = [("prefixes", "_"), ("classes", "@"), ("feat
 
 /// The key in the main file under which the files stand that a font has only when it has something for them.
 pub(crate) const PARTS_KEY: &str = "parts";
+/// The key in a file of [`SCANS`] for the id of the page it is about.
+const PAGE_KEY: &str = "id";
 /// The key of a text in lines.
 const LINES: &str = "lines";
 /// Largest `font.glyphcraft`: it is made into a tree, which takes many times the memory of its text.
@@ -109,12 +113,17 @@ pub fn reads(path: &str) -> bool {
         path.strip_prefix(folder).and_then(|name| name.strip_suffix(ending)).is_some_and(|stem| !stem.contains('/') && !stem.starts_with('.'))
     };
     let held = || path.strip_prefix(HELD).is_some_and(|rest| rest.split('/').all(|part| !part.starts_with('.')));
-    [MAIN, ORDER, NOTES, STRIKES, VIEW].contains(&path) || one(GLYPHS, ".json") || one(KERNING, ".json") || one(FEATURES, ".fea") || held()
+    [MAIN, ORDER, NOTES, STRIKES, VIEW].contains(&path)
+        || one(GLYPHS, ".json")
+        || one(KERNING, ".json")
+        || one(SCANS, ".json")
+        || one(FEATURES, ".fea")
+        || held()
 }
 
 /// Whether [`read`] looks into the folder `path` in the font's own.
 pub fn reads_in(path: &str) -> bool {
-    [GLYPHS, KERNING, FEATURES].iter().any(|folder| folder.trim_end_matches('/') == path) || format!("{path}/").starts_with(HELD)
+    [GLYPHS, KERNING, FEATURES, SCANS].iter().any(|folder| folder.trim_end_matches('/') == path) || format!("{path}/").starts_with(HELD)
 }
 
 /// Whether the file `path`, which is in the folder and which a save has nothing to write to, is one the font no longer has.
@@ -309,7 +318,8 @@ pub fn write(font: &Font, texts: &Texts) -> Result<Files, FormatError> {
     if !bare.bitmap_strikes.is_empty() {
         out.json(STRIKES.into(), &serde_json::to_value(&*std::mem::take(&mut bare.bitmap_strikes)).map_err(encode)?)?;
     }
-    let optional = |path: &&String| *path == NOTES || *path == STRIKES || path.starts_with(HELD);
+    write_scans(&mut bare, &mut out)?;
+    let optional = |path: &&String| *path == NOTES || *path == STRIKES || path.starts_with(HELD) || path.starts_with(SCANS);
     let parts: Vec<String> = out.files.keys().filter(optional).cloned().collect();
     let kerning = write_kerning(&mut bare, texts.names(KERNING), &mut out)?;
     let mut rest = glyph_parts::rest(&bare)?;
@@ -354,6 +364,52 @@ fn main_text(header: &[(String, Value)], parts: Vec<String>, font: Value) -> Str
     layout::write(&mut text, &in_lines(font), 1);
     text.push_str("\n}\n");
     text
+}
+
+/// Takes the work on pages of scans out of `font`, into a file for each page.
+fn write_scans(font: &mut Font, out: &mut Out) -> Result<(), FormatError> {
+    if font.scans.iter().all(|page| page.work.is_none()) {
+        return Ok(());
+    }
+    let pages = Arc::make_mut(&mut font.scans);
+    let ids: Vec<String> = pages.iter().filter(|page| page.work.is_some()).map(|page| page.id.clone()).collect();
+    let files = glyph_files(&ids.iter().map(String::as_str).collect::<Vec<_>>());
+    let works = pages.iter_mut().filter_map(|page| page.work.take());
+    for ((id, work), file) in ids.into_iter().zip(works).zip(files) {
+        let mut value = serde_json::to_value(&*work).map_err(encode)?;
+        if let Some(fields) = value.as_object_mut() {
+            fields.insert(PAGE_KEY.into(), id.into());
+        }
+        out.json(format!("{SCANS}{file}.json"), &value)?;
+    }
+    Ok(())
+}
+
+/// Puts the work of the files of [`SCANS`] on the pages of `font`. A file that cannot be read keeps no font from opening.
+fn read_scans(font: &mut Font, files: &Files, report: &mut Report) {
+    let mut bad = Vec::new();
+    for path in files.keys().filter(|path| path.starts_with(SCANS)) {
+        let read = || -> Option<(String, PageWork)> {
+            let mut value: Value = serde_json::from_str(text(files, path).ok()??).ok()?;
+            let Value::String(id) = value.as_object_mut()?.remove(PAGE_KEY)? else { return None };
+            let work: PageWork = serde_json::from_value(value).ok()?;
+            work.check().is_ok().then_some((id, work))
+        };
+        let work = read().and_then(|(id, work)| Some((font.scans.iter().position(|page| page.id == id)?, work)));
+        match work {
+            Some((at, work)) => {
+                if let Some(page) = Arc::make_mut(&mut font.scans).get_mut(at) {
+                    page.work = Some(Arc::new(work));
+                }
+            }
+            None => bad.push(path.clone()),
+        }
+    }
+    if !bad.is_empty() {
+        report
+            .warnings
+            .push(format!("what was done in Trace Pages is left out, since these files cannot be read or are of no page here: {}", some_of(&bad)));
+    }
 }
 
 fn write_glyphs(font: &Font, out: &mut Out) -> Result<(), FormatError> {
@@ -735,6 +791,8 @@ fn read_parts(files: &Files, mut header: crate::FileIn<'_>) -> Result<(Font, Vec
     if let Some(json) = text(files, STRIKES)? {
         font.bitmap_strikes = Arc::new(part::<Vec<BitmapStrike>>(STRIKES, json, &mut report.lost)?);
     }
+    report.warnings.extend(crate::work_lost(font.take_damaged_work().len()));
+    read_scans(&mut font, files, &mut report);
     let held: Vec<_> = files.iter().filter_map(|(path, bytes)| Some((path.strip_prefix(HELD)?, bytes))).collect();
     if !held.is_empty() {
         Arc::make_mut(&mut font.files).0.extend(held.into_iter().map(|(path, bytes)| (path.to_string(), Arc::from(bytes.as_slice()))));

@@ -5,6 +5,7 @@
 //! |---|---|---|
 //! | mask | [`Image::mask`] | font units, so that it is edited as an outline is |
 //! | adjustments of a page, for all letters on it | [`crate::Font::scans`], named by [`Image::scan`] | |
+//! | what was done with the page in Trace Pages | [`ScanPage::work`] | shares of the page |
 //! | the same adjustment with other values, for one letter | [`Image::own`] | |
 //! | what *Straighten* turns the page around | [`Image::pivot`] | font units |
 //!
@@ -136,9 +137,17 @@ pub struct ScanPage {
     /// The first one applied comes first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adjustments: Vec<Adjustment>,
+    /// What was done with it in Trace Pages.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::page_work::lenient")]
+    pub work: Option<std::sync::Arc<crate::PageWork>>,
 }
 
 impl ScanPage {
+    /// Whether it says nothing of its page.
+    pub fn is_empty(&self) -> bool {
+        self.adjustments.is_empty() && self.work.is_none()
+    }
+
     pub fn adjustment(&self, id: u32) -> Option<&Adjustment> {
         self.adjustments.iter().find(|one| one.id == id)
     }
@@ -384,7 +393,9 @@ impl Font {
         }
         let mut pages = Vec::clone(&self.scans);
         for id in &missing {
-            pages.extend(from.iter().find(|page| page.id == *id && !page.adjustments.is_empty()).cloned());
+            let page = from.iter().find(|page| page.id == *id).cloned();
+            let page = page.map(|page| ScanPage { work: page.work.filter(|work| !work.damaged), ..page });
+            pages.extend(page.filter(|page| !page.is_empty()));
         }
         let lost: Vec<String> = self.glyphs.iter().filter(|glyph| !of(glyph, &pages).is_empty()).map(|glyph| glyph.name.clone()).collect();
         for name in lost {
@@ -496,7 +507,17 @@ impl Font {
         }
     }
 
-    /// The page `image` lies on, when it has adjustments.
+    /// Forgets the work on pages that could not be read, and gives the ids of those pages.
+    pub fn take_damaged_work(&mut self) -> Vec<String> {
+        let damaged = |page: &ScanPage| page.work.as_ref().is_some_and(|work| work.damaged);
+        let ids: Vec<String> = self.scans.iter().filter(|page| damaged(page)).map(|page| page.id.clone()).collect();
+        if !ids.is_empty() {
+            std::sync::Arc::make_mut(&mut self.scans).iter_mut().filter(|page| damaged(page)).for_each(|page| page.work = None);
+        }
+        ids
+    }
+
+    /// The page `image` lies on, when the font has a record of it.
     pub fn scan_of(&self, image: &Image) -> Option<&ScanPage> {
         let id = image.scan.as_deref()?;
         self.scans.iter().find(|page| page.id == id)
@@ -534,6 +555,9 @@ pub(crate) fn check_scans(pages: &[ScanPage]) -> Result<(), String> {
             return Err("a page with adjustments has no id of its own".into());
         }
         check_adjustments(&page.adjustments)?;
+        if let Some(work) = page.work.as_ref().filter(|work| !work.damaged) {
+            work.check().map_err(|why| format!("the work on a page in Trace Pages: {why}"))?;
+        }
     }
     Ok(())
 }
@@ -611,7 +635,7 @@ mod tests {
             layer.info.image = Some(Image { path: Some("page.png".into()), scan: Some("page".into()), own, ..Image::default() });
             let mut glyph = crate::Glyph::new("a");
             glyph.layers.push(layer);
-            let page = ScanPage { id: "page".into(), adjustments: vec![one(1, kinds[0]), one(2, kinds[1])] };
+            let page = ScanPage { id: "page".into(), adjustments: vec![one(1, kinds[0]), one(2, kinds[1])], work: None };
             Font {
                 glyphs: crate::GlyphTable::from_glyphs(vec![std::sync::Arc::new(glyph)]),
                 scans: std::sync::Arc::new(vec![page]),
