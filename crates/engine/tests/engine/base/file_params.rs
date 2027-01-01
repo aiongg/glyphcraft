@@ -77,6 +77,9 @@ const NOT_PATHS: &[(&str, &[&str], &str)] = &[
         &["features", "file", "includeDir", "mtiSource", "debugFile"],
         "the `features` group and the paths inside it; each is checked against the automation roots when it is read or written",
     ),
+    ("file.exportStatic", &["files"], "inside `split`: family names and blocks; the file names made from them hold no folders"),
+    ("file.exportVariable", &["files"], "inside `split`: family names and blocks; the file names made from them hold no folders"),
+    ("font.compile", &["files"], "inside `split`: family names and blocks; the file names made from them hold no folders"),
     ("font.compile", &["glyphData"], "a list of glyph data files, each checked against the automation roots when it is read"),
     ("font.compilePlan", &["glyphData"], "a list of glyph data files, each checked against the automation roots when it is read"),
     (
