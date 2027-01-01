@@ -313,6 +313,14 @@ pub(crate) fn has_keys(response: &egui::Response) -> bool {
     response.ctx.memory(|memory| memory.has_focus(response.id))
 }
 
+/// Says that a field on the page holds a text for `glyph` while it has the keys: one that goes with its glyph is told of then. Call
+/// [`glyphcraft_kit::give`] when its text is entered or given up.
+pub(crate) fn holds_for(field: &egui::Response, glyph: &str) {
+    if has_keys(field) {
+        glyphcraft_kit::hold(glyphcraft_kit::Held::For(glyph.to_owned()));
+    }
+}
+
 /// Whether the pointer drags something. Not yet at the press: a number or a mark that is taken away then can't be clicked.
 pub(crate) fn drags(ui: &egui::Ui) -> bool {
     ui.input(|input| input.pointer.any_down() && input.pointer.is_decidedly_dragging())

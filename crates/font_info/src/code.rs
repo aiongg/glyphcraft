@@ -18,7 +18,7 @@ use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
 
 use crate::features::Key;
 use crate::peek::Peek;
-use crate::sheet::Hand;
+use crate::sheet::{Hand, Underway};
 use crate::suggest::{Suggest, Taken};
 
 /// A pause in typing after which the font has the code, in seconds.
@@ -49,6 +49,7 @@ pub struct Fault {
 }
 
 /// What stands in the field.
+#[derive(Clone, Copy)]
 pub struct Shown<'a> {
     pub key: &'a Key,
     pub code: &'a str,
@@ -82,6 +83,13 @@ struct Typed {
     file: Option<String>,
 }
 
+struct Given {
+    key: Key,
+    in_file: bool,
+    text: String,
+    underway: Underway,
+}
+
 /// A place to go to.
 struct Go {
     bytes: Range<usize>,
@@ -94,6 +102,8 @@ struct Go {
 #[derive(Default)]
 pub struct Code {
     typed: Option<Typed>,
+    /// What was given to the font last, for each entry or file: it stands in the field until the font has it.
+    given: Vec<Given>,
     change: Option<Change>,
     /// The list of names that fit at the cursor.
     suggest: Suggest,
@@ -125,13 +135,16 @@ impl Code {
     /// Gives the font what was typed. Call it before anything else changes the entries.
     pub fn save(&mut self, cx: &Cx<'_>, hand: &Hand) {
         if let Some(Typed { font, key, text, file, .. }) = self.typed.take() {
-            match file {
+            let in_file = file.is_some();
+            let underway = match file {
                 Some(version) => {
                     let params = json!({"include": key.name, "code": text, "version": version, "document": font});
-                    hand.run(cx, "font.features.setIncluded", params);
+                    hand.typed(cx, "font.features.setIncluded", params)
                 }
-                None => hand.run(cx, "font.features.setCode", key.with(&[("code", json!(text)), ("document", json!(font))])),
-            }
+                None => hand.typed(cx, "font.features.setCode", key.with(&[("code", json!(text)), ("document", json!(font))])),
+            };
+            self.given.retain(|given| (&given.key, given.in_file) != (&key, in_file));
+            self.given.push(Given { key, in_file, text, underway });
         }
     }
 
@@ -156,6 +169,13 @@ impl Code {
         if self.typed.as_ref().is_some_and(|typed| typed.key != *shown.key || typed.file.is_some() != shown.file.is_some()) {
             self.save(cx, hand);
         }
+        self.given.retain(|given| given.underway.is_on());
+        let given = self.given.iter().find(|given| (&given.key, given.in_file) == (shown.key, shown.file.is_some())).map(|given| given.text.clone());
+        let shown = match given.as_deref().filter(|given| *given != shown.code) {
+            // What was found is about the code the font has.
+            Some(code) => &Shown { code, faults: &[], found: &[], ..*shown },
+            None => shown,
+        };
         let mut fix = None;
         ScrollArea::vertical().id_salt(("code", shown.key)).auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
             fix = self.field(ui, cx, hand, shown, height);

@@ -60,7 +60,7 @@ impl Lost {
         let warnings = Rc::clone(&self.warnings);
         // A dialog has a window of its own, which is drawn anew only when it is asked for.
         let (ctx, asking) = (ui.ctx().clone(), ui.ctx().viewport_id());
-        cx.work(move |session, _, _| {
+        cx.look(move |session, _, _| {
             let report = session.query("document.openReport", &json!({ "document": doc })).map_err(|e| plain(&e));
             let listed = |report: Value| {
                 let listed = report.get("warnings").and_then(Value::as_array).cloned().unwrap_or_default();

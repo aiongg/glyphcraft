@@ -111,6 +111,7 @@ impl Session {
 /// Gives `doc` what a save made of `before`. `plain`: it was saved to its own file, and nothing else was asked of the save.
 fn take(doc: &mut DocState, before: &DocState, after: DocState, plain: bool, result: Result<Value>) -> Result<Value> {
     // What the save noted about files counts also when it failed: some of them may be new.
+    let own = doc.exts.clone();
     doc.exts.take_changes(&before.exts, &after.exts);
     let reply = result?;
     let unchanged = doc.revision == before.revision
@@ -122,6 +123,8 @@ fn take(doc: &mut DocState, before: &DocState, after: DocState, plain: bool, res
         return Ok(reply);
     }
     if !plain || doc.path != after.path {
+        // The document stays with its own file, and the pictures in the other one are not those of its saved font.
+        doc.exts.take_back::<crate::scan_view::Whole>(&own);
         let why = "the font was changed while it was saved: the file is written, but holds the font as it was before; save again";
         return Err(EngineError::Input(why.into()));
     }

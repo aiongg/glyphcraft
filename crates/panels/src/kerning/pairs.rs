@@ -690,7 +690,7 @@ impl Pairs {
         }
         let params = json!({"pairs": targets, "master": master, "direction": self.direction(cx)});
         let ctx = ui.ctx().clone();
-        cx.work(move |session, _, _| match session.query("kerning.copyPairs", &params) {
+        cx.look(move |session, _, _| match session.query("kerning.copyPairs", &params) {
             Ok(answer) => {
                 let text = answer["text"].as_str()?;
                 ctx.copy_text(text.to_owned());
@@ -831,7 +831,7 @@ fn covered_count(font: &Font, direction: &str, sides: [&String; 2]) -> u64 {
 fn all_glyphs(cx: &Cx<'_>, pair: &Pair, direction: &str) {
     let params = json!({"left": pair.left, "right": pair.right, "direction": direction});
     let master = cx.master().map(str::to_owned);
-    cx.work(move |session, desk, stand| {
+    cx.look(move |session, desk, stand| {
         let answer = match session.query("kerning.expandPair", &params) {
             Ok(answer) => answer,
             Err(e) => return Some(plain(&e)),

@@ -16,7 +16,7 @@ use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::text_focused;
 use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Sense, Ui, vec2};
 use glyphcraft_engine_core::field_text::parse_number;
-use glyphcraft_kit::controls::wheel_over;
+use glyphcraft_kit::controls::{given_by, holds_nothing, wheel_over};
 use glyphcraft_kit::dialog::pass_return;
 use glyphcraft_kit::field::{self, Holds};
 use glyphcraft_kit::scrub::{self, Count, Drag};
@@ -266,6 +266,7 @@ impl<'a> Line<'a> {
             field::kept(ui, &out.response, Holds::Words);
         }
         let entered = out.events.committed().cloned();
+        given_by(ui, out.response.id, self.of.unwrap_or_default(), &entered);
         let entered = if self.group { entered.map(|name| name.trim().trim_start_matches('@').to_owned()) } else { entered };
         (entered, out.response)
     }
@@ -291,6 +292,7 @@ pub(crate) fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
 pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
     let field = live(name, words, gray, MOST).leading(IconSpec::svg(icons::id("search")));
     let out = room(ui, width, size::control(), |ui| field.show(ui));
+    holds_nothing(ui, out.response.id);
     grant(ui, cursor, &out.response);
 }
 
@@ -300,6 +302,7 @@ pub fn searching(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor
     let field = TextField::search(name.to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(MOST);
     let field = field.placeholder(gray.to_owned()).id_salt(name.to_owned());
     let out = room(ui, width, size::control(), |ui| field.show(ui));
+    holds_nothing(ui, out.response.id);
     grant(ui, cursor, &out.response);
     field::kept(ui, &out.response, Holds::Search);
 }
@@ -311,6 +314,7 @@ pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usi
     if let Some(cursor) = cursor {
         grant(ui, cursor, &out.response);
     }
+    holds_nothing(ui, out.response.id);
     field::kept(ui, &out.response, Holds::Words);
 }
 
@@ -318,7 +322,8 @@ pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usi
 pub fn page(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usize, lines: usize, width: f32) {
     let lines = lines.max(1);
     let field = live(name, words, gray, most).lines(lines).max_lines(lines);
-    room(ui, width, page_height(lines), |ui| field.show(ui));
+    let out = room(ui, width, page_height(lines), |ui| field.show(ui));
+    holds_nothing(ui, out.response.id);
 }
 
 /// [`page`] for a text of glyph names, of which those in `wrong` are red.
@@ -334,7 +339,8 @@ pub fn names_page(ui: &mut Ui, name: &str, words: &mut String, lines: usize, mos
         ranges
     };
     let field = live(name, words, "", most).lines(lines).max_lines(lines).color_ranges(ranges);
-    room(ui, width, page_height(lines), |ui| field.show(ui));
+    let out = room(ui, width, page_height(lines), |ui| field.show(ui));
+    holds_nothing(ui, out.response.id);
 }
 
 /// The same as [`typing`] for a text of `lines` lines in which Return stays with the dialog; ⇧Return begins a new line.
@@ -342,6 +348,7 @@ pub fn typing_lines(ui: &mut Ui, name: &str, words: &mut String, gray: &str, lin
     let lines = lines.max(1);
     let field = live(name, words, gray, MOST).lines(lines).max_lines(lines).submits().submit_key(SubmitKey::Enter);
     let out = room(ui, width, page_height(lines), |ui| field.show(ui));
+    holds_nothing(ui, out.response.id);
     grant(ui, cursor, &out.response);
     if out.submitted {
         pass_return(ui);
@@ -725,7 +732,9 @@ impl<'a> Num<'a> {
             field::kept(ui, &out.response, Holds::Number);
         }
         self.text.set(Some((out.response.id, out.response.rect)));
-        let typed = out.events.committed()?.trim();
+        let entered = out.events.committed().cloned();
+        given_by(ui, out.response.id, self.of.unwrap_or_default(), &entered);
+        let typed = entered.as_deref()?.trim();
         let typed = self.unit.map_or(typed, |unit| typed.strip_suffix(unit.trim()).unwrap_or(typed));
         parse_number(typed.trim()).ok().map(Some)
     }
@@ -788,6 +797,7 @@ impl<'a> Num<'a> {
         if let Some(cursor) = &self.cursor {
             grant(ui, cursor, &out.edit.response);
         }
+        given_by(ui, out.edit.response.id, self.of.unwrap_or_default(), &out.edit.events.committed());
         if self.live {
             return out.edit.events.iter().filter_map(|event| event.landed().copied()).next_back();
         }
@@ -853,6 +863,7 @@ impl<'a> Combo<'a> {
             wheel_over(ui, frame, |ui| field.show(ui))
         });
         let entered = out.edit.events.committed().cloned();
+        given_by(ui, out.edit.response.id, "", &entered);
         if enter {
             give_back(ui, out.edit.response.id, entered.is_some());
         }

@@ -28,6 +28,7 @@ pub mod agent_rules;
 pub mod assets;
 pub mod astray;
 pub mod base_groups;
+pub mod beside;
 pub mod carried_on;
 pub mod changes;
 pub mod cmd;
@@ -773,6 +774,13 @@ pub struct Session {
     pub active: Option<usize>,
     journal: Vec<(String, Value)>,
     depth: u32,
+    /// The documents a command works on a copy of ([`beside`]), and how often a change of one was refused.
+    away: Vec<u64>,
+    refused_away: u64,
+    /// How often a command was refused because an interaction runs.
+    refused_held: u64,
+    /// What the refused commands were about.
+    refused_about: beside::About,
     /// A command that builds characters runs ([`proposals`]).
     proposing: bool,
     /// The shapes that are not to be seen (`view.setShapeHidden`). A view setting: no file and no export knows of it.
@@ -1138,6 +1146,7 @@ impl Session {
     /// right.
     pub fn edit_told<T>(&mut self, label: &str, f: impl FnOnce(&mut Font, &mut Told) -> Result<T>) -> Result<T> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
+        self.not_away(self.doc()?.id)?;
         let stamp = self.stamp();
         let budget = self.undo_budget();
         // Every preview starts from the font before the interaction, so the texts follow only its commit.
@@ -1358,6 +1367,7 @@ impl Session {
     /// undoing them gives, and nothing to redo. The font is the very one the steps began from, so a document that was
     /// unmodified before them is unmodified again.
     pub fn withdraw_newest_undo_steps(&mut self, n: usize) -> Result<()> {
+        self.not_away(self.doc()?.id)?;
         let doc = self.doc_mut()?;
         let keep = doc.history.undo.len().saturating_sub(n);
         let steps: Vec<HistoryEntry> = doc.history.undo.drain(keep..).collect();
@@ -1382,6 +1392,7 @@ impl Session {
     /// Drops the active document's newest `n` undo steps and keeps its font: their changes join the step before
     /// them, which then undoes all of them at once. Naming a new anchor or note this way stays part of its add.
     pub fn fold_newest_undo_steps(&mut self, n: usize) -> Result<()> {
+        self.not_away(self.doc()?.id)?;
         let doc = self.doc_mut()?;
         let keep = doc.history.undo.len().saturating_sub(n);
         let mut renames = GlyphRenames::default();
@@ -1749,6 +1760,8 @@ impl Session {
         let edits = spec.is_some_and(|c| c.journal) && !view_state::is_view_command(id);
         let result = if self.depth == 0 && self.interaction.is_some() && edits {
             let why = self.dialog_in_the_way().unwrap_or_else(|| "an interaction is running: commit or cancel it first".into());
+            self.refused_held = self.refused_held.wrapping_add(1);
+            self.note_refused(id, params);
             Err(EngineError::Disabled(id.to_string(), why))
         } else {
             let script = (self.depth == 0 && id.starts_with("script.")).then(|| self.next_step());
@@ -1880,6 +1893,15 @@ impl Session {
     /// [`Session::execute`] without the interaction rule. `record`: journal the command when it
     /// succeeds. `accept` judges the outcome before it is kept; its error rolls the command back.
     fn run_command(&mut self, id: &str, params: &Value, record: bool, accept: impl Fn(&Session) -> Result<()>) -> Result<Value> {
+        let refused = self.refused_away;
+        let done = self.run_any_command(id, params, record, accept);
+        if self.refused_away != refused {
+            self.note_refused(id, params);
+        }
+        done
+    }
+
+    fn run_any_command(&mut self, id: &str, params: &Value, record: bool, accept: impl Fn(&Session) -> Result<()>) -> Result<Value> {
         let spec = cmd::registry::lookup(id)?;
         if let Some(why) = cmd::cannot_run(spec, self, params) {
             return Err(EngineError::Disabled(id.to_string(), why));
@@ -1887,6 +1909,7 @@ impl Session {
         if selection_targets::ignores_side(spec, params) {
             return Err(EngineError::BadParams { command: id.to_string(), message: "`side`: it works on the letter itself".to_owned() });
         }
+        self.keep_off(spec, params)?;
         if self.depth >= MAX_DEPTH {
             return Err(EngineError::Internal(format!("commands nested more than {MAX_DEPTH} deep at `{id}`")));
         }
@@ -1993,6 +2016,10 @@ impl Session {
                         .map(|upkeep| with_hint_upkeep(v, upkeep))
                 })
                 .and_then(|v| accept(self).map(|()| v))
+                .and_then(|v| match &snapshot {
+                    Some((before, ..)) if !self.away.is_empty() => self.left_alone(before).map(|()| v),
+                    _ => Ok(v),
+                })
                 .and_then(|v| match &judged {
                     Some(before) => before.judge(self, id, params).map(|()| v),
                     None => Ok(v),
@@ -2175,6 +2202,7 @@ impl Session {
         if self.depth > 0 || self.batch.is_some() {
             return Err(EngineError::Interaction("an interaction cannot begin inside a command".into()));
         }
+        self.not_away(self.doc()?.id)?;
         let doc = self.doc()?;
         let id = doc.id;
         self.interaction = Some(Interaction {

@@ -76,6 +76,8 @@ pub struct Step {
     pub back: bool,
     /// The drag is over.
     pub over: bool,
+    /// It gave a number in this frame. What is asked for in any other may be what was typed before it.
+    pub gave: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -95,6 +97,8 @@ struct Held {
     press: Option<Press>,
     /// It began at the number of the press before, which the field doesn't show yet.
     carried: bool,
+    /// So many frames it still gives no number ([`wait_for_typed`]).
+    settles: u8,
 }
 
 thread_local! {
@@ -103,6 +107,23 @@ thread_local! {
     static SEEN: Cell<Option<(ViewportId, u64)>> = const { Cell::new(None) };
     /// Esc was pressed in a drag whose field may not be drawn in that frame.
     static ESCAPED: Cell<bool> = const { Cell::new(false) };
+    static WAITS: Cell<bool> = const { Cell::new(false) };
+    /// The frame in which the last [`own_drag`] began, if it waits for what was typed.
+    static OWN: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// So many frames after the press a field may still give what was typed in it.
+const TYPED: u8 = 2;
+
+/// Whether a drag that begins now gives its first number only once the field that had the keys has given what was typed, which
+/// comes a frame after the press. The numbers of a drag replace each other, and with them they would replace what was typed if it
+/// came in the same frame. Called before a window is drawn.
+pub fn wait_for_typed(waits: bool) {
+    WAITS.set(waits);
+}
+
+fn settles() -> u8 {
+    if WAITS.get() { TYPED } else { 0 }
 }
 
 /// The drag that went on in the frame just drawn. The shell takes it once after each window.
@@ -140,14 +161,20 @@ pub fn row_drag_given_up(ui: &Ui) -> bool {
 pub fn own_drag(ui: &Ui, back: bool, over: bool) -> bool {
     let ctx = ui.ctx();
     let escaped = ESCAPED.take() || !escape_places(ctx).is_empty();
-    GOING.set(Some(Step { back: back || escaped, over: over || escaped }));
+    GOING.set(Some(Step { back: back || escaped, over: over || escaped, gave: !back }));
     SEEN.set(Some((ctx.viewport_id(), ctx.cumulative_frame_nr())));
     escaped
 }
 
 /// Forgets an Esc from before the press: called where [`own_drag`] begins.
-pub fn own_drag_begins() {
+pub fn own_drag_begins(ctx: &Context) {
     ESCAPED.set(false);
+    OWN.set(WAITS.get().then(|| ctx.cumulative_frame_nr()));
+}
+
+/// Whether what was typed before the press may still come, so that an [`own_drag`] gives no number yet.
+pub fn own_drag_waits(ctx: &Context) -> bool {
+    OWN.get().is_some_and(|began| ctx.cumulative_frame_nr().saturating_sub(began) <= u64::from(TYPED))
 }
 
 /// Keeps an Esc for the drag that goes on. For a place that closes itself on Esc: it may leave the field out in that very frame.
@@ -274,6 +301,14 @@ pub fn moved(ui: &Ui, id: Id, drag: Option<Drag>) -> (Option<f64>, Option<f64>) 
     if let Some(drag) = drag.filter(|_| !held.moved && !held.carried) {
         (held.drag, held.base, held.now) = (drag, drag.value, drag.value);
     }
+    if held.settles > 0 && (down || held.press.is_some()) {
+        held.settles -= 1;
+        GOING.set(Some(Step { back: true, over: false, gave: false }));
+        SEEN.set(Some((ui.ctx().viewport_id(), ui.ctx().cumulative_frame_nr())));
+        ui.data_mut(|data| data.insert_temp(id, held));
+        ui.ctx().request_repaint();
+        return (None, None);
+    }
     let (before, start) = (held.now, held.drag.value);
     let size = held.drag.size(modifiers);
     if size != held.size {
@@ -302,7 +337,7 @@ pub fn moved(ui: &Ui, id: Id, drag: Option<Drag>) -> (Option<f64>, Option<f64>) 
     // A press on the icon that never moved is a click, and what it asks for is no part of a drag.
     let click = over && !held.moved && held.press.is_none() && !escaped;
     if !click {
-        GOING.set(Some(Step { back: held.now == start, over }));
+        GOING.set(Some(Step { back: held.now == start, over, gave: held.now != before }));
     }
     SEEN.set(Some((ui.ctx().viewport_id(), ui.ctx().cumulative_frame_nr())));
     let shown = held.moved.then_some(held.now);
@@ -335,7 +370,19 @@ pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Op
         ui.input(|input| (input.pointer.primary_pressed(), input.pointer.any_down(), input.pointer.interact_pos(), input.modifiers));
     if let (Some(drag), Some(at), true) = (drag, at, pressed && !going && response.is_pointer_button_down_on() && fresh(ui)) {
         let size = drag.size(modifiers);
-        let held = Held { drag, base: drag.value, from: at, last: at, size, now: drag.value, moved: false, over: None, press: None, carried: false };
+        let held = Held {
+            drag,
+            base: drag.value,
+            from: at,
+            last: at,
+            size,
+            now: drag.value,
+            moved: false,
+            over: None,
+            press: None,
+            carried: false,
+            settles: settles(),
+        };
         ESCAPED.set(false);
         ui.data_mut(|data| data.insert_temp(id, held));
     }
@@ -417,6 +464,7 @@ pub fn arrows(ui: &Ui, frame: Rect, id: Id, drag: Option<Drag>, count: Count, re
                     over: None,
                     press: Some(press),
                     carried: before.is_some(),
+                    settles: settles(),
                 };
                 ESCAPED.set(false);
                 SEEN.set(Some((ui.ctx().viewport_id(), ui.ctx().cumulative_frame_nr())));
@@ -519,6 +567,7 @@ mod tests {
             over: None,
             press: None,
             carried: false,
+            settles: 0,
         };
         let to = |held: Held, x: f32| held.number(pos2(x, 0.0));
         assert_eq!([0.0, 1.9, 2.0, 5.0, -40.0, 300.0].map(|x| to(held(drag, 1.0), x)), [123.46, 123.46, 124.0, 125.0, 103.0, 200.0]);

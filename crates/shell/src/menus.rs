@@ -160,6 +160,9 @@ fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
     if app.window.font.is_none() && !rows::without_font(row.id) {
         return Some(RowState { enabled: false, checked: None });
     }
+    if rows::changes_font(app, row.id) {
+        return Some(RowState { enabled: false, checked: None });
+    }
     // Rows of a list that are copied and pasted, not cut. In a field Cut is for its words.
     if row.id == rows::CUT
         && let Some(at) = app.apart().or(app.window.viewport)

@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::model::{Glyph, Image, Shape};
+use glyphcraft_engine::save_beside::SaveRun;
 use glyphcraft_engine::{Session, command_specs};
 use glyphcraft_geom::Shape as _;
 use glyphcraft_imagery::{Rgba8, decode_rgba, to_png};
@@ -381,5 +382,63 @@ fn a_save_without_the_scan_keeps_the_finished_picture() {
         assert!(saved["losses"].to_string().contains("missing"), "{format}: {}", saved["losses"]);
         assert!(picture() == was, "{format}: the picture of the first save");
         assert_eq!(image(&s, "a").mask, mask, "{format}");
+    }
+}
+
+/// Turns red when a font changed while it is saved takes the masks it has by then, or none, for those of the saved font, or goes by
+/// the pictures of a file that is not its own.
+#[test]
+fn a_save_beside_a_change_goes_by_the_font_that_was_written() {
+    let dir = folder("beside");
+    let scan = page(&dir, 400, 300);
+    let mut s = Session::with_document();
+    masked(&mut s, &scan, "a", 20);
+    run(&mut s, "file.saveAs", json!({ "path": dir.join("Font.glyphs"), "format": "glyphs" }));
+    let id = run(&mut s, "image.getInfo", json!({ "glyph": "a" }))["image"]["adjustments"][0]["id"].clone();
+    let whole = |s: &Session| {
+        let whole = s.active().unwrap().saved_whole();
+        (whole.glyph("a").unwrap().layers[0].info.image.clone().unwrap(), whole.scans.clone())
+    };
+    let beside = |s: &mut Session, command: &str, params: Value, black: u32| {
+        run(s, "image.setAdjustment", json!({ "glyph": "a", "adjustment": id, "black": black }));
+        let written = (image(s, "a"), s.font().unwrap().scans.clone());
+        let job = s.begin_save(command, &params).unwrap();
+        run(s, "image.deleteMask", json!({ "glyph": "a" }));
+        let SaveRun::Ended(ended) = std::thread::spawn(move || job.run()).join().unwrap() else { panic!("nothing is asked") };
+        (written, s.end_save(*ended))
+    };
+
+    let (written, saved) = beside(&mut s, "file.save", json!({}), 50);
+    saved.unwrap();
+    assert!(written.0.mask.is_some() && image(&s, "a").mask.is_none());
+    assert_eq!(whole(&s), written, "its own file");
+
+    run(&mut s, "edit.undo", json!({}));
+    for (file, format) in [("Other.glyphs", "glyphs"), ("Other.glyphcraft", "glyphcraft")] {
+        let (_, refused) = beside(&mut s, "file.saveAs", json!({ "path": dir.join(file), "format": format }), 60);
+        assert!(refused.is_err(), "{file}: the font was changed meanwhile");
+        assert_eq!(whole(&s), written, "{file}");
+        run(&mut s, "edit.undo", json!({ "steps": 2 }));
+    }
+}
+
+/// Turns red when Save asks again about finished pictures the file has already, or says nothing of a letter that gets its first.
+#[test]
+fn save_asks_about_finished_pictures_once() {
+    let dir = folder("asks");
+    let scan = page(&dir, 400, 300);
+    let mut s = Session::with_document();
+    masked(&mut s, &scan, "a", 20);
+    let asked = |s: &mut Session| {
+        let asked = s.query("file.questions", &json!({ "command": "file.save", "params": {} })).unwrap();
+        asked["questions"].as_array().unwrap().iter().flat_map(|q| q["losses"].as_array().unwrap().clone()).collect::<Vec<_>>()
+    };
+    for (file, format) in [("Font.glyphs", "glyphs"), ("Font.ufo", "ufo")] {
+        run(&mut s, "file.saveAs", json!({ "path": dir.join(file), "format": format }));
+        run(&mut s, "path.addPath", json!({ "glyph": "a", "nodes": [{ "x": 0, "y": 0 }, { "x": 90, "y": 0 }, { "x": 0, "y": 90 }] }));
+        assert_eq!(asked(&mut s), Vec::<Value>::new(), "{file}: as in the file");
+        masked(&mut s, &scan, "b", 30);
+        assert_eq!(asked(&mut s).len(), 1, "{file}: another letter");
+        run(&mut s, "edit.undo", json!({ "steps": 5 }));
     }
 }

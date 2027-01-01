@@ -1159,8 +1159,10 @@ fn each_glyph(
     mut f: impl FnMut(&str, Vec<&mut Layer>, &mut Outcome) -> Result<bool>,
 ) -> Result<Outcome> {
     let mut out = Outcome::default();
+    crate::work::plan(glyphs.len());
     for name in glyphs {
         crate::work::check()?;
+        crate::work::advance(1, name);
         if font.glyph(name).is_some_and(|g| g.info.locked) {
             if single {
                 return Err(EngineError::Locked(name.clone()));

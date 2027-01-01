@@ -9,7 +9,7 @@ use egui::{FontId, Ui, UiBuilder};
 use glyphcraft_kit::{Cx, Look, gap, json, size};
 
 use crate::page::AROUND;
-use crate::sheet::Hand;
+use crate::sheet::{Hand, Underway};
 
 /// The longest note, in bytes, that is colored, and the most colored pieces of one.
 const MAX_HIGHLIGHTED: usize = 256 * 1024;
@@ -25,6 +25,8 @@ const EDGE: f32 = 10.0;
 pub struct Notes {
     /// What was typed and isn't in the font yet, and when.
     typed: Option<(String, f64)>,
+    /// What was given to the font last: it stands in the field until the font has it.
+    given: Option<(String, Underway)>,
 }
 
 impl Notes {
@@ -35,19 +37,24 @@ impl Notes {
 
     /// Gives the font what was typed, before the page or the window goes.
     pub fn save(&mut self, cx: &Cx<'_>, hand: &Hand) {
-        if let Some((text, _)) = self.typed.take().filter(|(text, _)| cx.font().is_some_and(|font| *text != font.note)) {
-            hand.run(cx, "font.note.set", json!({"text": text}));
+        let Some((text, _)) = self.typed.take() else { return };
+        self.given.take_if(|(_, underway)| !underway.is_on());
+        let now = self.given.as_ref().map(|(text, _)| text).or(cx.font().map(|font| &font.note));
+        if now.is_some_and(|now| *now != text) {
+            let underway = hand.typed(cx, "font.note.set", json!({"text": text}));
+            self.given = Some((text, underway));
         }
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let Some(font) = cx.font() else { return };
+        self.given.take_if(|(_, underway)| !underway.is_on());
         // The field alone, with the room of a page around it.
         let room = ui.available_rect_before_wrap().shrink(AROUND - gap::m());
         let ui = &mut ui.new_child(UiBuilder::new().id_salt("notes").max_rect(room));
         let line = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(size::WORDS))).ceil().max(1.0);
         let lines = ((ui.available_height() - EDGE) / line).floor().max(4.0) as usize;
-        let out = TextField::new("Font Note", Bind::given(font.note.clone()))
+        let out = TextField::new("Font Note", Bind::given(self.given.as_ref().map_or(&font.note, |(text, _)| text).clone()))
             .sizing(Sizing::FillWidth)
             .lines(lines)
             .max_lines(lines)
@@ -73,8 +80,8 @@ impl Notes {
         let wait = PAUSE - (now - since);
         if wait > 0.0 && !left {
             ui.ctx().request_repaint_after_secs(wait as f32);
-        } else if let Some((text, _)) = self.typed.take().filter(|(text, _)| *text != font.note) {
-            hand.run(cx, "font.note.set", json!({"text": text}));
+        } else {
+            self.save(cx, hand);
         }
     }
 }

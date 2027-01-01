@@ -16,6 +16,7 @@ use craft::ui::shell::app::{AppSpec, ShellApp};
 use craft::ui::shell::embed::CloseDecision;
 use craft_ext::ui::shell::app::WindowApp;
 use egui::{Color32, Ui};
+use glyphcraft_kit::cx::{Again, Then as Next};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::font_changes::ChangeKind;
 use glyphcraft_kit::engine::settings::UserSettings;
@@ -39,6 +40,7 @@ use crate::services::Services;
 use crate::themes::ThemeChoice;
 use crate::window::{Help, Window};
 use crate::windows::Windows;
+use crate::working::edits;
 use crate::workspaces::Workspaces;
 use crate::{dialog, dock};
 use crate::{folder, keys, menus, native, pastes, rows, surfaces, watching, windows};
@@ -173,6 +175,8 @@ pub struct App {
     pub(crate) losing: Option<crate::closing::Losing>,
     /// The fonts being saved beside the window.
     pub(crate) saves: crate::saving::Saves,
+    /// The commands that run beside the window.
+    pub(crate) works: crate::working::Works,
     /// Every question is answered: the app may end.
     pub(crate) gone: bool,
     /// What waits until the typed fields have given their text (`finishing`), and whether it is being done.
@@ -200,7 +204,7 @@ pub struct App {
     /// The font a drag on the icon of a number field changes, while the change is shown and not kept yet.
     scrubbed: Option<u64>,
     /// The font a drag changes by work of its own, such as a number in Font Info, and its undo steps before it.
-    held: Option<(u64, usize)>,
+    pub(crate) held: Option<(u64, usize)>,
     /// With `--times`: whether a drag is going on.
     dragged: Option<bool>,
     pub(crate) trials: crate::faults::Trials,
@@ -258,6 +262,7 @@ impl App {
             closing: None,
             losing: None,
             saves: crate::saving::Saves::default(),
+            works: crate::working::Works::default(),
             gone: false,
             finishing: None,
             finished: false,
@@ -483,38 +488,47 @@ impl App {
 
     /// Does one thing, `name` in the report of a fault. What the window said before goes once the thing changes a font or has something to say itself.
     pub(crate) fn act(&mut self, name: &str, act: impl FnOnce(&mut App)) {
-        let (said, changes) = (std::mem::take(&mut self.window.say), self.changes);
+        let (said, changes, refused) = (std::mem::take(&mut self.window.say), self.changes, self.session.refused_away());
+        let running = self.works.count() + self.saves.fonts().len();
         self.work_in_letter();
         self.step(name, act);
         self.follow_changes();
         self.note_steps();
-        if self.window.say.is_empty() && self.changes == changes {
+        // A command works on the font: its message says so, and nothing else does.
+        if self.session.refused_away() != refused {
+            self.window.stand.refused = None;
             self.window.say = said;
+            return self.show_work(self.window.font);
         }
-    }
-
-    /// Carries out what the parts of the window in hand asked for, in order.
-    fn carry_out(&mut self, asks: Vec<Ask>) {
-        for ask in asks {
-            let name = match &ask {
-                Ask::Run(command, _) | Ask::Enter(_, command, _) => (*command).to_owned(),
-                Ask::Live(Live::Preview(command, _)) => command.clone(),
-                Ask::Row(row) => row.clone(),
-                _ => "a step of the window".to_owned(),
-            };
-            self.act(&name, |app| app.carry_out_one(ask));
-        }
-        // Hiding a shape is no change of the font: nothing else tells the window's copy, or asks for the next frame.
-        if self.desk_now().is_some_and(|desk| desk.hidden != self.session.hidden_shapes) {
-            self.desk();
-            self.ctx.request_repaint();
+        // What was said before a command or a save that runs on is not about that.
+        if self.window.say.is_empty() && self.changes == changes && self.works.count() + self.saves.fonts().len() <= running {
+            self.window.say = said;
         }
     }
 
     /// Carries out what was asked for while the icon of a number field is dragged: the changes of the font are shown as previews,
     /// each in place of the one before, and are one step of Undo at the end. A number that is back at its start changes nothing.
     pub(crate) fn carry_out_drag(&mut self, step: scrub::Step, asks: Vec<Ask>) {
-        let edits = |command: &str| engine::find_command(command).is_some_and(|spec| spec.journal) && !engine::view_state::is_view_command(command);
+        // What was typed is entered by the press that begins a drag, and comes before that gives a number: it is no part of the drag.
+        if !step.gave && self.scrubbed.is_none() && self.held.is_none() {
+            self.carry_out(asks);
+        } else {
+            self.carry_out_dragged(step, asks);
+        }
+        if step.back || step.over {
+            self.end_held(step.back);
+        }
+        if (step.back || step.over) && self.scrubbed.take().is_some() && self.session.interaction().is_some() {
+            self.act("the end of a drag on a number", |app| {
+                let done = if step.back { app.session.cancel() } else { app.session.commit().map(|_| ()) };
+                if let Err(e) = done {
+                    app.window.say = plain(&e);
+                }
+            });
+        }
+    }
+
+    fn carry_out_dragged(&mut self, step: scrub::Step, asks: Vec<Ask>) {
         let mut others = Vec::new();
         for ask in asks {
             let (field, command, params) = match ask {
@@ -530,25 +544,26 @@ impl App {
             }
         }
         // Work changes the font at once, a step of Undo each time: they become one at the end.
-        if self.held.is_none() && others.iter().any(|ask| matches!(ask, Ask::Work(_))) && self.work_here() {
+        let changes = others.iter().any(|ask| matches!(ask, Ask::Work(_)));
+        let busy = self.is_busy(self.window.font);
+        if self.held.is_none() && changes && !busy && self.work_here() {
             self.held = self.window.font.map(|font| (font, self.session.undo_len()));
         }
-        self.carry_out(others);
-        if step.back || step.over {
-            self.end_held(step.back);
+        if !busy {
+            return self.carry_out(others);
         }
-        if (step.back || step.over) && self.scrubbed.take().is_some() && self.session.interaction().is_some() {
-            self.act("the end of a drag on a number", |app| {
-                let done = if step.back { app.session.cancel() } else { app.session.commit().map(|_| ()) };
-                if let Err(e) = done {
-                    app.window.say = plain(&e);
-                }
-            });
+        // A drag is no typing: what it asks of a font a command works on is refused.
+        for ask in others {
+            if matches!(ask, Ask::Typed(..)) {
+                self.carry_out(vec![ask]);
+            } else {
+                self.act("a step of a drag", |app| app.carry_out_one(ask));
+            }
         }
     }
 
     /// Makes one step of Undo of what a drag changed by work of its own, or none when it was given up.
-    fn end_held(&mut self, back: bool) {
+    pub(crate) fn end_held(&mut self, back: bool) {
         let Some((font, before)) = self.held.take() else { return };
         if !self.in_front(font) {
             return;
@@ -590,20 +605,32 @@ impl App {
         }
     }
 
-    fn carry_out_one(&mut self, ask: Ask) {
+    pub(crate) fn carry_out_one(&mut self, ask: Ask) {
+        if matches!(ask, Ask::Live(_)) && self.is_busy(self.window.font) {
+            return self.show_work(self.window.font);
+        }
         // While a drag runs in the window of another font, a command would change that font.
-        if matches!(ask, Ask::Live(_) | Ask::Work(_) | Ask::WorkThen(_)) && !self.work_here() {
+        if matches!(ask, Ask::Live(_) | Ask::Work(_) | Ask::Typed(..) | Ask::Look(_) | Ask::Hand(_) | Ask::WorkThen(_)) && !self.work_here() {
             log::debug!("dropped a change: another font is being changed");
             return;
         }
         match ask {
-            Ask::Run(command, params) => match self.execute(command, &params) {
-                Ok(answer) => {
-                    self.pick_made(&answer);
-                    self.say_after(&answer);
+            Ask::Run(command, params) => {
+                let then = |app: &mut App, done: Result<Value, engine::EngineError>| match done {
+                    Ok(answer) => app.say_after(&answer),
+                    Err(e) => app.window.say = plain(&e),
+                };
+                if self.begin_many(command, &params, then) {
+                    return;
                 }
-                Err(e) => self.window.say = e,
-            },
+                match self.execute(command, &params) {
+                    Ok(answer) => {
+                        self.pick_made(&answer);
+                        self.say_after(&answer);
+                    }
+                    Err(e) => self.window.say = e,
+                }
+            }
             Ask::Live(live) => {
                 let done = match live {
                     Live::Begin(label) => self.session.begin(&label),
@@ -628,16 +655,13 @@ impl App {
                     change(self.desks.entry(font).or_default(), &mut window.stand);
                 }
             }
-            Ask::Work(work) => {
-                let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
-                if let Some(words) = work(&mut self.session, desk, &mut self.window.stand) {
-                    self.window.say = words;
-                }
-                self.note_opened(self.window.font);
-            }
+            Ask::Work(work) | Ask::Typed(_, work) => self.work(|session, desk, stand| work.run(session, desk, stand)),
+            Ask::Look(work) | Ask::Hand(work) => self.work(work),
             Ask::Pick(pick, then) => self.pick_for_part(pick, then),
             Ask::PickFiles(pick, then) => self.pick_files_for_part(pick, then),
             Ask::PickFolder(title, then) => self.pick_folder_for_part(title, then),
+            Ask::Slow(slow) => self.begin_slow(slow),
+            Ask::Open(id) if self.keeps_shut(id) => self.show_work(self.window.font),
             Ask::Open(id) => {
                 // A window that is open already comes forward.
                 if let Some(at) = self.window.viewports.get(id).filter(|_| self.window.open.contains(&id)) {
@@ -661,11 +685,7 @@ impl App {
                 };
             }
             Ask::WorkThen(work) => {
-                let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
-                let then = work(&mut self.session, desk, &mut self.window.stand);
-                self.note_opened(self.window.font);
-                self.follow_changes();
-                self.with_cx(then);
+                self.work_then(work);
             }
             Ask::PickFolderThen(title, then) => self.pick_folder_then(title, then),
             Ask::OpenPage(address) => self.ctx.open_url(egui::OpenUrl::new_tab(address)),
@@ -680,6 +700,30 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Does `work`, then what it gives. `false` when the engine refused a part of it because of a command that works on the font, or
+    /// work that is done again later because of a drag or a preview: nothing follows then.
+    pub(crate) fn work_then(&mut self, work: Box<dyn Again<Next>>) -> bool {
+        let (refused, held) = (self.session.refused_away(), self.session.refused_held());
+        let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
+        let then = work.run(&mut self.session, desk, &mut self.window.stand);
+        self.note_opened(self.window.font);
+        self.follow_changes();
+        let held = self.window.stand.comes_again && self.session.refused_held() != held;
+        let done = self.session.refused_away() == refused && !held;
+        if done {
+            self.with_cx(then);
+        }
+        done
+    }
+
+    fn work(&mut self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String>) {
+        let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
+        if let Some(words) = work(&mut self.session, desk, &mut self.window.stand) {
+            self.window.say = words;
+        }
+        self.note_opened(self.window.font);
     }
 
     /// The canvas selects the width point that a command made or moved to another segment.
@@ -707,6 +751,9 @@ impl App {
         // A question is answered before anything else: a window opened over it would cover it.
         if !rows::CLIP.contains(&id) && self.show_question() {
             return;
+        }
+        if rows::changes_font(self, id) {
+            return self.show_work(self.window.font);
         }
         if let Some(surface) = id.strip_prefix(rows::OPEN_PART).and_then(list::surface) {
             self.window.open(surface.id);
@@ -746,6 +793,9 @@ impl App {
                 (def.run)(self);
             }
         } else if let Some(surface) = list::rows().get(id).and_then(|row| surfaces::opened_by(row)).filter(|part| self.registry.has(part.id)) {
+            if self.keeps_shut(surface.id) {
+                return self.show_work(self.window.font);
+            }
             self.window.open(surface.id);
         }
     }
@@ -901,6 +951,7 @@ impl App {
         self.take_keys();
         self.take_picked();
         self.take_found();
+        self.end_works();
         self.end_saves();
         self.reopen_next();
         self.settle();
@@ -1038,6 +1089,7 @@ impl App {
     /// The first half of [`App::draw`], for what is drawn inside something else that has to be finished first.
     pub(crate) fn only_draw(&mut self, draw: impl FnOnce(Split<'_>)) -> Drawing {
         let asks = std::cell::RefCell::default();
+        scrub::wait_for_typed(self.window.typing.lately > 0 || !self.window.typing.at.is_empty());
         let mut stand = self.window.stand.clone();
         stand.preview_out = self.window.open.contains(&surfaces::PREVIEW);
         stand.panels = [dock::DIMENSIONS].into_iter().filter(|panel| self.window.shows(*panel)).map(|panel| panel.0).collect();
@@ -1060,7 +1112,7 @@ impl App {
         if self.scrubbed.is_some() {
             self.ctx.request_repaint();
         }
-        let step = scrub::take().or_else(|| left().then_some(scrub::Step { back: false, over: true }));
+        let step = scrub::take().or_else(|| left().then_some(scrub::Step { back: false, over: true, gave: false }));
         Drawing { asks, step }
     }
 
@@ -1088,7 +1140,7 @@ impl App {
 
     /// [`Registry::follow`], for the window in hand.
     fn follow_up(&mut self) {
-        let Some(follow) = self.registry.follow else { return };
+        let Some(follow) = self.registry.follow.filter(|_| !self.is_busy(self.window.font)) else { return };
         self.work_in_letter();
         self.step("following up a change", |app| {
             let desk = app.desks.entry(app.window.font.unwrap_or(0)).or_default();

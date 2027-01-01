@@ -45,7 +45,7 @@ fn format_of(row: &str) -> Option<&'static str> {
 /// Puts the text a query answers under `key` on the clipboard.
 fn copy_answer(cx: &Cx<'_>, ctx: &Context, command: &'static str, params: Value, key: &'static str) {
     let ctx = ctx.clone();
-    cx.work(move |session, _, _| {
+    cx.look(move |session, _, _| {
         let answer = match session.query(command, &params) {
             Ok(answer) => answer,
             Err(e) => return Some(e.to_string()),

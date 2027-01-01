@@ -82,7 +82,7 @@ impl StyleLetters {
                     (at, names)
                 })
                 .collect();
-            cx.work(move |session, _, _| {
+            cx.look(move |session, _, _| {
                 let mut style = |names: &[String], at: usize| {
                     let answer = session.query("font.instance.preview", &json!({"instance": at, "glyphs": names})).ok()?;
                     let glyph = |glyph: &Value| {

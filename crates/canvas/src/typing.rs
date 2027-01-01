@@ -134,7 +134,7 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
         let mut glyphs: Vec<String> = before.get(start..).unwrap_or_default().to_vec();
         glyphs.push(accent.clone());
         let question = json!({ "master": master, "glyphs": glyphs });
-        page.cx.work(move |session, _, _| {
+        page.cx.look(move |session, _, _| {
             let answer = session.query("font.markPlaced", &question).ok();
             let placed = answer.and_then(|answer| answer.get("placed").and_then(Value::as_bool));
             (placed != Some(true)).then_some(words)
@@ -153,7 +153,7 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
             tab.leave_text();
         });
     } else if ends {
-        page.cx.work(move |session, desk, stand| {
+        page.cx.look(move |session, desk, stand| {
             if let Front::Tab(id) = stand.front
                 && let Some(tab) = desk.tab_mut(id)
             {

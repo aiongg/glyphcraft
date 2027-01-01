@@ -87,6 +87,10 @@ pub fn update_slots(
             aligned = font.clone();
         }
         for slot in batch {
+            // The command that asked fails then, and nothing of this is kept.
+            if crate::work::check().is_err() {
+                return Ok(());
+            }
             told(slot, update_slot(font, data, slot, keep));
         }
     }

@@ -415,7 +415,10 @@ fn default_anchors(s: &mut Session, p: &Params, label: &str, reset: bool, all_ma
     let (mut added, mut removed) = (0usize, 0usize);
     let out = s.edit(label, |font| {
         let mut out = Outcome::default();
+        crate::work::plan(scope.glyphs.len());
         for name in &scope.glyphs {
+            crate::work::check()?;
+            crate::work::advance(1, name);
             let g = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
             if g.info.locked {
                 if scope.single {

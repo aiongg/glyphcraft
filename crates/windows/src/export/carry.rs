@@ -17,6 +17,7 @@ const ASIDE: &str = "glyphcraft-collection-";
 const ORDER: [&str; 6] = ["OTF", "TTF", "WOFF2", "WOFF", "OTC", "TTC"];
 
 /// What the button starts.
+#[derive(Clone)]
 pub struct Job {
     pub what: What,
     pub folder: String,
@@ -25,6 +26,7 @@ pub struct Job {
     pub empty: Vec<String>,
 }
 
+#[derive(Clone)]
 pub enum What {
     Fonts(Fonts),
     /// `file.exportFonts` with everything it needs; the fonts are only installed.
@@ -33,6 +35,7 @@ pub enum What {
     Files(&'static str, Value),
 }
 
+#[derive(Clone)]
 pub struct Fonts {
     pub fixed: Vec<Value>,
     pub variable: Option<Value>,

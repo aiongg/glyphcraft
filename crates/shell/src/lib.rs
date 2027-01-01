@@ -69,6 +69,7 @@ mod watch;
 mod watching;
 mod window;
 mod windows;
+mod working;
 mod workspaces;
 
 pub use app::{Options, run};

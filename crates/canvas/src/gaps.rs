@@ -719,7 +719,7 @@ impl Gaps {
         if scrub::row_drag_given_up(ui) && !drag.over {
             drag.over = true;
             let live = Rc::clone(&drag.live);
-            page.cx.work(move |session, _, _| live.borrow_mut().take_back(session));
+            page.cx.hand(move |session, _, _| live.borrow_mut().take_back(session));
         }
         if let Some(at) = at.filter(|_| here && !drag.over) {
             // Along the line: to the right, or down a column.
@@ -731,7 +731,7 @@ impl Gaps {
             if drag.moved && to.is_finite() && drag.sent.unwrap_or((drag.base, false)) != sent {
                 drag.sent = Some(sent);
                 let (live, target, base) = (Rc::clone(&drag.live), drag.target.clone(), drag.base);
-                page.cx.work(move |session, _, _| live.borrow_mut().show(session, &target, (base, to), sent.1));
+                page.cx.hand(move |session, _, _| live.borrow_mut().show(session, &target, (base, to), sent.1));
             }
         }
         if drag.live.borrow().refused {
@@ -743,7 +743,7 @@ impl Gaps {
         }
         let Some(drag) = self.drag.take() else { return };
         if drag.moved && !drag.over {
-            page.cx.work(move |session, _, _| drag.live.borrow_mut().keep(session, &drag.target));
+            page.cx.hand(move |session, _, _| drag.live.borrow_mut().keep(session, &drag.target));
         } else if !drag.moved && !drag.over && here && !matches!(drag.target, Target::Several(_)) {
             self.typing = Some(Typing { tab: drag.tab, caret: drag.caret, part: drag.part, cursor: Cursor::default(), field: None });
         }
@@ -771,7 +771,7 @@ impl Gaps {
         match entered {
             Some(Some(to)) if to.is_finite() => {
                 let (target, base) = (target.clone(), cell.value.unwrap_or(0.0));
-                page.cx.work(move |session, _, _| {
+                page.cx.typed(target.about(), move |session, _, _| {
                     let mut live = Live::default();
                     live.show(session, &target, (base, to), false).or_else(|| live.keep(session, &target))
                 });

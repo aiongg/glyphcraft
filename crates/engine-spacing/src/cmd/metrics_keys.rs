@@ -249,19 +249,24 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
         let mut changed: Vec<String> = Vec::new();
         let mut seen = HashSet::new();
         let mut failed = Vec::new();
-        update_slots(font, &data, &slots, keep, |slot, result| match result {
-            Ok(None) => {}
-            Ok(Some((from, to))) => {
-                updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));
-                if seen.insert(slot.glyph.clone()) {
-                    changed.push(slot.glyph.clone());
+        crate::work::plan(slots.len());
+        update_slots(font, &data, &slots, keep, |slot, result| {
+            crate::work::advance(1, &slot.glyph);
+            match result {
+                Ok(None) => {}
+                Ok(Some((from, to))) => {
+                    updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));
+                    if seen.insert(slot.glyph.clone()) {
+                        changed.push(slot.glyph.clone());
+                    }
                 }
-            }
-            Err(reason) => {
-                failed.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "reason": reason}));
+                Err(reason) => {
+                    failed.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "reason": reason}));
+                }
             }
         })
         .map_err(|e| EngineError::Disabled(label.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
+        crate::work::check()?;
         Ok((updated, changed, failed))
     })?;
     skipped.extend(failed);

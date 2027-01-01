@@ -30,7 +30,7 @@ pub struct Whose {
 }
 
 /// What a file window is open for.
-enum For {
+pub(crate) enum For {
     /// A font to open, or a place for the one that is saved.
     Font,
     /// A part of the window, which said what to do with the file.
@@ -212,11 +212,25 @@ impl App {
             Picked::Failed(e) | Picked::Unavailable(e) => return self.say(whose.window, e),
             _ => return,
         };
+        let here = self.window.id;
         if whose.font.is_some_and(|font| !self.in_front(font)) || !self.turn_to(whose.window) {
             return self.say(whose.window, "The files were not used: another font is being changed, or this one was closed.".to_owned());
         }
         self.with_cx(|cx| then(cx, files));
+        // Unless the files brought another window to the front.
+        if self.window.id == whose.window {
+            self.turn_to(here);
+        }
         self.ctx.request_repaint();
+    }
+
+    /// Gives a part the files it asked for.
+    pub(crate) fn use_picked(&mut self, whose: Whose, picked: Picked, then: For) {
+        match then {
+            For::Font => {}
+            For::Part(then) => self.act("a chosen file", |app| app.picked_for_part(whose, picked, then)),
+            For::Files(then) => self.picked_files(whose, picked, then),
+        }
     }
 
     /// Takes the answer of a file window, once it has come.
@@ -224,10 +238,12 @@ impl App {
         let Some((id, whose, _)) = &self.files.asked else { return };
         let (id, whose) = (*id, *whose);
         let Some(picked) = self.files.service.take_answer(id) else { return };
-        match self.files.asked.take() {
-            Some((_, _, For::Part(then))) => return self.act("a chosen file", |app| app.picked_for_part(whose, picked, then)),
-            Some((_, _, For::Files(then))) => return self.picked_files(whose, picked, then),
-            _ => {}
+        if let Some((_, _, then @ (For::Part(_) | For::Files(_)))) = self.files.asked.take() {
+            // The file is for the font: it waits until that can be changed.
+            if self.is_busy(whose.font) {
+                return self.wait_with_file(whose, picked, then);
+            }
+            return self.use_picked(whose, picked, then);
         }
         match picked {
             Picked::Paths(paths) => {

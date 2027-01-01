@@ -2,6 +2,7 @@
 //! named by them.
 
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::beside::About;
 use glyphcraft_kit::{Value, json, plain};
 use glyphcraft_spacing::Field;
 
@@ -136,6 +137,18 @@ impl Target {
                 let [first, second] = &way.names;
                 Some(Order { label: format!("Kerning {first} {second}"), command: way.command, params, glyphs: 0 })
             }
+        }
+    }
+
+    /// What a number for it replaces.
+    pub(crate) fn about(&self) -> About {
+        match self {
+            Target::Letter(of) => About::glyphs([of.glyph.as_str()]),
+            Target::Several(of) => {
+                let (letters, stand) = (of.letters.iter().flat_map(|(_, glyphs)| glyphs), of.stand.iter().map(|(_, glyph, _)| glyph));
+                About::glyphs(letters.chain(stand).map(String::as_str))
+            }
+            Target::Pair(of) => About::of("", &of.locks.params),
         }
     }
 

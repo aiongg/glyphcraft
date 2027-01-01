@@ -31,7 +31,7 @@ impl Ask {
         if slot.asked != asked {
             slot.asked.clone_from(&asked);
             let (cell, params) = (Rc::clone(&self.0), params.clone());
-            cx.work(move |session, _, _| {
+            cx.look(move |session, _, _| {
                 let answer = timed(command, || session.query(command, &params));
                 let mut glyphs = HashMap::new();
                 if let Ok(answer) = &answer {

@@ -1,10 +1,12 @@
 //! The rows of the menu bar that act on the Glyphs view and its selected glyphs.
 
-use glyphcraft_kit::engine::Session;
+use std::collections::BTreeSet;
+
 use glyphcraft_kit::engine::model::glyphdata::han_places;
 use glyphcraft_kit::engine::model::{Font, Shape};
+use glyphcraft_kit::engine::{BaseSession, EngineError};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Tool, Value, json, plain};
+use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Slow, Tool, Value, json, plain};
 use glyphcraft_widgets::acting::{self, other_users, targets};
 use glyphcraft_widgets::{composite, copied_glyphs};
 
@@ -50,28 +52,31 @@ fn create_composite(cx: &Cx<'_>) {
         composite::build(cx, params);
         return;
     }
-    let asked = params.clone();
-    cx.work_then(
-        move |session, _, stand| {
-            // Only a drawing that would be replaced is asked about: those alone are tried in a copy first, as thousands of
-            // syllables may be selected along with them. Where none can be built, the work itself says why.
-            let mut copy = Session::from(session.detached().map_err(|e| plain(&e))?.session());
-            let Ok(answer) = copy.execute(composite::COMMAND, &json!({ "glyphs": names, "allMasters": true })) else { return Ok(false) };
-            let not_built = answer.get("notComposed").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-            let stays = |name: &String| not_built.iter().any(|one| one.get("glyph").and_then(Value::as_str) == Some(name));
-            let names: Vec<String> = names.into_iter().filter(|name| !stays(name)).collect();
-            let asks = !names.is_empty();
-            if asks {
-                stand.question = Some(Question { command: composite::COMMAND, params: asked, names });
-            }
-            Ok(asks)
-        },
-        move |cx, asks: Result<bool, String>| match asks {
-            Ok(true) => cx.open("23.2.10"),
-            Ok(false) => composite::build(cx, params),
-            Err(why) => cx.say(why),
-        },
-    );
+    let (tried, asked) = (json!({ "glyphs": names, "allMasters": true }), params.clone());
+    // Only a drawing that would be replaced is asked about: those alone are tried in a copy first, as thousands of syllables
+    // may be selected along with them. Where none can be built, the work itself says why.
+    let run = move |session: &mut BaseSession| {
+        let mut copy = session.detached()?;
+        match copy.session().execute(composite::COMMAND, &tried) {
+            Err(EngineError::Cancelled) => Err(EngineError::Cancelled),
+            tried => Ok(tried.unwrap_or(Value::Null)),
+        }
+    };
+    let trial = Slow { several: true, run: Box::new(run), ..Slow::new("Create Composite", composite::COMMAND, Value::Null) };
+    cx.slow(trial.then_ask(move |answer, stand| {
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(e) => return Box::new(move |cx| cx.say(plain(&e))),
+        };
+        let not_built: BTreeSet<&str> =
+            answer.get("notComposed").and_then(Value::as_array).into_iter().flatten().filter_map(|one| one.get("glyph")?.as_str()).collect();
+        let names: Vec<String> = names.into_iter().filter(|name| !answer.is_null() && !not_built.contains(name.as_str())).collect();
+        if names.is_empty() {
+            return Box::new(move |cx| composite::build(cx, params));
+        }
+        stand.question = Some(Question { command: composite::COMMAND, params: asked, names });
+        Box::new(|cx| cx.open("23.2.10"))
+    }));
 }
 
 /// Runs a command that makes glyphs of those selected, and selects them in their place. In a tab the letters stay as they are.

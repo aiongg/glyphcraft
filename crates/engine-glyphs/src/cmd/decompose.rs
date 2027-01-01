@@ -743,7 +743,10 @@ fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, stri
         // One budget for every layer: the new layers are all held until the edit lands.
         let mut call = CallBudget::new();
         let mut any_held = false;
+        crate::work::plan(sc.glyphs.len());
         for name in &sc.glyphs {
+            crate::work::check()?;
+            crate::work::advance(1, name);
             let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
             if glyph.info.locked {
                 if sc.single {

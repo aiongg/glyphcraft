@@ -140,6 +140,38 @@ fn change_tab(app: &mut App, change: impl FnOnce(&mut Tab)) {
     }
 }
 
+/// Whether a row would change the font in front while a command works on it: it is gray then. What only shows something, or
+/// waits for the command as Save does, stays.
+pub fn changes_font(app: &App, id: &str) -> bool {
+    /// The rows of the menus that change fonts which don't change one. Windows such as Font Info open: one looks there.
+    const LOOKS: &[&str] = &[
+        COPY,
+        SELECT_ALL,
+        "edit.deselect-all",
+        "edit.find-glyph",
+        "edit.sample-text",
+        "edit.show-all-masters",
+        "edit.kerning-groups",
+        "font.font-info",
+        "font.check",
+        "font.compare",
+        "font.links",
+    ];
+    const CHANGES: &[&str] = &["file.revert", "file.browse-versions", "file.what-is-missing", "file.import."];
+    if !app.is_busy(app.window.font) || LOOKS.contains(&id) {
+        return false;
+    }
+    if [UNDO, REDO].contains(&id) {
+        return !of_text(app, id) && !app.is_step_of_window(id);
+    }
+    // In a line of text, and in a field, they are about the words.
+    let words = app.window.stand.tool == Tool::Text && tab(app).is_some() || crate::apart::text_field(&app.ctx) || app.apart().is_some();
+    if id.starts_with("edit.") {
+        return !words;
+    }
+    ["font.", "glyph.", "path.", "filter."].iter().chain(CHANGES).any(|start| id.starts_with(start))
+}
+
 /// Whether a row can be used on the start screen.
 pub fn without_font(id: &str) -> bool {
     const FILE: &[&str] =

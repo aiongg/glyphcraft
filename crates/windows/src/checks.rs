@@ -326,7 +326,7 @@ impl Checks {
             state.turn
         };
         let state = Rc::clone(&self.state);
-        cx.work(move |session, _, _| {
+        cx.look(move |session, _, _| {
             if state.borrow().turn != turn {
                 return None;
             }
@@ -363,7 +363,7 @@ impl Checks {
         };
         ui.ctx().request_repaint();
         let state = Rc::clone(&self.state);
-        cx.work(move |session, _, _| {
+        cx.look(move |session, _, _| {
             if state.borrow().turn != turn {
                 return None;
             }

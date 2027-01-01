@@ -4,9 +4,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glyphcraft_kit::cx::SlowThen;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer};
-use glyphcraft_kit::{Cx, Ui, Value, plain};
+use glyphcraft_kit::{Cx, Slow, Ui, Value, plain};
 use glyphcraft_spacing::{Field, glyph_metric};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::blocks::{MetricRow, Stand};
@@ -186,22 +187,21 @@ impl Preview {
             1 => Some("1 letter was left out".to_owned()),
             many => Some(format!("{many} letters were left out")),
         };
-        cx.work_then(
-            move |session, _, _| {
-                let done = session.one_step(wish.name, |session| {
-                    for (command, params) in &wish.steps {
-                        session.execute(command, params)?;
-                    }
-                    Ok(())
-                });
-                done.err().map(|e| plain(&e))
-            },
-            move |cx, problem| {
-                if let Some(words) = problem.or(words) {
-                    cx.say(words);
+        let Some((command, _)) = wish.steps.first() else { return false };
+        let Wish { name, steps, .. } = wish.clone();
+        cx.slow(Slow {
+            name: name.to_owned(),
+            command: *command,
+            several: true,
+            counted: 1.0,
+            run: Box::new(move |session| {
+                for (command, params) in &steps {
+                    session.execute(command, params)?;
                 }
-            },
-        );
+                Ok(Value::Null)
+            }),
+            then: SlowThen::Say(Box::new(move |done, _, _| done.err().map(|e| plain(&e)).or(words))),
+        });
         true
     }
 

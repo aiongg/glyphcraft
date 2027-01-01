@@ -123,6 +123,7 @@ fn body(
         .limit(256)
         .default_stop()
         .show(ui);
+    glyphcraft_kit::controls::holds_nothing(ui, field.response.id);
     if let Some(cursor) = cursor {
         grant(ui, cursor, &field.response);
     }

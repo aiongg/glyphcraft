@@ -52,7 +52,7 @@ pub mod times;
 pub mod updates;
 pub mod whose;
 
-pub use cx::{Ask, Cx, FilePick, TWO_MASTERS, is_code_name, plain, sentence, why_not};
+pub use cx::{Ask, Cx, FilePick, Held, Said, Slow, TWO_MASTERS, apart, give, hold, is_code_name, plain, sentence, take_said, why_not};
 
 /// A line that is dragged by the left edge of the page onto another tab: the tab it is in, and its place there.
 #[derive(Clone, Copy, Debug, PartialEq)]

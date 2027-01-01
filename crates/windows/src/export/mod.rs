@@ -219,7 +219,7 @@ impl Export {
             return self.start(cx, job);
         }
         let (outcome, elsewhere) = (Rc::clone(&self.outcome), checked.elsewhere.clone());
-        cx.work(move |session, _, _| {
+        cx.look(move |session, _, _| {
             let version = elsewhere.first().and_then(|path| version_of(session, path));
             outcome.borrow_mut().install = Some(Install { job, elsewhere, version });
             None

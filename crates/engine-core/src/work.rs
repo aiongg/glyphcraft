@@ -46,6 +46,11 @@ impl Token {
         self.0.load(Ordering::Acquire) == CANCELLED
     }
 
+    /// Whether it is too late to stop the request.
+    pub fn is_sealed(&self) -> bool {
+        self.0.load(Ordering::Acquire) == SEALED
+    }
+
     /// Marks the request as done; false when it was cancelled first.
     fn seal(&self) -> bool {
         match self.0.compare_exchange(RUNNING, SEALED, Ordering::AcqRel, Ordering::Acquire) {

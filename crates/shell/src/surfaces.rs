@@ -401,7 +401,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
                 });
                 apart::keep(ui, &mut window.clips);
                 apart::note_field(ui, &mut window.fields);
-                finishing::note(ui.ctx(), &mut window.typing);
+                finishing::note(ui.ctx(), None, &mut window.typing);
             });
             false
         }));
@@ -421,7 +421,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
             WindowDialogs::of(over.ctx(), &WindowKey::main()).with(|host| host.run(&mut over));
         }
     };
-    let shown = ui.push_id(surface.id, |ui| shown.show(ui, |ui, _| within(ui))).inner;
+    let shown = ui.push_id(surface.id, |ui| shown.show(ui, |ui, _| glyphcraft_kit::apart(|| within(ui)))).inner;
     if (lost || shown.close_requested.is_some())
         && let Some(window) = all.first_mut()
     {
@@ -476,7 +476,8 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>, inside: bool)
             part.options(ui, &cx);
         }
     };
-    let shown = dialog::show(ui, &asked, &mut options, &mut |ui, body| {
+    let own = ui.ctx().viewport_id();
+    let mut content = |ui: &mut Ui, body: Option<&mut BodyCx<'_>>| {
         let Ok(mut window) = shared.try_borrow_mut() else { return };
         let window = &mut **window;
         let Some(body) = body else { return window.parts.show(ui, surface.id, registry, &cx) };
@@ -495,8 +496,16 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>, inside: bool)
         window.parts.show(ui, surface.id, registry, &cx);
         apart::keep(ui, &mut window.clips);
         apart::note_field(ui, &mut window.fields);
+    };
+    // A question is a layer in its window, and its fields are fields of that.
+    let shown = dialog::show(ui, &asked, &mut options, &mut |ui, body| {
+        if ui.ctx().viewport_id() == own { content(ui, body) } else { glyphcraft_kit::apart(|| content(ui, body)) }
     });
     if let Some(label) = shown.picked.and_then(|at| labels.get(at)) {
+        // What it would do can't be done now, and it keeps what was set in it.
+        if cx.stand.busy && surface.kind.asks() && *label != "Cancel" {
+            return false;
+        }
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
     }
     let escaped = matches!(shown.closed, Some(CloseReason::Escape));

@@ -70,6 +70,9 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     if in_file && let Some(parked) = doc.ext::<io::ParkedFiles>() {
         before.push(parked.loss());
     }
+    if in_file && !export {
+        before.extend(doc.finished_losses(if format.is_ufo() { "ufo" } else { "glyphs" }));
+    }
     let mut news: Vec<Value> = fresh(&before, &losses, true).into_iter().map(|f| f.entry).collect();
     let in_ufo = doc.path.is_some() && own.is_some_and(SaveFormat::is_ufo);
     let private_before = if in_ufo { super::format_warnings::private_features(&doc.saved) } else { Vec::new() };

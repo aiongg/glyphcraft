@@ -45,7 +45,7 @@ impl Similar {
         self.open = Some(glyph.to_owned());
         let Some(font) = cx.doc().map(|doc| doc.id) else { return };
         let (cell, glyph) = (Rc::clone(&self.found), glyph.to_owned());
-        cx.work(move |session, _, _| {
+        cx.look(move |session, _, _| {
             let mut sides = [Vec::new(), Vec::new()];
             for (names, side) in sides.iter_mut().zip(["left", "right"]) {
                 match session.query("kerning.similarGlyphs", &json!({"glyph": glyph, "side": side})) {

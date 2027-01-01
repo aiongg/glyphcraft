@@ -470,23 +470,13 @@ impl Finished {
 
     /// Lines for the list of what a save leaves out.
     pub fn losses(&self, family: &str) -> Vec<serde_json::Value> {
+        loss_lines(&self.told(), family)
+    }
+
+    fn told(&self) -> Told {
         let odd = |glyph: &str| self.earlier.contains(glyph) || self.as_scanned.contains(glyph);
-        let lines: [(BTreeSet<&str>, &str); 3] = [
-            (
-                self.was.iter().map(|((glyph, ..), _)| glyph.as_str()).filter(|glyph| !odd(glyph)).collect(),
-                "masks and adjustments of images, which the file holds as finished pictures",
-            ),
-            (
-                self.earlier.iter().map(String::as_str).collect(),
-                "scans that are missing or cannot be read: the file keeps the finished pictures of the last save",
-            ),
-            (
-                self.as_scanned.iter().map(String::as_str).collect(),
-                "masks and adjustments of images that are missing or cannot be drawn: the file names them as they were scanned",
-            ),
-        ];
-        let lines = lines.into_iter().filter(|(glyphs, _)| !glyphs.is_empty());
-        lines.map(|(glyphs, what)| serde_json::json!({ "family": family, "entries": glyphs.len(), "what": what, "items": glyphs })).collect()
+        let finished = self.was.iter().map(|((glyph, ..), _)| glyph).filter(|glyph| !odd(glyph)).cloned().collect();
+        [finished, self.earlier.clone(), self.as_scanned.clone()]
     }
 
     /// The files of the document together with the finished pictures.
@@ -554,6 +544,19 @@ impl Finished {
     }
 }
 
+/// The glyphs of each line of [`loss_lines`].
+type Told = [BTreeSet<String>; 3];
+
+fn loss_lines(told: &Told, family: &str) -> Vec<serde_json::Value> {
+    const WHAT: [&str; 3] = [
+        "masks and adjustments of images, which the file holds as finished pictures",
+        "scans that are missing or cannot be read: the file keeps the finished pictures of the last save",
+        "masks and adjustments of images that are missing or cannot be drawn: the file names them as they were scanned",
+    ];
+    let lines = told.iter().zip(WHAT).filter(|(glyphs, _)| !glyphs.is_empty());
+    lines.map(|(glyphs, what)| serde_json::json!({ "family": family, "entries": glyphs.len(), "what": what, "items": glyphs })).collect()
+}
+
 /// What a save put finished pictures in place of, kept with the document: [`DocState::saved`] is the font as its file has it.
 pub struct Whole {
     /// The saved font this was worked out for, and that font with its masks and adjustments.
@@ -563,13 +566,15 @@ pub struct Whole {
     made: Vec<(Spot, Image)>,
     /// Those of them that are pictures of their own.
     drawn: BTreeSet<Spot>,
+    /// What the save told of them.
+    told: Told,
     /// A saved font of the document that is another one by now, and what [`DocState::saved_whole`] made of it.
     followed: Mutex<Option<(Arc<Font>, Arc<Font>)>>,
 }
 
 impl Whole {
-    fn new(saved: &Arc<Font>, whole: Arc<Font>, made: Vec<(Spot, Image)>, drawn: BTreeSet<Spot>) -> Whole {
-        Whole { saved: Arc::clone(saved), whole, made, drawn, followed: Mutex::default() }
+    fn new(saved: &Arc<Font>, whole: Arc<Font>, made: Vec<(Spot, Image)>, drawn: BTreeSet<Spot>, told: Told) -> Whole {
+        Whole { saved: Arc::clone(saved), whole, made, drawn, told, followed: Mutex::default() }
     }
 
     /// After a save wrote `saved` with the pictures of `finished`, and the document went on with `after`. `earlier`, of a save that
@@ -578,7 +583,7 @@ impl Whole {
         let of_file = |spot: &Spot| Some((spot.clone(), image_at(&saved.glyph(&spot.0)?.layers, spot)?.clone()));
         let mut made: Vec<(Spot, Image)> = finished.was.iter().filter_map(|(spot, _)| of_file(spot)).collect();
         let Some(earlier) = earlier else {
-            return (!made.is_empty()).then(|| Whole::new(saved, Arc::clone(after), made, finished.drawn.clone()));
+            return (!made.is_empty()).then(|| Whole::new(saved, Arc::clone(after), made, finished.drawn.clone(), finished.told()));
         };
         let mut whole = Font::clone(saved);
         put_back(&mut whole, &earlier.made, &earlier.whole);
@@ -586,7 +591,9 @@ impl Whole {
         let replaced: BTreeSet<&Spot> = finished.was.iter().map(|(spot, _)| spot).collect();
         made.extend(earlier.made.iter().filter(|(spot, _)| !replaced.contains(spot)).cloned());
         let drawn = earlier.drawn.iter().filter(|spot| !replaced.contains(spot)).chain(&finished.drawn).cloned().collect();
-        Some(Whole::new(saved, Arc::new(whole), made, drawn))
+        let mut told = finished.told();
+        told.iter_mut().zip(&earlier.told).for_each(|(now, earlier)| now.extend(earlier.iter().cloned()));
+        Some(Whole::new(saved, Arc::new(whole), made, drawn, told))
     }
 }
 
@@ -614,10 +621,20 @@ impl crate::DocState {
     /// Has [`DocState::saved_whole`] go by a saved font that changed with the file.
     pub fn follow_saved(&mut self) {
         let whole = self.saved_whole();
-        if let Some((made, drawn)) = self.ext::<Whole>().map(|held| (held.made.clone(), held.drawn.clone())) {
-            let now = Whole::new(&self.saved, whole, made, drawn);
+        if let Some((made, drawn, told)) = self.ext::<Whole>().map(|held| (held.made.clone(), held.drawn.clone(), held.told.clone())) {
+            let now = Whole::new(&self.saved, whole, made, drawn, told);
             self.set_ext(now);
         }
+    }
+
+    /// What a save told of the pictures the document's file has, as [`Finished::losses`] says it.
+    pub fn finished_losses(&self, family: &str) -> Vec<serde_json::Value> {
+        let Some(held) = self.ext::<Whole>() else { return Vec::new() };
+        let mut told = held.told.clone();
+        // A report reads no scan, so it takes each of them for one that can be drawn.
+        let [finished, earlier, as_scanned] = &mut told;
+        finished.extend(earlier.iter().chain(as_scanned.iter()).cloned());
+        loss_lines(&told, family)
     }
 
     /// Gives the glyphs of `font` that came from the document's file the images they stand for, where they show finished pictures.

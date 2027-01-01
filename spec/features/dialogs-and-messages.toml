@@ -332,20 +332,6 @@ rows = [
   { label = "Name field", serves = ["5.2.1", "10.1.2"], note = "the field of 19.1.9, only with glyphs of the font" },
 ]
 
-[[group.f]]
-id = "23.2.16"
-name = "Create Composite"
-what = "How many of the glyphs are built, while many are."
-how = "*Create Composite* on 300 glyphs or more."
-when = "v1"
-ref = "ours"
-serves = ["5.5.1", "5.5.4"]
-buttons = "*Cancel*"
-details = [
-  "The number of glyphs built and of all, and a bar. It closes when the last one is built.",
-  "**Cancel** or **Esc** leaves the font as it was. All that is built is one step of Undo.",
-]
-
 [[group]]
 number = "23.3"
 title = "Text, spacing, kerning"
@@ -1060,5 +1046,5 @@ rows = [
   { label = "Ring", serves = ["14.1.3", "5.5.1"], note = "how much is done; it turns when nobody knows how much is left" },
   { label = "Name", serves = ["14.1.3", "5.5.1"], note = "*Saving Newsreader*, *Auto Kern*; in *Export*: *Exporting 4 / 11*" },
   { label = "×", serves = ["14.1.3", "5.5.1"], note = "stops it: a command leaves the font as it was, *Save* the file; gone once the files are being replaced" },
-  { label = "Stopped", serves = ["14.1.3", "5.5.1"], note = "*Auto Kern stopped. Nothing changed.*" },
+  { label = "Stopped", serves = ["14.1.3", "5.5.1"], note = "*Auto Kern stopped. Nothing changed.*; *Saving Newsreader stopped. Nothing was written.*" },
 ]

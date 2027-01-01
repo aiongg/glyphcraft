@@ -288,6 +288,7 @@ pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: boo
             roomy(ui, name, enabled, |ui| {
                 let field = NumberField::new(name.to_owned(), Bind::given(held.or(value))).enabled(enabled).sizing(Sizing::FillWidth);
                 let out = field.id_salt(name.to_owned()).label_scrub_only().show(ui);
+                given_by(ui, out.response.id, "", &out.events.committed());
                 entered = out.events.committed().copied().or(entered);
                 response = Some(out.response.clone());
             });
@@ -357,6 +358,7 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
         if enabled {
             field::kept(ui, &out.response, Holds::Number);
         }
+        given_by(ui, out.response.id, "", &out.events.committed());
         out.events.committed().and_then(|typed| typed.trim().replace(',', ".").parse::<f64>().ok()).filter(|typed| typed.is_finite())
     } else {
         let (mut response, mut entered) = (None, None);
@@ -367,6 +369,7 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
                     let field = NumberField::new(label.to_owned(), Bind::given(number.clone())).range(range.clone()).enabled(enabled);
                     let field = field.sizing(Sizing::FillWidth).label_scrub_only().display_max_decimals(2);
                     let out = field.id_salt((label, "number")).show(ui);
+                    given_by(ui, out.edit.response.id, "", &out.edit.events.committed());
                     entered = out.edit.events.committed().copied().flatten().or(entered);
                     response = Some(out.edit.response);
                 });
@@ -422,6 +425,24 @@ pub fn help_button(ui: &mut Ui) -> bool {
     button.on_hover_text("Help").clicked()
 }
 
+/// Call it for each field that keeps its text until it is left, once it is drawn: says what it is about while it has the keys,
+/// and that it gave its text, which one that keeps the keys after Return does as well.
+pub fn given_by<T>(ui: &Ui, field: Id, of: &str, entered: &Option<T>) {
+    if text_focused(ui.ctx(), field) {
+        crate::hold(crate::Held::For(of.to_owned()));
+    }
+    if entered.is_some() {
+        crate::give();
+    }
+}
+
+/// The same for a field whose words its part reads at each key.
+pub fn holds_nothing(ui: &Ui, field: Id) {
+    if text_focused(ui.ctx(), field) {
+        crate::hold(crate::Held::Nothing);
+    }
+}
+
 /// A field for words.
 pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> Option<String> {
     let field = TextField::new(name.to_owned(), Bind::given(value.to_owned())).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
@@ -429,7 +450,9 @@ pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> 
     if enabled {
         field::kept(ui, &out.response, Holds::Words);
     }
-    out.events.committed().cloned()
+    let entered = out.events.committed().cloned();
+    given_by(ui, out.response.id, "", &entered);
+    entered
 }
 
 /// [`text`] with `hint` in gray while it is empty, for at most `limit` characters.
@@ -441,7 +464,9 @@ pub fn text_or(ui: &mut Ui, name: &str, value: &str, hint: &str, limit: usize, w
         .id_salt(name.to_owned());
     let out = wide(ui, width, |ui| field.show(ui));
     field::kept(ui, &out.response, Holds::Words);
-    out.events.committed().cloned()
+    let entered = out.events.committed().cloned();
+    given_by(ui, out.response.id, "", &entered);
+    entered
 }
 
 /// A search field: `name` says what it finds and stands in it while it is empty, what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
@@ -463,8 +488,9 @@ pub fn search_entered(ui: &mut Ui, name: &str, words: &mut String, focus: bool, 
     }
     let out = wide(ui, width, |ui| field.show(ui));
     field::kept(ui, &out.response, Holds::Search);
-    let entered = out.submitted;
-    (*words != before, entered)
+    let (changed, entered) = (*words != before, out.submitted);
+    holds_nothing(ui, out.response.id);
+    (changed, entered)
 }
 
 pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {

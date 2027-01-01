@@ -193,8 +193,10 @@ pub fn each_layer(
 ) -> Result<Outcome> {
     let bad = |message: String| EngineError::BadParams { command: command.into(), message };
     let mut out = Outcome::default();
+    crate::work::plan(scope.glyphs.len());
     for name in &scope.glyphs {
         crate::work::check()?;
+        crate::work::advance(1, name);
         let Some(glyph) = font.glyph(name) else {
             return Err(bad(format!("there is no glyph `{name}`")));
         };

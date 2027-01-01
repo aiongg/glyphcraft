@@ -1,34 +1,26 @@
 //! Building letters of their parts, for the row *Create Composite* and the question it may ask first.
 
-use glyphcraft_kit::state::{Desk, Question, Stand};
-use glyphcraft_kit::{Cx, Front, Value, plain};
+use glyphcraft_kit::state::{Desk, Stand};
+use glyphcraft_kit::{Cx, Front, Slow, Value, plain};
 
 pub const COMMAND: &str = "glyph.createComposite";
 /// How many letters that couldn't be built are named.
 const NAMED: usize = 6;
 
-/// The dialog that shows how far the work is.
-pub const PROGRESS: &str = "23.2.16";
-/// From this many glyphs on, they are built beside the window, which shows how far it is.
-const MANY: usize = 300;
+/// The share of the work in which glyphs are counted. Taking them into the font comes after it.
+const COUNTED: f64 = 0.45;
 
 /// Builds the glyphs of `params` and says how many it left out.
 pub fn build(cx: &Cx<'_>, params: Value) {
-    let count = params.get("glyphs").and_then(Value::as_array).map_or(0, Vec::len);
-    // The browser has no threads.
-    if count >= MANY && !cfg!(target_arch = "wasm32") {
-        cx.desk(move |_, stand| stand.question = Some(Question { command: COMMAND, params, names: Vec::new() }));
-        cx.open(PROGRESS);
-        return;
-    }
-    cx.work(move |session, desk, stand| match session.execute(COMMAND, &params) {
+    let slow = Slow { counted: COUNTED, ..Slow::new("Create Composite", COMMAND, params) };
+    cx.slow(slow.then(|done, desk, stand| match done {
         Ok(answer) => built(&answer, desk, stand),
         Err(e) => Some(plain(&e)),
-    });
+    }));
 }
 
 /// What the window does and says once glyphs were built; `answer` is that of the command.
-pub fn built(answer: &Value, desk: &mut Desk, stand: &mut Stand) -> Option<String> {
+fn built(answer: &Value, desk: &mut Desk, stand: &mut Stand) -> Option<String> {
     // What was selected in the open letter is gone.
     if let Front::Tab(id) = stand.front
         && let Some(tab) = desk.tab_mut(id)

@@ -64,7 +64,7 @@ impl Suggest {
         let answer = Rc::clone(&self.answer);
         let params = key.with(&[("code", json!(text)), ("position", json!(caret))]);
         let (text, ctx) = (text.to_owned(), ctx.clone());
-        cx.work(move |session, _, _| {
+        cx.look(move |session, _, _| {
             let reply = session.query("font.features.complete", &params).ok()?;
             let list = reply.get("completions")?.as_array()?;
             let names: Vec<String> = list.iter().filter_map(|name| name.get("label").and_then(Value::as_str).map(str::to_owned)).collect();

@@ -71,6 +71,7 @@ struct Places {
 }
 
 /// An instance as it will be.
+#[derive(Clone)]
 struct New {
     name: String,
     place: Vec<f64>,

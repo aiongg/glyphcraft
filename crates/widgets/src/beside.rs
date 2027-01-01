@@ -70,7 +70,7 @@ impl<T: Send + 'static> Beside<T> {
             slot.running = Some((now.clone(), receive));
             // A dialog has a window of its own, which is drawn anew only when it is asked for.
             let (font, ctx, asking) = (now.0, ui.ctx().clone(), ui.ctx().viewport_id());
-            cx.work(move |session, _, _| {
+            cx.look(move |session, _, _| {
                 let away = session.detached_from(font);
                 let begun = away.map_err(|e| e.to_string()).and_then(|away| {
                     // The browser has no threads: there the window waits.

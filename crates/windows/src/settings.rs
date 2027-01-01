@@ -196,9 +196,9 @@ fn switch(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], label: &str, id: &'static str
     }
 }
 
-fn set(cx: &Cx<'_>, id: impl Into<String> + 'static, value: Value) {
+fn set(cx: &Cx<'_>, id: impl Into<String>, value: Value) {
+    let id: String = id.into();
     cx.work(move |session, _, _| {
-        let id: String = id.into();
         let refused = session.execute("settings.set", &json!({ "id": id, "value": value })).err();
         asked::settings_changed();
         refused.map(|e| plain(&e))
