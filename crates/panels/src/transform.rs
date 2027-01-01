@@ -818,7 +818,7 @@ fn moves(cx: &Cx<'_>, target: &Target<'_>, every: bool, dx: f64, dy: f64) -> Vec
     }
 }
 
-/// What a reply says a change of size left as it was, or thinner than asked.
+/// What a reply says a change of size left as it was, or changed less than asked.
 fn left_out(reply: &Value) -> Option<String> {
     let first = |key: &str| reply.get(key).and_then(Value::as_array).and_then(|list| Some((list.first()?, list.len())));
     let name = |one: &Value| one.get("glyph").and_then(Value::as_str).unwrap_or("").to_owned();
@@ -834,7 +834,7 @@ fn left_out(reply: &Value) -> Option<String> {
     let (one, count) = first("thinned")?;
     let share = one.get("share").and_then(Value::as_f64).unwrap_or(0.0);
     Some(format!(
-        "Strokes thinner than asked, or the outline would bend or cross itself: {} got {} %{}",
+        "Strokes changed less than asked, or the outline would bend or cross itself: {} got {} %{}",
         name(one),
         trimmed(share * 100.0, 0),
         more(count)

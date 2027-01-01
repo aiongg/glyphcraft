@@ -66,7 +66,7 @@ pub(super) struct Plan {
     pub wider: Vec<(f64, f64)>,
     /// By job: the middle of what it draws, before.
     pub middles: Vec<Point>,
-    /// `{glyph, layer, share}` of each layer whose strokes are thinner than asked, or it would bend or cross itself.
+    /// `{glyph, layer, share}` of each layer whose strokes changed less than asked, or it would bend or cross itself.
     pub thinned: Vec<Value>,
     /// `{glyph, reason}` of each layer of a run over `glyphs` that was left alone.
     pub skipped: Vec<Value>,

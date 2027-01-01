@@ -952,7 +952,10 @@ fn the_advance_of_a_plain_bar_grows_with_its_stroke() {
         let mut s = glyphcraft_engine::Session::with_document();
         s.edit("letters", |font| {
             for (name, width) in [("I", 300.0), ("period", 200.0), ("H", 600.0), ("dotaccentcomb", 0.0), ("Idotaccent", 300.0)] {
-                font.add_glyph(name, vec![], width)?;
+                if font.glyph(name).is_none() {
+                    font.add_glyph(name, vec![], width)?;
+                }
+                font.glyph_mut(name)?.layers[0].width = width;
             }
             let shapes = &mut font.glyph_mut("Idotaccent")?.layers[0].shapes;
             shapes.push(Shape::Component(Component::new("I", 0.0, 0.0)));

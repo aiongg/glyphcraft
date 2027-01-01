@@ -76,7 +76,7 @@
 "2.2.1" = { engine = "complete", window = "complete" }
 "2.2.2" = { engine = "complete", window = "complete" }
 "2.2.3" = { engine = "complete", window = "complete" }
-"2.2.4" = { engine = "mostly", window = "mostly", missing = "At half the width or less, dense or very heavy letters lose thickness" }
+"2.2.4" = { engine = "mostly", window = "mostly", missing = "At half the width or less, dense or very heavy letters lose thickness; an l with a tail stays too thin when it gets bolder" }
 "2.3.1" = { engine = "mostly", window = "complete", missing = "Engine: in the Bold the round ends of f, c and a come out too heavy, and the inner strokes of an M without serifs a little thin" }
 "2.3.2" = { engine = "complete", window = "complete" }
 "2.3.3" = { engine = "complete", window = "complete" }

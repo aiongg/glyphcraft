@@ -193,7 +193,7 @@ details = [
   "*Scale Strokes*: they go with the size. *Medial Axis*: one master is enough. *With* a master: the two are blended where their drawings match. *(ours)*",
   "Upright and level strokes each take a share of their thickness before; `144 u` sets units. Serifs take their own length and thickness. *(ours)*",
   "At 100 % size, *Medial Axis* changes the strokes alone. The choice and the shares stay for the next letter. *(ours)*",
-  "A letter that would bend or cross itself gets thinner strokes, and you are told which and by how much. *(ours)*",
+  "The strokes of a letter that would bend or cross itself change less than asked, and you are told which and by how much. *(ours)*",
   "Components scale as they are. Anchors and widths go as with plain scaling. *(ours)*",
   "Hyphen, dashes and the bars of an equal sign get heavier around their middle, a period from the baseline up. A dot gains as many units as a stem, also a bullet. *(ours)*",
   "A letter that is one upright stroke or a dot (*I*, *l*, a period) gets as much wider as its stroke, and keeps its sidebearings. *(ours)*",
