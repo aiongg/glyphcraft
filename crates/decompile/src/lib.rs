@@ -507,6 +507,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         note: String::new(),
         files: Arc::default(),
         bitmap_strikes: Arc::default(),
+        scans: Arc::default(),
         extra: Arc::new(extra),
     };
     font.check()?;

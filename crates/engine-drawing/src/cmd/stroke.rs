@@ -594,10 +594,11 @@ fn expand_side(
 ) -> std::result::Result<Vec<usize>, String> {
     let kept: Vec<Shape> = match side {
         LayerSide::Foreground => stroked(layer.parts(side).shapes, only).into_iter().map(|(_, path)| Shape::Path(path.clone())).collect(),
-        LayerSide::Background => Vec::new(),
+        LayerSide::Background | LayerSide::Mask | LayerSide::BackgroundMask => Vec::new(),
     };
     let new = expand_shapes(layer.parts_mut(side).shapes, only, grid, font_quadratic, ready)?;
-    if !new.is_empty() {
+    // Asking for the background would make one.
+    if !new.is_empty() && !kept.is_empty() {
         layer.parts_mut(LayerSide::Background).shapes.extend(kept);
     }
     Ok(new)

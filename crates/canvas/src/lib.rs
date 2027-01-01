@@ -336,7 +336,7 @@ impl Page<'_> {
 
 /// `params` of a command or query about one side of a layer.
 pub(crate) fn sided(mut params: Value, side: LayerSide) -> Value {
-    if let Some(map) = params.as_object_mut().filter(|_| side == LayerSide::Background) {
+    if let Some(map) = params.as_object_mut().filter(|_| !side.is_outline()) {
         map.insert("side".to_owned(), side.as_str().into());
     }
     params

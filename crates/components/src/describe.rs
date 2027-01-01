@@ -619,7 +619,7 @@ pub fn smart_model(font: &Font, glyph: &str, layer: &Layer, side: LayerSide, com
             row.fault.get_or_insert_with(|| fault.clone());
         }
     }
-    Some(SmartModel { glyph: glyph.to_string(), layer: layer.id.clone(), background: side == LayerSide::Background, components: picked, rows })
+    Some(SmartModel { glyph: glyph.to_string(), layer: layer.id.clone(), background: !side.is_outline(), components: picked, rows })
 }
 
 /// Why the smart component `c` cannot be drawn in one of the masters, the one `here` first; another is named.

@@ -521,8 +521,27 @@ height, rotation (`image.setTransform`), reveal file (`image.revealFile`), lock 
 Locking makes an image unselectable; unlock from its context menu (`image.unlock`). How strongly it is
 drawn is set with `image.setOpacity`, also while it is locked.
 
-**Cropping.** Ctrl+Alt+drag a handle (`image.setCrop`); context menu: Set Crop to Layer Bounds
-(`image.setCropToLayerBounds`) and Reset Crop (`image.resetCrop`).
+**Mask (ours).** What of an image shows is a mask: closed paths in font units, edited with the commands for outlines and
+`side: "mask"` (`"backgroundMask"` for the image in the background). `image.addMask` makes a rectangle as large as the letter's
+box, `image.setMask` hides it, `image.deleteMask` deletes it, `image.editMask` turns the tab to it. It moves with its image; edited,
+it moves alone. It can be changed while the image is locked. A mask holds paths only, and one without a closed path shows
+the whole image.
+
+**Cropping.** A crop is a mask that is a rectangle of the image: `image.setCrop`, `image.setCropToLayerBounds` and `image.resetCrop`
+make, replace and delete it. The crops of a file become masks when it is opened. The images of sbix and iColor layers keep their
+crops, because they are a part of the exported glyph.
+
+**Adjustments (ours).** `image.addAdjustment` adds *Levels*, *Invert*, *Even Paper* or *Straighten* to the page an image shows, for
+every image of the font on that page. They are applied in their order (`image.moveAdjustment`), and can be changed and hidden
+(`image.setAdjustment`) and deleted (`image.deleteAdjustment`) at any time, also while the image is locked. `onlyThis` gives one image
+other values for one adjustment; which there are and their order is always the page's. Levels and tilt are percent. *Straighten*
+turns the page around the middle of each letter, so the letter stays where it is. The font stores the numbers, never a second
+picture.
+
+**Files without masks.** A `.glyphs` file and a UFO hold a rectangular mask as a crop. An image with any other mask, with
+adjustments or with a later page of a PDF gets a finished picture of its own in them. The open document keeps its masks and
+adjustments after such a save, and stays marked as changed. When the scan is missing at a later save, the file keeps the picture it
+has. A save never removes a picture, because another font may use it; one with the same content is used again.
 
 **Display and export.** `view.showImage` toggles display, except that empty glyphs always show
 their image. Images are skipped at export unless a bitmap colour font (sbix) is built; an iColor

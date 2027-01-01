@@ -21,7 +21,8 @@ use crate::layer_info::check_layer_info;
 use crate::per_axis::{Keyed, PerAxis};
 use crate::strike::BitmapStrike;
 use crate::{
-    Extra, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_GLYPHS, MAX_OUTLINE_ELEMENTS, MAX_UNICODES, ModelError, UPM_RANGE, check_name, in_range,
+    Extra, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_GLYPHS, MAX_OUTLINE_ELEMENTS, MAX_UNICODES, ModelError, ScanPage, UPM_RANGE,
+    check_name, in_range,
 };
 
 /// Where a document came from, so that saving can go back to the same format and version.
@@ -827,6 +828,9 @@ pub struct Font {
     /// depth.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bitmap_strikes: Arc<Vec<BitmapStrike>>,
+    /// The pages of scans that have adjustments; an image says which one it lies on ([`crate::Image::scan`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scans: Arc<Vec<ScanPage>>,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Arc<Extra>,
 }
@@ -1192,6 +1196,7 @@ impl Font {
             note: String::new(),
             files: Arc::default(),
             bitmap_strikes: Arc::default(),
+            scans: Arc::default(),
             extra: Arc::default(),
         }
     }
@@ -1649,6 +1654,7 @@ impl Font {
         self.check_glyph_names()?;
         self.check_numbers(None)?;
         crate::strike::check_strikes(&self.bitmap_strikes)?;
+        crate::scan::check_scans(&self.scans).map_err(ModelError::BadScan)?;
         self.check_glyphs(self.glyphs.iter())
     }
 
@@ -1664,6 +1670,9 @@ impl Font {
         // Strikes can hold many megabytes of pixels: they are checked only when an edit changed them.
         if !Arc::ptr_eq(&self.bitmap_strikes, &before.bitmap_strikes) {
             crate::strike::check_strikes(&self.bitmap_strikes)?;
+        }
+        if !Arc::ptr_eq(&self.scans, &before.scans) {
+            crate::scan::check_scans(&self.scans).map_err(ModelError::BadScan)?;
         }
         // The only thing a glyph's check reads of the masters is which ids there are, so a glyph
         // that was not edited can become wrong only when an id is gone.
@@ -1699,6 +1708,7 @@ impl Font {
             && arc_eq(&self.extra, &before.extra)
             && arc_eq(&self.files, &before.files)
             && arc_eq(&self.bitmap_strikes, &before.bitmap_strikes)
+            && arc_eq(&self.scans, &before.scans)
             && arc_eq(&self.kerning, &before.kerning)
             && arc_eq(&self.features, &before.features)
             && arc_eq(&self.groups, &before.groups)
@@ -1734,6 +1744,7 @@ impl Layer {
         if let Some(b) = &self.info.background {
             check_shapes(&b.shapes, &bad).map_err(text)?;
         }
+        check_masks(self, &bad).map_err(text)?;
         Ok(())
     }
 }
@@ -1771,8 +1782,15 @@ fn check_glyph_with(g: &Glyph, has_master: &dyn Fn(&str) -> bool) -> Result<(), 
         if let Some(b) = &l.info.background {
             check_shapes(&b.shapes, &bad)?;
         }
+        check_masks(l, &bad)?;
     }
     Ok(())
+}
+
+/// The shapes of the masks of a layer keep the limits of its own.
+fn check_masks(layer: &Layer, bad: &dyn Fn(String) -> ModelError) -> Result<(), ModelError> {
+    let masks = [LayerSide::Mask, LayerSide::BackgroundMask].into_iter().filter_map(|side| layer.mask_on(side));
+    masks.into_iter().try_for_each(|mask| check_shapes(&mask.shapes, bad))
 }
 
 /// Every path is a well-formed node list within the coordinate limits, every component names a

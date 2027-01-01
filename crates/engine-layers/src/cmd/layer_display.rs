@@ -111,7 +111,7 @@ pub fn display(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: &Laye
     let hidden = data.map(|d| out_of_scope(font, d, glyph, &master.id)).unwrap_or_default();
     let (lines, zones) = metric_lines(font, data, master, glyph, &hidden);
     let plain = drawn_shapes(font, &layer.shapes, &layer.master).map(concat).unwrap_or_else(|_| resolved(font, &layer.shapes, &layer.master));
-    let (outline, source) = if side == LayerSide::Background {
+    let (outline, source) = if !side.is_outline() {
         (plain, None)
     } else {
         match drawn_outline(font, &layer) {
@@ -290,7 +290,7 @@ fn layer_display(s: &mut Session, v: &Value) -> Result<Value> {
     let location = location_list(&p)?;
     let switches = *s.view_switches();
     let text_mode = p.bool_or("textMode", false)?;
-    let nodes_shown = if t.side == LayerSide::Background { switches.nodes_in_background } else { switches.nodes };
+    let nodes_shown = if !t.side.is_outline() { switches.nodes_in_background } else { switches.nodes };
     let want_marks = p.bool_or("nodeMarks", nodes_shown && !text_mode)?;
     let want_extra_nodes = p.bool_or("extraNodes", switches.extra_nodes)?;
     let want_metrics = p.bool_or("metrics", switches.metrics)?;
@@ -313,7 +313,7 @@ fn layer_display(s: &mut Session, v: &Value) -> Result<Value> {
         let heights: Vec<f64> = d.lines.iter().map(|(_, y)| *y).collect();
         node_marks_json(&node_marks(&layer, &heights, &d.zones))
     });
-    let unfitted = if t.side == LayerSide::Background { Vec::new() } else { unfitted(font, &layer) };
+    let unfitted = if !t.side.is_outline() { Vec::new() } else { unfitted(font, &layer) };
     let at_location = match location {
         Some(loc) => {
             let there = s.location_view(&loc, std::slice::from_ref(&glyph)).map_err(|e| e.refusing(|why| p.bad(format!("`location`: {why}"))))?;
@@ -327,7 +327,7 @@ fn layer_display(s: &mut Session, v: &Value) -> Result<Value> {
         "glyph": glyph,
         "layer": layer_id,
         "master": master,
-        "side": if t.side == LayerSide::Background { "background" } else { "foreground" },
+        "side": t.side.as_str(),
         "width": layer.width,
         "descender": d.descender,
         "ascender": d.ascender,
@@ -525,7 +525,7 @@ fn duplicates(path: &Path, on_curve: &[usize]) -> Vec<usize> {
 /// Whether components get a light fill: not while the background is edited, in text mode, or while Fill Preview fills
 /// the outline.
 pub fn fills_components(side: LayerSide, text_mode: bool, fill_preview: bool) -> bool {
-    !(side == LayerSide::Background || text_mode || fill_preview)
+    !(!side.is_outline() || text_mode || fill_preview)
 }
 
 /// Which of `components` are filled, in order: each that has an outline while the elements filled so far stay within

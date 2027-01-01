@@ -63,9 +63,9 @@ pub fn chosen<'v>(p: &Params<'v>, font: &Font) -> Result<Chosen<'v>> {
         other => return Err(p.bad(format!("`front` is \"fontView\", \"editView\" or \"text\", not \"{other}\""))),
     };
     let side = match p.opt_str("side")? {
-        None | Some("foreground") => LayerSide::Foreground,
-        Some("background") => LayerSide::Background,
-        Some(other) => return Err(p.bad(format!("`side` is \"foreground\" or \"background\", not \"{other}\""))),
+        None => LayerSide::Foreground,
+        Some(side) => LayerSide::parse(side)
+            .ok_or_else(|| p.bad(format!("`side` is \"foreground\", \"background\", \"mask\" or \"backgroundMask\", not \"{side}\"")))?,
     };
     let image = p.bool_or("image", false)?;
     let master = match p.opt_str("master")? {

@@ -396,9 +396,9 @@ fn set_shape_hidden(s: &mut Session, v: &Value) -> Result<Value> {
     let hidden = p.bool_or("hidden", true)?;
     let (_, layer) = crate::cmd::metrics_keys::glyph_layer(&p, s.font()?)?;
     let side = match p.opt_str("side")? {
-        None | Some("foreground") => LayerSide::Foreground,
-        Some("background") => LayerSide::Background,
-        Some(other) => return Err(p.bad(format!("`side` is \"foreground\" or \"background\", not \"{other}\""))),
+        None => LayerSide::Foreground,
+        Some(side) => LayerSide::parse(side)
+            .ok_or_else(|| p.bad(format!("`side` is \"foreground\", \"background\", \"mask\" or \"backgroundMask\", not \"{side}\"")))?,
     };
     let ids: Vec<_> = layer.parts(side).shapes.iter().map(Shape::id).collect();
     let chosen: Vec<_> = match p.get("shapes") {

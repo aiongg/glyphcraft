@@ -10,7 +10,6 @@ use std::collections::BTreeSet;
 
 use glyphcraft_hinting::settings::main_master;
 use glyphcraft_hinting::{Direction, MAX_INSTRUCTOR_PPM, MAX_LAYER_HINTS, MIN_INSTRUCTOR_PPM, tt_instructions};
-use glyphcraft_model::LayerSide;
 use serde_json::{Value, json};
 
 use super::*;
@@ -234,7 +233,7 @@ fn select_instructions(s: &mut Session, v: &Value) -> Result<Value> {
         Some(glyph) => (glyph.to_string(), layer_given),
         None => {
             let edited = s.showing_tab().and_then(|tab| s.edited_in(tab)).ok_or_else(|| p.bad("no glyph is being edited: give `glyph`"))?;
-            if layer_given.is_none() && edited.side == LayerSide::Background {
+            if layer_given.is_none() && !edited.side.is_outline() {
                 return Err(p.bad("instructions belong to the foreground; the background is being edited"));
             }
             (edited.glyph, layer_given.or(edited.layer).or(Some(edited.master)))

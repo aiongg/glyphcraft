@@ -711,7 +711,7 @@ fn layer_target(p: &Params, command: &'static str) -> Result<Targets> {
 fn decompose_glyph(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("glyph.decomposeGlyph", value)?;
     // In a background only its own components can become paths.
-    if p.get("side").and_then(Value::as_str) == Some("background") {
+    if p.get("side").and_then(Value::as_str).is_some_and(|side| side != "foreground") {
         return decompose_components(s, value);
     }
     foreground_only(&p)?;

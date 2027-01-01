@@ -285,7 +285,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, lists: &[&str], key: &st
             let done = s.edit(label, |font| {
                 t.edit_layer(font, |l| {
                     // Editing a background the layer does not have would add an empty one.
-                    if t.side == LayerSide::Background && l.info.background.is_none() {
+                    if !l.has_side(t.side) {
                         return Err(p.bad("the layer has no background"));
                     }
                     let done = op(l, t.side, Some(&t)).map_err(|m| p.bad(m))?;

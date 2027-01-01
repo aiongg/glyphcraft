@@ -19,7 +19,7 @@
 
 use glyphcraft_interp::hoi::{self, Span};
 use glyphcraft_interp::{Designspace, GlyphSources};
-use glyphcraft_model::{Font, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Layer, LayerSide, Path, Shape};
+use glyphcraft_model::{Font, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 use super::common::in_range;
@@ -139,7 +139,7 @@ impl Scope {
             return Err(p.bad(why));
         }
         let t = Targets::parse(p)?;
-        if t.side == LayerSide::Background {
+        if !t.side.is_outline() {
             return Err(p.bad("interpolation curves belong to a layer's foreground"));
         }
         if t.points.is_empty() {

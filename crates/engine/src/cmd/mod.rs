@@ -122,6 +122,7 @@ use glyphcraft_engine_masters::cmd::font_info_rows;
 mod hoi;
 mod hoi_describe;
 pub use glyphcraft_engine_glyphs::cmd::import_drawings;
+use glyphcraft_engine_layers::cmd::adjust;
 use glyphcraft_engine_layers::cmd::image;
 pub use glyphcraft_engine_layers::cmd::links;
 mod import_naming;
@@ -579,6 +580,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     color_layer::specs,
     attributes::specs,
     image::specs,
+    adjust::specs,
     links::specs,
     color_export::specs,
     tables_file::specs,

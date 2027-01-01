@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, Renamed, Shape};
+use glyphcraft_model::{Font, Glyph, LayerSide, Renamed, ScanPage, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -187,7 +187,8 @@ impl Own {
     }
 }
 
-/// The parts of a font besides its glyphs, one at a time: those held once, then those shared between fonts.
+/// The parts of a font besides its glyphs, one at a time: those held once, then those shared between fonts. The pages of scans are
+/// not among them: each of them counts alone ([`reapply_pages`]).
 macro_rules! each_part {
     ($plain:ident, $shared:ident) => {
         $plain!(source, family_name, units_per_em, version_major, version_minor, axes, metrics, stems, numbers, note);
@@ -229,6 +230,7 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
         )*};
     }
     each_part!(plain, shared);
+    out.scans = reapply_pages(current, want, had, checked)?;
     if same_glyphs(want, had) {
         return Some(out);
     }
@@ -250,6 +252,55 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
     }
     out.glyphs = want.glyphs.clone();
     Some(out)
+}
+
+/// The pages of scans for [`reapply`], page by page. One that came or went with its last letter and is there again stays as it is now.
+fn reapply_pages(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Arc<Vec<ScanPage>>> {
+    let (before, after) = (want, had);
+    if same(&want.scans, &had.scans) {
+        return Some(Arc::clone(&current.scans));
+    }
+    if same(&current.scans, &had.scans) {
+        return Some(Arc::clone(&want.scans));
+    }
+    let of = |font: &Font, id: &str| font.scans.iter().find(|page| page.id == id).cloned();
+    let mut pages = Vec::clone(&current.scans);
+    let gone = had.scans.iter().filter(|page| of(want, &page.id).is_none());
+    for page in want.scans.iter().chain(gone) {
+        let (now, want, had) = (of(current, &page.id), of(want, &page.id), of(had, &page.id));
+        if want == had || now == want || (had.is_none() && now.is_some()) {
+            continue;
+        }
+        if checked && now != had {
+            // Letters that came since keep their page as it is now. One that only got its adjustments in the step would lose those
+            // made since.
+            if want.is_none() && !got_page(before, after, &page.id) {
+                continue;
+            }
+            return None;
+        }
+        let at = pages.iter().position(|one| one.id == page.id);
+        match (at.and_then(|at| pages.get_mut(at)), want) {
+            (Some(slot), Some(want)) => *slot = want,
+            (None, Some(want)) => pages.push(want),
+            (_, None) => pages.retain(|one| one.id != page.id),
+        }
+    }
+    Some(Arc::new(pages))
+}
+
+/// Whether an image that is in both fonts lies on the page `id` in `after` and did not in `before`.
+fn got_page(before: &Font, after: &Font, id: &str) -> bool {
+    const SIDES: [LayerSide; 2] = [LayerSide::Foreground, LayerSide::Background];
+    after.glyphs.changed_since(&before.glyphs).any(|(now, was)| {
+        now.layers.iter().any(|layer| {
+            let was = was.and_then(|was| was.layers.iter().find(|one| one.id == layer.id));
+            SIDES.into_iter().any(|side| {
+                let (now, was) = (layer.image_on(side), was.and_then(|was| was.image_on(side)));
+                now.zip(was).is_some_and(|(now, was)| now.scan.as_deref() == Some(id) && was.scan.is_none() && now.same_page(was))
+            })
+        })
+    })
 }
 
 /// The same glyphs in the same order, by name.
@@ -274,7 +325,7 @@ fn parts_differ(a: &Font, b: &Font) -> bool {
         )*};
     }
     each_part!(plain, shared);
-    false
+    !same(&a.scans, &b.scans)
 }
 
 /// A component of `of`, followed through the glyphs of `font`, that is missing or leads back.

@@ -759,7 +759,7 @@ mod tests {
                 crop: Some([0.0, 0.0, 10.0, 10.0]),
                 alpha: Some(40.0),
                 locked: true,
-                extra: Extra::new(),
+                ..Default::default()
             });
             i.background = Some(Background {
                 shapes: vec![Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0))],

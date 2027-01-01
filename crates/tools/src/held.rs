@@ -137,9 +137,10 @@ fn node_before(shapes: &[Shape], shape: usize, end: usize) -> Option<usize> {
     end.checked_sub(1).or_else(|| path.nodes.len().checked_sub(1))
 }
 
-/// The ids of the shapes on both sides of a layer.
+/// The ids of the shapes on all sides of a layer.
 fn shapes_of(layer: &Layer) -> impl Iterator<Item = ShapeId> {
-    let both = [LayerSide::Foreground, LayerSide::Background].into_iter().flat_map(move |side| layer.parts(side).shapes);
+    let sides = [LayerSide::Foreground, LayerSide::Background, LayerSide::Mask, LayerSide::BackgroundMask];
+    let both = sides.into_iter().flat_map(move |side| layer.parts(side).shapes);
     both.map(Shape::id).filter(|id| !id.is_none())
 }
 
@@ -147,6 +148,7 @@ fn hints_of(layer: &Layer, side: LayerSide) -> &[Hint] {
     match side {
         LayerSide::Foreground => &layer.info.hints,
         LayerSide::Background => layer.info.background.as_ref().map(|background| background.hints.as_slice()).unwrap_or_default(),
+        LayerSide::Mask | LayerSide::BackgroundMask => &[],
     }
 }
 

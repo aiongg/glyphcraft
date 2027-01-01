@@ -49,7 +49,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
         (Some(3), super::file::parked_export_loss(doc).into_iter().collect(), p.bool_or("decomposeSmartStuff", true)?)
     } else {
         let images = super::file::Images { to: None, assets: assets.as_ref() };
-        let prepared = super::file::prepare(&p, doc, &mut font, format, version, &images)?;
+        let prepared = super::file::prepare(&p, doc, &mut font, format, version, &images, false)?;
         (prepared.version, prepared.losses, super::file::smart_outlines(&p)?)
     };
     let outlines = outlines && format.is_ufo();
@@ -69,6 +69,9 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let mut before = if in_file { losses_of(&doc.saved) } else { Vec::new() };
     if in_file && let Some(parked) = doc.ext::<io::ParkedFiles>() {
         before.push(parked.loss());
+    }
+    if in_file && !export {
+        before.extend(doc.finished_losses(if format.is_ufo() { "ufo" } else { "glyphs" }));
     }
     let mut news: Vec<Value> = fresh(&before, &losses, true).into_iter().map(|f| f.entry).collect();
     let in_ufo = doc.path.is_some() && own.is_some_and(SaveFormat::is_ufo);

@@ -1481,7 +1481,7 @@ fn info_command(s: &mut Session, v: &Value) -> Result<Value> {
             let mut params = Map::new();
             params.insert("glyph".into(), json!(glyph.name));
             params.insert("layer".into(), json!(layer.id));
-            if side == LayerSide::Background {
+            if !side.is_outline() {
                 params.insert("side".into(), json!(side.as_str()));
             }
             params.insert("guide".into(), json!({"scope": "global", "index": index}));

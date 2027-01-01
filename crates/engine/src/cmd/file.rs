@@ -391,14 +391,19 @@ fn write_document(
         crate::assets::rebase_image_paths(&mut font, images_were.as_deref(), &images_are);
     }
     let images = Images { to: Some(&images_are), assets: assets.as_ref() };
-    let Prepared { version, losses: left_out, parked, mut writes } = prepare(p, doc, &mut font, format, version, &images)?;
+    let Prepared { version, losses: left_out, parked, mut writes, finished } = prepare(p, doc, &mut font, format, version, &images, true)?;
     let mut left_out = left_out;
     // The document goes on with everything it holds, as this format reads it, and is unsaved while
     // that is more than the file got.
+    let mut unfinished = None;
     if let Some(own) = &mut layered {
         super::designspace_layout::apply(p, own, format)?;
+        let before = own.clone();
+        // No picture of it is written.
+        let prepared = prepare(p, doc, own, format, version, &images, false)?;
+        unfinished = Some((prepared.finished, before));
         // Both can hold the same images.
-        for (file, bytes) in prepare(p, doc, own, format, version, &images)?.writes {
+        for (file, bytes) in prepared.writes {
             match writes.iter().find(|(listed, _)| *listed == file) {
                 None => writes.push((file, bytes)),
                 Some((_, listed)) if *listed == bytes => {}
@@ -411,6 +416,16 @@ fn write_document(
         for font in std::iter::once(&mut font).chain(layered.as_mut()) {
             crate::assets::rebase_disk_images(font, images_were.as_deref(), &images_are);
         }
+    }
+    // So it does with its masks and adjustments, where the file got finished pictures.
+    let rebased = |font: &Arc<Font>| crate::assets::rebased(Arc::clone(font), images_were.as_deref(), Some(&images_are), format.is_ufo());
+    if let (Some(own), Some((finished, before))) = (&mut layered, unfinished) {
+        if !finished.is_empty() {
+            let before = Arc::new(before);
+            *own = finished.undone(own, &before, &rebased(&before));
+        }
+    } else if !finished.is_empty() {
+        layered = Some(finished.undone(&font, &doc.font, &rebased(&doc.font)));
     }
     let mut new_ufos = (format == io::SaveFormat::Designspace).then(|| {
         if elsewhere {
@@ -534,6 +549,10 @@ fn write_document(
     let after = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     let before = std::mem::replace(&mut doc.font, Arc::clone(&after));
     doc.ids.go_on_past(&font, &before);
+    let earlier = doc.remove_ext::<crate::scan_view::Whole>().filter(|_| layer_report.is_some());
+    if let Some(whole) = crate::scan_view::Whole::after_save(earlier.as_deref(), &finished, &font, &after) {
+        doc.set_ext(whole);
+    }
     doc.set_saved(font);
     let unsaved = doc.modified();
     doc.set_ext(crate::WrittenUfos(ufos));
@@ -678,6 +697,8 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
         }
         written += 1;
     }
+    // The adjustments of the images it got.
+    font.scans = Arc::clone(&doc.font.scans);
     ids.number_state(&mut font, &doc.font);
     Ok((font, json!({"name": wanted, "glyphs": written, "skipped": skipped})))
 }
@@ -716,6 +737,8 @@ pub(super) struct Prepared {
     pub parked: Option<crate::io::ParkedFiles>,
     /// The image files to write beside the new file before it ([`crate::image_carry::write`]).
     pub writes: crate::image_carry::Writes,
+    /// The images whose masks and adjustments the format has no place for.
+    pub finished: crate::scan_view::Finished,
 }
 
 /// What [`prepare`] needs to carry image files.
@@ -744,6 +767,9 @@ pub(super) struct Images<'a> {
 /// Images placed in a UFO's document from files on disk go into its `images/` folder too. An image the font holds itself
 /// ([`crate::links::PACKED`]) leaves it only once its file is in the UFO or among [`Prepared::writes`]; a single file keeps
 /// those a layer names.
+///
+/// Where the format has no masks and adjustments, a letter that has some gets a finished picture ([`crate::scan_view::finish`]),
+/// an empty one without `draw`.
 pub(super) fn prepare(
     p: &Params,
     doc: &crate::DocState,
@@ -751,6 +777,7 @@ pub(super) fn prepare(
     format: crate::io::SaveFormat,
     version: Option<u32>,
     images: &Images<'_>,
+    draw: bool,
 ) -> Result<Prepared> {
     use crate::io::SaveFormat;
     let pick = |have: Option<u32>, range: std::ops::RangeInclusive<u32>| -> Result<u32> {
@@ -810,6 +837,14 @@ pub(super) fn prepare(
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
     }
+    // The save wrote the paths of the images anew for its file, but not for a UFO.
+    let told = images.to.filter(|_| !format.is_ufo());
+    let finished = if format.is_native() {
+        Default::default()
+    } else {
+        crate::scan_view::finish(font, images.assets, told, draw && images.to.is_some(), Some(doc))?
+    };
+    converted.extend(finished.losses(if format.is_ufo() { "ufo" } else { "glyphs" }));
     let packed = |key: &str| key.starts_with(crate::links::PACKED);
     let told_from = doc.image_base();
     let mut carried = if format.is_ufo() {
@@ -836,6 +871,9 @@ pub(super) fn prepare(
     }
     if let Some(to) = images.to.filter(|_| !format.is_ufo()) {
         crate::own_pictures::carry(font, doc.image_base().as_deref(), to, &mut carried.writes)?;
+        if !finished.is_empty() {
+            crate::own_pictures::place_finished(font, &finished, to, &mut carried.writes)?;
+        }
     }
     let kept = doc.ext::<crate::io::ParkedFiles>();
     let (mut losses, parked) = crate::io::place_files(font, format, kept);
@@ -871,7 +909,7 @@ pub(super) fn prepare(
             decode: images.to.is_some(),
             in_ufo: !from_elsewhere,
         };
-        let made = crate::image_carry::into_ufo(font, &to, images.assets);
+        let made = crate::image_carry::into_ufo(font, &to, &finished.store(images.assets));
         if !made.is_empty() {
             Arc::make_mut(&mut font.files).0.extend(made);
         }
@@ -892,7 +930,7 @@ pub(super) fn prepare(
     {
         losses.push(kept.loss());
     }
-    Ok(Prepared { version, losses, parked, writes: carried.writes })
+    Ok(Prepared { version, losses, parked, writes: carried.writes, finished })
 }
 
 /// The images of `font` that name a file `held` holds itself and this one doesn't.

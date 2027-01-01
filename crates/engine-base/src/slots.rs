@@ -60,6 +60,13 @@ impl DocExts {
         }
         self.0.retain(|(id, _)| find(before, id).is_none() || find(after, id).is_some());
     }
+
+    /// Gives the extension of type `T` back as it is in `from`, also when there is none.
+    pub(crate) fn take_back<T: Any>(&mut self, from: &DocExts) {
+        let id = TypeId::of::<T>();
+        self.0.retain(|(own, _)| *own != id);
+        self.0.extend(from.0.iter().filter(|(own, _)| *own == id).cloned());
+    }
 }
 
 impl Session {

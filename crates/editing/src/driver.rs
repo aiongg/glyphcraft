@@ -1057,9 +1057,9 @@ impl ToolSession {
         }
         match params.get("side").filter(|v| !v.is_null()).and_then(Value::as_str) {
             None => {}
-            Some("foreground") => edit.side = LayerSide::Foreground,
-            Some("background") => edit.side = LayerSide::Background,
-            Some(_) => return Err(format!("{M}: `side` must be foreground or background")),
+            Some(side) => {
+                edit.side = LayerSide::parse(side).ok_or_else(|| format!("{M}: `side` must be foreground, background, mask or backgroundMask"))?
+            }
         }
         let selection = match params.get("selection") {
             None | Some(Value::Null) => None,

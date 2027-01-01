@@ -378,10 +378,12 @@ struct Place {
 }
 
 impl Place {
-    /// `None` for a step on a background, on several layers, or that says itself which layers it is for.
+    /// `None` for a step on a background or a mask, on several layers, or that says itself which layers it is for.
     fn of(font: &Font, params: &Map<String, Value>) -> Option<Place> {
         let text = |key: &str| params.get(key).and_then(Value::as_str);
-        if text("side") == Some("background") || params.get("matchLayers").is_some_and(|own| *own == Value::Bool(false) || own.is_array()) {
+        if text("side").is_some_and(|side| side != "foreground")
+            || params.get("matchLayers").is_some_and(|own| *own == Value::Bool(false) || own.is_array())
+        {
             return None;
         }
         let layer = match (text("layer"), params.get("layers").and_then(Value::as_array).map(Vec::as_slice)) {
@@ -634,7 +636,8 @@ impl EveryMaster {
         let (layers, mut glyphs) = (list("layers"), list("glyphs"));
         glyphs.extend(map.get("glyph").and_then(Value::as_str));
         let goes = goes_now(s, id, map).filter(|goes| !matches!(goes, Goes::Free | Goes::Replaced));
-        let Some(goes) = goes.filter(|_| !layers.is_empty() && map.get("side").and_then(Value::as_str) != Some("background")) else {
+        let Some(goes) = goes.filter(|_| !layers.is_empty() && map.get("side").and_then(Value::as_str).is_none_or(|side| side == "foreground"))
+        else {
             return s.execute(id, &params);
         };
         s.with_hold(|s| self.on_sets(s, id, map, goes, (layers.as_slice(), glyphs.as_slice())))

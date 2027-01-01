@@ -195,7 +195,7 @@ impl Settings {
     /// The width that counts. A background has none of its own, so the glyph keeps the one it has.
     pub fn width_in_use(&self) -> Width {
         match (&self.part, self.width) {
-            (Some(part), _) if self.kind == Kind::Part && part.side == LayerSide::Background => Width::Keep,
+            (Some(part), _) if self.kind == Kind::Part && !part.side.is_outline() => Width::Keep,
             (_, Width::Keep) if self.kind != Kind::Part => Width::Artboard,
             (_, width) => width,
         }

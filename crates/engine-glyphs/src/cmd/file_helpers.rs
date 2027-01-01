@@ -344,7 +344,7 @@ fn placed_as_saved(copies: &mut Copies, old: &Glyph, glyph: &mut Glyph) {
 
 fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.revertGlyph", p)?;
-    let saved = Arc::clone(&s.doc()?.saved);
+    let saved = s.doc()?.saved_whole();
     let data = s.glyph_data()?;
     let font = s.font()?;
     let saved = &*saved.for_state(font);
@@ -523,6 +523,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             put_back(font, saved, back);
             no_bitmaps = bring_along(font, saved, &along);
             no_images = crate::links::bring_back(font, saved, reverted.iter());
+            font.take_scans(&saved.scans);
             keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(saved)))
         })?;
         s.note_put_back(reverted.iter().cloned())?;

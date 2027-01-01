@@ -594,6 +594,7 @@ impl Matched<'_> {
                 }
             }
         }
+        font.take_scans(&self.then.scans);
         if keyed.is_some() {
             taking.out.images = image_carry::settle(font, &self.then.files);
         }

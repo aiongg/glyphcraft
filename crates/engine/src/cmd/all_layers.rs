@@ -64,7 +64,7 @@ fn layer_json(font: &Font, layer: &Layer, state: &LayerMatch, t: &Targets) -> Va
     let parts = layer.parts(t.side);
     let outline = match t.side {
         LayerSide::Foreground => canvas_outline(font, layer),
-        LayerSide::Background => resolved(font, parts.shapes, &layer.master),
+        LayerSide::Background | LayerSide::Mask | LayerSide::BackgroundMask => resolved(font, parts.shapes, &layer.master),
     };
     let reason = match state {
         LayerMatch::LeftAlone { reason, .. } => Some(reason.as_str()),

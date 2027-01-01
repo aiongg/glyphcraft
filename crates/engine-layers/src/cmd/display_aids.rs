@@ -3,7 +3,6 @@
 //! calls the same `glyphcraft_tools::aids::layer_aids`.
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::LayerSide;
 use glyphcraft_tools::aids::{Aid, AidSet, Indexes, MAX_LABELS, layer_aids};
 use glyphcraft_tools::drag_aids::{Axis, NodeRole, NudgeRole, node_roles};
 use glyphcraft_tools::{Item, Scene, Selection};
@@ -137,7 +136,7 @@ fn layer_display_aids(s: &mut Session, v: &Value) -> Result<Value> {
         "glyph": r.glyph.name,
         "layer": r.layer.id,
         "master": r.master.id,
-        "side": if t.side == LayerSide::Background { "background" } else { "foreground" },
+        "side": t.side.as_str(),
         "width": layer.width,
         "aids": list,
     }))

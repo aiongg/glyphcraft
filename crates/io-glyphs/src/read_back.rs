@@ -49,7 +49,9 @@ pub enum NoComparison {
 /// fails with the reason.
 pub fn read_back_losses(font: &Font, stop: &dyn Fn() -> bool) -> Result<Vec<String>, NoComparison> {
     // Numbered as the file read back is, so that a value goes by the same definition in both.
-    let font = &*font.as_file();
+    let mut font = font.as_file().into_owned();
+    font.masks_to_crops();
+    let font = &font;
     let version = font.source.glyphs_version.unwrap_or(3);
     let mut found = Found { version, lines: Vec::new() };
     let mut unread = Found { version, lines: Vec::new() };

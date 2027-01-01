@@ -86,6 +86,7 @@ pub fn between(old: &Font, new: &Font) -> Changes {
         note,
         files,
         bitmap_strikes,
+        scans,
         extra,
     } = new;
     let mut out = Changes::default();
@@ -107,6 +108,7 @@ pub fn between(old: &Font, new: &Font) -> Changes {
         ("displayStrings", same(&old.display_strings, display_strings)),
         ("files", same(&old.files, files)),
         ("bitmapStrikes", same(&old.bitmap_strikes, bitmap_strikes)),
+        ("scans", same(&old.scans, scans)),
         ("extra", same(&old.extra, extra)),
     ];
     out.areas.extend(parts.iter().filter(|(_, same)| !same).map(|(name, _)| *name));

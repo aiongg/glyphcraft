@@ -611,7 +611,7 @@ pub(crate) fn write_image(i: &Image, version: u32) -> Option<Value> {
             }
             e.push(("transform".into(), string(&crate::v2::braced(&m))));
         }
-        if let Some(c) = &i.crop {
+        if let Some(c) = &i.stored_crop() {
             if c.iter().any(|f| !f.is_finite()) {
                 return None;
             }
@@ -637,7 +637,7 @@ pub(crate) fn write_image(i: &Image, version: u32) -> Option<Value> {
         if slant != (0.0, 0.0) {
             e.push(("slant".into(), pair(slant.0, slant.1, "image").ok()?));
         }
-        if let Some(c) = &i.crop {
+        if let Some(c) = &i.stored_crop() {
             e.push(("crop".into(), compact(c.iter().map(|v| num(*v, "crop")).collect::<Result<_>>().ok()?)));
         }
         if i.locked {

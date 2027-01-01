@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
 fn cell_marks(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("glyphs.cellMarks", v)?;
     let font = s.font()?.clone();
-    let saved = Arc::clone(&s.doc()?.saved);
+    let saved = s.doc()?.saved_whole();
     let master = match p.get("master") {
         None => font.masters.first().map(|m| m.id.clone()).unwrap_or_default(),
         Some(raw) => {

@@ -800,7 +800,7 @@ fn jobs(p: &Params, font: &Font, many_layers: bool, all_glyphs: bool) -> Result<
     for name in &glyphs {
         let sources = font.glyph(name).filter(|_| every).map(|glyph| {
             let sources = glyph.layers.iter().filter(|layer| layer.is_source_layer());
-            let drawn = sources.filter(|layer| side == LayerSide::Foreground || layer.info.background.is_some());
+            let drawn = sources.filter(|layer| layer.has_side(side));
             drawn.map(|layer| Some(layer.id.clone())).collect::<Vec<_>>()
         });
         let layers = sources.as_ref().unwrap_or(&layers);
@@ -1031,14 +1031,16 @@ fn run_jobs(
                 }
                 if image.is_some() && at == 0 {
                     let placed = super::image::target_mut(p, t, l)?;
-                    placed.transform = compose(p, &placed.transform, m)?;
+                    placed.place(compose(p, &placed.transform, m)?);
                 } else if sel.whole_layer && !copy {
                     let placed = match t.side {
                         LayerSide::Foreground => l.info.image.as_mut(),
                         LayerSide::Background => l.info.background.as_mut().and_then(|b| b.image.as_mut()),
+                        // The mask is moved on its image.
+                        LayerSide::Mask | LayerSide::BackgroundMask => None,
                     };
                     if let Some(placed) = placed.filter(|image| !image.locked) {
-                        placed.transform = compose(p, &placed.transform, m)?;
+                        placed.place(compose(p, &placed.transform, m)?);
                     }
                 }
                 if !(mirror_attached::mirrors(lin) && t.side == LayerSide::Foreground) {
@@ -1915,7 +1917,7 @@ fn align_in(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, axis: Al
     if let Some((s0, n0)) = lone
         && let Some(node) = r.parts.node(s0, n0).filter(|n| n.on_curve())
     {
-        if t.side == LayerSide::Background {
+        if !t.side.is_outline() {
             return Ok(json!({"glyph": t.glyph, "moved": 0, "message": "A background node has no background to align with."}));
         }
         let from = node.point();

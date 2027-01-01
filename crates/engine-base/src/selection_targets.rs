@@ -15,6 +15,20 @@ pub fn takes_param(spec: &CommandSpec, param: &str) -> bool {
     spec.params.split('→').next().is_some_and(|given| given.contains(param))
 }
 
+/// Whether `params` names a side other than the letter for a command that changes or reads a layer and knows no sides: it would
+/// take the letter all the same.
+pub fn ignores_side(spec: &CommandSpec, params: &Value) -> bool {
+    // A global guide belongs to the master, whichever side it is added from.
+    const OF_THE_MASTER: &[&str] = &["guide.addGlobal"];
+    let side = params.get("side").and_then(Value::as_str).and_then(glyphcraft_model::LayerSide::parse);
+    let given = spec.params.split('→').next().unwrap_or_default();
+    let names_side = given.match_indices("side").any(|(at, word)| {
+        let (before, after) = (given.get(..at).unwrap_or_default(), given.get(at + word.len()..).unwrap_or_default());
+        !before.ends_with(|c: char| c.is_alphanumeric() || c == '`') && after.starts_with(['?', ':'])
+    });
+    side.is_some_and(|side| !side.is_outline()) && !names_side && given.contains("layer") && !OF_THE_MASTER.contains(&spec.id)
+}
+
 /// The parameter that says which layer of each glyph a command changes, when it changes the first master's layer
 /// without it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -448,7 +448,7 @@ impl<'a> Scene<'a> {
         let mut m = serde_json::Map::new();
         m.insert("glyph".into(), self.glyph.as_str().into());
         m.insert("layer".into(), self.layer_id.as_str().into());
-        if self.side == LayerSide::Background {
+        if !self.side.is_outline() {
             m.insert("side".into(), self.side.as_str().into());
         }
         m
@@ -611,6 +611,15 @@ pub fn side_view(layer: &Layer, side: LayerSide) -> Cow<'_, Layer> {
         return Cow::Borrowed(layer);
     }
     let mut view = layer.clone();
+    if side.is_mask() {
+        view.shapes = layer.parts(side).shapes.to_vec();
+        view.anchors.clear();
+        let info = &mut *view.info;
+        info.guides.clear();
+        info.hints.clear();
+        info.annotations.clear();
+        return Cow::Owned(view);
+    }
     let info = &mut *view.info;
     let mut b = info.background.take().unwrap_or_default();
     std::mem::swap(&mut view.shapes, &mut b.shapes);

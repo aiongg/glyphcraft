@@ -15,6 +15,8 @@ pub fn other(side: LayerSide) -> LayerSide {
     match side {
         LayerSide::Foreground => LayerSide::Background,
         LayerSide::Background => LayerSide::Foreground,
+        // Nothing goes from a mask into the outline.
+        LayerSide::Mask | LayerSide::BackgroundMask => LayerSide::Background,
     }
 }
 

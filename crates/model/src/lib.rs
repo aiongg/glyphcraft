@@ -67,6 +67,7 @@ mod rare;
 mod rename;
 mod resolve;
 pub mod review;
+mod scan;
 mod shape_info;
 pub mod shown_metrics;
 pub mod signature;
@@ -127,6 +128,7 @@ pub use resolve::{
     blue_values, is_ufo_family, location_class, replaces_as_written, stated_class, strip_instance_info, user_class,
 };
 pub use review::Review;
+pub use scan::{Adjustment, AdjustmentKind, MAX_ADJUSTMENTS, MAX_SCANS, MOST_TILT, Mask, ScanPage};
 pub use shape_info::{
     Alignment, AnchorInfo, AnchorInfoBox, ComponentInfo, ComponentInfoBox, Dimension, NodeInfo, NodeInfoBox, Orientation, PathInfo, PathInfoBox,
     ShapeAttrs, SmartValue,
@@ -207,6 +209,8 @@ pub enum ModelError {
     TooManyUnicodes { glyph: String },
     #[error("glyph `{glyph}`: {message}")]
     BadGlyphInfo { glyph: String, message: String },
+    #[error("{0}")]
+    BadScan(String),
     #[error("glyph `{glyph}` layer `{layer}`: {message}")]
     BadLayerInfo { glyph: String, layer: String, message: String },
     #[error("there is no instance number {0}")]

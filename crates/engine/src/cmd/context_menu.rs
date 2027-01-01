@@ -359,9 +359,10 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("contextMenu.items", v)?;
     let name = p.str("glyph")?;
     let side = match p.opt_str("side")? {
-        None | Some("foreground") => LayerSide::Foreground,
-        Some("background") => LayerSide::Background,
-        Some(other) => return Err(p.bad(format!("`side` is `foreground` or `background`, not `{other}`"))),
+        None => LayerSide::Foreground,
+        Some(side) => {
+            LayerSide::parse(side).ok_or_else(|| p.bad(format!("`side` is `foreground`, `background`, `mask` or `backgroundMask`, not `{side}`")))?
+        }
     };
     let layer_id = p.opt_str("layer")?;
     let tool = p.opt_str("tool")?.unwrap_or_default();
@@ -410,10 +411,7 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
     let image_locked = font
         .glyph(&scene.glyph)
         .and_then(|g| g.layers.iter().find(|l| l.id == scene.layer_id))
-        .and_then(|l| match side {
-            LayerSide::Foreground => l.info.image.as_ref(),
-            LayerSide::Background => l.info.background.as_ref()?.image.as_ref(),
-        })
+        .and_then(|l| l.image_on(side))
         .map(|image| image.locked);
     let click = match p.get("at") {
         Some(at) => point(&p, "at", at)?,
@@ -520,7 +518,7 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
     let mut reply = json!({
         "glyph": menu.scene.glyph,
         "layer": menu.scene.layer_id,
-        "side": if side == LayerSide::Background { "background" } else { "foreground" },
+        "side": side.as_str(),
         "at": [click.x, click.y],
         "selection": selection,
         "sections": sections,
@@ -591,7 +589,7 @@ impl Menu<'_> {
     /// locked guide, a locked component that would be decomposed.
     fn targets_ready(&self, spec: &CommandSpec, params: &Value) -> std::result::Result<(), String> {
         let id = spec.id;
-        if self.scene.side == LayerSide::Background && !takes_param(spec, "side?") && SIDE_OBJECTS.iter().any(|key| params.get(key).is_some()) {
+        if !self.scene.side.is_outline() && !takes_param(spec, "side?") && SIDE_OBJECTS.iter().any(|key| params.get(key).is_some()) {
             return Err("it acts on the foreground; leave the background first".into());
         }
         let one = params.get("guide").into_iter();

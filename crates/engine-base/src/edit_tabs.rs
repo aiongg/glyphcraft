@@ -37,6 +37,7 @@ pub(crate) const TAB_COMMANDS: &[&str] = &[
     "view.selectMaster",
     "layers.select",
     "path.editBackground",
+    "image.editMask",
     "url.show",
     "preview.setInstance",
     "preview.showAllInstances",
@@ -380,7 +381,10 @@ impl Session {
         // The edited item's own layer comes before the tab's.
         let own = text.text.edited_index().and_then(|i| text.text.layer(i)).and_then(|own| glyph.layers.iter().find(|l| l.id == own));
         let layer = own.or_else(|| tab.shown_layer(font, glyph));
-        Some(Edited { glyph: glyph.name.clone(), layer: layer.map(|l| l.id.clone()), master: tab.current_master(font)?.id.clone(), side: tab.side })
+        // A mask is edited where there is one; any other letter shows its drawing.
+        let has = |side: LayerSide| !side.is_mask() || layer.is_some_and(|layer| layer.mask_on(side).is_some());
+        let side = if has(tab.side) { tab.side } else { tab.side.of_image() };
+        Some(Edited { glyph: glyph.name.clone(), layer: layer.map(|l| l.id.clone()), master: tab.current_master(font)?.id.clone(), side })
     }
 
     /// Changes the active document's tab strip; nothing is kept when `change` fails.

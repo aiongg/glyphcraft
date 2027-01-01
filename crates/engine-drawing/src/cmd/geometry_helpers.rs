@@ -408,7 +408,7 @@ fn find_intersections(s: &mut Session, v: &Value) -> Result<Value> {
     let mut work = gh::MAX_CROSSING_WORK;
     let added = s.edit("Add Nodes at Intersections", |font| {
         t.edit_layer(font, |l| {
-            if t.side == LayerSide::Background && l.info.background.is_none() {
+            if !l.has_side(t.side) {
                 return Ok(Vec::new());
             }
             add_intersections(l.parts_mut(t.side).shapes, chosen.as_ref(), step, &mut work).map_err(|m| p.bad(m))
@@ -702,7 +702,7 @@ fn round_to_cluster(s: &mut Session, v: &Value) -> Result<Value> {
     let only = (!t.points.is_empty()).then(|| group_by_shape(&t.points));
     let changed = s.edit("Round to Cluster", |font| {
         t.edit_layer(font, |l| {
-            if t.side == LayerSide::Background && l.info.background.is_none() {
+            if !l.has_side(t.side) {
                 return Ok(0);
             }
             Ok(cluster(l.parts_mut(t.side).shapes, only.as_ref(), within))
@@ -1004,7 +1004,7 @@ fn slice_contours(s: &mut Session, v: &Value) -> Result<Value> {
         let mut knife = json!({"glyph": t.glyph, "from": [from.x, from.y], "to": [to.x, to.y]});
         if let Some(o) = knife.as_object_mut() {
             o.insert("layer".into(), json!(layer));
-            if t.side == LayerSide::Background {
+            if !t.side.is_outline() {
                 o.insert("side".into(), json!(t.side.as_str()));
             }
         }

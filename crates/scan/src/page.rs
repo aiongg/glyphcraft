@@ -7,11 +7,12 @@
 
 use glyphcraft_geom::{Point, Vec2};
 
+use crate::adjust::Straighten;
 use crate::raster::{Field, cubic, each_part, extreme, filled, two_groups};
 use crate::{Error, MAX_PIXELS, Picture};
 
 /// The shorter side, in pixels, of the small picture in which the paper is estimated.
-const PAPER_SIDE: f64 = 500.0;
+pub(crate) const PAPER_SIDE: f64 = 500.0;
 /// Half the size, in pixels of that small picture, of the gap that is closed: must be more than
 /// half the thickest stroke; larger evens out less of small stains.
 const PAPER_GAP: usize = 12;
@@ -35,7 +36,7 @@ const STROKE_POINTS: usize = 200_000;
 /// The widest angle, in degrees, found without help.
 const MOST_ANGLE: f64 = 15.0;
 /// The strongest tilt that is laid flat: 0.3 is a far edge at about half the size of the near one.
-const MOST_TILT: f64 = 0.36;
+pub(crate) const MOST_TILT: f64 = 0.36;
 /// The tilt is used only if the rows stand out better by this share: larger keeps more pages as
 /// they were scanned.
 const TILT_GAIN: f64 = 0.04;
@@ -61,7 +62,7 @@ pub struct Settings {
 
 /// Where a pixel of the page comes from in the scan. Both count from the top left, y down.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Map {
+pub(crate) struct Map {
     /// Middle of the scan, half its diagonal, and the page pixel that the middle becomes.
     middle: Vec2,
     unit: f64,
@@ -74,7 +75,14 @@ struct Map {
 }
 
 impl Map {
-    fn to_scan(self, p: Point) -> Point {
+    /// The middle of the scan lies at the origin of the page.
+    pub(crate) fn of(size: Vec2, straighten: &Straighten) -> Map {
+        let Straighten { angle, tilt, lean, flat } = *straighten;
+        let (middle, unit) = (size / 2.0, size.hypot() / 2.0);
+        Map { middle, unit, middle_on_page: Vec2::ZERO, angle: angle.to_radians(), tilt: tilt.into(), lean, flat }
+    }
+
+    pub(crate) fn to_scan(self, p: Point) -> Point {
         let q = (p.to_vec2() - self.middle_on_page) / self.unit;
         let q = Vec2::new(q.x, q.y * self.flat);
         let w = (1.0 + self.tilt.dot(q)).max(0.05);
@@ -83,7 +91,7 @@ impl Map {
         (self.middle + Vec2::new(q.x * cos - q.y * sin, q.x * sin + q.y * cos) * (self.unit / w)).to_point()
     }
 
-    fn to_page(self, p: Point) -> Point {
+    pub(crate) fn to_page(self, p: Point) -> Point {
         let r = (p.to_vec2() - self.middle) / self.unit;
         let (sin, cos) = self.angle.sin_cos();
         let r = Vec2::new(r.x * cos + r.y * sin, r.y * cos - r.x * sin);
@@ -113,6 +121,11 @@ impl Page {
     pub fn to_scan(&self, p: Point) -> Point {
         self.map.to_scan(p)
     }
+
+    /// How the page lies in the scan, for [`crate::adjust`].
+    pub fn straighten(&self) -> Straighten {
+        Straighten { angle: self.angle, tilt: self.tilt, lean: self.map.lean, flat: self.map.flat }
+    }
 }
 
 /// The brightness of the paper alone, in a small picture.
@@ -128,10 +141,21 @@ fn paper(scan: &Picture) -> Paper {
     let scale = (PAPER_SIDE / f64::from(scan.width.min(scan.height))).min(1.0);
     let mut bright = Field::of(scan).scaled(scale);
     bright.v.iter_mut().for_each(|v| *v = 1.0 - *v);
-    let closed = extreme(&extreme(&bright, PAPER_GAP, true), PAPER_GAP, false);
-    let with_solids = smooth(&closed);
-    let even = without_solids(&bright, closed).map_or_else(|| with_solids.clone(), |f| smooth(&f));
+    let (even, with_solids) = papers(&bright);
     Paper { even, with_solids, scale }
+}
+
+/// [`Paper::even`] and [`Paper::with_solids`] of a small picture.
+fn papers(bright: &Field) -> (Field, Field) {
+    let closed = extreme(&extreme(bright, PAPER_GAP, true), PAPER_GAP, false);
+    let with_solids = smooth(&closed);
+    let even = without_solids(bright, closed).map_or_else(|| with_solids.clone(), |f| smooth(&f));
+    (even, with_solids)
+}
+
+/// The brightness of the paper alone, from that of a picture whose shorter side has [`PAPER_SIDE`] pixels.
+pub(crate) fn even_paper(bright: &Field) -> Field {
+    papers(bright).0
 }
 
 /// The paper under the solid shapes on it that are too large for [`PAPER_GAP`]; `None` if there are none. What reaches the edge
@@ -184,7 +208,7 @@ fn smooth(paper: &Field) -> Field {
 }
 
 /// How much darker than its paper.
-fn darkness(ink: f32, paper: f32) -> f32 {
+pub(crate) fn darkness(ink: f32, paper: f32) -> f32 {
     (1.0 - (1.0 - ink) / paper.max(0.02)).clamp(0.0, 1.0)
 }
 
@@ -398,9 +422,20 @@ fn straighten(all: &[(f64, f64, f64)], settings: &Settings, cancel: &dyn Fn() ->
             distance = -lean / product;
             straight.lean = lean;
         }
-        straight.flat = (1.0 + distance * tilt.x * tilt.x).sqrt() / (1.0 + straight.lean * straight.lean + distance * tilt.y * tilt.y).sqrt();
+        straight.flat = flatness(tilt, straight.lean, distance);
     }
     Ok(straight)
+}
+
+/// How much lower than wide a photo shows a square.
+fn flatness(tilt: Vec2, lean: f64, distance: f64) -> f64 {
+    (1.0 + distance * tilt.x * tilt.x).sqrt() / (1.0 + lean * lean + distance * tilt.y * tilt.y).sqrt()
+}
+
+/// The same for a tilt alone, by the usual distance to the camera.
+pub(crate) fn usual_flat(tilt: (f64, f64)) -> f64 {
+    let tilt = Vec2::from(tilt);
+    if tilt.hypot() > 0.03 { flatness(tilt, 0.0, USUAL_DISTANCE) } else { 1.0 }
 }
 
 /// The scan (ink as in [`Picture`]: 255 is black) as a straight page on even paper.
@@ -414,7 +449,7 @@ pub fn page(scan: &Picture, settings: &Settings, cancel: &dyn Fn() -> bool) -> R
     }
     let Straight { angle, tilt, lean, flat } = straighten(&places(scan, &with_solids, paper_scale), settings, cancel)?;
     let size = Vec2::new(f64::from(scan.width), f64::from(scan.height));
-    let mut map = Map { middle: size / 2.0, unit: size.hypot() / 2.0, middle_on_page: Vec2::ZERO, angle, tilt, lean, flat };
+    let mut map = Map::of(size, &Straighten { angle: angle.to_degrees(), tilt: tilt.into(), lean, flat });
     let corners = [(0.0, 0.0), (size.x, 0.0), (0.0, size.y), (size.x, size.y)].map(|c| map.to_page(c.into()));
     let least = corners.iter().fold(Point::new(f64::MAX, f64::MAX), |m, c| Point::new(m.x.min(c.x), m.y.min(c.y)));
     let most = corners.iter().fold(Point::new(f64::MIN, f64::MIN), |m, c| Point::new(m.x.max(c.x), m.y.max(c.y)));

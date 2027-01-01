@@ -38,6 +38,7 @@ glyphcraft-pathops.workspace = true
 glyphcraft-plugins.workspace = true
 glyphcraft-proof.workspace = true
 glyphcraft-render.workspace = true
+glyphcraft-scan.workspace = true
 glyphcraft-spacing.workspace = true
 glyphcraft-tables.workspace = true
 glyphcraft-textlayout.workspace = true

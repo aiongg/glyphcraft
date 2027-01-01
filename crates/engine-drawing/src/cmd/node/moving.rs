@@ -699,6 +699,7 @@ fn move_stored_hints(layer: &mut Layer, side: LayerSide, d: Vec2, step: f64) {
     let hints = match side {
         LayerSide::Foreground => Some(&mut layer.info.hints),
         LayerSide::Background => layer.info.background.as_mut().map(|b| &mut b.hints),
+        LayerSide::Mask | LayerSide::BackgroundMask => None,
     };
     if let Some(hints) = hints {
         shift_hints(hints, d, step);

@@ -76,6 +76,7 @@ pub mod project;
 pub mod proposals;
 pub mod recovery;
 pub mod save_beside;
+pub mod scan_view;
 pub mod selection_targets;
 pub mod shortcuts;
 pub mod slots;
@@ -1188,6 +1189,7 @@ impl Session {
         cmd::color_parts_follow(&mut next, &doc.font);
         glyphcraft_interp::reach::go_on_to_masters(&mut next, &doc.font);
         glyphcraft_model::axes::widen_stated_ranges(&mut next, &doc.font);
+        next.settle_scans(&doc.font).map_err(EngineError::Interaction)?;
         if next.same_as(&doc.font) {
             return Ok(out);
         }
@@ -1903,6 +1905,9 @@ impl Session {
         let spec = cmd::registry::lookup(id)?;
         if let Some(why) = cmd::cannot_run(spec, self, params) {
             return Err(EngineError::Disabled(id.to_string(), why));
+        }
+        if selection_targets::ignores_side(spec, params) {
+            return Err(EngineError::BadParams { command: id.to_string(), message: "`side`: it works on the letter itself".to_owned() });
         }
         self.keep_off(spec, params)?;
         if self.depth >= MAX_DEPTH {

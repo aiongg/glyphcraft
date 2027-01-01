@@ -19,7 +19,9 @@ pub fn sign(font: &Font, name: &str, there: bool) -> Sign {
 }
 
 pub fn unsaved(doc: &DocState) -> Unsaved {
-    let (now, saved) = (&*doc.font, &*doc.saved);
+    // A file without masks and adjustments has pictures in their place.
+    let whole = doc.saved_whole();
+    let (now, saved) = (&*doc.font, &*whole);
     let differs = now.glyphs.iter().filter(|glyph| saved.glyphs.get(&glyph.name).is_none_or(|old| **old != ***glyph));
     let mut glyphs: Vec<Sign> = differs.map(|glyph| sign(now, &glyph.name, true)).collect();
     let deleted = saved.glyphs.iter().filter(|glyph| now.glyphs.get(&glyph.name).is_none());
@@ -30,7 +32,7 @@ pub fn unsaved(doc: &DocState) -> Unsaved {
     }
     // Something else changed when neither of the two tells why the font counts as changed.
     if glyphs.is_empty() && parts.is_empty() {
-        parts.push("Font settings");
+        parts.push(if now.same_as(saved) { "Masks and adjustments" } else { "Font settings" });
     }
     Unsaved { glyphs, parts }
 }

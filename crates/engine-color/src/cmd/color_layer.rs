@@ -242,7 +242,7 @@ fn resize_image(p: &Params, layer: &mut Layer, size: u16) -> Result<()> {
             return Err(p.bad(format!("at {size} pixels per em the image would be scaled to 0 or beyond ±{MAX_COORDINATE}")));
         }
         if let Some(image) = layer.info.image.as_mut() {
-            image.transform = transform;
+            image.place(transform);
         }
     }
     Ok(())

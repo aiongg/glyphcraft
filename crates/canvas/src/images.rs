@@ -88,6 +88,8 @@ fn of_side(layer: &Layer, side: LayerSide) -> Option<(&Image, bool)> {
             let background = layer.info.background.as_ref()?;
             (background.image.as_ref()?, background.shapes.as_slice())
         }
+        // Its image is that of the side it belongs to.
+        LayerSide::Mask | LayerSide::BackgroundMask => return None,
     };
     let empty = !shapes.iter().any(|shape| matches!(shape, model::Shape::Path(_) | model::Shape::Component(_)));
     Some((image, empty))
@@ -109,7 +111,7 @@ impl Images {
             }
         }
         let sides = [LayerSide::Foreground, LayerSide::Background];
-        for side in sides.into_iter().filter(|side| *side == LayerSide::Foreground || *side == open.side) {
+        for side in sides.into_iter().filter(|side| *side == LayerSide::Foreground || *side == open.side.of_image()) {
             let Some((image, empty)) = of_side(own, side) else { continue };
             if !empty && !page.cx.is_on(IMAGE) {
                 continue;

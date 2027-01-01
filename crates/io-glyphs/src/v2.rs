@@ -472,6 +472,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
         note,
         files: Arc::default(),
         bitmap_strikes: Arc::default(),
+        scans: Arc::default(),
         extra: Arc::new(into_extra(root)),
     };
     for (m, kinds) in Arc::make_mut(&mut font.masters).iter_mut().zip(&left_out).filter(|(_, kinds)| !kinds.is_empty()) {

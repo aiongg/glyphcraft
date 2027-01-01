@@ -16,6 +16,7 @@
 //! | metrics keys, a layer's coordinates and ranges, smart values | formulas and design coordinates |
 //! | hints on nodes | they follow the nodes |
 //! | stroke position, gradient, opacity, image crop | shares of the stroke or the box, image pixels |
+//! | the mask of an image | goes with the image ([`Image::place`]) |
 
 use crate::{
     Anchor, AnchorInfo, Annotation, Background, Component, ComponentInfo, Guide, Hint, Hoi, HoiAxis, HoiCurve, Image, Layer, LayerAttrs, LayerInfo,
@@ -111,12 +112,20 @@ pub fn change_advances<C: Change>(layer: &mut Layer, change: &mut C) -> Result<(
     Ok(())
 }
 
-/// Everything drawn on one side of `layer`; nothing where it has no background.
+/// Everything drawn on one side of `layer`; nothing where it has no background or no mask. A mask goes with its image, so
+/// [`change_layer`] does not come here for it.
 pub fn change_side<C: Change>(layer: &mut Layer, side: LayerSide, change: &mut C) -> Result<(), C::Error> {
     let parts = take_apart(layer);
     let drawn = match side {
         LayerSide::Foreground => Some(parts.foreground),
         LayerSide::Background => parts.background,
+        LayerSide::Mask | LayerSide::BackgroundMask => {
+            let shapes = layer.image_on_mut(side).and_then(|image| image.mask.as_mut()).map(|mask| &mut mask.shapes);
+            for (index, shape) in shapes.into_iter().flatten().enumerate() {
+                change_shape(shape, PartAt { side, index }, change)?;
+            }
+            return Ok(());
+        }
     };
     let Some(SideParts { shapes, anchors, more }) = drawn else { return Ok(()) };
     for (index, shape) in shapes.iter_mut().enumerate() {
@@ -153,8 +162,17 @@ pub fn change_side<C: Change>(layer: &mut Layer, side: LayerSide, change: &mut C
         change.annotation(PartAt { side, index }, NoteMut { x, y, angle, width })?;
     }
     if let Some(image) = image {
-        change.image(side, None, placement(image))?;
+        change_image(image, side, None, change)?;
     }
+    Ok(())
+}
+
+/// The placement of an image; its mask goes with it.
+fn change_image<C: Change>(image: &mut Image, side: LayerSide, shape: Option<usize>, change: &mut C) -> Result<(), C::Error> {
+    let Image { id: _, path: _, page: _, transform, crop: _, mask: _, scan: _, own: _, pivot: _, alpha: _, locked: _, extra: _ } = &*image;
+    let mut placed = *transform;
+    change.image(side, shape, &mut placed)?;
+    image.place(placed);
     Ok(())
 }
 
@@ -295,7 +313,7 @@ fn change_shape<C: Change>(shape: &mut Shape, at: PartAt, change: &mut C) -> Res
                 change_attrs(attrs, at, change)?;
             }
         }
-        Shape::Image(image) => change.image(at.side, Some(at.index), placement(image))?,
+        Shape::Image(image) => change_image(image, at.side, Some(at.index), change)?,
         Shape::Raw(raw) => change.raw(at, raw)?,
     }
     Ok(())
@@ -331,11 +349,6 @@ fn change_node<C: Change>(node: &mut Node, at: NodeAt, change: &mut C) -> Result
         let _ = width_points::set(node, &new);
     }
     Ok(())
-}
-
-fn placement(image: &mut Image) -> &mut Transform {
-    let Image { id: _, path: _, transform, crop: _, alpha: _, locked: _, extra: _ } = image;
-    transform
 }
 
 fn change_hints<C: Change>(hints: &mut Vec<Hint>, side: LayerSide, change: &mut C) -> Result<(), C::Error> {

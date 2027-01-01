@@ -169,7 +169,7 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
                 json!({
                     "glyph": one.glyph, "layer": one.layer, "master": one.master,
                     "side": if one.spot.behind() { "background" } else { "foreground" },
-                    "crop": image.and_then(|image| image.crop), "locked": image.is_some_and(|image| image.locked),
+                    "crop": image.and_then(|image| image.shown_crop()), "locked": image.is_some_and(|image| image.locked),
                 })
             })
             .collect();

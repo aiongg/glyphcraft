@@ -4,7 +4,7 @@ pub use glyphcraft_engine_base::cmd::selections::*;
 
 use glyphcraft_model::fc_keys::STORED_SELECTIONS;
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PValue};
-use glyphcraft_model::{Font, LayerSide, MAX_NAME_LEN};
+use glyphcraft_model::{Font, MAX_NAME_LEN};
 use serde_json::{Map, json};
 
 use super::*;
@@ -229,6 +229,9 @@ fn store(s: &mut Session, v: &Value) -> Result<Value> {
     if !t.has_lists() {
         return Err(p.bad("nothing to store: give `points`, `shapes` or `anchors`"));
     }
+    if t.side.is_mask() {
+        return Err(p.bad("a selection in a mask cannot be stored"));
+    }
     let font = s.font()?;
     t.resolve(font)?;
     let list = stored(font, &t.glyph);
@@ -237,7 +240,7 @@ fn store(s: &mut Session, v: &Value) -> Result<Value> {
         nodes: dedup(&t.points),
         anchors: dedup(&t.anchors),
         components: dedup(&t.shapes),
-        background: t.side == LayerSide::Background,
+        background: !t.side.is_outline(),
         truncated: false,
     };
     let replaced = list.iter().any(|e| e.name == name);

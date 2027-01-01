@@ -191,6 +191,7 @@ impl Font {
             note: String::new(),
             files: Arc::default(),
             bitmap_strikes: Arc::default(),
+            scans: Arc::default(),
             extra: Arc::new(extra_of(self.extra)),
         }
     }

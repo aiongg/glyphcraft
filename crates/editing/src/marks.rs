@@ -48,6 +48,8 @@ pub fn scene_image(session: &Session, edit: &EditTarget, show_image: bool, sizes
             let background = layer.info.background.as_ref()?;
             (background.image.as_ref()?, background.shapes.as_slice())
         }
+        // While the mask is edited its image stays where it is.
+        LayerSide::Mask | LayerSide::BackgroundMask => return None,
     };
     let empty = !shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Component(_)));
     let size = sizes.get(session, &layer.master, image.path.as_deref());
@@ -175,7 +177,7 @@ pub fn axis<'a>(font: &'a Font, chosen: Option<&str>) -> Option<&'a str> {
 /// names; `None` while the background is edited, and in a font without an axis or two masters. At most [`MAX_NODES`]
 /// nodes of a layer are taken, in shape order.
 pub fn hoi_marks(font: &Font, edit: &EditTarget, chosen: Option<&str>) -> Option<HoiMarks> {
-    if edit.side == LayerSide::Background || font.axes.is_empty() || font.masters.len() < 2 {
+    if !edit.side.is_outline() || font.axes.is_empty() || font.masters.len() < 2 {
         return None;
     }
     let axis = axis(font, chosen)?;

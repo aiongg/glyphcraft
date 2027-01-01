@@ -4,6 +4,7 @@
 //! | Module | From | To |
 //! |---|---|---|
 //! | [`page`] | a scan or photo | a straight page on even paper |
+//! | [`adjust`] | a scan, numbers and a mask | the part behind a letter, as it is shown |
 //! | [`ink`] | the page | what is ink, without dust and stains, and the size of the type |
 //! | `columns` | the ink | blocks of text in the order of reading |
 //! | `lines` | a block | the lines of text and their baselines |
@@ -19,6 +20,7 @@
 //! Pictures are input from outside: sizes and numbers are limited, and long work asks `cancel`
 //! whether to go on and says how far it is ([`progress`]).
 
+pub mod adjust;
 pub mod average;
 mod columns;
 pub mod drawn;

@@ -749,6 +749,20 @@ pub fn no_room(name: &str, held: usize, more: usize) -> Option<String> {
         .then(|| format!("with `{name}` the images in the font would have more than {} MB; saved as a folder it has room for it", MAX_PACKED / MB))
 }
 
+/// Puts `bytes`, the file another font holds itself at `key`, into `font`, and gives its path. Nothing limits it: that font had
+/// room for it.
+pub fn hold(font: &mut Font, key: &str, bytes: &Arc<[u8]>) -> String {
+    let free = |path: &str| font.files.0.get(path).is_none_or(|held| held == bytes);
+    let path = if key.starts_with(PACKED) && free(key) {
+        key.to_owned()
+    } else {
+        let (stem, ext) = name_parts(key);
+        numbered(&stem, ext.as_deref()).map(|name| format!("{PACKED}{name}")).find(|path| free(path)).unwrap_or_else(|| key.to_owned())
+    };
+    Arc::make_mut(&mut font.files).0.insert(path.clone(), Arc::clone(bytes));
+    path
+}
+
 /// Puts `bytes` into `font` under `name`, or with a number, and gives its path. The same bytes are held once.
 pub fn pack(font: &mut Font, name: &str, bytes: &Arc<[u8]>) -> std::result::Result<String, String> {
     if let Some(why) = no_room(name, 0, bytes.len()) {

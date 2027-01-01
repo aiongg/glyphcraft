@@ -53,7 +53,7 @@ pub struct Signs {
 pub fn is_changed(doc: &DocState, glyph: &Glyph) -> bool {
     // A glyph that followed a change and its undo is as saved, but for the time of that change.
     let same = |saved: &Glyph| std::ptr::eq(saved, glyph) || same_but_last_change(saved, glyph) || same_but_cuts(saved, glyph);
-    doc.saved.glyphs.get(&glyph.name).is_none_or(|saved| !same(saved))
+    doc.saved_whole().glyphs.get(&glyph.name).is_none_or(|saved| !same(saved))
 }
 
 impl Signs {

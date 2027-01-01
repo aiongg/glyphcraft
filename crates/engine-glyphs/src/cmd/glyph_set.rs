@@ -24,7 +24,7 @@ use glyphcraft_model::glyphdata::{Category, GlyphData, items, validate};
 use glyphcraft_model::guide_follow::follow_width;
 use glyphcraft_model::{
     Axis, Component, FileStore, Font, Glyph, GlyphTable, Layer, LayerAttrs, LayerSide, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN,
-    MAX_OUTLINE_ELEMENTS, Master, Shape, glyph_order, insert_by_sort_key, place_by_sort_key,
+    MAX_OUTLINE_ELEMENTS, Master, ScanPage, Shape, glyph_order, insert_by_sort_key, place_by_sort_key,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -594,6 +594,9 @@ pub(super) struct GlyphClip {
     /// the glyph that needs it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     parts: Vec<ClipGlyph>,
+    /// The pages with adjustments that the images of all of them lie on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scans: Vec<ScanPage>,
 }
 
 impl GlyphClip {
@@ -827,6 +830,10 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
     let layers = glyphs.iter().flat_map(|copied| &copied.glyph.layers);
     let hints = layers.flat_map(|layer| hints_on(layer, LayerSide::Foreground).iter().chain(hints_on(layer, LayerSide::Background)));
     let hinting = super::clipboard_hints::hinting_for(font, hints);
+    let all = || glyphs.iter().chain(&parts).flat_map(|copied| &copied.glyph.layers);
+    let images = all().flat_map(|layer| [LayerSide::Foreground, LayerSide::Background].into_iter().filter_map(|side| layer.image_on(side)));
+    let on: HashSet<&str> = images.filter_map(|image| image.scan.as_deref()).collect();
+    let scans = font.scans.iter().filter(|page| on.contains(page.id.as_str())).cloned().collect();
     let clip = GlyphClip {
         format: GLYPHS_FORMAT.into(),
         version: GLYPHS_VERSION,
@@ -838,10 +845,11 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         session: from.session,
         active_master: Some(active),
         active_layer: shown.map(|(layer, _)| layer.id.clone()),
-        active_background: shown.is_some_and(|(_, side)| side == LayerSide::Background),
+        active_background: shown.is_some_and(|(_, side)| !side.of_image().is_outline()),
         hinting,
         glyphs,
         parts,
+        scans,
     };
     let text = serde_json::to_string(&clip).map_err(|e| crate::EngineError::Internal(format!("copied glyphs could not be written: {e}")))?;
     let mut out = json!({"json": text, "glyphs": names});
@@ -1162,7 +1170,7 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
     let names: Vec<String> = clip.glyphs.iter().map(|c| c.glyph.name.clone()).collect();
     let unpaired = clip.unpaired(&map, font, &names);
     let glyphs = clip.glyphs.into_iter().map(|c| c.glyph).collect();
-    let mut out = add_pasted_glyphs(s, glyphs, (parts, &images), &map, "glyphs", unpaired)?;
+    let mut out = add_pasted_glyphs(s, glyphs, (parts, &images, &clip.scans), &map, "glyphs", unpaired)?;
     if let Some(scale) = scale {
         scale.report(&mut out);
     }
@@ -1179,7 +1187,7 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
 pub(crate) fn add_pasted_glyphs(
     s: &mut Session,
     pasted: Vec<Glyph>,
-    (parts, images): (Vec<Glyph>, &FileStore),
+    (parts, images, scans): (Vec<Glyph>, &FileStore, &[ScanPage]),
     map: &HashMap<String, String>,
     flavour: &str,
     mut warnings: Vec<String>,
@@ -1225,6 +1233,7 @@ pub(crate) fn add_pasted_glyphs(
     }
     warnings.extend(s.edit("Paste", |font| {
         insert_by_sort_key(font, &data, glyphs)?;
+        font.take_scans(scans);
         Ok(crate::image_carry::settle(font, images))
     })?);
     let mut out = json!({"pasted": names.len(), "flavour": flavour, "glyphs": names, "renamed": renamed, "baseGlyphs": added});
@@ -1796,6 +1805,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
         }
         insert_by_sort_key(font, &data, new_glyphs)?;
         keep_all_own_values(p.command(), font, &before, &Along::Nothing)?;
+        font.take_scans(&clip.scans);
         Ok((notes, crate::image_carry::settle(font, &images)))
     })?;
     skipped.extend(notes);

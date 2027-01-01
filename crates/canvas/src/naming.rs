@@ -101,6 +101,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
     let anchors = match naming.side {
         LayerSide::Foreground => Some(&open.layer.anchors),
         LayerSide::Background => open.layer.info.background.as_ref().map(|behind| &behind.anchors),
+        LayerSide::Mask | LayerSide::BackgroundMask => None,
     };
     let held_name = |name: &str| anchors.is_some_and(|anchors| anchors.iter().any(|anchor| anchor.name == name));
     let taken = |name: &str| naming.was.as_deref() != Some(name) && held_name(name);
