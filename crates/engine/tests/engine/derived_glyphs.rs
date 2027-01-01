@@ -114,7 +114,7 @@ fn add_small_caps_appends_to_a_hand_written_feature_and_makes_petite_caps() {
 }
 
 #[test]
-fn add_sub_superscripts_scales_shifts_and_keeps_stems_darker() {
+fn add_sub_superscripts_scales_shifts_and_keeps_the_strokes() {
     let mut s = fixture();
     run(&mut s, "glyph.newGlyph", json!({"name": "one"}));
     add_polygon(&mut s, "one", &[(200, 0), (280, 0), (280, 700), (200, 700)]);
@@ -122,12 +122,11 @@ fn add_sub_superscripts_scales_shifts_and_keeps_stems_darker() {
     let out = run(&mut s, "glyph.addSubSuperscripts", json!({"glyphs": ["one"], "suffix": "sups", "feature": "sups"}));
     assert_eq!(out["created"], json!(["one.sups"]), "{out}");
 
-    // Two thirds of the size, raised 450 units, the 80-unit stem at three quarters (60), not two
-    // thirds (53).
+    // 60 % high, raised 450 units, the 80-unit stem at 83 % (66).
     let sup = nodes(&s, "one.sups");
     let stem = sup[1].0 - sup[0].0;
-    assert!(near(stem, 60.0, 1.5), "stem {stem}: {sup:?}");
-    assert!(near(sup[0].1, 450.0, 1.0) && near(sup[2].1, 450.0 + 700.0 * 2.0 / 3.0, 1.0), "{sup:?}");
+    assert!(near(stem, 66.4, 1.5), "stem {stem}: {sup:?}");
+    assert!(near(sup[0].1, 450.0, 1.0) && near(sup[2].1, 450.0 + 700.0 * 0.6, 1.0), "{sup:?}");
     assert_eq!(nodes(&s, "one"), before);
     assert!(feature(&s, "sups").contains("sub one by one.sups;"));
 
@@ -164,8 +163,7 @@ fn numerators_hang_from_the_flat_figures_of_each_master() {
         Ok(())
     })
     .unwrap();
-    // The stems are scaled like the rest, so only the scaling and the raise move the points.
-    let p = json!({"suffix": "numr", "feature": "numr", "stemScale": 2.0 / 3.0});
+    let p = json!({"suffix": "numr", "feature": "numr"});
     run(&mut s, "glyph.addSubSuperscripts", p);
 
     let font = s.font().unwrap();
@@ -177,7 +175,7 @@ fn numerators_hang_from_the_flat_figures_of_each_master() {
         let (one, six) = (ends("one.numr", master), ends("six.numr", master));
         assert!(near(one.1, top, 1.0), "{master}: {one:?}");
         // One raise for all of a master's numerators: the taller figure starts no higher.
-        assert!(near(six.0, top / 3.0, 1.0) && near(six.0, one.0, 1.0), "{master}: {one:?} {six:?}");
+        assert!(near(six.0, top * 0.4, 1.0) && near(six.0, one.0, 1.0), "{master}: {one:?} {six:?}");
     }
 
     // A variant made on its own hangs from the same variant of one.
@@ -189,7 +187,7 @@ fn numerators_hang_from_the_flat_figures_of_each_master() {
     .unwrap();
     add_polygon(&mut s, "one.lf", &[(200, 0), (280, 0), (280, 720), (200, 720)]);
     add_polygon(&mut s, "six.lf", &[(200, 0), (280, 0), (280, 720), (200, 720)]);
-    let p = json!({"glyphs": ["six.lf"], "suffix": "numr", "feature": "numr", "stemScale": 2.0 / 3.0});
+    let p = json!({"glyphs": ["six.lf"], "suffix": "numr", "feature": "numr"});
     run(&mut s, "glyph.addSubSuperscripts", p);
     let font = s.font().unwrap();
     let top = font.outline("six.lf.numr", &font.masters[0].id).unwrap().bounding_box().y1;
@@ -219,7 +217,7 @@ fn small_figures_keep_their_foot_and_top_when_their_stems_get_heavier() {
         add_polygon(&mut s, name, &[(200, 0), (280, 0), (280, top), (200, top)]);
     }
     for (tag, foot) in [("numr", 460.0 / 3.0), ("dnom", 0.0)] {
-        let p = json!({"glyphs": ["one", "two.osf", "six"], "suffix": tag, "feature": tag, "stemScale": 1.0});
+        let p = json!({"glyphs": ["one", "two.osf", "six"], "suffix": tag, "feature": tag, "scale": 2.0 / 3.0, "stemScale": 1.0});
         run(&mut s, "glyph.addSubSuperscripts", p);
         let font = s.font().unwrap();
         for (name, top) in [("one", 460.0), ("two.osf", 460.0), ("six", 720.0)] {
@@ -227,6 +225,85 @@ fn small_figures_keep_their_foot_and_top_when_their_stems_get_heavier() {
             assert!(near(bounds.width(), 80.0, 1.5), "{name}.{tag}: {bounds:?}");
             assert!(near(bounds.y0, foot, 1.0) && near(bounds.y1, foot + top * 2.0 / 3.0, 1.0), "{name}.{tag}: {bounds:?}");
         }
+    }
+}
+
+/// A font with superiors of its own: 50 % high, 60 % wide, strokes of 90 %, raised 300. A new superior takes all of it, a
+/// new numerator all but the place, a new subscript nothing; what is asked for wins.
+#[test]
+fn new_small_figures_take_the_numbers_of_those_the_font_has() {
+    // A box of 300 by 700 with upright strokes of 80 units and level ones of 60, and its counter.
+    let ring = |s: &mut Session, name: &str, (w, h): (i32, i32), (v, l): (i32, i32), up: i32| {
+        add_polygon(s, name, &[(0, up), (w, up), (w, up + h), (0, up + h)]);
+        add_polygon(s, name, &[(v, up + l), (v, up + h - l), (w - v, up + h - l), (w - v, up + l)]);
+    };
+    let mut s = fixture();
+    s.edit("figures", |f| {
+        for (name, codes) in [("zero", vec![0x30]), ("eight", vec![0x38]), ("zero.sups", vec![])] {
+            f.add_glyph(name, codes, 300.0)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    ring(&mut s, "zero", (300, 700), (80, 60), 0);
+    ring(&mut s, "eight", (300, 700), (80, 60), 0);
+    ring(&mut s, "zero.sups", (180, 350), (72, 54), 300);
+
+    // (foot, top, width, upright stroke, level stroke) of the copy of eight.
+    let of = |s: &Session, name: &str| {
+        let font = s.font().unwrap();
+        let bounds = font.outline(name, &font.masters[0].id).unwrap().bounding_box();
+        let layer = font.glyph(name).unwrap().layer(&font.masters[0].id).unwrap();
+        let Some(Shape::Path(counter)) = layer.shapes.get(1) else { panic!("`{name}` has no counter") };
+        let least = |of: fn(&glyphcraft_model::Node) -> f64| counter.nodes.iter().map(of).fold(f64::INFINITY, f64::min);
+        [bounds.y0, bounds.y1, bounds.width(), least(|n| n.x) - bounds.x0, least(|n| n.y) - bounds.y0]
+    };
+    let cases = [
+        ("sups", json!({}), [300.0, 650.0, 180.0, 72.0, 54.0]),
+        ("numr", json!({}), [350.0, 700.0, 180.0, 72.0, 54.0]),
+        ("subs", json!({}), [-150.0, 270.0, 195.0, 66.4, 47.4]),
+        ("dnom", json!({"scale": 0.7, "stemScale": {"v": 1.0, "h": 0.9}, "shiftY": 10}), [10.0, 500.0, 210.0, 80.0, 54.0]),
+    ];
+    for (tag, asked, wanted) in cases {
+        let mut p = json!({"glyphs": ["eight"], "suffix": tag, "feature": tag});
+        p.as_object_mut().unwrap().extend(asked.as_object().unwrap().clone());
+        run(&mut s, "glyph.addSubSuperscripts", p);
+        let found = of(&s, &format!("eight.{tag}"));
+        assert!(found.iter().zip(&wanted).all(|(a, b)| near(*a, *b, 2.0)), "{tag}: {found:?}, not {wanted:?}");
+        // The next case finds only zero's again.
+        run(&mut s, "glyph.removeGlyph", json!({"glyphs": [format!("eight.{tag}")]}));
+    }
+}
+
+/// `two` is a component of `two.lf` on both masters, `one` is drawn: both superiors are drawn, equally high and with the same
+/// share of the strokes, and what they were made from stays as it was.
+#[test]
+fn a_figure_built_of_its_lining_form_gets_a_superior_with_the_same_strokes_as_a_drawn_one() {
+    let mut s = fixture();
+    s.edit("figures", |f| {
+        f.add_glyph("one", vec![0x31], 300.0)?;
+        f.add_glyph("two", vec![0x32], 300.0)?;
+        f.add_glyph("two.lf", vec![], 300.0)?;
+        f.glyph_mut("two")?.layers[0].shapes.push(Shape::Component(Component::new("two.lf", 0.0, 0.0)));
+        Ok(())
+    })
+    .unwrap();
+    add_polygon(&mut s, "one", &[(200, 0), (280, 0), (280, 700), (200, 700)]);
+    add_polygon(&mut s, "two.lf", &[(100, 0), (180, 0), (180, 700), (100, 700)]);
+    run(&mut s, "font.master.duplicate", json!({"masters": [0]}));
+    run(&mut s, "glyph.addSubSuperscripts", json!({"glyphs": ["one", "two"], "suffix": "sups", "feature": "sups"}));
+
+    let font = s.font().unwrap();
+    for master in font.masters.iter() {
+        let [one, two] = ["one.sups", "two.sups"].map(|name| {
+            let layer = font.glyph(name).unwrap().layer(&master.id).unwrap();
+            assert!(matches!(layer.shapes.as_slice(), [Shape::Path(path)] if path.nodes.len() == 4), "{name}: {:?}", layer.shapes);
+            font.outline(name, &master.id).unwrap().bounding_box()
+        });
+        assert!(near(two.width(), 66.4, 1.5) && near(two.width(), one.width(), 0.5), "{one:?} {two:?}");
+        assert!(near(two.y0, one.y0, 0.5) && near(two.y1, one.y1, 0.5), "{one:?} {two:?}");
+        let two = &font.glyph("two").unwrap().layer(&master.id).unwrap().shapes;
+        assert!(matches!(two.as_slice(), [Shape::Component(c)] if c.glyph == "two.lf"));
     }
 }
 
