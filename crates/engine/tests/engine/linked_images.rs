@@ -533,7 +533,8 @@ fn a_copy_of_an_image_whose_file_was_gone_shows_no_other_one() {
 
 #[test]
 fn changes_on_disk_and_unsaved_ones_each_keep_the_image_they_hold() {
-    for accept in [json!("all"), json!([{ "glyph": "a" }]), json!([{ "part": "other" }])] {
+    let accepts = [json!("all"), json!([{ "glyph": "a" }]), json!([{ "part": "other" }])];
+    for (accept, locked) in accepts.into_iter().flat_map(|accept| [(accept.clone(), false), (accept, true)]) {
         let dir = folder("external");
         let mut s = holding(&dir, &[]);
         let file = dir.join("Font.glyphcraft");
@@ -547,7 +548,11 @@ fn changes_on_disk_and_unsaved_ones_each_keep_the_image_they_hold() {
         run(&mut other, "file.save", json!({}));
         add(&mut s, "b", &dir.join("y/p.png"), "foreground");
         run(&mut s, "links.copyToFontFolder", json!({}));
+        if locked {
+            run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["b"], "locked": true }));
+        }
         run(&mut s, "file.reviewExternalChanges", json!({ "accept": accept }));
+        assert!(!locked || path(&s, "b") == "packed images/p.png", "{accept}: {}", path(&s, "b"));
         assert_eq!(shown(&s, "b"), picture(2, 2), "{accept}");
         if accept != json!([{ "part": "other" }]) {
             assert_eq!(shown(&s, "a"), picture(1, 2), "{accept}");

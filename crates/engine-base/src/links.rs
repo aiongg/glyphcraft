@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use glyphcraft_color::{AssetError, AssetStore, MAX_ASSET_BYTES};
 use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, MAX_SIDE};
 use glyphcraft_model::plist::{Dict, Number, Value as Plist};
-use glyphcraft_model::{Family, FileStore, Font, Glyph, Image, Layer, Shape, Transform};
+use glyphcraft_model::{Family, FileStore, Font, Image, Layer, Shape, Transform};
 use sha2::{Digest as _, Sha256};
 
 use crate::image_carry::{KEYED, name_parts, numbered};
@@ -536,72 +536,80 @@ pub fn bring_back<'n>(font: &mut Font, state: &Font, names: impl Iterator<Item =
     left.into_iter().collect()
 }
 
+/// An image of a font put together from two, for [`join_held`].
+struct Joined {
+    /// The glyph, the layer and the place among the images there.
+    place: [usize; 3],
+    path: String,
+    /// The file it is to show; `None` where the side it comes from holds none.
+    bytes: Option<Arc<[u8]>>,
+    /// Its glyph is locked in the first font: it keeps its path.
+    locked: bool,
+    /// The font has that file, or none, at its path already.
+    stays: bool,
+}
+
 /// Gives each image of `font`, which was put together from the two fonts `sides`, the file that the one it comes from holds for
-/// it. `font` has the files of one of them, or none of their images. Where two files have one path, one of them gets another; an
-/// image whose own side holds no file shows as missing. Says which found no room.
+/// it. `font` has the files of one of them, or none of their images. Where two files have one path, one of them gets another,
+/// never that of a glyph locked in the first font; an image whose own side holds no file shows as missing. When a file moves,
+/// those that no image shows are left out. Says which found no room.
 pub fn join_held(font: &mut Font, sides: [&Font; 2]) -> Vec<String> {
     if sides.iter().all(|side| !has_packed(&side.files)) {
         return Vec::new();
     }
-    let in_glyph = |glyph: &Glyph, image: &Image| glyph.layers.iter().flat_map(crate::assets::images_of).any(|one| one == image);
     let files = Arc::clone(&font.files);
-    // The files at a path in `font` and its sides, equal ones as one and the same: many glyphs can show one large page.
-    let mut at_path: HashMap<String, [Option<Arc<[u8]>>; 3]> = HashMap::new();
-    let same = |one: &Option<Arc<[u8]>>, two: &Option<Arc<[u8]>>| match (one, two) {
-        (Some(one), Some(two)) => Arc::ptr_eq(one, two),
-        (one, two) => one.is_none() && two.is_none(),
-    };
-    // The images that don't find their file at their path: the glyph, the layer and the place there, with the path and the file.
-    let mut moves: Vec<([usize; 3], String, Option<Arc<[u8]>>)> = Vec::new();
-    for (at, glyph) in font.glyphs.iter().enumerate() {
-        for (on, layer) in glyph.layers.iter().enumerate() {
-            for (n, image) in crate::assets::images_of(layer).into_iter().enumerate() {
-                let Some(path) = image.path.as_deref().filter(|path| path.starts_with(PACKED)) else { continue };
-                let [here, mine, theirs] = at_path.entry(path.to_owned()).or_insert_with(|| {
-                    let [one, two] = sides.map(|side| side.files.0.get(path).cloned());
-                    let here = files.0.get(path).cloned();
-                    let one = if one == here { here.clone() } else { one };
-                    let two = [&here, &one].into_iter().find(|held| **held == two).cloned().unwrap_or(two);
-                    [here, one, two]
-                });
-                if same(mine, theirs) && same(here, mine) {
-                    continue;
-                }
-                let mut from = sides.map(|side| side.glyph(&glyph.name).is_some_and(|glyph| in_glyph(glyph, image)));
-                // A glyph can have got another name.
-                if from == [false, false] {
-                    from = sides.map(|side| side.glyphs.iter().any(|glyph| in_glyph(glyph, image)));
-                }
-                let bytes = match from {
-                    [true, false] => mine,
-                    [false, true] => theirs,
-                    _ => [&*here, &*mine, &*theirs].into_iter().find(|held| held.is_some()).unwrap_or(here),
-                };
-                if bytes.is_none() || !same(bytes, here) {
-                    moves.push(([at, on, n], path.to_owned(), bytes.clone()));
-                }
+    let images = joined_images(font, sides);
+    if images.iter().all(|one| one.stays) {
+        return Vec::new();
+    }
+    // Each path that is given away, with its file, and how it is spelled.
+    let mut given: HashMap<String, Option<Arc<[u8]>>> = HashMap::new();
+    let mut spelled: HashMap<String, String> = HashMap::new();
+    let mut moves: Vec<&Joined> = Vec::new();
+    let (locked, free): (Vec<&Joined>, Vec<&Joined>) = images.iter().partition(|one| one.locked);
+    let (stay, go): (Vec<&Joined>, Vec<&Joined>) = free.into_iter().partition(|one| one.stays);
+    for one in locked.into_iter().chain(stay) {
+        match given.get(&one.path) {
+            None => {
+                given.insert(one.path.clone(), one.bytes.clone());
+                spelled.insert(one.path.to_lowercase(), one.path.clone());
             }
+            Some(held) if same_file(held, &one.bytes) => {}
+            Some(_) => moves.push(one),
         }
     }
+    moves.extend(go);
+    let mut room = given.values().flatten().map(|bytes| bytes.len()).fold(0, usize::saturating_add);
     let mut left = BTreeSet::new();
-    let mut placed: Vec<(String, Arc<[u8]>, String)> = Vec::new();
-    for (place, path, bytes) in moves {
-        let new = match bytes {
-            None => left_path(&path),
-            Some(bytes) => match placed.iter().find(|(was, held, _)| *was == path && Arc::ptr_eq(held, &bytes)) {
-                Some((_, _, new)) => new.clone(),
+    let mut moved: HashMap<(&str, *const u8), String> = HashMap::new();
+    for one in moves {
+        let new = match &one.bytes {
+            None => left_path(&one.path),
+            Some(bytes) => match moved.get(&(one.path.as_str(), bytes.as_ptr())) {
+                Some(new) => new.clone(),
                 None => {
-                    let new = pack(font, path.trim_start_matches(PACKED), &bytes).unwrap_or_else(|why| {
-                        left.insert(why);
-                        left_path(&path)
+                    let new = free_path(&given, &spelled, &one.path, bytes).and_then(|(path, is_new)| {
+                        if is_new {
+                            if let Some(why) = no_room(one.path.trim_start_matches(PACKED), room, bytes.len()) {
+                                return Err(why);
+                            }
+                            room = room.saturating_add(bytes.len());
+                            spelled.insert(path.to_lowercase(), path.clone());
+                            given.insert(path.clone(), Some(Arc::clone(bytes)));
+                        }
+                        Ok(path)
                     });
-                    placed.push((path.clone(), bytes, new.clone()));
+                    let new = new.unwrap_or_else(|why| {
+                        left.insert(why);
+                        left_path(&one.path)
+                    });
+                    moved.insert((one.path.as_str(), bytes.as_ptr()), new.clone());
                     new
                 }
             },
         };
-        let [at, on, n] = place;
-        if new == path {
+        let [at, on, n] = one.place;
+        if new == one.path {
             continue;
         }
         let Some(mut glyph) = font.glyphs.get_mut_at(at) else { continue };
@@ -610,7 +618,94 @@ pub fn join_held(font: &mut Font, sides: [&Font; 2]) -> Vec<String> {
             image.path = Some(new);
         }
     }
+    let mut store = FileStore::clone(&files);
+    store.0.retain(|path, _| !path.starts_with(PACKED));
+    store.0.extend(given.into_iter().filter_map(|(path, bytes)| Some((path, bytes?))));
+    font.files = Arc::new(store);
     left.into_iter().collect()
+}
+
+/// Whether two files [`joined_images`] found at one path are the same.
+fn same_file(one: &Option<Arc<[u8]>>, two: &Option<Arc<[u8]>>) -> bool {
+    match (one, two) {
+        (Some(one), Some(two)) => Arc::ptr_eq(one, two),
+        (one, two) => one.is_none() && two.is_none(),
+    }
+}
+
+/// The images of `font` with a path for a file the font holds, each with the file it is to show.
+fn joined_images(font: &Font, sides: [&Font; 2]) -> Vec<Joined> {
+    // The files at a path in `font` and its sides, equal ones as one and the same: many glyphs can show one large page.
+    let mut at_path: HashMap<String, [Option<Arc<[u8]>>; 3]> = HashMap::new();
+    // The images of each side by their paths, for a glyph that has another name now.
+    let mut by_path: Option<[HashMap<&str, Vec<&Image>>; 2]> = None;
+    let of_side = |side: &'_ Font, glyph: &str, image: &Image| {
+        side.glyph(glyph).is_some_and(|glyph| glyph.layers.iter().flat_map(crate::assets::images_of).any(|one| one == image))
+    };
+    let mut out = Vec::new();
+    for (at, glyph) in font.glyphs.iter().enumerate() {
+        let is_locked = sides.first().and_then(|side| side.glyph(&glyph.name)).is_some_and(|glyph| glyph.info.locked);
+        for (on, layer) in glyph.layers.iter().enumerate() {
+            for (n, image) in crate::assets::images_of(layer).into_iter().enumerate() {
+                let Some(path) = image.path.as_deref().filter(|path| path.starts_with(PACKED)) else { continue };
+                let [here, mine, theirs] = at_path.entry(path.to_owned()).or_insert_with(|| {
+                    let [one, two] = sides.map(|side| side.files.0.get(path).cloned());
+                    let here = font.files.0.get(path).cloned();
+                    let one = if one == here { here.clone() } else { one };
+                    let two = [&here, &one].into_iter().find(|held| **held == two).cloned().unwrap_or(two);
+                    [here, one, two]
+                });
+                let mut one = Joined { place: [at, on, n], path: path.to_owned(), bytes: here.clone(), locked: false, stays: true };
+                let alike = same_file(mine, theirs) && same_file(here, mine);
+                if !alike || is_locked {
+                    let mut from = sides.map(|side| of_side(side, &glyph.name, image));
+                    if from == [false, false] {
+                        let by_path = by_path.get_or_insert_with(|| sides.map(images_by_path));
+                        from = [0, 1].map(|n| by_path.get(n).and_then(|side| side.get(path)).is_some_and(|all| all.contains(&image)));
+                    }
+                    one.locked = is_locked && from.first() == Some(&true);
+                    let bytes = match from {
+                        [true, false] => &*mine,
+                        [false, true] => &*theirs,
+                        _ if one.locked => &*mine,
+                        _ => [&*here, &*mine, &*theirs].into_iter().find(|held| held.is_some()).unwrap_or(here),
+                    };
+                    (one.bytes, one.stays) = (bytes.clone(), same_file(bytes, here) && (bytes.is_some() || alike || one.locked));
+                }
+                out.push(one);
+            }
+        }
+    }
+    out
+}
+
+fn images_by_path(font: &Font) -> HashMap<&str, Vec<&Image>> {
+    let mut out: HashMap<&str, Vec<&Image>> = HashMap::new();
+    for image in font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of) {
+        if let Some(path) = image.path.as_deref().filter(|path| path.starts_with(PACKED)) {
+            out.entry(path).or_default().push(image);
+        }
+    }
+    out
+}
+
+/// The path for `bytes`, which had the path `was`: one of `given` that has the same bytes, or a new one, and whether it is new.
+fn free_path(
+    given: &HashMap<String, Option<Arc<[u8]>>>,
+    spelled: &HashMap<String, String>,
+    was: &str,
+    bytes: &Arc<[u8]>,
+) -> std::result::Result<(String, bool), String> {
+    let (stem, ext) = name_parts(was);
+    for name in numbered(&stem, ext.as_deref()) {
+        let path = format!("{PACKED}{name}");
+        match spelled.get(&path.to_lowercase()) {
+            None => return Ok((path, true)),
+            Some(held) if given.get(held).is_some_and(|held| held.as_ref() == Some(bytes)) => return Ok((held.clone(), false)),
+            Some(_) => {}
+        }
+    }
+    Err(format!("there is no free name for `{stem}` in the font"))
 }
 
 // ── images the font holds ───────────────────────────────────────────────────────────────────────
