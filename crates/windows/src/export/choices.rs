@@ -40,6 +40,10 @@ pub struct Choices {
     pub name_list: bool,
     /// One file for all styles of a format.
     pub collection: bool,
+    /// The files of a split font as they were chosen, as the exports take them; empty while the app divides the font.
+    pub split: Vec<Value>,
+    /// The files of each split font in one.
+    pub split_collection: bool,
     /// TTF, WOFF2, WOFF of the variable font.
     pub variable_formats: [bool; 3],
     /// TrueType curves in the variable font, else PostScript.
@@ -74,6 +78,8 @@ impl Default for Choices {
             web_page: false,
             name_list: false,
             collection: false,
+            split: Vec::new(),
+            split_collection: false,
             variable_formats: [true, false, false],
             truetype: true,
             variable_autohint: false,
@@ -141,7 +147,7 @@ impl Choices {
     }
 
     /// The switches by the names they are kept under.
-    fn switches(&mut self) -> [(&'static str, &mut bool); 15] {
+    fn switches(&mut self) -> [(&'static str, &mut bool); 16] {
         [
             ("static", &mut self.fixed),
             ("variable", &mut self.variable),
@@ -153,6 +159,7 @@ impl Choices {
             ("webPage", &mut self.web_page),
             ("nameList", &mut self.name_list),
             ("collection", &mut self.collection),
+            ("splitCollection", &mut self.split_collection),
             ("variableAutohint", &mut self.variable_autohint),
             ("variableColor", &mut self.variable_color),
             ("variableEachPalette", &mut self.variable_each_palette),
@@ -172,6 +179,7 @@ impl Choices {
             let get = |key: &str| window.get(key).unwrap_or(&Value::Null);
             out.color_format = place(&COLOR_FORMATS, get("colorFormat"));
             out.svg_palette = get("svgPalette").as_u64().and_then(|at| usize::try_from(at).ok()).unwrap_or(0);
+            out.split = get("split").as_array().cloned().unwrap_or_default();
             out.left_out = names(get("leftOut"));
             out.variable_out = names(get("variableOut"));
             let marks = get("without").as_object().into_iter().flatten();
@@ -213,6 +221,7 @@ impl Choices {
         let mut out = json!({
             "colorFormat": COLOR_FORMATS.get(self.color_format).map_or("auto", |one| one.1),
             "svgPalette": self.svg_palette,
+            "split": self.split,
             "leftOut": self.left_out,
             "variableOut": self.variable_out,
             "without": self.without,

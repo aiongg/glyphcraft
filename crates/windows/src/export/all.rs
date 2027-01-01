@@ -9,6 +9,7 @@ use glyphcraft_kit::{Value, json, plain};
 use super::Export;
 use super::carry::{Done, fonts_into};
 use super::choices::Choices;
+use super::split::is_large;
 use super::styles::{styles, variables};
 
 /// What stops the export, said of a font.
@@ -29,7 +30,12 @@ fn again(session: &mut Session) -> Result<Done, EngineError> {
         if session.font()?.masters.len() < 2 { Vec::new() } else { variables(&session.query("font.instance.variableFontSettings", &json!({}))?) };
     let folder = choices.folder.clone();
     let font = session.font()?;
-    let window = Export { without: choices.still_without(font), choices, ..Export::default() };
+    let mut window = Export { without: choices.still_without(font), choices, ..Export::default() };
+    if is_large(font) {
+        let split = session.query("file.exportSplit", &window.split_params())?;
+        window.files.count = split.get("files").and_then(Value::as_array).map_or(0, Vec::len);
+    }
+    let font = session.font()?;
     let Some(fonts) = window.written_fonts(font, &styles(font), &variable) else {
         return Err(of_font(&title, "nothing is ticked in File › Export"));
     };
