@@ -348,10 +348,12 @@ what = "A selected shape, node or width point."
 how = "At the right from the start. *Window › Properties*."
 when = "v1"
 ref = "Glyphs"
-serves = ["1.4.1"]
+serves = ["1.4.1", "1.4.5"]
 rows = [
-  { heading = "A shape", serves = ["1.4.1", "1.4.3", "2.1.3"] },
-  { label = "Stroke", serves = ["1.4.1", "1.4.3"], note = "width, height, place on the line in percent" },
+  { heading = "A shape", serves = ["1.4.1", "1.4.3", "1.4.5", "2.1.3"] },
+  { label = "Stroke", serves = ["1.4.1", "1.4.5"], note = "*No Stroke*, *Even Stroke*, *Oval Nib*, *Flat Nib*; the angle of a nib" },
+  { label = "Width", level = 1, serves = ["1.4.1"], note = "width, height; *Add Width Point*" },
+  { label = "Position", level = 1, serves = ["1.4.1"], note = "place on the line, in percent; not for a flat nib" },
   { label = "Start", level = 1, serves = ["1.4.3"], note = "*Flat*, *Square*, *Round*, *Round Inside*, *Level or Upright*" },
   { label = "End", level = 1, serves = ["1.4.3"], note = "the same choices" },
   { label = "Corners", level = 1, serves = ["1.4.3"], note = "*Pointed*, *Cut Off*, *Round*" },

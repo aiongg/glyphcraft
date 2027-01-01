@@ -15,6 +15,7 @@
 use glyphcraft_plist::{Array, Dict, Number, Value};
 
 use crate::fc_keys::{NODE_PEN, NODE_WIDTH};
+use crate::nib::Kind;
 use crate::{Dimension, Node, Path, width_points};
 
 /// Widest distance from a node to one edge of its stroke, in font units (the widest stroke).
@@ -151,7 +152,8 @@ pub fn path_sides(width: f64, position: f64) -> [f64; 2] {
 pub fn path_stroke(path: &Path) -> Option<(f64, f64)> {
     let attrs = &path.info.attrs;
     let width = attrs.stroke_width.as_ref().and_then(Dimension::number).filter(|w| *w > 0.0)?;
-    let position = attrs.stroke_pos.as_ref().and_then(Dimension::number).unwrap_or(0.0);
+    // A flat nib lies on the line, whatever is stored for the other kinds.
+    let position = attrs.stroke_pos.as_ref().and_then(Dimension::number).filter(|_| Kind::of(attrs) != Kind::Flat).unwrap_or(0.0);
     Some((width, position.clamp(-1.0, 1.0)))
 }
 
