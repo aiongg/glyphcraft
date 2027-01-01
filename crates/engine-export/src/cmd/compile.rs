@@ -582,6 +582,9 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
         report.warnings.retain(|warning| !super::export_split::of_one_file(warning));
         let (mut warned, mut left) = (std::collections::HashSet::new(), Vec::new());
         report.warnings.retain(|warning| warned.insert(warning.clone()));
+        for warnings in fonts.iter_mut().filter_map(|font| font.get_mut("warnings")?.as_array_mut()) {
+            warnings.retain(|warning| !warning.as_str().is_some_and(super::export_split::of_one_file));
+        }
         // Each file skips the same fonts.
         for entry in report.skipped.drain(..) {
             if !left.contains(&entry) {

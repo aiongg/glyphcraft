@@ -4,8 +4,8 @@ use egui::{Align, Align2, FontId, Layout, Rect, Role, Sense, Stroke, StrokeKind,
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, icon_button, words_as, words_in};
 use glyphcraft_kit::engine::model::{Font, MAX_COMPILED_GLYPHS};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_row, menu_row_why, submenu};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
-use glyphcraft_widgets::Asked;
+use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
+use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::blocks::grouped;
 
 use super::Export;
@@ -23,7 +23,7 @@ const MENU: &str = "File of the Split Font";
 
 #[derive(Default)]
 pub struct Files {
-    asked: Asked,
+    asked: Beside<Value>,
     /// The file whose name is changed, and what is typed.
     naming: Option<(usize, String)>,
     /// How many there are; none while the font fits into one.
@@ -193,7 +193,7 @@ fn row(ui: &mut Ui, rect: Rect, files: &[Value], at: usize, free: bool, naming: 
             }
         }
     } else {
-        words_in(ui, name, own, FontId::proportional(size::TITLE), look.ink, Align2::LEFT_CENTER);
+        words_in(ui, name, own, FontId::proportional(size::WORDS), look.ink, Align2::LEFT_CENTER);
         let clicked = ui.interact(name, ui.scope_id().with("name"), Sense::click()).on_hover_cursor(egui::CursorIcon::Text);
         if free {
             context_menu(ui, &clicked, MENU, |ui| menu(ui, files, at, naming, &mut did));
@@ -213,15 +213,20 @@ impl Export {
         params
     }
 
-    /// Asks how the font is split, for the number of files and for the section.
+    /// How the font is split, for the number of files and for the section, and whether that is so for what is chosen now.
     pub(super) fn ask_split(&mut self, ui: &Ui, cx: &Cx<'_>) -> Option<(Vec<Value>, bool)> {
-        let large = cx.font().is_some_and(is_large);
-        let params = large.then(|| self.split_params());
-        let answer = params.as_ref().and_then(|params| self.files.asked.get(ui, cx, "file.exportSplit", params));
-        let files = answer.as_ref().map(|answer| list(answer, "files").to_vec()).unwrap_or_default();
-        self.files.count = files.len();
-        let fresh = answer.is_some_and(|answer| Some(&*answer.asked) == params.as_ref());
-        (!files.is_empty()).then_some((files, fresh))
+        let answer = cx.font().filter(|font| is_large(font)).and_then(|_| {
+            let params = self.split_params();
+            let now =
+                self.files.asked.get(ui, cx, &params.to_string(), move |session| session.query("file.exportSplit", &params).map_err(|e| plain(&e)));
+            let fresh = now.is_some();
+            Some((now.or_else(|| self.files.asked.last(cx))?, fresh))
+        });
+        // What is wrong with the files is said by the check.
+        let files = answer.as_ref().and_then(|(answer, _)| answer.as_ref().as_ref().ok()).map(|answer| list(answer, "files").to_vec());
+        let files = files.filter(|files| !files.is_empty());
+        self.files.count = files.as_ref().map_or(0, Vec::len);
+        files.zip(answer.map(|(_, fresh)| fresh))
     }
 
     /// The files of a font that is split, each in a row.

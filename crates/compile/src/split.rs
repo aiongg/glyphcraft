@@ -510,7 +510,9 @@ pub fn split(font: &Font, data: &GlyphData, wanted: &[Vec<String>], limit: usize
         let own: Vec<&Chars> = blocks.iter().filter(|block| out.place.get(&block.name) == Some(&at)).collect();
         let suffix = if at == 0 { String::new() } else { suffix(&own, at, &mut taken) };
         let mut scripts: BTreeMap<&str, usize> = BTreeMap::new();
-        for script in own.iter().flat_map(|block| &block.codes).filter_map(|code| data.script_for_code_point(*code)) {
+        // Characters for private use and those Unicode doesn't have are in no script.
+        let known = own.iter().flat_map(|block| &block.codes).filter(|code| data.is_assigned(**code) && !is_private(**code));
+        for script in known.filter_map(|code| data.script_for_code_point(*code)) {
             let count = scripts.entry(script).or_default();
             *count = count.saturating_add(1);
         }
@@ -541,6 +543,10 @@ impl Needs {
     fn can_be_met(&self, id: usize) -> bool {
         self.unknown.contains(&id) || self.set_ids.get(&Vec::new()) != Some(&id)
     }
+}
+
+fn is_private(code: u32) -> bool {
+    matches!(code, 0xE000..=0xF8FF | 0xF_0000..)
 }
 
 /// What the family name of file `at` gets: `Ext B` by the first extension of the Chinese characters in it, else the name of its

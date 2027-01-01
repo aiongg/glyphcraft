@@ -456,9 +456,19 @@ open = [
 id = "14.2.12"
 name = "Split large font"
 what = "A font with more than 65,535 glyphs is exported as several files."
-how = "⌘E"
+how = "⌘E › *Split into 3 Files*"
 when = "v1"
 ref = "ours"
 details = [
-  "A font file can hold at most 65,535 glyphs.",
+  "A font file can hold at most 65,535 glyphs. Programs fall back from one file to the next, as with the large fonts for Chinese, Japanese and Korean.",
+  "The app divides the font by Unicode plane: the first file is for daily use, the rare characters of planes 2 and 3 get a file each. A plane that doesn’t fit is divided at a block.",
+  "Every character is in exactly one file. A glyph that others need, such as a component, can be in several.",
+  "Each file is a family of its own: *Noto Sans*, *Noto Sans Ext B*, *Noto Sans Ext G*. Click a name to change it.",
+  "For each file you see what is in it and how full it is, such as 41,310/65,535.",
+  "To move a block to another file or to a new one: right-click the file › *Move Block*. The arrow in a circle goes back to the division of the app.",
+  "Features and kerning go into the file that has all their glyphs. What needs glyphs of different files is left out and counted.",
+  "Each file states the languages and ranges of what it really holds. The line heights are the same in all.",
+  "For static, variable and web fonts, *Test Install* and *Export All*.",
+  "*Font Collection* puts the files of each instance into one `.ttc` or `.otc` file.",
+  "Names, moved blocks and the collection are kept with the font’s export settings.",
 ]
