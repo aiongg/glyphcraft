@@ -10,8 +10,8 @@ use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, sentence, size};
 use glyphcraft_widgets::blocks::{Drawn, PROBLEM_ROW, ProblemHit, ProblemRow, ProblemRows};
 use glyphcraft_widgets::code_place::show_code;
 
-use super::Export;
 use super::listed::{Listed, Lost, empty_words, marks_words};
+use super::{Export, under_way};
 
 /// The problems of one kind that are read at most.
 const MOST: usize = 20_000;
@@ -474,11 +474,12 @@ impl Export {
     /// At the start of the row of the buttons: a turning sign as long as the export is looked at, a red one when something
     /// stops it, which leads to the reason.
     pub(super) fn sign(&mut self, ui: &mut Ui, cx: &Cx<'_>, checked: &Checked) {
+        if checked.checking {
+            return under_way(ui, "Checking", None);
+        }
         let (place, response) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
         let place = Rect::from_center_size(place.center(), vec2(size::ICON, size::ICON));
-        if checked.checking {
-            egui::Spinner::new().paint_at(ui, place);
-        } else if checked.stops {
+        if checked.stops {
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Show what stops the export"));
             icons::paint(ui.painter(), place.center(), "error", size::ICON, Look::of(ui).bad);
             if let Some(at) = checked.problems.iter().position(|one| one.row.bad)

@@ -32,6 +32,10 @@ fn size_words(bytes: u64) -> String {
     }
 }
 
+pub(super) fn files(count: usize) -> String {
+    format!("{count} file{}", if count == 1 { "" } else { "s" })
+}
+
 /// The first line: a sign, what happened in bold, and the folder at the end.
 fn title(ui: &mut Ui, good: bool, words: &str, folder: &str) {
     ends(
@@ -48,10 +52,23 @@ fn title(ui: &mut Ui, good: bool, words: &str, folder: &str) {
     ui.add_space(gap::m());
 }
 
+/// Says at the foot of the window of the font what an export wrote that ended without its own window.
+pub(super) fn tell(cx: &Cx<'_>, done: &Done, installed: bool) {
+    let left_out = done.said.iter().find(|one| one.left_out).map(|one| {
+        let about = if one.about.is_empty() { one.glyph.as_deref().unwrap_or_default() } else { &one.about };
+        [about, &one.words].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(", ")
+    });
+    let left_out = left_out.map(|words| format!(". Left out: {words}")).unwrap_or_default();
+    if installed {
+        return cx.say(format!("The fonts are installed{left_out}"));
+    }
+    let folder = done.folder.clone();
+    cx.say_with(format!("Exported {}{left_out}", files(done.count())), SHOW, move |cx| cx.show_in_folder(&folder));
+}
+
 impl Export {
     pub(super) fn after(&self, ui: &mut Ui, cx: &Cx<'_>, done: &Done) -> Left {
-        let count = done.count();
-        title(ui, true, &format!("{count} file{}", if count == 1 { "" } else { "s" }), &done.folder);
+        title(ui, true, &files(done.count()), &done.folder);
         let rows: Vec<StyleRow<'_>> = done
             .written
             .iter()

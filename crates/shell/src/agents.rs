@@ -543,6 +543,9 @@ fn may_quit(app: &App, fields: &Fields, discard: bool) -> Result<Vec<String>, St
     if !app.saves.is_empty() {
         return Err("app.quit: a font is being saved: try again in a moment".to_owned());
     }
+    if app.aside.is_some() {
+        return Err("app.quit: an export is running: try again in a moment".to_owned());
+    }
     let mut unsaved = unsaved(app);
     unsaved.extend(held_texts(app, fields).into_iter().map(|text| format!("typed {}", text.name)));
     if !discard && !unsaved.is_empty() {

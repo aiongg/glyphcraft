@@ -509,7 +509,7 @@ pub(super) fn build_variable(
     let font = own.as_ref().unwrap_or(font);
     let options = variable_options(req);
     let optimize_deltas = build.optimize_deltas;
-    crate::work::plan(picks.len().saturating_mul(flavours.len()));
+    crate::work::plan(picks.len().saturating_mul(flavours.len()).saturating_mul(req.containers.len()));
     let mut folds = crate::astray::Folds::default();
     for pick in picks {
         let containers = crate::export_steps::setting_containers(font, pick.setting, &req.containers, &mut report.warnings);
@@ -582,12 +582,13 @@ pub(super) fn build_variable(
             if report.feature_code.is_none() {
                 report.feature_code = compiled.feature_code;
             }
+            let made = files.len();
             fonts.push(json!({
                 "instance": pick.label, "source": "variable", "format": Formats::variable_name(flavour),
                 "outlines": outlines_name(Formats::file_flavour(flavour)), "fileName": pick.stem,
                 "glyphs": compiled.glyph_order.len(), "warnings": warnings, "files": files,
             }));
-            crate::work::advance(1, &pick.label);
+            crate::work::advance(made, &pick.label);
         }
     }
     folds.before(&mut report.warnings);

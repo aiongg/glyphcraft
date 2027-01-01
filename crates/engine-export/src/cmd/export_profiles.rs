@@ -891,7 +891,11 @@ fn artwork_command(s: &mut Session, v: &Value, id: &'static str) -> Result<Value
     let mut skipped = Vec::new();
     let mut returned = 0usize;
     let mut replaced = 0usize;
+    if !check {
+        crate::work::plan(glyphs.len());
+    }
     for name in &glyphs {
+        crate::work::check()?;
         let Some(glyph) = font.glyph(name) else { continue };
         let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) else {
             skipped.push(json!({ "glyph": name, "reason": format!("the glyph has no layer `{layer_id}`") }));
@@ -933,6 +937,7 @@ fn artwork_command(s: &mut Session, v: &Value, id: &'static str) -> Result<Value
             }
         }
         files.push(entry);
+        crate::work::advance(1, name);
     }
     if files.is_empty() && !check {
         let undrawn = skipped.iter().any(|s| s.get("reason").and_then(Value::as_str) == Some("nothing is drawn in it"));

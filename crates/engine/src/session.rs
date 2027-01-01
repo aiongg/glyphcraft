@@ -2,6 +2,9 @@
 
 use std::ops::{Deref, DerefMut};
 
+use crate::Result;
+use crate::cmd::export_settings;
+
 /// The open documents and everything commands act on: a [`glyphcraft_engine_base::Session`] whose creation installs the
 /// command tables ([`crate::cmd::install`]). Every method of that one works on it, and `&mut Session` passes where a
 /// command takes the other.
@@ -17,6 +20,20 @@ impl Session {
     pub fn with_document() -> Self {
         crate::cmd::ensure_installed();
         Session(glyphcraft_engine_base::Session::with_document())
+    }
+
+    /// A copy for an export on another thread: this session goes on meanwhile. Fails in the middle of a command, a drag or a dialog.
+    pub fn for_export(&self) -> Result<Session> {
+        let mut copy = self.0.aside()?;
+        export_settings::lend_kept(&self.0, &mut copy);
+        Ok(Session(copy))
+    }
+
+    /// Takes over what the exports on a [copy](Session::for_export) leave here besides their files. Of those that were not `done`,
+    /// as they failed or were stopped, only the log. Gives a warning when their choices can't be kept.
+    pub fn end_export(&mut self, mut copy: Session, done: bool) -> Option<String> {
+        self.0.end_aside(&mut copy.0, done);
+        if done { export_settings::take_kept(&mut self.0, &copy.0) } else { None }
     }
 }
 

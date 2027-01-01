@@ -24,6 +24,7 @@
 
 pub mod accent;
 pub mod agents;
+pub mod aside;
 pub mod clip;
 pub mod controls;
 pub mod cx;

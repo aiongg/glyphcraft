@@ -30,6 +30,7 @@
 mod agents;
 mod apart;
 pub mod app;
+mod asides;
 mod asking;
 mod bar;
 mod closing;

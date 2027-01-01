@@ -224,6 +224,18 @@ impl CommandLog {
         self.push(command_kind(command, params, outcome));
     }
 
+    /// Logs what `other` logged, the log of a session that worked for this one. Gives its commands, and why one failed.
+    pub fn take_over(&mut self, other: &CommandLog) -> Vec<(String, Option<String>)> {
+        let mut commands = Vec::new();
+        for entry in &other.entries {
+            if let LogKind::Command { command, error, .. } = &entry.kind {
+                commands.push((command.clone(), error.clone()));
+            }
+            self.push(entry.kind.clone());
+        }
+        commands
+    }
+
     /// Logs a line from module `module`.
     pub fn push_module_line(&mut self, module: &str, line: &str) {
         self.push(LogKind::Module { module: cut_str(module, MAX_LOG_NAME_BYTES), line: cut_str(line, MAX_LOG_RESULT_BYTES) });
