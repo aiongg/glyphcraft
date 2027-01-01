@@ -5,8 +5,6 @@
 //! that is saved with the font ([`SPACED`]) when a command ends that moved its drawing as a whole or set its sides
 //! ([`mark`]). A command that changes the drawing itself sets no sides.
 
-use std::sync::Arc;
-
 use glyphcraft_model::fc_keys::SPACED;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Number, Value};

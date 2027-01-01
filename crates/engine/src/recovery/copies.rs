@@ -57,6 +57,8 @@ const MAX_FILES: usize = 100_000;
 const MAX_WAITING: usize = 4 * MAX_DOCUMENTS;
 /// Longest a save waits for the copy before it: the largest fonts take about half of it.
 const BEFORE_SAVE: Duration = Duration::from_secs(60);
+/// How often a save that waits for its copy looks whether it was cancelled.
+const ASK_AGAIN: Duration = Duration::from_millis(50);
 /// Longest wait for the thread as the run ends.
 const FINISH: Duration = Duration::from_secs(10);
 
@@ -223,16 +225,28 @@ impl Asker {
         let (answer, done) = channel();
         let document = snapshot.document;
         self.ask_copy(snapshot, Some(answer));
-        done.recv_timeout(BEFORE_SAVE).unwrap_or_else(|e| match e {
-            RecvTimeoutError::Timeout => {
-                if let Some((_, stop)) = locked(&self.stops).get(&document) {
-                    stop.store(true, Ordering::Relaxed);
-                }
-                Err(format!("it was not written within {} seconds", BEFORE_SAVE.as_secs()))
+        let give_up = || {
+            if let Some((_, stop)) = locked(&self.stops).get(&document) {
+                stop.store(true, Ordering::Relaxed);
             }
-            // The thread drops the question without an answer when it cannot take it.
-            RecvTimeoutError::Disconnected => Err("it could not be written".into()),
-        })
+        };
+        let asked = Instant::now();
+        loop {
+            match done.recv_timeout(ASK_AGAIN) {
+                Ok(written) => return written,
+                // The thread drops the question without an answer when it cannot take it.
+                Err(RecvTimeoutError::Disconnected) => return Err("it could not be written".into()),
+                Err(RecvTimeoutError::Timeout) if stop::requested() => {
+                    give_up();
+                    return Err("the save was cancelled".into());
+                }
+                Err(RecvTimeoutError::Timeout) if asked.elapsed() >= BEFORE_SAVE => {
+                    give_up();
+                    return Err(format!("it was not written within {} seconds", BEFORE_SAVE.as_secs()));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
     }
 }
 

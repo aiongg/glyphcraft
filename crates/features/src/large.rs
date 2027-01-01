@@ -2,7 +2,7 @@
 //! feature code, its kerning and its anchors speak of. Any other glyph looks the same before and after shaping, so a
 //! line shows it as it is.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Bound;
 
 use glyphcraft_model::glyphdata::GlyphData;
