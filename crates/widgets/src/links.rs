@@ -1,7 +1,7 @@
 //! The image files the font links to: Relink in every place that has it, and a picture shown in the window Links (22.2.20).
 
-use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::links::{Spot, image_at};
+use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Cx, FilePick, Value, json, plain};
 
@@ -62,7 +62,12 @@ pub fn relink(cx: &Cx<'_>, which: Which, name: &str, done: impl FnOnce(Option<St
 
 /// Runs a command on links: its reply, which is null when it was refused, and what is to be said.
 pub fn run(session: &mut Session, command: &'static str, params: &Value) -> (Value, Option<String>) {
-    match session.execute(command, params) {
+    told(session.execute(command, params))
+}
+
+/// The same for a command that has ended.
+pub fn told(done: Result<Value, EngineError>) -> (Value, Option<String>) {
+    match done {
         Ok(reply) => {
             let words = [skipped(&reply), lost(&reply)].into_iter().flatten().collect::<Vec<_>>().join(". ");
             (reply, Some(words).filter(|words| !words.is_empty()))

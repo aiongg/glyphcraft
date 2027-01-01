@@ -332,20 +332,6 @@ rows = [
   { label = "Name field", serves = ["5.2.1", "10.1.2"], note = "the field of 19.1.9, only with glyphs of the font" },
 ]
 
-[[group.f]]
-id = "23.2.16"
-name = "Create Composite"
-what = "How many of the glyphs are built, while many are."
-how = "*Create Composite* on 300 glyphs or more."
-when = "v1"
-ref = "ours"
-serves = ["5.5.1", "5.5.4"]
-buttons = "*Cancel*"
-details = [
-  "The number of glyphs built and of all, and a bar. It closes when the last one is built.",
-  "**Cancel** or **Esc** leaves the font as it was. All that is built is one step of Undo.",
-]
-
 [[group]]
 number = "23.3"
 title = "Text, spacing, kerning"

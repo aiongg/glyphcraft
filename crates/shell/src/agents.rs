@@ -629,7 +629,14 @@ impl Ask {
             return Ok(json!({"quitting": true, "discarded": lost}));
         }
         let interaction = app.session.interaction().is_some();
-        if changes && (app.closing.is_some() || !app.asking.is_empty() || app.files.is_open() || !app.saves.is_empty() || !app.works.is_empty() || interaction) {
+        if changes
+            && (app.closing.is_some()
+                || !app.asking.is_empty()
+                || app.files.is_open()
+                || !app.saves.is_empty()
+                || !app.works.is_empty()
+                || interaction)
+        {
             return Err(WAITS.to_owned());
         }
         let mut done = Err(format!("internal error (please report it): `{command}` was stopped"));

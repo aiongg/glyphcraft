@@ -137,7 +137,17 @@ impl App {
             return false;
         }
         let alone = !plain || self.closing.is_some();
-        self.saves.running.push(Saving { whose, command, params: params.clone(), landing, token, ring: Ring::new(far, 1.0), stopped: None, alone, again: false });
+        self.saves.running.push(Saving {
+            whose,
+            command,
+            params: params.clone(),
+            landing,
+            token,
+            ring: Ring::new(far, 1.0),
+            stopped: None,
+            alone,
+            again: false,
+        });
         self.ctx.request_repaint();
         true
     }

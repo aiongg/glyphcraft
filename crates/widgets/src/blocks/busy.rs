@@ -1,6 +1,6 @@
-//! The ring and the bar of work under way.
+//! The ring of work under way.
 
-use egui::{Color32, Pos2, Sense, Shape, Stroke, Ui, vec2};
+use egui::{Color32, Pos2, Shape, Stroke, Ui, vec2};
 use glyphcraft_kit::Look;
 
 const RADIUS: f32 = 6.0;
@@ -43,15 +43,4 @@ pub fn turning(ui: &Ui, middle: Pos2) {
     let from = (ui.input(|input| input.time) / AROUND).fract() as f32;
     ring_part(ui, middle, from, PIECE);
     ui.ctx().request_repaint();
-}
-
-/// A bar as wide as the room, filled to `share` of it; `None` leaves it empty.
-pub fn bar(ui: &mut Ui, share: Option<f32>) {
-    let look = Look::of(ui);
-    let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
-    ui.painter().rect_filled(all, 3.0, look.track);
-    if let Some(share) = share {
-        let part = all.with_max_x(all.min.x + (all.width() * share).max(6.0));
-        ui.painter().rect_filled(part, 3.0, look.fill);
-    }
 }

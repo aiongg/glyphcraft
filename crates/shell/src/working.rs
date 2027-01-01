@@ -124,8 +124,17 @@ struct Working {
 /// What waits until the font can be changed again.
 enum Later {
     /// A part asked for it while a field had the keys. With the letters it may be about, and the font they were typed for.
-    Typed { whose: Whose, about: BTreeSet<String>, was: Arc<Font>, ask: Ask },
-    Save { whose: Whose, command: &'static str, params: Value },
+    Typed {
+        whose: Whose,
+        about: BTreeSet<String>,
+        was: Arc<Font>,
+        ask: Ask,
+    },
+    Save {
+        whose: Whose,
+        command: &'static str,
+        params: Value,
+    },
 }
 
 impl Later {
@@ -386,7 +395,9 @@ impl App {
             Then::Revert(font) => self.is_busy(Some(font)),
             Then::Close(id) => {
                 let font = self.all().find(|window| window.id == id).and_then(|window| window.font);
-                font.is_some_and(|font| !self.shown_beside(font, id) && (self.is_busy(Some(font)) || self.works.later.iter().any(|later| later.font() == Some(font))))
+                font.is_some_and(|font| {
+                    !self.shown_beside(font, id) && (self.is_busy(Some(font)) || self.works.later.iter().any(|later| later.font() == Some(font)))
+                })
             }
         }
     }

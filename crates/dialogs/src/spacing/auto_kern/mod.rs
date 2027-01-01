@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use glyphcraft_kit::engine::cmd::autokern_default_round;
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Part, Room, Slow, Ui, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{Drawn, PairRows, Tabs, Turned, grouped, ringed, warning};
 use glyphcraft_widgets::fields::{self, Cursor, Num};
 use glyphcraft_widgets::{Beside, acting, form, kern_pairs};
@@ -265,7 +265,7 @@ impl Part for AutoKern {
         if let Some(params) = params.as_object_mut() {
             params.insert("skip".to_owned(), json!(skip));
         }
-        cx.work(move |session, _, _| session.execute("kerning.autoKern", &params).err().map(|e| plain(&e)));
+        cx.slow(Slow::new("Auto Kern", "kerning.autoKern", params));
         true
     }
 }

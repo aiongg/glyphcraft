@@ -392,7 +392,11 @@ fn copy_all(s: &mut Session, p: &Params, place: &Place, links: Vec<Link>, asked:
     let (mut ready, mut skipped) = (Vec::new(), Vec::new());
     // What the font would hold with those that are ready: one without room is not read into memory.
     let mut held = links::packed_bytes(&s.font()?.files);
+    crate::work::plan(links.len());
     for link in links {
+        // What was copied goes again.
+        crate::work::check()?;
+        crate::work::advance(1, link.name());
         let facts = s.link_facts(&link.stored);
         let size = facts.linked.as_ref().filter(|_| facts.is_image()).map(|linked| usize::try_from(linked.bytes).unwrap_or(usize::MAX));
         let full = size.filter(|_| matches!(place, Place::Inside)).and_then(|size| links::no_room(link.name(), held, size));

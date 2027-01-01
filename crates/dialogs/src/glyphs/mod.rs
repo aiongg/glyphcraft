@@ -10,7 +10,6 @@ pub mod glyph_sets;
 pub mod missing;
 pub mod part;
 pub mod paste;
-pub mod progress;
 pub mod rename;
 pub mod replace;
 pub mod sets;

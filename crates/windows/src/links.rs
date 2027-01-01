@@ -16,11 +16,14 @@ use glyphcraft_kit::engine::imagery::ImageFormat;
 use glyphcraft_kit::engine::links::{Facts, Link, Trouble};
 use glyphcraft_kit::engine::model::FileStore;
 use glyphcraft_kit::state::PictureAt;
-use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, size};
-use glyphcraft_widgets::links::{Which, relink, run};
+use glyphcraft_kit::{Cx, Look, Part, Slow, Value, gap, icons, json, size};
+use glyphcraft_widgets::links::{Which, relink, told};
 use glyphcraft_widgets::picture_file::{File, Pictures};
 
 use crate::opened::{Opened, Spotted};
+
+/// What the foot of the window calls the copying of files.
+const COPY: &str = "Copy to Font Folder";
 
 mod left;
 mod right;
@@ -355,24 +358,24 @@ impl Links {
             Deed::Update(at) => {
                 let Some(id) = id(at) else { return };
                 drop(view);
-                self.run(cx, "links.update", json!({ "links": [id] }));
+                self.run(cx, "Update Links", "links.update", json!({ "links": [id] }));
             }
             Deed::Copy(at) => {
                 let Some(id) = id(at) else { return };
                 drop(view);
-                self.run(cx, "links.copyToFontFolder", json!({ "links": [id] }));
+                self.run(cx, COPY, "links.copyToFontFolder", json!({ "links": [id] }));
             }
             Deed::CopyAll => {
                 drop(view);
-                self.run(cx, "links.copyToFontFolder", json!({}));
+                self.run(cx, COPY, "links.copyToFontFolder", json!({}));
             }
         }
     }
 
-    fn run(&self, cx: &Cx<'_>, command: &'static str, params: Value) {
+    fn run(&self, cx: &Cx<'_>, name: &str, command: &'static str, params: Value) {
         let view = Rc::clone(&self.view);
-        cx.work(move |session, _, _| {
-            let (reply, words) = run(session, command, &params);
+        cx.slow(Slow::new(name, command, params).then(move |done, _, _| {
+            let (reply, words) = told(done);
             let mut view = view.borrow_mut();
             let chosen = view.rows.get(view.chosen).map(|row| row.link.id.clone());
             let copies = reply["copied"].as_array().into_iter().flatten();
@@ -380,6 +383,6 @@ impl Links {
             view.follow = copy.and_then(|one| one["path"].as_str()).map(str::to_owned);
             view.words = words.unwrap_or_default();
             None
-        });
+        }));
     }
 }
