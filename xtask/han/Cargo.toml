@@ -1,6 +1,6 @@
 [package]
 name = "glyphcraft-han-data"
-description = "Makes the data files about Han characters in crates/glyphdata/data"
+description = "Makes the data files about Han characters in crates/glyphdata/data and the character lists in crates/cid-lists/data"
 version = "0.0.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
@@ -12,6 +12,7 @@ publish = false
 unsafe_code = "forbid"
 
 [dependencies]
+glyphcraft-cid-lists.workspace = true
 glyphcraft-container.workspace = true
 glyphcraft-glyphdata = { workspace = true, features = ["build"] }
 image.workspace = true

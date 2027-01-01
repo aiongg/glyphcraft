@@ -18,6 +18,7 @@ glyphcraft-geom = { path = "crates/geom" }
 glyphcraft-scan = { path = "crates/scan" }
 glyphcraft-plist = { path = "crates/plist" }
 glyphcraft-cff = { path = "crates/cff" }
+glyphcraft-cid-lists = { path = "crates/cid-lists" }
 glyphcraft-container = { path = "crates/container" }
 glyphcraft-model = { path = "crates/model" }
 glyphcraft-audit = { path = "crates/audit" }

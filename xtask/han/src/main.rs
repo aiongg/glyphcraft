@@ -1,8 +1,9 @@
-//! `cargo run -p glyphcraft-han-data -- <step> <folder>`: the data files about Han characters.
+//! `cargo run -p glyphcraft-han-data -- <step> <folder>`: the data files about Han characters, and the character lists of CID fonts.
 
 use std::path::Path;
 use std::process::ExitCode;
 
+mod cid_lists;
 mod han_parts;
 mod han_places;
 mod han_readings;
@@ -20,7 +21,8 @@ fn main() -> ExitCode {
         Some("han-readings") => han_readings::run(root, &rest),
         Some("han-parts") => han_parts::run(root, &rest),
         Some("han-places") => han_places::run(root, &rest),
-        _ => Err("usage: han-sets | han-readings | han-parts | han-places <folder>".into()),
+        Some("cid-lists") => cid_lists::run(root, &rest),
+        _ => Err("usage: han-sets | han-readings | han-parts | han-places | cid-lists <folder>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
