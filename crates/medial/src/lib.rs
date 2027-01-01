@@ -111,14 +111,19 @@ const SMOOTH: f64 = 0.035;
 /// is no more than this many times longer one way than the other.
 const DOT: (f64, f64) = (0.25, 1.7);
 
-/// Two edges are the sides of a stroke when there is ink halfway between them, at least this part of their distance wide, square
-/// to it: less, and they are its two ends.
+/// Ink is that of a stroke seen across when it goes on, square to that, for at least this part of the distance between the two edges.
 const SQUARE_TO: f64 = 0.7;
+/// In how many places of the distance that is looked for, and from which part of them on all of it is the stroke: near the
+/// rounded end of a stroke the ink goes on less.
+const THICK_SPOTS: usize = 24;
+const ALL_STROKE: f64 = 2.0 / 3.0;
 /// The part of the width of a letter that its one upright stroke fills at least, as in a sans I: see [`lone`].
 const LONE: f64 = 0.9;
 
 /// Weights of the equations.
 const RIB: f64 = 6.0;
+/// A rib that crosses more than the stroke.
+const BESIDE: f64 = 1.0;
 const TURN: f64 = 12.0;
 const ALONG: f64 = 0.12;
 const REST: f64 = 0.25;
@@ -452,6 +457,8 @@ struct Pair {
     normal: Vec2,
     /// The distance before: of the rib as drawn, of the white as plainly scaled.
     length: f64,
+    /// What a rib crosses beside the stroke, as plainly scaled: the flag in front of a stem, the serif on both sides of it.
+    beside: f64,
     other: usize,
 }
 
@@ -544,20 +551,26 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, counter: f64, wh
         let length = from.distance(to);
         !d.fused.is_empty() && chord(k) < length && chord(other) < length && (ends_in_ink(k, from, -n) || ends_in_ink(other, to, n))
     };
-    // Whether `length` from `p` along `n` is how long a stroke is, as from the cut end of a flag to the far side of the stem it
-    // is on. Kept, it would push the rest of the letter away.
-    let endwise = |p: Point, n: Vec2, length: f64| {
-        let middle = p + n * (length / 2.0);
-        if !inked(&fine, middle) {
-            return true;
-        }
-        let ink = |way: Vec2| {
-            let hits = fine.iter().filter_map(|f| hit(middle, way, f.a, f.b)).map(|(l, _)| l).filter(|l| *l > 0.0 && *l < length);
-            // Where another path only runs through the ink, the ink goes on.
-            hits.filter(|l| !inked(&fine, middle + way * (l + 1.0))).fold(length, f64::min)
-        };
+    // How much of `length` from `p` along `n` is the thickness of a stroke: where the ink goes on square to it. From the cut end of a
+    // flag to the far side of the stem it is on, or from one end of a serif to the other, that is the stem alone. The rest is how
+    // long the flag or serif is; kept too, it would push the rest of the letter away.
+    let thick = |p: Point, n: Vec2, length: f64| {
         let side = Vec2::new(-n.y, n.x);
-        ink(side) + ink(-side) < SQUARE_TO * length
+        let goes_on = |part: f64| {
+            let spot = p + n * (length * part);
+            let ink = |way: Vec2| {
+                let hits = fine.iter().filter_map(|f| hit(spot, way, f.a, f.b)).map(|(l, _)| l).filter(|l| *l > 0.0 && *l < length);
+                // Where another path only runs through the ink, the ink goes on.
+                hits.filter(|l| !inked(&fine, spot + way * (l + 1.0))).fold(length, f64::min)
+            };
+            inked(&fine, spot) && ink(side) + ink(-side) >= SQUARE_TO * length
+        };
+        if [0.25, 0.5, 0.75].into_iter().all(goes_on) {
+            return length;
+        }
+        let spots = (0..THICK_SPOTS).filter(|i| goes_on((*i as f64 + 0.5) / THICK_SPOTS as f64)).count();
+        let part = spots as f64 / THICK_SPOTS as f64;
+        if part >= ALL_STROKE { length } else { length * part }
     };
     // How far the line faces against `n`: -1 squarely.
     let opposed = |f: &Fine, n: Vec2| {
@@ -599,7 +612,7 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, counter: f64, wh
             {
                 let dir = Vec2::new(-n.x / s.x, -n.y / s.y).normalize();
                 let gap = dir.dot(scaled(value(&d.points, &to) - p));
-                out.whites.push(Pair { piece: k, from: from.clone(), to, dir, normal: n, length: gap, other: f.piece });
+                out.whites.push(Pair { piece: k, from: from.clone(), to, dir, normal: n, length: gap, beside: 0.0, other: f.piece });
             }
             let found = fine
                 .iter()
@@ -609,9 +622,10 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, counter: f64, wh
             if let Some((length, on, f)) = found
                 && let Some(to) = other(f, on)
                 && !lengthwise((k, p), (f.piece, value(&d.points, &to)), n)
-                && !(whites && endwise(p, n, length))
             {
                 let dir = Vec2::new(n.x / s.x, n.y / s.y).normalize();
+                let of_stroke = if whites { thick(p, n, length) } else { length };
+                let beside = dir.dot(scaled(value(&d.points, &to) - p)) * (1.0 - of_stroke / length);
                 // The white that begins at `from` and goes `way`, up to the next stroke, however far that is.
                 let white = |from: &Sum, way: Vec2| {
                     let start = value(&d.points, from);
@@ -625,9 +639,10 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, counter: f64, wh
                     let to = other(f, on)?;
                     let dir = Vec2::new(way.x / s.x, way.y / s.y).normalize();
                     let gap = dir.dot(scaled(value(&d.points, &to) - start));
-                    (gap > reach.least).then(|| Pair { piece: k, from: from.clone(), to, dir, normal: n, length: gap, other: f.piece })
+                    (gap > reach.least).then(|| Pair { piece: k, from: from.clone(), to, dir, normal: n, length: gap, beside: 0.0, other: f.piece })
                 };
                 if whites
+                    && beside == 0.0
                     && (n.x.abs() > 0.9 || n.y.abs() > 0.9)
                     && let Some(mut before) = white(&from, -n)
                     && let Some(after) = white(&to, n)
@@ -637,7 +652,7 @@ fn facing(d: &Drawing, flat: &[&Piece], s: Vec2, reach: &Reach, counter: f64, wh
                     (before.piece, before.other) = (k, f.piece);
                     out.between.push((before, after));
                 }
-                out.ribs.push(Pair { piece: k, from, to, dir, normal: n, length, other: f.piece });
+                out.ribs.push(Pair { piece: k, from, to, dir, normal: n, length: of_stroke, beside, other: f.piece });
             }
         }
     }
@@ -1043,8 +1058,8 @@ fn settle(
             }
             k = shares.serif_thickness;
         }
-        rows.push(row(across(&r.from, &r.to, r.dir), k * r.length, RIB));
-        if !foot && r.normal.y.abs() > 0.9 && !between.contains(&r.piece) && !between.contains(&r.other) {
+        rows.push(row(across(&r.from, &r.to, r.dir), k * r.length + r.beside, if r.beside > 0.0 { BESIDE } else { RIB }));
+        if !foot && r.beside == 0.0 && r.normal.y.abs() > 0.9 && !between.contains(&r.piece) && !between.contains(&r.other) {
             let terms = r.from.iter().chain(&r.to).map(|&(i, k)| (2 * i + 1, 0.5 * k)).collect();
             rows.push(row(terms, 0.5 * s.y * (value(&d.points, &r.from).y + value(&d.points, &r.to).y), HEIGHT));
         }
@@ -2097,6 +2112,39 @@ mod tests {
             places.iter().copied().fold(f64::MIN, f64::max) - places.iter().copied().fold(f64::MAX, f64::min)
         };
         assert!((of(|p| p.x) - 140.0).abs() < 0.5 && (of(|p| p.y) - 140.0).abs() < 0.5);
+    }
+
+    /// Strokes of 83 and 79 %, in a superior of 65 by 60 %.
+    fn small(svg: &str) -> Kept {
+        let mut small = scaling(0.65, 0.6);
+        (small.shares.upright, small.shares.level) = (0.83, 0.79);
+        keep(&drawn(svg), &small).unwrap()
+    }
+
+    #[test]
+    fn a_plain_bar_gets_its_stroke_around_its_middle() {
+        let kept = small("M100 0 L180 0 L180 700 L100 700 Z");
+        let (left, right) = (kept.points[0][0].x, kept.points[0][1].x);
+        assert!((right - left - 66.4).abs() < 0.5 && ((left + right) / 2.0 - 91.0).abs() < 0.5, "{left} {right}");
+        assert!((kept.wider - 14.4).abs() < 0.5, "{}", kept.wider);
+    }
+
+    /// From the cut end of the flag to the far side of the stem is no stroke: kept as one, it takes the flat top's place.
+    #[test]
+    fn the_flat_top_of_a_one_stays_beside_its_flag() {
+        let one = small("M208 0 L288 0 L288 660 L218 660 L18 541 L39 468 L208 560 Z");
+        let p = &one.points[0];
+        let (stem, top) = (p[1].x - p[0].x, p[2].x - p[3].x);
+        assert!((stem - 66.4).abs() < 1.0 && top > 0.5 * stem, "{stem} {top}");
+    }
+
+    #[test]
+    fn the_white_of_a_four_shrinks_no_more_than_the_four() {
+        // One path that crosses itself: its white lies between the nodes 8, the left end of the bar's top edge, and 11, in the stem.
+        let four = small("M468 0 L468 717 L328 717 L30 301 L30 214 L612 214 L643 317 L533 302 L74 302 L92 268 L396 670 L365 665 L365 0 Z");
+        let p = &four.points[0];
+        let (wide, high) = (p[11].x - p[8].x, p[11].y - p[8].y);
+        assert!(wide > 0.9 * 0.65 * 291.0 && high > 0.9 * 0.6 * 363.0, "{wide} {high}");
     }
 
     #[test]

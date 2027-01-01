@@ -122,10 +122,10 @@ fn add_sub_superscripts_scales_shifts_and_keeps_the_strokes() {
     let out = run(&mut s, "glyph.addSubSuperscripts", json!({"glyphs": ["one"], "suffix": "sups", "feature": "sups"}));
     assert_eq!(out["created"], json!(["one.sups"]), "{out}");
 
-    // 60 % high, raised 450 units, the 80-unit stem at 83 % (66).
+    // 60 % high, raised 450 units, the 80-unit stem at 84.6 %: less than all of it, as 80 units are not thin.
     let sup = nodes(&s, "one.sups");
     let stem = sup[1].0 - sup[0].0;
-    assert!(near(stem, 66.4, 1.5), "stem {stem}: {sup:?}");
+    assert!(near(stem, 67.7, 1.0), "stem {stem}: {sup:?}");
     assert!(near(sup[0].1, 450.0, 1.0) && near(sup[2].1, 450.0 + 700.0 * 0.6, 1.0), "{sup:?}");
     assert_eq!(nodes(&s, "one"), before);
     assert!(feature(&s, "sups").contains("sub one by one.sups;"));
@@ -232,7 +232,7 @@ fn small_figures_keep_their_foot_and_top_when_their_stems_get_heavier() {
 /// new numerator all but the place, a new subscript nothing; what is asked for wins.
 #[test]
 fn new_small_figures_take_the_numbers_of_those_the_font_has() {
-    // A box of 300 by 700 with upright strokes of 80 units and level ones of 60, and its counter.
+    // A box of 400 by 700 with upright strokes of 80 units and level ones of 60, and its counter.
     let ring = |s: &mut Session, name: &str, (w, h): (i32, i32), (v, l): (i32, i32), up: i32| {
         add_polygon(s, name, &[(0, up), (w, up), (w, up + h), (0, up + h)]);
         add_polygon(s, name, &[(v, up + l), (v, up + h - l), (w - v, up + h - l), (w - v, up + l)]);
@@ -245,9 +245,9 @@ fn new_small_figures_take_the_numbers_of_those_the_font_has() {
         Ok(())
     })
     .unwrap();
-    ring(&mut s, "zero", (300, 700), (80, 60), 0);
-    ring(&mut s, "eight", (300, 700), (80, 60), 0);
-    ring(&mut s, "zero.sups", (180, 350), (72, 54), 300);
+    ring(&mut s, "zero", (400, 700), (80, 60), 0);
+    ring(&mut s, "eight", (400, 700), (80, 60), 0);
+    ring(&mut s, "zero.sups", (240, 350), (72, 54), 300);
 
     // (foot, top, width, upright stroke, level stroke) of the copy of eight.
     let of = |s: &Session, name: &str| {
@@ -259,10 +259,10 @@ fn new_small_figures_take_the_numbers_of_those_the_font_has() {
         [bounds.y0, bounds.y1, bounds.width(), least(|n| n.x) - bounds.x0, least(|n| n.y) - bounds.y0]
     };
     let cases = [
-        ("sups", json!({}), [300.0, 650.0, 180.0, 72.0, 54.0]),
-        ("numr", json!({}), [350.0, 700.0, 180.0, 72.0, 54.0]),
-        ("subs", json!({}), [-150.0, 270.0, 195.0, 66.4, 47.4]),
-        ("dnom", json!({"scale": 0.7, "stemScale": {"v": 1.0, "h": 0.9}, "shiftY": 10}), [10.0, 500.0, 210.0, 80.0, 54.0]),
+        ("sups", json!({}), [300.0, 650.0, 240.0, 72.0, 54.0]),
+        ("numr", json!({}), [350.0, 700.0, 240.0, 72.0, 54.0]),
+        ("subs", json!({}), [-150.0, 270.0, 260.0, 67.7, 48.3]),
+        ("dnom", json!({"scale": 0.7, "stemScale": {"v": 1.0, "h": 0.9}, "shiftY": 10}), [10.0, 500.0, 280.0, 80.0, 54.0]),
     ];
     for (tag, asked, wanted) in cases {
         let mut p = json!({"glyphs": ["eight"], "suffix": tag, "feature": tag});
@@ -300,7 +300,7 @@ fn a_figure_built_of_its_lining_form_gets_a_superior_with_the_same_strokes_as_a_
             assert!(matches!(layer.shapes.as_slice(), [Shape::Path(path)] if path.nodes.len() == 4), "{name}: {:?}", layer.shapes);
             font.outline(name, &master.id).unwrap().bounding_box()
         });
-        assert!(near(two.width(), 66.4, 1.5) && near(two.width(), one.width(), 0.5), "{one:?} {two:?}");
+        assert!(near(two.width(), 67.7, 1.0) && near(two.width(), one.width(), 0.5), "{one:?} {two:?}");
         assert!(near(two.y0, one.y0, 0.5) && near(two.y1, one.y1, 0.5), "{one:?} {two:?}");
         let two = &font.glyph("two").unwrap().layer(&master.id).unwrap().shapes;
         assert!(matches!(two.as_slice(), [Shape::Component(c)] if c.glyph == "two.lf"));
