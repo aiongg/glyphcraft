@@ -237,7 +237,7 @@
 "11.7" = { engine = "complete", window = "complete" }
 "11.8" = { engine = "mostly", window = "mostly", missing = "Auto Space, Paste Special, Suggest Groups, Auto Kern, Letters That Touch and contextual kerning work on lines only; a font from UFO or .glyphs sources is given no vert or vrt2 at export; no key to jump by word along a column, and on Windows and Linux none for vertical kerning" }
 "11.9" = { engine = "n/a", window = "complete" }
-"12.1.1" = { engine = "n/a", window = "complete" }
+"12.1.1" = { engine = "n/a", window = "mostly", missing = "A double-click collapses a panel only on the empty part of its title row, not on the title" }
 "12.1.2" = { engine = "n/a", window = "complete" }
 "12.1.3" = { engine = "n/a", window = "complete" }
 "12.1.4" = { engine = "n/a", window = "complete" }

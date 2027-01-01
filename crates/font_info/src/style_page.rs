@@ -333,7 +333,9 @@ fn classes(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, f
         });
         line(ui, |ui| {
             name_column(ui, "Of");
-            let styles: Vec<String> = font.instances.iter().filter(|other| is_static(other)).map(|other| other.name.clone()).collect();
+            let own = places_of(of);
+            let others = font.instances.iter().enumerate().filter(|(at, other)| is_static(other) && !own.contains(at));
+            let styles: Vec<String> = others.map(|(_, other)| other.name.clone()).collect();
             let now = if link.is("mixed") { None } else { Some(link.value().and_then(Value::as_str).unwrap_or_default()) };
             if let Some(style) = Combo::new("Linked style", now, &styles).gray("Regular").show(ui, MENU) {
                 set("linkStyle", json!(style.trim()));

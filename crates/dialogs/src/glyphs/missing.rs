@@ -45,6 +45,8 @@ struct Found {
     empty: CellGrid,
     /// How many of the entry are drawn.
     drawn: u64,
+    /// The accents and other parts that come in with them because glyphs are built from them. The entry doesn't expect them.
+    parts: HashSet<String>,
     /// A copy of the font with all of them added, for their pictures.
     copy: Option<Session>,
     letters: Letters,
@@ -68,21 +70,24 @@ fn label(entries: &[Value], wanted: &str) -> Option<String> {
     })
 }
 
-/// The font with everything added that `entry` needs, and the names of what was built from components.
-fn tried(session: &Session, entry: &str) -> Result<(Session, HashSet<String>), EngineError> {
+/// The font with everything added that `entry` needs, the names of what was built from components, and those of the parts that
+/// came in for it.
+fn tried(session: &Session, entry: &str) -> Result<(Session, HashSet<String>, Vec<String>), EngineError> {
     let mut copy = Session::from(session.detached()?.session());
     let answer = copy.execute(COMMAND, &json!({ "entry": entry }))?;
-    Ok((copy, names(&answer, "composed").into_iter().collect()))
+    Ok((copy, names(&answer, "composed").into_iter().collect(), names(&answer, "parts")))
 }
 
 impl Found {
     fn read(session: &mut Session, entry: &str) -> Result<Found, EngineError> {
         let answer = session.query("fontView.listMissingGlyphs", &json!({ "entry": entry }))?;
         let label = label(&sidebar_sets(session)?, entry).unwrap_or_default();
-        let missing = names(&answer, "missing");
+        let mut missing = names(&answer, "missing");
         // Without a copy the glyphs stand there without a word about what becomes of them; adding them says what is wrong.
         let tried = if (1..=TRIED).contains(&missing.len()) { tried(session, entry).ok() } else { None };
-        let (copy, composed) = tried.map_or((None, None), |(copy, composed)| (Some(copy), Some(composed)));
+        let (copy, composed, mut parts) = tried.map_or((None, None, Vec::new()), |(copy, composed, parts)| (Some(copy), Some(composed), parts));
+        parts.retain(|part| !missing.contains(part));
+        missing.extend(parts.iter().cloned());
         let data = session.glyph_data()?;
         let cell = |name: String| {
             let code = data.lookup(&name, &[]).unicode.map(|unicode| unicode.value);
@@ -94,7 +99,7 @@ impl Found {
         let empty = CellGrid::new(empty.collect()).still().fitted();
         let expected = answer.get("expected").and_then(Value::as_u64).unwrap_or_default().max(1);
         let drawn = answer.get("present").and_then(Value::as_u64).unwrap_or_default();
-        Ok(Found { label, expected, cells, empty, drawn, copy, ..Found::default() })
+        Ok(Found { label, expected, cells, empty, drawn, parts: parts.into_iter().collect(), copy, ..Found::default() })
     }
 }
 
@@ -132,7 +137,7 @@ impl Part for Missing {
         }
         self.look(ui, cx);
         let mut found = self.found.borrow_mut();
-        let Found { of, label, expected, cells, empty, drawn, copy, letters, problem } = &mut *found;
+        let Found { of, label, expected, cells, empty, drawn, copy, letters, problem, .. } = &mut *found;
         if let Some(problem) = problem {
             form::warn(ui, problem);
             return;
@@ -177,7 +182,9 @@ impl Part for Missing {
         }
         let found = self.found.borrow();
         let Some((.., entry)) = found.of.as_ref().filter(|_| found.cells.count() > 0) else { return false };
-        let glyphs: Vec<&str> = found.cells.chosen().map(|cell| cell.name.as_str()).collect();
+        // A part comes in by itself with what is built from it.
+        let chosen = found.cells.chosen().map(|cell| cell.name.as_str());
+        let glyphs: Vec<&str> = chosen.filter(|name| !found.parts.contains(*name)).collect();
         bring_in(cx, COMMAND, json!({ "entry": entry, "glyphs": glyphs }));
         true
     }

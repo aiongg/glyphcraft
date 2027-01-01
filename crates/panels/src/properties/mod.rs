@@ -14,9 +14,10 @@ mod width;
 
 use egui::{Rect, ScrollArea, Stroke, StrokeKind, vec2};
 use glyphcraft_kit::controls::pick;
+use glyphcraft_kit::engine::cmd::layer_display::canvas_outline;
 use glyphcraft_kit::engine::model::backgrounds::BACKGROUND_SOURCE;
 use glyphcraft_kit::engine::model::fc_keys::FORM_FOR;
-use glyphcraft_kit::engine::model::{Layer, Shape, node_width, width_points};
+use glyphcraft_kit::engine::model::{Layer, Path, Shape, nib, node_width, width_points};
 use glyphcraft_kit::letters::{BezPath, fit};
 use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, gap, icons, size};
 use glyphcraft_widgets::acting;
@@ -108,7 +109,7 @@ impl Properties {
             About::Nothing | About::Line => {}
             About::Form(name) => self.places.show(ui, cx, name),
             About::Path(chosen) => {
-                path_head(ui, chosen);
+                path_head(ui, cx, chosen);
                 self.handle.show(ui, cx, chosen);
                 path::show(ui, cx, chosen, &mut self.widths);
                 if chosen.side == "foreground" {
@@ -166,7 +167,7 @@ fn icon(ui: &Ui, paper: Rect, name: &str) {
 }
 
 /// The paths as they are drawn, or the selected nodes on them, which then are pale.
-fn path_head(ui: &mut Ui, chosen: &path::Chosen<'_>) {
+fn path_head(ui: &mut Ui, cx: &Cx<'_>, chosen: &path::Chosen<'_>) {
     let nodes: Vec<_> = chosen.nodes.iter().filter_map(|at| path::path(chosen.shapes, at.0)?.nodes.get(at.1)).collect();
     let on_curve = nodes.iter().filter(|node| node.on_curve()).count();
     let count = |count: usize, one: &str| if count == 1 { format!("1 {one}") } else { format!("{count} {one}s") };
@@ -184,12 +185,19 @@ fn path_head(ui: &mut Ui, chosen: &path::Chosen<'_>) {
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(paper));
         let paths: Vec<_> = chosen.paths.iter().take(PICTURED).filter_map(|at| path::path(chosen.shapes, *at)).collect();
         let mut all = BezPath::new();
-        for outline in paths.iter().filter_map(|path| path.to_bez().ok()) {
+        let nib = |path: &&Path| matches!(nib::Kind::of(&path.info.attrs), nib::Kind::Oval | nib::Kind::Flat);
+        if let Some(font) = cx.font().filter(|_| paths.iter().any(nib)) {
+            // What a nib draws is thick and thin: the outline is filled, as on the canvas.
+            let shapes = paths.iter().map(|path| Shape::Path((*path).clone())).collect();
+            all = canvas_outline(font, &Layer { shapes, ..Layer::new(chosen.layer.master.as_str(), chosen.layer.width) });
+        }
+        let drawn = !all.elements().is_empty();
+        for outline in paths.iter().filter(|_| !drawn).filter_map(|path| path.to_bez().ok()) {
             all.extend(outline.iter());
         }
         let widest = paths.iter().filter_map(|path| node_width::path_stroke(path)).map(|stroke| stroke.0).reduce(f64::max);
         // An open path without a stroke is a line, not an area.
-        let stroke = widest.or_else(|| paths.iter().all(|path| !path.closed).then_some(0.0));
+        let stroke = widest.or_else(|| paths.iter().all(|path| !path.closed).then_some(0.0)).filter(|_| !drawn);
         let ink = if chosen.whole { look.ink } else { look.pale };
         let Some((at, scale)) = fit(&painter, &all, paper.shrink(2.0), stroke, ink) else { return };
         if chosen.whole {

@@ -4251,6 +4251,7 @@ dependencies = [
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-spacing",
+ "glyphcraft-textlayout",
  "glyphcraft-tools",
  "glyphcraft-widgets",
  "kurbo",

@@ -34,6 +34,9 @@ use crate::variable_page::Source;
 const LIST: f32 = 200.0;
 const AROUND: f32 = 20.0;
 
+/// The weight of a Regular.
+const REGULAR: f64 = 400.0;
+
 pub const WEIGHTS: &[(u16, &str)] = &[
     (1, "Hairline"),
     (100, "Thin"),
@@ -98,16 +101,24 @@ enum Want {
     Delete,
 }
 
-/// What **New Instance** does: a copy of the chosen instance, which gets a free name, else a plain instance with a free one.
+/// What **New Instance** does: a copy of the chosen instance, which gets a free name, else a plain instance with a free one:
+/// Regular at weight 400 where the masters reach it, else at the place of the first master and named after it.
 fn new_style(font: &Font, chosen: &[usize]) -> (&'static str, Value) {
     let style = chosen.iter().find(|at| font.instances.get(**at).is_some_and(is_static));
     if let Some(at) = style {
         return ("font.instance.duplicate", json!({"instances": [at]}));
     }
     let taken = |name: &str| font.instances.iter().any(|instance| instance.name == name);
-    let numbered = (2..=font.instances.len().saturating_add(2)).map(|n| format!("Regular {n}"));
-    let name = std::iter::once("Regular".to_owned()).chain(numbered).find(|name| !taken(name));
-    ("font.instance.add", json!({"styleName": name.unwrap_or_default()}))
+    let weight = font.axes.iter().position(|axis| axis.tag == "wght");
+    let regular = weight.and_then(|at| {
+        let (low, high) = axes::drawn_span(font, at)?;
+        Some(axes::mapping(font, at).to_design(REGULAR)).filter(|design| (low..=high).contains(design))
+    });
+    let master = font.masters.first().map(|master| master.name.trim()).filter(|name| !name.is_empty());
+    let plain = if weight.is_none() || regular.is_some() { "Regular" } else { master.unwrap_or("Regular") };
+    let numbered = (2..=font.instances.len().saturating_add(2)).map(|n| format!("{plain} {n}"));
+    let name = std::iter::once(plain.to_owned()).chain(numbered).find(|name| !taken(name)).unwrap_or_default();
+    ("font.instance.add", regular.map_or_else(|| json!({"styleName": name}), |at| json!({"styleName": name, "axes": {"wght": at}})))
 }
 
 /// The name of a chosen export that another one of the same family has.

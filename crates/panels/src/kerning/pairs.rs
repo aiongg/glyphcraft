@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use egui::{Align2, DragAndDrop, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::clip::{await_pairs, take_pairs};
@@ -10,9 +11,11 @@ use glyphcraft_kit::controls::no_cut;
 use glyphcraft_kit::controls::{ask_paste, fresh, icon_button, list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_button_on, menu_check, menu_line, menu_row};
-use glyphcraft_kit::state::{Front, KernPairs};
+use glyphcraft_kit::state::{Front, KernPairs, Tab};
 use glyphcraft_kit::{Cx, Direction as Way, Look, Value, gap, icons, json, plain, size};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing};
+use glyphcraft_textlayout::Item;
+use glyphcraft_textlayout::bidi;
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::grouped;
 use glyphcraft_widgets::fields::trimmed;
@@ -33,7 +36,8 @@ const UPRIGHT: [&str; 3] = ["Top", "Bottom", "Value"];
 const ARROW: f32 = 10.0;
 /// The room of the sign beside a heading.
 const MARK: f32 = 18.0;
-/// The place of vertical in [`DIRECTIONS`].
+/// The places of right to left and of vertical in [`DIRECTIONS`].
+const RIGHT_TO_LEFT: usize = 1;
 const VERTICAL: usize = 2;
 /// The headings and the engine's words for sorting by them.
 const HEADS: [(&str, &str); 3] = [("Left", "left"), ("Right", "right"), ("Value", "value")];
@@ -120,22 +124,18 @@ pub struct Pairs {
     editing: Option<Editing>,
     /// The list gets the keys back.
     refocus: bool,
-    /// Whether the tab in front stood in columns when last looked.
-    columns: Option<bool>,
+    /// The direction of the tab in front when last looked, as a place of [`DIRECTIONS`].
+    way: Option<usize>,
 }
 
 impl Pairs {
-    /// A tab in columns has the vertical pairs listed, a tab in lines the others again.
+    /// The pairs listed are those of the direction the tab in front is read in, until another one is chosen.
     pub fn follow(&mut self, cx: &Cx<'_>) {
-        let Some(now) = cx.tab().map(|tab| tab.direction == Way::TopToBottom) else { return };
-        if self.columns == Some(now) {
-            return;
-        }
-        if now || self.columns == Some(true) {
-            self.direction = if now { VERTICAL } else { 0 };
+        let Some(now) = cx.tab().zip(cx.font()).map(|(tab, font)| way(tab, font)) else { return };
+        if self.way.replace(now) != Some(now) && self.direction != now {
+            self.direction = now;
             self.chosen.clear();
         }
-        self.columns = Some(now);
     }
 
     /// The writing direction whose pairs are listed: the one chosen, where the font has pairs in it.
@@ -856,6 +856,22 @@ fn all_glyphs(cx: &Cx<'_>, pair: &Pair, direction: &str) {
         stand.front = Front::Tab(id);
         None
     });
+}
+
+/// The direction a tab is read in, as a place of [`DIRECTIONS`]: as it says, else by the first letter with a direction in the line
+/// with the cursor.
+fn way(tab: &Tab, font: &Font) -> usize {
+    match tab.direction {
+        Way::LeftToRight => 0,
+        Way::RightToLeft => RIGHT_TO_LEFT,
+        Way::TopToBottom => VERTICAL,
+        Way::Automatic => {
+            let line = tab.lines().get(tab.caret().line).or_else(|| tab.lines().first());
+            let letters = line.into_iter().flat_map(|line| &line.letters);
+            let mut signs = letters.map(|name| bidi::char_of(font, &Item::Glyph { name: Arc::from(name.as_str()), typed: None }, None));
+            if signs.find(|sign| sign.is_alphabetic()).is_some_and(bidi::is_strong_rtl) { RIGHT_TO_LEFT } else { 0 }
+        }
+    }
 }
 
 /// The directions the font has pairs in, as places of [`DIRECTIONS`]; the first of them for a font without any.
