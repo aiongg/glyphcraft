@@ -26,9 +26,11 @@ pub type PdfRead = Result<Option<Vec<u8>>, String>;
 /// The largest PDF that is taken: as base64 it stays under the largest text a paste reads.
 const MAX_PDF: usize = 11 << 20;
 
+const PDF_MIME: &str = "application/pdf";
+
 /// The clipboard's PDF as the text of a paste; nothing when there is none, or it is too large.
 pub fn pdf() -> Option<String> {
-    let pdf = platform::read_flavour("application/pdf", MAX_PDF).ok().flatten()?;
+    let pdf = platform::read_flavour(PDF_MIME, MAX_PDF).ok().flatten()?;
     Some(format!(r#"{{"format":"{PDF_FORMAT}","pdf":"{}"}}"#, base64::engine::general_purpose::STANDARD.encode(pdf)))
 }
 
