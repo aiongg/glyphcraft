@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Character List",
             [],
             None,
-            "{instance?: index (default: the font), missing?: bool, groups?: bool, master?: id (default: the first)} the character list an OpenType font with PostScript outlines is numbered by (the parameter ROS, else what the font was opened with) → {list: \"Japan1\", \"Identity\" or null, ros: \"Registry-Ordering-Supplement\" or null, supplement, newest: the last supplement the list has or null, own: whether it came from a CMap file, problem: string or null, have: how many exported glyphs are on the list, of: how many there are; both null for Identity, lists: [{list, ros, newest}] the built-in ones, byScript: whether each script has hint values of its own}. missing: also missing: [names] of the exported glyphs not on the list. groups: also groups: [{group: \"Han\"|\"Kana\"|\"Hangul\"|\"Latin\"|\"Other\", glyphs: count, first: name of its first glyph, edited: bool, zones: [[position, size]], horizontalStems: [width], verticalStems: [width]}] for the master; what was not edited is measured",
+            "{instance?: index (default: the font), missing?: bool, groups?: bool, master?: id (default: the first)} the character list an OpenType font with PostScript outlines is numbered by (the parameter ROS, else what the font was opened with) → {list: \"Japan1\", \"Identity\" or null, ros: \"Registry-Ordering-Supplement\" or null, supplement, newest: the last supplement the list has or null, own: whether it came from a CMap file, problem: string or null, have: how many exported glyphs are on the list, of: how many there are; both null for Identity, lists: [{list, ros, newest}] the built-in ones, byScript: whether each script has hint values of its own}. missing: also missing: [names] of the exported glyphs not on the list. groups: also groups: [{group: \"Han\"|\"Kana\"|\"Hangul\"|\"Latin\"|\"Other\", glyphs: count, first: name of its first glyph, edited: bool, zones: [[position, size]], horizontalStems: [width], verticalStems: [width]}] for the master; what was not edited is measured: Han, Kana and Hangul have stems only, and Latin has the zones of the master where there are any",
             has_doc,
             read
         ),
@@ -142,6 +142,7 @@ fn group_rows(font: &Font, master: &str, data: &glyphcraft_model::glyphdata::Gly
         font.glyphs.iter().filter(|glyph| glyph.export).map(|glyph| (glyph.name.as_str(), glyph.unicodes.as_slice())).collect();
     let (there, index) = groups::of(glyphs.iter().copied(), Some(data));
     let values = font.master(master).ok();
+    let own_zones = values.map(|master| font.alignment_zones(master)).unwrap_or_default();
     let row = |(at, group): (usize, &ScriptGroup)| {
         let names: Vec<&str> = glyphs
             .iter()
@@ -154,7 +155,7 @@ fn group_rows(font: &Font, master: &str, data: &glyphcraft_model::glyphdata::Gly
         let found = edited.unwrap_or_else(|| {
             let some = names.iter().step_by(names.len().div_ceil(MEASURED).max(1));
             let outlines: Vec<(&str, _)> = some.filter_map(|name| font.outline(name, master).ok().map(|path| (*name, path))).collect();
-            groups::measure(&outlines.iter().map(|(name, path)| (*name, path)).collect::<Vec<_>>(), f64::from(font.units_per_em))
+            groups::measure(*group, &outlines.iter().map(|(name, path)| (*name, path)).collect::<Vec<_>>(), &own_zones, f64::from(font.units_per_em))
         });
         json!({
             "group": group.name(),

@@ -421,7 +421,7 @@ details = [
   "Letters that the list lacks are added at the end and keep their characters. Vertical forms have the numbers of the list.",
   "A CMap file can give the numbers instead; it is kept in the font.",
   "An export can have a list of its own, or *None*.",
-  "*Hint Values › By Script*: Han, kana, Hangul, Latin and the others have zones and stems of their own, measured on their letters; *Edit…* changes them for a master.",
+  "*Hint Values › By Script*: Han, kana, Hangul, Latin and the others have values of their own, measured on their letters: stems, and for Latin and the others zones; *Edit…* changes them for a master.",
   "*Use CID Keys* in the Export window: on at the start, for OTF, while the font has a list.",
   "Turn a normal font into a CID font and back; add or remove its groups.",
   "At most 65,535 glyphs.",

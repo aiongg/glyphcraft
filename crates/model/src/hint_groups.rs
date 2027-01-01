@@ -55,6 +55,8 @@ impl ScriptGroup {
             0x3040..=0x30FF | 0x31F0..=0x31FF | 0xFF65..=0xFF9F | 0x1AFF0..=0x1B16F => Self::Kana,
             0x1100..=0x11FF | 0x3130..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7FF | 0xFFA0..=0xFFDC => Self::Hangul,
             0x2E80..=0x2FDF | 0x3005 | 0x3007 | 0x3021..=0x3029 | 0x3038..=0x303B => Self::Han,
+            // Bopomofo is drawn in the square of the characters whose sound it gives.
+            0x3100..=0x312F | 0x31A0..=0x31BF => Self::Han,
             0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF => Self::Han,
             _ => Self::Other,
         }
@@ -63,7 +65,7 @@ impl ScriptGroup {
     /// The group of a script of the glyph data, for a glyph without a character.
     pub fn of_script(script: &str) -> Self {
         match script.to_lowercase().as_str() {
-            "han" => Self::Han,
+            "han" | "bopomofo" => Self::Han,
             "kana" | "hiragana" | "katakana" => Self::Kana,
             "hangul" => Self::Hangul,
             "latin" => Self::Latin,
