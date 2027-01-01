@@ -87,6 +87,8 @@ pub struct Window {
     pub fields: Vec<egui::ViewportId>,
     /// The windows of the system in which something is typed, in any field (`finishing`).
     pub typing: Vec<egui::ViewportId>,
+    /// For how many frames more what a part asks for may be what was typed in a field (`working`).
+    pub typed_lately: u8,
     /// The window of the system each panel was last drawn in: one that was pulled out has its own.
     pub places: Vec<(PanelId, egui::ViewportId)>,
     pub tools: tools::Tools,
@@ -228,6 +230,7 @@ impl Window {
             list_has_keys: false,
             fields: Vec::new(),
             typing: Vec::new(),
+            typed_lately: 0,
             places: Vec::new(),
             tools: tools::Tools::new(),
             tabs: Tabs::default(),

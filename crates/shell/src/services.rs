@@ -123,7 +123,7 @@ impl App {
                 self.window.say = words;
             }
         }
-        self.services.watch.tick(&self.session, &self.ctx, now, focused, &self.saves.fonts());
+        self.services.watch.tick(&self.session, &self.ctx, now, focused, &[self.saves.fonts(), self.works.fonts()].concat());
         self.look_at_changed();
         let watch = (focused && self.window.font.is_some()).then(|| Duration::from_secs_f64(EVERY));
         let next = tick.next.into_iter().chain(watch).min().and_then(|wait| Instant::now().checked_add(wait));
@@ -170,6 +170,7 @@ impl App {
             || !self.services.recover.is_empty()
             || self.services.crashed
             || self.asks()
+            || !self.works.is_empty()
             || self.session.interaction().is_some()
         {
             return;

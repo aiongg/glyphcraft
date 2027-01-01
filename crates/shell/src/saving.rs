@@ -1,10 +1,7 @@
 //! Saving a large font on a thread of its own: the window goes on, and what is changed meanwhile stays unsaved. While a font
 //! gets another file, or closing waits for the save, a dialog keeps people from changing it.
 
-use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use egui::Ui;
 use glyphcraft_kit::dialog::{Dialog, QUESTION};
@@ -16,14 +13,11 @@ use crate::app::App;
 use crate::closing::Then;
 use crate::dialog::given;
 use crate::files::Whose;
+use crate::working::{Far, Ring};
 
 /// A font with more drawings than this, glyphs times masters, is saved beside the window. A smaller one takes no time a
 /// person notices.
 const LARGE: usize = 1000;
-/// After this long the window says that it saves.
-const SAY: Duration = Duration::from_millis(400);
-/// What it says. It stays as long as the save runs.
-pub const SAVING: &str = "Saving…";
 /// Why a font can't be saved again at once.
 pub const BEING_SAVED: &str = "The font is being saved. Try again when that is done.";
 
@@ -33,19 +27,13 @@ pub struct Saving {
     params: Value,
     landing: Arc<Mutex<Option<SaveRun>>>,
     token: Arc<work::Token>,
-    far: Arc<Far>,
-    began: Instant,
+    ring: Ring,
+    /// The window in which it was stopped.
+    stopped: Option<u64>,
     /// The font can't be changed until it ends.
     alone: bool,
     /// Save was chosen again meanwhile.
     again: bool,
-}
-
-/// How far a save is: units done, and those known of so far.
-#[derive(Default)]
-struct Far {
-    done: AtomicU64,
-    total: AtomicU64,
 }
 
 /// The saves under way, one for a font at most.
@@ -66,19 +54,20 @@ impl Saves {
         self.running.iter().filter_map(|save| save.whose.font).collect()
     }
 
-    /// How much of the save of `font` is done, and how much there is to do as far as it is known.
-    pub fn progress(&self, font: u64) -> Option<(u64, u64)> {
-        let save = self.running.iter().find(|save| save.whose.font == Some(font))?;
-        Some((save.far.done.load(Ordering::Relaxed), save.far.total.load(Ordering::Relaxed)))
+    /// How far the save of `font` is, and what stops it.
+    pub(crate) fn ring(&mut self, font: u64) -> Option<(&mut Ring, &Arc<work::Token>)> {
+        let save = self.running.iter_mut().find(|save| save.whose.font == Some(font))?;
+        Some((&mut save.ring, &save.token))
     }
 
     /// Stops the save of `font`, which then leaves the files as they were. False when it is too late. What waited for the
-    /// save is given up; what is asked for after this is done.
-    pub fn cancel(&mut self, font: u64) -> bool {
+    /// save is given up; what is asked for after this is done. The window `window` says so.
+    pub fn cancel(&mut self, font: u64, window: u64) -> bool {
         let Some(save) = self.running.iter_mut().find(|save| save.whose.font == Some(font)) else { return false };
         let stopped = save.token.cancel();
         if stopped {
             save.again = false;
+            save.stopped = Some(window);
             self.then = None;
         }
         stopped
@@ -91,6 +80,7 @@ impl Saves {
 
     /// `then` is done once nothing is being saved any more.
     pub fn wait_with(&mut self, then: Then) {
+        self.running.iter_mut().for_each(|save| save.ring.show_now());
         self.then = Some(then);
     }
 
@@ -134,14 +124,10 @@ impl App {
         let landing = Arc::new(Mutex::new(None));
         let land = Landing { place: Some(Arc::clone(&landing)), ctx: self.ctx.clone() };
         let (token, far) = (work::Token::new(), Arc::new(Far::default()));
-        let (cancel, told) = (Arc::clone(&token), Arc::clone(&far));
+        let (cancel, report) = (Arc::clone(&token), Arc::clone(&far));
         let run = move || {
             let land = land;
-            let report: work::Report = Rc::new(move |done: u64, total: u64, _: &str| {
-                told.done.store(done, Ordering::Relaxed);
-                told.total.store(total, Ordering::Relaxed);
-            });
-            let done = work::with(cancel, Some(report), || job.run());
+            let done = work::with(cancel, Some(report.report()), || job.run());
             if let Some(mut place) = land.place.as_ref().and_then(|place| place.lock().ok()) {
                 *place = Some(done);
             }
@@ -151,15 +137,17 @@ impl App {
             return false;
         }
         let alone = !plain || self.closing.is_some();
-        self.saves.running.push(Saving { whose, command, params: params.clone(), landing, token, far, began: Instant::now(), alone, again: false });
-        self.ctx.request_repaint_after(SAY);
+        self.saves.running.push(Saving { whose, command, params: params.clone(), landing, token, ring: Ring::new(far, 1.0), stopped: None, alone, again: false });
+        self.ctx.request_repaint();
         true
     }
 
     /// Takes over the saves that have ended, when nothing is being changed at the moment.
     pub(crate) fn end_saves(&mut self) {
         while self.session.can_end_save() {
-            let ended = self.saves.running.iter().enumerate().find_map(|(at, save)| {
+            // Before a save gives the font what it made of it, a command that works on a copy of the font does.
+            let free = self.saves.running.iter().enumerate().filter(|(_, save)| !self.is_busy(save.whose.font));
+            let ended = free.into_iter().find_map(|(at, save)| {
                 // Read before the result: a thread that is gone leaves nothing any more.
                 let gone = Arc::strong_count(&save.landing) == 1;
                 let run = save.landing.lock().ok().and_then(|mut landing| landing.take());
@@ -168,11 +156,6 @@ impl App {
             let Some((at, run)) = ended else { break };
             let save = self.saves.running.remove(at);
             self.end_one(save, run);
-        }
-        for (window, began) in self.saves.running.iter().map(|save| (save.whose.window, save.began)).collect::<Vec<_>>() {
-            if let Some(window) = self.window_mut(window).filter(|window| window.say.is_empty() && began.elapsed() >= SAY) {
-                SAVING.clone_into(&mut window.say);
-            }
         }
         // A question about a save, or its file window, is answered first.
         if self.saves.is_empty()
@@ -185,9 +168,10 @@ impl App {
     }
 
     fn end_one(&mut self, save: Saving, run: Option<SaveRun>) {
-        let Saving { whose, command, params, again, token, .. } = save;
-        if self.window_mut(whose.window).is_some_and(|window| window.say == SAVING) {
-            self.say(whose.window, String::new());
+        let Saving { whose, command, params, again, token, stopped, .. } = save;
+        if let (Some(window), true) = (stopped, token.is_cancelled()) {
+            let name = whose.font.and_then(|font| self.doc_of(font)).map(|doc| doc.shown_name()).unwrap_or_default();
+            self.say(window, format!("Saving {name} stopped. Nothing changed."));
         }
         let done = match run {
             Some(SaveRun::Asks(_)) if token.is_cancelled() => return self.save_cancelled(whose, again),
@@ -233,6 +217,8 @@ pub fn show(ui: &mut Ui, app: &App) {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use glyphcraft_kit::{Ask, scrub};
+
+    use std::time::{Duration, Instant};
 
     use super::*;
 

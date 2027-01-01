@@ -537,6 +537,9 @@ fn may_quit(app: &App, fields: &Fields, discard: bool) -> Result<Vec<String>, St
         return Err("app.quit: Settings, a dialog or a question is open, and only the person closes it".to_owned());
     }
     // A save that runs beside the window is finished first, whatever is given up.
+    if !app.works.is_empty() {
+        return Err("app.quit: a command is running on a font: try again in a moment".to_owned());
+    }
     if !app.saves.is_empty() {
         return Err("app.quit: a font is being saved: try again in a moment".to_owned());
     }
@@ -626,7 +629,7 @@ impl Ask {
             return Ok(json!({"quitting": true, "discarded": lost}));
         }
         let interaction = app.session.interaction().is_some();
-        if changes && (app.closing.is_some() || !app.asking.is_empty() || app.files.is_open() || !app.saves.is_empty() || interaction) {
+        if changes && (app.closing.is_some() || !app.asking.is_empty() || app.files.is_open() || !app.saves.is_empty() || !app.works.is_empty() || interaction) {
             return Err(WAITS.to_owned());
         }
         let mut done = Err(format!("internal error (please report it): `{command}` was stopped"));

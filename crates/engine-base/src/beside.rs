@@ -118,7 +118,8 @@ impl Session {
         self.away.retain(|away| *away != id);
     }
 
-    /// Gives the document what a command made of its copy. Gives the reply of the command, or why nothing was changed.
+    /// Gives the document what a command made of its copy. Gives the reply of the command, or why nothing was changed: a document
+    /// that is not the one the command began with any more keeps what it has, and the command counts as stopped.
     pub fn end_beside(&mut self, ended: BesideEnded) -> Result<Value> {
         let BesideEnded { before, after, command, ran, result } = ended;
         self.forget_beside(before.id);
@@ -126,7 +127,8 @@ impl Session {
         let taken = result.and_then(|reply| {
             let doc = self.docs.iter_mut().find(|doc| doc.id == before.id).ok_or(EngineError::NoDocument)?;
             if !same_state(doc, &before) || !Arc::ptr_eq(&doc.saved, &before.saved) {
-                return Err(EngineError::Interaction("the font was changed meanwhile: run the command again".into()));
+                log::error!("`{command}`: the font was changed while it ran; its result is dropped");
+                return Err(EngineError::Cancelled);
             }
             let mut after = after.ok_or(EngineError::NoDocument)?;
             doc.exts.take_changes(&before.exts, &after.exts);
@@ -135,6 +137,7 @@ impl Session {
                 after.filter_files = Arc::clone(&doc.filter_files);
             }
             after.glyph_data = doc.glyph_data.clone();
+            (after.title, after.stamp, after.recovered) = (doc.title.clone(), doc.stamp, doc.recovered);
             let steps = doc.last_step_change();
             *doc = after;
             if !Arc::ptr_eq(&doc.font, &before.font) {

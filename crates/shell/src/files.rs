@@ -223,6 +223,10 @@ impl App {
     pub(crate) fn take_picked(&mut self) {
         let Some((id, whose, _)) = &self.files.asked else { return };
         let (id, whose) = (*id, *whose);
+        // The file is for the font: it waits until that can be changed.
+        if self.is_busy(whose.font) {
+            return self.show_work(whose.font);
+        }
         let Some(picked) = self.files.service.take_answer(id) else { return };
         match self.files.asked.take() {
             Some((_, _, For::Part(then))) => return self.act("a chosen file", |app| app.picked_for_part(whose, picked, then)),

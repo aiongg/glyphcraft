@@ -497,6 +497,10 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>, inside: bool)
         apart::note_field(ui, &mut window.fields);
     });
     if let Some(label) = shown.picked.and_then(|at| labels.get(at)) {
+        // What it would do can't be done now, and it keeps what was set in it.
+        if cx.stand.busy && surface.kind.asks() && *label != "Cancel" {
+            return false;
+        }
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
     }
     let escaped = matches!(shown.closed, Some(CloseReason::Escape));

@@ -1,0 +1,459 @@
+//! Commands that run beside the window on a copy of the font ([`Cx::slow`]), and how far they and the saves are. Meanwhile the
+//! font can be looked at. What would change it is refused without words, and the message at the foot of the window says why:
+//! it comes at once then, and otherwise after a second. What is typed in a field waits for the command, and so do Save,
+//! closing the font and quitting.
+
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
+use std::time::{Duration, Instant};
+
+use glyphcraft_kit::cx::SlowThen;
+use glyphcraft_kit::engine::beside::BesideEnded;
+use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::engine::{self, EngineError, work};
+use glyphcraft_kit::{Ask, Slow, Value, list, plain};
+
+use crate::app::App;
+use crate::closing::Then;
+use crate::files::Whose;
+
+/// So long the window waits for a command before it goes on without it. A short one then ends before the next click.
+const HERE: Duration = Duration::from_millis(80);
+/// After this long the foot of the window says what runs.
+const SAY: Duration = Duration::from_secs(1);
+/// How long until the window looks again how far the work is.
+const LOOK: Duration = Duration::from_millis(60);
+/// For so many frames after a field had the keys, what is asked for may be what was typed in it.
+const TYPED: u8 = 3;
+/// How much longer than the part that is counted the rest of a command takes, for the same share of the ring.
+const AFTER: f64 = 1.25;
+
+/// How far work on another thread is: units done, and those known of so far.
+#[derive(Default)]
+pub(crate) struct Far {
+    done: AtomicU64,
+    of: AtomicU64,
+}
+
+impl Far {
+    pub fn report(self: &Arc<Far>) -> work::Report {
+        let far = Arc::clone(self);
+        Rc::new(move |done, of, _| {
+            far.done.store(done, Ordering::Relaxed);
+            far.of.store(of, Ordering::Relaxed);
+        })
+    }
+
+    pub fn now(&self) -> (u64, u64) {
+        (self.done.load(Ordering::Relaxed), self.of.load(Ordering::Relaxed))
+    }
+}
+
+/// What the ring shows of it. It never goes back, also when more work turns up.
+pub(crate) struct Ring {
+    far: Arc<Far>,
+    began: Instant,
+    /// The share of the work that is counted, and when all of that was done.
+    counted: f64,
+    all: Option<Instant>,
+    shown: f64,
+    /// Somebody tried to change the font, or to leave: it shows before its time.
+    asked_for: bool,
+}
+
+impl Ring {
+    pub fn new(far: Arc<Far>, counted: f64) -> Ring {
+        Ring { far, began: Instant::now(), counted: counted.clamp(0.0, 1.0), all: None, shown: 0.0, asked_for: false }
+    }
+
+    /// Whether the foot of the window shows it, or how long until then.
+    pub fn due(&self) -> Result<(), Duration> {
+        match SAY.saturating_sub(self.began.elapsed()) {
+            left if left.is_zero() || self.asked_for => Ok(()),
+            left => Err(left),
+        }
+    }
+
+    pub fn show_now(&mut self) {
+        self.asked_for = true;
+    }
+
+    /// From 0 to 1; `None` while nobody knows.
+    pub fn share(&mut self) -> Option<f32> {
+        let (done, of) = self.far.now();
+        if of == 0 || done == 0 {
+            return None;
+        }
+        let part = (done as f64 / of as f64).clamp(0.0, 1.0);
+        // The last report comes before the last unit is done.
+        let share = if done.saturating_add(1) < of || self.counted >= 1.0 {
+            part * self.counted
+        } else {
+            let all = *self.all.get_or_insert_with(Instant::now);
+            let took = all.duration_since(self.began).as_secs_f64().max(0.5);
+            self.counted + (1.0 - self.counted) * (all.elapsed().as_secs_f64() / (took * AFTER)).min(1.0)
+        };
+        self.shown = self.shown.max(share.min(0.97));
+        Some(self.shown as f32)
+    }
+}
+
+/// What the foot of a window shows of work under way.
+pub(crate) struct Shown {
+    pub name: String,
+    pub share: Option<f32>,
+    /// It can still be stopped.
+    pub stops: bool,
+}
+
+struct Working {
+    whose: Whose,
+    font: u64,
+    name: String,
+    ended: Receiver<BesideEnded>,
+    token: Arc<work::Token>,
+    ring: Ring,
+    then: SlowThen,
+    /// The window in which it was stopped.
+    stopped: Option<u64>,
+}
+
+/// What waits until the font can be changed again.
+enum Later {
+    /// A part asked for it while a field had the keys. With the letters it may be about, and the font they were typed for.
+    Typed { whose: Whose, about: BTreeSet<String>, was: Arc<Font>, ask: Ask },
+    Save { whose: Whose, command: &'static str, params: Value },
+}
+
+impl Later {
+    fn font(&self) -> Option<u64> {
+        match self {
+            Later::Typed { whose, .. } | Later::Save { whose, .. } => whose.font,
+        }
+    }
+}
+
+/// The commands that run beside the windows, one for a font at most.
+#[derive(Default)]
+pub struct Works {
+    running: Vec<Working>,
+    later: Vec<Later>,
+    /// Closing a font or the app, which waits for them.
+    leaving: Option<Then>,
+}
+
+impl Works {
+    /// The fonts a command works on.
+    pub fn fonts(&self) -> Vec<u64> {
+        self.running.iter().map(|work| work.font).collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.running.is_empty() && self.later.is_empty()
+    }
+
+    fn on(&mut self, font: u64) -> Option<&mut Working> {
+        self.running.iter_mut().find(|work| work.font == font)
+    }
+}
+
+/// Wakes the window when the thread ends, also by a panic.
+struct Wake(egui::Context);
+
+impl Drop for Wake {
+    fn drop(&mut self) {
+        self.0.request_repaint();
+    }
+}
+
+impl App {
+    /// Whether a command works on a copy of the font `font`.
+    pub(crate) fn is_busy(&self, font: Option<u64>) -> bool {
+        font.is_some_and(|font| self.session.is_away(font))
+    }
+
+    /// Whether the part `id` stays closed: a dialog is about to change the font, and a command works on that.
+    pub(crate) fn keeps_shut(&self, id: &str) -> bool {
+        self.is_busy(self.window.font) && list::surface(id).is_some_and(|surface| surface.kind.asks())
+    }
+
+    /// Something was asked of a font a command works on: its message shows now.
+    pub(crate) fn show_work(&mut self, font: Option<u64>) {
+        if let Some(work) = font.and_then(|font| self.works.on(font)) {
+            work.ring.show_now();
+            self.ctx.request_repaint();
+        }
+    }
+
+    /// Tells the parts of every window whether its font can be changed.
+    fn mark_busy(&mut self) {
+        let session = &self.session;
+        for window in std::iter::once(&mut self.window).chain(&mut self.beside) {
+            window.stand.busy = window.font.is_some_and(|font| session.is_away(font));
+        }
+    }
+
+    /// Runs a command beside the window, on the font of the window in hand.
+    pub(crate) fn begin_slow(&mut self, slow: Slow) {
+        let whose = self.whose();
+        let Some(font) = whose.font else { return };
+        if self.is_busy(whose.font) {
+            return self.show_work(whose.font);
+        }
+        let Slow { name, command, several, counted, run, then } = slow;
+        // The browser has no threads.
+        if cfg!(target_arch = "wasm32") {
+            let done = if several { self.session.one_step(&name, run) } else { run(&mut self.session) };
+            return self.say_done(then, done);
+        }
+        if self.session.active().is_none_or(|doc| doc.id != font) {
+            return;
+        }
+        let job = match self.session.begin_beside(command) {
+            Ok(job) => job,
+            Err(e) => {
+                self.window.say = plain(&e);
+                return;
+            }
+        };
+        let (send, ended) = channel();
+        let (token, far) = (work::Token::new(), Arc::new(Far::default()));
+        let (cancel, told, wake) = (Arc::clone(&token), Arc::clone(&far), Wake(self.ctx.clone()));
+        let step = name.clone();
+        let run = move || {
+            let _wake = wake;
+            let done = work::with(cancel, Some(told.report()), || {
+                job.run(several, |session| if several { session.one_step(&step, run) } else { run(session) })
+            });
+            // Nobody waits for it once the app ends.
+            let _ = send.send(done);
+        };
+        if let Err(e) = std::thread::Builder::new().name("glyphcraft.command".to_owned()).spawn(run) {
+            self.session.forget_beside(font);
+            self.window.say = format!("{name} could not be started: {e}");
+            return;
+        }
+        let work = Working { whose, font, name, ended, token, ring: Ring::new(far, counted), then, stopped: None };
+        match work.ended.recv_timeout(HERE) {
+            Ok(ended) => self.end_work(work, Some(ended)),
+            Err(RecvTimeoutError::Disconnected) => self.end_work(work, None),
+            Err(RecvTimeoutError::Timeout) => {
+                self.works.running.push(work);
+                self.mark_busy();
+                self.ctx.request_repaint_after(SAY);
+            }
+        }
+    }
+
+    /// Does what is left of a command in the window in hand.
+    fn say_done(&mut self, then: SlowThen, done: Result<Value, EngineError>) {
+        let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
+        if let Some(words) = then(done, desk, &mut self.window.stand) {
+            self.window.say = words;
+        }
+    }
+
+    /// Takes over what a command made. `None`: its thread left nothing.
+    fn end_work(&mut self, work: Working, ended: Option<BesideEnded>) {
+        let Working { whose, font, name, then, stopped, .. } = work;
+        let done = match ended {
+            Some(ended) => self.session.end_beside(ended),
+            None => {
+                self.session.forget_beside(font);
+                Err(EngineError::Internal(format!("{name} failed")))
+            }
+        };
+        self.mark_busy();
+        self.follow_changes();
+        self.note_steps();
+        if matches!(done, Err(EngineError::Cancelled)) {
+            return self.say(stopped.unwrap_or(whose.window), format!("{name} stopped. Nothing changed."));
+        }
+        let (here, there) = (self.window.id, self.window_mut(whose.window).is_some_and(|window| window.font == Some(font)));
+        let window = if there { Some(whose.window) } else { self.window_of(font) };
+        // Its window was closed: another one of the font says it.
+        if window.is_some_and(|window| self.turn_to(window)) {
+            self.act(&name, |app| app.say_done(then, done));
+            self.turn_to(here);
+        }
+    }
+
+    /// Takes over the commands that have ended, then does what waited for them.
+    pub(crate) fn end_works(&mut self) {
+        for window in std::iter::once(&mut self.window).chain(&mut self.beside) {
+            window.typed_lately = if window.typing.is_empty() { window.typed_lately.saturating_sub(1) } else { TYPED };
+        }
+        while self.session.can_end_beside() {
+            let ended = self.works.running.iter().enumerate().find_map(|(at, work)| match work.ended.try_recv() {
+                Ok(ended) => Some((at, Some(ended))),
+                Err(TryRecvError::Disconnected) => Some((at, None)),
+                Err(TryRecvError::Empty) => None,
+            });
+            let Some((at, ended)) = ended else { break };
+            let work = self.works.running.remove(at);
+            self.end_work(work, ended);
+        }
+        self.do_later();
+        self.mark_busy();
+        // A question about a save that waited is answered first.
+        let free = self.asking.is_empty() && !self.files.is_open();
+        if let Some(then) = self.works.leaving.filter(|then| free && !self.waits_for_work(*then)) {
+            self.works.leaving = None;
+            self.leave(then);
+        }
+    }
+
+    /// Does what waited for a font, in its order, once no command works on that any more.
+    fn do_later(&mut self) {
+        while self.session.can_end_beside() && self.session.interaction().is_none() {
+            let Some(at) = self.works.later.iter().position(|later| !self.is_busy(later.font())) else { break };
+            match self.works.later.remove(at) {
+                Later::Save { whose, command, params } => self.file_command(whose, command, params),
+                Later::Typed { whose, about, was, ask } => self.take_typed(whose, &about, &was, ask),
+            }
+        }
+    }
+
+    /// Gives the font what was typed while a command worked on it, unless the command changed what it was typed for.
+    fn take_typed(&mut self, whose: Whose, about: &BTreeSet<String>, was: &Arc<Font>, ask: Ask) {
+        let here = self.window.id;
+        let Some(doc) = whose.font.and_then(|font| self.doc_of(font)) else { return };
+        let same = |name: &String| match (was.glyph(name), doc.font.glyph(name)) {
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (None, None) => true,
+            _ => false,
+        };
+        let changed = (!Arc::ptr_eq(was, &doc.font)).then(|| about.iter().find(|name| !same(name))).flatten();
+        if let Some(name) = changed {
+            return self.say(whose.window, format!("“{name}” was changed meanwhile: what you typed was left out."));
+        }
+        if self.turn_to(whose.window) {
+            self.act("what was typed", |app| app.carry_out_one(ask));
+            self.turn_to(here);
+        }
+    }
+
+    /// Keeps `ask` for later when it may be what was typed in a field while a command works on the font; gives it back when it
+    /// isn't. `waited`: one before it waits, so that it has to as well.
+    pub(crate) fn wait_typed(&mut self, ask: Ask, waited: &mut bool) -> Option<Ask> {
+        if !self.is_busy(self.window.font) || (self.window.typed_lately == 0 && self.window.typing.is_empty()) {
+            return Some(ask);
+        }
+        let edits = |command: &str| engine::find_command(command).is_some_and(|spec| spec.journal) && !engine::view_state::is_view_command(command);
+        let waits = match &ask {
+            Ask::Run(command, _) | Ask::Enter(_, command, _) => edits(command),
+            Ask::Work(_) | Ask::WorkThen(_) => true,
+            Ask::Desk(_) => *waited,
+            _ => false,
+        };
+        let (Some(doc), true) = (self.doc(), waits) else { return Some(ask) };
+        *waited = true;
+        let was = Arc::clone(&doc.font);
+        let about = match &ask {
+            Ask::Run(_, params) | Ask::Enter(_, _, params) => named(params),
+            // What it is about can't be read: the letter one works in, or the glyphs that are selected.
+            _ => self.read(|cx| match cx.tab().and_then(|tab| tab.open_letter()) {
+                Some(letter) => BTreeSet::from([letter.to_owned()]),
+                None => cx.stand.picked.iter().cloned().collect(),
+            }),
+        };
+        let whose = self.whose();
+        self.works.later.push(Later::Typed { whose, about, was, ask });
+        self.show_work(whose.font);
+        None
+    }
+
+    /// Keeps a save for later while a command works on its font.
+    pub(crate) fn wait_to_save(&mut self, whose: Whose, command: &'static str, params: &Value) -> bool {
+        if !self.is_busy(whose.font) {
+            return false;
+        }
+        let same = |later: &Later| matches!(later, Later::Save { whose: one, command: other, params: with } if one.font == whose.font && *other == command && with == params);
+        if !self.works.later.iter().any(same) {
+            self.works.later.push(Later::Save { whose, command, params: params.clone() });
+        }
+        self.show_work(whose.font);
+        true
+    }
+
+    /// Whether `then` has to wait for a command.
+    fn waits_for_work(&self, then: Then) -> bool {
+        match then {
+            Then::Quit => !self.works.is_empty(),
+            Then::Revert(font) => self.is_busy(Some(font)),
+            Then::Close(id) => {
+                let font = self.all().find(|window| window.id == id).and_then(|window| window.font);
+                font.is_some_and(|font| !self.shown_beside(font, id) && (self.is_busy(Some(font)) || self.works.later.iter().any(|later| later.font() == Some(font))))
+            }
+        }
+    }
+
+    /// Lets `then` wait for the commands on the fonts it closes, whose messages show at once. `false` when there are none.
+    pub(crate) fn leave_later(&mut self, then: Then) -> bool {
+        if !self.waits_for_work(then) {
+            return false;
+        }
+        let of = match then {
+            Then::Quit => None,
+            Then::Revert(font) => Some(font),
+            Then::Close(id) => self.window_mut(id).and_then(|window| window.font),
+        };
+        for work in self.works.running.iter_mut().filter(|work| of.is_none_or(|font| work.font == font)) {
+            work.ring.show_now();
+        }
+        // A font isn't taken back from under a command, nor after it: that would take its work, too.
+        if !matches!(then, Then::Revert(_)) {
+            self.works.leaving = Some(then);
+        }
+        self.ctx.request_repaint();
+        true
+    }
+
+    /// What the foot of a window of `font` shows: the command that runs on it, or else its save.
+    pub(crate) fn under_way(&mut self, font: Option<u64>) -> Option<Shown> {
+        let font = font?;
+        let (ring, name, token) = match self.works.running.iter_mut().find(|work| work.font == font) {
+            Some(work) => (&mut work.ring, work.name.clone(), &work.token),
+            None => {
+                let name = self.session.documents().iter().find(|doc| doc.id == font).map(engine::DocState::shown_name)?;
+                let (ring, token) = self.saves.ring(font)?;
+                (ring, format!("Saving {name}"), token)
+            }
+        };
+        match ring.due() {
+            Ok(()) => self.ctx.request_repaint_after(LOOK),
+            Err(left) => {
+                self.ctx.request_repaint_after(left);
+                return None;
+            }
+        }
+        Some(Shown { name, share: ring.share(), stops: !token.is_sealed() && !token.is_cancelled() })
+    }
+
+    /// Stops what runs on the font of the window in hand, as its foot shows it.
+    pub(crate) fn stop_work(&mut self) {
+        let window = self.window.id;
+        let Some(font) = self.window.font else { return };
+        match self.works.on(font) {
+            Some(work) => {
+                if work.token.cancel() {
+                    work.stopped = Some(window);
+                }
+            }
+            None => {
+                self.saves.cancel(font, window);
+            }
+        }
+        self.ctx.request_repaint();
+    }
+}
+
+/// The glyphs the parameters of a command name.
+fn named(params: &Value) -> BTreeSet<String> {
+    let one = ["glyph", "name"].iter().filter_map(|key| params.get(key)?.as_str());
+    let many = params.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    one.chain(many).map(str::to_owned).collect()
+}

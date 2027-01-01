@@ -150,6 +150,9 @@ impl App {
     /// Opens or saves, after the questions the engine has about it.
     pub(crate) fn file_command(&mut self, whose: Whose, command: &'static str, params: Value) {
         let opens = command == "file.open";
+        if !opens && self.wait_to_save(whose, command, &params) {
+            return;
+        }
         if !opens && !whose.font.is_some_and(|font| self.in_front(font)) {
             return self.after_save(whose.window, Err("The font can’t be saved now.".to_owned()));
         }

@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::model::Font;
-use glyphcraft_engine::{DocState, Session};
+use glyphcraft_engine::{BaseSession, DocState, EngineError, Session};
 use glyphcraft_state::{Caret, Desk, Place, Stand, Tab, Tool};
 use serde_json::Value;
 
@@ -52,6 +52,8 @@ pub enum Ask {
     Enter(String, &'static str, Value),
     /// Works with the session as [`Ask::Work`]; it gives what is asked for afterwards.
     WorkThen(ThenWork),
+    /// Runs a command that can take longer than a second ([`Cx::slow`]).
+    Slow(Slow),
     /// Asks for a folder, under this title, then for what happens with it.
     PickFolderThen(String, FilesAsk),
     /// Shows a file in the file manager of the system.
@@ -83,6 +85,44 @@ pub type FilesAsk = Box<dyn FnOnce(&Cx<'_>, Vec<PathBuf>)>;
 pub type Then = Box<dyn FnOnce(&Cx<'_>)>;
 type ThenWork = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Then>;
 type WorkAsk = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String>>;
+
+/// A command that can take longer than a second. It works on a copy of the font on a thread of its own; the foot of the window
+/// says its name and how far it is, and can stop it. The font gets all it did in the end, or nothing.
+pub struct Slow {
+    /// What the foot of the window calls it, and the log.
+    pub name: String,
+    pub command: &'static str,
+    /// It runs more than one command.
+    pub several: bool,
+    /// The share of the work that the command counts, from 0 to 1. The rest comes after what it counts.
+    pub counted: f64,
+    pub run: Box<dyn FnOnce(&mut BaseSession) -> Result<Value, EngineError> + Send>,
+    pub then: SlowThen,
+}
+
+/// What is done with the answer, and what the window says. Not called after a stop.
+pub type SlowThen = Box<dyn FnOnce(Result<Value, EngineError>, &mut Desk, &mut Stand) -> Option<String>>;
+
+impl Slow {
+    /// One command, which counts all of its work and says nothing but why it failed.
+    pub fn new(name: impl Into<String>, command: &'static str, params: Value) -> Slow {
+        let run = move |session: &mut BaseSession| session.execute(command, &params);
+        Slow {
+            name: name.into(),
+            command,
+            several: false,
+            counted: 1.0,
+            run: Box::new(run),
+            then: Box::new(|done, _, _| done.err().map(|e| plain(&e))),
+        }
+    }
+
+    /// Does `then` with the answer.
+    #[must_use]
+    pub fn then(self, then: impl FnOnce(Result<Value, EngineError>, &mut Desk, &mut Stand) -> Option<String> + 'static) -> Slow {
+        Slow { then: Box::new(then), ..self }
+    }
+}
 
 /// Why the engine refused something, in words for the person at the window: without the names of the command and of its
 /// parameter.
@@ -377,6 +417,11 @@ impl<'a> Cx<'a> {
     /// Works with the session, the tabs and the window together.
     pub fn work(&self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + 'static) {
         self.ask(Ask::Work(Box::new(work)));
+    }
+
+    /// Runs a command that can take longer than a second, beside the window.
+    pub fn slow(&self, slow: Slow) {
+        self.ask(Ask::Slow(slow));
     }
 
     /// Works as [`Cx::work`], then `then` gets the result and asks for what follows, such as [`Cx::say_with`].

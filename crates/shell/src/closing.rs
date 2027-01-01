@@ -172,6 +172,9 @@ impl App {
             return;
         }
         self.take_back(then);
+        if self.leave_later(then) {
+            return;
+        }
         if !self.saves.is_empty() {
             return self.saves.wait_with(then);
         }

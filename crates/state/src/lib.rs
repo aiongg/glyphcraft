@@ -400,6 +400,8 @@ pub struct Stand {
     pub width_point_made: Option<(usize, usize, usize)>,
     /// The preview has a window of its own (22.2.17), so none stands below the canvas.
     pub preview_out: bool,
+    /// A command works on a copy of the font: it can be looked at, and changed when that is done.
+    pub busy: bool,
     /// What the panel Dimensions and the canvas tell each other.
     pub dimensions: Dimensions,
     /// What the panel Used In, the canvas and the link between them share.

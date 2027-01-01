@@ -173,6 +173,8 @@ pub struct App {
     pub(crate) losing: Option<crate::closing::Losing>,
     /// The fonts being saved beside the window.
     pub(crate) saves: crate::saving::Saves,
+    /// The commands that run beside the window.
+    pub(crate) works: crate::working::Works,
     /// Every question is answered: the app may end.
     pub(crate) gone: bool,
     /// What waits until the typed fields have given their text (`finishing`), and whether it is being done.
@@ -258,6 +260,7 @@ impl App {
             closing: None,
             losing: None,
             saves: crate::saving::Saves::default(),
+            works: crate::working::Works::default(),
             gone: false,
             finishing: None,
             finished: false,
@@ -483,11 +486,17 @@ impl App {
 
     /// Does one thing, `name` in the report of a fault. What the window said before goes once the thing changes a font or has something to say itself.
     pub(crate) fn act(&mut self, name: &str, act: impl FnOnce(&mut App)) {
-        let (said, changes) = (std::mem::take(&mut self.window.say), self.changes);
+        let (said, changes, refused) = (std::mem::take(&mut self.window.say), self.changes, self.session.refused_away());
         self.work_in_letter();
         self.step(name, act);
         self.follow_changes();
         self.note_steps();
+        // A command works on the font: its message says so, and nothing else does.
+        if self.session.refused_away() != refused {
+            self.window.stand.refused = None;
+            self.window.say = said;
+            return self.show_work(self.window.font);
+        }
         if self.window.say.is_empty() && self.changes == changes {
             self.window.say = said;
         }
@@ -495,7 +504,9 @@ impl App {
 
     /// Carries out what the parts of the window in hand asked for, in order.
     fn carry_out(&mut self, asks: Vec<Ask>) {
+        let mut waited = false;
         for ask in asks {
+            let Some(ask) = self.wait_typed(ask, &mut waited) else { continue };
             let name = match &ask {
                 Ask::Run(command, _) | Ask::Enter(_, command, _) => (*command).to_owned(),
                 Ask::Live(Live::Preview(command, _)) => command.clone(),
@@ -590,9 +601,12 @@ impl App {
         }
     }
 
-    fn carry_out_one(&mut self, ask: Ask) {
+    pub(crate) fn carry_out_one(&mut self, ask: Ask) {
+        if matches!(ask, Ask::Live(_)) && self.is_busy(self.window.font) {
+            return self.show_work(self.window.font);
+        }
         // While a drag runs in the window of another font, a command would change that font.
-        if matches!(ask, Ask::Live(_) | Ask::Work(_) | Ask::WorkThen(_)) && !self.work_here() {
+        if matches!(ask, Ask::Live(_) | Ask::Work(_) | Ask::WorkThen(_) | Ask::Slow(_)) && !self.work_here() {
             log::debug!("dropped a change: another font is being changed");
             return;
         }
@@ -638,6 +652,8 @@ impl App {
             Ask::Pick(pick, then) => self.pick_for_part(pick, then),
             Ask::PickFiles(pick, then) => self.pick_files_for_part(pick, then),
             Ask::PickFolder(title, then) => self.pick_folder_for_part(title, then),
+            Ask::Slow(slow) => self.begin_slow(slow),
+            Ask::Open(id) if self.keeps_shut(id) => self.show_work(self.window.font),
             Ask::Open(id) => {
                 // A window that is open already comes forward.
                 if let Some(at) = self.window.viewports.get(id).filter(|_| self.window.open.contains(&id)) {
@@ -708,6 +724,9 @@ impl App {
         if !rows::CLIP.contains(&id) && self.show_question() {
             return;
         }
+        if rows::changes_font(self, id) {
+            return self.show_work(self.window.font);
+        }
         if let Some(surface) = id.strip_prefix(rows::OPEN_PART).and_then(list::surface) {
             self.window.open(surface.id);
         } else if let Some(at) = id.strip_prefix(rows::OPEN_RECENT).and_then(|at| at.parse::<usize>().ok()) {
@@ -746,6 +765,9 @@ impl App {
                 (def.run)(self);
             }
         } else if let Some(surface) = list::rows().get(id).and_then(|row| surfaces::opened_by(row)).filter(|part| self.registry.has(part.id)) {
+            if self.keeps_shut(surface.id) {
+                return self.show_work(self.window.font);
+            }
             self.window.open(surface.id);
         }
     }
@@ -901,6 +923,7 @@ impl App {
         self.take_keys();
         self.take_picked();
         self.take_found();
+        self.end_works();
         self.end_saves();
         self.reopen_next();
         self.settle();
@@ -1088,7 +1111,7 @@ impl App {
 
     /// [`Registry::follow`], for the window in hand.
     fn follow_up(&mut self) {
-        let Some(follow) = self.registry.follow else { return };
+        let Some(follow) = self.registry.follow.filter(|_| !self.is_busy(self.window.font)) else { return };
         self.work_in_letter();
         self.step("following up a change", |app| {
             let desk = app.desks.entry(app.window.font.unwrap_or(0)).or_default();

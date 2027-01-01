@@ -15,14 +15,15 @@ use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_kit::look::{as_dense, on_page, set_apart};
 use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, scrub, size, theme};
+use glyphcraft_widgets::blocks::on_message;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
 use crate::apart::{self, Clips};
 use crate::app::{App, Lit};
-use crate::saving::SAVING;
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
+use crate::working::Shown;
 use crate::{bar, narrow, rows, surfaces, tabs};
 
 /// A panel by its number in the list.
@@ -264,6 +265,9 @@ struct Panels<'a, 'b> {
     /// The label of the button beside it, and whether it was pressed.
     help: Option<&'a str>,
     helped: bool,
+    /// The work that is under way, and whether it was stopped.
+    under_way: Option<&'a Shown>,
+    stopped: bool,
     registry: &'a Registry,
     cx: &'a Cx<'b>,
     lit: Lit,
@@ -388,8 +392,51 @@ impl Panels<'_, '_> {
         if self.floating {
             bar::floating(ui, full, lines, self.parts, self.registry, self.cx);
         }
-        self.helped |= said(ui, full.with_max_y(full.bottom() - bar), self.say, self.help);
+        let mut foot = full.with_max_y(full.bottom() - bar);
+        if let Some(shown) = self.under_way {
+            let (pressed, top) = under_way(ui, foot, shown);
+            self.stopped |= pressed;
+            // What was said before stands above it.
+            foot.max.y = top + size::foot() + gap::m() - gap::s();
+        }
+        self.helped |= said(ui, foot, self.say, self.help);
     }
+}
+
+/// 23.8.5: what runs beside the window, over the foot of the page: how far it is, its name, and × to stop it. Gives whether ×
+/// was pressed, and where it begins.
+fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
+    let look = Look::of(ui);
+    let galley = ui.painter().layout_no_wrap(shown.name.clone(), egui::FontId::proportional(size::WORDS), look.pane);
+    let (ring, button) = (size::ICON, size::control() - gap::xs());
+    // The name stays in its place when the × goes.
+    let inner = vec2(ring + gap::s() + galley.size().x + gap::s() + button, galley.size().y.max(button));
+    let foot = rect.bottom() - size::foot() - gap::m();
+    let own = Rect::from_center_size(pos2(rect.center().x, foot - inner.y / 2.0), inner + vec2(gap::m() + gap::xs(), 2.0 * gap::xs()));
+    let area = egui::Area::new(egui::Id::unique("under way")).order(egui::Order::Tooltip).fixed_pos(own.min).constrain(false).fade_in(false);
+    let pressed = area.show(ui.ctx(), |ui| {
+        ui.set_min_size(own.size());
+        ui.interact(own, egui::Id::unique("under way words"), egui::Sense::hover())
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, shown.name.as_str()));
+        ui.painter().rect_filled(own, size::RADIUS, look.text);
+        let left = own.left() + gap::m();
+        on_message(ui, pos2(left + ring / 2.0, own.center().y), shown.share, look.pane);
+        ui.painter().galley(pos2(left + ring + gap::s(), own.center().y - galley.size().y / 2.0), galley, look.pane);
+        if !shown.stops {
+            return false;
+        }
+        let place = Rect::from_center_size(pos2(own.right() - gap::xs() - button / 2.0, own.center().y), egui::Vec2::splat(button));
+        let response = ui.interact(place, egui::Id::unique("under way stop"), egui::Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Stop"));
+        if response.hovered() {
+            ui.painter().rect_filled(place, size::RADIUS, look.pane.gamma_multiply(0.2));
+        }
+        icons::paint(ui.painter(), place.center(), "close", size::ICON, look.pane);
+        let pressed = response.clicked();
+        response.on_hover_text("Stop");
+        pressed
+    });
+    (pressed.inner, own.top())
 }
 
 /// 23.8.3: what the app says about the last step, over the foot of the page, for a few seconds: longer for more words, and
@@ -432,7 +479,7 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
         pressed
     });
     let pressed = pressed.inner;
-    let (now, held) = ui.input(|input| (input.time, !input.focused || say == SAVING || input.pointer.hover_pos().is_some_and(|at| own.contains(at))));
+    let (now, held) = ui.input(|input| (input.time, !input.focused || input.pointer.hover_pos().is_some_and(|at| own.contains(at))));
     let words = egui::Id::unique(say.as_str()).value();
     let since = ui.data(|data| data.get_temp::<(u64, f64)>(key)).filter(|(of, _)| *of == words && !held).map_or(now, |(_, since)| since);
     ui.data_mut(|data| data.insert_temp(key, (words, since)));
@@ -459,7 +506,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     }
     let raised = app.window.raised.take();
     let mut auto_collapse = app.workspaces.auto_collapse;
-    let (mut helped, mut broken) = (false, false);
+    let (mut helped, mut broken, mut stopped) = (false, false, false);
+    let under_way = app.under_way(app.window.font);
     // craft gives a released tab to whichever dock is drawn first, and every font window has the same panels: while one
     // is dragged, the docks of the other windows take no change.
     let dragging = drag::active::<PanelDrag>(ui.ctx()).is_some() || drag::active::<GroupDrag<PanelId>>(ui.ctx()).is_some();
@@ -480,6 +528,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             say,
             help,
             helped: false,
+            under_way: under_way.as_ref(),
+            stopped: false,
             registry: part.registry,
             cx: &part.cx,
             lit: part.lit,
@@ -518,6 +568,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             log::warn!("the dock refused a change: {e:?}");
         }
         helped = panels.helped;
+        stopped = panels.stopped;
         if !measuring && glyphcraft_kit::cx::set_cover(ui, panels.cover) {
             ui.ctx().request_repaint();
         }
@@ -531,6 +582,9 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         }
     });
     app.workspaces.auto_collapse = auto_collapse;
+    if stopped {
+        app.stop_work();
+    }
     if broken {
         app.mend_workspace();
     }
