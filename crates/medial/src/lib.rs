@@ -136,6 +136,8 @@ const ROOM: f64 = 0.55;
 const FOOT_PIECES: usize = 5;
 /// How far a height of the font may be from the letter's own top or bottom, in parts of the em, for what stands on it to stay.
 const EDGES: f64 = 0.05;
+/// How far it may be from the top or bottom of a part that lies under or over the rest, as the body of an i under its dot.
+const PART_EDGES: f64 = 0.02;
 /// The end of a stroke in the ink of another path.
 const INSIDE: f64 = 8.0;
 /// The thickest stroke, in parts of the em, that another one ends in.
@@ -985,7 +987,7 @@ fn settle(
     s: Vec2,
     short: f64,
     shares: Shares,
-    (heights, em): (&[f64], f64),
+    (standing, em): (&BTreeSet<usize>, f64),
 ) -> Result<Vec<Point>, Error> {
     let plain: Vec<Point> = d.points.iter().map(|p| Point::new(p.x * s.x, p.y * s.y)).collect();
     let serif = |piece: &Piece| feet.iter().any(|f| piece.nodes().all(|i| f.contains(&i)));
@@ -1083,13 +1085,7 @@ fn settle(
             }
         }
     }
-    // What stands on a height of the font at the letter's top or bottom stays on it, also where a horn or a curve goes beyond.
-    let (bottom, top) = bounds[1];
-    for z in edge_heights(heights, (bottom, top), em) {
-        for &i in d.on.iter().filter(|&&i| (at(&d.points, i).y - z).abs() < 0.5) {
-            rows.push(row(vec![(2 * i + 1, 1.0)], at(&plain, i).y, EDGE));
-        }
-    }
+    rows.extend(standing.iter().map(|&i| row(vec![(2 * i + 1, 1.0)], at(&plain, i).y, EDGE)));
     rows.extend(buried(d, em));
     rows.extend(in_place(d, s, serif));
     let whites: Vec<Row> = found.whites.iter().map(|w| row(across(&w.from, &w.to, w.dir), ROOM * w.length, WHITE)).collect();
@@ -1141,9 +1137,48 @@ fn settle(
     Ok(x)
 }
 
-/// Those of `heights` that lie at the letter's own bottom or top.
-fn edge_heights(heights: &[f64], (bottom, top): (f64, f64), em: f64) -> Vec<f64> {
-    heights.iter().copied().filter(|z| (z - top).abs() < EDGES * em || (z - bottom).abs() < EDGES * em).collect()
+/// The nodes that keep their height: what stands on one of `heights` at the letter's top or bottom, also where a horn or a
+/// curve goes beyond, and the same for the parts of the letter that lie one over the other. There the edge nearest to the
+/// height stays with it: the top of the body of an i, not the bottom of its dot.
+fn standing(d: &Drawing, heights: &[f64], em: f64) -> BTreeSet<usize> {
+    let on: BTreeSet<usize> = d.on.iter().copied().collect();
+    // The parts from the bottom up: how far each reaches, and its nodes. Paths beside one another are one part.
+    let mut parts: Vec<(f64, f64, Vec<usize>)> = Vec::new();
+    let mut paths: Vec<(f64, f64, Vec<usize>)> = Vec::new();
+    for list in &d.contours {
+        let nodes: Vec<usize> = list.iter().flat_map(Piece::nodes).filter(|i| on.contains(i)).collect();
+        let ys = nodes.iter().map(|&i| at(&d.points, i).y);
+        let (bottom, top) = ys.fold((f64::INFINITY, f64::NEG_INFINITY), |b, y| (b.0.min(y), b.1.max(y)));
+        if bottom <= top {
+            paths.push((bottom, top, nodes));
+        }
+    }
+    paths.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (bottom, top, nodes) in paths {
+        match parts.last_mut().filter(|part| bottom <= part.1) {
+            Some(part) => {
+                part.1 = part.1.max(top);
+                part.2.extend(nodes);
+            }
+            None => parts.push((bottom, top, nodes)),
+        }
+    }
+    let (Some(bottom), Some(top)) = (parts.first().map(|p| p.0), parts.last().map(|p| p.1)) else { return BTreeSet::new() };
+    let level = |i: usize, z: f64| (at(&d.points, i).y - z).abs() < 0.5;
+    let mut out = BTreeSet::new();
+    for &z in heights {
+        if (z - top).abs() < EDGES * em || (z - bottom).abs() < EDGES * em {
+            out.extend(d.on.iter().copied().filter(|&i| level(i, z)));
+        }
+        let edges = parts.iter().flat_map(|(bottom, top, nodes)| [(*bottom, nodes), (*top, nodes)]);
+        if parts.len() > 1
+            && let Some((edge, nodes)) = edges.min_by(|a, b| (a.0 - z).abs().total_cmp(&(b.0 - z).abs()))
+            && (edge - z).abs() < PART_EDGES * em
+        {
+            out.extend(nodes.iter().copied().filter(|&i| level(i, z) || level(i, edge)));
+        }
+    }
+    out
 }
 
 /// Makes the edges that were level or upright exactly so again: their nodes take one height or place, that of `plain` where
@@ -1522,17 +1557,17 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     let (bottom, top) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).y), b.1.max(at(&d.points, i).y)));
     let (left, right) = d.on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, &i| (b.0.min(at(&d.points, i).x), b.1.max(at(&d.points, i).x)));
     let near = |a: f64, b: f64| (a - b).abs() < 0.5;
+    let standing = standing(&d, &scaling.heights, scaling.em);
     let held = |i: usize, k: usize| {
         let p = at(&d.points, i);
         if k == 0 {
             return near(p.x, left) || near(p.x, right);
         }
-        let heights = edge_heights(&scaling.heights, (bottom, top), scaling.em);
-        near(p.y, 0.0) || near(p.y, bottom) || near(p.y, top) || heights.into_iter().any(|z| near(p.y, z))
+        near(p.y, 0.0) || near(p.y, bottom) || near(p.y, top) || standing.contains(&i)
     };
     untangled(plain, &d, scaling.em, s, Vec2::new(shares.upright, shares.level), |now| {
         let shares = Shares { upright: now.x, level: now.y, ..shares };
-        let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&scaling.heights, scaling.em))?;
+        let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&standing, scaling.em))?;
         keep_dots(&d, &dots, &plain_points, now, &mut points);
         if closed(&d, &found.whites, s, scaling.em, &points) || bent(&d, &flat, &anew, s, scaling.em, &points) {
             return Ok(None);
@@ -1925,6 +1960,20 @@ mod tests {
             let (was, now) = (l[0].nodes[8].point.y, kept.points[0][8].y);
             assert!((was - now).abs() <= 5.0, "{was} {now}");
             assert_eq!(kept.points[0][8].x, kept.points[0][9].x);
+        }
+    }
+
+    #[test]
+    fn the_body_of_an_i_stays_at_the_x_height() {
+        let i = drawn(
+            "M34 0 L34 48 L117 68 L117 400 L8 440 L8 477 L205 512 L226 512 L216 409 L216 68 L295 48 L295 0 Z M90 600 L220 600 L220 730 L90 730 Z",
+        );
+        for share in [1.3, 0.8] {
+            let shares = Shares { upright: share, level: share, serif_length: 1.0, serif_thickness: 1.0 };
+            let kept = keep(&i, &Scaling { shares, heights: vec![0.0, 500.0, 700.0], ..scaling(1.0, 1.0) }).unwrap();
+            let top = kept.points[0].iter().map(|p| p.y).fold(0.0, f64::max);
+            assert!((top - 512.0).abs() <= 1.0, "{share}: {top}");
+            assert!(kept.points[1].iter().all(|p| p.y > top), "{share}");
         }
     }
 
