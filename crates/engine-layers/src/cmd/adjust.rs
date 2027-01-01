@@ -149,11 +149,12 @@ pub(super) fn straightens(page: &ScanPage) -> bool {
 
 /// Puts `image`, new on `layer`, on the page its file has adjustments for already.
 pub(super) fn join_page(font: &Font, layer: &Layer, image: &mut Image) {
-    if layer.exports_image() {
+    // Called for each of thousands of images placed at once.
+    if font.scans.is_empty() || layer.exports_image() {
         return;
     }
     let images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(|layer| SIDES.into_iter().filter_map(|side| layer.image_on(side)));
-    if let Some(page) = images.filter(|other| other.same_page(image)).find_map(|other| font.scan_of(other)) {
+    if let Some(page) = images.filter(|other| other.scan.is_some() && other.same_page(image)).find_map(|other| font.scan_of(other)) {
         image.scan = Some(page.id.clone());
         if straightens(page) {
             set_pivot(image, letter_box(font, layer));
