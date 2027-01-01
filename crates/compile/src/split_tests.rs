@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use glyphcraft_model::{Component, Features, Glyph, GlyphTable, Layer, Snippet};
+use glyphcraft_model::plist::{Array, Value};
+use glyphcraft_model::{Component, Features, Glyph, GlyphTable, Instance, Layer, Param, Snippet};
 
 use super::*;
 
@@ -122,4 +123,53 @@ fn a_moved_block_goes_where_it_was_put_and_only_where_it_fits() {
     assert!(characters(&font, &full).values().all(|files| files.len() == 1));
     let kana = full.files.iter().flat_map(|file| &file.blocks).find(|block| block.name == "Hiragana").unwrap();
     assert!(kana.fits.iter().all(|at| full.files[*at].count < 8), "{kana:?}");
+}
+
+/// Export Glyphs of a setting switches on what its file has, and a character it brings is in one file, as is one that Reencode
+/// Glyphs gives.
+#[test]
+fn a_setting_that_changes_glyphs_keeps_each_character_in_one_file() {
+    let (mut font, data) = (font(), GlyphData::new().unwrap());
+    let mut hidden = (*glyph("uni4E02", &[0x4E02], &[])).clone();
+    hidden.export = false;
+    font.glyphs.push(hidden);
+    let list = |name: &str, lines: &[&str]| {
+        Param::new(name, Value::Array(Array { items: lines.iter().map(|line| Value::String((*line).into())).collect(), ..Array::default() }))
+    };
+    let mut instance = Instance { name: "Regular".into(), ..Instance::default() };
+    instance.params.0 = vec![list("Export Glyphs", &["uni4E02", "kaHira", "u2*", "u30000"]), list("Reencode Glyphs", &["uni4E00=5001"])];
+    font.instances = vec![instance].into();
+
+    let parts = split(&font, &data, &[], 10).unwrap();
+    let mut places: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for (at, file) in parts.files.iter().enumerate() {
+        let made = font_of(&font, &parts, at);
+        let resolved = made.resolve(&Target::Instance(0)).unwrap();
+        let (_, set) = crate::export_params::exported_set(&made, resolved, &crate::Options::default()).unwrap();
+        let held = names(&font, file);
+        for glyph in set.glyphs.iter().filter(|glyph| glyph.export) {
+            assert!(held.contains(&glyph.name), "{} is an empty glyph in file {at}", glyph.name);
+            glyph.unicodes.iter().for_each(|code| places.entry(*code).or_default().push(at));
+        }
+    }
+    assert!(places.values().all(|files| files.len() == 1), "{places:?}");
+    assert_eq!((places[&0x4E02].as_slice(), places[&0x5001].as_slice()), ([0].as_slice(), [0].as_slice()));
+    assert!(parts.files[1].glyphs.contains(&6), "uni4E00 is a part of u20000, so it is in the second file too");
+}
+
+#[test]
+fn what_a_split_font_loses_is_named() {
+    let (mut font, data) = (font(), GlyphData::new().unwrap());
+    let features = Arc::make_mut(&mut font.features);
+    features.features.push(Snippet { name: "ss01".into(), code: "sub a by _stroke;\nsub i by a;".into(), ..Snippet::default() });
+    let kerning = Arc::make_mut(&mut font.kerning);
+    kerning.ltr.set(MASTER, "a", "i", -10.0);
+    kerning.ltr.set(MASTER, "a", "u20000", -20.0);
+    kerning.ltr.set(MASTER, "a", "u30000", -30.0);
+    let parts = split(&font, &data, &[], 10).unwrap();
+    let told = crate::layout::rules_without(&font, &data, &parts.never_exported(&font)).unwrap();
+    assert!(told.starts_with("1 rule left out: it needs glyphs that aren't exported\n") && told.contains("sub a by _stroke"), "{told}");
+    let told = crate::lost_kerning::apart_warning(&parts.pairs_apart).unwrap();
+    assert!(crate::lost_kerning::tells_pairs_apart(&told));
+    assert_eq!(crate::lost_kerning::pairs_left_out(&told), (vec![("a", vec!["a u20000", "a u30000"])], 0));
 }

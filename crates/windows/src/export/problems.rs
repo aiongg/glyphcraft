@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use egui::{Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use glyphcraft_kit::controls::fresh;
-use glyphcraft_kit::engine::lost_kerning::tells_pairs_left_out;
+use glyphcraft_kit::engine::lost_kerning::{tells_pairs_apart, tells_pairs_left_out};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, sentence, size};
 use glyphcraft_widgets::blocks::{Drawn, PROBLEM_ROW, ProblemHit, ProblemRow, ProblemRows};
@@ -58,8 +58,8 @@ enum Leads {
     Glyphs(String, Vec<String>),
     /// The list of the marks without a place.
     Marks,
-    /// The list of the kerning pairs left out, of all these warnings.
-    Kerning(Vec<String>),
+    /// The list of the kerning pairs left out, of all these warnings, and whether it is that of glyphs in different files.
+    Kerning(bool, Vec<String>),
 }
 
 enum Settles {
@@ -208,7 +208,8 @@ pub fn empty_row(font: &Font, count: usize) -> ProblemRow {
 
 /// The row that leads to the list of the pairs left out.
 pub fn kerning_row(font: &Font, lost: &Lost<'_>) -> ProblemRow {
-    ProblemRow { leads: true, ..row(font, false, None, "", &lost.words(), "They need glyphs that aren’t exported") }
+    let why = if lost.apart { "Their glyphs are in different files" } else { "They need glyphs that aren’t exported" };
+    ProblemRow { leads: true, ..row(font, false, None, "", &lost.words(), why) }
 }
 
 fn about_glyph(glyph: Option<&str>) -> Leads {
@@ -380,9 +381,9 @@ impl Export {
                 out.problems.push(Problem { row, leads: Leads::Marks, settles: Settles::Nothing });
             }
             let (pairs, mut warnings): (Vec<&str>, Vec<&str>) =
-                list(found, "warnings").filter_map(Value::as_str).partition(|warning| tells_pairs_left_out(warning));
-            if let Some(lost) = Lost::of(pairs.iter().copied()) {
-                let leads = Leads::Kerning(pairs.iter().map(|&warning| warning.to_owned()).collect());
+                list(found, "warnings").filter_map(Value::as_str).partition(|warning| tells_pairs_left_out(warning) || tells_pairs_apart(warning));
+            for lost in [Lost::of(pairs.iter().copied()), Lost::apart(pairs.iter().copied())].into_iter().flatten() {
+                let leads = Leads::Kerning(lost.apart, pairs.iter().map(|&warning| warning.to_owned()).collect());
                 out.problems.push(Problem { row: kerning_row(font, &lost), leads, settles: Settles::Nothing });
             }
             warnings.sort_by_key(|warning| place(warning));
@@ -461,8 +462,9 @@ impl Export {
             Leads::Empty => cx.font().map(|font| Listed::empty(font, &checked.empty)),
             Leads::Glyphs(title, names) => cx.font().map(|font| Listed::glyphs(font, title.clone(), names)),
             Leads::Marks => cx.font().map(|font| Listed::marks(font, &checked.marks)),
-            Leads::Kerning(warnings) => {
-                let lost = Lost::of(warnings.iter().map(String::as_str));
+            Leads::Kerning(apart, warnings) => {
+                let warnings = warnings.iter().map(String::as_str);
+                let lost = if *apart { Lost::apart(warnings) } else { Lost::of(warnings) };
                 cx.font().zip(lost).map(|(font, lost)| Listed::kerning(font, &lost))
             }
         };

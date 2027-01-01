@@ -14,9 +14,11 @@ use glyphcraft_features::rules::sets::Sets;
 use glyphcraft_features::rules::{Item, Rule, RuleKind, read_all};
 use glyphcraft_features::tokens::{TokenValue, evaluate};
 use glyphcraft_model::glyphdata::{GlyphData, block_of};
-use glyphcraft_model::{Font, Shape, Target, side_group};
+use glyphcraft_model::{Font, Glyph, Shape, Target, side_group};
 use glyphcraft_spacing::kerning::{Direction, Position, facing};
 
+use crate::export_params::{Elsewhere, rename_pairs, switched_on};
+use crate::lost_kerning::shown;
 use crate::order::NOTDEF;
 
 /// Most files a font is split into.
@@ -32,9 +34,11 @@ pub struct Split {
     pub files: Vec<File>,
     /// How many rules of the features need glyphs that are in no file together.
     pub rules_apart: usize,
-    /// How many kerning pairs do.
-    pub pairs_apart: usize,
+    /// The kerning pairs, and the contexts of contextual kerning, that do.
+    pub pairs_apart: Vec<(String, String)>,
     place: HashMap<String, usize>,
+    /// The places of the glyphs that only Export Glyphs of a parameter list exports.
+    switched: HashSet<usize>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -65,6 +69,21 @@ impl Split {
     /// The file that has the character `code`.
     pub fn file_of(&self, code: u32) -> Option<usize> {
         self.place.get(&block_name(code)).copied()
+    }
+
+    /// The file whose font gives the glyph at `place` of `font` its characters: that of the first, or the first that has the
+    /// glyph when it has none.
+    fn home(&self, place: usize, glyph: &Glyph) -> Option<usize> {
+        match glyph.unicodes.first() {
+            Some(code) => self.file_of(*code),
+            None => self.files.iter().position(|file| file.glyphs.binary_search(&place).is_ok()),
+        }
+    }
+
+    /// The names of the glyphs of `font` that no file exports.
+    pub fn never_exported<'f>(&self, font: &'f Font) -> HashSet<&'f str> {
+        let hidden = font.glyphs.iter().enumerate().filter(|(at, glyph)| !glyph.export && !self.switched.contains(at));
+        hidden.map(|(_, glyph)| glyph.name.as_str()).collect()
     }
 }
 
@@ -135,10 +154,10 @@ fn set(list: &mut [bool], at: usize, to: bool) {
 }
 
 impl Needs {
-    fn of(font: &Font, data: &GlyphData) -> Self {
+    fn of(font: &Font, data: &GlyphData, switched: &HashSet<usize>) -> Self {
         let count = font.glyphs.len();
         let mut out = Needs {
-            exported: font.glyphs.iter().map(|glyph| glyph.export).collect(),
+            exported: font.glyphs.iter().enumerate().map(|(at, glyph)| glyph.export || switched.contains(&at)).collect(),
             notdef: font.glyphs.position(NOTDEF),
             direct: vec![Vec::new(); count],
             ..Needs::default()
@@ -153,8 +172,16 @@ impl Needs {
             for part in parts {
                 out.leads_to(at, part);
             }
-            if glyph.export {
+            if flag(&out.exported, at) {
                 out.named_for(font, at, &glyph.name);
+            }
+        }
+        // Rename Glyphs swaps the drawings of two names, so one is no good without the other.
+        let lists = font.masters.iter().map(|master| &master.params).chain(font.instances.iter().map(|instance| &instance.params));
+        for (old, new) in std::iter::once(&font.info.params).chain(lists).flat_map(rename_pairs) {
+            if let Some((old, new)) = font.glyphs.position(&old).zip(font.glyphs.position(&new)) {
+                out.leads_to(old, new);
+                out.leads_to(new, old);
             }
         }
         out.of_features(font, data);
@@ -386,8 +413,13 @@ struct Chars {
 }
 
 /// How many glyphs a file with all exported glyphs of `font` has: with `.notdef`, and with the space it gets when there is none.
+/// Those that Export Glyphs of a parameter list switches on are among them.
 pub fn count(font: &Font) -> usize {
-    let exported = font.glyphs.iter().filter(|glyph| glyph.export && glyph.name != NOTDEF).count();
+    count_with(font, &switched_on(font))
+}
+
+fn count_with(font: &Font, switched: &HashSet<usize>) -> usize {
+    let exported = font.glyphs.iter().enumerate().filter(|(at, glyph)| (glyph.export || switched.contains(at)) && glyph.name != NOTDEF).count();
     exported.saturating_add(1).saturating_add(usize::from(lacks_space(font)))
 }
 
@@ -407,14 +439,15 @@ fn lacks_space(font: &Font) -> bool {
 /// chose them; blocks it doesn't name go where they go by themselves. A file can be larger than `limit` only when its blocks
 /// were chosen so, or when one block is.
 pub fn split(font: &Font, data: &GlyphData, wanted: &[Vec<String>], limit: usize) -> Option<Split> {
-    if count(font) <= limit {
+    let switched = switched_on(font);
+    if count_with(font, &switched) <= limit {
         return None;
     }
-    let needs = Needs::of(font, data);
+    let needs = Needs::of(font, data, &switched);
     let mut by_name: HashMap<String, usize> = HashMap::new();
     let mut blocks: Vec<Chars> = Vec::new();
     let mut coded: Vec<(u32, usize)> = Vec::new();
-    for (at, glyph) in font.glyphs.iter().enumerate().filter(|(_, glyph)| glyph.export) {
+    for (at, glyph) in font.glyphs.iter().enumerate().filter(|(at, _)| flag(&needs.exported, *at)) {
         coded.extend(glyph.unicodes.iter().map(|code| (*code, at)));
     }
     coded.sort_unstable();
@@ -502,9 +535,9 @@ pub fn split(font: &Font, data: &GlyphData, wanted: &[Vec<String>], limit: usize
             possible && !files.iter().any(|(file, _)| file.missing.get(*at) == Some(&0))
         })
         .count();
-    let pairs_apart = pairs_apart(font, &files.iter().map(|(file, _)| &file.held).collect::<Vec<_>>());
+    let pairs_apart = pairs_apart(font, &needs.exported, &files.iter().map(|(file, _)| &file.held).collect::<Vec<_>>());
 
-    let mut out = Split { rules_apart, pairs_apart, place, ..Split::default() };
+    let mut out = Split { rules_apart, pairs_apart, place, switched, ..Split::default() };
     let mut taken = HashSet::new();
     for at in 0..files.len() {
         let own: Vec<&Chars> = blocks.iter().filter(|block| out.place.get(&block.name) == Some(&at)).collect();
@@ -573,12 +606,11 @@ fn files_with(held: &[&Vec<bool>], glyph: usize) -> u64 {
     held.iter().take(MAX_FILES).enumerate().filter(|(_, held)| flag(held, glyph)).fold(0, |bits, (at, _)| bits | 1 << at)
 }
 
-/// How many kerning pairs of `font` have both sides in the files, but in none of them together.
-fn pairs_apart(font: &Font, held: &[&Vec<bool>]) -> usize {
-    let mut count = 0usize;
-    let of_glyph = |name: &str| {
-        font.glyphs.position(name).filter(|at| font.glyphs.as_arcs().get(*at).is_some_and(|g| g.export)).map_or(0, |at| files_with(held, at))
-    };
+/// The kerning pairs of `font` that have both sides in the files, but in none of them together, and the contexts of which the
+/// same is true, each under its first glyph.
+fn pairs_apart(font: &Font, exported: &[bool], held: &[&Vec<bool>]) -> Vec<(String, String)> {
+    let mut out: BTreeSet<(String, String)> = BTreeSet::new();
+    let of_glyph = |name: &str| font.glyphs.position(name).filter(|at| flag(exported, *at)).map_or(0, |at| files_with(held, at));
     for direction in Direction::ALL {
         let table = direction.table(&font.kerning);
         if table.is_empty() {
@@ -586,7 +618,7 @@ fn pairs_apart(font: &Font, held: &[&Vec<bool>]) -> usize {
         }
         let groups = |position: Position| {
             let mut out: HashMap<&str, u64> = HashMap::new();
-            for (at, glyph) in font.glyphs.iter().enumerate().filter(|(_, glyph)| glyph.export) {
+            for (at, glyph) in font.glyphs.iter().enumerate().filter(|(at, _)| flag(exported, *at)) {
                 if let Some(group) = facing(direction, position).of(&glyph.kern_groups) {
                     *out.entry(group).or_default() |= files_with(held, at);
                 }
@@ -597,23 +629,24 @@ fn pairs_apart(font: &Font, held: &[&Vec<bool>]) -> usize {
         let side = |side: &str, groups: &HashMap<&str, u64>| {
             side_group(side).map_or_else(|| of_glyph(side), |group| groups.get(group).copied().unwrap_or(0))
         };
-        let mut apart: HashSet<(&str, &str)> = HashSet::new();
         for pairs in table.0.iter().flat_map(|master| &master.firsts) {
             let first = side(&pairs.first, &firsts);
             for (second, _) in &pairs.seconds {
                 let second_files = side(second, &seconds);
                 if first != 0 && second_files != 0 && first & second_files == 0 {
-                    apart.insert((&pairs.first, second));
+                    let first = shown(&pairs.first);
+                    out.insert((first.clone(), format!("{first} {}", shown(second))));
                 }
             }
         }
-        count = count.saturating_add(apart.len());
     }
-    let contexts = font.kerning.applied_contexts().filter(|(_, pattern)| {
+    for (_, pattern) in font.kerning.applied_contexts() {
         let files: Vec<u64> = pattern.glyphs().map(of_glyph).collect();
-        files.iter().all(|files| *files != 0) && files.iter().fold(u64::MAX, |all, files| all & files) == 0
-    });
-    count.saturating_add(contexts.count())
+        if files.iter().all(|files| *files != 0) && files.iter().fold(u64::MAX, |all, files| all & files) == 0 {
+            out.insert((pattern.glyphs().next().unwrap_or_default().to_string(), pattern.to_string()));
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// The font of file `at` of `split`, its names as they were. The glyphs of the other files stay in it by name, without drawings
@@ -625,14 +658,19 @@ pub fn font_of(font: &Font, split: &Split, at: usize) -> Font {
     let mut glyphs = Vec::with_capacity(font.glyphs.len());
     for (place, glyph) in font.glyphs.iter().enumerate() {
         let here = own.next_if_eq(&place).is_some();
-        if !glyph.export || (here && glyph.unicodes.iter().all(|code| split.file_of(*code) == Some(at))) {
+        let switched = split.switched.contains(&place);
+        let home = here && split.home(place, glyph) == Some(at);
+        if (!glyph.export && !switched) || (home && glyph.unicodes.iter().all(|code| split.file_of(*code) == Some(at))) {
             glyphs.push(glyph.clone());
-        } else if here {
+        } else if here || switched {
             let mut glyph = (**glyph).clone();
-            glyph.unicodes.retain(|code| split.file_of(*code) == Some(at));
+            glyph.unicodes.retain(|code| here && split.file_of(*code) == Some(at));
+            if !home {
+                if here { Elsewhere::Characters } else { Elsewhere::Whole }.note(&mut glyph);
+            }
             glyphs.push(Arc::new(glyph));
         } else {
-            let mut name_only = glyphcraft_model::Glyph {
+            let mut name_only = Glyph {
                 name: glyph.name.clone(),
                 unicodes: Vec::new(),
                 export: false,
@@ -645,25 +683,28 @@ pub fn font_of(font: &Font, split: &Split, at: usize) -> Font {
             if let Some(production) = &glyph.info.production {
                 name_only.info.production = Some(production.clone());
             }
+            Elsewhere::Whole.note(&mut name_only);
             glyphs.push(Arc::new(name_only));
         }
     }
     out.glyphs = glyphcraft_model::GlyphTable::from_glyphs(glyphs);
-    without_lost_kerning(&mut out, font);
+    without_lost_kerning(&mut out, font, split);
     out
 }
 
-/// Takes the pairs out of `out` whose glyphs `font` exports and `out` doesn't.
-fn without_lost_kerning(out: &mut Font, font: &Font) {
+/// Takes the pairs out of `out`, one file of `split`, whose glyphs are in other files.
+fn without_lost_kerning(out: &mut Font, font: &Font, split: &Split) {
     if out.kerning.is_empty() {
         return;
     }
     let mut kerning = (*out.kerning).clone();
-    let gone = |name: &str| font.glyph(name).is_some_and(|glyph| glyph.export) && out.glyph(name).is_some_and(|glyph| !glyph.export);
+    let is_here = |glyph: &Glyph| Elsewhere::of(glyph) != Some(Elsewhere::Whole);
+    let gone = |name: &str| out.glyph(name).is_some_and(|glyph| !is_here(glyph));
     for direction in Direction::ALL {
         let groups = |of: &Font, position: Position| -> HashSet<String> {
             let side = facing(direction, position);
-            of.glyphs.iter().filter(|glyph| glyph.export).filter_map(|glyph| side.of(&glyph.kern_groups)).map(str::to_string).collect()
+            let exported = of.glyphs.iter().enumerate().filter(|(at, glyph)| (glyph.export || split.switched.contains(at)) && is_here(glyph));
+            exported.filter_map(|(_, glyph)| side.of(&glyph.kern_groups)).map(str::to_string).collect()
         };
         let lost = |position: Position| -> HashSet<String> {
             let left = groups(out, position);

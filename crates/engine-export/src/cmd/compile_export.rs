@@ -215,7 +215,7 @@ pub(super) fn static_fonts(s: &mut Session, p: &Value, mut together: Option<&mut
         }
         parts.check(&p)?;
         compile::check_size(&req, jobs.len().saturating_mul(count))?;
-        report.warnings.extend(parts.warnings());
+        report.warnings.extend(parts.warnings(&data));
     }
     let mut own = None;
     let sink = match together.as_mut() {
@@ -483,15 +483,15 @@ fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
             let parts = export_split::parts(&p, font, &data, &doc.title, &[Makes::Static(jobs)])?;
             if let Some(parts) = &parts {
                 parts.check(&p)?;
-                report.warnings.extend(parts.warnings());
             }
             for at in 0..parts.as_ref().map_or(1, export_split::Parts::len) {
                 let part = parts.as_ref().map(|parts| parts.font(at)).transpose()?;
                 compile::build(part.as_ref().unwrap_or(font), FontSource::of(doc), data.clone(), jobs, req, sink, &mut report)
                     .map_err(|e| export_check::refusal(&subjects, Some(e)))?;
             }
-            if parts.is_some() {
+            if let Some(parts) = &parts {
                 report.warnings.retain(|warning| !export_split::of_one_file(warning));
+                report.warnings.extend(parts.warnings(&data));
                 // Each file skips the same fonts.
                 let mut left = Vec::new();
                 for entry in report.skipped.drain(..) {

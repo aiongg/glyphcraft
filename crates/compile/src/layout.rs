@@ -37,6 +37,7 @@
 //! left out with a warning. The code's name IDs start above the source's, and the table-block
 //! values are applied after the table builders (`crate::layout_tables`).
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -401,6 +402,31 @@ fn rules_left_out(entries: &Features, map: &SourceMap, rules: &[LeftOutRule]) ->
             }
         }
         text.push_str(&format!("{} ({})", rule.text, rule.needs.join(", ")));
+    }
+    if rules.len() > MAX_LISTED_RULES {
+        text.push_str(&format!("\nand {} more", rules.len().saturating_sub(MAX_LISTED_RULES)));
+    }
+    Some(text)
+}
+
+/// The warning about the rules of `font` that need one of the glyphs `missing`, for a font whose layout tables are not built as
+/// a whole. `None` when there are none, or when the code cannot be read, which its own check reports.
+pub fn rules_without(font: &Font, data: &GlyphData, missing: &HashSet<&str>) -> Option<String> {
+    if missing.is_empty() {
+        return None;
+    }
+    let mut font = font.clone();
+    let features = Arc::make_mut(&mut font.features);
+    for group in [&mut features.classes, &mut features.prefixes, &mut features.features] {
+        group.retain(|entry| !entry.disabled);
+    }
+    let rules = glyphcraft_features::left_out::take_out(&font, Some(data), missing).ok()?.rules;
+    if rules.is_empty() {
+        return None;
+    }
+    let mut text = left_out_line(rules.len());
+    for rule in rules.iter().take(MAX_LISTED_RULES) {
+        text.push_str(&format!("\n{}: {}", rule.place, rule.rule));
     }
     if rules.len() > MAX_LISTED_RULES {
         text.push_str(&format!("\nand {} more", rules.len().saturating_sub(MAX_LISTED_RULES)));

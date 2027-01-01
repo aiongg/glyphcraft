@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use glyphcraft_compile::split::{self, Split};
-use glyphcraft_compile::{MAX_FONT_GLYPHS, info, layout, var};
+use glyphcraft_compile::{MAX_FONT_GLYPHS, info, layout, lost_kerning, var};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Array, Value as Plist};
 use glyphcraft_model::{Font, ranges};
@@ -24,6 +24,8 @@ const CODE_PAGES: [&str; 2] = ["codePageRanges", "openTypeOS2CodePageRanges"];
 const CODE_PAGE_REST: &str = "codePageRangesUnsupportedBits";
 /// The parameters that make a font of fewer glyphs than the document exports.
 const SUBSETS: [&str; 2] = ["Keep Glyphs", "Remove Glyphs"];
+/// The parameter that makes one of more glyphs.
+const MORE: &str = "Export Glyphs";
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
@@ -44,9 +46,9 @@ pub(super) enum Makes<'a> {
 }
 
 impl Makes<'_> {
-    /// Whether Keep Glyphs or Remove Glyphs leaves every font of these small enough.
+    /// Whether every font of these is small enough by its own Keep Glyphs, Remove Glyphs and Export Glyphs.
     fn each_fits(&self, font: &Font) -> bool {
-        let states = |params: &glyphcraft_model::Params| SUBSETS.iter().any(|name| params.get(name).is_some());
+        let states = |params: &glyphcraft_model::Params| SUBSETS.iter().chain([&MORE]).any(|name| params.get(name).is_some());
         let lists = states(&font.info.params) || font.masters.iter().any(|m| states(&m.params)) || font.instances.iter().any(|i| states(&i.params));
         lists
             && match self {
@@ -174,19 +176,15 @@ impl<'f> Parts<'f> {
         }
     }
 
-    /// What is lost between the files.
-    pub(super) fn warnings(&self) -> Vec<String> {
-        let mut out = Vec::new();
+    /// What is lost between the files, and the rules that no file has because their glyphs aren't exported.
+    pub(super) fn warnings(&self, data: &GlyphData) -> Vec<String> {
+        let mut out: Vec<String> = layout::rules_without(self.font, data, &self.split.never_exported(self.font)).into_iter().collect();
         match self.split.rules_apart {
             0 => {}
             1 => out.push("1 rule left out: its glyphs are in different files".to_owned()),
             n => out.push(format!("{n} rules left out: their glyphs are in different files")),
         }
-        match self.split.pairs_apart {
-            0 => {}
-            1 => out.push("1 kerning pair left out: its glyphs are in different files".to_owned()),
-            n => out.push(format!("{n} kerning pairs left out: their glyphs are in different files")),
-        }
+        out.extend(lost_kerning::apart_warning(&self.split.pairs_apart));
         out
     }
 
@@ -280,7 +278,7 @@ fn codes(font: &Font) -> BTreeSet<u32> {
 }
 
 /// Whether `warning` tells of rules that one file lacks: in a split font most of them are in another file, and
-/// [`Parts::warnings`] counts those that are in none.
+/// [`Parts::warnings`] tells of those that are in none.
 pub(super) fn of_one_file(warning: &str) -> bool {
     layout::tells_rules_left_out(warning)
 }

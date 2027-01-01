@@ -173,8 +173,8 @@ pub fn apply(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<St
     if let Some(list) = &lists.export {
         let matcher = Matcher::new(list, EXPORT_GLYPHS, resolved.glyphs.len(), warnings);
         let hits = matcher.hits(&ctx, &resolved.glyphs, &sources);
-        for (g, hit) in resolved.glyphs.iter_mut().zip(hits) {
-            g.export |= hit;
+        for ((g, hit), source) in resolved.glyphs.iter_mut().zip(hits).zip(&sources) {
+            g.export |= hit && ctx.elsewhere(source) != Some(Elsewhere::Whole);
         }
     }
 
@@ -225,10 +225,10 @@ pub fn apply(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<St
     }
 
     if let Some(list) = &lists.reencode {
-        reencode(&mut resolved.glyphs, list, warnings);
+        reencode(&mut resolved.glyphs, list, &|at| sources.get(at).is_some_and(|source| ctx.elsewhere(source).is_some()), warnings);
     }
     if lists.arabic_forms {
-        arabic_forms(&mut resolved.glyphs, &data, warnings);
+        arabic_forms(&mut resolved.glyphs, &data, &|at| sources.get(at).is_some_and(|source| ctx.elsewhere(source).is_some()), warnings);
     }
     Ok(edits)
 }
@@ -619,7 +619,76 @@ fn pair_mut<T>(v: &mut [T], i: usize, j: usize) -> Option<(&mut T, &mut T)> {
     Some((left.get_mut(lo)?, right.first_mut()?))
 }
 
-fn reencode(glyphs: &mut [ResolvedGlyph], list: &ReencodeList, warnings: &mut Vec<String>) {
+/// What one file of a split font ([`crate::split`]) has of a glyph that belongs to another file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Elsewhere {
+    /// The glyph is not in this file: only the feature code and other glyphs name it. Export Glyphs doesn't switch it on.
+    Whole,
+    /// The glyph is here because others need it. Its characters are in the other file, so it gets none here.
+    Characters,
+}
+
+const ELSEWHERE: &str = "splitElsewhere";
+
+impl Elsewhere {
+    /// Notes it in `glyph`, in the copy of the font that one file is made of.
+    pub(crate) fn note(self, glyph: &mut Glyph) {
+        let whole = self == Elsewhere::Whole;
+        glyph.extra.insert(Family::Native, ELSEWHERE, glyphcraft_model::plist::Value::Bool(whole));
+    }
+
+    pub(crate) fn of(glyph: &Glyph) -> Option<Elsewhere> {
+        let whole = glyph.extra.get(Family::Native, ELSEWHERE)?.as_bool()?;
+        Some(if whole { Elsewhere::Whole } else { Elsewhere::Characters })
+    }
+}
+
+/// The places of the glyphs of `font` that are not exported and that Export Glyphs of the font, of a master or of a setting
+/// switches on.
+pub(crate) fn switched_on(font: &Font) -> HashSet<usize> {
+    let listed = |params: &Params| params.get(EXPORT_GLYPHS).is_some();
+    let listing = listed(&font.info.params) || font.masters.iter().any(|m| listed(&m.params)) || font.instances.iter().any(|i| listed(&i.params));
+    let mut out = HashSet::new();
+    if !listing || font.glyphs.iter().all(|glyph| glyph.export) {
+        return out;
+    }
+    let bare = Font { glyphs: Default::default(), ..font.clone() };
+    let masters = font.masters.iter().map(|master| bare.resolve(&Target::Master(master.id.to_string())));
+    let settings = font.instances.iter().enumerate().map(|(at, instance)| match instance.kind {
+        None => bare.resolve(&Target::Instance(at)),
+        Some(_) => {
+            let bare = crate::var::setting_font(&bare, Some(at));
+            bare.resolve(&bare.default_target()?)
+        }
+    });
+    let mut seen: Vec<[Option<glyphcraft_model::plist::Value>; 2]> = Vec::new();
+    for mut resolved in masters.chain(settings).flatten() {
+        let lists = [RENAME_GLYPHS, EXPORT_GLYPHS].map(|name| resolved.params.get(name).cloned());
+        if !listed(&resolved.params) || seen.contains(&lists) {
+            continue;
+        }
+        seen.push(lists);
+        resolved.glyphs = font
+            .glyphs
+            .iter()
+            .map(|g| ResolvedGlyph {
+                unicodes: g.unicodes.clone(),
+                export: g.export,
+                production_name: g.info.production.clone(),
+                category: g.info.category.clone(),
+                sub_category: g.info.sub_category.clone(),
+                ..ResolvedGlyph::new(g.name.clone(), 0.0)
+            })
+            .collect();
+        let Ok((_, switched)) = exported_set(font, resolved, &crate::Options { subset: false, ..crate::Options::default() }) else { continue };
+        let on = font.glyphs.iter().zip(&switched.glyphs).enumerate().filter(|(_, (own, switched))| !own.export && switched.export);
+        out.extend(on.map(|(at, _)| at));
+    }
+    out
+}
+
+/// Gives the code points of `list`, but none to a glyph whose characters are in another file ([`Elsewhere`]).
+fn reencode(glyphs: &mut [ResolvedGlyph], list: &ReencodeList, elsewhere: &dyn Fn(usize) -> bool, warnings: &mut Vec<String>) {
     let index: HashMap<&str, usize> = glyphs.iter().enumerate().rev().map(|(i, g)| (g.name.as_str(), i)).collect();
     // The glyph each code point goes to (a later line wins), and each glyph's new code points.
     let mut claims: HashMap<u32, usize> = HashMap::new();
@@ -640,19 +709,19 @@ fn reencode(glyphs: &mut [ResolvedGlyph], list: &ReencodeList, warnings: &mut Ve
     }
     for (i, g) in glyphs.iter_mut().enumerate() {
         if let Some(cps) = assigned.get(&i) {
-            g.unicodes = cps.to_vec();
+            g.unicodes = if elsewhere(i) { Vec::new() } else { cps.to_vec() };
         }
         g.unicodes.retain(|cp| claims.get(cp).is_none_or(|owner| *owner == i));
     }
 }
 
-fn arabic_forms(glyphs: &mut [ResolvedGlyph], data: &OnceCell<Option<GlyphData>>, warnings: &mut Vec<String>) {
+fn arabic_forms(glyphs: &mut [ResolvedGlyph], data: &OnceCell<Option<GlyphData>>, elsewhere: &dyn Fn(usize) -> bool, warnings: &mut Vec<String>) {
     let Some(data) = data.get_or_init(|| GlyphData::new().ok()) else {
         warnings.push(format!("`{ARABIC_FORMS}` was not applied: the glyph database could not be read"));
         return;
     };
     let mut used: HashSet<u32> = glyphs.iter().filter(|g| g.export).flat_map(|g| g.unicodes.iter().copied()).collect();
-    for g in glyphs.iter_mut().filter(|g| g.export && g.unicodes.is_empty()) {
+    for (_, g) in glyphs.iter_mut().enumerate().filter(|(at, g)| g.export && g.unicodes.is_empty() && !elsewhere(*at)) {
         if let Some(cp) = crate::arabic_forms::code_point(data, &g.name)
             && used.insert(cp)
         {
@@ -738,6 +807,13 @@ struct Context<'a> {
     font: Option<&'a Font>,
     master_ids: Vec<&'a str>,
     data: &'a OnceCell<Option<GlyphData>>,
+}
+
+impl Context<'_> {
+    /// What the source glyph `name` has in another file of a split font.
+    fn elsewhere(&self, name: &str) -> Option<Elsewhere> {
+        self.font.and_then(|font| font.glyph(name)).and_then(|glyph| Elsewhere::of(glyph))
+    }
 }
 
 /// One resolved glyph, with its source glyph (found by the name it had before renaming) for what

@@ -458,7 +458,6 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
             );
         }
         parts.check(&p)?;
-        report.warnings.extend(parts.warnings());
     }
     if collection && staged.is_some() {
         return Err(p.bad("a collection is written on its own: leave out `collection`"));
@@ -578,8 +577,9 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
         }
         super::compile_masters::build(&linked, &doc.title, &sel.formats.masters, &req, sink, &mut report, &mut fonts)?;
     }
-    if parts.is_some() {
+    if let Some(parts) = &parts {
         report.warnings.retain(|warning| !super::export_split::of_one_file(warning));
+        report.warnings.extend(parts.warnings(&glyph_data));
         let (mut warned, mut left) = (std::collections::HashSet::new(), Vec::new());
         report.warnings.retain(|warning| warned.insert(warning.clone()));
         for warnings in fonts.iter_mut().filter_map(|font| font.get_mut("warnings")?.as_array_mut()) {
@@ -945,7 +945,6 @@ pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&m
             );
         }
         parts.check(&p)?;
-        warnings.extend(parts.warnings());
     }
     let var_options = VariableOptions { flavour, optimize_deltas };
     let outlines = if flavour == VarFlavour::Cff2 { "cff2" } else { "truetype" };
@@ -1079,8 +1078,9 @@ pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&m
     if fonts.is_empty() {
         return Err(super::export_check::nothing_written(&subjects, &skipped));
     }
-    if parts.is_some() {
+    if let Some(parts) = &parts {
         warnings.retain(|warning| !super::export_split::of_one_file(warning));
+        warnings.extend(parts.warnings(&glyph_data));
         let mut seen = std::collections::HashSet::new();
         warnings.retain(|warning| seen.insert(warning.clone()));
     }

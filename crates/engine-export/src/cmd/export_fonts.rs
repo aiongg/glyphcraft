@@ -8,6 +8,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_compile::{Flavour, information};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::{Map, Value, json};
 
@@ -227,7 +228,7 @@ struct Files {
 }
 
 impl Files {
-    fn of(parts: Option<&export_split::Parts<'_>>, found: &mut Problems, warnings: &mut Vec<String>) -> Files {
+    fn of(parts: Option<&export_split::Parts<'_>>, data: &GlyphData, found: &mut Problems, warnings: &mut Vec<String>) -> Files {
         let Some(parts) = parts else { return Files { count: 1, large: BTreeSet::new(), is_split: false } };
         let mut large = BTreeSet::new();
         for (at, why) in parts.too_large() {
@@ -237,7 +238,7 @@ impl Files {
         if let Some(name) = parts.same_name() {
             found.add("font", format!("two files have the family name {name}"), None, Value::Null);
         }
-        let new: Vec<String> = parts.warnings().into_iter().filter(|warning| !warnings.contains(warning)).collect();
+        let new: Vec<String> = parts.warnings(data).into_iter().filter(|warning| !warnings.contains(warning)).collect();
         warnings.extend(new);
         Files { count: parts.len(), large, is_split: true }
     }
@@ -275,7 +276,7 @@ fn looked_at(s: &Session, v: &Value) -> Result<(Map<String, Value>, Vec<mark_pla
                 exported.extend(glyphs);
                 let plan = super::compile_export::static_plan(s, &p, font)?;
                 let parts = export_split::parts(&p, font, &data, &doc.title, &[Makes::Static(&plan.jobs)])?;
-                let split = Files::of(parts.as_ref(), &mut found, &mut warnings);
+                let split = Files::of(parts.as_ref(), &data, &mut found, &mut warnings);
                 let (mut checked, mut names) = (export_check::Checked::default(), Vec::new());
                 for at in 0..split.count {
                     if split.large.contains(&at) {
@@ -313,7 +314,7 @@ fn looked_at(s: &Session, v: &Value) -> Result<(Map<String, Value>, Vec<mark_pla
                 exported.extend(glyphs);
                 let settings = compile::picked_settings(&p, font)?;
                 let parts = export_split::parts(&p, font, &data, &doc.title, &[Makes::Variable(&settings)])?;
-                let split = Files::of(parts.as_ref(), &mut found, &mut warnings);
+                let split = Files::of(parts.as_ref(), &data, &mut found, &mut warnings);
                 let mut names = Vec::new();
                 let mut add = |font: &glyphcraft_model::Font, stems: &[(Option<usize>, String)]| {
                     for (setting, stem) in stems {
