@@ -174,18 +174,27 @@ pub fn read_in(font: &mut Font, warnings: &mut Vec<String>) {
     font.share_work();
 }
 
-/// `font` as a file without records of pages holds it: with the text under the key, and with no record. `None` where no work is kept.
-pub fn for_file(font: &Font) -> Option<Font> {
+/// `written` as a file without records of pages holds it: with the text under the key, and with no record. `None` where no work is kept.
+/// `written` is `font` with its pictures under the names they have in the file, where a JPEG can be a PNG; the scans are told as in `font`.
+pub fn for_file(font: &Font, written: &Font) -> Option<Font> {
     let spots = spots(font);
     if spots.is_empty() {
         return None;
     }
     let resting = at_rest(font, &spots);
     let mut pages: Vec<Entry> = Vec::new();
-    for ((glyph, layer, side), page, at) in spots {
-        let layer = font.glyph(&glyph).and_then(|glyph| glyph.layers.iter().find(|own| own.id == layer));
-        let Some((master, path)) = layer.and_then(|layer| Some((layer.master.clone(), layer.image_on(side)?.path.as_deref()?))) else { continue };
-        let picture = Picture { picture: plain_path(path).to_owned(), master, background: side == LayerSide::Background, at };
+    for ((glyph, layer, side), mut page, at) in spots {
+        let image_in = |font: &Font| {
+            let layer = font.glyph(&glyph)?.layers.iter().find(|own| own.id == layer)?;
+            Some((layer.master.clone(), plain_path(layer.image_on(side)?.path.as_deref()?).to_owned()))
+        };
+        let (Some((_, was)), Some((master, path))) = (image_in(font), image_in(written)) else { continue };
+        // The picture is the scan itself, and lies in the file under another name, with other bytes.
+        if was != path && plain_path(&page.file) == was {
+            page.file.clone_from(&path);
+            Arc::make_mut(&mut page.work).sum = None;
+        }
+        let picture = Picture { picture: path, master, background: side == LayerSide::Background, at };
         let file = plain_path(&page.file);
         let entry = match pages.iter().position(|own| own.page == page.page && own.file == file) {
             Some(own) => own,
@@ -205,7 +214,7 @@ pub fn for_file(font: &Font) -> Option<Font> {
     pages.extend(resting.into_iter().map(plain));
     pages.sort_by(|a, b| (&a.file, a.page).cmp(&(&b.file, b.page)));
     let text = serde_json::to_string(&pages).ok()?;
-    let mut out = font.clone();
+    let mut out = written.clone();
     out.scans = Arc::default();
     on_images(&mut out, |image| (image.scan, image.at) = (None, None));
     Arc::make_mut(&mut out.info).user_data.0.insert(KEY, Plist::String(text.as_str().into()));

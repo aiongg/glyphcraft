@@ -121,6 +121,30 @@ fn jpeg_and_tiff_images_are_saved_as_png_files_with_the_same_pixels() {
     assert_eq!(path.as_deref(), Some("photo.png"));
 }
 
+/// If this breaks, the work done in Trace Pages on a JPEG is gone once the font was converted to a UFO: its glyph names the PNG file, and
+/// the text with the work the JPEG.
+#[test]
+fn the_work_on_a_jpeg_page_follows_it_into_the_png_file() {
+    use glyphcraft_engine::model::{At, PageWork, ScanPage};
+    let mut font = glyphcraft_io_ufo::ufo::read(&ufo()).unwrap();
+    let work = json!({"kind": "print", "script": "latin", "lines": [{"x": 0.5, "y": 0.7, "typed": "a"}]});
+    let work = std::sync::Arc::new(serde_json::from_value::<PageWork>(work).unwrap());
+    let page = ScanPage { id: "one".into(), file: None, page: None, adjustments: Vec::new(), work: Some(work.clone()) };
+    font.scans = std::sync::Arc::new(vec![page]);
+    {
+        let mut glyph = font.glyphs.get_mut("a").unwrap();
+        let image = glyph.layers[0].info.image.as_mut().unwrap();
+        (image.scan, image.at) = (Some("one".into()), Some(At { x: 0.5, y: 0.7 }));
+    }
+    let dir = temp_dir("ufo-images-work").join("Pictures.ufo");
+    save(&font, &dir, SaveFormat::Ufo).unwrap();
+    let back = glyphcraft_engine::io::open(&dir, None).unwrap().0;
+    let image = back.glyph("a").unwrap().layers[0].info.image.clone().unwrap();
+    let record = back.scan_of(&image).unwrap();
+    assert_eq!((record.file.as_deref(), image.at), (Some("photo.png"), Some(At { x: 0.5, y: 0.7 })));
+    assert_eq!(record.work, Some(work));
+}
+
 /// The JPEG and TIFF files stay in the UFO beside the PNG files a save makes of them; neither is another program's change.
 #[test]
 fn images_a_save_converts_are_not_reported_as_changed_by_another_program() {

@@ -1621,12 +1621,13 @@ pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
 /// the font was opened with: a UFO leaves out the alignment that opening worked out with it.
 pub fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: SaveFormat) -> Result<PreparedSave> {
     let own = crate::linked::unlinked(font);
-    let own = if format.is_native() { None } else { crate::kept_pages::for_file(&own) }.map_or(own, std::borrow::Cow::Owned);
     let (moved, dropped) = placed(&own, format).unzip();
     let font: &Font = moved.as_ref().unwrap_or(&own);
     let files_from = if format == SaveFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
     let converted = if format.is_ufo() { ufo_images_as_png(font, files_from) } else { None };
     let font: &Font = converted.as_ref().unwrap_or(font);
+    let kept = if format.is_native() { None } else { crate::kept_pages::for_file(&own, font) };
+    let font: &Font = kept.as_ref().unwrap_or(font);
     let stated = if format.is_ufo() { crate::stated_placement::as_stated(font, data) } else { None };
     let font: &Font = stated.as_ref().unwrap_or(font);
     // A command that saves a document prepared it, and named this; one that converts files did not.
