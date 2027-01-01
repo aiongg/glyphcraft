@@ -117,7 +117,7 @@ pub(super) fn switch_state(s: &Session, id: &str) -> Option<bool> {
         "path.editBackground" if s.tabs_are_the_windows() => None,
         "path.editBackground" => {
             let tab = s.edit_tabs().and_then(|t| t.strip().tab(t.current()?));
-            Some(tab.is_some_and(|t| t.payload.side == glyphcraft_model::LayerSide::Background))
+            Some(tab.is_some_and(|t| !t.payload.side.is_outline()))
         }
         _ => s.view_switches().get(crate::view_state::switch_key(id)?),
     }

@@ -540,8 +540,9 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
         }
     }
     if let Some(img) = l.info.image.as_ref().or_else(|| crate::shapedata::shown_image(l, c.format)) {
-        let crop = img.crop.unwrap_or_default();
-        if img.crop.is_some() || c.defaults(CROP) {
+        let shown = img.stored_crop();
+        let crop = shown.unwrap_or_default();
+        if shown.is_some() || c.defaults(CROP) {
             w.put(CROP, array(crop.iter().map(|v| number(*v)).collect()));
         }
         if img.locked || c.defaults(LOCKED) {

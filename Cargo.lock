@@ -3587,6 +3587,7 @@ dependencies = [
  "glyphcraft-plugins",
  "glyphcraft-proof",
  "glyphcraft-render",
+ "glyphcraft-scan",
  "glyphcraft-spacing",
  "glyphcraft-tables",
  "glyphcraft-textlayout",

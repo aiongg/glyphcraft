@@ -461,7 +461,8 @@ fn placed_images(
     warnings: &mut Vec<String>,
 ) -> Vec<(usize, usize, Rect)> {
     use glyphcraft_color::ColorLayerKind;
-    let assets = s.assets();
+    let Ok(font) = s.doc().map(|doc| Arc::clone(&doc.font)) else { return Vec::new() };
+    let (assets, pages) = (s.assets(), crate::scan_view::Pages::default());
     let mut known: HashMap<(&str, &str), Option<(usize, Rect)>> = HashMap::new();
     let mut bytes = 0usize;
     let mut out = Vec::new();
@@ -477,7 +478,7 @@ fn placed_images(
             let image = d.layer.info.image.as_ref()?;
             let path = image.path.as_deref()?;
             let id = format!("i{}", art.len());
-            match image_svg(assets.as_ref(), image, &assets.on_layer(&d.layer.master, path), &id) {
+            match image_svg((&font, &pages), assets.as_ref(), image, &assets.on_layer(&d.layer.master, path), &id) {
                 Ok((svg, reach)) if bytes.saturating_add(svg.len()) <= MAX_IMAGE_BYTES => {
                     bytes += svg.len();
                     art.push(VectorArt { name: None, svg });
@@ -500,17 +501,27 @@ fn placed_images(
     out
 }
 
-/// One placed image as SVG elements in font units (y up), with its crop and opacity, and where it reaches.
+/// One placed image as SVG elements in font units (y up), with its mask, adjustments and opacity, and where it reaches.
 fn image_svg(
+    (font, pages): (&Font, &crate::scan_view::Pages),
     assets: &dyn glyphcraft_color::AssetStore,
     image: &glyphcraft_model::Image,
     path: &str,
     id: &str,
 ) -> std::result::Result<(String, Rect), String> {
-    let bytes = assets.read(path).map_err(|e| e.to_string())?;
-    let pixels = glyphcraft_imagery::decode_rgba(&bytes, MAX_IMAGE_PIXELS).map_err(|e| e.to_string())?;
+    let mut image = std::borrow::Cow::Borrowed(image);
+    let pixels = if crate::scan_view::is_changed(font, &image) {
+        let opened = pages.open(assets, path, image.page.unwrap_or(1)).map_err(crate::scan_view::Unread::message)?;
+        let (pixels, transform) = crate::scan_view::finished(font, &image, &opened, MAX_IMAGE_PIXELS as f64)?;
+        let now = image.to_mut();
+        (now.transform, now.crop, now.mask) = (transform, None, None);
+        pixels
+    } else {
+        let bytes = assets.read(path).map_err(|e| e.to_string())?;
+        glyphcraft_imagery::decode_rgba(&bytes, MAX_IMAGE_PIXELS).map_err(|e| e.to_string())?
+    };
     let (w, h) = (f64::from(pixels.width), f64::from(pixels.height));
-    let geom = glyphcraft_tools::image::ImageGeom::new(image, Some((w, h)));
+    let geom = glyphcraft_tools::image::ImageGeom::new(&image, Some((w, h)));
     let shown = geom.visible().ok_or("its placement or crop leaves nothing to draw")?;
     let reach = geom.affine.transform_rect_bbox(shown);
     let c = geom.affine.as_coeffs();

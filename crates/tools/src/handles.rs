@@ -147,7 +147,7 @@ pub fn selected_paths(selection: &Selection) -> Vec<usize> {
 /// box without width or height has none. Positions come from the paths' bounds, curve extremes included, as the
 /// export computes them.
 pub fn gradient_knobs(layer: &Layer, selected: &[usize], side: LayerSide) -> Vec<GradientKnob> {
-    if side == LayerSide::Background || !layer.info.attrs.full_color {
+    if !side.is_outline() || !layer.info.attrs.full_color {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -283,7 +283,7 @@ pub fn image_targets(cx: &Context<'_>) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("glyph".into(), json!(cx.scene.glyph));
     m.insert("layer".into(), json!(cx.scene.layer_id));
-    if cx.scene.side == LayerSide::Background {
+    if !cx.scene.side.is_outline() {
         m.insert("side".into(), json!("background"));
     }
     m

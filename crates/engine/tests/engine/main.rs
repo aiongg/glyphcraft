@@ -338,6 +338,7 @@ mod sample_strings;
 mod save_as_own_ufos;
 mod save_beside;
 mod saved_references;
+mod scan_masks;
 mod script_metrics;
 mod script_modules;
 mod selection_edits;

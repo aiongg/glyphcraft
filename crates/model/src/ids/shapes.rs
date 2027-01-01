@@ -45,8 +45,8 @@ const MAX_NEAR: usize = 64;
 /// The documents that were opened so far.
 static DOCUMENTS: AtomicU32 = AtomicU32::new(0);
 
-/// Of a layer's outline, then of its background.
-type Both<T> = [T; 2];
+/// Of a layer's outline, then of its background, then of the masks of their images.
+type Both<T> = [T; 4];
 
 /// A side of a layer and an index in one of its lists.
 type Place = (usize, usize);
@@ -139,12 +139,12 @@ fn sides(layer: &Layer) -> Both<Side<'_>> {
     let info = &*layer.info;
     let front = Side { shapes: &layer.shapes, guides: &info.guides, notes: &info.annotations, hints: &info.hints };
     let back = info.background.as_ref().map(|b| Side { shapes: &b.shapes, guides: &b.guides, notes: &b.annotations, hints: &b.hints });
-    [front, back.unwrap_or_default()]
+    let mask = |side| Side { shapes: layer.mask_on(side).map_or(&[][..], |mask| &mask.shapes), ..Side::default() };
+    [front, back.unwrap_or_default(), mask(LayerSide::Mask), mask(LayerSide::BackgroundMask)]
 }
 
 fn paths<'a>(sides: &Both<Side<'a>>) -> impl Iterator<Item = &'a Path> + use<'a> {
-    let [front, back] = *sides;
-    front.shapes.iter().chain(back.shapes).filter_map(|shape| match shape {
+    (*sides).into_iter().flat_map(|side| side.shapes).filter_map(|shape| match shape {
         Shape::Path(path) => Some(path),
         _ => None,
     })
@@ -188,12 +188,18 @@ impl Numbers {
                 }
             }
         }
-        let Numbers { shapes: [front, back], nodes, guides: [guides, back_guides], notes: [notes, back_notes], hints: [hints, back_hints] } = self;
+        let Numbers {
+            shapes: [front, back, mask, back_mask],
+            nodes,
+            guides: [guides, back_guides, ..],
+            notes: [notes, back_notes, ..],
+            hints: [hints, back_hints, ..],
+        } = self;
         let mut nodes = nodes.into_iter();
         put_shapes(&mut layer.shapes, &front, &mut nodes);
         let info = &*layer.info;
         // Writing through the box of a layer that has none of this would make one.
-        if info.background.is_none() && guides.is_empty() && notes.is_empty() && hints.is_empty() {
+        if info.background.is_none() && guides.is_empty() && notes.is_empty() && hints.is_empty() && mask.is_empty() {
             return;
         }
         let info = &mut *layer.info;
@@ -205,6 +211,11 @@ impl Numbers {
             put(&mut b.guides, &back_guides);
             put(&mut b.annotations, &back_notes);
             put(&mut b.hints, &back_hints);
+        }
+        for (side, ids) in [(LayerSide::Mask, mask), (LayerSide::BackgroundMask, back_mask)] {
+            if let Some(mask) = layer.image_on_mut(side).and_then(|image| image.mask.as_mut()) {
+                put_shapes(&mut mask.shapes, &ids, &mut nodes);
+            }
         }
     }
 }
@@ -394,7 +405,7 @@ impl Ids {
         let mut found = Vec::new();
         for (nth, master) in font.masters.iter().enumerate().filter(|(_, master)| !master.guides.is_empty()) {
             let was = before.masters.iter().find(|was| was.id == master.id).map(|was| was.guides.as_slice()).unwrap_or_default();
-            let [ids, _] = self.number_list([master.guides.as_slice(), &[]], [was, &[]]);
+            let [ids, ..] = self.number_list([master.guides.as_slice(), &[], &[], &[]], [was, &[], &[], &[]]);
             if master.guides.iter().zip(&ids).any(|(guide, id)| guide.id != *id) {
                 found.push((nth, ids));
             }
@@ -417,7 +428,7 @@ impl Ids {
             .iter()
             .zip(&stay)
             .map(|(list, stay)| list.iter().zip(stay).map(|(one, stays)| if stays.is_some() { one.mark() } else { self.next_shape() }).collect());
-        [lists.next().unwrap_or_default(), lists.next().unwrap_or_default()]
+        std::array::from_fn(|_| lists.next().unwrap_or_default())
     }
 
     /// Makes the glyphs of `font`, which was read from a file or put together from states of the document, glyphs of the document
@@ -580,7 +591,7 @@ struct Nodes<'a> {
 impl<'a> Nodes<'a> {
     fn of(both: &Both<Side<'a>>) -> Nodes<'a> {
         let mut list = Vec::with_capacity(paths(both).map(|path| path.nodes.len()).sum());
-        let mut starts = [Vec::new(), Vec::new()];
+        let mut starts = Both::<Vec<usize>>::default();
         for (side, (one, starts)) in both.iter().zip(&mut starts).enumerate() {
             for (shape, of) in one.shapes.iter().enumerate() {
                 starts.push(list.len());
@@ -1124,12 +1135,12 @@ pub fn guides_before(was: &Layer, now: &Layer) -> Before {
 
 /// [`hints_before`] for the guides of a master.
 pub fn master_guides_before(was: &[Guide], now: &[Guide]) -> Vec<Option<usize>> {
-    let [found, _] = before([was, &[]], [now, &[]]);
+    let [found, ..] = before([was, &[], &[], &[]], [now, &[], &[], &[]]);
     found.into_iter().map(|there| there.map(|(_, at)| at)).collect()
 }
 
 fn before<T: Marked>(was: Both<&[T]>, now: Both<&[T]>) -> Before {
-    let mut found: Before =
+    let mut found: Both<Vec<Option<(LayerSide, usize)>>> =
         stay(now, was, &known(was)).map(|list| list.into_iter().map(|there| there.map(|(side, at)| (side_of(side), at))).collect());
     for (side, found) in found.iter_mut().enumerate() {
         let (Some(now), Some(was)) = (now.get(side), was.get(side)) else { continue };
@@ -1141,18 +1152,27 @@ fn before<T: Marked>(was: Both<&[T]>, now: Both<&[T]>) -> Before {
             }
         }
     }
-    found
+    // A mask has none of what is asked for.
+    let [front, back, ..] = found;
+    [front, back]
 }
 
 fn nth(side: LayerSide) -> usize {
     match side {
         LayerSide::Foreground => 0,
         LayerSide::Background => 1,
+        LayerSide::Mask => 2,
+        LayerSide::BackgroundMask => 3,
     }
 }
 
 fn side_of(nth: usize) -> LayerSide {
-    if nth == 0 { LayerSide::Foreground } else { LayerSide::Background }
+    match nth {
+        0 => LayerSide::Foreground,
+        1 => LayerSide::Background,
+        2 => LayerSide::Mask,
+        _ => LayerSide::BackgroundMask,
+    }
 }
 
 impl Layer {

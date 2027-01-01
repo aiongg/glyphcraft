@@ -12,7 +12,7 @@ use glyphcraft_plist::{Num, Value};
 use serde::{Deserialize, Serialize};
 
 use crate::rare::{Rare, RareDefault};
-use crate::{Anchor, ColorLabel, Extra, Family, Guide, MetricsKeys, PerAxis, Shape, ShapeId, Transform, UserData};
+use crate::{Adjustment, Anchor, ColorLabel, Extra, Family, Guide, Mask, MetricsKeys, PerAxis, Shape, ShapeId, Transform, UserData};
 
 /// A layer's data beyond its id, master, width, shapes and anchors.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -250,13 +250,29 @@ pub struct Image {
     /// The image file, relative to the source (a UFO's `images/` folder holds it by name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The page of a PDF, from 1; the first one where there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
     /// Where the image is drawn: decomposed as format versions 3 and 4 write it, or a matrix as
     /// version 2 and UFO write it.
     #[serde(default)]
     pub transform: Transform,
-    /// The part of the image shown: x, y, width and height in image pixels.
+    /// The part of the image shown: x, y, width and height in image pixels. Only an image that is exported
+    /// ([`crate::Layer::exports_image`]) has one; any other has a mask.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<[f64; 4]>,
+    /// What of the image shows, in font units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<Mask>,
+    /// The page it lies on, when that has adjustments: the id of a [`crate::ScanPage`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<String>,
+    /// The adjustments of the page that have other values, or are hidden, for this image alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own: Vec<Adjustment>,
+    /// What stays in place when the page is straightened, in font units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot: Option<(f64, f64)>,
     /// Opacity in the editor, in percent (the reference's default is 50).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<f64>,
@@ -268,10 +284,15 @@ pub struct Image {
 
 impl PartialEq for Image {
     fn eq(&self, other: &Self) -> bool {
-        let Self { id: _, path, transform, crop, alpha, locked, extra } = self;
+        let Self { id: _, path, page, transform, crop, mask, scan, own, pivot, alpha, locked, extra } = self;
         *path == other.path
             && *transform == other.transform
+            && *page == other.page
             && *crop == other.crop
+            && *mask == other.mask
+            && *scan == other.scan
+            && *own == other.own
+            && *pivot == other.pivot
             && *alpha == other.alpha
             && *locked == other.locked
             && *extra == other.extra
@@ -356,6 +377,7 @@ fn check_content(guides: &[Guide], hints: &[Hint], annotations: &[Annotation], i
         if !numbers.into_iter().all(f64::is_finite) {
             return Err("an image's placement, crop or alpha is not a number".into());
         }
+        crate::scan::check_image(i)?;
     }
     Ok(())
 }

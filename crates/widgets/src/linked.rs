@@ -140,7 +140,7 @@ impl Linked {
         let step = |line: &Line| {
             let nodes = if self.is_linked() { &line.linked } else { &line.on };
             let mut params = json!({ "glyph": glyph, "layer": layer, "guides": [line.guide], "nodes": nodes });
-            if let Some(params) = params.as_object_mut().filter(|_| side == LayerSide::Background) {
+            if let Some(params) = params.as_object_mut().filter(|_| !side.is_outline()) {
                 params.insert("side".to_owned(), json!(side.as_str()));
             }
             (!nodes.is_empty()).then(|| json!({ "command": command, "params": params }))

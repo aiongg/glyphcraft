@@ -181,7 +181,7 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     let other = match open.side {
         LayerSide::Foreground if open.layer.is_background_layer() => cx.letters.outline(open.doc, &open.glyph.name, &open.master.id),
         LayerSide::Foreground => background(open, &open.layer.id).filter(|_| cx.is_on(BACKGROUND)),
-        LayerSide::Background => cx.letters.outline(open.doc, &open.glyph.name, &open.layer.id),
+        LayerSide::Background | LayerSide::Mask | LayerSide::BackgroundMask => cx.letters.outline(open.doc, &open.glyph.name, &open.layer.id),
     };
     // Behind a further background lies the one the letter holds itself, too.
     let held = Some(&open.master.id).filter(|_| open.layer.is_background_layer() && cx.is_on(BACKGROUND));

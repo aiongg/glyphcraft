@@ -191,7 +191,7 @@ impl Own {
 macro_rules! each_part {
     ($plain:ident, $shared:ident) => {
         $plain!(source, family_name, units_per_em, version_major, version_minor, axes, metrics, stems, numbers, note);
-        $shared!(masters, instances, info, kerning, features, groups, display_strings, files, bitmap_strikes, extra);
+        $shared!(masters, instances, info, kerning, features, groups, display_strings, files, bitmap_strikes, scans, extra);
     };
 }
 

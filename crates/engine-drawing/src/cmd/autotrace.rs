@@ -3,15 +3,15 @@
 //!
 //! The image file is read through the session's asset store and decoded within the trace's
 //! 64-megapixel limit; a PDF's first page is drawn to pixels first. Its pixels map into the glyph through the image's transform, counted from
-//! the image's bottom-left corner, so the outline lands where the image is drawn; a crop limits
-//! the trace to the part shown. The contours are added after the layer's shapes, rounded to the
+//! the image's bottom-left corner, so the outline lands where the image is drawn. An image with a mask or adjustments is
+//! traced as it shows ([`crate::scan_view`]). The contours are added after the layer's shapes, rounded to the
 //! font's grid. Images are decoded and traced before the edit, which then applies every glyph's
 //! result as one undo step.
 
-use glyphcraft_color::{AssetError, AssetStore};
-use glyphcraft_geom::{Affine, BezPath, Point, Vec2, round_point};
+use glyphcraft_color::AssetStore;
+use glyphcraft_geom::{BezPath, Point, Vec2, round_point};
 use glyphcraft_model::{Font, Image, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Metrics, Node, NodeKind, Path, Shape, metric};
-use glyphcraft_pathops::trace::{self, Bitmap, TraceOptions};
+use glyphcraft_pathops::trace::{self, TraceOptions};
 use glyphcraft_pathops::{Contour, contours_from_bez};
 use glyphcraft_scan::Picture;
 use glyphcraft_scan::outline::{self, Scale, Settings};
@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use super::common::grid;
 use super::*;
 use crate::params::{Params, TargetKind};
+use crate::scan_view::{self, Pages, Unread};
 
 /// Most degrees between the directions into and out of an on-curve node for it to be smooth.
 /// Looser than an exact join because handles are rounded to the grid.
@@ -40,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autotrace Image",
             ["Glyph", "Images"],
             None,
-            "{glyphs?: [names] (default: every glyph whose layer has an image), layer?: id (default: the first master's layer), threshold?: number (above 0 and below 1, default 0.5), smoothness?: number (0 to 1, default 0.25), speck?: number (0 or more, in square pixels, default 2.5), removeImage?: bool (default false), picture?: id of the layer whose image is traced (default: `layer`, or without an image there the first shown background behind it that has one)} trace a placed image into outlines on `layer`. A pixel darker than `threshold` is ink (0 is white, 1 black; transparent pixels count as white). Higher `smoothness` keeps fewer corners and fits curves more loosely. The contours are added to the layer's paths where the image is drawn, rounded to the grid; a crop limits the trace to the part shown, and specks smaller than `speck` are dropped. `removeImage` then removes each unlocked image. A placed PDF's first page is drawn at 4 pixels per point, or fewer to stay within 64 megapixels; other images over 64 megapixels and traces of more than 100,000 contours are refused. Glyphs that cannot be traced are listed with the reason, and the call fails when none can → {traced: [{glyph, layer, contours, imageRemoved}], skipped: [{glyph, layer, reason}]}",
+            "{glyphs?: [names] (default: every glyph whose layer has an image), layer?: id (default: the first master's layer), threshold?: number (above 0 and below 1, default 0.5), smoothness?: number (0 to 1, default 0.25), speck?: number (0 or more, in square pixels, default 2.5), removeImage?: bool (default false), picture?: id of the layer whose image is traced (default: `layer`, or without an image there the first shown background behind it that has one)} trace a placed image into outlines on `layer`. A pixel darker than `threshold` is ink (0 is white, 1 black; transparent pixels count as white). Higher `smoothness` keeps fewer corners and fits curves more loosely. The contours are added to the layer's paths where the image is drawn, rounded to the grid; a mask limits the trace to the part shown, the adjustments of the image that are not hidden count, and specks smaller than `speck` are dropped. `removeImage` then removes each unlocked image. A placed PDF's first page is drawn at 4 pixels per point, or fewer to stay within 64 megapixels; other images over 64 megapixels and traces of more than 100,000 contours are refused. Glyphs that cannot be traced are listed with the reason, and the call fails when none can → {traced: [{glyph, layer, contours, imageRemoved}], skipped: [{glyph, layer, reason}]}",
             has_doc,
             autotrace
         )
@@ -79,7 +80,7 @@ fn traced_outline(s: &mut Session, value: &Value) -> Result<Value> {
     let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("no glyph `{name}`")))?;
     let layer = glyph.layers.iter().find(|l| l.id == layer_id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer_id}`")))?;
     let Some(picture) = glyph.picture_layer(layer) else { return Err(p.bad("the layer has no image")) };
-    let traced = trace_layer(s.assets().as_ref(), picture, &options, (grid(font), cap_height(font, &picture.master)));
+    let traced = trace_layer(&Source { font, store: s.assets().as_ref(), pages: &Pages::default() }, picture, &options);
     crate::work::check()?;
     let paths = match traced {
         Ok(paths) => paths,
@@ -119,6 +120,22 @@ impl Untraced {
     }
 }
 
+impl From<Unread> for Untraced {
+    fn from(why: Unread) -> Untraced {
+        match why {
+            Unread::Unreadable(why) => Untraced::Unreadable(why),
+            Unread::TooLarge(why) => Untraced::TooDetailed(why),
+        }
+    }
+}
+
+/// What the images are traced from.
+struct Source<'a> {
+    font: &'a Font,
+    store: &'a dyn AssetStore,
+    pages: &'a Pages,
+}
+
 /// One glyph's traced paths, waiting for the edit.
 struct Traced {
     glyph: String,
@@ -148,25 +165,34 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
     if names.is_empty() {
         return Err(p.bad(format!("no glyph has an image on layer `{layer_id}`")));
     }
-    let step = grid(font);
-    let store = s.assets();
+    let (store, pages) = (s.assets(), Pages::default());
+    let source = Source { font, store: store.as_ref(), pages: &pages };
     let mut done: Vec<Traced> = Vec::new();
     let mut skipped: Vec<Value> = Vec::new();
-    for name in &names {
+    // The letters of one page follow each other: it is read once.
+    let mut found: Vec<(usize, std::result::Result<(Vec<Path>, String), String>)> = Vec::with_capacity(names.len());
+    let mut order: Vec<(Option<(&str, Option<u32>)>, usize)> =
+        names.iter().enumerate().map(|(at, name)| (page_of(font, name, &layer_id), at)).collect();
+    order.sort();
+    for (_, at) in order {
         crate::work::check()?;
+        let Some(name) = names.get(at) else { continue };
         let Some(glyph) = font.glyph(name) else { continue };
         let reason = if glyph.info.locked {
             Err("the glyph is locked".to_string())
         } else if let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) {
             let named = named.as_ref().and_then(|id| glyph.layers.iter().find(|l| l.id == *id && l.info.image.is_some()));
             let picture = named.or_else(|| glyph.picture_layer(layer)).unwrap_or(layer);
-            trace_layer(store.as_ref(), picture, &options, (step, cap_height(font, &picture.master)))
-                .map(|paths| (paths, picture.id.clone()))
-                .map_err(Untraced::message)
+            trace_layer(&source, picture, &options).map(|paths| (paths, picture.id.clone())).map_err(Untraced::message)
         } else {
             Err("the glyph has no such layer".to_string())
         };
-        match reason {
+        found.push((at, reason));
+    }
+    found.sort_by_key(|(at, _)| *at);
+    for (at, found) in found {
+        let Some(name) = names.get(at) else { continue };
+        match found {
             Ok((paths, picture)) => done.push(Traced { glyph: name.clone(), paths, picture }),
             Err(reason) => skipped.push(json!({"glyph": name, "layer": layer_id, "reason": reason})),
         }
@@ -200,6 +226,13 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
     Ok(json!({"traced": traced, "skipped": skipped}))
 }
 
+/// The file and the page the image of a glyph shows.
+fn page_of<'f>(font: &'f Font, name: &str, layer: &str) -> Option<(&'f str, Option<u32>)> {
+    let glyph = font.glyph(name)?;
+    let image = glyph.picture_layer(glyph.layers.iter().find(|l| l.id == layer)?)?.info.image.as_ref()?;
+    Some((image.path.as_deref()?, image.page))
+}
+
 /// The height of the capitals of a master, which is the size of the type an image is traced as.
 fn cap_height(font: &Font, master: &str) -> f64 {
     let value = font.masters.iter().find(|m| m.id == master).and_then(|m| {
@@ -209,10 +242,9 @@ fn cap_height(font: &Font, master: &str) -> f64 {
     value.unwrap_or_else(|| Metrics::defaults(font.source.format, font.units_per_em).cap_height)
 }
 
-/// The outline of the bitmap in its own pixels, y up; `type_px` is the height of the type in them.
-fn outline_of(bitmap: &Bitmap, type_px: f64, options: &TraceOptions) -> std::result::Result<Vec<BezPath>, glyphcraft_scan::Error> {
-    let picture = Picture::new(bitmap.width(), bitmap.height(), bitmap.darkness().to_vec())?;
-    let type_px = type_px.min(MOST_TYPE_PER_HEIGHT * f64::from(bitmap.height())).clamp(2.0, 1e5);
+/// The outline of the picture in its own pixels, y up; `type_px` is the height of the type in them.
+fn outline_of(picture: &Picture, type_px: f64, options: &TraceOptions) -> std::result::Result<Vec<BezPath>, glyphcraft_scan::Error> {
+    let type_px = type_px.min(MOST_TYPE_PER_HEIGHT * f64::from(picture.height())).clamp(2.0, 1e5);
     // Smoothness 0.25, the default, is the outline tracing's own tolerance and corner angle.
     let loose = 0.5 + 2.0 * options.smoothness;
     let settings = Settings {
@@ -223,13 +255,13 @@ fn outline_of(bitmap: &Bitmap, type_px: f64, options: &TraceOptions) -> std::res
         ..Settings::default()
     };
     let scale = Scale { type_px, type_units: type_px, origin: Point::ZERO };
-    Ok(outline::trace(&picture, &scale, &settings, &|| crate::work::check().is_err())?.paths)
+    Ok(outline::trace(picture, &scale, &settings, &|| crate::work::check().is_err())?.paths)
 }
 
 /// The traced paths of `layer`'s image, or why there are none.
-fn trace_layer(store: &dyn AssetStore, layer: &Layer, options: &TraceOptions, (step, cap): (f64, f64)) -> std::result::Result<Vec<Path>, Untraced> {
+fn trace_layer(source: &Source<'_>, layer: &Layer, options: &TraceOptions) -> std::result::Result<Vec<Path>, Untraced> {
     let image = layer.info.image.as_ref().ok_or_else(|| Untraced::Unreadable("the layer has no image".into()))?;
-    let paths = trace_image(store, (image, &layer.master), options, (step, cap))?;
+    let paths = trace_image(source, (image, &layer.master), options)?;
     if paths.is_empty() {
         return Err(Untraced::Empty);
     }
@@ -248,39 +280,24 @@ fn trace_layer(store: &dyn AssetStore, layer: &Layer, options: &TraceOptions, (s
     Ok(paths)
 }
 
-/// `image`, of a layer of `master`, traced and placed in the glyph, as closed paths rounded to `step`.
-fn trace_image(
-    store: &dyn AssetStore,
-    (image, master): (&Image, &str),
-    options: &TraceOptions,
-    (step, cap): (f64, f64),
-) -> std::result::Result<Vec<Path>, Untraced> {
+/// `image`, of a layer of `master`, traced and placed in the glyph, as closed paths rounded to the grid.
+fn trace_image(source: &Source<'_>, (image, master): (&Image, &str), options: &TraceOptions) -> std::result::Result<Vec<Path>, Untraced> {
+    let (step, cap) = (grid(source.font), cap_height(source.font, master));
     let unreadable = Untraced::Unreadable;
     let detailed = Untraced::TooDetailed;
     let file = image.path.as_deref().ok_or_else(|| unreadable("the image names no file".into()))?;
-    let bytes = store.read(&store.on_layer(master, file)).map_err(|e| match e {
-        AssetError::TooLarge { .. } => detailed(e.to_string()),
-        _ => unreadable(e.to_string()),
-    })?;
-    let pixels = glyphcraft_imagery::sniff(&bytes).map_or(0, |info| u64::from(info.width) * u64::from(info.height));
-    let decoded =
-        super::image::decode_pixels(&bytes, trace::MAX_PIXELS).map_err(|e| if pixels > trace::MAX_PIXELS { detailed(e) } else { unreadable(e) })?;
-    drop(bytes);
-    let (rgba, unit) = (decoded.image, decoded.units_per_pixel);
-    let mut bitmap = Bitmap::from_rgba(rgba.width, rgba.height, &rgba.pixels).map_err(|e| unreadable(e.to_string()))?;
-    drop(rgba);
-    // A PDF is drawn at several pixels per point, and its crop is in points.
-    let mut place = image.transform.affine() * Affine::scale(unit);
-    let crop = image.crop.map(|c| c.map(|v| v / unit));
-    if let Some((x, y, w, h)) = crop.and_then(|c| crop_box(c, bitmap.width(), bitmap.height())) {
-        bitmap = bitmap.cropped(x, y, w, h).map_err(|e| unreadable(e.to_string()))?;
-        place *= Affine::translate((f64::from(x), f64::from(y)));
-    }
+    let opened = source.pages.open(source.store, &source.store.on_layer(master, file), image.page.unwrap_or(1))?;
+    let look = scan_view::look(source.font, image, opened.scan.size(), opened.unit)
+        .ok_or_else(|| unreadable("the image is placed so that nothing of it can be seen".into()))?;
+    let (part, by) = look.part(&opened.scan, f64::MAX).map_err(unreadable)?;
+    let picture = part.ink().map_err(|e| unreadable(e.to_string()))?;
+    let place = scan_view::placed(image.transform, &part, by, opened.scan.size().1, opened.unit).affine();
+    drop(part);
     // Reading a large picture takes a while, and tracing it a while more.
     crate::work::check().map_err(|e| unreadable(e.to_string()))?;
     let per_pixel = place.determinant().abs().sqrt();
-    let type_px = if per_pixel > 0.0 { cap.abs() / per_pixel } else { f64::from(bitmap.height()) };
-    let traced = outline_of(&bitmap, type_px, options).map_err(|e| detailed(e.to_string()))?;
+    let type_px = if per_pixel > 0.0 { cap.abs() / per_pixel } else { f64::from(picture.height()) };
+    let traced = outline_of(&picture, type_px, options).map_err(|e| detailed(e.to_string()))?;
     // A mirroring transform turns every contour round; turn them back.
     let mirrored = place.determinant() < 0.0;
     let mut out = Vec::new();
@@ -293,18 +310,6 @@ fn trace_image(
         }
     }
     Ok(out)
-}
-
-/// A crop rectangle `[x, y, width, height]` (image pixels from the bottom-left) as whole pixels
-/// within a `width × height` image: the pixels it touches. `None` when it is not usable.
-fn crop_box([x, y, w, h]: [f64; 4], width: u32, height: u32) -> Option<(u32, u32, u32, u32)> {
-    if ![x, y, w, h].iter().all(|v| v.is_finite()) || w <= 0.0 || h <= 0.0 {
-        return None;
-    }
-    let clamp = |v: f64, max: u32| v.clamp(0.0, f64::from(max)) as u32;
-    let (x0, y0) = (clamp(x.floor(), width), clamp(y.floor(), height));
-    let (x1, y1) = (clamp((x + w).ceil(), width), clamp((y + h).ceil(), height));
-    (x1 > x0 && y1 > y0).then_some((x0, y0, x1 - x0, y1 - y0))
 }
 
 fn node_kind(k: glyphcraft_pathops::NodeKind) -> NodeKind {
@@ -365,19 +370,5 @@ fn mark_smooth(nodes: &mut [Node]) {
             continue;
         }
         node.smooth = a.cross(b).atan2(a.dot(b)).abs().to_degrees() <= SMOOTH_DEGREES;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn crops_cover_the_pixels_they_touch_within_the_image() {
-        assert_eq!(crop_box([10.5, 0.0, 20.0, 5.2], 100, 50), Some((10, 0, 21, 6)));
-        assert_eq!(crop_box([-5.0, 40.0, 500.0, 500.0], 100, 50), Some((0, 40, 100, 10)));
-        assert_eq!(crop_box([200.0, 0.0, 5.0, 5.0], 100, 50), None);
-        assert_eq!(crop_box([0.0, 0.0, f64::NAN, 5.0], 100, 50), None);
-        assert_eq!(crop_box([0.0, 0.0, -5.0, 5.0], 100, 50), None);
     }
 }

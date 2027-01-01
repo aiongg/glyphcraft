@@ -619,6 +619,7 @@ fn read_font(mut root: Dict) -> Result<Font> {
         kerning: Arc::new(kerning),
         files: Arc::default(),
         bitmap_strikes: Arc::default(),
+        scans: Arc::default(),
         extra: Arc::new(with_v2_keys(into_extra(root), v2_keys)),
     })
 }

@@ -170,7 +170,11 @@ impl<'a> Side<'a> {
         if own.info.background.is_some() {
             own.info.background = None;
         }
-        if side == LayerSide::Background {
+        // A mask has no components.
+        if side.is_mask() {
+            return None;
+        }
+        if !side.is_outline() {
             let b = layer.info.background.as_ref()?;
             own.shapes.clone_from(&b.shapes);
             own.info.hints.clone_from(&b.hints);
@@ -331,9 +335,9 @@ impl Cut<'_> {
 /// Puts the strokes in `cuts`, each with the side it is of, as outlines where they need it, on the same side of all the layers of a
 /// glyph at once, so that these stay alike.
 fn outline_cuts<'c, 'a: 'c>(cuts: impl IntoIterator<Item = (LayerSide, &'c mut Cut<'a>)>, warnings: &mut Vec<String>) -> Result<()> {
-    let mut sets: BTreeMap<(&str, bool), Vec<(&str, &mut Vec<Shape>)>> = BTreeMap::new();
+    let mut sets: BTreeMap<(&str, LayerSide), Vec<(&str, &mut Vec<Shape>)>> = BTreeMap::new();
     for (side, cut) in cuts {
-        sets.entry((cut.side.glyph, side == LayerSide::Background)).or_default().push((&cut.side.place, &mut cut.shapes));
+        sets.entry((cut.side.glyph, side)).or_default().push((&cut.side.place, &mut cut.shapes));
     }
     let mut call = CallBudget::new();
     for ((glyph, _), mut layers) in sets {

@@ -20,7 +20,7 @@ pub fn on_side(layer: &Layer, side: LayerSide) -> Cow<'_, Layer> {
         return Cow::Borrowed(layer);
     }
     let mut view = layer.clone();
-    view.shapes = layer.info.background.as_ref().map(|behind| behind.shapes.clone()).unwrap_or_default();
+    view.shapes = layer.parts(side).shapes.to_vec();
     Cow::Owned(view)
 }
 
@@ -273,7 +273,8 @@ impl Targets {
     pub fn parse(p: &Params) -> Result<Self> {
         let mut t = Self::new(p.command(), p.str("glyph")?, p.opt_str("layer")?.map(str::to_string));
         if let Some(side) = p.opt_str("side")? {
-            t.side = LayerSide::parse(side).ok_or_else(|| p.bad(format!("`side` must be \"foreground\" or \"background\", got \"{side}\"")))?;
+            t.side = LayerSide::parse(side)
+                .ok_or_else(|| p.bad(format!("`side` must be \"foreground\", \"background\", \"mask\" or \"backgroundMask\", got \"{side}\"")))?;
         }
         t.points = list(p, "points", pair)?;
         t.segments = list(p, "segments", pair)?;
@@ -326,6 +327,9 @@ impl Targets {
         let id = self.layer_id(font)?;
         let layer = glyph.layers.iter().find(|l| l.id == id).ok_or_else(|| self.bad(format!("glyph `{}` has no layer `{id}`", self.glyph)))?;
         let master = font.master(&layer.master)?;
+        if self.side.is_mask() && layer.mask_on(self.side).is_none() {
+            return Err(self.bad(format!("the image on layer `{id}` of glyph `{}` has no mask", self.glyph)));
+        }
         let parts = layer.parts(self.side);
         self.check(parts, master)?;
         Ok(ResolvedTargets { glyph, layer, master, parts })
@@ -389,10 +393,20 @@ impl Targets {
         f(layer)
     }
 
-    /// [`Targets::edit_layer`] on the addressed side: for the background its shapes are those of the layer while `f` runs.
+    /// [`Targets::edit_layer`] on the addressed side: for any other than the outline its shapes are those of the layer while `f` runs.
     pub fn edit_side<T>(&self, font: &mut Font, f: impl FnOnce(&mut Layer) -> Result<T>) -> Result<T> {
         if self.side == LayerSide::Foreground {
             return self.edit_layer(font, f);
+        }
+        if self.side.is_mask() {
+            return self.edit_layer(font, |layer| {
+                let front = std::mem::take(&mut layer.shapes);
+                layer.shapes = std::mem::take(layer.parts_mut(self.side).shapes);
+                let out = f(layer);
+                let mask = std::mem::replace(&mut layer.shapes, front);
+                *layer.parts_mut(self.side).shapes = mask;
+                out
+            });
         }
         self.edit_layer(font, |layer| {
             let mut behind = layer.info.background.take().unwrap_or_default();
@@ -404,7 +418,7 @@ impl Targets {
         })
     }
 
-    /// The target object as JSON: `glyph`, `layer`, `side` when it is the background, and each
+    /// The target object as JSON: `glyph`, `layer`, `side` when it is not the outline, and each
     /// list that is not empty. Commands that change structure return this as `selection`.
     pub fn to_json(&self) -> Value {
         let mut m = Map::new();
@@ -412,7 +426,7 @@ impl Targets {
         if let Some(l) = &self.layer {
             m.insert("layer".into(), json!(l));
         }
-        if self.side == LayerSide::Background {
+        if !self.side.is_outline() {
             m.insert("side".into(), json!(self.side.as_str()));
         }
         let pairs = |v: &[(usize, usize)]| Value::Array(v.iter().map(|(s, n)| json!([s, n])).collect());

@@ -1116,7 +1116,7 @@ fn set_thickness(s: &mut Session, v: &Value) -> Result<Value> {
 /// `guide.setThickness` with `toHint`: takes the band off guide `r` and adds the stem hint that
 /// covers it, as one undo step.
 fn band_to_hint(s: &mut Session, p: &Params, t: &Targets, r: GuideRef) -> Result<Value> {
-    if r.scope == GuideScope::Global || t.side == LayerSide::Background {
+    if r.scope == GuideScope::Global || !t.side.is_outline() {
         return Err(p.bad("`toHint` takes a local guide of the foreground: a hint belongs to one layer's outline"));
     }
     let font = s.font()?;

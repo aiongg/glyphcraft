@@ -172,7 +172,7 @@ fn describe_smart(s: &mut Session, v: &Value) -> Result<Value> {
     let model = describe::smart_model(font, &r.glyph.name, r.layer, t.side, &shapes).unwrap_or_else(|| SmartModel {
         glyph: r.glyph.name.clone(),
         layer: r.layer.id.clone(),
-        background: t.side == LayerSide::Background,
+        background: !t.side.is_outline(),
         ..SmartModel::default()
     });
     let (handles, sizes) = if t.side == LayerSide::Foreground {

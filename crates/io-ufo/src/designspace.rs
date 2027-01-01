@@ -713,6 +713,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         note: note.unwrap_or_default(),
         files: Arc::new(FileStore(files)),
         bitmap_strikes: Arc::default(),
+        scans: Arc::default(),
         extra: Arc::new(extra),
     };
     if names_origin(&font, &default_id) {

@@ -110,7 +110,7 @@ fn relink_reaches_every_image_of_a_file_as_one_step() {
         assert_eq!(image.path.as_deref(), Some("../new/page again.png"));
         assert_eq!(scale(&image), (old.0 / 2.0, old.1 / 2.0));
     }
-    assert_eq!(image(&s, "a", "foreground").crop, Some([2.0, 4.0, 4.0, 2.0]));
+    assert_eq!(image(&s, "a", "foreground").stored_crop(), Some([2.0, 4.0, 4.0, 2.0]));
     assert_eq!(states(&mut s), [ok("page again.png")]);
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(*s.font().unwrap(), before);
@@ -166,7 +166,7 @@ fn a_file_that_changed_is_told_and_taken_in_by_update() {
     assert_eq!(states(&mut s), [("page.png".to_owned(), "changed".to_owned())]);
     run(&mut s, "links.update", json!({}));
     let now = image(&s, "a", "foreground");
-    assert_eq!((now.crop, scale(&now)), (Some([2.0, 2.0, 4.0, 4.0]), (old.0 / 2.0, old.1 / 2.0)));
+    assert_eq!((now.stored_crop(), scale(&now)), (Some([2.0, 2.0, 4.0, 4.0]), (old.0 / 2.0, old.1 / 2.0)));
     assert_eq!(states(&mut s), [ok("page.png")]);
 }
 

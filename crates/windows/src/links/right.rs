@@ -223,7 +223,7 @@ fn cells(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, row: &Row, (small, l
 /// The part of the picture that the glyph shows, whole and as large as fits `room`.
 fn part(ui: &Ui, room: Rect, image: &Image, texture: &TextureHandle, size: [u32; 2]) {
     let [wide, high] = size.map(|side| f64::from(side.max(1)));
-    let [x, y, w, h] = image.crop.unwrap_or([0.0, 0.0, wide, high]);
+    let [x, y, w, h] = image.shown_crop().unwrap_or([0.0, 0.0, wide, high]);
     let (x0, y0, x1, y1) = (x.max(0.0), y.max(0.0), (x + w).min(wide), (y + h).min(high));
     let (w, h) = (x1 - x0, y1 - y0);
     if !(w > 0.0 && h > 0.0) {

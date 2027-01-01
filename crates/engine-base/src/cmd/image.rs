@@ -1,7 +1,7 @@
 //! Part of `cmd::image`: what more than one area uses of it.
 
 use glyphcraft_color::AssetStore;
-use glyphcraft_geom::{Point, Rect, Vec2};
+use glyphcraft_geom::{Point, Rect, Shape as _, Vec2};
 use glyphcraft_imagery::{self as imagery, ImageFormat};
 use glyphcraft_model::{Image, Layer, LayerSide, MAX_COORDINATE, Transform};
 
@@ -18,22 +18,19 @@ pub(crate) const PDF_PIXELS_PER_POINT: f64 = 4.0;
 
 /// The image a command addresses on `layer`.
 pub fn image_of(layer: &Layer, side: LayerSide) -> Option<&Image> {
-    match side {
-        LayerSide::Foreground => layer.info.image.as_ref(),
-        LayerSide::Background => layer.info.background.as_ref()?.image.as_ref(),
-    }
+    layer.image_on(side)
 }
 
 /// Where the addressed image is stored, for placing or editing it.
 pub fn image_slot(layer: &mut Layer, side: LayerSide) -> &mut Option<Image> {
     match side {
-        LayerSide::Foreground => &mut layer.info.image,
-        LayerSide::Background => &mut layer.info.background.get_or_insert_with(Default::default).image,
+        LayerSide::Foreground | LayerSide::Mask => &mut layer.info.image,
+        LayerSide::Background | LayerSide::BackgroundMask => &mut layer.info.background.get_or_insert_with(Default::default).image,
     }
 }
 
 pub fn no_image(p: &Params, t: &Targets) -> EngineError {
-    let side = if t.side == LayerSide::Background { " background" } else { "" };
+    let side = if !t.side.of_image().is_outline() { " background" } else { "" };
     p.bad(format!("layer `{}` of glyph `{}` has no{side} image", t.layer.as_deref().unwrap_or_default(), t.glyph))
 }
 
@@ -66,6 +63,11 @@ pub struct Probe {
 }
 
 pub fn probe(store: &dyn AssetStore, path: Option<&str>) -> Probe {
+    probe_page(store, path, 1)
+}
+
+/// [`probe`], with the size of page `page` of a PDF.
+pub fn probe_page(store: &dyn AssetStore, path: Option<&str>, page: u32) -> Probe {
     let Some(path) = path else {
         return Probe { resolved: false, format: ImageFormat::Other, pixels: None, problem: Some("the image names no file".into()) };
     };
@@ -74,7 +76,7 @@ pub fn probe(store: &dyn AssetStore, path: Option<&str>) -> Probe {
         Err(e) => Probe { resolved: false, format: guess, pixels: None, problem: Some(e.to_string()) },
         Ok(bytes) => match imagery::sniff(&bytes) {
             Err(e) => Probe { resolved: true, format: guess, pixels: None, problem: Some(e.to_string()) },
-            Ok(info) if info.format == ImageFormat::Pdf => match pdf_size(&bytes) {
+            Ok(info) if info.format == ImageFormat::Pdf => match pdf_page_size(&bytes, page) {
                 Ok(size) => Probe { resolved: true, format: info.format, pixels: Some(size), problem: None },
                 Err(e) => Probe { resolved: true, format: info.format, pixels: None, problem: Some(e) },
             },
@@ -91,9 +93,20 @@ pub fn probe(store: &dyn AssetStore, path: Option<&str>) -> Probe {
 /// A PDF's first page size in whole points, the size Edit View draws it at: what a PDF has in
 /// place of a pixel size.
 pub fn pdf_size(bytes: &[u8]) -> std::result::Result<(u32, u32), String> {
-    let (w, h) = glyphcraft_io_pdf::page_size(bytes).map_err(|e| format!("the PDF page cannot be read: {e}"))?;
+    pdf_page_size(bytes, 1)
+}
+
+/// [`pdf_size`] of page `page`, from 1.
+pub fn pdf_page_size(bytes: &[u8], page: u32) -> std::result::Result<(u32, u32), String> {
+    let size = if page <= 1 { glyphcraft_io_pdf::page_size(bytes) } else { glyphcraft_io_pdf::page_size_at(bytes, page as usize - 1) };
+    let (w, h) = size.map_err(|e| no_page(&e, page).unwrap_or_else(|| format!("the PDF page cannot be read: {e}")))?;
     let side = |v: f64| v.round().clamp(1.0, f64::from(u32::MAX)) as u32;
     Ok((side(w), side(h)))
+}
+
+/// What to say where a PDF has pages, but not as many.
+fn no_page(e: &glyphcraft_io_pdf::PdfError, page: u32) -> Option<String> {
+    (page > 1 && *e == glyphcraft_io_pdf::PdfError::NoPage).then(|| format!("the PDF has no page {page}"))
 }
 
 pub fn format_name(f: ImageFormat) -> &'static str {
@@ -134,8 +147,13 @@ fn viewport(svg: &[u8]) -> Option<(f64, f64)> {
 /// in points), or those of an SVG file's viewport. The one size of an image file: its box, crop and reported size all
 /// come from here.
 pub fn file_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
+    page_size(s, path, 1)
+}
+
+/// [`file_size`] of page `page` of a PDF.
+pub fn page_size(s: &Session, path: Option<&str>, page: u32) -> Option<(f64, f64)> {
     let store = s.assets();
-    let found = probe(store.as_ref(), path);
+    let found = probe_page(store.as_ref(), path, page);
     if found.format != ImageFormat::Svg || !found.resolved {
         return found.pixels.map(|(w, h)| (f64::from(w), f64::from(h)));
     }
@@ -153,12 +171,10 @@ pub fn targeted(p: &Params) -> Result<bool> {
 /// The addressed side's placed image, for another command to change: refused when the layer has
 /// none or it is locked.
 pub fn target_mut<'l>(p: &Params, t: &Targets, layer: &'l mut Layer) -> Result<&'l mut Image> {
-    let image = match t.side {
-        LayerSide::Foreground => layer.info.image.as_mut(),
-        LayerSide::Background => layer.info.background.as_mut().and_then(|b| b.image.as_mut()),
-    };
-    let side = if t.side == LayerSide::Background { " background" } else { "" };
-    let image = image.ok_or_else(|| p.bad(format!("layer `{}` of glyph `{}` has no{side} image", layer.id, t.glyph)))?;
+    let id = layer.id.clone();
+    let image = layer.image_on_mut(t.side);
+    let side = if !t.side.of_image().is_outline() { " background" } else { "" };
+    let image = image.ok_or_else(|| p.bad(format!("layer `{}` of glyph `{}` has no{side} image", id, t.glyph)))?;
     if image.locked {
         return Err(locked(p, t));
     }
@@ -176,16 +192,16 @@ pub fn move_by(p: &Params, t: &Targets, layer: &mut Layer, d: Vec2) -> Result<()
     if !(in_range(e) && in_range(f)) {
         return Err(p.bad(format!("the move takes the image beyond ±{MAX_COORDINATE}")));
     }
-    image.transform = moved;
+    image.place(moved);
     Ok(())
 }
 
 /// Removes the addressed image from the layer.
 pub fn remove(p: &Params, t: &Targets, layer: &mut Layer) -> Result<()> {
     target_mut(p, t, layer)?;
-    match t.side {
-        LayerSide::Foreground => layer.info.image = None,
-        LayerSide::Background => {
+    match t.side.of_image() {
+        LayerSide::Foreground | LayerSide::Mask => layer.info.image = None,
+        LayerSide::Background | LayerSide::BackgroundMask => {
             if let Some(b) = layer.info.background.as_mut() {
                 b.image = None;
             }
@@ -194,7 +210,7 @@ pub fn remove(p: &Params, t: &Targets, layer: &mut Layer) -> Result<()> {
     Ok(())
 }
 
-/// The box, in font units, of the addressed image's shown part (its crop, else the whole image):
+/// The box, in font units, of the addressed image's shown part (by its mask or crop, else the whole image):
 /// what a box origin of a transformation is measured on. Without a pixel size, the image's
 /// position alone. Refused when the layer has no image or it is locked.
 pub fn shown_box(s: &Session, p: &Params, t: &Targets) -> Result<Rect> {
@@ -202,8 +218,11 @@ pub fn shown_box(s: &Session, p: &Params, t: &Targets) -> Result<Rect> {
     if image.locked {
         return Err(locked(p, t));
     }
+    if let Some(mask) = image.mask.as_ref().and_then(|mask| mask.outline()) {
+        return Ok(mask.bounding_box());
+    }
     let affine = image.transform.affine();
-    let Some((pw, ph)) = file_size(s, file_of(s, t)?.as_deref()) else {
+    let Some((pw, ph)) = page_size(s, file_of(s, t)?.as_deref(), image.page.unwrap_or(1)) else {
         let at = affine * Point::ZERO;
         return Ok(Rect::from_points(at, at));
     };
@@ -224,12 +243,19 @@ pub struct Decoded {
 /// first page drawn by `glyphcraft_io_pdf` at [`PDF_PIXELS_PER_POINT`], or lower when the page
 /// would take more than `max_pixels`.
 pub fn decode_pixels(bytes: &[u8], max_pixels: u64) -> std::result::Result<Decoded, String> {
+    decode_page(bytes, 1, max_pixels)
+}
+
+/// [`decode_pixels`] of page `page`, from 1, of a PDF. Any other file has one.
+pub fn decode_page(bytes: &[u8], page: u32, max_pixels: u64) -> std::result::Result<Decoded, String> {
     let info = imagery::sniff(bytes).map_err(|e| e.to_string())?;
     if info.format != ImageFormat::Pdf {
         let image = imagery::decode_rgba(bytes, max_pixels).map_err(|e| e.to_string())?;
         return Ok(Decoded { image, units_per_pixel: 1.0 });
     }
-    let drawn = glyphcraft_io_pdf::render_pdf(bytes, PDF_PIXELS_PER_POINT, max_pixels).map_err(|e| format!("the PDF page cannot be drawn: {e}"))?;
+    let index = page.saturating_sub(1) as usize;
+    let drawn = glyphcraft_io_pdf::render_pdf_page(bytes, index, PDF_PIXELS_PER_POINT, max_pixels);
+    let drawn = drawn.map_err(|e| no_page(&e, page).unwrap_or_else(|| format!("the PDF page cannot be drawn: {e}")))?;
     let ppp = drawn.pixels_per_point;
     if !(ppp.is_finite() && ppp > 0.0) || drawn.image.width == 0 || drawn.image.height == 0 {
         return Err("the PDF page has no size to draw".into());

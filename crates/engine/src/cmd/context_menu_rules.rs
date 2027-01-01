@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::CommandSpec;
 use crate::components::align::aligned_components_with;
 use crate::components::describe::{caps_on_nodes, components_among, corners_on_nodes, is_nested, segments_on_nodes};
-use crate::model::{Font, LayerSide, Path, Shape};
+use crate::model::{Font, Path, Shape};
 use crate::params::TargetKind;
 use crate::selection_targets::{selected_segments, selection_targets};
 
@@ -157,7 +157,7 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
     if !matches!(state, "setBaseGlyph" | "enableAutomaticAlignment" | "disableAutomaticAlignment" | "lock" | "unlock" | "flatten") {
         return None;
     }
-    if scene.side == LayerSide::Background {
+    if !scene.side.is_outline() {
         return Some(Vec::new());
     }
     let aligned: BTreeSet<usize> =

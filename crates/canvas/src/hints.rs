@@ -4,7 +4,6 @@
 use egui::{Align2, FontId, Painter, Pos2, Rect, Stroke, pos2};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::cmd::layer_display::vertical_span;
-use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::{Value, json, size};
 use glyphcraft_tools::View;
 use glyphcraft_tools::hint_drag::{End, HintKind, HintMark, HintMarks};
@@ -24,7 +23,7 @@ fn on_screen(at: Point) -> Pos2 {
 /// The hints of the letter; `None` while they are hidden.
 pub(crate) fn marks(ui: &egui::Ui, open: &Open<'_>, asked: &Asked) -> Option<HintMarks> {
     let cx = open.page.cx;
-    if !cx.is_on(HINTS) || open.side == LayerSide::Background {
+    if !cx.is_on(HINTS) || !open.side.is_outline() {
         return None;
     }
     let question = json!({ "glyph": open.glyph.name, "layer": open.layer.id });

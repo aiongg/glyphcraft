@@ -745,7 +745,7 @@ impl<'a> Scaling<'a> {
     fn what(&self, side: LayerSide) -> &'a str {
         match side {
             LayerSide::Foreground => self.what,
-            LayerSide::Background => self.background,
+            LayerSide::Background | LayerSide::Mask | LayerSide::BackgroundMask => self.background,
         }
     }
 

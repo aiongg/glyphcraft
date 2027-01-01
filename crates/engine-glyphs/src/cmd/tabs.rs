@@ -138,6 +138,15 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             edit_background
         ),
+        cmd!(
+            "image.editMask",
+            "Edit Mask",
+            [],
+            None,
+            "{on?: bool (default: the other way round)} edit the mask of the image behind the layer, or of the image in its background while that is edited, instead of the drawing; refused when that image has no mask → {on: bool}",
+            has_doc,
+            edit_mask
+        ),
     ]
 }
 
@@ -404,11 +413,30 @@ fn select_layer(s: &mut Session, v: &Value) -> Result<Value> {
 fn edit_background(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.editBackground", v)?;
     let id = current_tab(s, &p)?;
-    let now = s.edit_tab(&id.to_string()).is_some_and(|t| t.side == LayerSide::Background);
+    let now = s.edit_tab(&id.to_string()).is_some_and(|t| !t.side.is_outline());
     let on = p.bool_or("on", !now)?;
     s.change_tabs(|tabs| {
         if let Some(tab) = tabs.tab_mut(id) {
             tab.side = if on { LayerSide::Background } else { LayerSide::Foreground };
+        }
+        Ok(())
+    })?;
+    Ok(json!({ "on": on }))
+}
+
+fn edit_mask(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("image.editMask", v)?;
+    let id = current_tab(s, &p)?;
+    let edited = s.edited_in(id).ok_or_else(|| p.bad("no glyph is edited"))?;
+    let on = p.bool_or("on", !edited.side.is_mask())?;
+    let side = if on { edited.side.of_mask() } else { edited.side.of_image() };
+    let layer = s.font()?.glyph(&edited.glyph).and_then(|glyph| glyph.layers.iter().find(|l| Some(&l.id) == edited.layer.as_ref()));
+    if on && layer.is_none_or(|layer| layer.mask_on(side).is_none()) {
+        return Err(p.bad("the image has no mask: image.addMask gives it one"));
+    }
+    s.change_tabs(|tabs| {
+        if let Some(tab) = tabs.tab_mut(id) {
+            tab.side = side;
         }
         Ok(())
     })?;

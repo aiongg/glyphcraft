@@ -1,5 +1,6 @@
 //! Part of `cmd`: what only this area uses of it.
 
+pub mod adjust;
 pub mod all_masters;
 pub mod annotation;
 pub mod background;

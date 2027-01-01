@@ -297,6 +297,11 @@ pub fn page_size(data: &[u8]) -> Result<(f64, f64), PdfError> {
     cache::first_page_size(data, frame_size)
 }
 
+/// [`page_size`] of the page `index`, from 0. The page is read each time.
+pub fn page_size_at(data: &[u8], index: usize) -> Result<(f64, f64), PdfError> {
+    frame_size(&load::page_drawing(data, index)?)
+}
+
 fn frame_size(page: &content::PageDrawing) -> Result<(f64, f64), PdfError> {
     let [x0, y0, x1, y1] = page.frame.or_else(|| outline::bounds(&page.painted)).ok_or(PdfError::NoPage)?;
     let (w, h) = (x1 - x0, y1 - y0);

@@ -112,6 +112,8 @@ impl<'a> Open<'a> {
         match self.side {
             LayerSide::Foreground => letters.outline(self.doc, &self.glyph.name, &self.layer.id),
             LayerSide::Background => letters.background(self.doc, &self.glyph.name, &self.layer.id),
+            // `layer` has the shapes of the mask.
+            LayerSide::Mask | LayerSide::BackgroundMask => Some(Arc::new(canvas_outline(&self.doc.font, &self.layer))),
         }
     }
 
@@ -225,7 +227,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked, was: &
     let (marks, chosen) =
         nodes::shapes(&open.layer, (&gripped.selection, &gripped.shown), hand.focus.as_deref(), size, look, &at, painter.clip_rect());
     painter.extend(marks);
-    let side = open.side == LayerSide::Background;
+    let side = !open.side.is_outline();
     let row = pointed.filter(|pointed| pointed.layer == open.layer.id && pointed.background == side).map(|pointed| pointed.shape);
     parts::names(ui, &open, &tab.selection, row);
     if cx.is_on(ANCHORS) && tab.alone().is_none() {

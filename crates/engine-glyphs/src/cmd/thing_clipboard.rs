@@ -1,10 +1,10 @@
 //! Copy, Cut and Paste of notes and of the picture behind the letter.
 //!
-//! `edit.copy` with `annotations` alone writes the notes as clipboard text, with `image: true` the picture: its file and how it
-//! is placed, not the file's content. `edit.paste` of that text adds the notes to the layer, or puts the picture behind it in the
+//! `edit.copy` with `annotations` alone writes the notes as clipboard text, with `image: true` the picture: its file, its mask and
+//! adjustments and how it is placed, not the file's content. `edit.paste` of that text adds the notes to the layer, or puts the picture behind it in the
 //! place of the one that is there. In a font with other units per em both keep their size on the em.
 
-use glyphcraft_model::{Annotation, Font, Image, Layer, LayerSide, MAX_ANNOTATIONS, Transform};
+use glyphcraft_model::{Annotation, Font, Image, Layer, LayerSide, MAX_ANNOTATIONS, Mask, ScanPage, Transform};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -34,6 +34,9 @@ struct Clip {
     notes: Vec<Annotation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     picture: Option<Image>,
+    /// The page the picture lies on, when that has adjustments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scan: Option<ScanPage>,
     /// The picture's file on disk, for a paste into a font in another folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<String>,
@@ -56,11 +59,19 @@ pub(super) fn copy(s: &Session, p: &Params) -> Result<Option<Value>> {
     }
     let font = s.font()?;
     let r = t.resolve(font)?;
-    let mut clip =
-        Clip { format: NOTES_FORMAT.into(), version: VERSION, units_per_em: font.units_per_em, notes: Vec::new(), picture: None, file: None };
+    let mut clip = Clip {
+        format: NOTES_FORMAT.into(),
+        version: VERSION,
+        units_per_em: font.units_per_em,
+        notes: Vec::new(),
+        picture: None,
+        scan: None,
+        file: None,
+    };
     if picture {
         let image = image_of(r.layer, t.side).ok_or_else(|| super::image::no_image(p, &t))?;
         clip.format = PICTURE_FORMAT.into();
+        clip.scan = font.scan_of(image).cloned();
         clip.file = super::image::file_of(s, &t)?.and_then(|stored| s.asset_file(&stored)).map(|file| file.to_string_lossy().into_owned());
         let mut carrier = Layer::new("", 0.0);
         carrier.info.image = Some(image.clone());
@@ -126,12 +137,13 @@ fn decode(p: &Params, text: &str, to: u16) -> Result<Clip> {
         }
     }
     if let Some(picture) = &mut clip.picture {
-        picture.transform = match picture.transform {
+        let placed = match picture.transform {
             Transform::Decomposed { pos, scale, angle, slant } => {
                 Transform::Decomposed { pos: (pos.0 * ratio, pos.1 * ratio), scale: (scale.0 * ratio, scale.1 * ratio), angle, slant }
             }
             Transform::Matrix(m) => Transform::Matrix(m.map(|v| v * ratio)),
         };
+        picture.place(placed);
         picture.locked = false;
         let fine = picture.transform.affine().as_coeffs().into_iter().all(in_range)
             && picture.crop.is_none_or(|crop| crop.into_iter().all(in_range))
@@ -139,6 +151,9 @@ fn decode(p: &Params, text: &str, to: u16) -> Result<Clip> {
             && picture.path.as_ref().is_some_and(|path| !path.is_empty() && path.len() <= MAX_PATH);
         if !fine {
             return Err(p.bad("the clipboard holds a picture this font cannot take"));
+        }
+        if let Some(mask) = picture.crop.and_then(|crop| Mask::of_crop(crop, &picture.transform)) {
+            (picture.crop, picture.mask) = (None, Some(mask));
         }
     }
     Ok(clip)
@@ -205,6 +220,7 @@ pub(super) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
             l.info.annotations.extend(clip.notes);
             Ok((before..l.info.annotations.len()).collect())
         })?;
+        font.take_scans(clip.scan.as_slice());
         Ok((pasted, crate::image_carry::settle(font, &files)))
     })?;
     if let Some(map) = selection.as_object_mut()

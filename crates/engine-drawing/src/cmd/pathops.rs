@@ -1090,7 +1090,7 @@ fn run_layers(
             let picked = s.edit_told(label, |font, told| {
                 let picked = t.edit_layer(font, |l| {
                     // Editing a background the layer does not have would add an empty one.
-                    if t.side == LayerSide::Background && l.info.background.is_none() {
+                    if !l.has_side(t.side) {
                         return Ok(None);
                     }
                     op(l, t.side, Some(&t)).map_err(|m| p.bad(m))
@@ -1566,7 +1566,7 @@ fn open_paths_left(font: &Font, p: &Params) -> Result<Option<String>> {
     };
     let chosen: Option<Vec<u64>> = p.get("shapes").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect());
     let layer = p.opt_str("layer")?;
-    let side = if p.opt_str("side")? == Some("background") { LayerSide::Background } else { LayerSide::Foreground };
+    let side = p.opt_str("side")?.and_then(LayerSide::parse).unwrap_or_default();
     let open = names.iter().filter_map(|name| font.glyph(name)).any(|g| {
         let first = font.masters.first().map(|m| m.id.as_str());
         let Some(layer) = layer.or(first).and_then(|id| g.layer(id)) else { return false };
@@ -1821,7 +1821,7 @@ fn in_all_masters(
     let (glyphs, one) = match &form {
         Form::One(t) => {
             takes_only(p, t, &["points", "shapes"])?;
-            if t.side == LayerSide::Background {
+            if !t.side.is_outline() {
                 return Err(p.bad("`allMasters` goes with the foreground"));
             }
             (vec![t.glyph.clone()], Some((t, t.layer_id(s.font()?)?)))
@@ -2312,7 +2312,7 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
     let warning = components_crossed(font, &t, from, to)?;
     let picked = s.edit(&undo_label(&p, "Cut with Line"), |font| {
         let done = t.edit_layer(font, |l| {
-            if t.side == LayerSide::Background && l.info.background.is_none() {
+            if !l.has_side(t.side) {
                 return Ok(None);
             }
             let shapes = l.parts_mut(t.side).shapes;
@@ -2413,7 +2413,7 @@ fn erase(s: &mut Session, v: &Value) -> Result<Value> {
     let left = s.edit("Erase", |font| {
         let on = |font: &mut Font, t: &Targets| {
             t.edit_layer(font, |l| {
-                if t.side == LayerSide::Background && l.info.background.is_none() {
+                if !l.has_side(t.side) {
                     return Ok(None);
                 }
                 let shapes = l.parts_mut(t.side).shapes;

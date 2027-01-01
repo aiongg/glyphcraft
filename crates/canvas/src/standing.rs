@@ -37,7 +37,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, cut: Option<&LockedCut>) {
     } else if let Some(cut) = cut.filter(|cut| still_locked(page, &open, cut)) {
         let words = if cut.shapes.len() == 1 { "This shape is locked" } else { "These shapes are locked" };
         if at(ui, letter, room, Tone::Plain, words, Some("Unlock")) {
-            let side = if cut.side == LayerSide::Background { "background" } else { "foreground" };
+            let side = cut.side.as_str();
             cx.run("path.unlockPath", json!({ "glyph": cut.glyph, "layer": cut.layer, "side": side, "shapes": cut.shapes }));
         }
     } else if let Some(words) = overlap(&open) {
@@ -74,7 +74,7 @@ fn still_locked(page: &Page<'_>, open: &Open<'_>, cut: &LockedCut) -> bool {
 /// The master whose hints are exported, id and name, while the open drawing of another one has hints by hand.
 fn idle_hints(open: &Open<'_>) -> Option<(String, String)> {
     let font = &open.doc.font;
-    if open.side == LayerSide::Background || !open.layer.is_master_layer() || !has_ps_hints(&open.layer) {
+    if !open.side.is_outline() || !open.layer.is_master_layer() || !has_ps_hints(&open.layer) {
         return None;
     }
     let settings = HintSettings { main_master: main_master(font), ..HintSettings::default() };
@@ -96,7 +96,7 @@ fn far_outside(ui: &mut Ui, page: &Page<'_>, open: &Open<'_>, letter: Rect) {
         let (dx, dy) = whole((f64::from(away.x) / open.scale, -f64::from(away.y) / open.scale));
         let points: Vec<_> = tab.selection.points.iter().collect();
         let shapes: Vec<_> = tab.selection.shapes.iter().collect();
-        let side = if open.side == LayerSide::Background { "background" } else { "foreground" };
+        let side = open.side.as_str();
         let moved = json!({ "glyph": open.glyph.name, "layer": open.layer.id, "side": side, "points": points, "shapes": shapes, "dx": dx, "dy": dy });
         page.cx.run("selection.move", moved);
     }

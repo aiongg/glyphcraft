@@ -177,7 +177,7 @@ fn count(n: usize) -> String {
 
 /// The message for links of the guide `guide` of a layer side that lost their nodes.
 pub(crate) fn layer_links_gone(glyph: &str, layer: &Layer, side: LayerSide, guide: usize, gone: usize) -> String {
-    let place = if side == LayerSide::Background { "background of layer" } else { "layer" };
+    let place = if !side.is_outline() { "background of layer" } else { "layer" };
     format!("glyph `{glyph}`, {place} `{}`: {} of power guide {guide} removed: {NODE_GONE}", layer.id, count(gone))
 }
 
@@ -235,6 +235,7 @@ pub(crate) fn follow_in_layer(was: &Layer, now: &Layer, kept: &Kept<'_>, glyph: 
             let list = match to {
                 LayerSide::Foreground => Some(&mut layer.info.guides),
                 LayerSide::Background => layer.info.background.as_mut().map(|b| &mut b.guides),
+                LayerSide::Mask | LayerSide::BackgroundMask => None,
             };
             if let Some(guide) = list.and_then(|list| list.get_mut(k)) {
                 // No longer than the list just read, so storing it cannot fail.

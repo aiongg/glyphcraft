@@ -75,6 +75,7 @@ pub mod project;
 pub mod proposals;
 pub mod recovery;
 pub mod save_beside;
+pub mod scan_view;
 pub mod selection_targets;
 pub mod shortcuts;
 pub mod slots;

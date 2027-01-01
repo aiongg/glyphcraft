@@ -282,6 +282,7 @@ pub fn add_hints(layer: &mut Layer, side: LayerSide, mut new: Vec<Hint>) -> usiz
     match side {
         LayerSide::Foreground => layer.info.hints.extend(new),
         LayerSide::Background => layer.info.background.get_or_insert_with(Default::default).hints.extend(new),
+        LayerSide::Mask | LayerSide::BackgroundMask => {}
     }
     left
 }

@@ -298,6 +298,7 @@ fn settle_layer(was: Option<&Layer>, file: &Layer, now: &Layer, glyph: &str, rep
             let list = match side {
                 LayerSide::Foreground => Some(&mut layer.info.guides),
                 LayerSide::Background => layer.info.background.as_mut().map(|b| &mut b.guides),
+                LayerSide::Mask | LayerSide::BackgroundMask => None,
             };
             one.write(list.map(Vec::as_mut_slice).unwrap_or_default());
         }

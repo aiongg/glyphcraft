@@ -24,12 +24,12 @@ enum Line {
 }
 
 #[derive(Deserialize)]
-struct Call {
-    run: Step,
+pub(crate) struct Call {
+    pub run: Step,
     #[serde(default)]
     on: Option<String>,
     #[serde(default)]
-    after: Vec<Step>,
+    pub after: Vec<Step>,
     #[serde(default)]
     preview: Vec<Step>,
 }
@@ -59,7 +59,7 @@ const WITHOUT_A_STEP: &[(&str, &str)] = &[
     ("font.record.note", "a note in the file, not part of the font"),
 ];
 
-fn calls() -> Vec<Call> {
+pub(crate) fn calls() -> Vec<Call> {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/engine/undo_calls.jsonl")).unwrap();
     let mut fonts: BTreeMap<String, Vec<Step>> = BTreeMap::new();
     let mut calls = Vec::new();

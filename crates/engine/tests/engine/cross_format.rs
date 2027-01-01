@@ -432,7 +432,7 @@ fn colours_stated(back: &Font, master: &str, before: &[Shape], after: &[Shape]) 
 /// What of an image a UFO holds: the file and the matrix, and in glyphsLib's keys the crop, the
 /// opacity and the lock.
 fn image_form(i: &Option<Image>) -> String {
-    format!("{:?}", i.as_ref().map(|i| (&i.path, i.transform.affine().as_coeffs(), i.crop, i.alpha, i.locked)))
+    format!("{:?}", i.as_ref().map(|i| (&i.path, i.transform.affine().as_coeffs(), i.stored_crop(), i.alpha, i.locked)))
 }
 
 /// The guides of a layer `width` wide at their places, which is what a UFO holds of a guide
@@ -966,7 +966,7 @@ fn font_information_survives_a_designspace() {
             ("layer metrics keys", layers().any(|l| !l.info.metrics_keys.is_empty())),
             ("hints", layers().any(|l| !l.info.hints.is_empty())),
             ("annotations", layers().any(|l| !l.info.annotations.is_empty())),
-            ("image crops and locks", layers().any(|l| l.info.image.as_ref().is_some_and(|i| i.crop.is_some() || i.locked))),
+            ("image crops and locks", layers().any(|l| l.info.image.as_ref().is_some_and(|i| i.stored_crop().is_some() || i.locked))),
             ("color palette layers", layers().any(|l| l.info.attrs.color_palette.is_some())),
             ("paths and components in one layer", layers().any(|l| {
                 l.shapes.iter().any(|s| matches!(s, Shape::Path(_))) && l.shapes.iter().any(|s| matches!(s, Shape::Component(_)))

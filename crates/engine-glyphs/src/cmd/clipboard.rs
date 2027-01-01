@@ -246,6 +246,7 @@ fn take_loose_stems(s: &mut Session, was: &Glyph, layers: &[String], t: &Targets
                         background.hints.retain(stays);
                     }
                 }
+                LayerSide::Mask | LayerSide::BackgroundMask => {}
             }
         }
         Ok(())
@@ -1012,7 +1013,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             return super::glyph_set::add_pasted_glyphs(
                 s,
                 glyphs,
-                (Vec::new(), &Default::default()),
+                (Vec::new(), &Default::default(), &[]),
                 &map,
                 "glyphsText",
                 warnings.into_iter().collect(),

@@ -1,18 +1,22 @@
 //! Addresses inside a layer, as editing commands name them (decision 0004): shapes by index,
 //! points as `(shape, node)`, segments by the node that ends them, anchors by name, guides and
 //! annotations by index. A layer has two sides that hold such things: the foreground and the
-//! background.
+//! background. The masks of their images are sides too: what is addressed there is the shape of the mask.
 
 use glyphcraft_geom::{NodePoint, NodeType, Point, Segment};
 
 use crate::{Anchor, Annotation, Guide, Layer, Node, NodeKind, Path, Shape};
 
 /// Which drawing of a layer a command addresses.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LayerSide {
     #[default]
     Foreground,
     Background,
+    /// The mask of the layer's image.
+    Mask,
+    /// The mask of the background's image.
+    BackgroundMask,
 }
 
 impl LayerSide {
@@ -20,6 +24,40 @@ impl LayerSide {
         match self {
             LayerSide::Foreground => "foreground",
             LayerSide::Background => "background",
+            LayerSide::Mask => "mask",
+            LayerSide::BackgroundMask => "backgroundMask",
+        }
+    }
+
+    /// Whether this is the outline of the glyph. Every other side lies behind it and is not exported: what goes by the side asks
+    /// this and not for the background, so that a mask is never taken for the outline.
+    pub fn is_outline(self) -> bool {
+        match self {
+            LayerSide::Foreground => true,
+            LayerSide::Background | LayerSide::Mask | LayerSide::BackgroundMask => false,
+        }
+    }
+
+    pub fn is_mask(self) -> bool {
+        match self {
+            LayerSide::Foreground | LayerSide::Background => false,
+            LayerSide::Mask | LayerSide::BackgroundMask => true,
+        }
+    }
+
+    /// The side whose image a mask belongs to; the others are their own.
+    pub fn of_image(self) -> LayerSide {
+        match self {
+            LayerSide::Foreground | LayerSide::Mask => LayerSide::Foreground,
+            LayerSide::Background | LayerSide::BackgroundMask => LayerSide::Background,
+        }
+    }
+
+    /// The mask of the side's image.
+    pub fn of_mask(self) -> LayerSide {
+        match self {
+            LayerSide::Foreground | LayerSide::Mask => LayerSide::Mask,
+            LayerSide::Background | LayerSide::BackgroundMask => LayerSide::BackgroundMask,
         }
     }
 
@@ -27,6 +65,8 @@ impl LayerSide {
         match s {
             "foreground" => Some(LayerSide::Foreground),
             "background" => Some(LayerSide::Background),
+            "mask" => Some(LayerSide::Mask),
+            "backgroundMask" => Some(LayerSide::BackgroundMask),
             _ => None,
         }
     }
@@ -67,11 +107,16 @@ impl Layer {
                 Some(b) => LayerParts { shapes: &b.shapes, anchors: &b.anchors, guides: &b.guides, annotations: &b.annotations, width },
                 None => LayerParts { shapes: &[], anchors: &[], guides: &[], annotations: &[], width },
             },
+            LayerSide::Mask | LayerSide::BackgroundMask => {
+                let shapes = self.mask_on(side).map_or(&[][..], |mask| &mask.shapes);
+                LayerParts { shapes, anchors: &[], guides: &[], annotations: &[], width }
+            }
         }
     }
 
     /// The lists of one side, for editing. Asking for the background of a layer that has none
-    /// gives it an empty one.
+    /// gives it an empty one, and asking for the mask of an image an empty mask. A font with a mask and no image is refused
+    /// ([`crate::Font::check`]).
     pub fn parts_mut(&mut self, side: LayerSide) -> LayerPartsMut<'_> {
         let width = self.width;
         match side {
@@ -89,6 +134,29 @@ impl Layer {
                 let b = self.info.background.get_or_insert_with(Default::default);
                 LayerPartsMut { shapes: &mut b.shapes, anchors: &mut b.anchors, guides: &mut b.guides, annotations: &mut b.annotations, width }
             }
+            LayerSide::Mask | LayerSide::BackgroundMask => {
+                let info = &mut *self.info;
+                let image =
+                    if side.of_image().is_outline() { &mut info.image } else { &mut info.background.get_or_insert_with(Default::default).image };
+                let mask = image.get_or_insert_with(Default::default).mask.get_or_insert_with(Default::default);
+                let none = &mut mask.none;
+                LayerPartsMut {
+                    shapes: &mut mask.shapes,
+                    anchors: &mut none.anchors,
+                    guides: &mut none.guides,
+                    annotations: &mut none.annotations,
+                    width,
+                }
+            }
+        }
+    }
+
+    /// Whether the layer has the side: a background or a mask may be missing.
+    pub fn has_side(&self, side: LayerSide) -> bool {
+        match side {
+            LayerSide::Foreground => true,
+            LayerSide::Background => self.info.background.is_some(),
+            LayerSide::Mask | LayerSide::BackgroundMask => self.mask_on(side).is_some(),
         }
     }
 

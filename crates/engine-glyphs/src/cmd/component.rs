@@ -220,7 +220,7 @@ fn side_target(p: &Params) -> Result<Targets> {
 
 /// Refuses a command about alignment in a background.
 fn aligns_in_front(p: &Params) -> Result<()> {
-    if side_target(p)?.side == LayerSide::Background {
+    if !side_target(p)?.side.is_outline() {
         return Err(p.bad("components in a background are not aligned"));
     }
     Ok(())
@@ -659,7 +659,7 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
     };
     let font = s.doc()?.font.clone();
     let mut behind = side_target(&p)?;
-    if behind.side == LayerSide::Background || behind.resolve(&font)?.layer.is_background_layer() {
+    if !behind.side.is_outline() || behind.resolve(&font)?.layer.is_background_layer() {
         behind.layer = Some(behind.resolve(&font)?.layer.id.clone());
         return add_behind(s, &p, &font, &behind, all_masters);
     }

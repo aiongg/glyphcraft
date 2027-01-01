@@ -95,7 +95,7 @@ impl ImageGeom {
     /// could not be read).
     pub fn new(image: &Image, size: Option<(f64, f64)>) -> Self {
         let size = size.filter(|(w, h)| w.is_finite() && h.is_finite() && *w > 0.0 && *h > 0.0);
-        let crop = image.crop.filter(|&[x, y, w, h]| [x, y, w, h].iter().all(|v| v.is_finite()) && w > 0.0 && h > 0.0);
+        let crop = image.shown_crop().filter(|&[x, y, w, h]| [x, y, w, h].iter().all(|v| v.is_finite()) && w > 0.0 && h > 0.0);
         Self { affine: image.transform.affine(), size, crop, locked: image.locked, parts: Parts::of(&image.transform) }
     }
 

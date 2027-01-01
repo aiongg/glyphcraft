@@ -512,6 +512,7 @@ fn draw(glyph: &mut Glyph, master: &str, job: Job, picture: Option<(String, Tran
         alpha: None,
         locked: true,
         extra: Extra::new(),
+        ..Image::default()
     });
     let at = glyph.layers.iter().rposition(|layer| layer.master == master).map_or(glyph.layers.len(), |at| at + 1);
     glyph.layers.insert(at, layer);

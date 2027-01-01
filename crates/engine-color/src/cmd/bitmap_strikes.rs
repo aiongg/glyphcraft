@@ -415,6 +415,7 @@ fn import_as_background(
             alpha: None,
             locked: false,
             extra: Extra::new(),
+            ..Image::default()
         };
         placed.push(BackgroundBitmap { bitmap: g, file, image, replaced: had.is_some() });
     }

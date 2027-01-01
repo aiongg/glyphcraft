@@ -391,7 +391,7 @@ fn write_document(
         crate::assets::rebase_image_paths(&mut font, images_were.as_deref(), &images_are);
     }
     let images = Images { to: Some(&images_are), assets: assets.as_ref() };
-    let Prepared { version, losses: left_out, parked, mut writes } = prepare(p, doc, &mut font, format, version, &images)?;
+    let Prepared { version, losses: left_out, parked, mut writes, finished, pictures } = prepare(p, doc, &mut font, format, version, &images)?;
     let mut left_out = left_out;
     // The document goes on with everything it holds, as this format reads it, and is unsaved while
     // that is more than the file got.
@@ -411,6 +411,11 @@ fn write_document(
         for font in std::iter::once(&mut font).chain(layered.as_mut()) {
             crate::assets::rebase_disk_images(font, images_were.as_deref(), &images_are);
         }
+    }
+    // So it does with its masks and adjustments, where the file got finished pictures.
+    if layered.is_none() && !finished.is_empty() {
+        let rebased = crate::assets::rebased(Arc::clone(&doc.font), images_were.as_deref(), Some(&images_are), format.is_ufo());
+        layered = Some(finished.undone(&font, &doc.font, &rebased));
     }
     let mut new_ufos = (format == io::SaveFormat::Designspace).then(|| {
         if elsewhere {
@@ -536,6 +541,24 @@ fn write_document(
     doc.ids.go_on_past(&font, &before);
     doc.set_saved(font);
     let unsaved = doc.modified();
+    // The finished pictures of the save before have no use once the same file names others.
+    let earlier = doc.remove_ext::<FinishedPictures>().filter(|_| !elsewhere);
+    let layers = doc.font.glyphs.iter().flat_map(|glyph| &glyph.layers);
+    let linked: std::collections::HashSet<&std::ffi::OsStr> = layers
+        .flat_map(crate::assets::images_of)
+        .filter_map(|image| std::path::Path::new(image.path.as_deref()?).file_name())
+        .filter(|_| earlier.is_some())
+        .collect();
+    for (file, sum) in earlier.iter().flat_map(|earlier| &earlier.0) {
+        // Somebody may have placed one of them in a glyph by now.
+        let named = pictures.iter().any(|(now, _)| now == file) || file.file_name().is_some_and(|name| linked.contains(name));
+        if !named && std::fs::read(file).is_ok_and(|held| crate::links::sum_of(&held) == *sum) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+    if !pictures.is_empty() {
+        doc.set_ext(FinishedPictures(pictures));
+    }
     doc.set_ext(crate::WrittenUfos(ufos));
     doc.set_ext(copied_from);
     doc.set_file_format(format.source());
@@ -707,6 +730,9 @@ fn with_layer_of(own: &Font, written: &Font, name: &str) -> Font {
 /// Longest UFO layer name a save writes, in bytes.
 const MAX_LAYER_NAME: usize = 255;
 
+/// The pictures of letters the last save made for masks and adjustments beside the file or in its UFOs, each with the checksum of its content.
+struct FinishedPictures(Vec<(std::path::PathBuf, String)>);
+
 /// What [`prepare`] did.
 pub(super) struct Prepared {
     pub version: Option<u32>,
@@ -716,6 +742,10 @@ pub(super) struct Prepared {
     pub parked: Option<crate::io::ParkedFiles>,
     /// The image files to write beside the new file before it ([`crate::image_carry::write`]).
     pub writes: crate::image_carry::Writes,
+    /// The images whose masks and adjustments the format has no place for.
+    pub finished: crate::scan_view::Finished,
+    /// Their pictures beside the new file or in its UFOs, written or there already, each with the checksum of its content.
+    pub pictures: Vec<(std::path::PathBuf, String)>,
 }
 
 /// What [`prepare`] needs to carry image files.
@@ -744,6 +774,8 @@ pub(super) struct Images<'a> {
 /// Images placed in a UFO's document from files on disk go into its `images/` folder too. An image the font holds itself
 /// ([`crate::links::PACKED`]) leaves it only once its file is in the UFO or among [`Prepared::writes`]; a single file keeps
 /// those a layer names.
+///
+/// Where the format has no masks and adjustments, a letter that has some gets a finished picture ([`crate::scan_view::finish`]).
 pub(super) fn prepare(
     p: &Params,
     doc: &crate::DocState,
@@ -810,6 +842,11 @@ pub(super) fn prepare(
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
     }
+    // The save wrote the paths of the images anew for its file, but not for a UFO.
+    let told = images.to.filter(|_| !format.is_ufo());
+    let finished = if format.is_native() { Default::default() } else { crate::scan_view::finish(font, images.assets, told, images.to.is_some())? };
+    converted.extend(finished.loss(if format.is_ufo() { "ufo" } else { "glyphs" }));
+    let mut pictures = Vec::new();
     let packed = |key: &str| key.starts_with(crate::links::PACKED);
     let told_from = doc.image_base();
     let mut carried = if format.is_ufo() {
@@ -836,6 +873,9 @@ pub(super) fn prepare(
     }
     if let Some(to) = images.to.filter(|_| !format.is_ufo()) {
         crate::own_pictures::carry(font, doc.image_base().as_deref(), to, &mut carried.writes)?;
+        if !finished.is_empty() {
+            pictures = crate::own_pictures::place_finished(font, &finished, to, &mut carried.writes)?;
+        }
     }
     let kept = doc.ext::<crate::io::ParkedFiles>();
     let (mut losses, parked) = crate::io::place_files(font, format, kept);
@@ -871,10 +911,17 @@ pub(super) fn prepare(
             decode: images.to.is_some(),
             in_ufo: !from_elsewhere,
         };
-        let made = crate::image_carry::into_ufo(font, &to, images.assets);
+        let made = crate::image_carry::into_ufo(font, &to, &finished.store(images.assets));
         if !made.is_empty() {
             Arc::make_mut(&mut font.files).0.extend(made);
         }
+        // A UFOZ is written whole each time.
+        let inside = match format {
+            SaveFormat::Ufo => images.to,
+            SaveFormat::Designspace => images.to.and_then(std::path::Path::parent),
+            _ => None,
+        };
+        pictures = inside.map(|folder| finished.held(font, folder)).unwrap_or_default();
         let left: Vec<_> = still_packed(font, &doc.font).map(|(path, bytes)| (path.clone(), Arc::clone(bytes))).collect();
         if !left.is_empty() {
             Arc::make_mut(&mut font.files).0.extend(left);
@@ -892,7 +939,7 @@ pub(super) fn prepare(
     {
         losses.push(kept.loss());
     }
-    Ok(Prepared { version, losses, parked, writes: carried.writes })
+    Ok(Prepared { version, losses, parked, writes: carried.writes, finished, pictures })
 }
 
 /// The images of `font` that name a file `held` holds itself and this one doesn't.

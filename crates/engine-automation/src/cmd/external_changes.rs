@@ -684,7 +684,13 @@ fn part_differs(a: &Font, b: &Font, part: &str) -> bool {
         "groups" => ne(&a.groups, &b.groups),
         "glyphOrder" => common_order(a, b) != common_order(b, a),
         "bitmapStrikes" => ne(&a.bitmap_strikes, &b.bitmap_strikes),
-        "other" => ne(&a.display_strings, &b.display_strings) || a.note != b.note || ne(&a.files, &b.files) || ne(&a.extra, &b.extra),
+        "other" => {
+            ne(&a.display_strings, &b.display_strings)
+                || a.note != b.note
+                || ne(&a.files, &b.files)
+                || ne(&a.scans, &b.scans)
+                || ne(&a.extra, &b.extra)
+        }
         _ => false,
     }
 }
@@ -730,6 +736,7 @@ fn take_part(next: &mut Font, disk: &Font, part: &str) {
         }
         "bitmapStrikes" => next.bitmap_strikes = disk.bitmap_strikes.clone(),
         "other" => {
+            next.scans = disk.scans.clone();
             next.display_strings = disk.display_strings.clone();
             next.note = disk.note.clone();
             next.files = disk.files.clone();

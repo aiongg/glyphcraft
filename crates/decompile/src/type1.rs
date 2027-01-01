@@ -2151,6 +2151,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         note: String::new(),
         files: Arc::default(),
         bitmap_strikes: Arc::default(),
+        scans: Arc::default(),
         extra: Arc::new(extra),
     };
     crate::cid::import(ps, &mut font, &mut warnings);

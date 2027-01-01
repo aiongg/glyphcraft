@@ -135,7 +135,7 @@ impl Upkeep {
 #[derive(Clone, Debug, Default)]
 pub struct Renumbered {
     /// The layer sides whose hints stand as the edit left them: (glyph, layer id, background).
-    sides: HashSet<(String, String, bool)>,
+    sides: HashSet<(String, String, LayerSide)>,
     /// The layers put back as an earlier state of the document or a file has them, (glyph, layer id): what their hints and guides
     /// name is right as it is. With an empty layer id, the glyph's own data. With an empty glyph, the global guides of the master
     /// of that id.
@@ -153,12 +153,12 @@ pub struct Renumbered {
 
 impl Renumbered {
     pub fn insert(&mut self, glyph: &str, layer: &str, side: LayerSide) {
-        self.sides.insert((glyph.to_string(), layer.to_string(), side == LayerSide::Background));
+        self.sides.insert((glyph.to_string(), layer.to_string(), side));
     }
 
     pub fn contains(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
         // Most commands list nothing: skip building the key.
-        !self.sides.is_empty() && self.sides.contains(&(glyph.to_string(), layer.to_string(), side == LayerSide::Background))
+        !self.sides.is_empty() && self.sides.contains(&(glyph.to_string(), layer.to_string(), side))
     }
 
     /// Sets the glyphs the whole edit renamed, from their names before it to their names after it.
@@ -392,6 +392,7 @@ fn hints(layer: &Layer, side: LayerSide) -> &[Hint] {
     match side {
         LayerSide::Foreground => &layer.info.hints,
         LayerSide::Background => layer.info.background.as_ref().map(|b| b.hints.as_slice()).unwrap_or_default(),
+        LayerSide::Mask | LayerSide::BackgroundMask => &[],
     }
 }
 
@@ -411,6 +412,7 @@ fn place(glyph: &str, layer: &Layer, side: LayerSide) -> String {
     match side {
         LayerSide::Foreground => format!("glyph `{glyph}`, layer `{}`", layer.id),
         LayerSide::Background => format!("glyph `{glyph}`, background of layer `{}`", layer.id),
+        LayerSide::Mask | LayerSide::BackgroundMask => format!("glyph `{glyph}`, mask on layer `{}`", layer.id),
     }
 }
 

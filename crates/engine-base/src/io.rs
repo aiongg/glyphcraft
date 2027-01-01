@@ -625,7 +625,9 @@ pub fn open_source_reporting(
     newer: Option<&mut Option<u32>>,
 ) -> Result<(Font, Vec<String>)> {
     // Whatever stops a source from being read is an input error, whichever reader says it.
-    read_source(path, face, native, metrics_from, newer).map_err(EngineError::reading)
+    let (mut font, warnings) = read_source(path, face, native, metrics_from, newer).map_err(EngineError::reading)?;
+    font.crops_to_masks();
+    Ok((font, warnings))
 }
 
 fn read_source(

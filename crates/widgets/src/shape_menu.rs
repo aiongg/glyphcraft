@@ -83,7 +83,7 @@ impl Right {
     pub fn ask(&mut self, session: &mut Session, selection: &Selection, object: Option<Value>, focus: Option<&[usize]>) -> Result<(), String> {
         let mut question = json!({ "glyph": self.glyph, "layer": self.layer, "selection": selection, "tool": "select", "hintsShown": true });
         if let Some(map) = question.as_object_mut() {
-            if self.side == LayerSide::Background {
+            if !self.side.is_outline() {
                 map.insert("side".to_owned(), json!(self.side.as_str()));
             }
             if let Some(at) = self.at {
@@ -119,14 +119,14 @@ impl Right {
     }
 
     fn picture(&self) -> PictureAt {
-        PictureAt { glyph: self.glyph.clone(), layer: self.layer.clone(), background: self.side == LayerSide::Background }
+        PictureAt { glyph: self.glyph.clone(), layer: self.layer.clone(), background: !self.side.is_outline() }
     }
 
     fn of_layer(&self, mut params: Value) -> Value {
         if let Some(map) = params.as_object_mut() {
             map.insert("glyph".to_owned(), json!(self.glyph));
             map.insert("layer".to_owned(), json!(self.layer));
-            if self.side == LayerSide::Background {
+            if !self.side.is_outline() {
                 map.insert("side".to_owned(), json!(self.side.as_str()));
             }
         }

@@ -1347,6 +1347,7 @@ pub(crate) fn read_plain(files: &Files) -> Result<(Font, Vec<String>)> {
         note: r.note.unwrap_or_default(),
         files: Arc::new(FileStore(r.files)),
         bitmap_strikes: Arc::default(),
+        scans: Arc::default(),
         extra: Arc::default(),
     };
     // A master added to it later states its lists whole.
