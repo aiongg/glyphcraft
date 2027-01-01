@@ -24,7 +24,7 @@ pub struct Checked {
     /// How many fonts it would write; `None` while the export as it is chosen now is still being looked at.
     pub files: Option<usize>,
     /// The answer about this export is still waited for.
-    checking: bool,
+    pub checking: bool,
     /// The engine has answered, about this export or the one chosen before.
     pub known: bool,
     /// Something in it stops the export.

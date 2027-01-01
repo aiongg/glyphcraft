@@ -309,9 +309,9 @@ impl Export {
         let there = install || (!folder.is_empty() && self.there.is(ui, &folder));
         let (count, made) = (count.map(|count| count.files), count.map_or(0, |count| count.made));
         let running = self.running.borrow().as_ref().is_some_and(|running| !running.has_ended());
-        let job = self
-            .job(cx, styles, variable)
-            .filter(|_| !running && there && (self.page != FONTS || checked.known) && !checked.stops && count.is_some_and(|count| count > 0));
+        // Whether the family is installed from elsewhere is asked before, so an installation waits for the whole answer.
+        let known = self.page != FONTS || (checked.known && !(install && checked.checking));
+        let job = self.job(cx, styles, variable).filter(|_| !running && there && known && !checked.stops && count.is_some_and(|count| count > 0));
         let s = if count == Some(1) { "" } else { "s" };
         let label = match count.filter(|count| *count > 0) {
             Some(count) if install => format!("Install {count} Font{s}"),
@@ -381,7 +381,8 @@ fn under_way(ui: &mut Ui, words: &str, share: Option<f32>) {
 fn say(ui: &mut Ui, text: &str) {
     let ink = Look::of(ui).text;
     let wide = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size::WORDS), ink).size().x.ceil() + 1.0;
-    let (row, _) = ui.allocate_exact_size(vec2(wide.min(ui.available_width()), size::control()), Sense::hover());
+    let (row, response) = ui.allocate_exact_size(vec2(wide.min(ui.available_width()), size::control()), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
     words(ui, row, text, ink);
 }
 
