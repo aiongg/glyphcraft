@@ -449,7 +449,12 @@ impl App {
                 later.note_changes(before, after);
             }
         }
-        let lost = names.map(|(before, after)| self.lost_in_fields(font, &before, &after)).unwrap_or_default();
+        if let Some((before, after)) = &names {
+            let ctx = self.ctx.clone();
+            for window in std::iter::once(&mut self.window).chain(&mut self.beside).filter(|window| window.font == Some(font)) {
+                window.typing.follow(&ctx, &window.stand.picked, before, after);
+            }
+        }
         self.mark_busy();
         self.follow_changes();
         self.note_steps();
@@ -462,29 +467,15 @@ impl App {
         } else {
             self.finish_work(whose, &place, &name, then, done);
         }
+    }
+
+    /// Tells of the texts that were lost in fields since the last call, as a command changed what they were for.
+    fn tell_of_lost(&mut self) {
+        let lost = |window: &mut crate::window::Window| window.typing.take_lost().into_iter().map(|names| (window.id, names)).collect::<Vec<_>>();
+        let lost: Vec<(u64, Vec<String>)> = std::iter::once(&mut self.window).chain(&mut self.beside).flat_map(lost).collect();
         for (window, names) in lost {
             self.say_left_out(window, &names);
         }
-    }
-
-    /// The windows with a text in a field that isn't entered yet, with the glyphs they show that are not in `after` by their names:
-    /// the field shows another glyph, or none, and the text is gone. A window of its own, such as Font Info, shows the whole font.
-    fn lost_in_fields(&self, font: u64, before: &Font, after: &Font) -> Vec<(u64, Vec<String>)> {
-        let desk = self.desks.get(&font);
-        let of = |window: &crate::window::Window| {
-            let typed = window.drafts.iter().filter(|draft| !window.viewports.values().any(|at| *at == draft.at));
-            if window.font != Some(font) || !typed.into_iter().any(|draft| crate::finishing::is_draft(&self.ctx, draft)) {
-                return None;
-            }
-            let letter = desk.and_then(|desk| desk.front(window.stand.front)).and_then(|tab| tab.open_letter());
-            let gone = |name: &&str| before.glyph(name).is_some() && after.glyph(name).is_none();
-            let names: Vec<String> = match letter {
-                Some(letter) => Some(letter).filter(gone).map(str::to_owned).into_iter().collect(),
-                None => window.stand.picked.iter().map(String::as_str).filter(gone).map(str::to_owned).collect(),
-            };
-            (!names.is_empty()).then_some((window.id, names))
-        };
-        self.all().filter_map(of).collect()
     }
 
     /// Says that what was typed for these glyphs was left out, after what the window says already.
@@ -570,7 +561,7 @@ impl App {
     /// Takes over the commands that have ended, then does what waited for them.
     pub(crate) fn end_works(&mut self) {
         for window in std::iter::once(&mut self.window).chain(&mut self.beside) {
-            window.typed_lately = window.typed_lately.saturating_sub(1);
+            window.typing.lately = window.typing.lately.saturating_sub(1);
         }
         self.look_at_unknown();
         // What the command changed is compared with what the work of the font is about: that has to be known.
@@ -588,6 +579,7 @@ impl App {
             self.end_work(work, ended);
         }
         self.do_later();
+        self.tell_of_lost();
         self.let_fields_go();
         self.mark_busy();
         // A question about a save that waited is answered first.
@@ -612,7 +604,7 @@ impl App {
     /// Whether a field of the font holds a text that is not entered yet, or may still give it. Such a text goes by the names one
     /// sees, and a field whose thing gets another name or goes away loses it.
     fn is_typed_in(&self, font: u64) -> bool {
-        self.all().any(|window| window.font == Some(font) && (window.typed_lately > 0 || crate::finishing::has_draft(&self.ctx, &window.drafts)))
+        self.all().any(|window| window.font == Some(font) && (window.typing.lately > 0 || window.typing.has_draft(&self.ctx)))
     }
 
     /// What one wants to close or quit for doesn't wait for a field to be left: the fields let their texts go.
@@ -627,8 +619,8 @@ impl App {
     }
 
     /// Finds out what work is about that could not even be tried when it was asked for, as another font was being changed: the
-    /// engine refuses it here as it does while a command works on the font, and says what it refused. It keeps its place and is
-    /// done at its turn, whatever came of it here.
+    /// engine refuses it here as it does while a command works on the font, and says what it refused. What it refused keeps its
+    /// place and is done at its turn; what changes no font is done here.
     fn look_at_unknown(&mut self) {
         while self.session.can_end_beside() && !self.is_dragging() {
             let Some(at) = self.works.later.iter().position(|later| matches!(later, Later::Typed { unknown: true, .. })) else { break };
@@ -645,7 +637,9 @@ impl App {
                 self.session.forget_beside(font);
             }
             self.turn_to(here);
-            let about = self.works.later.drain(before..).next().and_then(|later| later.about().cloned()).unwrap_or_default();
+            // What wasn't refused is done.
+            let Some(refused) = self.works.later.drain(before..).next() else { continue };
+            let about = refused.about().cloned().unwrap_or_default();
             self.works.later.insert(at, Later::Typed { whose, place, about, lost: None, unknown: false, ask: Ask::Work(kept) });
         }
     }
@@ -738,7 +732,7 @@ impl App {
 
     /// Whether what is asked for in this frame may be what was typed in a field of the window in hand.
     pub(crate) fn types(&self) -> bool {
-        self.window.typed_lately > 0 || crate::finishing::types_now(&self.ctx, &self.window.typing)
+        self.window.typing.lately > 0 || crate::finishing::types_now(&self.ctx, &self.window.typing.at)
     }
 
     /// What becomes of `ask`, which is kept here when it waits. `waited`: one before it waits, and what it does to the window may
@@ -953,8 +947,11 @@ fn on_many(command: &str, params: &Value) -> Option<&'static engine::CommandSpec
     engine::find_command(command).filter(|spec| many && ON_MANY.contains(&spec.id))
 }
 
-/// That what was typed for these glyphs was left out.
+/// That what was typed for these glyphs was left out; for none when it was about something else.
 fn left_out(names: &[String]) -> String {
+    if names.is_empty() {
+        return "What you typed was left out: what it was for was changed meanwhile.".to_owned();
+    }
     let (shown, more) = names.split_at_checked(NAMED).unwrap_or((names, &[]));
     let shown = shown.iter().map(|name| format!("“{name}”")).collect::<Vec<_>>().join(", ");
     match (names.len(), more.len()) {
@@ -1067,7 +1064,7 @@ mod tests {
     fn what_waits_for_a_command_is_what_was_typed_and_changes_the_font() {
         let (mut app, whose, go) = busy();
         let out = |app: &mut App, ask: fn(&Cx<'_>), types: bool| {
-            app.window.typed_lately = if types { crate::finishing::TYPED } else { 0 };
+            app.window.typing.lately = if types { crate::finishing::TYPED } else { 0 };
             app.window.stand.picked = ["typed.one".to_owned()].into_iter().collect();
             let (refused, picked) = (app.session.refused_away(), app.window.stand.picked.clone());
             app.with_cx(ask);
@@ -1092,7 +1089,7 @@ mod tests {
         }
         for (first, one, out_one, _) in ASKS {
             for (second, two, out_two, _) in ASKS {
-                app.window.typed_lately = crate::finishing::TYPED;
+                app.window.typing.lately = crate::finishing::TYPED;
                 app.with_cx(|cx| {
                     one(cx);
                     two(cx);
@@ -1115,7 +1112,7 @@ mod tests {
     #[test]
     fn what_was_typed_before_a_drag_waits_and_the_drag_does_not() {
         let (mut app, _, go) = busy();
-        app.window.typed_lately = crate::finishing::TYPED;
+        app.window.typing.lately = crate::finishing::TYPED;
         for (name, ask, _, after_click) in ASKS.iter().take(6) {
             for (gave, waits) in [(false, 1), (true, usize::from(*after_click == Out::Waits))] {
                 let asks = std::cell::RefCell::default();
@@ -1138,7 +1135,7 @@ mod tests {
     fn what_is_typed_during_a_command_is_in_the_font_after_it() {
         let (mut app, whose, go) = busy();
         let path = std::env::temp_dir().join(format!("glyphcraft-typed-{}.glyphcraft", std::process::id()));
-        app.window.typed_lately = crate::finishing::TYPED;
+        app.window.typing.lately = crate::finishing::TYPED;
         app.with_cx(|cx| {
             cx.run("glyph.setNote", json!({"glyph": "typed.one", "note": "first"}));
             cx.work(|s, _, _| s.execute("glyph.setNote", &typed("typed.two")).err().map(|e| plain(&e)));
@@ -1161,7 +1158,7 @@ mod tests {
     #[test]
     fn a_new_name_comes_after_what_was_typed_for_the_old_one() {
         let (mut app, _, go) = busy();
-        app.window.typed_lately = crate::finishing::TYPED;
+        app.window.typing.lately = crate::finishing::TYPED;
         app.with_cx(|cx| {
             cx.work(|s, _, _| s.execute("glyph.rename", &json!({"glyph": "typed.one", "newName": "renamed"})).err().map(|e| plain(&e)));
             cx.run("glyph.setNote", typed("typed.one"));
@@ -1179,9 +1176,9 @@ mod tests {
     fn a_new_name_waits_for_the_field_that_is_typed_in() {
         for quits in [false, true] {
             let (mut app, whose, go) = busy();
-            app.window.typed_lately = crate::finishing::TYPED;
+            app.window.typing.lately = crate::finishing::TYPED;
             app.with_cx(|cx| cx.run("glyph.rename", json!({"glyph": "typed.one", "newName": "renamed"})));
-            app.window.drafts = crate::finishing::draft_for_test();
+            app.window.typing.drafts = crate::finishing::draft_for_test("typed.one");
             go.send(()).unwrap();
             let began = Instant::now();
             while !app.works.running.is_empty() && began.elapsed() < Duration::from_secs(20) {
@@ -1191,13 +1188,13 @@ mod tests {
             let there = |app: &App, name: &str| app.session.font().unwrap().glyph(name).is_some();
             assert!(there(&app, "typed.one") && there(&app, "made") && !app.is_busy(whose.font));
             if quits {
-                app.window.typing.push(egui::ViewportId::ROOT);
+                app.window.typing.at.push(egui::ViewportId::ROOT);
                 app.works.leave_after(Then::Quit);
                 app.end_works();
                 assert!(app.finishing.is_some(), "the field keeps its text");
             }
             app.with_cx(|cx| cx.run("glyph.setNote", typed("typed.one")));
-            app.window.drafts.clear();
+            app.window.typing.drafts.clear();
             finish(&mut app);
             assert_eq!((there(&app, "typed.one"), note(&app, "renamed").as_str()), (false, "typed"));
         }
@@ -1214,11 +1211,12 @@ mod tests {
                 std::thread::sleep(HERE * 2);
                 session.execute("glyph.rename", &json!({"glyph": "typed.one", "newName": "renamed"}))
             };
-            app.window.stand.picked = ["typed.one".to_owned()].into_iter().collect();
             app.begin_slow(Slow { run: Box::new(run), ..Slow::new("Slow", "glyph.rename", Value::Null) });
             assert!(app.is_busy(whose.font));
-            app.window.drafts = if types { crate::finishing::draft_for_test() } else { Vec::new() };
+            app.window.typing.drafts = if types { crate::finishing::draft_for_test("typed.one") } else { Vec::new() };
             finish(&mut app);
+            app.window.typing.no_fields_for_test();
+            app.end_works();
             assert!(app.session.font().unwrap().glyph("renamed").is_some());
             assert_eq!(app.window.say.contains("“typed.one” was changed"), types, "{}", app.window.say);
         }
@@ -1234,7 +1232,7 @@ mod tests {
         app.settle();
         app.session.begin("Preview").unwrap();
         assert!(app.turn_to(whose.window));
-        app.window.typed_lately = crate::finishing::TYPED;
+        app.window.typing.lately = crate::finishing::TYPED;
         app.with_cx(|cx| {
             cx.work(|s, _, _| s.execute("glyph.rename", &json!({"glyph": "typed.one", "newName": "renamed"})).err().map(|e| plain(&e)));
             cx.run("glyph.setNote", typed("typed.one"));
@@ -1269,7 +1267,7 @@ mod tests {
             if folds {
                 app.end_held(true);
             } else {
-                app.window.typed_lately = crate::finishing::TYPED;
+                app.window.typing.lately = crate::finishing::TYPED;
                 app.with_cx(|cx| cx.run("glyph.setUnicodes", json!({"glyphs": ["typed.one"], "unicodes": ["E000"]})));
                 assert_eq!((app.works.later.len(), app.window.say.as_str()), (2, ""));
                 app.session.cancel().unwrap();
@@ -1311,7 +1309,7 @@ mod tests {
             app.settle();
             let window = app.window_of(app.session.active().unwrap().id).unwrap();
             assert!(app.turn_to(window));
-            app.window.typing.push(egui::ViewportId::ROOT);
+            app.window.typing.at.push(egui::ViewportId::ROOT);
             windows.push(window);
         }
         windows.iter().for_each(|window| app.works.leave_after(Then::Close(*window)));

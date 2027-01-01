@@ -1089,7 +1089,7 @@ impl App {
     /// The first half of [`App::draw`], for what is drawn inside something else that has to be finished first.
     pub(crate) fn only_draw(&mut self, draw: impl FnOnce(Split<'_>)) -> Drawing {
         let asks = std::cell::RefCell::default();
-        scrub::wait_for_typed(self.window.typed_lately > 0 || !self.window.typing.is_empty());
+        scrub::wait_for_typed(self.window.typing.lately > 0 || !self.window.typing.at.is_empty());
         let mut stand = self.window.stand.clone();
         stand.preview_out = self.window.open.contains(&surfaces::PREVIEW);
         stand.panels = [dock::DIMENSIONS].into_iter().filter(|panel| self.window.shows(*panel)).map(|panel| panel.0).collect();

@@ -183,7 +183,9 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                         let combo = ComboBox::new("Name of the axis", Bind::given(shown_name(&axis.tag, &axis.name).to_owned()), &names)
                             .sizing(Sizing::FillWidth)
                             .id_salt("name");
-                        if let Some(name) = combo.show(ui).edit.events.committed() {
+                        let out = combo.show(ui).edit;
+                        glyphcraft_kit::controls::given_by(ui, out.response.id, "", &out.events.committed());
+                        if let Some(name) = out.events.committed() {
                             set("name", json!(name));
                         }
                     });

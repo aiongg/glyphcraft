@@ -3,7 +3,10 @@
 //! them drawn, and only then does what was asked.
 
 use craft::ui::runtime::focus;
-use egui::{Context, Event, Id, Key, Modifiers, Response, Sense, Ui, ViewportId};
+use egui::{Context, Event, Id, Key, Modifiers, Rect, Response, Sense, Ui, ViewportId};
+use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::state::Picked;
+use glyphcraft_kit::{Held, Said};
 
 use crate::app::App;
 use crate::closing::Then;
@@ -31,43 +34,176 @@ pub(crate) struct Finishing {
 
 /// For so many frames after a key in a field, and after the field let the keys go, what is asked for may be what was typed.
 pub(crate) const TYPED: u8 = 3;
+/// A field that was left gives its text at the latest so many passes after that.
+const GIVES: u64 = 2;
+/// So many passes after a command changed the font, a text that goes without being given is gone because of it: the answers a
+/// panel shows, and with them what its field is about, can be some frames old.
+const FOLLOWS: u64 = 8;
 
-/// The field that has the keys of a window of the system.
+/// What is typed in the fields of a window, those of its pulled-out panels and of its other windows too.
+#[derive(Default)]
+pub(crate) struct Typing {
+    /// The windows of the system in which a field has the keys.
+    pub at: Vec<ViewportId>,
+    /// The fields that have the keys there, and those that were just left and still have to give their text.
+    pub drafts: Vec<Draft>,
+    /// For how many frames more what a part asks for may be what was typed in a field (`working`).
+    pub lately: u8,
+    /// The glyphs of texts that were lost because a command changed the font. The window has not told of them yet.
+    lost: Vec<Vec<String>>,
+}
+
+/// Where a field is: the window of the system, and there the pulled-out panel, or nothing.
+type Place = (ViewportId, &'static str);
+
+/// A field that has the keys, or had them until just now.
 pub(crate) struct Draft {
-    pub at: ViewportId,
+    place: Place,
     field: Id,
+    /// What it is about, if it says so. One that doesn't keeps its text itself.
+    about: Option<String>,
     /// A text was typed in it that it has not given yet.
     typed: bool,
+    /// The pass in which it let the keys go.
+    left: Option<u64>,
+    /// A command changed the font: until which pass its text is followed, and the glyphs it is about that are gone.
+    followed: Option<(u64, Vec<String>)>,
 }
 
-/// Whether one of the fields holds a text it has not given yet.
-pub(crate) fn has_draft(ctx: &Context, drafts: &[Draft]) -> bool {
-    drafts.iter().any(|draft| is_draft(ctx, draft))
+/// What one pass shows of the fields of a place.
+struct Seen {
+    place: Place,
+    pass: u64,
+    /// The field that has the keys.
+    field: Option<Id>,
+    /// What the fields said.
+    said: Said,
+    /// A key that changes a text was pressed.
+    writes: bool,
+    /// Esc was pressed, which gives up what was typed.
+    gives_up: bool,
 }
 
-pub(crate) fn is_draft(ctx: &Context, draft: &Draft) -> bool {
-    draft.typed && crate::windows::is_there(ctx, draft.at)
-}
-
-/// Notes whether something is typed in this window of the system, after its content is drawn. `typed_lately` is how long what is
-/// asked for may be that; a field that only has the keys says nothing, as a click on a button can leave them to it.
-pub(crate) fn note(ctx: &Context, window: &mut Window) {
-    let (here, given) = (ctx.viewport_id(), glyphcraft_kit::take_given());
-    let typed = types_now(ctx, &window.typing);
-    window.typing.retain(|at| *at != here);
-    let before = window.drafts.iter().position(|draft| draft.at == here).map(|at| window.drafts.remove(at));
-    let mut left = before.is_some();
-    if has_field(ctx) {
-        window.typing.push(here);
-        let field = ctx.memory(|memory| memory.focused()).unwrap_or(Id::NULL);
-        let same = before.filter(|draft| draft.field == field);
-        left &= same.is_none();
-        let writes = ctx.input(|input| input.events.iter().any(crate::agents::changes_text));
-        let typed = (writes || same.is_some_and(|draft| draft.typed)) && !given;
-        window.drafts.push(Draft { at: here, field, typed });
+impl Typing {
+    /// Whether one of the fields holds a text it has not given yet.
+    pub fn has_draft(&self, ctx: &Context) -> bool {
+        self.drafts.iter().any(|draft| draft.typed && crate::windows::is_there(ctx, draft.place.0))
     }
+
+    /// Follows the fields that have the keys, as a command changed the font from `before` to `after`.
+    pub fn follow(&mut self, ctx: &Context, picked: &Picked, before: &Font, after: &Font) {
+        let gone = |name: &str| before.glyph(name).is_some() && after.glyph(name).is_none();
+        for draft in &mut self.drafts {
+            let mut names: Vec<String> =
+                draft.about.iter().flat_map(|of| of.split_whitespace()).filter(|name| gone(name)).map(str::to_owned).collect();
+            if names.is_empty() {
+                names = picked.iter().filter(|name| gone(name)).cloned().collect();
+            }
+            draft.followed = Some((ctx.cumulative_pass_nr_for(draft.place.0).saturating_add(FOLLOWS), names));
+            ctx.request_repaint_of(draft.place.0);
+        }
+    }
+
+    /// Forgets the fields of pulled-out panels that are drawn no more, as they were hidden, closed or put back: nothing else would.
+    pub fn keep_panels(&mut self, ctx: &Context, drawn: impl Fn(&'static str, ViewportId) -> bool) {
+        let Typing { drafts, lost, .. } = self;
+        drafts.retain(|draft| {
+            let (at, panel) = draft.place;
+            let keeps = panel.is_empty() || drawn(panel, at);
+            let pass = ctx.cumulative_pass_nr_for(at);
+            if !keeps && draft.typed && pass > 0 {
+                draft.lose(pass, lost);
+            }
+            keeps
+        });
+    }
+
+    /// The glyphs of the texts that were lost since the last call, a list for each text.
+    pub fn take_lost(&mut self) -> Vec<Vec<String>> {
+        std::mem::take(&mut self.lost)
+    }
+
+    /// Keeps up with the fields of a place. Gives whether one let the keys go.
+    fn see(&mut self, seen: Seen) -> bool {
+        let Seen { place, pass, field, said: Said { mut given, field: held }, writes, gives_up } = seen;
+        let about = if let Some(Held::For(of)) = &held { Some(of.clone()) } else { None };
+        let mut left = false;
+        let Typing { drafts, lost, .. } = self;
+        for draft in drafts.iter_mut().filter(|draft| draft.place == place) {
+            let leaves = draft.left.is_none() && Some(draft.field) != field;
+            if leaves {
+                draft.left = Some(pass);
+                left = true;
+            }
+            // The text that is given is that of the field one leaves, before anything is typed in the next one.
+            if draft.left.is_some() {
+                draft.typed &= !std::mem::take(&mut given) && !(leaves && gives_up);
+                continue;
+            }
+            let other = about.is_some() && draft.about.is_some() && draft.about != about;
+            if other && draft.typed && !given {
+                draft.lose(pass, lost);
+                draft.typed = false;
+            }
+            draft.about = about.clone().or(draft.about.take());
+            draft.typed = (draft.typed || writes) && !given && !gives_up && held != Some(Held::Nothing);
+        }
+        if let Some(field) = field.filter(|_| !drafts.iter().any(|draft| draft.place == place && draft.left.is_none())) {
+            let typed = writes && !given && held != Some(Held::Nothing);
+            drafts.push(Draft { place, field, about, typed, left: None, followed: None });
+        }
+        drafts.retain(|draft| {
+            let Some(at) = draft.left.filter(|_| draft.place == place) else { return true };
+            if draft.typed && pass < at.saturating_add(GIVES) {
+                return true;
+            }
+            if draft.typed {
+                draft.lose(at, lost);
+            }
+            false
+        });
+        left
+    }
+}
+
+impl Draft {
+    /// Its text went without being given, in the pass `at`.
+    fn lose(&self, at: u64, lost: &mut Vec<Vec<String>>) {
+        if let Some((until, names)) = &self.followed
+            && self.about.is_some()
+            && at <= *until
+        {
+            lost.push(names.clone());
+        }
+    }
+}
+
+/// Notes what is typed in this window of the system, after its content is drawn, or in the pulled-out `panel` after that is drawn in
+/// its room there. What is typed `lately` is how long what is asked for may be that; a field that only has the keys says nothing, as a
+/// click on a button can leave them to it.
+pub(crate) fn note(ctx: &Context, panel: Option<(&'static str, Rect)>, typing: &mut Typing) {
+    let (at, said) = (ctx.viewport_id(), glyphcraft_kit::take_said());
+    let typed = types_now(ctx, &typing.at);
+    typing.at.retain(|other| *other != at);
+    let field = has_field(ctx).then(|| ctx.memory(|memory| memory.focused()).unwrap_or(Id::NULL));
+    if field.is_some() {
+        typing.at.push(at);
+    }
+    // Several panels can share the window.
+    let inside = |field: &Id| panel.is_none_or(|(_, room)| ctx.read_response(*field).is_some_and(|shown| room.intersects(shown.rect)));
+    let field = field.filter(inside);
+    let (writes, gives_up) = ctx.input(|input| {
+        let escape = |event: &Event| matches!(event, Event::Key { key: Key::Escape, pressed: true, .. });
+        (input.events.iter().any(crate::agents::changes_text), input.events.iter().any(escape))
+    });
+    let place = (at, panel.map_or("", |(id, _)| id));
+    let left = typing.see(Seen { place, pass: ctx.cumulative_pass_nr(), field, said, writes, gives_up });
     if typed || left {
-        window.typed_lately = TYPED;
+        typing.lately = TYPED;
+    }
+    if typing.drafts.iter().any(|draft| draft.left.is_some() || draft.followed.as_ref().is_some_and(|(until, _)| ctx.cumulative_pass_nr() <= *until))
+    {
+        ctx.request_repaint();
     }
 }
 
@@ -76,10 +212,21 @@ fn one_line(ctx: &Context) -> bool {
     ctx.memory(|memory| memory.focused()).and_then(|at| ctx.read_response(at)).is_some_and(|at| at.rect.height() <= ONE_LINE)
 }
 
-/// A field of the app's first window with a text that is not given yet.
 #[cfg(test)]
-pub(crate) fn draft_for_test() -> Vec<Draft> {
-    vec![Draft { at: ViewportId::ROOT, field: Id::NULL, typed: true }]
+impl Typing {
+    /// The fields of the app's first window are drawn no more.
+    pub fn no_fields_for_test(&mut self) {
+        for pass in [1, 1 + GIVES] {
+            let place = (ViewportId::ROOT, "");
+            self.see(Seen { place, pass, field: None, said: Said::default(), writes: false, gives_up: false });
+        }
+    }
+}
+
+/// A field of the app's first window with a text for `about` that is not given yet.
+#[cfg(test)]
+pub(crate) fn draft_for_test(about: &str) -> Vec<Draft> {
+    vec![Draft { place: (ViewportId::ROOT, ""), field: Id::NULL, about: Some(about.to_owned()), typed: true, left: None, followed: None }]
 }
 
 fn has_field(ctx: &Context) -> bool {
@@ -145,8 +292,8 @@ impl App {
         let typed = |window: &Window| {
             !window.parts.held_texts().is_empty()
                 || match after {
-                    After::ClosePart(part) => window.viewports.get(part).is_some_and(|at| window.typing.contains(at)),
-                    _ => window.typing.iter().any(|at| crate::windows::is_there(&self.ctx, *at) || *at == ViewportId::ROOT),
+                    After::ClosePart(part) => window.viewports.get(part).is_some_and(|at| window.typing.at.contains(at)),
+                    _ => window.typing.at.iter().any(|at| crate::windows::is_there(&self.ctx, *at) || *at == ViewportId::ROOT),
                 }
         };
         let needed = match after {
@@ -191,6 +338,110 @@ mod tests {
 
     use super::*;
 
+    /// What happens to the field of a place, a pass each.
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        /// A key in the field that has the keys.
+        Key,
+        /// A pass without anything.
+        Idle,
+        /// The keys go to the next field.
+        Tab,
+        /// The field that had the keys gives its text.
+        Gives,
+        /// It is shown for another glyph.
+        Other,
+        /// No field is shown any more, or none has the keys.
+        Gone,
+        Esc,
+        /// A command that took the name of the glyph has ended.
+        Ends,
+    }
+
+    /// A text that goes with its field after a command took away what it was for is told of, once, and no other is: a text the
+    /// field gave, one that was given up, one that is still there, and one that went for another reason.
+    #[test]
+    fn a_text_that_goes_with_its_glyph_is_told_of() {
+        use Step::*;
+        let rows: &[(&[Step], usize)] = &[
+            (&[Key, Ends, Other, Idle, Idle], 1),
+            (&[Key, Ends, Gone, Idle, Idle], 1),
+            (&[Key, Ends, Idle, Idle, Idle, Gone, Idle, Idle], 1),
+            (&[Key, Tab, Ends, Idle, Idle, Idle], 1),
+            (&[Ends, Key, Other, Idle, Idle], 1),
+            (&[Key, Ends, Gives, Other, Idle, Idle], 0),
+            (&[Key, Ends, Tab, Gives, Idle, Idle], 0),
+            (&[Key, Tab, Gives, Ends, Other, Idle, Idle], 0),
+            (&[Key, Ends, Gone, Gives, Idle, Idle], 0),
+            (&[Key, Ends, Esc, Gone, Idle, Idle], 0),
+            (&[Key, Ends, Idle, Idle, Idle], 0),
+            (&[Key, Other, Gone, Idle, Idle], 0),
+            (&[Idle, Ends, Other, Gone, Idle, Idle], 0),
+        ];
+        let font = |name: Option<&str>| {
+            let mut app = App::for_test();
+            app.session.execute("file.new", &json!({})).unwrap();
+            if let Some(name) = name {
+                app.session.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+            }
+            std::sync::Arc::clone(&app.session.active().unwrap().font)
+        };
+        let (before, after) = (font(Some("one.typed")), font(None));
+        for (steps, lost) in rows {
+            let (ctx, mut typing) = (Context::default(), Typing::default());
+            let (mut field, mut about) = (Some(1_u64), "one.typed");
+            let place = (ViewportId::ROOT, "");
+            let mut pass = 0;
+            for step in std::iter::once(&Idle).chain(*steps) {
+                match step {
+                    Ends => {
+                        typing.follow(&ctx, &Picked::default(), &before, &after);
+                        continue;
+                    }
+                    Tab => field = Some(2),
+                    Gone => field = None,
+                    Other => about = "other",
+                    Key | Idle | Gives | Esc => {}
+                }
+                pass += 1;
+                let said = Said { given: matches!(step, Gives), field: field.map(|_| Held::For(about.to_owned())) };
+                let field = field.map(|at| Id::unique(at));
+                typing.see(Seen { place, pass, field, said, writes: matches!(step, Key), gives_up: matches!(step, Esc) });
+            }
+            let told = typing.take_lost();
+            assert_eq!(told.len(), *lost, "{steps:?}");
+            assert!(told.iter().all(|names| *names == ["one.typed"]), "{steps:?}: {told:?}");
+            assert!(typing.drafts.iter().all(|draft| draft.left.is_none()), "{steps:?}: a field that was left stays");
+        }
+    }
+
+    /// A panel that is drawn no more holds no text, and the page keeps its own.
+    #[test]
+    fn a_panel_that_is_gone_holds_nothing() {
+        let mut typing = Typing::default();
+        for panel in ["", "info", "other"] {
+            let said = Said { given: false, field: Some(Held::For("one.typed".to_owned())) };
+            typing.see(Seen { place: (ViewportId::ROOT, panel), pass: 1, field: Some(Id::unique(panel)), said, writes: true, gives_up: false });
+        }
+        typing.keep_panels(&Context::default(), |panel, _| panel == "other");
+        assert_eq!(typing.drafts.iter().map(|draft| draft.place.1).collect::<Vec<_>>(), ["", "other"]);
+    }
+
+    /// A search holds nothing back, whatever is typed in it, and a panel doesn't touch the texts of its neighbour.
+    #[test]
+    fn a_search_and_a_neighbour_hold_nothing() {
+        let mut typing = Typing::default();
+        let mut see = |panel: &'static str, held: Option<Held>| {
+            let field = held.as_ref().map(|_| Id::unique(panel));
+            let said = Said { given: false, field: held };
+            typing.see(Seen { place: (ViewportId::ROOT, panel), pass: 1, field, said, writes: true, gives_up: false });
+            typing.drafts.iter().filter(|draft| draft.typed).count()
+        };
+        assert_eq!(see("search", Some(Held::Nothing)), 0);
+        assert_eq!(see("info", Some(Held::For("one.typed".to_owned()))), 1);
+        assert_eq!(see("search", None), 1);
+    }
+
     /// A window with a field that is typed in is not closed, and the app not quit, before the field was drawn without the
     /// keys: the text would be lost.
     #[test]
@@ -203,7 +454,7 @@ mod tests {
         assert!(app.turn_to(window));
         app.window.open.push("22.1");
         app.window.viewports.insert("22.1", ViewportId::ROOT);
-        app.window.typing.push(ViewportId::ROOT);
+        app.window.typing.at.push(ViewportId::ROOT);
 
         app.close_part("22.1");
         assert!(app.window.open.contains(&"22.1"), "closed over the field");
@@ -212,7 +463,7 @@ mod tests {
         }
         assert!(!app.window.open.contains(&"22.1"));
 
-        app.window.typing = vec![ViewportId::ROOT];
+        app.window.typing.at = vec![ViewportId::ROOT];
         app.leave(Then::Quit);
         assert!(!app.gone && app.closing.is_none(), "left over the field");
         for _ in 0..=PASSES {

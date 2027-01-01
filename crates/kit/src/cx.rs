@@ -21,18 +21,52 @@ pub const FULL_SCREEN: &str = "view.enter-full-screen";
 /// Why the pair at the cursor can't be kerned.
 pub const TWO_MASTERS: &str = "These letters are in two masters. Kerning belongs to one master.";
 
-thread_local! {
-    static GIVEN: Cell<bool> = const { Cell::new(false) };
+/// What the field that has the keys says of itself.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Held {
+    /// It keeps what is typed until it is left, for what it is about, such as the names of glyphs.
+    For(String),
+    /// It gives each key at once, as a search does.
+    Nothing,
 }
 
-/// What was just typed is done with: its field gives it at each key, as a search does.
+/// What the fields of a window said while they were drawn.
+#[derive(Default)]
+pub struct Said {
+    /// One gave its text.
+    pub given: bool,
+    /// The one that has the keys; `None` when it says nothing.
+    pub field: Option<Held>,
+}
+
+thread_local! {
+    static GIVEN: Cell<bool> = const { Cell::new(false) };
+    static FIELD: RefCell<Option<Held>> = const { RefCell::new(None) };
+}
+
+/// A field gave its text.
 pub fn give() {
     GIVEN.set(true);
 }
 
-/// Whether a part gave what was typed in its field with [`Cx::typed`] or [`give`] since the last call.
-pub fn take_given() -> bool {
-    GIVEN.take()
+/// The field that has the keys says what it holds.
+pub fn hold(held: Held) {
+    FIELD.set(Some(held));
+}
+
+/// What the fields said since the last call.
+pub fn take_said() -> Said {
+    Said { given: GIVEN.take(), field: FIELD.take() }
+}
+
+/// Draws a window of the system or a panel within another one: what the fields of that said so far is kept from it, and what those
+/// in it say ends with it.
+pub fn apart<R>(draw: impl FnOnce() -> R) -> R {
+    let before = take_said();
+    let out = draw();
+    GIVEN.set(before.given);
+    FIELD.set(before.field);
+    out
 }
 
 /// Something the shell does after the window is drawn.

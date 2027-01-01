@@ -24,7 +24,7 @@ use crate::app::{App, Lit};
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
 use crate::working::Shown;
-use crate::{bar, narrow, rows, surfaces, tabs};
+use crate::{bar, finishing, narrow, rows, surfaces, tabs};
 
 /// A panel by its number in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, PlainData)]
@@ -257,6 +257,9 @@ struct Panels<'a, 'b> {
     parts: &'a mut Parts,
     places: &'a mut Vec<(PanelId, egui::ViewportId)>,
     fields: &'a mut Vec<egui::ViewportId>,
+    typing: &'a mut finishing::Typing,
+    /// The fields let their texts go, as something waits for that.
+    lets_go: bool,
     clips: &'a mut Clips,
     /// The window the panels belong to: one in another window was pulled out.
     home: Option<egui::ViewportId>,
@@ -288,15 +291,18 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
             let own = ui.max_rect().expand(COVER_EDGE);
             self.cover = Some(Rect::from_min_max(own.min - vec2(0.0, size::tabs()), own.max));
         }
-        if pulled_out {
+        if !pulled_out || measure::active(ui.ctx()) {
+            return timed("panels", || self.content(panel, ui));
+        }
+        glyphcraft_kit::apart(|| {
             crate::fit::on_screen(ui.ctx());
             apart::hand_over(ui, self.clips);
-        }
-        timed("panels", || self.content(panel, ui));
-        if pulled_out {
+            finishing::let_go(ui.ctx(), self.lets_go);
+            timed("panels", || self.content(panel, ui));
             apart::keep(ui, self.clips);
             apart::note_field(ui, self.fields);
-        }
+            finishing::note(ui.ctx(), Some((panel.0, ui.max_rect())), self.typing);
+        });
     }
 
     /// The page is drawn once, beside the panels: craft can run the panels several times in one pass, and what is typed or
@@ -511,6 +517,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let mut auto_collapse = app.workspaces.auto_collapse;
     let (mut helped, mut broken, mut stopped) = (false, false, false);
     let under_way = app.under_way(app.window.font);
+    let lets_go = app.finishing.is_some();
     // craft gives a released tab to whichever dock is drawn first, and every font window has the same panels: while one
     // is dragged, the docks of the other windows take no change.
     let dragging = drag::active::<PanelDrag>(ui.ctx()).is_some() || drag::active::<GroupDrag<PanelId>>(ui.ctx()).is_some();
@@ -518,13 +525,15 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let elsewhere = dragging && app.windows.front != app.window.id;
     app.draw(|part| {
         let floating = !part.window.bare && part.window.stand.on.contains(rows::BAR_BOTTOM);
-        let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, fields, clips, viewport, .. } = part.window;
+        let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, fields, typing, clips, viewport, .. } = part.window;
         let help = help.as_ref().filter(|help| help.words == *say).map(|help| help.label.as_str());
         places.clear();
         let mut panels = Panels {
             parts,
             places,
             fields,
+            typing,
+            lets_go,
             clips,
             home: *viewport,
             tabs,
@@ -572,6 +581,10 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         }
         helped = panels.helped;
         stopped = panels.stopped;
+        if !measuring {
+            let Panels { typing, places, .. } = &mut panels;
+            typing.keep_panels(ui.ctx(), |panel, at| places.iter().any(|(id, place)| id.0 == panel && *place == at));
+        }
         if !measuring && glyphcraft_kit::cx::set_cover(ui, panels.cover) {
             ui.ctx().request_repaint();
         }

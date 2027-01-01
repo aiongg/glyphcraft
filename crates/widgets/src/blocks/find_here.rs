@@ -47,6 +47,7 @@ impl FindHere {
                 .limit(256)
                 .default_stop()
                 .show(ui);
+            glyphcraft_kit::controls::holds_nothing(ui, field.response.id);
             if *query != before {
                 *chosen = 0;
             }

@@ -177,6 +177,7 @@ fn field(ui: &mut Ui, name: &str, words: &mut String, focus: bool) -> (bool, boo
         field = field.request_focus(FocusRequest::Take);
     }
     let out = ui.allocate_ui(vec2(FIELD, size::control()), |ui| field.show(ui)).inner;
+    glyphcraft_kit::controls::holds_nothing(ui, out.response.id);
     (*words != before, out.submitted)
 }
 

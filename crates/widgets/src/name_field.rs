@@ -272,6 +272,7 @@ impl NameField {
             .limit(MOST)
             .default_stop()
             .show(ui);
+        glyphcraft_kit::controls::holds_nothing(ui, field.response.id);
         self.read(ui, cx);
         ui.add_space(gap::s());
         let moved = self.keys(ui);
