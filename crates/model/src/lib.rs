@@ -138,8 +138,10 @@ pub use variation::{
 
 /// Smallest and largest units-per-em the OpenType `head` table allows.
 pub const UPM_RANGE: std::ops::RangeInclusive<u16> = 16..=16384;
-/// Most glyphs a font may hold (glyph ids are 16-bit in the tables we write).
-pub const MAX_GLYPHS: usize = 65_535;
+/// Most glyphs a font may hold while it is edited and in its source files: every ideograph of Unicode, with as many alternates.
+pub const MAX_GLYPHS: usize = 1 << 18;
+/// Most glyphs a compiled font holds, `.notdef` included: its tables have 16-bit glyph ids.
+pub const MAX_COMPILED_GLYPHS: usize = 65_535;
 /// How deep components may nest before a glyph counts as cyclic.
 pub const MAX_COMPONENT_DEPTH: usize = 32;
 /// Largest coordinate or advance, in font units, the model accepts. Far beyond any real font

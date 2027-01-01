@@ -38,7 +38,7 @@ use crate::cmd::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY};
 use crate::{EngineError, Result, folder_save};
 
 /// Most files read from one package.
-pub const MAX_PACKAGE_FILES: usize = 200_000;
+pub const MAX_PACKAGE_FILES: usize = 1 << 20;
 
 /// The file that makes a folder a native font.
 pub const FOLDER_MAIN: &str = folder::MAIN;

@@ -25,7 +25,7 @@ const MAX_ROWS: usize = 1000;
 /// The most glyphs one text may name, ranges included.
 const MAX_TYPED: usize = 1000;
 /// The most glyphs described at once: as many as a font holds.
-const MAX_DESCRIBED: usize = 65_535;
+const MAX_DESCRIBED: usize = glyphcraft_model::MAX_GLYPHS;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![

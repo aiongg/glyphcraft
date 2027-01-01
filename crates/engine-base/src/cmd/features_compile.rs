@@ -242,7 +242,11 @@ pub(super) fn glyph_order(font: &Font) -> Vec<String> {
 /// accepted as an export accepts them, and CIDs in a CID-keyed font. The code may name the other glyphs of
 /// the font, as in an export.
 pub fn compiler_order(font: &Font, data: &GlyphData) -> std::result::Result<GlyphOrder, Diagnostic> {
-    let order = GlyphOrder::new(glyph_order(font))?;
+    let mut names = glyph_order(font);
+    if let Some(shaped) = glyphcraft_features::large::shaped_with(font, Some(data), &font.features) {
+        names.retain(|name| name == ".notdef" || shaped.contains(name));
+    }
+    let order = GlyphOrder::new(names)?;
     // An export of UFO sources takes production names from the glyphs only.
     let from_data = !is_ufo_family(font.source.format);
     let production: Vec<(&str, String)> = font

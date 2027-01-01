@@ -26,7 +26,7 @@ pub const MAX_PLANNED: usize = 100_000;
 /// Most bytes held in memory at once.
 pub const MAX_HELD: usize = 1 << 30;
 /// Most files held in memory at once.
-pub const MAX_HELD_FILES: usize = 200_000;
+pub const MAX_HELD_FILES: usize = 1 << 20;
 
 /// What a dry run left undone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

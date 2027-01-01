@@ -22,7 +22,7 @@ const MAX_TEXT: usize = 16 << 10;
 /// Most glyphs a warning names.
 const MAX_NAMED: usize = 5;
 /// Most glyphs one job names.
-const MAX_GLYPHS: usize = 65_535;
+const MAX_GLYPHS: usize = glyphcraft_model::MAX_GLYPHS;
 /// The point sizes of the sample text.
 const POINT_SIZES: std::ops::RangeInclusive<f64> = 4.0..=720.0;
 /// The sizes of the waterfall, in points, largest first.

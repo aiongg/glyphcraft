@@ -40,7 +40,7 @@ pub const MAX_FILTER_STRING: usize = 1 << 20;
 /// Most items one filter string may hold, the name included.
 pub const MAX_ITEMS: usize = 256;
 /// Most glyph names an `include:` or `exclude:` item may hold.
-pub const MAX_SCOPE_NAMES: usize = 65_535;
+pub const MAX_SCOPE_NAMES: usize = 1 << 18;
 
 /// Every filter, in Filter menu order.
 pub fn registry() -> &'static [&'static dyn Filter] {

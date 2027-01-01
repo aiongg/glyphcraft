@@ -11,7 +11,7 @@ use crate::params::Params;
 use crate::selection_targets::{selection_targets, takes_param};
 
 /// Most glyph entries one call may pass, and most steps one batch gets.
-pub const MAX_GLYPHS: usize = 100_000;
+pub const MAX_GLYPHS: usize = glyphcraft_model::MAX_GLYPHS;
 
 /// What is in front.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -21,7 +21,7 @@ const MAX_QUOTED: usize = 160;
 
 /// The production name the code may call `glyph` by, as the compiler takes it: a UFO has only
 /// those it states.
-fn production_name(font: &Font, data: Option<&GlyphData>, glyph: &Glyph) -> Option<String> {
+pub(crate) fn production_name(font: &Font, data: Option<&GlyphData>, glyph: &Glyph) -> Option<String> {
     let stated = glyph.info.production.clone().filter(|p| !p.is_empty());
     let data = data.filter(|_| !is_ufo_family(font.source.format));
     stated.or_else(|| data.map(|data| data.production_name(&glyph.name, &glyph.unicodes)))
@@ -99,7 +99,9 @@ pub struct TakenRule {
 /// `$…` tokens, included files and instance parameters stays. The rules left keep to the lookups that a font
 /// of the default master puts them in ([`compatibility_mode`]). `Err` says why the code cannot be read.
 pub fn take_out(font: &Font, data: Option<&GlyphData>, gone: &HashSet<&str>) -> Result<TakenOut, String> {
-    let kept: Vec<&Glyph> = font.glyphs.iter().filter(|g| !gone.contains(g.name.as_str())).map(|g| &**g).collect();
+    let shaped = crate::large::shaped_with(font, data, &font.features);
+    let holds = |g: &Glyph| !gone.contains(g.name.as_str()) && shaped.as_ref().is_none_or(|names| names.contains(&g.name));
+    let kept: Vec<&Glyph> = font.glyphs.iter().map(|g| &**g).filter(|g| holds(g)).collect();
     let mut names: Vec<String> = kept.iter().map(|g| g.name.clone()).collect();
     if !names.iter().any(|name| name == ".notdef") {
         names.insert(0, ".notdef".into());

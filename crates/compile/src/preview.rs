@@ -90,7 +90,8 @@ pub fn layout_font(font: &Font, master: &str, kind: PreviewKind) -> Result<Previ
 ///
 /// The glyphs go through the stages an export runs before its outlines (glyph data, export
 /// parameters, preflight, the final order), so the preview font has the exported glyph set and
-/// order. The automatic feature code is written anew where an export does ([`crate::automatic`]), and
+/// order; of a font with more glyphs than one compiled font holds it has those that shaping can change or move
+/// ([`glyphcraft_features::large`]). The automatic feature code is written anew where an export does ([`crate::automatic`]), and
 /// the diagnostics are placed in the entries as stored. The code is compiled with the generated
 /// kerning and marks for [`PreviewKind::Full`] and their `GDEF` classes for both kinds (the classes
 /// decide which glyphs a lookup skips).
@@ -197,7 +198,7 @@ impl Stages {
         let filtered = crate::source_filters::apply(font, &mut warnings)?;
         let source_filtered = matches!(filtered, Cow::Owned(_));
         let Prepared { source, resolved, glyphs, edits, options } = Prepared::new(&filtered, target, options, &mut warnings)?;
-        let glyphs = crate::order::final_order(glyphs, &resolved, crate::Flavour::TrueType, &mut warnings)?;
+        let mut glyphs = crate::order::ordered(glyphs, &resolved, crate::Flavour::TrueType, &mut warnings);
         crate::preflight::check_cmap(&glyphs)?;
         let data = crate::compile_glyph_data(&options);
         let automatic = data.as_ref().filter(|_| writes_anew(&source.features, resolved.format, &resolved.params)).and_then(|data| {
@@ -213,6 +214,15 @@ impl Stages {
             Some((_, written)) => Cow::Owned(Font { features: Arc::clone(&written.features), ..source.into_owned() }),
             None => source,
         };
+        if glyphs.len() > crate::MAX_FONT_GLYPHS
+            && let Some(shaped) = glyphcraft_features::large::shaped_with(&source, data.as_deref(), &source.features)
+        {
+            let sources = edits.source_names();
+            glyphs.retain(|g| g.name == crate::order::NOTDEF || shaped.contains(*sources.get(g.name.as_str()).unwrap_or(&g.name.as_str())));
+        }
+        if glyphs.len() > crate::MAX_FONT_GLYPHS {
+            return Err(CompileError::TooManyGlyphs(glyphs.len()));
+        }
         let input = LayoutInput {
             font: Some(&*source),
             whole: None,

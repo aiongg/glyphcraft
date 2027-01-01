@@ -16,7 +16,7 @@ const MAX_LINE_BYTES: usize = macro_text::MAX_LINE_BYTES;
 /// Most completion items one call lists.
 const MAX_ITEMS: usize = 50;
 /// Most glyph names the `glyphs` parameter may hold.
-const MAX_GLYPH_NAMES: usize = 100_000;
+const MAX_GLYPH_NAMES: usize = glyphcraft_model::MAX_GLYPHS;
 /// Deepest JSON nesting the completion reads into.
 const MAX_COMPLETION_DEPTH: usize = 64;
 

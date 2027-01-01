@@ -10,7 +10,7 @@ use super::*;
 use crate::params::Params;
 
 /// Most steps one batch may have.
-pub const MAX_BATCH_STEPS: usize = 100_000;
+pub const MAX_BATCH_STEPS: usize = glyphcraft_model::MAX_GLYPHS;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![

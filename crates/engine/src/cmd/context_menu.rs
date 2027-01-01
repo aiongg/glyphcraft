@@ -37,7 +37,7 @@ use crate::params::{Params, TargetKind};
 use crate::selection_targets::{selected_paths, selection_targets, takes_param};
 
 /// Most addresses one list of the selection or one parameter may hold.
-const MAX_LIST: usize = 100_000;
+const MAX_LIST: usize = glyphcraft_model::MAX_GLYPHS;
 
 pub const CANVAS: &str = "canvas";
 pub const NODE: &str = "canvas.node";

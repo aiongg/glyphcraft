@@ -20,7 +20,7 @@ use crate::{DocState, Result, Session};
 /// Most updates a document remembers; the oldest go first.
 const MAX_UPDATES: usize = 32;
 /// Most names of each list in one answer, and how many it has when nothing is said.
-const MAX_LISTED: i64 = 65_535;
+const MAX_LISTED: i64 = glyphcraft_model::MAX_GLYPHS as i64;
 const LISTED: usize = 1_000;
 
 /// Glyph names, shared with the fonts that have the same ones.
@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Glyphs Changed Since Update",
         [],
         None,
-        "{limit?: number (most names in each list, 1–65535, default 1000)} the glyphs added, renamed and deleted since font.features.update last ran, or since the font was opened when it has not run; undoing a change takes it out again. Nothing is listed for a font without automatic entries → {counts: {added, renamed, deleted: how many there are}, added: [name], renamed: [{from, to}], deleted: [name]}",
+        "{limit?: number (most names in each list, 1–262144, default 1000)} the glyphs added, renamed and deleted since font.features.update last ran, or since the font was opened when it has not run; undoing a change takes it out again. Nothing is listed for a font without automatic entries → {counts: {added, renamed, deleted: how many there are}, added: [name], renamed: [{from, to}], deleted: [name]}",
         has_doc,
         changed_glyphs
     )]

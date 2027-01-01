@@ -69,6 +69,7 @@ mod gpos;
 pub mod implicit;
 mod kern;
 mod kern_context;
+pub mod large;
 pub mod left_out;
 pub mod lower;
 pub mod marks;

@@ -18,7 +18,7 @@ pub const MAX_STOPS: usize = glyphcraft_model::MAX_GRADIENT_STOPS;
 /// Deepest paint graph built or followed.
 pub const MAX_PAINT_DEPTH: usize = 64;
 /// Most layer glyphs one export adds; with the source glyphs they also stay within
-/// [`glyphcraft_model::MAX_GLYPHS`].
+/// [`glyphcraft_model::MAX_COMPILED_GLYPHS`].
 pub const MAX_LAYER_GLYPHS: usize = 65_535;
 /// Most bitmap strikes in one `sbix` or `CBLC` table.
 pub const MAX_STRIKES: usize = 64;

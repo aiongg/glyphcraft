@@ -47,7 +47,7 @@ pub const MAX_GLYPH_NAME: usize = 255;
 pub const MAX_TTX_CMAP_ENTRIES: usize = 1 << 23;
 
 /// Most glyphs in a glyph list, rename map or GOADB.
-pub const MAX_GLYPHS: usize = glyphcraft_model::MAX_GLYPHS;
+pub const MAX_GLYPHS: usize = glyphcraft_model::MAX_COMPILED_GLYPHS;
 /// Longest line of a GOADB or glyph map file, in bytes.
 pub const MAX_LIST_LINE: usize = 1_024;
 

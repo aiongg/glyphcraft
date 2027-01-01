@@ -384,7 +384,7 @@ pub(crate) struct ReadUfo {
 /// file name. Their `contents.plist` entries are written back.
 pub(crate) const SKIPPED: &str = "skippedGlifs";
 /// Most glyph files of one UFO that may be missing or empty: as many as a font has glyphs.
-const MAX_SKIPPED: usize = 65_535;
+const MAX_SKIPPED: usize = glyphcraft_model::MAX_GLYPHS;
 /// Most names a warning lists.
 const MAX_LISTED: usize = 10;
 /// Most warnings about layers one UFO gives.

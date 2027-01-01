@@ -116,7 +116,10 @@ impl Source {
     fn tags(&self, features: &Features, prefix: &str) -> Result<BTreeSet<Tag>, FeatureError> {
         let font = &self.font;
         let Some(master) = font.masters.first() else { return Ok(BTreeSet::new()) };
-        let chosen = chosen_glyphs(font, self.glyphs.as_deref());
+        let mut chosen = chosen_glyphs(font, self.glyphs.as_deref());
+        if let Some(shaped) = crate::large::shaped_with(font, Some(&self.data), features) {
+            chosen.retain(|g| shaped.contains(&g.name));
+        }
         let props: Vec<_> = chosen.iter().map(|g| glyph_props(g, &self.data, false)).collect();
 
         let mut code = features.clone();

@@ -872,7 +872,7 @@ fn more_than_65535_glyphs_with_notdef_is_an_error_before_outline_work() {
     let mut f = Font::new("Full");
     f.remove_glyph(".notdef").unwrap();
     let master = f.masters[0].id.clone();
-    while f.glyphs.len() < glyphcraft_model::MAX_GLYPHS {
+    while f.glyphs.len() < glyphcraft_model::MAX_COMPILED_GLYPHS {
         let mut g = Glyph::new(format!("g{}", f.glyphs.len()));
         g.layers.push(Layer::new(&master, 500.0));
         f.glyphs.push(g);

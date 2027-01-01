@@ -166,7 +166,7 @@ impl<'a> Params<'a> {
 // ── Targets ─────────────────────────────────────────────────────────────────────────────────────
 
 /// Most entries one target list may hold (like `path.addPath`'s nodes).
-pub const MAX_TARGETS: usize = 100_000;
+pub const MAX_TARGETS: usize = glyphcraft_model::MAX_GLYPHS;
 
 /// What kind of target a command takes. The shell fills these parameters from its selection
 /// (`CommandSpec::targets`); each name is also the parameter's key.

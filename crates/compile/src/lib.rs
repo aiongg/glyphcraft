@@ -117,7 +117,7 @@ pub const MAX_TT_COORDINATE: f64 = 16_383.0;
 /// Most points one TrueType glyph may have (`maxp.maxPoints` and contour end indices are 16-bit).
 pub const MAX_TT_POINTS: usize = 65_535;
 /// Most glyphs a font may have, `.notdef` included (glyph ids are 16-bit).
-pub const MAX_FONT_GLYPHS: usize = 65_535;
+pub const MAX_FONT_GLYPHS: usize = glyphcraft_model::MAX_COMPILED_GLYPHS;
 /// Most components one composite glyph may have (`maxp.maxComponentElements` is 16-bit).
 pub const MAX_COMPONENTS: usize = 65_535;
 /// Above this many glyphs the `post` table is written without names (format 3): format 2 can
@@ -167,7 +167,7 @@ pub enum CompileError {
     #[error("U+{codepoint:04X} is mapped to both `{first}` and `{second}`")]
     DuplicateCodepoint { codepoint: u32, first: String, second: String },
     #[error(
-        "the font would have {0} glyphs, `.notdef` included; a font holds at most 65,535: leave some out with the Remove Glyphs parameter, or divide them over two instances"
+        "the font would have {0} glyphs, `.notdef` included; one font file holds at most 65,535: leave some out with the Remove Glyphs parameter, or divide them over two instances"
     )]
     TooManyGlyphs(usize),
     #[error(

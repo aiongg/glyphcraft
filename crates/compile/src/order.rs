@@ -66,11 +66,20 @@ pub fn append_made(
 /// `glyphs` in their final order: `.notdef` first, drawn when absent; `space` second in a
 /// TrueType font with TrueType Keep GlyphOrder on.
 pub fn final_order(
-    mut glyphs: Vec<ResolvedGlyph>,
+    glyphs: Vec<ResolvedGlyph>,
     font: &Resolved,
     flavour: Flavour,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<ResolvedGlyph>, CompileError> {
+    let glyphs = ordered(glyphs, font, flavour, warnings);
+    if glyphs.len() > MAX_FONT_GLYPHS {
+        return Err(CompileError::TooManyGlyphs(glyphs.len()));
+    }
+    Ok(glyphs)
+}
+
+/// [`final_order`] of any number of glyphs.
+pub(crate) fn ordered(mut glyphs: Vec<ResolvedGlyph>, font: &Resolved, flavour: Flavour, warnings: &mut Vec<String>) -> Vec<ResolvedGlyph> {
     match glyphs.iter().position(|g| g.name == NOTDEF) {
         Some(0) => {}
         Some(i) => {
@@ -89,10 +98,7 @@ pub fn final_order(
         let space = glyphs.remove(i);
         glyphs.insert(1, space);
     }
-    if glyphs.len() > MAX_FONT_GLYPHS {
-        return Err(CompileError::TooManyGlyphs(glyphs.len()));
-    }
-    Ok(glyphs)
+    glyphs
 }
 
 /// The `.notdef` drawn for a font that has none.

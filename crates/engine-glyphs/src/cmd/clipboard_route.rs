@@ -13,7 +13,7 @@ use glyphcraft_model::Font;
 /// Largest clipboard text the routing reads, as the window reads it.
 const MAX_PASTE_BYTES: usize = 16 * 1024 * 1024;
 /// Most entries a glyph or point list may hold.
-const MAX_LIST: usize = 100_000;
+const MAX_LIST: usize = glyphcraft_model::MAX_GLYPHS;
 
 /// The `format` of a copied kerning group: `{format, side: "left"|"right"|"top"|"bottom", name}`.
 pub const KERNING_GROUP_FORMAT: &str = "glyphcraft-kerning-group";

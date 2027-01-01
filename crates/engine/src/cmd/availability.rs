@@ -11,7 +11,7 @@ use crate::params::{Params, TargetKind};
 /// Most command ids one call may name.
 const MAX_IDS: usize = 4_096;
 /// Most entries one target list is read from; the rest only matter by being there.
-const MAX_LIST: usize = 100_000;
+const MAX_LIST: usize = glyphcraft_model::MAX_GLYPHS;
 
 /// Edit menu rows that a focused list or text mode takes before the selection is asked.
 const EDIT_ROWS: &[&str] = &["edit.copy", "edit.cut", "edit.paste", "edit.pasteSpecial", "edit.selectAll"];

@@ -37,9 +37,9 @@ pub const MAX_NOTICE_NAMES: usize = 20;
 /// Most feature tags read from one list of a reply.
 const MAX_TAGS: usize = 1_000;
 /// Most glyphs `selectGlyphs` lists.
-pub const MAX_SELECT_GLYPHS: usize = 100_000;
+pub const MAX_SELECT_GLYPHS: usize = glyphcraft_model::MAX_GLYPHS;
 /// Most entries read from one list of a reply.
-pub const MAX_REPLY_ENTRIES: usize = 100_000;
+pub const MAX_REPLY_ENTRIES: usize = glyphcraft_model::MAX_GLYPHS;
 /// Longest reason or warning a notice quotes, in characters.
 pub const MAX_NOTICE_TEXT: usize = 500;
 /// Longest command id the query takes, in bytes.
