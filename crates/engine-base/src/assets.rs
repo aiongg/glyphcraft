@@ -145,8 +145,9 @@ impl FsAssets {
     fn unusable(&self, stored: &str) -> AssetError {
         let message = if is_network_or_device(stored) {
             "network and device paths are not read"
-        } else if self.base.is_none() && !stored.is_empty() {
-            "a relative path needs a saved document"
+        } else if self.base.is_none() && !stored.is_empty() && !stored.contains('\0') {
+            // A relative path in a font that lies nowhere yet leads to no file.
+            return AssetError::Missing(stored.to_string());
         } else {
             "the path is empty or not usable"
         };
