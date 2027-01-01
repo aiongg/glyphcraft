@@ -24,6 +24,7 @@ mod reference_tests;
 pub mod segment;
 pub mod spiro;
 pub mod stop;
+pub mod svg_path;
 pub mod variation;
 pub mod width_law;
 
@@ -35,6 +36,7 @@ pub use kurbo::{
 };
 pub use line_crossings::{LineCrossing, line_crossings};
 pub use segment::{Nearest, NodePoint, NodeType, Piece, Segment, bounds, grid_step, round_point, round_to_grid, segment_ending_at, segments};
+pub use svg_path::path_from_svg;
 
 /// Default tolerance, in font units, when a cubic curve is approximated by quadratic ones for
 /// TrueType outlines. One unit matches what the reference compilers use for a 1000-unit em.

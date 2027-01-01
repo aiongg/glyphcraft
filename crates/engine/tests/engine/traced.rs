@@ -184,3 +184,82 @@ fn in_the_exported_font_no_drawing_comes_again_before_another_of_its_letter() {
     }
     assert_eq!(seen.len(), counts.values().sum::<u32>() as usize, "every drawing is used");
 }
+
+/// Turns red when outlines go into the font with another scan behind them than the one they were made from, with a page that is
+/// not there, or with a path that asks for more memory than there is.
+#[test]
+fn what_cannot_lie_behind_its_outline_is_refused_and_changes_nothing() {
+    let dir = temp_dir("traced").join("refused");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let good = scan(&dir);
+    let read = std::fs::read(dir.join("page.png")).unwrap();
+    std::fs::write(dir.join("page.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><path d='M0 0H9V9Z'/></svg>").unwrap();
+    let with = |change: &dyn Fn(&mut Value)| {
+        let mut params = good.clone();
+        change(&mut params);
+        params
+    };
+    let sum = glyphcraft_engine_base::links::sum_of(&read);
+    let huge = "M0 0 A1e75 1e75 0 0 1 1e75 0 Z";
+    let refused = [
+        ("changed since", with(&|p| p["pages"][0]["sum"] = json!("00"))),
+        ("one page only", with(&|p| p["pages"][0]["page"] = json!(2))),
+        ("PNG, JPEG", with(&|p| p["pages"][0]["file"] = json!(dir.join("page.svg")))),
+        ("outline", with(&|p| p["drawings"][0]["outline"] = json!(huge))),
+        ("mask", with(&|p| p["drawings"][0]["scan"]["mask"] = json!(huge))),
+    ];
+    let mut s = Session::with_document();
+    let before = serde_json::to_value(s.font().unwrap()).unwrap();
+    for (why, params) in refused {
+        let error = s.execute("glyph.addTraced", &params).unwrap_err().to_string();
+        assert!(error.contains(why), "{why}: {error}");
+        assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before, "{why}");
+    }
+    run(&mut s, "glyph.addTraced", with(&|p| p["pages"][0]["sum"] = json!(sum)));
+}
+
+/// Turns red when a page that was opened twice, or is added from again, is cleaned up twice: a change of one would leave half of its
+/// letters as they were. What the person changed in between would be lost.
+#[test]
+fn a_page_given_twice_has_one_record() {
+    let dir = temp_dir("traced").join("twice");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut params = scan(&dir);
+    let (mut other, page) = (params["drawings"][0].clone(), params["pages"][0].clone());
+    other["name"] = json!("b");
+    other["scan"]["page"] = json!(1);
+    params["drawings"].as_array_mut().unwrap().push(other);
+    params["pages"].as_array_mut().unwrap().push(page);
+    // As a photo, too: its lean and its height are two more numbers that have to be equal.
+    for photo in [None, Some(json!([0.01, 1.1]))] {
+        let mut params = params.clone();
+        for page in params["pages"].as_array_mut().unwrap() {
+            if let Some(photo) = &photo {
+                page["adjustments"][0]["tilt"] = json!([2, 1]);
+                page["adjustments"][0]["photo"] = photo.clone();
+            }
+        }
+        let mut s = Session::with_document();
+        run(&mut s, "glyph.addTraced", params.clone());
+        let of = |s: &Session, glyph: &str| {
+            let font = s.font().unwrap();
+            assert_eq!(font.scans.len(), 1, "{photo:?} {glyph}");
+            let layers = &font.glyph(glyph).unwrap().layers;
+            layers.iter().find_map(|l| Some((l.id.clone(), l.info.image.as_ref()?.scan.clone().unwrap()))).unwrap()
+        };
+        let (layer, page) = of(&s, "a");
+        assert_eq!(of(&s, "b").1, page);
+
+        // Its even paper is hidden, then another letter is added from it.
+        run(&mut s, "image.setAdjustment", json!({"glyph": "a", "layer": layer, "adjustment": 2, "hidden": true}));
+        let changed = s.font().unwrap().scans.clone();
+        params["drawings"] = json!([params["drawings"][0]]);
+        params["drawings"][0]["name"] = json!("c");
+        run(&mut s, "glyph.addTraced", params);
+        assert_eq!(of(&s, "c").1, page);
+        assert!(s.font().unwrap().scans[0].adjustments[1].hidden);
+        assert_eq!(s.font().unwrap().scans, changed);
+    }
+}

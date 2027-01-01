@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_features::turns::{self, Turning};
-use glyphcraft_geom::{BezPath, Point, Rect, Shape as _, Vec2, round_to_grid};
+use glyphcraft_geom::{BezPath, Point, Rect, Shape as _, Vec2, path_from_svg, round_to_grid};
+use glyphcraft_imagery::ImageFormat;
 use glyphcraft_model::glyphdata::{GlyphData, code_point_name};
 use glyphcraft_model::{
     Adjustment, AdjustmentKind, Anchor, FileStore, Font, Glyph, Image, Layer, LayerSide, MAX_ADJUSTMENTS, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN,
@@ -61,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Add Traced Letters",
         [],
         None,
-        "{drawings: [{name: string (the letter as the page has it: \"a\", \"fi\"; \"a.sc\" a small capital, \"1.osf\" an old-style figure, \"T.initial\" an initial), outline: SVG path data (y up, in units, (0, 0) = the letter's anchor on the baseline), scan?: {page: number (its place in `pages`, from 0), position: [x, y] (the lower left corner of the file before its page is straightened), scale: units for one pixel of the file, or for one point of a PDF, pivot: [x, y] (what the page is straightened around), mask: SVG path data (closed paths: what shows of the scan)} (all in units from the anchor), picture?: {png: base64, anchor: [x, y] (in pixels from the bottom left), unitsPerPixel: number} (in place of `scan`), left?, right?: number (sidebearings; default: 5 % of the em), leftCut?, rightCut?: [x, y] (where joined writing was cut from its neighbours, in units from the anchor: the anchors `entry` and `exit`)}], pages?: [{file: path of a scan, page?: number (of a PDF, from 1), adjustments?: [{kind: \"levels\" | \"invert\" | \"evenPaper\" | \"straighten\", black?, white?: percent, angle?: degrees, tilt?: [across, down] (percent), photo?: [lean, height]}] (the first one applied comes first; where the font straightens the page in the same way already, its own stay)}], master?: id (default: the first), existing?: \"keep\" | \"replace\" | \"background\" (default: keep; what happens to glyphs that are drawn in this master), alternatesInTurn?: bool (default: false; rules in `calt` give a letter with several drawings another one each time it comes again), space?: number (width of the space, where the font has none or nothing is drawn yet)} put finished drawings into the font as one step of Undo. The first drawing of a name is the glyph, the next ones its alternates a.ss01, a.ss02… Each scan is linked, and lies locked on a background layer exactly behind its outline, as does each picture. With `background` outline and scan go behind the glyph and it stays as it is. Only `master` is drawn in; locked glyphs are kept → {added: [names], replaced: [names], background: [names], kept: [names], count, folder?: path of the pictures}",
+        "{drawings: [{name: string (the letter as the page has it: \"a\", \"fi\"; \"a.sc\" a small capital, \"1.osf\" an old-style figure, \"T.initial\" an initial), outline: SVG path data (y up, in units, (0, 0) = the letter's anchor on the baseline), scan?: {page: number (its place in `pages`, from 0), position: [x, y] (the lower left corner of the file before its page is straightened), scale: units for one pixel of the file, or for one point of a PDF, pivot: [x, y] (what the page is straightened around), mask: SVG path data (closed paths: what shows of the scan)} (all in units from the anchor), picture?: {png: base64, anchor: [x, y] (in pixels from the bottom left), unitsPerPixel: number} (in place of `scan`), left?, right?: number (sidebearings; default: 5 % of the em), leftCut?, rightCut?: [x, y] (where joined writing was cut from its neighbours, in units from the anchor: the anchors `entry` and `exit`)}], pages?: [{file: path of a scan, page?: number (of a PDF, from 1), sum?: string (the first 32 hexadecimal digits of the SHA-256 of the file the drawings were made from: nothing is added when the file is another one by now), adjustments?: [{kind: \"levels\" | \"invert\" | \"evenPaper\" | \"straighten\", black?, white?: percent, angle?: degrees, tilt?: [across, down] (percent), photo?: [lean, height]}] (the first one applied comes first; where the font straightens the page in the same way already, its own stay)}], master?: id (default: the first), existing?: \"keep\" | \"replace\" | \"background\" (default: keep; what happens to glyphs that are drawn in this master), alternatesInTurn?: bool (default: false; rules in `calt` give a letter with several drawings another one each time it comes again), space?: number (width of the space, where the font has none or nothing is drawn yet)} put finished drawings into the font as one step of Undo. The first drawing of a name is the glyph, the next ones its alternates a.ss01, a.ss02… Each scan is linked, and lies locked on a background layer exactly behind its outline, as does each picture. With `background` outline and scan go behind the glyph and it stays as it is. Only `master` is drawn in; locked glyphs are kept → {added: [names], replaced: [names], background: [names], kept: [names], count, folder?: path of the pictures}",
         has_doc,
         add_traced
     )
@@ -108,6 +109,8 @@ pub struct Scanned {
     pub file: String,
     /// The page of a PDF, from 1.
     pub page: u32,
+    /// The checksum of the file the drawings were made from, as [`crate::links::sum_of`] gives it.
+    pub sum: Option<String>,
     /// The first one applied comes first.
     pub adjustments: Vec<AdjustmentKind>,
 }
@@ -186,7 +189,11 @@ fn page(v: &Value) -> std::result::Result<Scanned, String> {
         return Err(format!("a page has at most {MAX_ADJUSTMENTS} adjustments"));
     }
     let file = v.get("file").and_then(Value::as_str).ok_or("`file` is missing")?;
-    Ok(Scanned { file: file.to_owned(), page, adjustments })
+    let sum = match v.get("sum").filter(|v| !v.is_null()) {
+        None => None,
+        Some(sum) => Some(sum.as_str().ok_or("`sum` is a text")?.to_owned()),
+    };
+    Ok(Scanned { file: file.to_owned(), page, sum, adjustments })
 }
 
 fn adjustment(v: &Value) -> std::result::Result<AdjustmentKind, String> {
@@ -230,7 +237,7 @@ fn read(v: &Value, bytes: &mut usize) -> std::result::Result<Drawing, String> {
         v.as_f64().filter(|v| v.abs() <= MAX_COORDINATE).map(Some).ok_or_else(|| format!("`{key}` is a number within ±{MAX_COORDINATE}"))
     };
     let text = |key: &str| v.get(key).and_then(Value::as_str).ok_or_else(|| format!("`{key}` is missing"));
-    let outline = BezPath::from_svg(text("outline")?).map_err(|e| format!("`outline`: {e}"))?;
+    let outline = path_from_svg(text("outline")?).map_err(|e| format!("`outline`: {e}"))?;
     let scan = match v.get("scan").filter(|v| !v.is_null()) {
         None => None,
         Some(scan) => {
@@ -242,7 +249,7 @@ fn read(v: &Value, bytes: &mut usize) -> std::result::Result<Drawing, String> {
                 position: point("position")?,
                 scale: number(scan, "scale")?.filter(|scale| *scale > 0.0).ok_or("`scale` is more than 0")?,
                 pivot: point("pivot")?,
-                mask: BezPath::from_svg(mask).map_err(|e| format!("`mask`: {e}"))?,
+                mask: path_from_svg(mask).map_err(|e| format!("`mask`: {e}"))?,
             }))
         }
     };
@@ -256,7 +263,7 @@ fn read(v: &Value, bytes: &mut usize) -> std::result::Result<Drawing, String> {
             }
             let png = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("`png`: {e}"))?;
             let info = glyphcraft_imagery::sniff(&png).map_err(|e| format!("`png`: {e}"))?;
-            if info.format != glyphcraft_imagery::ImageFormat::Png {
+            if info.format != ImageFormat::Png {
                 return Err("`png` is no PNG file".into());
             }
             let units_per_pixel = number(picture, "unitsPerPixel")?.filter(|u| *u > 0.0).ok_or("`unitsPerPixel` is more than 0")?;
@@ -491,12 +498,13 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
     let space = options.space.filter(|width| *width > 0.0 && !(begun && there.is_some()));
 
     let mut links: BTreeMap<usize, Image> = BTreeMap::new();
+    let mut counted = HashMap::new();
     for job in &jobs {
         if let Some((_, Shown::Scan(at))) = &job.behind
             && !links.contains_key(at)
             && let Some(page) = pages.get(*at)
         {
-            links.insert(*at, link(s, page)?);
+            links.insert(*at, link(s, page, &mut counted)?);
         }
     }
 
@@ -594,52 +602,94 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
 }
 
 /// An image of `page`: its path, the page and what it remembers of the file.
-fn link(s: &Session, page: &Scanned) -> Result<Image> {
+/// `counted` has the number of pages of each PDF, so that a book is read once and not for each of its pages.
+fn link(s: &Session, page: &Scanned, counted: &mut HashMap<String, usize>) -> Result<Image> {
     let path = stored_path(s, &page.file)?;
     let facts = s.link_facts(&path);
     let Some(linked) = facts.linked.as_ref().filter(|_| facts.is_image()) else {
         let why = facts.trouble.map_or_else(|| "this is no image or PDF".to_owned(), |(_, why)| why);
         return Err(EngineError::Io(format!("{}: {why}", page.file)));
     };
+    if page.sum.as_ref().is_some_and(|sum| *sum != linked.sum) {
+        return Err(EngineError::Io(format!("{}: the file has changed since it was read", page.file)));
+    }
+    let refuse = |why: String| Err(EngineError::Io(format!("{}: {why}", page.file)));
+    if facts.format == ImageFormat::Pdf {
+        let count = match counted.get(&path) {
+            Some(count) => *count,
+            None => {
+                let bytes = s.assets().read(&path).map_err(|e| EngineError::Io(format!("{}: {e}", page.file)))?;
+                let count = glyphcraft_io_pdf::page_count(&bytes).map_err(|e| EngineError::Io(format!("{}: {e}", page.file)))?;
+                counted.insert(path.clone(), count);
+                count
+            }
+        };
+        if page.page as usize > count {
+            return refuse(format!("the PDF has no page {}", page.page));
+        }
+    } else if !facts.format.decodable() {
+        return refuse("this is no PNG, JPEG, TIFF, PSD or PDF".to_owned());
+    } else if page.page > 1 {
+        return refuse("the file has one page only".to_owned());
+    }
     let mut image = Image { path: Some(path), page: Some(page.page).filter(|page| *page > 1), ..Image::default() };
     linked.keep(&mut image);
     Ok(image)
 }
 
-/// How a page is straightened.
-fn straightened<'a>(mut all: impl Iterator<Item = &'a AdjustmentKind>) -> Option<[f64; 5]> {
+/// How a page is straightened: its angle and its tilt, and what a photo has beside them.
+type Straightened = ([f64; 3], Option<[f64; 2]>);
+
+fn straightened<'a>(mut all: impl Iterator<Item = &'a AdjustmentKind>) -> Option<Straightened> {
     all.find_map(|kind| match *kind {
-        AdjustmentKind::Straighten { angle, tilt: [across, down], photo } => {
-            let [lean, flat] = photo.unwrap_or([0.0, f64::NAN]);
-            Some([angle, across, down, lean, flat])
-        }
+        AdjustmentKind::Straighten { angle, tilt: [across, down], photo } => Some(([angle, across, down], photo)),
         _ => None,
     })
+}
+
+fn straightened_alike(one: Option<Straightened>, other: Option<Straightened>) -> bool {
+    let near = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < ALIKE);
+    match (one, other) {
+        (None, None) => true,
+        (Some((turned, photo)), Some((other, other_photo))) => {
+            near(&turned, &other)
+                && match (photo, other_photo) {
+                    (None, None) => true,
+                    (Some(photo), Some(other)) => near(&photo, &other),
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
 }
 
 /// Names on each of the `links` how its page is cleaned up. Where the font straightens the page in the same way already, it stays as it
 /// is there; another way has a record of its own, since the letters on it lie elsewhere.
 fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned]) {
+    // The pages that are done: one that is given twice has one record.
+    let mut done: Vec<Image> = Vec::new();
     for (at, image) in links {
         let Some(page) = pages.get(*at) else { continue };
         let wanted = straightened(page.adjustments.iter());
-        let alike = |own: &ScanPage| match (straightened(own.adjustments.iter().map(|one| &one.kind)), wanted) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a.iter().zip(b).all(|(a, b)| (a - b).abs() < ALIKE),
-            _ => false,
-        };
+        let alike = |own: &ScanPage| straightened_alike(straightened(own.adjustments.iter().map(|one| &one.kind)), wanted);
         let sides = [LayerSide::Foreground, LayerSide::Background];
         let images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(|layer| sides.into_iter().filter_map(|side| layer.image_on(side)));
-        let known =
-            images.filter(|other| other.same_page(image)).filter_map(|other| font.scan_of(other)).find(|own| alike(own)).map(|own| own.id.clone());
+        let known = images
+            .chain(&done)
+            .filter(|other| other.same_page(image))
+            .filter_map(|other| font.scan_of(other))
+            .find(|own| alike(own))
+            .map(|own| own.id.clone());
         if known.is_some() || page.adjustments.is_empty() {
             image.scan = known;
+            done.push(image.clone());
             continue;
         }
         let id = crate::scan_view::new_id(font, image);
         let adjustments = (1..).zip(&page.adjustments).map(|(id, kind)| Adjustment { id, hidden: false, kind: *kind }).collect();
         Arc::make_mut(&mut font.scans).push(ScanPage { id: id.clone(), adjustments });
         image.scan = Some(id);
+        done.push(image.clone());
     }
 }
 

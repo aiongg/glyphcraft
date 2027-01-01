@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+use glyphcraft_geom::svg_path::most_elements;
 use usvg::roxmltree::{self, Document, Node, NodeId, ParsingOptions};
 
 use crate::{Dropped, MAX_SVG_DEPTH, MAX_SVG_ELEMENTS, MAX_SVG_EXPANDED_ELEMENTS, MAX_SVG_NUMBER, MAX_SVG_NUMBERS, SvgError};
@@ -66,6 +67,8 @@ const MAX_CLASS_VALUES: usize = 20_000;
 const MAX_VALUE: usize = 100;
 /// Most classes of one element that count.
 const MAX_CLASSES: usize = 16;
+/// What a line or curve of a path counts for among the numbers.
+const NUMBERS_OF_A_CURVE: usize = 6;
 /// The kept attributes whose numbers are counted and range-checked.
 const NUMERIC_ATTRIBUTES: &[&str] =
     &["transform", "x", "y", "width", "height", "viewBox", "rx", "ry", "cx", "cy", "r", "x1", "y1", "x2", "y2", "points", "d"];
@@ -370,6 +373,7 @@ fn own_numbers(node: Node) -> Result<usize, SvgError> {
         if a.namespace().is_some() || !NUMERIC_ATTRIBUTES.contains(&a.name()) {
             continue;
         }
+        let before = count;
         for_each_number(a.value(), |v| {
             count += 1;
             bad = !(v.is_finite() && v.abs() <= MAX_SVG_NUMBER);
@@ -377,6 +381,11 @@ fn own_numbers(node: Node) -> Result<usize, SvgError> {
         });
         if bad {
             return Err(SvgError::NumberOutOfRange);
+        }
+        if a.name() == "d" {
+            // An arc is a few numbers, and can become very many curves.
+            let curves = most_elements(a.value()).ok_or(SvgError::NumberOutOfRange)?;
+            count = count.max(before.saturating_add(curves.saturating_mul(NUMBERS_OF_A_CURVE)));
         }
     }
     Ok(count)

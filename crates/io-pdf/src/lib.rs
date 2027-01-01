@@ -53,7 +53,7 @@ mod shading;
 pub use cache::{MAX_PDF_CACHE_BYTES, MAX_PDF_CACHE_ENTRIES};
 
 /// Largest PDF input, in bytes.
-pub const MAX_PDF_BYTES: usize = 256 << 20;
+pub use glyphcraft_imagery::MAX_PDF_BYTES;
 /// Most bytes every stream of one file may decode to, together.
 pub const MAX_PDF_DECOMPRESSED: usize = 256 << 20;
 /// Most times its stored size a stream may grow when decoded.
@@ -300,6 +300,11 @@ pub fn page_size(data: &[u8]) -> Result<(f64, f64), PdfError> {
 /// [`page_size`] of the page `index`, from 0. The page is read each time.
 pub fn page_size_at(data: &[u8], index: usize) -> Result<(f64, f64), PdfError> {
     frame_size(&load::page_drawing(data, index)?)
+}
+
+/// How many pages the file has. None of them is drawn, and the file is read each time.
+pub fn page_count(data: &[u8]) -> Result<usize, PdfError> {
+    load::page_count(data)
 }
 
 fn frame_size(page: &content::PageDrawing) -> Result<(f64, f64), PdfError> {

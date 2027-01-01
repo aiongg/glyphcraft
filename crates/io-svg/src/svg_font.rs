@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_geom::{BezPath, PathEl, Point, path_from_svg};
 use glyphcraft_model::{
     Defs, Font, Glyph, GlyphTable, Kerning, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Path, Shape, Source,
     SourceFormat, UPM_RANGE, metric,
@@ -250,7 +250,7 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
         }
         let mut layer = Layer::new(MASTER, num_attr(&el, "horiz-adv-x").unwrap_or(default_advance));
         if let Some(d) = attr(&el, "d").filter(|d| !d.trim().is_empty()) {
-            match BezPath::from_svg(d).map_err(|e| e.to_string()).and_then(|b| to_paths(&b)) {
+            match path_from_svg(d).and_then(|b| to_paths(&b)) {
                 Ok(paths) => {
                     let nodes: usize = paths.iter().map(|p| p.nodes.len()).sum();
                     nodes_total = nodes_total.saturating_add(nodes);

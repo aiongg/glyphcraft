@@ -53,6 +53,8 @@ pub struct Drawing {
 pub struct Pictures {
     pub drawn: Drawn,
     pub written: Drawn,
+    /// The id of the page of the scan behind it: its number changes when another page is removed.
+    pub sheet: Option<u64>,
 }
 
 #[derive(Default)]
@@ -324,7 +326,8 @@ impl Drawings {
             }
             let stop = Arc::new(AtomicBool::new(false));
             self.running.insert(task.clone(), (key, Arc::clone(&stop)));
-            start(ui.ctx().clone(), ui.ctx().viewport_id(), Arc::clone(&state.reading), (task, key, work), stop, Arc::clone(&self.ready));
+            let read = (Arc::clone(&state.reading), state.sheets.iter().map(|sheet| sheet.id).collect());
+            start(ui.ctx().clone(), ui.ctx().viewport_id(), read, (task, key, work), stop, Arc::clone(&self.ready));
         }
     }
 
@@ -433,15 +436,18 @@ enum Work {
     Trace(Drawn, Numbers, f64),
 }
 
-fn start(ctx: Context, viewport: ViewportId, reading: Arc<Reading>, (task, key, work): (Task, u64, Work), stop: Arc<AtomicBool>, ready: Ready) {
+/// A reading, and the ids of its pages.
+type Read = (Arc<Reading>, Vec<u64>);
+
+fn start(ctx: Context, viewport: ViewportId, read: Read, (task, key, work): (Task, u64, Work), stop: Arc<AtomicBool>, ready: Ready) {
     beside("trace pages outlines", move || {
-        let made = catch_panic_in("trace pages outlines", || run(&reading, work, &|| stop.load(Ordering::Relaxed))).ok().flatten();
+        let made = catch_panic_in("trace pages outlines", || run(&read, work, &|| stop.load(Ordering::Relaxed))).ok().flatten();
         ready.lock().unwrap_or_else(PoisonError::into_inner).push((task, key, stop, made));
         ctx.request_repaint_of(viewport);
     });
 }
 
-fn run(reading: &Reading, work: Work, stop: &dyn Fn() -> bool) -> Option<Made> {
+fn run((reading, sheets): &Read, work: Work, stop: &dyn Fn() -> bool) -> Option<Made> {
     match work {
         Work::Hand(choices) => {
             let pen = drawn::pen(reading, &choices, stop).ok()?;
@@ -456,8 +462,9 @@ fn run(reading: &Reading, work: Work, stop: &dyn Fn() -> bool) -> Option<Made> {
                 all.into_iter().map(|drawn| ends::meet(drawn, height).ok()).collect()
             };
             let all = draw(&tidied)?;
+            let sheet = |drawn: &Drawn| drawn.behind.as_ref().and_then(|behind| sheets.get(behind.scan)).copied();
             let written = if reading.kind() == Kind::Print { all.clone() } else { draw(&[0.0])? };
-            Some(Made::Pictures(all.into_iter().zip(written).map(|(drawn, written)| Pictures { drawn, written }).collect()))
+            Some(Made::Pictures(all.into_iter().zip(written).map(|(drawn, written)| Pictures { sheet: sheet(&drawn), drawn, written }).collect()))
         }
         Work::Trace(drawn, numbers, x_height) => {
             let outline = outline::trace(&drawn.picture, &drawn.scale(x_height), &numbers.settings(x_height), stop).ok()?;
@@ -507,7 +514,72 @@ fn mark_smooth(nodes: &mut [Node]) {
 
 #[cfg(test)]
 mod tests {
+    use glyphcraft_scan::Picture;
+
     use super::*;
+
+    /// A page with four lines of `text`: letters of straight strokes, 7 pixels wide, each given as boxes from the foot up.
+    fn page(text: &str) -> Picture {
+        let (w, h) = (700_usize, 440_usize);
+        let mut boxes = Vec::new();
+        for row in 0..4 {
+            let (mut x, base) = (40.0, 90.0 + 90.0 * f64::from(row));
+            for c in text.chars() {
+                boxes.extend(strokes(c).iter().map(|b| [x + 7.0 * b[0], base - 7.0 * b[3], x + 7.0 * b[2], base - 7.0 * b[1]]));
+                x += if c == ' ' { 21.0 } else { 35.0 };
+            }
+        }
+        let inked = |x: f64, y: f64| boxes.iter().any(|b| (b[0]..b[2]).contains(&x) && (b[1]..b[3]).contains(&y));
+        let ink = (0..w * h).map(|at| if inked((at % w) as f64, (at / w) as f64) { 230 } else { 10 }).collect();
+        Picture::new(w as u32, h as u32, ink).unwrap()
+    }
+
+    fn strokes(c: char) -> &'static [[f64; 4]] {
+        match c {
+            'n' => &[[0.0, 0.0, 1.0, 4.0], [3.0, 0.0, 4.0, 4.0], [0.0, 3.0, 4.0, 4.0]],
+            'o' => &[[0.0, 0.0, 1.0, 4.0], [3.0, 0.0, 4.0, 4.0], [0.0, 0.0, 4.0, 1.0], [0.0, 3.0, 4.0, 4.0]],
+            'h' => &[[0.0, 0.0, 1.0, 7.0], [3.0, 0.0, 4.0, 4.0], [0.0, 3.0, 4.0, 4.0]],
+            'd' => &[[3.0, 0.0, 4.0, 7.0], [0.0, 0.0, 1.0, 4.0], [0.0, 0.0, 4.0, 1.0], [0.0, 3.0, 4.0, 4.0]],
+            'p' => &[[0.0, -3.0, 1.0, 4.0], [3.0, 0.0, 4.0, 4.0], [0.0, 0.0, 4.0, 1.0], [0.0, 3.0, 4.0, 4.0]],
+            _ => &[],
+        }
+    }
+
+    /// Turns red when a letter drawn before a page was removed gets the scan of another page, or none.
+    #[test]
+    fn each_letter_keeps_its_page_when_another_is_removed_and_comes_back() {
+        let go_on = || false;
+        let mut all = Reading::new(Kind::Print);
+        let letters = ['n', 'o', 'h', 'd', 'p'].map(|c| {
+            let paths = strokes(c).iter().map(|b| glyphcraft_geom::Shape::to_path(&glyphcraft_geom::Rect::new(b[0], b[1], b[2], b[3]), 0.1));
+            (c.to_string(), paths.collect::<Vec<_>>())
+        });
+        all.compare_with(0, 4.0, letters.iter().map(|(name, paths)| (name.as_str(), paths.clone())));
+        // Each page has one letter that the others lack.
+        for text in ["no hon noh", "no don nod", "no pon nop"] {
+            all.add(page(text), Default::default(), Default::default(), &go_on).unwrap();
+        }
+        let ids = vec![7, 8, 9];
+        let (mut less, mut ids_left) = (all.clone(), ids.clone());
+        less.remove(0);
+        ids_left.remove(0);
+        let read: Read = (Arc::new(all), ids.clone());
+        for (name, own) in [("d", 8), ("p", 9)] {
+            let choice = Choice { name: name.to_owned(), average: true, examples: Vec::new() };
+            let Some(Made::Pictures(made)) = run(&read, Work::Pictures(choice, Hand::default(), vec![1.0]), &go_on) else { panic!("{name}") };
+            let sheet = made[0].sheet.unwrap();
+            assert_eq!(sheet, own, "{name}");
+            let lies = |reading: &Reading, ids: &[u64]| {
+                let place = ids.iter().position(|id| *id == sheet).unwrap();
+                let lying = made[0].drawn.lying(reading, place, 1.0, 500.0).unwrap();
+                (lying.scan, lying.position)
+            };
+            // With all pages, as before the removal and after its Undo; and with the first page gone.
+            let (with, without) = (lies(&read.0, &ids), lies(&less, &ids_left));
+            assert_eq!((with.0, without.0), (own as usize - 7, own as usize - 8), "{name}");
+            assert_eq!(with.1, without.1, "{name}");
+        }
+    }
 
     /// The way to the nodes of the font and back leaves the outline as it was traced.
     #[test]

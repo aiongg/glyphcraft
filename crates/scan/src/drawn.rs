@@ -90,14 +90,15 @@ impl Drawn {
         ((cut - self.anchor) * self.units_per_pixel(x_height)).to_point()
     }
 
-    /// How its scan lies behind the outline; a pixel of the scan is `unit` units of its file.
-    pub fn lying(&self, reading: &Reading, unit: f64, x_height: f64) -> Option<Lying> {
+    /// How its scan, which has the number `scan` in `reading`, lies behind the outline; a pixel of it is `unit` units of its file.
+    /// The number in [`Drawn::behind`] is the one from when this was drawn: pages can have come and gone since.
+    pub fn lying(&self, reading: &Reading, scan: usize, unit: f64, x_height: f64) -> Option<Lying> {
         let behind = self.behind.as_ref()?;
-        let (_, high) = reading.size(behind.scan)?;
+        let (_, high) = reading.size(scan)?;
         let to_units = Affine::scale(self.units_per_pixel(x_height)) * Affine::translate(-self.anchor.to_vec2());
         let place = to_units * behind.place;
         Some(Lying {
-            scan: behind.scan,
+            scan,
             position: place * Point::new(0.0, f64::from(high)),
             scale: place.determinant().abs().sqrt() / unit,
             pivot: place * behind.pivot,

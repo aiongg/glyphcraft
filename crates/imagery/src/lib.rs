@@ -32,6 +32,13 @@ use image::metadata::Orientation;
 
 /// Largest image file read for display or export.
 pub const MAX_FILE_BYTES: usize = 64 << 20;
+/// Largest PDF: a scanned book. Its pages are drawn one at a time.
+pub const MAX_PDF_BYTES: usize = 256 << 20;
+
+/// Most bytes that are read of the file at `path`, by its ending.
+pub fn most_bytes(path: &str) -> usize {
+    if path.rsplit_once('.').is_some_and(|(_, ending)| ending.eq_ignore_ascii_case("pdf")) { MAX_PDF_BYTES } else { MAX_FILE_BYTES }
+}
 /// Largest width or height decoded, in pixels.
 pub const MAX_SIDE: u32 = 16_384;
 /// Most pixels decoded from one image.
@@ -113,8 +120,9 @@ pub enum ImageError {
 /// A file this crate does not recognise is [`ImageFormat::Other`], not an error; a recognised
 /// header that is cut short or states a zero size is [`ImageError::Corrupt`].
 pub fn sniff(bytes: &[u8]) -> Result<ImageInfo, ImageError> {
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err(ImageError::FileTooLarge { size: bytes.len(), limit: MAX_FILE_BYTES });
+    let limit = if bytes.starts_with(b"%PDF-") { MAX_PDF_BYTES } else { MAX_FILE_BYTES };
+    if bytes.len() > limit {
+        return Err(ImageError::FileTooLarge { size: bytes.len(), limit });
     }
     let sized = |format, (width, height): (u32, u32)| -> Result<ImageInfo, ImageError> {
         if width == 0 || height == 0 {

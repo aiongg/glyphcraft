@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Trace Pages",
             [],
             None,
-            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), script?: \"latin\" | \"greek\" | \"cyrillic\" | \"hebrew\" (default: latin; the letters that are suggested where nothing is typed), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), computerFonts?: bool (default true: compare with the fonts on this computer too)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. Names as for glyph.addTraced → {pages: [{file, page, lines, letters}], letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
+            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), script?: \"latin\" | \"greek\" | \"cyrillic\" | \"hebrew\" (default: latin; the letters that are suggested where nothing is typed), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), computerFonts?: bool (default true: compare with the fonts on this computer too)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. Names as for glyph.addTraced → {pages: [{file, page, lines, letters}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
             has_doc,
             trace_pages
         )
@@ -96,21 +96,22 @@ fn ink_of(image: &Rgba8) -> std::result::Result<Picture, String> {
 }
 
 /// The pages of a file, one after the other, each with the size of a pixel in the units of the file: pixels, or points of a PDF.
-fn pages_of(s: &Session, file: &str, mut each: impl FnMut(usize, Picture, f64) -> Result<()>) -> Result<()> {
+fn pages_of(s: &Session, file: &str, mut each: impl FnMut(usize, Picture, f64, &str) -> Result<()>) -> Result<()> {
     let wrong = |why: String| EngineError::Io(format!("{file}: {why}"));
     let stored = add_traced::stored_path(s, file)?;
     let bytes = s.assets().read(&stored).map_err(|e| wrong(e.to_string()))?;
+    let sum = crate::links::sum_of(&bytes);
     if !looks_like_pdf(&bytes) {
         if !sniff(&bytes).is_ok_and(|info| info.format.decodable()) {
             return Err(wrong("this is no PNG, JPEG, TIFF, PSD or PDF".into()));
         }
         let image = decode_rgba(&bytes, MAX_PIXELS).map_err(|e| wrong(e.to_string()))?;
-        return each(0, ink_of(&image).map_err(wrong)?, 1.0);
+        return each(0, ink_of(&image).map_err(wrong)?, 1.0, &sum);
     }
     for n in 0..MAX_PAGES {
         // As it is drawn behind a letter: pixel for pixel the same.
         match render_pdf_page(&bytes, n, PDF_PIXELS_PER_POINT, MAX_PIXELS) {
-            Ok(page) => each(n, ink_of(&page.image).map_err(wrong)?, page.pixels_per_point.recip())?,
+            Ok(page) => each(n, ink_of(&page.image).map_err(wrong)?, page.pixels_per_point.recip(), &sum)?,
             Err(PdfError::NoPage) if n > 0 => break,
             Err(e) => return Err(wrong(e.to_string())),
         }
@@ -262,22 +263,38 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let data = GlyphData::new().map_err(|e| EngineError::Io(e.to_string()))?;
     let mut sources: Vec<(String, usize, f64)> = Vec::new();
+    let mut sums: Vec<String> = Vec::new();
     let invert = p.get("invert").map(|_| p.bool_or("invert", false)).transpose()?;
     let straight = page::Settings { invert, ..page::Settings::default() };
+    // The number in the reading of each page of the files; none for an empty one.
+    let (mut numbers, mut empty_pages): (Vec<Option<usize>>, Vec<Value>) = (Vec::new(), Vec::new());
     for file in &files {
-        pages_of(s, file, |n, picture, unit| {
-            if sources.len() >= MAX_PAGES {
+        pages_of(s, file, |n, picture, unit, sum| {
+            if numbers.len() >= MAX_PAGES {
                 return Err(p.bad(format!("more than {MAX_PAGES} pages")));
             }
             let called = compare_fonts::letter_of_file(&data, std::path::Path::new(file)).filter(|_| n == 0);
-            reading.add_called(picture, called.as_deref(), straight, ink::Settings::default(), cancel).map_err(scan_error)?;
+            match reading.add_called(picture, called.as_deref(), straight, ink::Settings::default(), cancel) {
+                Ok(scan) => numbers.push(Some(scan)),
+                // An empty page of a book keeps the others.
+                Err(glyphcraft_scan::Error::NoText) => {
+                    numbers.push(None);
+                    empty_pages.push(json!({"file": file, "page": n + 1}));
+                    return Ok(());
+                }
+                Err(e) => return Err(scan_error(e)),
+            }
             sources.push(((*file).to_owned(), n + 1, unit));
+            sums.push(sum.to_owned());
             Ok(())
         })?;
     }
-    for (scan, text) in texts.iter().enumerate().take(sources.len()) {
-        if let Some(text) = text {
-            reading.paste(scan, text, cancel).map_err(scan_error)?;
+    if sources.is_empty() {
+        return Err(scan_error(glyphcraft_scan::Error::NoText));
+    }
+    for (scan, text) in numbers.iter().zip(&texts) {
+        if let (Some(scan), Some(text)) = (scan, text) {
+            reading.paste(*scan, text, cancel).map_err(scan_error)?;
         }
     }
 
@@ -340,8 +357,8 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
                 behind: drawn
                     .behind
                     .as_ref()
-                    .and_then(|behind| sources.get(behind.scan))
-                    .and_then(|(.., unit)| drawn.lying(&reading, *unit, x_height))
+                    .and_then(|behind| Some((behind.scan, sources.get(behind.scan)?.2)))
+                    .and_then(|(scan, unit)| drawn.lying(&reading, scan, unit, x_height))
                     .map(Behind::Scan),
             });
         }
@@ -356,6 +373,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         .map(|(scan, (file, page, _))| Scanned {
             file: file.clone(),
             page: u32::try_from(*page).unwrap_or(u32::MAX),
+            sum: sums.get(scan).cloned(),
             adjustments: reading.steps(scan).iter().map(crate::scan_view::kind_of).collect(),
         })
         .collect();
@@ -367,6 +385,9 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
             json!({"file": file, "page": page, "lines": lines.len(), "letters": letters})
         });
         reply.insert("pages".into(), pages.collect());
+        if !empty_pages.is_empty() {
+            reply.insert("emptyPages".into(), empty_pages.into());
+        }
         reply.insert("letters".into(), listed.into());
         reply.insert("failed".into(), failed.into());
     }
