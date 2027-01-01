@@ -17,7 +17,7 @@ use glyphcraft_kit::engine::links::{Facts, Link, Trouble};
 use glyphcraft_kit::engine::model::FileStore;
 use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, size};
-use glyphcraft_widgets::links::{relink, run};
+use glyphcraft_widgets::links::{Which, relink, run};
 use glyphcraft_widgets::picture_file::{File, Pictures};
 
 use crate::opened::{Opened, Spotted};
@@ -272,7 +272,7 @@ impl Part for Links {
             let right = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
             ui.push_id(doc.id, |ui| {
                 // The chosen one first: its glyphs wait for it.
-                right::show(ui, cx, right, &view, row, &mut self.large, &mut deeds);
+                right::show(ui, cx, right, &view, row, (&self.small, &mut self.large), &mut deeds);
                 left::show(ui, cx, left, &view, &mut self.small, self.large.is_idle(), &mut deeds);
             });
         }
@@ -345,7 +345,7 @@ impl Links {
                 let (link, name, kept) = (row.link.id.clone(), row.name().to_owned(), Rc::clone(&self.view));
                 view.choose(at);
                 view.words.clear();
-                relink(cx, link, &name, move |path, words| {
+                relink(cx, Which::Link(link), &name, move |path, words| {
                     let mut view = kept.borrow_mut();
                     view.follow = path;
                     view.words = words.unwrap_or_default();

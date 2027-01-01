@@ -81,6 +81,13 @@ impl Pictures {
         self.kept.contains_key(file)
     }
 
+    /// The texture of `file`, and while that is not read the last one of an earlier state of it. Nothing is read.
+    pub fn last(&self, file: &File) -> Drawn {
+        let states = || self.kept.iter().filter(|(one, _)| one.font == file.font && one.stored == file.stored && one.side == file.side);
+        let found = self.kept.get(file).or_else(|| states().map(|(_, kept)| kept).max_by_key(|(_, seen)| *seen));
+        found.and_then(|(drawn, _)| drawn.clone())
+    }
+
     /// [`Pictures::get`], which reads `file` only when it `reads`.
     pub fn get_if(&mut self, ui: &Ui, cx: &Cx<'_>, file: &File, reads: bool) -> Drawn {
         if reads || self.is_known(file) { self.get(ui, cx, file) } else { None }

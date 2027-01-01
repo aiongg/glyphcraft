@@ -15,14 +15,14 @@
 //! A file with other content is never replaced: the new one takes a numbered name. A file with the
 //! same content is used as it is.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_format::output;
 use glyphcraft_io_ufo::images::{self};
 use glyphcraft_io_ufo::ufo::FilesFrom;
-use glyphcraft_model::{FileStore, Font, Glyph, SourceFormat, is_ufo_family};
+use glyphcraft_model::{FileStore, Font, Glyph, Image, SourceFormat, is_ufo_family};
 
 /// Most numbered names tried for one file.
 const MAX_SUFFIX: usize = 1_000;
@@ -83,7 +83,10 @@ fn has_keyed(layer: &glyphcraft_model::Layer) -> bool {
 /// Names the images [`keyed`] marked, whose files are in `files`, in the `images/` folder of the
 /// UFO of their layer's master, for a font of the UFO family. A file of another UFO is added there,
 /// under a numbered name when the folder has other content under its own.
-pub fn settle(font: &mut Font, files: &FileStore) {
+///
+/// Returns why an image the other font holds itself did not come along: it shows as missing then.
+pub fn settle(font: &mut Font, files: &FileStore) -> Vec<String> {
+    let mut left = BTreeSet::new();
     let from = if font.source.format == SourceFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
     // By lower-case path in the store, the path there.
     let mut taken: HashMap<String, String> = font.files.0.keys().map(|k| (k.to_lowercase(), k.clone())).collect();
@@ -106,8 +109,16 @@ pub fn settle(font: &mut Font, files: &FileStore) {
             for path in crate::assets::images_of(layer).into_iter().filter_map(|im| im.path.as_deref()) {
                 let Some(key) = path.strip_prefix(KEYED) else { continue };
                 if !in_ufo && key.starts_with(crate::links::PACKED) {
-                    let packed = files.0.get(key).and_then(|bytes| crate::links::pack(font, &file_name(key), bytes).ok());
-                    renames.insert((layer.master.clone(), path.to_string()), packed.unwrap_or_else(|| key.to_string()));
+                    let name = file_name(key);
+                    let packed = match files.0.get(key) {
+                        Some(bytes) => crate::links::pack(font, &name, bytes),
+                        None => Err(format!("the file of the image `{name}` is not there any more")),
+                    };
+                    let new = packed.unwrap_or_else(|why| {
+                        left.insert(why);
+                        crate::links::left_path(key)
+                    });
+                    renames.insert((layer.master.clone(), path.to_string()), new);
                     continue;
                 }
                 let new = prefix.as_deref().and_then(|prefix| {
@@ -120,13 +131,15 @@ pub fn settle(font: &mut Font, files: &FileStore) {
                     Some(name)
                 });
                 // Without a place it stays a file its UFO lacks, which the loss report names.
-                let new = new.unwrap_or_else(|| file_name(key));
+                let held_itself = key.starts_with(crate::links::PACKED);
+                let new = new.unwrap_or_else(|| if held_itself { crate::links::left_path(key) } else { file_name(key) });
                 renames.insert((layer.master.clone(), path.to_string()), new);
             }
         }
         drop(glyph);
         rename(font, i, &renames);
     }
+    left.into_iter().collect()
 }
 
 /// The last part of a path in [`Font::files`].
@@ -206,6 +219,32 @@ pub fn disk_path(path: String) -> String {
 /// Points the images of glyph `i` that `renames` names, by (layer's master, stored path), at their
 /// new paths.
 pub fn rename(font: &mut Font, i: usize, renames: &HashMap<(String, String), String>) {
+    rename_converted(font, i, renames, &HashMap::new());
+}
+
+/// A file that was made into another one with the same picture: the checksum it had, and the record of the new one.
+#[derive(Clone)]
+pub struct Converted {
+    pub was: String,
+    pub now: crate::links::Linked,
+}
+
+impl Converted {
+    pub fn new(was: &[u8], now: &[u8]) -> Converted {
+        Converted { was: crate::links::sum_of(was), now: crate::links::Linked::of_bytes(now) }
+    }
+
+    /// An image that remembers the old file remembers the new one. One fitted to an earlier state of the old file goes on
+    /// telling that it changed.
+    pub fn take_over(&self, image: &mut Image) {
+        if crate::links::Linked::of(image).is_some_and(|linked| linked.sum == self.was) {
+            self.now.keep(image);
+        }
+    }
+}
+
+/// [`rename`], where the files of `converted`, by the old paths, are not the same ones but made from them.
+pub fn rename_converted(font: &mut Font, i: usize, renames: &HashMap<(String, String), String>, converted: &HashMap<(String, String), Converted>) {
     if renames.is_empty() {
         return;
     }
@@ -213,8 +252,12 @@ pub fn rename(font: &mut Font, i: usize, renames: &HashMap<(String, String), Str
     for layer in glyph.layers.iter_mut() {
         let master = layer.master.clone();
         for image in crate::assets::images_mut(layer) {
-            if let Some(new) = image.path.as_ref().and_then(|p| renames.get(&(master.clone(), p.clone()))) {
+            let Some(at) = image.path.clone().map(|path| (master.clone(), path)) else { continue };
+            if let Some(new) = renames.get(&at) {
                 image.path = Some(new.clone());
+                if let Some(converted) = converted.get(&at) {
+                    converted.take_over(image);
+                }
             }
         }
     }

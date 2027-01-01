@@ -7,7 +7,7 @@
 //! gone; a run that recovers a copy writes its own name into the sidecar first, and only one run at a time does so. The
 //! folder is private to its owner (mode 0700 on Unix). The layout is the one the suite's other apps use.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -57,6 +57,9 @@ pub struct Meta {
     /// The copy needs a password to open.
     #[serde(default)]
     pub protected: bool,
+    /// The checksums of the images the font holds, which lie beside the copies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<String>,
 }
 
 /// A copy an earlier run left.
@@ -211,6 +214,7 @@ impl Store {
                         extension: ext.clone(),
                         revision: 0,
                         protected: false,
+                        pictures: Vec::new(),
                     };
                     Entry { key: key.clone(), meta, saved, path: path.clone() }
                 }),
@@ -221,10 +225,20 @@ impl Store {
         out
     }
 
-    /// Whether a file of the folder has `extension`, also one of a run that is gone. A folder that cannot be read has one.
-    pub(super) fn holds_any(&self, extension: &str) -> bool {
-        let Ok(read) = std::fs::read_dir(&self.dir) else { return true };
-        read.take(MAX_ENTRIES).any(|e| e.is_ok_and(|e| e.path().extension().is_some_and(|x| x == extension)))
+    /// The images the copies with `extension` name, also those of runs that are gone. `None` when that can't be said of all: the
+    /// folder or a sidecar can't be read.
+    pub(super) fn pictures(&self, extension: &str) -> Option<HashSet<String>> {
+        let mut out = HashSet::new();
+        for (at, file) in std::fs::read_dir(&self.dir).ok()?.enumerate() {
+            let path = file.ok().filter(|_| at < MAX_ENTRIES)?.path();
+            if path.extension().is_some_and(|x| x == extension) {
+                let (side, written) = read_sidecar(&path.with_extension("json"))?;
+                // A run that ended between the two wrote a copy the sidecar does not tell of.
+                std::fs::metadata(&path).ok()?.modified().ok().filter(|copy| *copy <= written)?;
+                out.extend(side.meta.pictures);
+            }
+        }
+        Some(out)
     }
 
     /// Whether this run writes `key`: a new document's or an adopted one.

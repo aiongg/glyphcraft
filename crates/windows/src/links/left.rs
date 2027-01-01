@@ -59,7 +59,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, pictures: &mut Pi
             let now = view.chosen == at;
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, now, row.name()));
             if now {
-                ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
+                ui.painter().rect_filled(rect, size::RADIUS, look.soft);
             } else if response.hovered() {
                 ui.painter().rect_filled(rect, size::RADIUS, look.hover);
             }

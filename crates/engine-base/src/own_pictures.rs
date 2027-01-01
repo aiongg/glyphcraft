@@ -149,7 +149,7 @@ impl Session {
                 if let Some(folder) = file.parent() {
                     std::fs::create_dir_all(folder).map_err(|e| EngineError::Io(format!("cannot make {}: {e}", folder.display())))?;
                 }
-                Ok(glyphcraft_format::write_atomic(file, bytes)?)
+                Ok(glyphcraft_format::write_new(file, bytes)?)
             };
             // The app's own folder is at a place no parameter names; the others were checked when they were placed.
             if let Err(why) = if holds(file) { file_access::unguarded(write) } else { write() } {

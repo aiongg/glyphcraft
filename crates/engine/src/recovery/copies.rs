@@ -459,12 +459,12 @@ fn write(store: &Store, request: &Request, known: &mut Known) -> Result<bool, Fa
     let last = std::fs::symlink_metadata(store.dir().join(format!("{key}.{extension}"))).map_or(0, |m| m.len());
     let others = folder_size(store.dir()).saturating_sub(last).saturating_add(pictures::size(store.dir()));
     let mut room = room(others, fs4::available_space(store.dir()).ok());
-    let (content, new) = match &snapshot.content {
+    let (content, new, pictures) = match &snapshot.content {
         Content::Font(font) => {
-            let (font, new) = pictures::set_apart(store, font, known);
-            (Content::Font(font), new)
+            let (font, new, sums) = pictures::set_apart(store, font, known);
+            (Content::Font(font), new, sums)
         }
-        Content::Project(_) => (snapshot.content.clone(), Vec::new()),
+        Content::Project(_) => (snapshot.content.clone(), Vec::new(), Vec::new()),
     };
     let added = new.iter().map(|picture| picture.size()).fold(0, u64::saturating_add);
     if content.least_size().saturating_add(added) > room.bytes {
@@ -487,6 +487,7 @@ fn write(store: &Store, request: &Request, known: &mut Known) -> Result<bool, Fa
         revision: snapshot.revision,
         // The copies open without a password.
         protected: false,
+        pictures,
     };
     let ask: stop::Ask = {
         let stop = Arc::clone(&request.stop);
@@ -648,7 +649,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("glyphcraft-copies-last-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::open(&dir).unwrap();
-        let meta = Meta { name: "a".into(), original: None, format: None, through: None, extension: EXTENSION.into(), revision: 1, protected: false };
+        let meta = Meta {
+            name: "a".into(),
+            original: None,
+            format: None,
+            through: None,
+            extension: EXTENSION.into(),
+            revision: 1,
+            protected: false,
+            pictures: Vec::new(),
+        };
         store.write(1, &meta, |out| Ok(out.write_all(b"whole").map(|()| 5)?)).unwrap();
         let files = || {
             let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();

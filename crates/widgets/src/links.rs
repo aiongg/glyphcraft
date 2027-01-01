@@ -18,27 +18,43 @@ pub fn show(cx: &Cx<'_>, at: PictureAt) {
     cx.open(WINDOW);
 }
 
+/// Which file gets a new place.
+pub enum Which {
+    /// By the id of its link.
+    Link(String),
+    /// The one of this picture. Its path alone could be that of another file, too: each UFO of a designspace has its own.
+    Of(PictureAt),
+}
+
+impl Which {
+    fn id(self, session: &Session) -> Option<String> {
+        let at = match self {
+            Which::Link(id) => return Some(id),
+            Which::Of(at) => at,
+        };
+        let spot = if at.background { Spot::Background } else { Spot::Image };
+        let links = session.links().ok()?;
+        let link = links.into_iter().find(|link| link.uses.iter().any(|one| one.glyph == at.glyph && one.layer == at.layer && one.spot == spot));
+        link.map(|link| link.id)
+    }
+}
+
 /// Asks for the new place of the file of a picture, for every glyph that uses it.
-pub fn relink_picture(cx: &Cx<'_>, at: &PictureAt) {
+pub fn relink_picture(cx: &Cx<'_>, at: PictureAt) {
     let layer = cx.font().and_then(|font| font.glyph(&at.glyph)).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == at.layer));
     let spot = if at.background { Spot::Background } else { Spot::Image };
     let Some(image) = layer.and_then(|layer| image_at(layer, spot)) else { return };
-    relink_path(cx, image.path.as_deref().unwrap_or_default());
+    let name = image.path.as_deref().unwrap_or_default().rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
+    relink(cx, Which::Of(at), &name, |_, words| words);
 }
 
-/// The same for a path as the font has it.
-pub fn relink_path(cx: &Cx<'_>, path: &str) {
-    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
-    relink(cx, path.to_owned(), name, |_, words| words);
-}
-
-/// Asks for the new place of the file `link`, a path as the font has it or the id of a link, and links all its pictures to
-/// it. `done` gets the path the font has for it then, `None` when it was refused, with what is to be said, and gives what the
+/// Asks for the new place of a file and links all its pictures to it. `done` gets the path the font has for it then, `None` when it was refused, with what is to be said, and gives what the
 /// main window says.
-pub fn relink(cx: &Cx<'_>, link: String, name: &str, done: impl FnOnce(Option<String>, Option<String>) -> Option<String> + 'static) {
+pub fn relink(cx: &Cx<'_>, which: Which, name: &str, done: impl FnOnce(Option<String>, Option<String>) -> Option<String> + 'static) {
     let kinds = vec![("Pictures".to_owned(), KINDS.to_vec())];
     let pick = FilePick { saves: false, title: format!("Relink {name}"), kinds, name: None };
     cx.pick(pick, move |session, file| {
+        let Some(link) = which.id(session) else { return done(None, Some("The picture is not there any more".to_owned())) };
         let (reply, words) = run(session, "links.relink", &json!({ "link": link, "to": file }));
         done(reply["relinked"][0]["to"].as_str().map(str::to_owned), words)
     });

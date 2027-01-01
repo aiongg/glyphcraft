@@ -2,11 +2,12 @@
 
 use egui::{Align, Layout, Sense, vec2};
 use glyphcraft_kit::controls::{button, words};
+use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Cx, Look, Ui, Value, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::{Num, above_zero};
-use glyphcraft_widgets::links::relink_path;
+use glyphcraft_widgets::links::relink_picture;
 
 use crate::head::{Head, row};
 use crate::target::with;
@@ -37,7 +38,7 @@ impl Images {
             row(ui, "warning", "Missing File", |ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if button(ui, "Relink…") {
-                        relink_path(cx, image["path"].as_str().unwrap_or_default());
+                        relink_picture(cx, PictureAt { glyph: glyph.to_owned(), layer: layer.to_owned(), background: false });
                     }
                     line(ui, "Missing", path, look.bad);
                 });

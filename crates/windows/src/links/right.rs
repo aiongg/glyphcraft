@@ -17,7 +17,7 @@ use glyphcraft_kit::{Cx, Look, gap, icons, size};
 use glyphcraft_widgets::blocks::stop;
 use glyphcraft_widgets::picture_file::Pictures;
 
-use super::{Deed, LARGE, Row, SHOW, View};
+use super::{Deed, LARGE, Row, SHOW, SMALL, View};
 use crate::checks::ring;
 
 const SIDE: f32 = 18.0;
@@ -28,9 +28,12 @@ const CELL: egui::Vec2 = vec2(68.0, 82.0);
 const PART: f32 = 54.0;
 const BLANK: f32 = 34.0;
 
-pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, row: &Row, pictures: &mut Pictures, deeds: &mut Vec<Deed>) {
+/// `pictures`: the small ones of the list, and the large ones.
+pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, row: &Row, pictures: (&Pictures, &mut Pictures), deeds: &mut Vec<Deed>) {
     let inner = rect.shrink2(vec2(SIDE, 0.0));
-    head(ui, inner.with_max_y(rect.top() + HEAD), view.chosen, row, deeds);
+    let beside = cx.doc().and_then(|doc| doc.path.as_deref()).and_then(|path| std::path::absolute(path).ok());
+    let beside = beside.as_deref().and_then(Path::parent);
+    head(ui, inner.with_max_y(rect.top() + HEAD), (view.chosen, beside), row, deeds);
 
     let low = rect.bottom() - size::row(FOOT);
     let foot = inner.with_min_y(low);
@@ -51,7 +54,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, row: &Row, pictur
     cells(ui, cx, paper.shrink(1.0), view, row, pictures, deeds);
 }
 
-fn head(ui: &mut Ui, rect: Rect, at: usize, row: &Row, deeds: &mut Vec<Deed>) {
+/// `beside`: the folder the font lies in.
+fn head(ui: &mut Ui, rect: Rect, (at, beside): (usize, Option<&Path>), row: &Row, deeds: &mut Vec<Deed>) {
     let look = Look::of(ui);
     let top = Rect::from_min_size(pos2(rect.left(), rect.top() + gap::m()), vec2(rect.width(), size::control()));
     let mut line = ui.new_child(UiBuilder::new().max_rect(top).id_salt("head").layout(Layout::right_to_left(Align::Center)));
@@ -78,7 +82,7 @@ fn head(ui: &mut Ui, rect: Rect, at: usize, row: &Row, deeds: &mut Vec<Deed>) {
         icons::paint(ui.painter(), pos2(about.left() + size::ICON / 2.0, about.center().y), "warning", size::ICON, ink);
         about.min.x += size::ICON + 6.0;
     }
-    words_in(ui, about, &about_file(row), FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
+    words_in(ui, about, &about_file(row, beside), FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
     let why = row.facts.as_ref().and_then(|facts| facts.trouble.as_ref()).filter(|_| row.state != "missing").map(|(_, why)| why.clone());
     let path = row.link.file.as_deref().map(|file| file.display().to_string());
     let all = [path, why].into_iter().flatten().collect::<Vec<_>>().join("\n");
@@ -88,8 +92,8 @@ fn head(ui: &mut Ui, rect: Rect, at: usize, row: &Row, deeds: &mut Vec<Deed>) {
 }
 
 /// What is wrong with the file, its folder and its size.
-fn about_file(row: &Row) -> String {
-    let folder = folder(row);
+fn about_file(row: &Row, beside: Option<&Path>) -> String {
+    let folder = folder(row, beside);
     let size = row.facts.as_ref().and_then(|facts| facts.pixels).map(|(wide, high)| format!("{wide} × {high} px"));
     let rest = [Some(folder).filter(|folder| !folder.is_empty()), size].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
     let wrong = match row.state {
@@ -102,22 +106,23 @@ fn about_file(row: &Row) -> String {
     if rest.is_empty() { wrong.to_owned() } else { format!("{wrong}: {rest}") }
 }
 
-/// The folder as the font has it, when it is near the font, and else the last two of its folders.
-fn folder(row: &Row) -> String {
+/// The folders from the one the font lies in to the file, and for a file elsewhere the last two of its folders.
+fn folder(row: &Row, beside: Option<&Path>) -> String {
     let link = &row.link;
     let Some(file) = &link.file else { return if link.held { "In the Font".to_owned() } else { String::new() } };
     fn names(path: Option<&Path>) -> Vec<String> {
         let names = path.into_iter().flat_map(Path::components);
         names.filter_map(|one| matches!(one, Component::Normal(_)).then(|| one.as_os_str().to_string_lossy().into_owned())).collect()
     }
-    let stored = Path::new(&link.path);
-    let near = !link.held && stored.is_relative() && !stored.components().any(|one| one == Component::ParentDir);
-    let parts = names(if near { stored.parent() } else { file.parent() });
-    let from = if near { 0 } else { parts.len().saturating_sub(2) };
-    parts.get(from..).unwrap_or_default().join(" › ")
+    let near = names(beside.and_then(|beside| file.strip_prefix(beside).ok()).and_then(Path::parent));
+    if !near.is_empty() {
+        return near.join(" › ");
+    }
+    let parts = names(file.parent());
+    parts.get(parts.len().saturating_sub(2)..).unwrap_or_default().join(" › ")
 }
 
-fn cells(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, row: &Row, pictures: &mut Pictures, deeds: &mut Vec<Deed>) {
+fn cells(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, row: &Row, (small, large): (&Pictures, &mut Pictures), deeds: &mut Vec<Deed>) {
     let Some(doc) = cx.doc() else { return };
     let look = Look::of(ui);
     let uses = &row.link.uses;
@@ -125,9 +130,12 @@ fn cells(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, row: &Row, pictures:
     let columns = (((rect.width() - 2.0 * free) / CELL.x) as usize).max(1);
     let wide = (rect.width() - 2.0 * free) / columns as f32;
     let file = row.file(doc.id, LARGE);
-    let picture = if row.is_drawn() { pictures.get(ui, cx, &file) } else { None };
-    // Until the picture is there nothing is drawn: a letter would be gone in a moment.
-    let waits = row.is_drawn() && !pictures.is_known(&file);
+    let mut picture = if row.is_drawn() { large.get(ui, cx, &file) } else { None };
+    // Until the picture is there the small one of the list stands in, and without that nothing: a letter would be gone in a moment.
+    let waits = row.is_drawn() && !large.is_known(&file);
+    if waits {
+        picture = small.last(&row.file(doc.id, SMALL));
+    }
 
     let mut ui = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("glyphs", &row.link.id)));
     let keys = stop(&ui, ui.scope_id().with("keys"), rect);
@@ -173,7 +181,7 @@ fn cells(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, row: &Row, pictures:
             let chosen = now == Some(at);
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &one.glyph));
             if chosen {
-                ui.painter().rect_filled(cell, size::RADIUS, look.chosen);
+                ui.painter().rect_filled(cell, size::RADIUS, look.soft);
                 ui.painter().rect_stroke(cell, size::RADIUS, Stroke::new(1.0, look.hold), StrokeKind::Inside);
             } else if response.hovered() {
                 ui.painter().rect_filled(cell, size::RADIUS, look.hover);

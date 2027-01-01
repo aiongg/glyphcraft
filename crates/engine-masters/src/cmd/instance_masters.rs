@@ -771,7 +771,7 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
                 g.layers.push(layer);
             }
             copy_kerning(&kerning, &from, Arc::make_mut(&mut font.kerning), &id);
-            crate::image_carry::settle(font, &other.files);
+            left_out.extend(crate::image_carry::settle(font, &other.files));
             left_out.extend(super::masters::make_room(font, &id));
             told.extend(place_notice(font, &id, &unstated));
         }

@@ -694,7 +694,7 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
             cx.open("23.1.1");
         }
         Act::Links(at) => links::show(cx, at.clone()),
-        Act::Relink(at) => links::relink_picture(cx, at),
+        Act::Relink(at) => links::relink_picture(cx, at.clone()),
         Act::Take(question) => {
             let question = question.clone();
             cx.work(move |session, _, stand| match session.query("edit.copyAttributes", &question) {

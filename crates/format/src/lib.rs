@@ -45,7 +45,7 @@ use serde::de::{Error as _, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
-pub use atomic::{is_partial_name, write_atomic, write_atomic_with};
+pub use atomic::{is_partial_name, write_atomic, write_atomic_with, write_new};
 #[cfg(not(target_arch = "wasm32"))]
 pub use atomic::{stage, sweep_left_behind};
 #[cfg(not(target_arch = "wasm32"))]

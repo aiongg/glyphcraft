@@ -1,7 +1,7 @@
 //! The images a font holds itself, beside the copies: each once as `pictures/<checksum>`, and in the copy a mark that names it.
 //! A copy is written every half minute, and the images in it can have hundreds of megabytes that never change.
 //!
-//! They stay until no copy is left and no open document holds them. [`put_back`] gives them to a recovered font.
+//! They stay while a copy names them, in its sidecar, or an open document holds them. [`put_back`] gives them to a recovered font.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -63,11 +63,11 @@ impl New {
     }
 }
 
-/// `font` with marks for its images, and those the folder of `store` lacks.
-pub fn set_apart(store: &Store, font: &Arc<Font>, known: &mut Known) -> (Arc<Font>, Vec<New>) {
+/// `font` with marks for its images, those the folder of `store` lacks, and the checksums of all.
+pub fn set_apart(store: &Store, font: &Arc<Font>, known: &mut Known) -> (Arc<Font>, Vec<New>, Vec<String>) {
     known.forget_closed();
     if !glyphcraft_engine_base::links::has_packed(&font.files) {
-        return (Arc::clone(font), Vec::new());
+        return (Arc::clone(font), Vec::new(), Vec::new());
     }
     let folder = store.dir().join(FOLDER);
     let (mut marked, mut new, mut seen) = (Font::clone(font), Vec::new(), HashSet::new());
@@ -75,12 +75,12 @@ pub fn set_apart(store: &Store, font: &Arc<Font>, known: &mut Known) -> (Arc<Fon
         let sum = known.sum(held);
         let file = folder.join(&sum);
         let there = std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.len() == held.len() as u64);
-        if !there && seen.insert(sum.clone()) {
+        if seen.insert(sum.clone()) && !there {
             new.push(New { file, bytes: Arc::clone(held) });
         }
         *held = Arc::from(format!("{MARK}{sum}").into_bytes());
     }
-    (Arc::new(marked), new)
+    (Arc::new(marked), new, seen.into_iter().collect())
 }
 
 /// The size of the folder in that of the copies.
@@ -88,18 +88,20 @@ pub fn size(dir: &Path) -> u64 {
     super::copies::folder_size(&dir.join(FOLDER))
 }
 
-/// Removes the images once `store` has no copy and nobody else writes one; those of open documents stay for their next copy.
+/// Removes the images no copy in `store` names, unless another run may be writing one; those of open documents stay for their
+/// next copy.
 pub fn sweep(store: &Store, known: &mut Known) {
     known.forget_closed();
     let folder = store.dir().join(FOLDER);
     let Ok(read) = std::fs::read_dir(&folder) else { return };
-    if store.holds_any(EXTENSION) || store.other_run_alive() {
+    if store.other_run_alive() {
         return;
     }
+    let Some(named) = store.pictures(EXTENSION) else { return };
     for file in read.flatten().take(MAX_FILES) {
         let name = file.file_name();
-        let open = name.to_str().is_some_and(|name| known.0.iter().any(|(_, sum)| sum == name));
-        if !open && file.file_type().is_ok_and(|kind| kind.is_file()) {
+        let used = name.to_str().is_some_and(|name| named.contains(name) || known.0.iter().any(|(_, sum)| sum == name));
+        if !used && file.file_type().is_ok_and(|kind| kind.is_file()) {
             // One that stays is tried again after the next copy.
             let _ = std::fs::remove_file(file.path());
         }

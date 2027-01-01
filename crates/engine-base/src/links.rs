@@ -25,6 +25,8 @@ use crate::{Result, Session};
 
 /// What the paths of the images a font holds itself start with: both in [`Image::path`] and in [`Font::files`].
 pub const PACKED: &str = "packed images/";
+/// What the path of an image starts with whose file did not come along into the font: no file is there, and it shows as missing.
+const LEFT: &str = "missing images/";
 /// Most bytes of one image a font holds: a larger file is not read either.
 pub const MAX_PACKED_ONE: usize = MAX_ASSET_BYTES;
 /// Most bytes of all images a font holds. In the file they take a third more.
@@ -66,6 +68,11 @@ impl Linked {
         record.insert("bytes", Plist::Number(Number::int(i64::try_from(self.bytes).unwrap_or(i64::MAX))));
         record.insert("sum", Plist::String(self.sum.as_str().into()));
         image.extra.insert(Family::Native, LINKED, Plist::Dict(record));
+    }
+
+    /// The record of a file that holds `bytes`.
+    pub fn of_bytes(bytes: &[u8]) -> Linked {
+        Linked { size: crate::cmd::image::sizes_of(bytes).1, bytes: bytes.len() as u64, sum: sum_of(bytes) }
     }
 
     /// Whether the file is the same one. Its size is no part of it: a later build may measure a kind this one doesn't.
@@ -134,15 +141,19 @@ impl Facts {
 
     /// The facts of `path`, as the store takes it.
     fn read(store: &dyn AssetStore, path: &str) -> Facts {
-        let bytes = match store.read(path) {
-            Ok(bytes) => bytes,
-            Err(e @ AssetError::Missing(_)) => return Facts::failed(path, Trouble::Missing, e.to_string()),
-            Err(e @ AssetError::TooLarge { .. }) => return Facts::failed(path, Trouble::TooLarge, e.to_string()),
-            Err(e) => return Facts::failed(path, Trouble::Unreadable, e.to_string()),
-        };
-        let (pixels, size) = crate::cmd::image::sizes_of(&bytes);
-        let linked = Linked { size, bytes: bytes.len() as u64, sum: sum_of(&bytes) };
-        let (format, trouble) = match glyphcraft_imagery::sniff(&bytes) {
+        match store.read(path) {
+            Ok(bytes) => Facts::of(path, &bytes),
+            Err(e @ AssetError::Missing(_)) => Facts::failed(path, Trouble::Missing, e.to_string()),
+            Err(e @ AssetError::TooLarge { .. }) => Facts::failed(path, Trouble::TooLarge, e.to_string()),
+            Err(e) => Facts::failed(path, Trouble::Unreadable, e.to_string()),
+        }
+    }
+
+    /// The facts of a file at `path` that holds `bytes`.
+    pub fn of(path: &str, bytes: &[u8]) -> Facts {
+        let (pixels, size) = crate::cmd::image::sizes_of(bytes);
+        let linked = Linked { size, bytes: bytes.len() as u64, sum: sum_of(bytes) };
+        let (format, trouble) = match glyphcraft_imagery::sniff(bytes) {
             Err(e) => (ImageFormat::from_extension(path), Some((Trouble::Unreadable, e.to_string()))),
             Ok(info) if info.format == ImageFormat::Other => (info.format, Some((Trouble::Unreadable, "it is not an image file".into()))),
             Ok(info) if matches!(info.format, ImageFormat::Pdf | ImageFormat::Svg) && size.is_none() => {
@@ -385,10 +396,15 @@ impl Session {
         first.get(link.file.as_ref()?).cloned()
     }
 
-    /// The one of `links` that `text` names: its id, its path in the font, its file, or the name of a file only one of them has.
+    /// The one of `links` that `text` names: its id, its path in the font, its file, or its name. A path or a name that several
+    /// of them have names none: two UFOs of a designspace can each have an `a.png`.
     pub fn find_link<'l>(&self, links: &'l [Link], text: &str) -> Option<&'l Link> {
-        if let Some(link) = links.iter().find(|link| link.id == text || link.path == text) {
+        if let Some(link) = links.iter().find(|link| link.id == text) {
             return Some(link);
+        }
+        let mut stored = links.iter().filter(|link| link.path == text);
+        if let Some(link) = stored.next() {
+            return stored.next().is_none().then_some(link);
         }
         let file = self.asset_file(text).and_then(|file| crate::assets::normalize(&file));
         if let Some(link) = links.iter().find(|link| file.is_some() && link.file == file) {
@@ -409,6 +425,58 @@ impl Session {
     }
 }
 
+// ── copied images ───────────────────────────────────────────────────────────────────────────────
+
+impl Session {
+    /// The files of the copied `layers` that the font they come from holds itself, for [`crate::image_carry::settle`] in the edit
+    /// that pastes them, which the images then name as [`crate::image_carry::keyed`] does. The clipboard has only their paths. They
+    /// come from the open documents and their steps of Undo. An image that remembers its file gets no other one: where that is gone
+    /// it shows as missing.
+    pub fn bring_packed<'l>(&self, layers: impl Iterator<Item = &'l mut Layer>) -> FileStore {
+        let mut out = FileStore::default();
+        for image in layers.flat_map(crate::assets::images_mut) {
+            let Some(path) = image.path.clone().filter(|path| path.starts_with(PACKED)) else { continue };
+            let linked = Linked::of(image);
+            if self.holds_as(&path, linked.as_ref()) {
+                continue;
+            }
+            if !out.0.contains_key(&path)
+                && let Some(bytes) = self.held_anywhere(&path, linked.as_ref())
+            {
+                out.0.insert(path.clone(), bytes);
+            }
+            image.path = Some(format!("{KEYED}{path}"));
+        }
+        out
+    }
+
+    /// Whether the active font has an image of its own at `path` that remembers the same.
+    fn holds_as(&self, path: &str, linked: Option<&Linked>) -> bool {
+        let Ok(font) = self.font() else { return false };
+        let images = || font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of);
+        is_packed(&font.files, path)
+            && linked.is_none_or(|linked| images().any(|one| one.path.as_deref() == Some(path) && Linked::of(one).as_ref() == Some(linked)))
+    }
+
+    /// The file `linked` remembers among those open documents hold at `path`, now or in a step of Undo; without a record the only one.
+    fn held_anywhere(&self, path: &str, linked: Option<&Linked>) -> Option<Arc<[u8]>> {
+        let mut found: Vec<Arc<[u8]>> = Vec::new();
+        for doc in self.documents() {
+            let steps = doc.history.undo.iter().rev().chain(&doc.history.redo).map(|step| &step.font);
+            for bytes in std::iter::once(&doc.font).chain(steps).filter_map(|font| font.files.0.get(path)) {
+                if found.iter().all(|one| !Arc::ptr_eq(one, bytes) && one != bytes) {
+                    found.push(Arc::clone(bytes));
+                }
+            }
+        }
+        match linked {
+            Some(linked) => found.into_iter().find(|bytes| bytes.len() as u64 == linked.bytes && sum_of(bytes) == linked.sum),
+            None if found.len() == 1 => found.pop(),
+            None => None,
+        }
+    }
+}
+
 // ── images the font holds ───────────────────────────────────────────────────────────────────────
 
 /// Whether `path` is that of an image `files` holds.
@@ -420,7 +488,8 @@ pub fn has_packed(files: &FileStore) -> bool {
     files.0.range::<str, _>((Bound::Included(PACKED), Bound::Unbounded)).next().is_some_and(|(path, _)| path.starts_with(PACKED))
 }
 
-fn packed_bytes(files: &FileStore) -> usize {
+/// The bytes of all images `files` holds.
+pub fn packed_bytes(files: &FileStore) -> usize {
     files
         .0
         .range::<str, _>((Bound::Included(PACKED), Bound::Unbounded))
@@ -429,11 +498,20 @@ fn packed_bytes(files: &FileStore) -> usize {
         .sum()
 }
 
+/// Why a font that holds `held` bytes of images can't take one of `more` bytes, when it can't.
+pub fn no_room(name: &str, held: usize, more: usize) -> Option<String> {
+    const MB: usize = 1 << 20;
+    if more > MAX_PACKED_ONE {
+        return Some(format!("`{name}` has {} MB; a font in a single file holds images of at most {} MB", more / MB, MAX_PACKED_ONE / MB));
+    }
+    (held.saturating_add(more) > MAX_PACKED)
+        .then(|| format!("with `{name}` the images in the font would have more than {} MB; saved as a folder it has room for it", MAX_PACKED / MB))
+}
+
 /// Puts `bytes` into `font` under `name`, or with a number, and gives its path. The same bytes are held once.
 pub fn pack(font: &mut Font, name: &str, bytes: &Arc<[u8]>) -> std::result::Result<String, String> {
-    const MB: usize = 1 << 20;
-    if bytes.len() > MAX_PACKED_ONE {
-        return Err(format!("`{name}` has {} MB; a font in a single file holds images of at most {} MB", bytes.len() / MB, MAX_PACKED_ONE / MB));
+    if let Some(why) = no_room(name, 0, bytes.len()) {
+        return Err(why);
     }
     let (stem, ext) = name_parts(name);
     let taken: HashMap<String, String> =
@@ -445,11 +523,8 @@ pub fn pack(font: &mut Font, name: &str, bytes: &Arc<[u8]>) -> std::result::Resu
             Some(_) => continue,
             None => {}
         }
-        if packed_bytes(&font.files).saturating_add(bytes.len()) > MAX_PACKED {
-            return Err(format!(
-                "with `{name}` the images in the font would have more than {} MB; saved as a folder it has room for it",
-                MAX_PACKED / MB
-            ));
+        if let Some(why) = no_room(&name, packed_bytes(&font.files), bytes.len()) {
+            return Err(why);
         }
         Arc::make_mut(&mut font.files).0.insert(path.clone(), Arc::clone(bytes));
         return Ok(path);
@@ -469,6 +544,20 @@ pub fn drop_unused(font: &mut Font, paths: &[String]) {
     drop_packed(font, |path| gone.contains(path));
 }
 
+/// Takes out the images no layer of `font` names. Undo steps hold their own.
+pub fn drop_unnamed(font: &mut Font) {
+    let all: Vec<String> = font.files.0.keys().filter(|path| path.starts_with(PACKED)).cloned().collect();
+    if !all.is_empty() {
+        drop_unused(font, &all);
+    }
+}
+
+/// The path for an image whose file, `key` in the font it comes from, `font` does not get: it shows as missing, and never as
+/// another image `font` holds under that name.
+pub fn left_path(key: &str) -> String {
+    format!("{LEFT}{}", key.rsplit('/').next().unwrap_or(key))
+}
+
 /// Takes the images the font holds out of it, those `which` says.
 pub fn drop_packed(font: &mut Font, which: impl Fn(&str) -> bool) {
     if has_packed(&font.files) {
@@ -485,7 +574,7 @@ pub fn pack_folder(font: &mut Font, from: &Path, to: &Path) -> Vec<String> {
         return Vec::new();
     };
     let mut placed: HashMap<PathBuf, Option<String>> = HashMap::new();
-    let mut outside = Vec::new();
+    let (mut outside, mut fitted) = (Vec::new(), HashMap::new());
     for at in 0..font.glyphs.len() {
         let Some(glyph) = font.glyphs.as_arcs().get(at).cloned() else { continue };
         let mut renames = HashMap::new();
@@ -499,7 +588,13 @@ pub fn pack_folder(font: &mut Font, from: &Path, to: &Path) -> Vec<String> {
                     let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
                     // One that is gone keeps its path, which the font shows as missing.
                     let new = match crate::io::read_file(&file) {
-                        Ok(bytes) => pack(font, &name, &Arc::from(bytes)).map_err(|why| outside.push(why)).ok(),
+                        Ok(bytes) => {
+                            let new = pack(font, &name, &Arc::from(bytes.as_slice())).map_err(|why| outside.push(why)).ok();
+                            if let Some(new) = &new {
+                                fitted.insert(new.clone(), Linked::of_bytes(&bytes));
+                            }
+                            new
+                        }
                         Err(_) => None,
                     };
                     placed.insert(file.clone(), new);
@@ -511,6 +606,16 @@ pub fn pack_folder(font: &mut Font, from: &Path, to: &Path) -> Vec<String> {
         }
         drop(glyph);
         crate::image_carry::rename(font, at, &renames);
+        if renames.is_empty() {
+            continue;
+        }
+        // One that remembered no file was fitted to this one, as far as anybody knows.
+        let Some(mut glyph) = font.glyphs.get_mut_at(at) else { continue };
+        for image in glyph.layers.iter_mut().flat_map(crate::assets::images_mut).filter(|image| Linked::of(image).is_none()) {
+            if let Some(linked) = image.path.as_deref().and_then(|path| fitted.get(path)) {
+                linked.keep(image);
+            }
+        }
     }
     outside
 }
@@ -573,5 +678,7 @@ mod tests {
         assert!(Arc::ptr_eq(font.files.0.get("packed images/a.png").unwrap(), &one));
         drop_unused(&mut font, &["packed images/a.png".into()]);
         assert!(has_packed(&font.files) && !is_packed(&font.files, "packed images/a.png"));
+        drop_unnamed(&mut font);
+        assert!(!has_packed(&font.files));
     }
 }

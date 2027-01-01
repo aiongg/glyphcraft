@@ -95,7 +95,7 @@ pub(super) fn row(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>,
                 links::show(cx, PictureAt { glyph: here.glyph.name.clone(), layer: place.layer.clone(), background: place.background });
             }
             if menu_row(ui, "Relink\u{2026}", true) {
-                links::relink_picture(cx, &PictureAt { glyph: here.glyph.name.clone(), layer: place.layer.clone(), background: place.background });
+                links::relink_picture(cx, PictureAt { glyph: here.glyph.name.clone(), layer: place.layer.clone(), background: place.background });
             }
             if !image.locked && menu_row(ui, "Delete", true) {
                 cx.run("edit.delete", act::at(here, place, json!({"image": true})));

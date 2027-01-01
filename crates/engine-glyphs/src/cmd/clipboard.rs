@@ -1009,7 +1009,14 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             let dropped = masters.len().saturating_sub(map.len());
             let warnings = (dropped > 0)
                 .then(|| format!("{dropped} masters of the copied glyphs have no partner in this font, so what is drawn there was left out"));
-            return super::glyph_set::add_pasted_glyphs(s, glyphs, Vec::new(), &map, "glyphsText", warnings.into_iter().collect());
+            return super::glyph_set::add_pasted_glyphs(
+                s,
+                glyphs,
+                (Vec::new(), &Default::default()),
+                &map,
+                "glyphsText",
+                warnings.into_iter().collect(),
+            );
         }
         Ok(Incoming::Fragment(read)) => Ok(read),
         Ok(Incoming::Drawing(read, page)) => {

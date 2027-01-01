@@ -4,7 +4,7 @@
 //! is placed, not the file's content. `edit.paste` of that text adds the notes to the layer, or puts the picture behind it in the
 //! place of the one that is there. In a font with other units per em both keep their size on the em.
 
-use glyphcraft_model::{Annotation, Font, Image, LayerSide, MAX_ANNOTATIONS, Transform};
+use glyphcraft_model::{Annotation, Font, Image, Layer, LayerSide, MAX_ANNOTATIONS, Transform};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -184,8 +184,13 @@ pub(super) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
         }
         None => None,
     };
+    // A file the font it was copied in holds itself comes along.
+    let mut carrier = Layer::new("", 0.0);
+    carrier.info.image = picture;
+    let files = s.bring_packed(std::iter::once(&mut carrier));
+    let picture = carrier.info.image.take();
     let pasted = s.edit("Paste", |font| {
-        t.edit_layer(font, |l| {
+        let pasted = t.edit_layer(font, |l| {
             if let Some(image) = picture {
                 *image_slot(l, t.side) = Some(image);
                 return Ok(Vec::new());
@@ -196,7 +201,9 @@ pub(super) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
             }
             l.info.annotations.extend(clip.notes);
             Ok((before..l.info.annotations.len()).collect())
-        })
+        })?;
+        crate::image_carry::settle(font, &files);
+        Ok(pasted)
     })?;
     if let Some(map) = selection.as_object_mut()
         && !pasted.is_empty()

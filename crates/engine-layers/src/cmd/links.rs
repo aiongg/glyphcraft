@@ -76,10 +76,10 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn named<'l>(s: &Session, p: &Params, links: &'l [Link], text: &str) -> Result<&'l Link> {
     s.find_link(links, text).ok_or_else(|| {
-        let same = links.iter().filter(|link| link.name() == text).count();
+        let same = links.iter().filter(|link| link.name() == text || link.path == text).count();
         match same {
             0 => p.bad(format!("the font links to no file `{text}`")),
-            _ => p.bad(format!("{same} files have the name `{text}`: give the path")),
+            _ => p.bad(format!("{same} files have the name `{text}`: give `link` as links.list has it")),
         }
     })
 }
@@ -130,7 +130,11 @@ pub fn place(s: &Session) -> Option<Place> {
     }
     let has_folder = matches!(format, SourceFormat::NativeFolder | SourceFormat::Glyphs | SourceFormat::GlyphsPackage);
     match doc.image_base().filter(|_| has_folder && cfg!(not(target_arch = "wasm32"))) {
-        Some(path) => Some(Place::Folder(beside(&std::path::absolute(&path).unwrap_or(path)))),
+        Some(path) => {
+            // As the files of links are spelled, which lie in it or not.
+            let folder = beside(&std::path::absolute(&path).unwrap_or(path));
+            Some(Place::Folder(crate::assets::normalize(&folder).unwrap_or(folder)))
+        }
         None => Some(Place::Inside),
     }
 }
@@ -387,11 +391,21 @@ fn copy(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn copy_all(s: &mut Session, p: &Params, place: &Place, links: Vec<Link>, asked: bool, made: &mut Made) -> Result<Value> {
     let (mut ready, mut skipped) = (Vec::new(), Vec::new());
+    // What the font would hold with those that are ready: one without room is not read into memory.
+    let mut held = links::packed_bytes(&s.font()?.files);
     for link in links {
         let facts = s.link_facts(&link.stored);
-        let read = match facts.linked.clone().filter(|_| facts.is_image()) {
-            Some(now) => s.assets().read(&link.stored).map(|bytes| (now, bytes)).map_err(|e| e.to_string()),
-            None => Err(why(&facts)),
+        let size = facts.linked.as_ref().filter(|_| facts.is_image()).map(|linked| usize::try_from(linked.bytes).unwrap_or(usize::MAX));
+        let full = size.filter(|_| matches!(place, Place::Inside)).and_then(|size| links::no_room(link.name(), held, size));
+        let read = match (size, full) {
+            (None, _) => Err(why(&facts)),
+            (_, Some(full)) => Err(full),
+            // The record is of the bytes that are copied, whatever the file holds by now.
+            _ => s.assets().read(&link.stored).map_err(|e| e.to_string()).and_then(|bytes| {
+                let facts = Facts::of(&link.stored, &bytes);
+                let now = facts.linked.clone().filter(|_| facts.is_image()).ok_or_else(|| why(&facts))?;
+                Ok((now, bytes))
+            }),
         };
         let (now, bytes) = match read {
             Ok(read) => read,
@@ -402,7 +416,10 @@ fn copy_all(s: &mut Session, p: &Params, place: &Place, links: Vec<Link>, asked:
             }
         };
         let copy = match place {
-            Place::Inside => Copy::Bytes(bytes),
+            Place::Inside => {
+                held = held.saturating_add(bytes.len());
+                Copy::Bytes(bytes)
+            }
             Place::Folder(folder) => {
                 let mut placing = Placing::new(folder.clone());
                 let file = placing.put(link.name(), &bytes)?;
