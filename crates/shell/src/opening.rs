@@ -50,6 +50,8 @@ pub(crate) struct Openings {
     waiting: VecDeque<Asked>,
     /// The entry of the last run's list that is opened now.
     pub for_last_run: Option<PathBuf>,
+    /// What was said of the last one that was stopped: no fault, and the start screen says it where the × was.
+    pub stopped: String,
     /// How long a test waits before the window goes on.
     #[cfg(test)]
     pub patience: Option<Duration>,
@@ -241,7 +243,8 @@ impl App {
             Some(reading) => reading.stopped = true,
             None => drop(self.openings.waiting.pop_front()),
         }
-        self.window.say = format!("Opening {name} stopped.");
+        self.openings.stopped = format!("Opening {name} stopped.");
+        self.window.say.clone_from(&self.openings.stopped);
         self.ctx.request_repaint();
     }
 }

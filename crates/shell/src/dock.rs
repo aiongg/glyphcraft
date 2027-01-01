@@ -451,7 +451,7 @@ pub(crate) fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
 
 /// 23.8.3: what the app says about the last step, over the foot of the page, for a few seconds: longer for more words, and
 /// as long as the pointer is on it or another window has the keys. Only its button takes a click. `true` when it was pressed.
-fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
+pub(crate) fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
     let key = egui::Id::unique("said since").with(ui.ctx().viewport_id());
     if say.is_empty() {
         ui.data_mut(|data| data.remove::<(u64, f64)>(key));
