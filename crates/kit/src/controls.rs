@@ -357,6 +357,7 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
         if enabled {
             field::kept(ui, &out.response, Holds::Number);
         }
+        given_by(&out.events.committed());
         out.events.committed().and_then(|typed| typed.trim().replace(',', ".").parse::<f64>().ok()).filter(|typed| typed.is_finite())
     } else {
         let (mut response, mut entered) = (None, None);
@@ -367,6 +368,7 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
                     let field = NumberField::new(label.to_owned(), Bind::given(number.clone())).range(range.clone()).enabled(enabled);
                     let field = field.sizing(Sizing::FillWidth).label_scrub_only().display_max_decimals(2);
                     let out = field.id_salt((label, "number")).show(ui);
+                    given_by(&out.edit.events.committed());
                     entered = out.edit.events.committed().copied().flatten().or(entered);
                     response = Some(out.edit.response);
                 });
@@ -422,6 +424,13 @@ pub fn help_button(ui: &mut Ui) -> bool {
     button.on_hover_text("Help").clicked()
 }
 
+/// A field gave its text, also one that keeps the keys after Return: nothing of it is still to come.
+pub fn given_by<T>(entered: &Option<T>) {
+    if entered.is_some() {
+        crate::give();
+    }
+}
+
 /// A field for words.
 pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> Option<String> {
     let field = TextField::new(name.to_owned(), Bind::given(value.to_owned())).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
@@ -429,7 +438,9 @@ pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> 
     if enabled {
         field::kept(ui, &out.response, Holds::Words);
     }
-    out.events.committed().cloned()
+    let entered = out.events.committed().cloned();
+    given_by(&entered);
+    entered
 }
 
 /// [`text`] with `hint` in gray while it is empty, for at most `limit` characters.
@@ -441,7 +452,9 @@ pub fn text_or(ui: &mut Ui, name: &str, value: &str, hint: &str, limit: usize, w
         .id_salt(name.to_owned());
     let out = wide(ui, width, |ui| field.show(ui));
     field::kept(ui, &out.response, Holds::Words);
-    out.events.committed().cloned()
+    let entered = out.events.committed().cloned();
+    given_by(&entered);
+    entered
 }
 
 /// A search field: `name` says what it finds and stands in it while it is empty, what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`

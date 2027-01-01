@@ -266,6 +266,7 @@ impl<'a> Line<'a> {
             field::kept(ui, &out.response, Holds::Words);
         }
         let entered = out.events.committed().cloned();
+        glyphcraft_kit::controls::given_by(&entered);
         let entered = if self.group { entered.map(|name| name.trim().trim_start_matches('@').to_owned()) } else { entered };
         (entered, out.response)
     }
@@ -723,7 +724,9 @@ impl<'a> Num<'a> {
             field::kept(ui, &out.response, Holds::Number);
         }
         self.text.set(Some((out.response.id, out.response.rect)));
-        let typed = out.events.committed()?.trim();
+        let entered = out.events.committed().cloned();
+        glyphcraft_kit::controls::given_by(&entered);
+        let typed = entered.as_deref()?.trim();
         let typed = self.unit.map_or(typed, |unit| typed.strip_suffix(unit.trim()).unwrap_or(typed));
         parse_number(typed.trim()).ok().map(Some)
     }
@@ -786,6 +789,7 @@ impl<'a> Num<'a> {
         if let Some(cursor) = &self.cursor {
             grant(ui, cursor, &out.edit.response);
         }
+        glyphcraft_kit::controls::given_by(&out.edit.events.committed().copied());
         if self.live {
             return out.edit.events.iter().filter_map(|event| event.landed().copied()).next_back();
         }
@@ -851,6 +855,7 @@ impl<'a> Combo<'a> {
             wheel_over(ui, frame, |ui| field.show(ui))
         });
         let entered = out.edit.events.committed().cloned();
+        glyphcraft_kit::controls::given_by(&entered);
         if enter {
             give_back(ui, out.edit.response.id, entered.is_some());
         }

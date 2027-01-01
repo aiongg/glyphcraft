@@ -165,6 +165,7 @@ impl Keyed {
         if let Some(number) = dragged {
             return Some(if by_step { Entered::By(number) } else { Entered::Set(Value::from(number)) });
         }
+        glyphcraft_kit::controls::given_by(&edit.events.committed());
         if let Some(text) = edit.events.committed()
             && *text != short
             && *text != exact
