@@ -301,8 +301,9 @@ impl App {
             return;
         }
         match then {
-            // A Mac app goes on without a window; elsewhere it ends with the last one.
-            Then::Close(id) if cfg!(target_os = "macos") || !self.is_last(id) => self.drop_window(id),
+            // A Mac app goes on without a window; elsewhere it ends with the last one, unless a font is on its way: the start screen
+            // tells of it.
+            Then::Close(id) if cfg!(target_os = "macos") || !self.is_last(id) || self.leaves_an_opening(id) => self.drop_window(id),
             Then::Quit | Then::Close(_) => {
                 self.gone = true;
                 self.end();

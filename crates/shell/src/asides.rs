@@ -75,7 +75,7 @@ impl App {
             // Nobody waits for it once the app ends.
             let _ = send.send((copy, ended));
         };
-        let began = std::thread::Builder::new().name("glyphcraft.aside".to_owned()).spawn(run);
+        let began = glyphcraft_kit::aside::thread("glyphcraft.aside").spawn(run);
         let running = Running { whose, watch, ended, then };
         if let Err(e) = began {
             return self.end_aside(running, None, Some(EngineError::Io(format!("it could not be started: {e}"))));

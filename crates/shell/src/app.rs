@@ -180,6 +180,7 @@ pub struct App {
     pub(crate) works: crate::working::Works,
     /// The export under way.
     pub(crate) aside: Option<crate::asides::Running>,
+    pub(crate) openings: crate::opening::Openings,
     /// Every question is answered: the app may end.
     pub(crate) gone: bool,
     /// What waits until the typed fields have given their text (`finishing`), and whether it is being done.
@@ -267,6 +268,7 @@ impl App {
             saves: crate::saving::Saves::default(),
             works: crate::working::Works::default(),
             aside: None,
+            openings: crate::opening::Openings::default(),
             gone: false,
             finishing: None,
             finished: false,
@@ -961,6 +963,7 @@ impl App {
         self.take_picked();
         self.take_found();
         self.end_asides();
+        self.end_openings();
         self.end_works();
         self.end_saves();
         self.reopen_next();

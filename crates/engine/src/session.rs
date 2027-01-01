@@ -35,6 +35,27 @@ impl Session {
         self.0.end_aside(&mut copy.0, done);
         if done { export_settings::take_kept(&mut self.0, &copy.0) } else { None }
     }
+
+    /// Whether `file.open` with `params` reads a font, which can take long: not a project, whose fonts open with it, and not one
+    /// that is open already. What the command will refuse reads one, too.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn reads_a_font(&self, params: &serde_json::Value) -> bool {
+        let Some(path) = params.get("path").and_then(serde_json::Value::as_str) else { return true };
+        let path = crate::io::font_path(std::path::PathBuf::from(path));
+        let face = params.get("face").and_then(serde_json::Value::as_u64).and_then(|face| u32::try_from(face).ok());
+        let several = params.get("faces").is_some_and(|faces| !faces.is_null());
+        !crate::project::is_project_file(&path) && (several || crate::cmd::shared::find_open_face(&self.0, &path, face).is_none())
+    }
+
+    /// A session to open a font in on another thread, which has none of the documents. Hand it to [`Session::end_opening`].
+    pub fn for_opening(&self) -> Session {
+        Session(self.0.for_opening())
+    }
+
+    /// Takes over the font that was opened in `copy`, as [`glyphcraft_engine_base::Session::end_opening`] says.
+    pub fn end_opening(&mut self, copy: Session) -> Option<u64> {
+        self.0.end_opening(copy.0)
+    }
 }
 
 impl Default for Session {

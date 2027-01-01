@@ -412,7 +412,7 @@ impl Panels<'_, '_> {
 
 /// 23.8.5: what runs beside the window, over the foot of the page: how far it is, its name, and × to stop it. Gives whether ×
 /// was pressed, and where it begins.
-fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
+pub(crate) fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
     let look = Look::of(ui);
     let galley = ui.painter().layout_no_wrap(shown.name.clone(), egui::FontId::proportional(size::WORDS), look.pane);
     let (ring, button) = (size::ICON, size::control() - gap::xs());
@@ -451,7 +451,7 @@ fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
 
 /// 23.8.3: what the app says about the last step, over the foot of the page, for a few seconds: longer for more words, and
 /// as long as the pointer is on it or another window has the keys. Only its button takes a click. `true` when it was pressed.
-fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
+pub(crate) fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
     let key = egui::Id::unique("said since").with(ui.ctx().viewport_id());
     if say.is_empty() {
         ui.data_mut(|data| data.remove::<(u64, f64)>(key));
@@ -518,6 +518,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let mut auto_collapse = app.workspaces.auto_collapse;
     let (mut helped, mut broken, mut stopped) = (false, false, false);
     let under_way = app.under_way(app.window.font);
+    let opens = under_way.is_none();
+    let under_way = under_way.or_else(|| app.opening_shown(app.window.id));
     let lets_go = app.finishing.is_some();
     // craft gives a released tab to whichever dock is drawn first, and every font window has the same panels: while one
     // is dragged, the docks of the other windows take no change.
@@ -599,7 +601,9 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         }
     });
     app.workspaces.auto_collapse = auto_collapse;
-    if stopped {
+    if stopped && opens {
+        app.stop_opening(app.window.id);
+    } else if stopped {
         app.stop_work();
     }
     if broken {

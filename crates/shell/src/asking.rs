@@ -168,7 +168,7 @@ impl App {
         if !questions.is_empty() {
             self.ask_about(whose, command, questions);
         } else if opens {
-            self.open_with(command, &params);
+            self.open_font(whose, &params);
         } else {
             let done = self.execute_on(whose.font, command, &params).map(|_| ());
             if done.is_err() {

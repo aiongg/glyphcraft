@@ -45,6 +45,7 @@ pub fn open(s: &mut Session, p: &Value) -> Result<Value> {
         );
     }
     let module = super::format_module::for_open(s, &p, &path)?;
+    let found = crate::io::stamp_unread(&path);
     if module.is_some() && (face.is_some() || faces.is_some()) {
         return Err(p.bad("`face` and `faces` choose members of a font collection, which no format module reads"));
     }
@@ -90,11 +91,16 @@ pub fn open(s: &mut Session, p: &Value) -> Result<Value> {
     if native {
         s.doc_mut()?.set_file_format(crate::io::native_format(&path));
     }
-    if let Some(through) = through {
-        s.doc_mut()?.set_ext(through);
-    }
     if let Some(version) = newer {
         mark_newer(s.doc_mut()?, version);
+    }
+    // Another program changed the file while it was read: the document has the stamp from before, so that it is told.
+    let doc = s.doc_mut()?;
+    if found.is_some() && doc.stamp != found && crate::io::stamp_unread(&path) != found {
+        doc.stamp = found;
+    }
+    if let Some(through) = through {
+        s.doc_mut()?.set_ext(through);
     }
     if !glyph_data.is_empty() {
         let files: Vec<(&str, &[u8])> = glyph_data.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();

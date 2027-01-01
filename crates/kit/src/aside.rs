@@ -17,6 +17,11 @@ pub const SAY: Duration = Duration::from_secs(1);
 /// How long until a window looks again how far it is.
 pub const LOOK: Duration = Duration::from_millis(60);
 
+/// A thread for what otherwise runs on the main thread: with a stack like there, as what is nested in a file is read as deep.
+pub fn thread(name: &str) -> std::thread::Builder {
+    std::thread::Builder::new().name(name.to_owned()).stack_size(8 << 20)
+}
+
 /// How far the work is, and what stops it.
 pub struct Watch {
     name: &'static str,

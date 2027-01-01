@@ -167,3 +167,59 @@ fn what_was_typed_is_about_its_glyphs_and_pairs() {
         assert_eq!(About::of(command, &params).comes_last(), last, "{command}");
     }
 }
+
+/// A macro that is being recorded gets what ran on a copy for an export, at the place where the export was asked for, and nothing of
+/// one that was stopped.
+#[test]
+fn a_recorded_macro_has_the_exports_where_they_were_asked_for() {
+    for done in [true, false] {
+        let mut s = with_glyph();
+        s.execute("script.recordMacro", &json!({ "action": "start" })).unwrap();
+        s.execute("glyph.newGlyph", &json!({ "name": "first" })).unwrap();
+        let mut copy = s.for_export().unwrap();
+        copy.execute(COMMAND, &params()).unwrap();
+        s.execute("glyph.newGlyph", &json!({ "name": "meanwhile" })).unwrap();
+        s.end_export(copy, done);
+        let recorded = s.extensions().recording.clone().unwrap().finish("m");
+        let steps: Vec<(&str, &Value)> = recorded.steps.iter().map(|step| (step.command.as_str(), &step.params)).collect();
+        let (first, last) = (json!({ "name": "first" }), json!({ "name": "meanwhile" }));
+        let export = params();
+        let mut expected = vec![("glyph.newGlyph", &first), (COMMAND, &export), ("glyph.newGlyph", &last)];
+        if !done {
+            expected.remove(1);
+        }
+        assert_eq!(steps, expected);
+    }
+}
+
+/// A font that was opened in a copy comes into the session as if it was opened there: a number of its own, unchanged, in front, and
+/// one of the recent ones. The font that was there keeps what was done to it meanwhile.
+#[test]
+fn a_font_opened_in_a_copy_comes_in_whole() {
+    let folder = std::env::temp_dir().join(format!("glyphcraft-end-opening-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("Other.glyphcraft");
+    with_glyph().execute("file.saveAs", &json!({ "path": path })).unwrap();
+    let mut s = with_glyph();
+    let here = s.active().unwrap().id;
+    s.execute("script.recordMacro", &json!({ "action": "start" })).unwrap();
+    let mut copy = s.for_opening();
+    let open = json!({ "path": path });
+    assert!(s.reads_a_font(&open));
+    copy.execute("file.open", &open).unwrap();
+    s.execute("glyph.newGlyph", &json!({ "name": "meanwhile" })).unwrap();
+    let new = s.end_opening(copy).unwrap();
+    assert_ne!(new, here);
+    let doc = s.active().unwrap();
+    assert_eq!((doc.id, doc.title.as_str(), doc.modified()), (new, "Other", false));
+    assert!(doc.font.glyph("before").is_some());
+    assert!(s.documents().iter().find(|doc| doc.id == here).unwrap().font.glyph("meanwhile").is_some());
+    assert!(!s.reads_a_font(&open), "it is open");
+    let recorded = s.extensions().recording.clone().unwrap().finish("m");
+    let steps: Vec<&str> = recorded.steps.iter().map(|step| step.command.as_str()).collect();
+    assert_eq!(steps, ["glyph.newGlyph", "file.open"], "the glyph is for the font that was there");
+    let failed = s.for_opening();
+    assert!(s.end_opening(failed).is_none());
+    assert_eq!(s.documents().len(), 2);
+    let _ = std::fs::remove_dir_all(&folder);
+}

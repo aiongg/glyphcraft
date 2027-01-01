@@ -5,9 +5,10 @@ use craft::ui::shell::{StartAction, StartPlace, StartScreen};
 use craft::ui::style::DataColor;
 use egui::{RichText, Ui};
 use glyphcraft_kit::engine::settings::MAX_RECENT_DOCUMENTS;
-use glyphcraft_kit::{Look, json, size};
+use glyphcraft_kit::{Look, gap, json, size};
 
 use crate::app::App;
+use crate::dock::{said, under_way};
 use crate::recent::{self, Pictures, SHAPE};
 
 /// How much larger than usual a card is: the name of a font file is long.
@@ -15,10 +16,11 @@ const CARD: f32 = 1.6;
 
 pub fn show(ui: &mut Ui, app: &mut App) {
     let look = Look::of(ui);
+    let full = ui.max_rect();
     let thumbnails = Thumbnails::in_context(ui.ctx(), "glyphcraft.recent", ThumbnailOptions::new());
     let files = app.recent.files.clone();
     let pictures = Pictures::new(&look, &app.recent);
-    let said = app.window.say.clone();
+    let fault = Some(&app.window.say).filter(|say| **say != app.openings.stopped).cloned().unwrap_or_default();
     let shown = StartScreen::column_with_recent_views(&mut app.recent.view, &files)
         .title("GlyphCraft")
         .new_label("New Font")
@@ -31,8 +33,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         .page_paper(DataColor::new(look.paper))
         .thumbnails(&thumbnails, &pictures)
         .section(StartPlace::BeforeRecent, |ui, _| {
-            if !said.is_empty() {
-                ui.vertical_centered(|ui| ui.label(RichText::new(&said).size(size::WORDS).color(look.bad)));
+            if !fault.is_empty() {
+                ui.vertical_centered(|ui| ui.label(RichText::new(&fault).size(size::WORDS).color(look.bad)));
             }
         })
         .show(ui);
@@ -50,6 +52,18 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             }
             _ => {}
         }
+    }
+    let mut foot = full;
+    if let Some(shown) = app.opening_shown(app.window.id) {
+        let (stop, top) = under_way(ui, full, &shown);
+        // What was said before stands above it.
+        foot.max.y = top + size::foot() + gap::m() - gap::s();
+        if stop {
+            app.stop_opening(app.window.id);
+        }
+    }
+    if app.window.say == app.openings.stopped {
+        said(ui, foot, &mut app.window.say, None);
     }
 }
 

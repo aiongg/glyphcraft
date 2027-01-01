@@ -899,6 +899,10 @@ pub struct Recording {
     held: Vec<Held>,
     /// The place of the last change of an undo step that was looked at ([`crate::DocState::step_changes`]).
     seen: u64,
+    /// Tells it from every other recording.
+    began: u64,
+    /// For one that was lent: how many steps the other had then.
+    lent_at: usize,
 }
 
 /// The undo step a recorded step made.
@@ -913,7 +917,43 @@ struct Held {
 
 impl Recording {
     pub fn new() -> Self {
-        Recording { reader: Reader::here(), seen: crate::undo_steps::next_number(), ..Self::default() }
+        let now = crate::undo_steps::next_number();
+        Recording { reader: Reader::here(), seen: now, began: now, ..Self::default() }
+    }
+
+    /// An empty one for a copy of the session that works beside this one. [`Recording::take_back`] takes its steps.
+    pub(crate) fn lend(&self) -> Recording {
+        Recording {
+            reader: self.reader.clone(),
+            letters: self.letters.clone(),
+            seen: self.seen,
+            began: self.began,
+            lent_at: self.steps.len(),
+            ..Self::default()
+        }
+    }
+
+    /// One whose steps come after all that were recorded meanwhile.
+    pub(crate) fn lend_for_later(&self) -> Recording {
+        Recording { lent_at: usize::MAX, ..self.lend() }
+    }
+
+    /// Takes the steps of `lent` to the place where it was lent: an export changes no font, and a run does it with the font as it
+    /// was there. One that was lent by another recording gives nothing.
+    pub(crate) fn take_back(&mut self, lent: Recording) {
+        if lent.began != self.began {
+            return;
+        }
+        self.left_out = self.left_out.saturating_add(lent.left_out);
+        let had = self.steps.len();
+        lent.steps.iter().for_each(|step| self.record(&step.command, &step.params));
+        let new = self.steps.len().saturating_sub(had);
+        if let Some(steps) = self.steps.get_mut(lent.lent_at..) {
+            steps.rotate_right(new.min(steps.len()));
+        }
+        if let Some(held) = self.held.get_mut(lent.lent_at..) {
+            held.rotate_right(new.min(held.len()));
+        }
     }
 
     /// Whether `command` can be a recorded step.

@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::cmd::CommandSpec;
 use crate::font_changes::FontChange;
+use crate::macros::Recording;
 use crate::{DocState, EngineError, Result, Session, cmd, doc_ref, extensions, guard, work};
 
 /// Why a document can't be changed while a command works on a copy of it.
@@ -113,6 +114,22 @@ impl Session {
         session
     }
 
+    /// Lets `copy` record what it runs for the macro that is being recorded here ([`Session::end_recorded`]).
+    fn lend_recording(&self, copy: &mut Session, lend: fn(&Recording) -> Recording) {
+        copy.extensions.recording = self.extensions.recording.as_ref().map(lend);
+        copy.extensions.choice.clone_from(&self.extensions.choice);
+    }
+
+    /// Takes what `copy` recorded.
+    fn end_recorded(&mut self, copy: &mut Session) {
+        if let (Some(here), Some(lent)) = (&mut self.extensions.recording, copy.extensions.recording.take()) {
+            here.take_back(lent);
+            if let Some(left_out) = copy.extensions.take_left_out() {
+                self.events.error(&left_out);
+            }
+        }
+    }
+
     /// A copy with all documents as they are now, for what changes none of them, such as an export: this session goes on
     /// meanwhile, and its documents can be changed. Fails in the middle of a command, a drag or a dialog. Hand what it did to
     /// [`Session::end_aside`].
@@ -128,22 +145,81 @@ impl Session {
         session.active = self.active;
         // A command works on these: here they are as they were before it.
         session.away.clone_from(&self.away);
+        self.lend_recording(&mut session, Recording::lend);
         Ok(session)
     }
 
     /// Takes over what the work on a copy ([`Session::aside`]) leaves besides its files: its lines in the log and, when it was
-    /// `done`, the fonts of the last export. What it changed in the documents goes with it.
+    /// `done`, its steps in the macro that is being recorded and the fonts of the last export. What it changed in the documents goes
+    /// with it.
     pub fn end_aside(&mut self, copy: &mut Session, done: bool) {
-        let fonts: Vec<(u64, Arc<Font>)> = self.docs.iter().map(|doc| (doc.id, Arc::clone(&doc.font))).collect();
+        self.end_log(copy, &self.fonts_now());
+        if !done {
+            return;
+        }
+        self.end_recorded(copy);
+        for (command, params) in std::mem::take(&mut copy.journal) {
+            self.keep_in_journal(&command, &params);
+        }
+        if copy.slot::<cmd::text_preview_fonts::LastExport>().is_some_and(|last| !last.files.is_empty()) {
+            *self.slot_mut::<cmd::text_preview_fonts::LastExport>() = std::mem::take(copy.slot_mut::<cmd::text_preview_fonts::LastExport>());
+        }
+    }
+
+    /// A session without documents, to open a font in on another thread while this one goes on. Hand it to
+    /// [`Session::end_opening`].
+    pub fn for_opening(&self) -> Session {
+        let mut session = self.for_another_thread();
+        // It becomes the active font when it is taken over: the steps before that are for another one.
+        self.lend_recording(&mut session, Recording::lend_for_later);
+        session
+    }
+
+    /// Takes over the font that was opened in `copy` ([`Session::for_opening`]), as the active document, and gives its number.
+    /// `None`: none was opened, and only the lines of the log are taken. Not to be called where [`Session::can_end_beside`] says no,
+    /// nor during an interaction.
+    pub fn end_opening(&mut self, mut copy: Session) -> Option<u64> {
+        let fonts = self.fonts_now();
+        let Some(mut doc) = copy.active.take().filter(|at| *at < copy.docs.len()).map(|at| copy.docs.swap_remove(at)) else {
+            self.end_log(&copy, &fonts);
+            return None;
+        };
+        self.observe_events();
+        let old = doc.id;
+        self.next_id = self.next_id.saturating_add(1);
+        doc.id = self.next_id;
+        if let Some(props) = copy.props.remove(&old) {
+            self.props.insert(doc.id, props);
+        }
+        if let Some(path) = doc.path.as_deref()
+            && let Err(e) = self.settings.remember_document(path)
+        {
+            log::warn!("recent documents: {e}");
+        }
+        self.docs.push(doc);
+        self.active = Some(self.docs.len().saturating_sub(1));
+        // The files beside the font.
+        self.glyph_data_revision = self.glyph_data_revision.wrapping_add(1);
+        self.end_log(&copy, &fonts);
+        self.end_recorded(&mut copy);
+        for (command, params) in std::mem::take(&mut copy.journal) {
+            self.keep_in_journal(&command, &params);
+        }
+        Some(self.next_id)
+    }
+
+    /// Takes the lines of the log of `copy`.
+    fn end_log(&mut self, copy: &Session, fonts: &[(u64, Arc<Font>)]) {
         for (command, error) in self.extensions.log.take_over(&copy.extensions.log) {
             // Questions are in the log alone.
             if cmd::registry::find(&command).is_none_or(|spec| spec.journal) {
-                self.log_command(&command, error.map_or(Ok(()), Err), &fonts);
+                self.log_command(&command, error.map_or(Ok(()), Err), fonts);
             }
         }
-        if done && copy.slot::<cmd::text_preview_fonts::LastExport>().is_some_and(|last| !last.files.is_empty()) {
-            *self.slot_mut::<cmd::text_preview_fonts::LastExport>() = std::mem::take(copy.slot_mut::<cmd::text_preview_fonts::LastExport>());
-        }
+    }
+
+    fn fonts_now(&self) -> Vec<(u64, Arc<Font>)> {
+        self.docs.iter().map(|doc| (doc.id, Arc::clone(&doc.font))).collect()
     }
 
     /// Whether a command works on a copy of the document `id`.
