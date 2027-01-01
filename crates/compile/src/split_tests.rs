@@ -76,7 +76,7 @@ fn each_character_is_in_one_file_with_all_it_needs() {
     let parts = split(&font, &data, &[], 10).unwrap();
     assert_eq!(parts.files.len(), 3);
     let all = characters(&font, &parts);
-    assert_eq!(all.len(), 9, "{all:?}");
+    assert_eq!(all.len(), 10, "{all:?}");
     assert!(all.values().all(|files| files.len() == 1), "{all:?}");
     assert_eq!((all[&0x4E01].as_slice(), all[&0x2F800].as_slice()), ([0].as_slice(), [1].as_slice()));
     for (at, file) in parts.files.iter().enumerate() {
