@@ -46,8 +46,9 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: O
         };
         if let Some((_, pictures)) = drawings.pictures(drawing) {
             let drawn = &pictures.drawn;
-            let sheet = drawn.behind.as_ref().and_then(|behind| state.sheets.get(behind.scan));
-            if let Some(lying) = sheet.and_then(|sheet| drawn.lying(&state.reading, sheet.unit, x_height)) {
+            let place = pictures.sheet.and_then(|id| state.place(id));
+            let unit = place.and_then(|place| state.sheets.get(place)).map(|sheet| sheet.unit);
+            if let Some(lying) = place.zip(unit).and_then(|(place, unit)| drawn.lying(&state.reading, place, unit, x_height)) {
                 let (at, pivot) = ([lying.position.x, lying.position.y], [lying.pivot.x, lying.pivot.y]);
                 say("scan", json!({ "page": lying.scan, "position": at, "scale": lying.scale, "pivot": pivot, "mask": lying.mask.to_svg() }));
             }
@@ -65,7 +66,7 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: O
     }
     let page = |(scan, sheet): (usize, &Sheet)| {
         let adjustments: Vec<Value> = state.reading.steps(scan).iter().map(adjustment).collect();
-        json!({ "file": sheet.source.file, "page": sheet.source.index + 1, "adjustments": adjustments })
+        json!({ "file": sheet.source.file.to_string_lossy(), "page": sheet.source.index + 1, "sum": &*sheet.sum, "adjustments": adjustments })
     };
     let pages: Vec<Value> = state.sheets.iter().enumerate().map(page).collect();
     let mut params = json!({

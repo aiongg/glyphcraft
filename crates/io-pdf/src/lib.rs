@@ -53,7 +53,7 @@ mod shading;
 pub use cache::{MAX_PDF_CACHE_BYTES, MAX_PDF_CACHE_ENTRIES};
 
 /// Largest PDF input, in bytes.
-pub const MAX_PDF_BYTES: usize = 256 << 20;
+pub use glyphcraft_imagery::MAX_PDF_BYTES;
 /// Most bytes every stream of one file may decode to, together.
 pub const MAX_PDF_DECOMPRESSED: usize = 256 << 20;
 /// Most times its stored size a stream may grow when decoded.

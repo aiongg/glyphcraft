@@ -184,3 +184,57 @@ fn in_the_exported_font_no_drawing_comes_again_before_another_of_its_letter() {
     }
     assert_eq!(seen.len(), counts.values().sum::<u32>() as usize, "every drawing is used");
 }
+
+/// Turns red when outlines go into the font with another scan behind them than the one they were made from, with a page that is
+/// not there, or with a path that asks for more memory than there is.
+#[test]
+fn what_cannot_lie_behind_its_outline_is_refused_and_changes_nothing() {
+    let dir = temp_dir("traced").join("refused");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let good = scan(&dir);
+    let read = std::fs::read(dir.join("page.png")).unwrap();
+    std::fs::write(dir.join("page.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><path d='M0 0H9V9Z'/></svg>").unwrap();
+    let with = |change: &dyn Fn(&mut Value)| {
+        let mut params = good.clone();
+        change(&mut params);
+        params
+    };
+    let sum = glyphcraft_engine_base::links::sum_of(&read);
+    let huge = "M0 0 A1e75 1e75 0 0 1 1e75 0 Z";
+    let refused = [
+        ("another one", with(&|p| p["pages"][0]["sum"] = json!("00"))),
+        ("one page only", with(&|p| p["pages"][0]["page"] = json!(2))),
+        ("PNG, JPEG", with(&|p| p["pages"][0]["file"] = json!(dir.join("page.svg")))),
+        ("outline", with(&|p| p["drawings"][0]["outline"] = json!(huge))),
+        ("mask", with(&|p| p["drawings"][0]["scan"]["mask"] = json!(huge))),
+    ];
+    let mut s = Session::with_document();
+    let before = serde_json::to_value(s.font().unwrap()).unwrap();
+    for (why, params) in refused {
+        let error = s.execute("glyph.addTraced", &params).unwrap_err().to_string();
+        assert!(error.contains(why), "{why}: {error}");
+        assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before, "{why}");
+    }
+    run(&mut s, "glyph.addTraced", with(&|p| p["pages"][0]["sum"] = json!(sum)));
+}
+
+/// Turns red when a page that was opened twice is cleaned up twice: a change of one would leave half of its letters as they were.
+#[test]
+fn a_page_given_twice_has_one_record() {
+    let dir = temp_dir("traced").join("twice");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut params = scan(&dir);
+    let (mut other, page) = (params["drawings"][0].clone(), params["pages"][0].clone());
+    other["name"] = json!("b");
+    other["scan"]["page"] = json!(1);
+    params["drawings"].as_array_mut().unwrap().push(other);
+    params["pages"].as_array_mut().unwrap().push(page);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addTraced", params);
+    let font = s.font().unwrap();
+    assert_eq!(font.scans.len(), 1);
+    let of = |glyph: &str| font.glyph(glyph).unwrap().layers.iter().find_map(|l| l.info.image.as_ref()?.scan.clone()).unwrap();
+    assert_eq!(of("a"), of("b"));
+}

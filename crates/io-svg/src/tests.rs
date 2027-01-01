@@ -444,3 +444,15 @@ fn a_super_smooth_node_is_copied_as_it_is_drawn_and_shown_as_the_outline_has_it(
     let node = &out.paths[0].nodes[3];
     assert!(near(node.x, place.x, 0.01) && near(node.y, place.y, 0.01), "{node:?} in {text}");
 }
+
+/// Red when a small file can take all the memory there is: each of these arcs asks for very many curves.
+#[test]
+fn huge_arcs_are_refused() {
+    let arcs = "a.00002 9999999 0 0 1 9999999 9999999".repeat(20_000);
+    let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><path d='M0 0{arcs}'/></svg>");
+    assert!(read_svg(svg.as_bytes(), UNSCALED).is_err());
+    let font = "<svg xmlns='http://www.w3.org/2000/svg'><font horiz-adv-x='500'><font-face units-per-em='1000'/>\
+        <glyph unicode='a' d='M0 0 A1e75 1e75 0 0 1 1e75 0 Z'/></font></svg>";
+    let read = crate::svg_font::read_svg_font(font.as_bytes()).unwrap();
+    assert!(read.font.glyphs.iter().all(|glyph| glyph.layers.iter().all(|layer| layer.shapes.is_empty())));
+}

@@ -14,7 +14,7 @@ use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::model::axes;
 use glyphcraft_kit::engine::settings::Reserved;
 use glyphcraft_kit::engine::{DocState, Session};
-use glyphcraft_kit::letters::BezPath;
+use glyphcraft_kit::letters::{BezPath, path_from_svg};
 use glyphcraft_kit::{Look, Value, json};
 use glyphcraft_render::{Style, render_path};
 use kurbo::{Affine, Shape as _, Vec2};
@@ -205,7 +205,7 @@ impl Pictures {
 
     fn draw(&self, font: &Path, wide: u32) -> Option<ColorImage> {
         let kept = read(&place(self.folder.as_deref()?, font)?)?;
-        let line = BezPath::from_svg(kept.get("letters")?.as_str()?).ok()?;
+        let line = path_from_svg(kept.get("letters")?.as_str()?).ok()?;
         let em = kept.get("em").and_then(Value::as_f64).filter(|em| *em > 0.0)?;
         let bounds = line.bounding_box();
         let high = wide.checked_mul(u32::from(SHAPE.1))?.checked_div(u32::from(SHAPE.0))?.max(1);

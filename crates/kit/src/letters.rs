@@ -9,6 +9,7 @@ use egui::{Color32, Mesh, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::cmd::layer_display::canvas_outline;
 use glyphcraft_engine::model::{Font, Layer, Shape};
+pub use glyphcraft_geom::path_from_svg;
 pub use kurbo::BezPath;
 use kurbo::{Affine, PathEl, Shape as _};
 

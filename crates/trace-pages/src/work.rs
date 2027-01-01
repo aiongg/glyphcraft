@@ -24,6 +24,8 @@ pub struct Sheet {
     pub source: Arc<Source>,
     /// The size of a pixel of the page in the units of its file.
     pub unit: f64,
+    /// The checksum of its file when it was read.
+    pub sum: Arc<str>,
     pub small: Arc<ColorImage>,
     picture: Arc<Picture>,
     pub lines: Arc<Vec<Line>>,
@@ -351,8 +353,8 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
                 Ok(_) => {
                     let id = version;
                     let (name, small, picture) = (source.name().into(), scanned.small, scanned.picture);
-                    let (source, unit) = (Arc::new(source.clone()), scanned.unit);
-                    state.sheets.push(Sheet { id, name, source, unit, small, picture, lines: Arc::default(), drawn: version });
+                    let (source, unit, sum) = (Arc::new(source.clone()), scanned.unit, scanned.sum);
+                    state.sheets.push(Sheet { id, name, source, unit, sum, small, picture, lines: Arc::default(), drawn: version });
                     show = Some(id);
                 }
                 // An empty page of a book.

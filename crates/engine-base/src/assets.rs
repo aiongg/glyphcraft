@@ -16,7 +16,7 @@
 //!   master ([`AssetStore::on_layer`]), as the font holds that folder ([`glyphcraft_model::Font::files`]), so nothing outside
 //!   the UFO is reached that way. A name the folder lacks is looked up beside the document. A save looks only in the folder.
 //! - An image the font holds itself ([`crate::links::PACKED`]) is read from [`glyphcraft_model::Font::files`] in every document.
-//! - [`FsAssets`] reads regular files at most [`glyphcraft_color::MAX_ASSET_BYTES`] long and
+//! - [`FsAssets`] reads regular files at most [`most_bytes`] long and
 //!   caches their bytes by absolute path and state ([`AssetStore::version`]), at most [`MAX_CACHE_BYTES`] in
 //!   all, least recently used evicted. The cache is shared by every store of one session.
 //! - [`Session::assets`] gives the store of the active document: the file store on the desktop
@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use glyphcraft_color::{AssetError, AssetStore, MAX_ASSET_BYTES, MemoryAssets};
+use glyphcraft_imagery::most_bytes;
 use glyphcraft_io_ufo::images;
 use glyphcraft_io_ufo::ufo::FilesFrom;
 use glyphcraft_model::{FileStore, Layer, Master, Shape, SourceFormat};
@@ -187,8 +188,9 @@ impl FsAssets {
     /// [`FsAssets::named`], refused as [`AssetStore::read`] refuses.
     fn checked(&self, path: &str) -> Result<(PathBuf, std::fs::Metadata), AssetError> {
         let (file, meta) = self.named(path)?;
-        if meta.len() > u64::try_from(MAX_ASSET_BYTES).unwrap_or(u64::MAX) {
-            return Err(AssetError::TooLarge { path: path.to_string(), size: meta.len(), limit: MAX_ASSET_BYTES });
+        let limit = most_bytes(path);
+        if meta.len() > limit as u64 {
+            return Err(AssetError::TooLarge { path: path.to_string(), size: meta.len(), limit });
         }
         Ok((file, meta))
     }
@@ -220,7 +222,7 @@ impl AssetStore for FsAssets {
     fn read(&self, path: &str) -> Result<Arc<[u8]>, AssetError> {
         use std::io::Read;
         let (file, meta) = self.checked(path)?;
-        let limit = u64::try_from(MAX_ASSET_BYTES).unwrap_or(u64::MAX);
+        let limit = most_bytes(path);
         // A file without a modification time is read every time: nothing tells a stale copy.
         let key = stamp(&meta).map(|state| (file.clone(), state));
         if let Some(bytes) = key.as_ref().and_then(|k| self.cache.get(k)) {
@@ -228,9 +230,9 @@ impl AssetStore for FsAssets {
         }
         let mut buf = Vec::new();
         // The file may grow between the size check and the read.
-        std::fs::File::open(&file).and_then(|f| f.take(limit.saturating_add(1)).read_to_end(&mut buf)).map_err(|e| unreadable(path, e))?;
-        if buf.len() > MAX_ASSET_BYTES {
-            return Err(AssetError::TooLarge { path: path.to_string(), size: buf.len() as u64, limit: MAX_ASSET_BYTES });
+        std::fs::File::open(&file).and_then(|f| f.take(limit as u64 + 1).read_to_end(&mut buf)).map_err(|e| unreadable(path, e))?;
+        if buf.len() > limit {
+            return Err(AssetError::TooLarge { path: path.to_string(), size: buf.len() as u64, limit });
         }
         let bytes: Arc<[u8]> = buf.into();
         if let Some(key) = key {
@@ -246,7 +248,7 @@ impl AssetStore for FsAssets {
             return Ok(bytes);
         }
         let mut buf = Vec::new();
-        let max = u64::try_from(max.min(MAX_ASSET_BYTES)).unwrap_or(0);
+        let max = u64::try_from(max.min(most_bytes(path))).unwrap_or(0);
         std::fs::File::open(&file).and_then(|f| f.take(max).read_to_end(&mut buf)).map_err(|e| unreadable(path, e))?;
         Ok(buf.into())
     }

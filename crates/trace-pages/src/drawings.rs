@@ -53,6 +53,8 @@ pub struct Drawing {
 pub struct Pictures {
     pub drawn: Drawn,
     pub written: Drawn,
+    /// The id of the page of the scan behind it: its number changes when another page is removed.
+    pub sheet: Option<u64>,
 }
 
 #[derive(Default)]
@@ -324,7 +326,8 @@ impl Drawings {
             }
             let stop = Arc::new(AtomicBool::new(false));
             self.running.insert(task.clone(), (key, Arc::clone(&stop)));
-            start(ui.ctx().clone(), ui.ctx().viewport_id(), Arc::clone(&state.reading), (task, key, work), stop, Arc::clone(&self.ready));
+            let read = (Arc::clone(&state.reading), state.sheets.iter().map(|sheet| sheet.id).collect());
+            start(ui.ctx().clone(), ui.ctx().viewport_id(), read, (task, key, work), stop, Arc::clone(&self.ready));
         }
     }
 
@@ -433,15 +436,18 @@ enum Work {
     Trace(Drawn, Numbers, f64),
 }
 
-fn start(ctx: Context, viewport: ViewportId, reading: Arc<Reading>, (task, key, work): (Task, u64, Work), stop: Arc<AtomicBool>, ready: Ready) {
+/// A reading, and the ids of its pages.
+type Read = (Arc<Reading>, Vec<u64>);
+
+fn start(ctx: Context, viewport: ViewportId, read: Read, (task, key, work): (Task, u64, Work), stop: Arc<AtomicBool>, ready: Ready) {
     beside("trace pages outlines", move || {
-        let made = catch_panic_in("trace pages outlines", || run(&reading, work, &|| stop.load(Ordering::Relaxed))).ok().flatten();
+        let made = catch_panic_in("trace pages outlines", || run(&read, work, &|| stop.load(Ordering::Relaxed))).ok().flatten();
         ready.lock().unwrap_or_else(PoisonError::into_inner).push((task, key, stop, made));
         ctx.request_repaint_of(viewport);
     });
 }
 
-fn run(reading: &Reading, work: Work, stop: &dyn Fn() -> bool) -> Option<Made> {
+fn run((reading, sheets): &Read, work: Work, stop: &dyn Fn() -> bool) -> Option<Made> {
     match work {
         Work::Hand(choices) => {
             let pen = drawn::pen(reading, &choices, stop).ok()?;
@@ -456,8 +462,9 @@ fn run(reading: &Reading, work: Work, stop: &dyn Fn() -> bool) -> Option<Made> {
                 all.into_iter().map(|drawn| ends::meet(drawn, height).ok()).collect()
             };
             let all = draw(&tidied)?;
+            let sheet = |drawn: &Drawn| drawn.behind.as_ref().and_then(|behind| sheets.get(behind.scan)).copied();
             let written = if reading.kind() == Kind::Print { all.clone() } else { draw(&[0.0])? };
-            Some(Made::Pictures(all.into_iter().zip(written).map(|(drawn, written)| Pictures { drawn, written }).collect()))
+            Some(Made::Pictures(all.into_iter().zip(written).map(|(drawn, written)| Pictures { sheet: sheet(&drawn), drawn, written }).collect()))
         }
         Work::Trace(drawn, numbers, x_height) => {
             let outline = outline::trace(&drawn.picture, &drawn.scale(x_height), &numbers.settings(x_height), stop).ok()?;

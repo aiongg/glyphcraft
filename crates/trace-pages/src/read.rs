@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use egui::{Color32, ColorImage};
-use glyphcraft_imagery::{MAX_FILE_BYTES, MAX_PIXELS, Rgba8, decode_rgba, sniff};
-use glyphcraft_io_pdf::{MAX_PDF_BYTES, PdfError, looks_like_pdf, render_pdf_page};
+use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, most_bytes, sniff};
+use glyphcraft_io_pdf::{PdfError, looks_like_pdf, render_pdf_page};
+use glyphcraft_kit::engine::links::sum_of;
 use glyphcraft_kit::engine::scan_view::PDF_PIXELS_PER_POINT;
 use glyphcraft_scan::Picture;
 
@@ -32,12 +33,17 @@ pub struct Scanned {
     pub small: Arc<ColorImage>,
     /// The size of a pixel in the units of the file: pixels, or points of a PDF.
     pub unit: f64,
+    /// The checksum of the file.
+    pub sum: Arc<str>,
     /// The file may have another page after this one.
     pub more: bool,
 }
 
 /// `None` past the last page of a PDF.
 pub fn read(source: &Source) -> Result<Option<Scanned>, String> {
+    if source.file.to_str().is_none() {
+        return Err("the name of the file or of a folder it is in is not in UTF-8".to_owned());
+    }
     let bytes = bytes(&source.file)?;
     let pdf = looks_like_pdf(&bytes);
     let (image, unit) = if pdf {
@@ -54,13 +60,12 @@ pub fn read(source: &Source) -> Result<Option<Scanned>, String> {
         (decode_rgba(&bytes, MAX_PIXELS).map_err(|e| e.to_string())?, 1.0)
     };
     let picture = ink(&image).map_err(|e| e.to_string())?;
-    Ok(Some(Scanned { picture: Arc::new(picture), small: Arc::new(small(&image)), unit, more: pdf }))
+    Ok(Some(Scanned { picture: Arc::new(picture), small: Arc::new(small(&image)), unit, sum: sum_of(&bytes).into(), more: pdf }))
 }
 
 fn bytes(file: &Path) -> Result<Vec<u8>, String> {
     let size = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
-    let is_pdf = file.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("pdf"));
-    let most = if is_pdf { MAX_PDF_BYTES } else { MAX_FILE_BYTES };
+    let most = most_bytes(&file.to_string_lossy());
     if size > most as u64 {
         return Err(format!("the file is larger than {} MB", most >> 20));
     }
