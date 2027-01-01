@@ -137,7 +137,7 @@ impl Session {
                 after.filter_files = Arc::clone(&doc.filter_files);
             }
             after.glyph_data = doc.glyph_data.clone();
-            (after.title, after.stamp, after.recovered) = (doc.title.clone(), doc.stamp, doc.recovered);
+            (after.title, after.stamp, after.recovered) = (doc.title.clone(), doc.stamp.clone(), doc.recovered);
             let steps = doc.last_step_change();
             *doc = after;
             if !Arc::ptr_eq(&doc.font, &before.font) {
