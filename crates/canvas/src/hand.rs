@@ -635,7 +635,10 @@ impl Hand {
                     let now = self.tools.selection().clone();
                     let done = match row {
                         "edit.select-all" => Ok(letter.all(session, &now)),
-                        "edit.deselect-all" => Ok(Some(Selection::new())),
+                        "edit.deselect-all" => {
+                            self.tools.deselect_all(session);
+                            continue;
+                        }
                         // The row of the picture in Layers.
                         "edit.select-picture" => {
                             self.tools.select_image(session);

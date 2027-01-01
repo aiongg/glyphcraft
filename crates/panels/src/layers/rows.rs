@@ -507,7 +507,7 @@ impl Row<'_, '_> {
                 }
                 square.right() + gap::s()
             }
-            What::Adjustment(one, _) => sign(left, adjustments::sign(&one.kind).1, if one.hidden { look.pale } else { look.icon }),
+            What::Adjustment(one, _) => sign(left, adjustments::sign(&one.kind).1, look.icon),
             What::Axis => sign(left, "axis", ink),
         }
     }

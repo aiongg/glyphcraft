@@ -32,6 +32,7 @@ use glyphcraft_widgets::files_in;
 use crate::agents::Agents;
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
+use crate::commanded::not_in_mask;
 use crate::control::Control;
 use crate::files::Files;
 use crate::kept::Kept;
@@ -754,6 +755,10 @@ impl App {
         }
         if rows::changes_font(self, id) {
             return self.show_work(self.window.font);
+        }
+        if let Some(words) = self.read(|cx| not_in_mask(cx, id)) {
+            words.clone_into(&mut self.window.say);
+            return;
         }
         if let Some(surface) = id.strip_prefix(rows::OPEN_PART).and_then(list::surface) {
             self.window.open(surface.id);

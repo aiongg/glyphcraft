@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use crate::apart;
 use crate::app::App;
+use crate::commanded::not_in_mask;
 use crate::dock::PanelId;
 use crate::rows::QUIT;
 use crate::{help, keys, rows, surfaces};
@@ -160,7 +161,7 @@ fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
     if app.window.font.is_none() && !rows::without_font(row.id) {
         return Some(RowState { enabled: false, checked: None });
     }
-    if rows::changes_font(app, row.id) {
+    if rows::changes_font(app, row.id) || not_in_mask(cx, row.id).is_some() {
         return Some(RowState { enabled: false, checked: None });
     }
     // Rows of a list that are copied and pasted, not cut. In a field Cut is for its words.
@@ -194,6 +195,9 @@ fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
 fn reason(app: &App, row: &list::MenuRow) -> Option<String> {
     if app.window.font.is_none() && !rows::without_font(row.id) {
         return Some("Open a font first".to_owned());
+    }
+    if let Some(words) = app.read(|cx| not_in_mask(cx, row.id)) {
+        return Some(words.to_owned());
     }
     let needs = || app.registry.rows.iter().find(|def| def.row == row.id && !def.needs.is_empty()).map(|def| def.needs);
     app.window

@@ -246,6 +246,22 @@ const LOCKS: [(&str, &[(&str, &str)]); 4] = [
 const CORNER: &str = "cornerComponent.add";
 
 /// The rows that mean the spot that was clicked.
+const BESIDE_MASK: [&str; 14] = [
+    "add-anchor",
+    "add-guide",
+    "add-guide-at-italic-angle",
+    "add-guides-on-all-stems",
+    "add-corner-component",
+    "add-cap-component",
+    "add-segment",
+    "add-brush",
+    "create-component-from-selection",
+    "add-horizontal-hint",
+    "add-vertical-hint",
+    "make-ghost-hint",
+    "autohint",
+    "remove-hints",
+];
 const AT_SPOT: [&str; 6] = ["add-width-point", "add-segment", "add-anchor", "add-guide", "add-guide-at-italic-angle", "edit-anchor-name"];
 
 fn steps(item: &Value) -> Option<Act> {
@@ -317,8 +333,14 @@ fn italic_guide(font: &Font, right: &Right, label: &str, alt: bool) -> Option<Li
 pub fn rows(cx: &Cx<'_>, right: &Right, alt: bool) -> Vec<Option<Line>> {
     tidy(rows_of(right.number).iter().filter_map(|node| match node {
         Node::Line => Some(None),
-        Node::Row(row) => row_of(cx, right, row, alt).map(Some),
+        Node::Row(row) => row_of(cx, right, row, alt).map(|line| Some(if right.side.is_mask() { in_mask(row.id, line) } else { line })),
     }))
+}
+
+/// A mask holds paths only. What would go to its letter is gray.
+fn in_mask(id: &str, line: Line) -> Line {
+    let slug = id.rsplit('.').next().unwrap_or("");
+    if BESIDE_MASK.contains(&slug) { Line { act: None, why: Some("Not in a mask"), ..line } } else { line }
 }
 
 fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) -> Option<Line> {

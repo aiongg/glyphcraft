@@ -5,12 +5,8 @@ use glyphcraft_kit::state::{AdjustmentAt, Drawing, Front, PictureAt};
 use glyphcraft_kit::{Cx, Desk, Stand, Value, json, plain};
 
 /// The name of each kind in commands, its label and its icon.
-pub const KINDS: [(&str, &str, &str); 4] = [
-    ("levels", "Levels", "dark"),
-    ("invert", "Invert", "swap"),
-    ("evenPaper", "Even Paper", "filter"),
-    ("straighten", "Straighten", "rotate-clockwise"),
-];
+pub const KINDS: [(&str, &str, &str); 4] =
+    [("levels", "Levels", "dark"), ("invert", "Invert", "swap"), ("evenPaper", "Even Paper", "filter"), ("straighten", "Straighten", "rotate-cw")];
 
 /// The label and the icon of an adjustment.
 pub fn sign(kind: &AdjustmentKind) -> (&'static str, &'static str) {

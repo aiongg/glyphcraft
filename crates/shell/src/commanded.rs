@@ -78,6 +78,16 @@ const NOT_IN_BACKGROUND: &str = "Not in a background";
 /// Change the letter or its background, and not the mask that is open, like [`IN_FRONT`].
 const BESIDE_MASK: [&str; 4] = ["path.clearBackground", "path.swapWithBackground", "path.clearLayer", "path.clearLayerForAllMasters"];
 const NOT_IN_MASK: &str = "Not in a mask";
+/// The same of rows that are no single command, beside all of the menu Filter.
+const ROWS_BESIDE_MASK: [&str; 6] = [
+    "edit.paste-special",
+    "glyph.add-component",
+    "glyph.create-component-from-selection",
+    DECOMPOSE,
+    "glyph.reorder-shapes",
+    "path.background-from-file",
+];
+const DECOMPOSE: &str = "glyph.decompose";
 /// Work in the open letter although its master has no layer of it yet: they make it, or change no drawing of that master alone.
 const WITHOUT_LAYER: [&str; 4] = ["file.revertGlyph", "glyph.createComposite", "glyph.createCompositeAllMasters", "path.toggleMoveAlongSlant"];
 const NOTHING_DRAWN: &str = "Nothing is drawn yet";
@@ -252,6 +262,11 @@ fn commands() -> impl Iterator<Item = &'static str> {
     ROWS.iter().flat_map(|own| [Some(own.command), own.held]).flatten()
 }
 
+/// Why the row `id` can't be used while a mask is open.
+pub(crate) fn not_in_mask(cx: &Cx<'_>, id: &str) -> Option<&'static str> {
+    (cx.in_mask() && (id.starts_with("filter.") || ROWS_BESIDE_MASK.contains(&id))).then_some(NOT_IN_MASK)
+}
+
 impl App {
     /// Asks the engine again which rows can be used, when the font or what is chosen changed.
     pub(crate) fn offer(&mut self) {
@@ -393,5 +408,67 @@ impl App {
             });
         };
         self.window.help = Some(Help { words: self.window.say.clone(), label: label.to_owned(), then: Box::new(then) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glyphcraft_kit::state::Drawing;
+
+    use super::*;
+
+    /// A black and white page of 2 × 2 pixels.
+    const PAGE: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x02\x00\x00\x00\x02\x08\x00\x00\x00\x00\x57\xdd\x52\xf8\x00\x00\x00\x0c\x49\x44\x41\x54\x78\xda\x63\x60\xf8\x0f\x84\x00\x06\x00\x01\xff\xad\x2c\x37\x25\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+
+    /// Turns red when a row reaches past the mask that is open: what it did to the letter or its background isn't seen there.
+    #[test]
+    fn no_row_changes_the_letter_or_its_background_while_a_mask_is_open() {
+        let page = std::env::temp_dir().join(format!("glyphcraft-mask-rows-{}.png", std::process::id()));
+        std::fs::write(&page, PAGE).unwrap();
+        let mut app = App::for_test();
+        let square = |x: i32, side: &str| {
+            let node = |x: i32, y: i32| json!({ "x": x, "y": y, "type": "line" });
+            json!({ "glyph": "A", "side": side, "closed": true, "nodes": [node(x, 0), node(x + 200, 0), node(x + 200, 300), node(x, 300)] })
+        };
+        for (id, params) in [
+            ("file.new", json!({})),
+            ("path.addPath", square(0, "foreground")),
+            ("path.addPath", square(50, "background")),
+            ("glyph.addComponent", json!({ "glyph": "A", "side": "background", "component": "B" })),
+            ("anchor.add", json!({ "glyph": "A", "name": "top", "x": 100, "y": 300 })),
+            ("glyph.addImage", json!({ "files": [page], "glyphs": ["A"] })),
+            ("image.addMask", json!({ "glyph": "A" })),
+            ("path.addPath", square(100, "mask")),
+        ] {
+            app.session.execute(id, &params).unwrap();
+        }
+        app.settle();
+        let tab = app.desk().add(vec!["A".to_owned()]).unwrap();
+        app.desk().tab_mut(tab).unwrap().leave_text();
+        app.window.stand.front = Front::Tab(tab);
+
+        let side = |app: &mut App, side: &str| app.session.query("layer.inspect", &json!({ "glyph": "A", "side": side })).unwrap();
+        let beside = |app: &mut App| (side(app, "foreground"), side(app, "background"));
+        let (before, mask) = (beside(&mut app), side(&mut app, "mask"));
+        let (mut wrong, mut edited) = (Vec::new(), 0);
+        let held = ROWS.iter().filter(|own| own.held.is_some()).map(|own| format!("{}{HELD}", own.row));
+        for row in ROWS.iter().map(|own| own.row.to_owned()).chain(held).chain([DECOMPOSE.to_owned()]) {
+            let open = app.desk().tab_mut(tab).unwrap();
+            open.open_drawing(Drawing { layer: None, background: false, mask: true });
+            open.selection = Selection { shapes: BTreeSet::from([1]), ..Selection::new() };
+            app.act("a row", |app| drop(app.run_row(&row)));
+            app.settle();
+            if beside(&mut app) != before {
+                wrong.push(row);
+            }
+            if side(&mut app, "mask") != mask {
+                edited += 1;
+                app.act(UNDO, |app| drop(app.run_row(UNDO)));
+            }
+            assert_eq!(side(&mut app, "mask"), mask);
+        }
+        let _ = std::fs::remove_file(&page);
+        assert_eq!(wrong, Vec::<String>::new());
+        assert!(edited > 3, "{edited} rows changed the mask");
     }
 }
