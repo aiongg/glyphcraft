@@ -216,14 +216,22 @@ fn lines_take_the_place_of_others_with_their_weight_and_size() {
     let first = tab.line_mut(0).unwrap();
     (first.master, first.size) = (Some("bold".to_owned()), 40.0);
     let rows = |tab: &Tab| tab.lines().iter().map(|line| line.letters.concat()).collect::<Vec<_>>();
-    tab.replace_lines(0, 1, vec![Line::new(letters("no")), Line::new(letters("HO"))]);
+    let before = tab.clone();
+    tab.replace_lines(&before, 0, 1, vec![Line::new(letters("no")), Line::new(letters("HO"))]);
     assert_eq!(rows(tab), ["no", "HO", "cd"]);
     assert_eq!((tab.lines()[1].master.as_deref(), tab.lines()[1].size), (Some("bold"), 40.0));
     assert_eq!((tab.caret(), tab.open_letter()), (Caret { line: 1, at: 2 }, Some("O")));
-    tab.replace_lines(0, 2, Vec::new());
+    tab.replace_lines(&before, 0, 2, Vec::new());
     assert_eq!(rows(tab), ["", "cd"]);
-    tab.replace_lines(5, 1, vec![Line::new(letters("x"))]);
+    tab.replace_lines(&before, 5, 1, vec![Line::new(letters("x"))]);
     assert_eq!(rows(tab), ["", "cd"]);
+    // All tries are one step, and what was typed before them stays a step of its own.
+    assert!(tab.undo());
+    assert_eq!(rows(tab), ["ab", "cd"]);
+    assert!(tab.redo());
+    assert_eq!(rows(tab), ["", "cd"]);
+    assert!(tab.undo() && tab.undo());
+    assert_eq!(rows(tab), ["ab", ""]);
 }
 
 #[test]

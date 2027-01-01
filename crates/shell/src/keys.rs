@@ -11,6 +11,7 @@ use craft::ui::runtime::commands::{
 };
 use craft::ui::shell::ScreenModeCommands;
 use glyphcraft_kit::Value;
+use glyphcraft_kit::cx::FULL_SCREEN;
 use glyphcraft_kit::engine::settings::{MAX_RECENT_DOCUMENTS, Reserved};
 use glyphcraft_kit::engine::shortcuts::{Chord, Custom, WindowCommand};
 use glyphcraft_kit::list::{self, MenuRow, Node};
@@ -28,7 +29,7 @@ const OFF_MAC: &[(&str, &str)] = &[
     ("path.background-from-file", "Cmd+Alt+Shift+I"),
     ("path.swap-with-background", "Cmd+Shift+J"),
     ("view.show-master-compatibility", "Cmd+Alt+Shift+C"),
-    ("view.enter-full-screen", "F11"),
+    (FULL_SCREEN, "F11"),
 ];
 /// The keys every text field has as well: nobody can change them.
 const OF_FIELDS: &[&str] = &["edit.undo", "edit.redo", rows::CUT, rows::COPY, rows::PASTE, "edit.delete", rows::SELECT_ALL];
@@ -93,9 +94,10 @@ fn held_keys(own: &HashMap<&str, Option<Chord>>) -> Vec<(String, &'static str, O
     held_rows().map(|(id, row)| (id, row, with_option(row))).collect()
 }
 
-/// The rows that have a key of the app: the system has its own, and one row can stand for many.
+/// The rows that have a key of the app: a Mac has its own for the rows of the system, and one row can stand for many.
 fn is_command(row: &MenuRow) -> bool {
-    (!row.system || row.id == rows::QUIT) && !row.note.is_some_and(|note| note.starts_with("one row each"))
+    let of_app = !row.system || row.id == rows::QUIT || !cfg!(target_os = "macos") && row.id == FULL_SCREEN;
+    of_app && !row.note.is_some_and(|note| note.starts_with("one row each"))
 }
 
 /// Every key of the menus. A key the keymap cannot read stays without effect; the row still works.

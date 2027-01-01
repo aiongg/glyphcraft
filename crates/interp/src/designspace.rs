@@ -1222,7 +1222,8 @@ pub fn axis_faults(font: &Font) -> Vec<AxisFault> {
         let places = crate::regions::sub_space_locations(font).unwrap_or_default();
         places.iter().filter_map(|at| Designspace::for_discrete(font, at).ok()).collect()
     } else {
-        settings.iter().take(MAX_INSTANCES).filter_map(|&i| Designspace::for_setting(font, i).ok()).collect()
+        let on = |i: &&usize| font.instances.get(**i).is_some_and(|setting| setting.exports);
+        settings.iter().filter(on).take(MAX_INSTANCES).filter_map(|&i| Designspace::for_setting(font, i).ok()).collect()
     };
     let mut out: Vec<AxisFault> = Vec::new();
     for fault in spaces.iter().flat_map(|ds| ds.axis_faults(font)) {

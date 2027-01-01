@@ -771,7 +771,8 @@ pub(super) fn picked_settings(p: &Params, font: &Font) -> Result<Vec<Option<usiz
             let mut out = Vec::with_capacity(names.len());
             for name in names {
                 let found = targets.iter().copied().find(|t| t.and_then(|i| font.instances.get(i)).is_some_and(|i| i.name == name));
-                let found = found.ok_or_else(|| p.bad(format!("`settings` names \"{name}\", which is not a variable font setting of the font")))?;
+                let found =
+                    found.ok_or_else(|| p.bad(format!("`settings` names \"{name}\", which is not a variable font setting the font exports")))?;
                 if !out.contains(&found) {
                     out.push(found);
                 }
@@ -780,7 +781,10 @@ pub(super) fn picked_settings(p: &Params, font: &Font) -> Result<Vec<Option<usiz
         }
     };
     if picked.is_empty() {
-        return Err(p.bad("`settings` names no variable font setting"));
+        return Err(p.bad(match p.get("settings") {
+            Some(names) if !names.is_null() => "`settings` names no variable font setting",
+            _ => "every variable font setting of the font is switched off: switch on Export This Font in Font Info › Exports",
+        }));
     }
     Ok(picked)
 }

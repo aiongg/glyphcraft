@@ -90,6 +90,17 @@ fn a_variable_setting_is_renamed_and_takes_its_masters_back() {
     refused(&mut s, id, json!({"setting": 7, "name": "X"}), "position");
 }
 
+#[test]
+fn a_variable_setting_that_is_switched_off_is_not_exported() {
+    let mut s = thin_bold();
+    run(&mut s, "font.instance.editVariableFontSetting", json!({"setting": 0, "name": "VF"}));
+    let at = listed(&mut s)[0]["instance"].clone();
+    run(&mut s, "font.instance.set", json!({"instances": [at], "active": false}));
+    assert_eq!(listed(&mut s)[0]["active"], false, "it stays in the list");
+    assert!(glyphcraft_compile::var::variable_targets(s.font().unwrap()).is_empty());
+    refused(&mut s, "file.exportVariable", json!({"destination": std::env::temp_dir()}), "switched off");
+}
+
 fn filters_of(s: &Session, instance: usize) -> Vec<String> {
     let params = &s.font().unwrap().instances[instance].params;
     params.0.iter().filter(|p| p.name == "Filter").filter_map(|p| p.value.as_str()).map(str::to_string).collect()

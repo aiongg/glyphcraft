@@ -192,11 +192,14 @@ pub fn with_subspace_settings(font: &Font) -> Result<Option<Font>, CompileError>
     Ok(Some(out))
 }
 
-/// The variable fonts `font` exports: each variable font setting, or one default font when there
-/// is none.
+/// The variable fonts `font` exports: each variable font setting that is not switched off, or one default font when there
+/// is no setting.
 pub fn variable_targets(font: &Font) -> Vec<Option<usize>> {
     let settings = glyphcraft_interp::designspace::variable_settings(font);
-    if settings.is_empty() { vec![None] } else { settings.into_iter().map(Some).collect() }
+    if settings.is_empty() {
+        return vec![None];
+    }
+    settings.into_iter().filter(|i| font.instances.get(*i).is_some_and(|setting| setting.exports)).map(Some).collect()
 }
 
 pub use reduce::MAX_INTERMEDIATE_LOCATIONS;

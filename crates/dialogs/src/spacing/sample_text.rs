@@ -201,7 +201,7 @@ impl SampleText {
             };
             let (place, is_placeholder) = place_of(&lines, held.first, now);
             let count = lines.len();
-            tab.replace_lines(held.first, held.count, lines);
+            tab.replace_lines(&held.before, held.first, held.count, lines);
             if let Some(place) = place {
                 // The letter one edits is then the one in the placeholders, also after the Text tool.
                 if is_placeholder {

@@ -125,7 +125,7 @@ impl Export {
         }
     }
 
-    /// The variable fonts of the font: none when it has only one master.
+    /// The variable fonts an export writes: none when the font has only one master, or when all are switched off in Font Info.
     fn variable(&self, ui: &Ui, cx: &Cx<'_>) -> Vec<Variable> {
         if cx.font().is_none_or(|font| font.masters.len() < 2) {
             return Vec::new();
@@ -136,6 +136,7 @@ impl Export {
         let named = |one: &Value| if one.get("instance").is_some_and(Value::is_number) { word(one, "name") } else { String::new() };
         all.into_iter()
             .flatten()
+            .filter(|one| one.get("active").and_then(Value::as_bool) != Some(false))
             .map(|one| {
                 let stem = word(one, "stem");
                 Variable { key: key_of_variable(&stem), name: named(one), stem }

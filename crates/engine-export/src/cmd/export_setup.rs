@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Variable Font Settings",
             [],
             None,
-            "{} the variable fonts an export of the font writes → {settings: [{instance: index|null, name, fileName (as stated for this setting, else empty), stem (the file's name without extension), masters: [{id, name, on}]}]}. A font without a setting lists those the export makes by itself, with instance null",
+            "{} the variable fonts of the font → {settings: [{instance: index|null, name, active (an export writes it), fileName (as stated for this setting, else empty), stem (the file's name without extension), masters: [{id, name, on}]}]}. A font without a setting lists those the export makes by itself, with instance null",
             has_doc,
             list_settings
         ),
@@ -122,6 +122,7 @@ fn list_settings(s: &mut Session, _: &Value) -> Result<Value> {
         out.push(json!({
             "instance": own.then_some(index),
             "name": target::instance_name(setting),
+            "active": !own || setting.exports,
             "fileName": stated_file_name(setting),
             // A setting whose designspace cannot be built has no name yet; the export says why.
             "stem": variable_names(&font, Some(index)).map(|n| n.file_stem).unwrap_or_default(),
