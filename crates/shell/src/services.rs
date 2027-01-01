@@ -132,6 +132,7 @@ impl App {
 
     /// Ends the services: every question about unsaved work is answered, so no copy is needed any more.
     pub(crate) fn end_services(&mut self) {
+        self.stop_aside();
         if self.services.host.is_some() {
             self.keep_at_end();
         }

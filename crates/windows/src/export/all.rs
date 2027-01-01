@@ -32,6 +32,9 @@ struct Again {
 fn again(session: &mut Session) -> Result<Again, EngineError> {
     let kept = session.query("file.exportSettings", &json!({}))?;
     let title = session.doc()?.title.clone();
+    if session.is_away(session.doc()?.id) {
+        return Err(of_font(&title, "a command is running on this font. Try again when it is done"));
+    }
     let choices = Choices::read(&kept, Some(session.font()?));
     let exported = ["otf", "variable"].iter().any(|key| kept.get(key).is_some_and(Value::is_object));
     if !exported || choices.folder.trim().is_empty() {

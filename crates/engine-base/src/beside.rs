@@ -126,6 +126,8 @@ impl Session {
         let mut session = self.for_another_thread();
         session.docs.clone_from(&self.docs);
         session.active = self.active;
+        // A command works on these: here they are as they were before it.
+        session.away.clone_from(&self.away);
         Ok(session)
     }
 

@@ -19,9 +19,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
-use egui::{Sense, Ui, vec2};
+use egui::{FontId, Sense, Ui, vec2};
 use glyphcraft_kit::aside::{InPart, LOOK, Watch};
-use glyphcraft_kit::controls::or_return;
+use glyphcraft_kit::controls::{or_return, words};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::{EngineError, Session};
@@ -266,7 +266,8 @@ impl Export {
             };
         }
         let Some(install) = answer else { return };
-        if let Some(waiting) = self.outcome.borrow_mut().install.take().filter(|_| install) {
+        let waiting = self.outcome.borrow_mut().install.take();
+        if let Some(waiting) = waiting.filter(|_| install) {
             self.start(cx, waiting.job);
         }
     }
@@ -368,16 +369,20 @@ impl Export {
 
 /// A ring, which turns while nobody knows how far the work is, and its words.
 fn under_way(ui: &mut Ui, words: &str, share: Option<f32>) {
-    let (place, _) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
+    let (place, _) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
     match share {
         Some(share) => ring_part(ui, place.center(), 0.0, share),
         None => turning(ui, place.center()),
     }
+    ui.add_space(gap::xs());
     say(ui, words);
 }
 
-fn say(ui: &mut Ui, words: &str) {
-    ui.add(egui::Label::new(egui::RichText::new(words).size(size::WORDS).color(Look::of(ui).text)).truncate());
+fn say(ui: &mut Ui, text: &str) {
+    let ink = Look::of(ui).text;
+    let wide = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size::WORDS), ink).size().x.ceil() + 1.0;
+    let (row, _) = ui.allocate_exact_size(vec2(wide.min(ui.available_width()), size::control()), Sense::hover());
+    words(ui, row, text, ink);
 }
 
 impl Part for Export {

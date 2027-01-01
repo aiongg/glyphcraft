@@ -42,7 +42,7 @@ fn remove(s: &mut Session, raw: &Value) -> Result<Value> {
         let shown = path.to_string_lossy().into_owned();
         let known = match unchanged(&path, &entry.name, &record) {
             Ok(None) => continue,
-            Ok(Some(true)) if std::fs::remove_file(&path).is_ok() => {
+            Ok(Some(true)) if delete(&path).is_ok() => {
                 removed.push(shown);
                 continue;
             }

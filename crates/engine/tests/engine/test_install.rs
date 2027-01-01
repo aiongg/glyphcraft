@@ -5,8 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::file_io::write_together;
 use glyphcraft_engine::cmd::test_install::{RECORD, UserFontFolder};
+use glyphcraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
 fn temp(name: &str) -> PathBuf {
@@ -141,6 +142,35 @@ fn an_install_that_fails_halfway_leaves_no_temporary_files() {
     std::fs::remove_dir(fonts.join(&blocked)).unwrap();
     install(&mut s, json!({}));
     assert_eq!(files(&fonts), [name]);
+}
+
+#[test]
+fn a_stopped_install_leaves_the_folder_as_it_was() {
+    let fonts = temp("stopped");
+    let all = || {
+        let mut all: Vec<(String, Vec<u8>)> = std::fs::read_dir(&fonts)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .map(|e| (e.file_name().to_string_lossy().into_owned(), std::fs::read(e.path()).unwrap()))
+            .collect();
+        all.sort();
+        all
+    };
+    let mut s = session(&fonts);
+    // The stop comes when everything is in place: first without an earlier copy, then over one under another name.
+    for (earlier, outlines) in [(false, "truetype"), (true, "cff"), (true, "truetype")] {
+        if earlier {
+            install(&mut s, json!({}));
+        }
+        let before = all();
+        let stopped: Result<(), _> = write_together(|| {
+            install(&mut s, json!({"outlines": outlines, "timestamp": 1}));
+            assert_ne!(all(), before);
+            Err(EngineError::Cancelled)
+        });
+        assert!(matches!(stopped, Err(EngineError::Cancelled)), "{stopped:?}");
+        assert_eq!(all(), before, "{outlines}");
+    }
 }
 
 #[test]

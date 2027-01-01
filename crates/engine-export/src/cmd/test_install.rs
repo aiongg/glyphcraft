@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
+use glyphcraft_format::{access, output};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -151,10 +152,20 @@ pub fn read_record(folder: &Path) -> std::result::Result<Record, String> {
 /// Writes `data` to `path` through a new file beside it, which takes its place at once.
 fn write_whole(path: &Path, data: &[u8]) -> std::result::Result<(), String> {
     let temp = stage(path, data)?;
-    std::fs::rename(&temp, path).map_err(|e| {
+    put(&temp, path).map_err(|e| {
         let _ = std::fs::remove_file(&temp);
         format!("`{}`: {e}", path.display())
     })
+}
+
+/// Moves `temp` to `path`. The run around it takes that back when it fails or is stopped. [`folder`] has let this caller write here.
+fn put(temp: &Path, path: &Path) -> std::io::Result<()> {
+    access::unguarded(|| output::put(temp, path))
+}
+
+/// Deletes the file at `path`; see [`put`].
+pub fn delete(path: &Path) -> std::io::Result<()> {
+    access::unguarded(|| output::remove_file(path))
 }
 
 /// A new file beside `path` holding `data`.
@@ -238,7 +249,7 @@ impl TestInstall {
         if wanted.is_empty() {
             return Err("the export built no plain font to install".into());
         }
-        std::fs::create_dir_all(&self.folder).map_err(|e| format!("`{}`: {e}", self.folder.display()))?;
+        access::unguarded(|| output::create_dir_all(&self.folder)).map_err(|e| format!("`{}`: {e}", self.folder.display()))?;
         let record = read_record(&self.folder)?;
         for name in wanted.keys() {
             let path = self.folder.join(name);
@@ -278,7 +289,7 @@ impl TestInstall {
             }
             let path = self.folder.join(&entry.name);
             let gone = match unchanged(&path, &entry.name, &record) {
-                Ok(Some(true)) => std::fs::remove_file(&path).is_ok(),
+                Ok(Some(true)) => delete(&path).is_ok(),
                 Ok(_) => true,
                 // It cannot be read now, which does not make it another program's.
                 Err(_) => false,
@@ -306,7 +317,7 @@ impl TestInstall {
         write_record(&self.folder, both)?;
         let mut installed = Vec::with_capacity(staged.len());
         for (temp, path) in staged.iter() {
-            std::fs::rename(temp, path).map_err(|e| format!("`{}`: {e}", path.display()))?;
+            put(temp, path).map_err(|e| format!("`{}`: {e}", path.display()))?;
             installed.push(path.clone());
         }
         Ok(installed)

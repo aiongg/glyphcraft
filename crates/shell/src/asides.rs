@@ -13,6 +13,9 @@ use crate::app::App;
 use crate::files::Whose;
 use crate::working::{HERE, Shown, Wake};
 
+/// The longest wait for stopped work when the app ends.
+const STOPS: Duration = Duration::from_secs(30);
+
 pub(crate) struct Running {
     whose: Whose,
     pub watch: Arc<Watch>,
@@ -51,6 +54,10 @@ impl App {
         }
         let copy = match &self.aside {
             Some(_) => Err(EngineError::Interaction("Another export is running. Try again when it is done.".to_owned())),
+            // The copy would have the font as it was before the command.
+            None if self.is_busy(whose.font) => {
+                Err(EngineError::Interaction("A command is running on this font. Try again when it is done.".to_owned()))
+            }
             None => timed("work aside: the copy", || self.session.for_export()),
         };
         let mut copy = match copy {
@@ -100,6 +107,17 @@ impl App {
         }
     }
 
+    /// The app ends, which people can't make happen while the work runs, but an agent that closes the font can: it is stopped, and
+    /// its files are as they were before or all written.
+    pub(crate) fn stop_aside(&mut self) {
+        if let Some(running) = self.aside.take() {
+            running.watch.stop();
+            if running.ended.recv_timeout(STOPS).is_err_and(|e| e == RecvTimeoutError::Timeout) {
+                log::warn!("the app ended while files were being written");
+            }
+        }
+    }
+
     fn end_aside(&mut self, running: Running, ended: Option<(Session, Ended)>, why: Option<EngineError>) {
         let Running { whose, watch, then, .. } = running;
         let (ended, warning) = match ended {
@@ -110,11 +128,13 @@ impl App {
             None => (Ended::failed(why.unwrap_or_else(|| EngineError::Internal("the work ended without a result".to_owned()))), None),
         };
         let here = self.window.id;
-        if self.window_for(whose).is_some_and(|window| self.turn_to(window)) {
-            self.with_cx(|cx| then.tell(cx, ended));
-            if let Some(warning) = warning.filter(|_| self.window.say.is_empty()) {
-                self.window.say = warning;
-            }
+        // Without a window of its font, as an agent closed that, it is told in this one.
+        let turned = self.window_for(whose).is_some_and(|window| self.turn_to(window));
+        self.with_cx(|cx| then.tell(cx, ended));
+        if let Some(warning) = warning.filter(|_| self.window.say.is_empty()) {
+            self.window.say = warning;
+        }
+        if turned {
             self.turn_to(here);
         }
         watch.end();
