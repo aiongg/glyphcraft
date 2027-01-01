@@ -744,11 +744,11 @@ fn put_back(font: &mut Font, made: &[(Spot, Image)], from: &Font, theirs: bool) 
         }
     }
     for page in from.pages_at_rest().into_iter().filter(|_| theirs) {
-        let same = |one: &&mut glyphcraft_model::ScanPage| one.file == page.file && one.page == page.page;
-        match pages.iter_mut().find(same) {
-            Some(own) => *own = page.clone(),
-            None if pages.iter().all(|one| one.id != page.id) => pages.push(page.clone()),
-            None => {}
+        let here = pages.iter().position(|one| one.file == page.file && one.page == page.page);
+        if let Some(own) = here.and_then(|at| pages.get_mut(at)) {
+            *own = page.clone();
+        } else if pages.iter().all(|one| one.id != page.id) {
+            pages.push(page.clone());
         }
     }
     if pages != *font.scans {
