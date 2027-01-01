@@ -2,8 +2,9 @@
 //! at once; the shell carries the wishes out when everything is drawn, in their order. So a part can ask while it still
 //! reads the font.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use glyphcraft_engine::model::Font;
 use glyphcraft_engine::{BaseSession, DocState, EngineError, Session};
@@ -32,10 +33,12 @@ pub enum Ask {
     Desk(DeskAsk),
     /// Changes the tabs of another open font, in its window.
     DeskOf(u64, DeskAsk),
-    /// Works with the session itself, for what is more than one command: the pointer tools. Gives what to say, if anything.
-    Work(WorkAsk),
+    /// Works with the session itself, for what is more than one command. Gives what to say, if anything.
+    Work(Box<dyn Again<Option<String>>>),
     /// The same for what changes no font ([`Cx::look`]).
     Look(WorkAsk),
+    /// The same for what the pointer does to a drawing ([`Cx::hand`]).
+    Hand(WorkAsk),
     /// Ask for a file, then do something with it on the session, with this window's font in front.
     Pick(FilePick, PickAsk),
     /// Ask for one or more files, then for what happens with them.
@@ -53,7 +56,7 @@ pub enum Ask {
     /// Runs an engine command for what was entered in a field: what it refuses is said under the field of this name.
     Enter(String, &'static str, Value),
     /// Works with the session as [`Ask::Work`]; it gives what is asked for afterwards.
-    WorkThen(ThenWork),
+    WorkThen(Box<dyn Again<Then>>),
     /// Runs a command that can take longer than a second ([`Cx::slow`]).
     Slow(Slow),
     /// Asks for a folder, under this title, then for what happens with it.
@@ -85,8 +88,23 @@ pub type PickAsk = Box<dyn FnOnce(&mut Session, &Path) -> Option<String>>;
 pub type FilesAsk = Box<dyn FnOnce(&Cx<'_>, Vec<PathBuf>)>;
 /// What a part asks for later.
 pub type Then = Box<dyn FnOnce(&Cx<'_>)>;
-type ThenWork = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Then>;
 type WorkAsk = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String>>;
+
+/// Work that can be done a second time: what was typed is, when the font couldn't be changed the first time.
+pub trait Again<R> {
+    fn run(self: Box<Self>, session: &mut Session, desk: &mut Desk, stand: &mut Stand) -> R;
+    fn again(&self) -> Box<dyn Again<R>>;
+}
+
+impl<R: 'static, F: FnOnce(&mut Session, &mut Desk, &mut Stand) -> R + Clone + 'static> Again<R> for F {
+    fn run(self: Box<Self>, session: &mut Session, desk: &mut Desk, stand: &mut Stand) -> R {
+        self(session, desk, stand)
+    }
+
+    fn again(&self) -> Box<dyn Again<R>> {
+        Box::new(self.clone())
+    }
+}
 
 /// A command that can take longer than a second. It works on a copy of the font on a thread of its own; the foot of the window
 /// says its name and how far it is, and can stop it. The font gets all it did in the end, or nothing.
@@ -429,8 +447,9 @@ impl<'a> Cx<'a> {
         self.ask(Ask::DeskOf(font, Box::new(change)));
     }
 
-    /// Works with the session, the tabs and the window together.
-    pub fn work(&self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + 'static) {
+    /// Works with the session, the tabs and the window together. While a command works on the font and the engine refuses this,
+    /// what was typed is done once more after it: nothing in `work` may count on being done once.
+    pub fn work(&self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + Clone + 'static) {
         self.ask(Ask::Work(Box::new(work)));
     }
 
@@ -438,6 +457,12 @@ impl<'a> Cx<'a> {
     /// runs beside the window, as what was typed does.
     pub fn look(&self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + 'static) {
         self.ask(Ask::Look(Box::new(work)));
+    }
+
+    /// Works as [`Cx::work`] for a drag or a press on a drawing. It is for the font as it is now: what the engine refuses of it is
+    /// gone.
+    pub fn hand(&self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + 'static) {
+        self.ask(Ask::Hand(Box::new(work)));
     }
 
     /// Runs a command that can take longer than a second, beside the window.
@@ -448,12 +473,18 @@ impl<'a> Cx<'a> {
     /// Works as [`Cx::work`], then `then` gets the result and asks for what follows, such as [`Cx::say_with`].
     pub fn work_then<R: 'static>(
         &self,
-        work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> R + 'static,
+        work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> R + Clone + 'static,
         then: impl FnOnce(&Cx<'_>, R) + 'static,
     ) {
-        self.ask(Ask::WorkThen(Box::new(move |session, desk, stand| {
+        // Of a first time that was refused nothing follows.
+        let then = Rc::new(Cell::new(Some(then)));
+        self.ask(Ask::WorkThen(Box::new(move |session: &mut Session, desk: &mut Desk, stand: &mut Stand| -> Then {
             let result = work(session, desk, stand);
-            Box::new(move |cx| then(cx, result))
+            Box::new(move |cx| {
+                if let Some(then) = then.take() {
+                    then(cx, result);
+                }
+            })
         })));
     }
 

@@ -124,6 +124,7 @@ impl Values {
 }
 
 /// What a person changed: the value itself, or what the fields say, for the engine to make a value of.
+#[derive(Clone)]
 enum Change {
     Value(Value),
     Read(Value),

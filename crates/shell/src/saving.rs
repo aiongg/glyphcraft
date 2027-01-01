@@ -79,10 +79,20 @@ impl Saves {
         self.running.iter().any(|save| save.alone || self.then.is_some())
     }
 
-    /// `then` is done once nothing is being saved any more.
-    pub fn wait_with(&mut self, then: Then) {
+    /// `then` is done once nothing is being saved any more. Gives it back when another one waits already.
+    #[must_use]
+    pub fn wait_with(&mut self, then: Then) -> Option<Then> {
         self.running.iter_mut().for_each(|save| save.ring.show_now());
+        if self.then.is_some_and(|first| first != then) {
+            return Some(then);
+        }
         self.then = Some(then);
+        None
+    }
+
+    /// Whether closing a window or the app waits for the saves.
+    pub fn has_waiting(&self) -> bool {
+        self.then.is_some()
     }
 
     /// Nothing waits for the saves any more. Whether something did.
@@ -150,7 +160,9 @@ impl App {
             again: false,
         });
         // What was said before is not about the save.
-        self.window.say.clear();
+        if self.window.id == whose.window {
+            self.window.say.clear();
+        }
         self.ctx.request_repaint();
         true
     }
@@ -281,14 +293,14 @@ mod tests {
         let to = |width: f64| vec![Ask::Run("spacing.setWidth", json!({"glyphs": ["drag.me"], "layer": layer, "value": width}))];
         let (steps, before) = (app.session.undo_len(), width(&app));
 
-        app.carry_out_drag(scrub::Step { back: false, over: false }, to(before + 1.0));
-        app.carry_out_drag(scrub::Step { back: false, over: false }, to(before + 40.0));
+        app.carry_out_drag(scrub::Step { back: false, over: false, gave: true }, to(before + 1.0));
+        app.carry_out_drag(scrub::Step { back: false, over: false, gave: true }, to(before + 40.0));
         assert_eq!(width(&app), before + 40.0);
-        app.carry_out_drag(scrub::Step { back: false, over: true }, Vec::new());
+        app.carry_out_drag(scrub::Step { back: false, over: true, gave: false }, Vec::new());
         assert_eq!((width(&app), app.session.undo_len()), (before + 40.0, steps + 1));
 
-        app.carry_out_drag(scrub::Step { back: false, over: false }, to(before));
-        app.carry_out_drag(scrub::Step { back: true, over: true }, to(before + 40.0));
+        app.carry_out_drag(scrub::Step { back: false, over: false, gave: true }, to(before));
+        app.carry_out_drag(scrub::Step { back: true, over: true, gave: true }, to(before + 40.0));
         assert_eq!((width(&app), app.session.undo_len()), (before + 40.0, steps + 1));
     }
 }

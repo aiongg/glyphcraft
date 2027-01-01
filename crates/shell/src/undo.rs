@@ -88,20 +88,26 @@ impl App {
 
     /// Tells the engine the letter a change of the whole font, such as a kerning value, is made in.
     pub(crate) fn work_in_letter(&mut self) {
+        let (letter, through) = self.works.at_work.clone().unwrap_or_else(|| self.at_work());
+        self.session.work_in(letter.as_deref());
+        if letter.is_some() && !through.is_empty() {
+            self.session.work_through(&through);
+        }
+    }
+
+    /// The letter a change made now is a step of, and those one came to it through.
+    pub(crate) fn at_work(&self) -> crate::working::AtWork {
         let letter = match self.whose_work() {
             Whose::Letter(letter) => Some(letter),
             Whose::FontInfo | Whose::All => None,
         };
-        self.session.work_in(letter.as_deref());
         // In a component opened in a letter, the letters come through have the step too.
         let through = self.read(|cx| {
             let Some(tab) = cx.tab() else { return Vec::new() };
             let Some((_, before)) = tab.inside().split_last() else { return Vec::new() };
             tab.outer_letter().into_iter().chain(before.iter().map(|inside| inside.glyph.as_str())).map(str::to_owned).collect()
         });
-        if letter.is_some() && !through.is_empty() {
-            self.session.work_through(&through);
-        }
+        (letter, through)
     }
 
     /// The number of the font's newest step that is not taken back, 0 for none: what is typed now comes after it.

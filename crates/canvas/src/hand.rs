@@ -288,7 +288,7 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     let small = page.little_room(row, letter);
     let (held, ctx) = (Rc::clone(held), ui.ctx().clone());
     ui.ctx().request_repaint();
-    cx.work(move |session, desk, stand| {
+    cx.hand(move |session, desk, stand| {
         let mut hand = held.borrow_mut();
         hand.seen = font;
         let said = hand.work(session, desk, stand, tool, target, (view, size, small), (under, clicked), did);

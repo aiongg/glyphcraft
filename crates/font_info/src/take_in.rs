@@ -34,6 +34,7 @@ const PAGE: usize = 1_000;
 const PAGES: usize = 20;
 
 /// Where the code comes from.
+#[derive(Clone)]
 pub enum Source {
     File(PathBuf),
     Text(String),

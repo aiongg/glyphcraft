@@ -708,7 +708,7 @@ fn leave_background(cx: &Cx<'_>, here: &Here<'_>) {
 }
 
 /// Runs `add`, which is one step of Undo and names the new `layer` in its answer, and opens that drawing of the master in hand.
-pub(super) fn add_and_open(cx: &Cx<'_>, here: &Here<'_>, add: impl FnOnce(&mut Session) -> glyphcraft_kit::engine::Result<Value> + 'static) {
+pub(super) fn add_and_open(cx: &Cx<'_>, here: &Here<'_>, add: impl FnOnce(&mut Session) -> glyphcraft_kit::engine::Result<Value> + Clone + 'static) {
     let (glyph, field) = (here.glyph.name.clone(), editor::field_of(here));
     cx.work(move |session, desk, stand| {
         let added = match add(session) {

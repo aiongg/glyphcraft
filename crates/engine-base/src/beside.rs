@@ -8,6 +8,7 @@
 //! In between the document is away: it can be read, but every command and every edit that would change, save or close it fails
 //! with [`AWAY`] and changes nothing. Other documents are free. Its tabs and view can change; they stay as they are then.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use glyphcraft_model::Font;
@@ -194,6 +195,18 @@ impl Session {
         self.refused_away
     }
 
+    /// Keeps which glyphs a refused command was about.
+    pub(crate) fn note_refused(&mut self, params: &Value) {
+        let Session { docs, away, refused_names, .. } = self;
+        let has = |name: &String| docs.iter().any(|doc| away.contains(&doc.id) && doc.font.glyph(name).is_some());
+        refused_names.extend(named(params).into_iter().filter(has));
+    }
+
+    /// The glyphs that commands named which were refused as [`Session::refused_away`] counts, since the last call.
+    pub fn take_refused_names(&mut self) -> BTreeSet<String> {
+        std::mem::take(&mut self.refused_names)
+    }
+
     /// Refuses `spec` before it starts where it would save, close or take back a document that is away.
     pub(crate) fn keep_off(&mut self, spec: &CommandSpec, params: &Value) -> Result<()> {
         if self.away.is_empty() || !spec.journal || !(spec.writes_files || KEPT_OFF.contains(&spec.id)) {
@@ -217,6 +230,25 @@ impl Session {
             None => Ok(()),
         }
     }
+}
+
+/// How deep [`named`] looks into steps of steps.
+const STEPS_DEEP: usize = 4;
+
+/// The glyphs the parameters of a command name, those of its steps too.
+pub fn named(params: &Value) -> BTreeSet<String> {
+    named_in(params, STEPS_DEEP)
+}
+
+fn named_in(params: &Value, deep: usize) -> BTreeSet<String> {
+    let one = ["glyph", "name"].iter().filter_map(|key| params.get(key)?.as_str());
+    let of = |key: &str| params.get(key).and_then(Value::as_array).into_iter().flatten();
+    let mut names: BTreeSet<String> = one.chain(of("glyphs").filter_map(Value::as_str)).map(str::to_owned).collect();
+    let Some(deeper) = deep.checked_sub(1) else { return names };
+    for step in of("steps").filter_map(|step| step.get("params")) {
+        names.append(&mut named_in(step, deeper));
+    }
+    names
 }
 
 /// Whether `now` has the font, the steps and the included files that `old` has.

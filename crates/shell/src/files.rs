@@ -212,10 +212,15 @@ impl App {
             Picked::Failed(e) | Picked::Unavailable(e) => return self.say(whose.window, e),
             _ => return,
         };
+        let here = self.window.id;
         if whose.font.is_some_and(|font| !self.in_front(font)) || !self.turn_to(whose.window) {
             return self.say(whose.window, "The files were not used: another font is being changed, or this one was closed.".to_owned());
         }
         self.with_cx(|cx| then(cx, files));
+        // Unless the files brought another window to the front.
+        if self.window.id == whose.window {
+            self.turn_to(here);
+        }
         self.ctx.request_repaint();
     }
 

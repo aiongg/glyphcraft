@@ -776,6 +776,8 @@ pub struct Session {
     /// The documents a command works on a copy of ([`beside`]), and how often a change of one was refused.
     away: Vec<u64>,
     refused_away: u64,
+    /// The glyphs of such a document that the refused commands named.
+    refused_names: std::collections::BTreeSet<String>,
     /// A command that builds characters runs ([`proposals`]).
     proposing: bool,
     /// The shapes that are not to be seen (`view.setShapeHidden`). A view setting: no file and no export knows of it.
@@ -1885,6 +1887,15 @@ impl Session {
     /// [`Session::execute`] without the interaction rule. `record`: journal the command when it
     /// succeeds. `accept` judges the outcome before it is kept; its error rolls the command back.
     fn run_command(&mut self, id: &str, params: &Value, record: bool, accept: impl Fn(&Session) -> Result<()>) -> Result<Value> {
+        let refused = self.refused_away;
+        let done = self.run_any_command(id, params, record, accept);
+        if self.refused_away != refused {
+            self.note_refused(params);
+        }
+        done
+    }
+
+    fn run_any_command(&mut self, id: &str, params: &Value, record: bool, accept: impl Fn(&Session) -> Result<()>) -> Result<Value> {
         let spec = cmd::registry::lookup(id)?;
         if let Some(why) = cmd::cannot_run(spec, self, params) {
             return Err(EngineError::Disabled(id.to_string(), why));

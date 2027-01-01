@@ -273,6 +273,7 @@ impl App {
         // A background is changed alone, so Option adds nothing there.
         let command = own.held.filter(|_| held && !self.read(|cx| cx.in_background())).unwrap_or(own.command);
         if !self.work_here() {
+            crate::working::ANOTHER.clone_into(&mut self.window.say);
             return true;
         }
         if let Err(words) = self.run_on_chosen(command) {

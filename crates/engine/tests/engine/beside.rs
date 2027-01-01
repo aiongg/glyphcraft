@@ -91,6 +91,10 @@ fn a_font_a_command_works_on_takes_no_change() {
     assert!(!path.exists());
     assert!(s.begin("Drag").is_err() && s.begin_beside(COMMAND).is_err());
     assert!(s.refused_away() > refused);
+    s.take_refused_names();
+    let about = json!({ "steps": [{ "command": "glyph.setNote", "params": { "glyph": "before", "note": "typed" } }] });
+    assert!(s.execute("command.batch", &about).is_err());
+    assert_eq!(s.take_refused_names().into_iter().collect::<Vec<_>>(), ["before"], "what the refused change was about");
     s.execute("document.activate", &json!({ "index": 1 })).unwrap();
     s.execute("glyph.newGlyph", &json!({ "name": "other" })).unwrap();
 

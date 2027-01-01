@@ -176,7 +176,10 @@ impl App {
             return;
         }
         if !self.saves.is_empty() {
-            return self.saves.wait_with(then);
+            if let Some(next) = self.saves.wait_with(then) {
+                self.works.leave_after(next);
+            }
+            return;
         }
         let (scope, only) = match then {
             Then::Quit => (CloseScope::Quit, None),

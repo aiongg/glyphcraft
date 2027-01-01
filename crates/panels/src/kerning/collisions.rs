@@ -23,6 +23,7 @@ const HIGH: f32 = 48.0;
 const SHOWN: f32 = 92.0;
 const EM: f32 = 34.0;
 
+#[derive(Clone)]
 struct Pair {
     left: String,
     right: String,
@@ -32,6 +33,7 @@ struct Pair {
 }
 
 /// What a search found, and what it was asked.
+#[derive(Clone)]
 struct Found {
     font: u64,
     revision: u64,
@@ -80,7 +82,7 @@ impl Collisions {
             let wanted =
                 Found { font: doc.id, revision: doc.revision, master: master.to_owned(), direction, threshold: self.threshold, pairs: Vec::new() };
             let cell = Rc::clone(&self.found);
-            cx.work(move |session, _, _| search(session, &cell, wanted));
+            cx.look(move |session, _, _| search(session, &cell, wanted));
         }
 
         let found = self.found.borrow();

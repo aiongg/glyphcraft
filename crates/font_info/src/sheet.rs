@@ -48,7 +48,7 @@ impl Hand {
 
     /// More than one command. Send them with [`batch`], so that one Undo takes them back; `session.one_step` is for work
     /// where a command needs the answer of the one before.
-    pub fn work(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<(), String> + 'static) {
+    pub fn work(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<(), String> + Clone + 'static) {
         let said = Rc::clone(&self.0);
         cx.work(move |session, _, _| {
             *said.borrow_mut() = Said { words: work(session).err().unwrap_or_default(), done: false };
@@ -64,7 +64,7 @@ impl Hand {
     }
 
     /// As [`Hand::work`], for work that gives what else came of it.
-    pub fn work_and_tell(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<String, String> + 'static) {
+    pub fn work_and_tell(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<String, String> + Clone + 'static) {
         let said = Rc::clone(&self.0);
         cx.work(move |session, _, _| {
             *said.borrow_mut() = match work(session) {

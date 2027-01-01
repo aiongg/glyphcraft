@@ -444,6 +444,7 @@ pub fn add_behind(
 }
 
 /// The background that is open: whose letter, which layer, and whether it is the one the layer holds.
+#[derive(Clone)]
 pub struct Behind {
     pub glyph: String,
     pub layer: String,
