@@ -152,7 +152,7 @@ pub(super) fn join_page(font: &Font, layer: &Layer, image: &mut Image) {
     if layer.exports_image() {
         return;
     }
-    let mut images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(|layer| SIDES.into_iter().filter_map(|side| layer.image_on(side)));
+    let images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(|layer| SIDES.into_iter().filter_map(|side| layer.image_on(side)));
     if let Some(page) = images.filter(|other| other.same_page(image)).find_map(|other| font.scan_of(other)) {
         image.scan = Some(page.id.clone());
         if straightens(page) {

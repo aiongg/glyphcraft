@@ -1036,6 +1036,9 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, source: 
     let mut upkeep = glyphcraft_hinting::Upkeep::default();
     let (id, before, revision) = {
         let doc = s.docs_mut().get_mut(i).ok_or(EngineError::NoDocument)?;
+        // Letters can come without the other parts of the file, and the other parts without the letters.
+        let pages: Vec<_> = source.file.scans.iter().chain(doc.font.scans.iter()).cloned().collect();
+        next.take_scans(&pages);
         next.settle_scans(&doc.font).map_err(EngineError::Interaction)?;
         if next.same_as(&doc.font) {
             return Ok(());

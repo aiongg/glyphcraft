@@ -195,7 +195,7 @@ fn masked(s: &mut Session, scan: &Path, glyph: &str, black: u32) {
 }
 
 /// Turns red when a save into a layer of a UFO takes the masks and the adjustments out of the open document, or writes the scan as it
-/// is into that layer.
+/// is into that layer, or removes the picture the default layer names.
 #[test]
 fn a_save_into_a_layer_leaves_the_masks_of_the_document() {
     let dir = folder("layer");
@@ -205,16 +205,24 @@ fn a_save_into_a_layer_leaves_the_masks_of_the_document() {
     run(&mut s, "file.saveAs", json!({ "path": file, "format": "ufo" }));
     run(&mut s, "file.open", json!({ "path": file }));
     masked(&mut s, &scan, "a", 20);
+    // The default layer has a finished picture of its own by then, which stays.
+    run(&mut s, "file.save", json!({}));
+    let id = run(&mut s, "image.getInfo", json!({ "glyph": "a" }))["image"]["adjustments"][0]["id"].clone();
+    run(&mut s, "image.setAdjustment", json!({ "glyph": "a", "adjustment": id, "black": 60 }));
     let (was, scans) = (image(&s, "a"), s.font().unwrap().scans.clone());
-    run(&mut s, "file.save", json!({ "layer": "processed" }));
+    run(&mut s, "file.save", json!({ "layer": "drawn" }));
     assert_eq!((image(&s, "a").mask, &s.font().unwrap().scans), (was.mask, &scans));
 
     let mut s = Session::new();
     run(&mut s, "file.open", json!({ "path": file }));
     let font = s.font().unwrap();
-    let written = font.glyph("a").unwrap().layers.iter().find(|layer| layer.id.ends_with("#processed")).unwrap();
-    let path = written.info.image.as_ref().unwrap().path.clone().unwrap();
-    assert!(!path.contains("page"), "the layer has a finished picture, not {path}");
+    let path = |layer: &glyphcraft_engine::model::Layer| layer.info.image.as_ref().unwrap().path.clone().unwrap();
+    let layers = &font.glyph("a").unwrap().layers;
+    let (plain, drawn) = (path(&layers[0]), path(layers.iter().find(|layer| layer.id.ends_with("#drawn")).unwrap()));
+    assert!(plain != drawn && !drawn.contains("page"), "the layer has a finished picture of its own, not {drawn}");
+    for name in [plain, drawn] {
+        assert!(file.join("images").join(&name).is_file(), "{name} is there");
+    }
 }
 
 /// Turns red when a picture that is exported shows more than it did before its layer became one for pictures, or when a mask such a
@@ -271,4 +279,65 @@ fn a_second_save_keeps_the_pictures_of_others_and_revert_the_masks() {
     run(&mut s, "image.setAdjustment", json!({ "glyph": "a", "adjustment": id, "black": 60 }));
     run(&mut s, "file.revertToSaved", json!({}));
     assert_eq!((image(&s, "a"), &s.font().unwrap().scans), (saved, &scans));
+}
+
+/// Turns red when a letter that was the last one on its page comes back without the adjustments of the page, or cannot come back
+/// because another page was adjusted since.
+#[test]
+fn a_letter_that_comes_back_brings_its_page() {
+    let dir = folder("back");
+    let scan = page(&dir, 400, 300);
+    std::fs::create_dir_all(dir.join("other")).unwrap();
+    let other = page(&dir.join("other"), 200, 100);
+    let mut s = Session::with_document();
+    masked(&mut s, &scan, "a", 20);
+    masked(&mut s, &other, "b", 30);
+    run(&mut s, "file.saveAs", json!({ "path": dir.join("Font.glyphcraft") }));
+    let of = |s: &Session| {
+        let (image, font) = (image(s, "a"), s.font().unwrap());
+        let page = font.scan_of(&image).cloned().expect("the page is there");
+        (image, page)
+    };
+    let was = of(&s);
+
+    run(&mut s, "edit.delete", json!({ "glyph": "a", "image": true }));
+    assert_eq!(s.font().unwrap().scans.len(), 1, "a page without letters is forgotten");
+    run(&mut s, "file.revertGlyph", json!({ "glyphs": ["a"] }));
+    assert_eq!(of(&s), was);
+
+    run(&mut s, "edit.delete", json!({ "glyph": "a", "image": true }));
+    run(&mut s, "image.addAdjustment", json!({ "glyph": "b", "kind": "invert" }));
+    run(&mut s, "edit.undo", json!({ "glyph": "a" }));
+    assert_eq!(of(&s), was);
+    assert_eq!(s.font().unwrap().adjustments_of(&image(&s, "b")).len(), 2, "what was done to the other page stays");
+    run(&mut s, "edit.redo", json!({ "glyph": "a" }));
+    assert_eq!(s.font().unwrap().scans.len(), 1);
+}
+
+/// Turns red when a save names the bare scan, which is not there, where the save before made a good picture.
+#[test]
+fn a_save_without_the_scan_keeps_the_finished_picture() {
+    for (format, name) in [("glyphs", "Font.glyphs"), ("ufo", "Font.ufo")] {
+        let dir = folder(&format!("gone-{format}"));
+        let scan = page(&dir, 400, 300);
+        let file = dir.join("out").join(name);
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        let mut s = Session::with_document();
+        masked(&mut s, &scan, "a", 20);
+        run(&mut s, "file.saveAs", json!({ "path": file, "format": format }));
+        let picture = || {
+            let mut s = Session::new();
+            run(&mut s, "file.open", json!({ "path": file }));
+            let info = run(&mut s, "image.getInfo", json!({ "glyph": "a" }));
+            let bytes = std::fs::read(info["image"]["file"].as_str().unwrap()).unwrap();
+            (bytes, image(&s, "a").transform)
+        };
+        let (was, mask) = (picture(), image(&s, "a").mask);
+        std::fs::rename(&scan, dir.join("moved.png")).unwrap();
+        run(&mut s, "path.addPath", json!({ "glyph": "a", "nodes": [{ "x": 10, "y": 10 }, { "x": 400, "y": 15 }, { "x": 40, "y": 500 }] }));
+        let saved = run(&mut s, "file.save", json!({}));
+        assert!(saved["losses"].to_string().contains("missing"), "{format}: {}", saved["losses"]);
+        assert!(picture() == was, "{format}: the picture of the first save");
+        assert_eq!(image(&s, "a").mask, mask, "{format}");
+    }
 }

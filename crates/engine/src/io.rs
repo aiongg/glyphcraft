@@ -66,14 +66,14 @@ pub(crate) fn export_losses_with(font: &Font, images: Option<ImageFiles<'_>>) ->
     font.source.ufo_version = Some(3);
     // The store reads them all the same, and a UFO has its own place for images.
     crate::links::drop_packed(&mut font, |_| true);
-    let finished = images.and_then(|images| crate::scan_view::finish(&mut font, images.assets, None, false).ok()).unwrap_or_default();
+    let finished = images.and_then(|images| crate::scan_view::finish(&mut font, images.assets, None, false, None).ok()).unwrap_or_default();
     let converted = ufo_images_as_png_by_header(&font, FilesFrom::PerMaster);
     let font = converted.as_ref().unwrap_or(&font);
     let mut losses = match images {
         Some(images) => export_report_with_images(font, ImageFiles { assets: &finished.store(images.assets), ..images }),
         None => export_loss_report(font),
     };
-    losses.extend(finished.loss("ufo"));
+    losses.extend(finished.losses("ufo"));
     losses
 }
 
@@ -121,7 +121,7 @@ pub fn export_ufos(font: &Font, data: &GlyphData, masters: &[String], destinatio
     crate::links::drop_packed(&mut font, |_| true);
     keep_anchors(&mut font, SaveFormat::Ufo);
     keep_lists(&mut font, SaveFormat::Ufo);
-    let finished = images.map(|images| crate::scan_view::finish(&mut font, images.assets, None, true)).transpose()?.unwrap_or_default();
+    let finished = images.map(|images| crate::scan_view::finish(&mut font, images.assets, None, true, None)).transpose()?.unwrap_or_default();
     if let Some(converted) = ufo_images_as_png(&font, FilesFrom::PerMaster) {
         font = converted;
     }
@@ -131,7 +131,7 @@ pub fn export_ufos(font: &Font, data: &GlyphData, masters: &[String], destinatio
         Some(images) => export_report_with_images(&font, images),
         None => export_loss_report(&font),
     };
-    losses.extend(finished.loss("ufo"));
+    losses.extend(finished.losses("ufo"));
     let paths = export_ufo_paths(&font, masters, destination)?;
     // Everything that can refuse one of them comes before the first is written.
     for path in &paths {

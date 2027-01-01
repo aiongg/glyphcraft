@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use glyphcraft_color::{AssetError, AssetStore};
 use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, flatten};
 use glyphcraft_imagery::{Rgba8, to_png};
-use glyphcraft_model::{Adjustment, AdjustmentKind, Font, Image, Layer, LayerSide, Transform, is_ufo_family};
+use glyphcraft_model::{Adjustment, AdjustmentKind, Font, Image, Layer, LayerSide, Renamed, Transform, is_ufo_family};
 use glyphcraft_scan::adjust::{Lies, MAX_PART, Part, Scan, Step, Straighten};
 
 use crate::{Result, work};
@@ -275,8 +275,10 @@ pub struct Finished {
     files: BTreeMap<String, Arc<[u8]>>,
     /// The images it changed, with what they were.
     was: Vec<(Spot, Image)>,
-    /// The glyphs whose image the file shows as it was scanned: it cannot be read.
-    unread: BTreeSet<String>,
+    /// The glyphs whose scan cannot be read, and whose picture is that of an earlier save.
+    earlier: BTreeSet<String>,
+    /// The glyphs whose image the file shows as it was scanned: it cannot be read or drawn.
+    as_scanned: BTreeSet<String>,
 }
 
 /// The images of a file that holds neither masks nor adjustments: each that shows something its file and a crop do not is
@@ -284,7 +286,8 @@ pub struct Finished {
 /// writers store as a crop ([`Image::stored_crop`]). Without `draw`, for a report, no scan is read and the pictures are empty.
 ///
 /// `told_from` is the file the paths of the images are told from already, where that is another one than `assets` starts from.
-pub fn finish(font: &mut Font, assets: &dyn AssetStore, told_from: Option<&Path>, draw: bool) -> Result<Finished> {
+/// `doc`, for a save of a document, says which pictures the save before it made: one stays where its scan cannot be read.
+pub fn finish(font: &mut Font, assets: &dyn AssetStore, told_from: Option<&Path>, draw: bool, doc: Option<&crate::DocState>) -> Result<Finished> {
     let mut out = Finished::default();
     let mut jobs: Vec<(String, u32, Spot)> = Vec::new();
     let folder = told_from.and_then(|file| Some(std::path::absolute(file).ok()?.parent()?.to_path_buf()));
@@ -310,8 +313,9 @@ pub fn finish(font: &mut Font, assets: &dyn AssetStore, told_from: Option<&Path>
     jobs.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
     let blank = Arc::from(to_png(&Rgba8 { width: 1, height: 1, pixels: vec![255; 4] }).unwrap_or_default());
     let pages = Pages::default();
-    // Of the page at hand.
-    let (mut at_hand, mut whole): ((String, u32), Vec<WholePage>) = Default::default();
+    // Of the page at hand, and whether it cannot be read.
+    let (mut at_hand, mut whole, mut lost): ((String, u32), Vec<WholePage>, bool) = Default::default();
+    let renames = doc.map(crate::DocState::renames_since_saved).unwrap_or_default();
     let before = font.clone();
     work::plan(jobs.len());
     for (file, page, spot) in jobs {
@@ -320,22 +324,30 @@ pub fn finish(font: &mut Font, assets: &dyn AssetStore, told_from: Option<&Path>
         let mut now = plain(was);
         if is_changed(&before, was) {
             if (at_hand.0.as_str(), at_hand.1) != (file.as_str(), page) {
-                (at_hand, whole) = ((file.clone(), page), Vec::new());
+                (at_hand, whole, lost) = ((file.clone(), page), Vec::new(), false);
             }
+            // `None` where the page cannot be read.
             let picture = if !draw {
-                let there = assets.exists(&file).then(|| Arc::clone(&blank)).ok_or_else(String::new);
-                there.map(|png| (out.name(&spot.0, &png), png, was.transform))
+                assets.exists(&file).then(|| Some((out.name(&spot.0, &blank), Arc::clone(&blank), was.transform)))
+            } else if lost {
+                None
             } else {
-                let opened = pages.open(assets, &file, page).map_err(Unread::message);
-                opened.and_then(|opened| out.draw(&before, (&spot.0, was), &opened, &mut whole))
+                let opened = pages.open(assets, &file, page);
+                opened.ok().map(|opened| out.draw(&before, (&spot.0, was), &opened, &mut whole).ok())
             };
             work::check()?;
+            lost = picture.is_none();
+            let picture = picture.unwrap_or_else(|| {
+                let (png, transform) = doc.and_then(|doc| earlier_picture(doc, &renames, &spot, was, assets))?;
+                out.earlier.insert(spot.0.clone());
+                Some((out.name(&spot.0, &png), png, transform))
+            });
             match picture {
-                Ok((path, png, transform)) => {
+                Some((path, png, transform)) => {
                     (now.path, now.transform, now.crop) = (Some(path), transform, None);
                     crate::links::Linked::of_bytes(&png).keep(&mut now);
                 }
-                Err(_) => _ = out.unread.insert(spot.0.clone()),
+                None => _ = out.as_scanned.insert(spot.0.clone()),
             }
         }
         if let Some(mut glyph) = font.glyphs.get_mut(&spot.0)
@@ -348,6 +360,36 @@ pub fn finish(font: &mut Font, assets: &dyn AssetStore, told_from: Option<&Path>
     }
     font.scans = Arc::default();
     Ok(out)
+}
+
+/// The picture the last save of `doc` made in place of `image`, the one at `spot`, and where it lies. `renames` are those since then.
+fn earlier_picture(
+    doc: &crate::DocState,
+    renames: &[Renamed],
+    spot: &Spot,
+    image: &Image,
+    assets: &dyn AssetStore,
+) -> Option<(Arc<[u8]>, Transform)> {
+    let held = doc.ext::<Whole>()?;
+    let name = renames.iter().find(|renamed| renamed.to == spot.0).map_or(&spot.0, |renamed| &renamed.from);
+    let (at, picture) = held.made.iter().find(|((glyph, layer, side), _)| (glyph, layer, side) == (name, &spot.1, &spot.2))?;
+    // A file that goes elsewhere tells the path of the scan anew.
+    let was = image_at(&held.whole.glyph(name)?.layers, at)?;
+    let named = |image: &Image| image.path.as_deref().and_then(|path| Path::new(path).file_name()).map(std::ffi::OsStr::to_os_string);
+    let same = (was.scan.is_some() && was.scan == image.scan) || (named(was) == named(image) && was.page == image.page);
+    let png = match held_file(&held.saved, held.saved.glyph(name)?, at).filter(|_| same) {
+        Some(key) => Arc::clone(held.saved.files.0.get(&key)?),
+        None if same => assets.read(picture.path.as_deref()?).ok()?,
+        None => return None,
+    };
+    // The picture goes where the scan went since.
+    let moved = image.transform.affine() * was.transform.affine().inverse();
+    let transform = if was.transform == image.transform || !moved.is_finite() {
+        picture.transform
+    } else {
+        Transform::Matrix((moved * picture.transform.affine()).as_coeffs())
+    };
+    Some((png, transform))
 }
 
 /// `image` as a file without masks and adjustments holds it.
@@ -414,15 +456,25 @@ impl Finished {
         free
     }
 
-    /// A line for the list of what a save leaves out.
-    pub fn loss(&self, family: &str) -> Option<serde_json::Value> {
-        let glyphs: BTreeSet<&str> = self.was.iter().map(|((glyph, ..), _)| glyph.as_str()).collect();
-        let what = if self.unread.is_empty() {
-            "masks and adjustments of images, which the file holds as finished pictures"
-        } else {
-            "masks and adjustments of images, some of which cannot be read"
-        };
-        (!glyphs.is_empty()).then(|| serde_json::json!({ "family": family, "entries": glyphs.len(), "what": what, "items": glyphs }))
+    /// Lines for the list of what a save leaves out.
+    pub fn losses(&self, family: &str) -> Vec<serde_json::Value> {
+        let odd = |glyph: &str| self.earlier.contains(glyph) || self.as_scanned.contains(glyph);
+        let lines: [(BTreeSet<&str>, &str); 3] = [
+            (
+                self.was.iter().map(|((glyph, ..), _)| glyph.as_str()).filter(|glyph| !odd(glyph)).collect(),
+                "masks and adjustments of images, which the file holds as finished pictures",
+            ),
+            (
+                self.earlier.iter().map(String::as_str).collect(),
+                "scans that are missing or cannot be read: the file keeps the finished pictures of the last save",
+            ),
+            (
+                self.as_scanned.iter().map(String::as_str).collect(),
+                "masks and adjustments of images that are missing or cannot be drawn: the file names them as they were scanned",
+            ),
+        ];
+        let lines = lines.into_iter().filter(|(glyphs, _)| !glyphs.is_empty());
+        lines.map(|(glyphs, what)| serde_json::json!({ "family": family, "entries": glyphs.len(), "what": what, "items": glyphs })).collect()
     }
 
     /// The files of the document together with the finished pictures.
@@ -509,35 +561,48 @@ pub struct Whole {
     whole: Arc<Font>,
     /// The images with finished pictures as the file has them.
     made: Vec<(Spot, Image)>,
+    /// A saved font of the document that is another one by now, and what [`DocState::saved_whole`] made of it.
+    followed: Mutex<Option<(Arc<Font>, Arc<Font>)>>,
 }
 
 impl Whole {
+    fn new(saved: &Arc<Font>, whole: Arc<Font>, made: Vec<(Spot, Image)>) -> Whole {
+        Whole { saved: Arc::clone(saved), whole, made, followed: Mutex::default() }
+    }
+
     /// After a save wrote `saved` with the pictures of `finished`, and the document went on with `after`. `earlier`, of a save that
     /// wrote one layer beside the others, goes on for what that left in the file.
     pub fn after_save(earlier: Option<&Whole>, finished: &Finished, saved: &Arc<Font>, after: &Arc<Font>) -> Option<Whole> {
         let of_file = |spot: &Spot| Some((spot.clone(), image_at(&saved.glyph(&spot.0)?.layers, spot)?.clone()));
         let mut made: Vec<(Spot, Image)> = finished.was.iter().filter_map(|(spot, _)| of_file(spot)).collect();
         let Some(earlier) = earlier else {
-            return (!made.is_empty()).then(|| Whole { saved: Arc::clone(saved), whole: Arc::clone(after), made });
+            return (!made.is_empty()).then(|| Whole::new(saved, Arc::clone(after), made));
         };
         let mut whole = Font::clone(saved);
         put_back(&mut whole, &earlier.made, &earlier.whole);
         put_back(&mut whole, &made, after);
         made.extend(earlier.made.iter().filter(|(spot, _)| finished.was.iter().all(|(other, _)| other != spot)).cloned());
-        Some(Whole { saved: Arc::clone(saved), whole: Arc::new(whole), made })
+        Some(Whole::new(saved, Arc::new(whole), made))
     }
 }
 
 impl crate::DocState {
-    /// The saved font with the masks and adjustments it had in the document, where its file has finished pictures.
+    /// The saved font with the masks and adjustments it had in the document, where its file has finished pictures. It costs nothing to
+    /// ask again and again.
     pub fn saved_whole(&self) -> Arc<Font> {
         match self.ext::<Whole>() {
             None => Arc::clone(&self.saved),
             Some(held) if Arc::ptr_eq(&held.saved, &self.saved) => Arc::clone(&held.whole),
             Some(held) => {
+                let mut followed = held.followed.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some((_, whole)) = followed.as_ref().filter(|(saved, _)| Arc::ptr_eq(saved, &self.saved)) {
+                    return Arc::clone(whole);
+                }
                 let mut whole = Font::clone(&self.saved);
                 put_back(&mut whole, &held.made, &held.whole);
-                Arc::new(whole)
+                let whole = Arc::new(whole);
+                *followed = Some((Arc::clone(&self.saved), Arc::clone(&whole)));
+                whole
             }
         }
     }
@@ -546,7 +611,8 @@ impl crate::DocState {
     pub fn follow_saved(&mut self) {
         let whole = self.saved_whole();
         if let Some(made) = self.ext::<Whole>().map(|held| held.made.clone()) {
-            self.set_ext(Whole { saved: Arc::clone(&self.saved), whole, made });
+            let now = Whole::new(&self.saved, whole, made);
+            self.set_ext(now);
         }
     }
 

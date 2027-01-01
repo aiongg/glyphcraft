@@ -393,14 +393,6 @@ fn write_document(
     let images = Images { to: Some(&images_are), assets: assets.as_ref() };
     let Prepared { version, losses: left_out, parked, mut writes, finished, mut pictures } =
         prepare(p, doc, &mut font, format, version, &images, true)?;
-    // A picture that lay there before is another font's, unless this document put it there for the same file.
-    if !format.is_ufo() {
-        let earlier = doc.ext::<FinishedPictures>().filter(|_| !elsewhere);
-        let own = |file: &std::path::PathBuf| {
-            writes.iter().any(|(new, _)| new == file) || earlier.is_some_and(|earlier| earlier.0.iter().any(|(own, _)| own == file))
-        };
-        pictures.retain(|(file, _)| own(file));
-    }
     let mut left_out = left_out;
     // The document goes on with everything it holds, as this format reads it, and is unsaved while
     // that is more than the file got.
@@ -551,6 +543,11 @@ fn write_document(
     saved.losses.extend(smart.losses);
     let font = Arc::new(font);
     let written = smart.drawn.map_or_else(|| Arc::clone(&font), Arc::new);
+    // The finished pictures of the saves before have no use once the same files name others. They go before the files are stamped.
+    let earlier = s.doc()?.ext::<FinishedPictures>().filter(|_| !elsewhere && format.is_ufo());
+    let earlier: Vec<(std::path::PathBuf, String)> =
+        earlier.iter().flat_map(|earlier| &earlier.0).filter(|(file, _)| pictures.iter().all(|(now, _)| now != file)).cloned().collect();
+    pictures.extend(remove_pictures(s, &font, earlier));
     let doc = s.doc_mut()?;
     super::external_changes::note_written(doc, written, format, saved.left, changed);
     let (id, old_path) = (doc.id, doc.path.replace(path.clone()));
@@ -562,12 +559,9 @@ fn write_document(
     if let Some(whole) = crate::scan_view::Whole::after_save(earlier.as_deref(), &finished, &font, &after) {
         doc.set_ext(whole);
     }
-    doc.set_saved(font);
+    doc.set_saved(Arc::clone(&font));
     let unsaved = doc.modified();
-    // The finished pictures of the save before have no use once the same file names others.
-    let earlier = doc.remove_ext::<FinishedPictures>().filter(|_| !elsewhere);
-    let unused: Vec<(std::path::PathBuf, String)> =
-        earlier.iter().flat_map(|earlier| &earlier.0).filter(|(file, _)| pictures.iter().all(|(now, _)| now != file)).cloned().collect();
+    doc.remove_ext::<FinishedPictures>();
     if !pictures.is_empty() {
         doc.set_ext(FinishedPictures(pictures));
     }
@@ -615,7 +609,6 @@ fn write_document(
         rebase(&mut it.before);
     }
     remember(s, &path);
-    remove_pictures(s, &path, unused, format.is_ufo());
     let mut reply = json!({
         "path": path.to_string_lossy(), "format": format.name(), "version": version, "bytes": saved.bytes,
         "filesWritten": saved.files_written, "filesRemoved": saved.files_removed, "losses": saved.losses,
@@ -745,82 +738,32 @@ fn with_layer_of(own: &Font, written: &Font, name: &str) -> Font {
 /// Longest UFO layer name a save writes, in bytes.
 const MAX_LAYER_NAME: usize = 255;
 
-/// The pictures of letters the last save made for masks and adjustments beside the file or in its UFOs, each with the checksum of its content.
+/// The pictures of letters that saves of the document made for masks and adjustments in its UFOs and that a layer there may still
+/// name, each with the checksum of its content.
 struct FinishedPictures(Vec<(std::path::PathBuf, String)>);
 
-/// Most fonts beside a file, and most bytes of them, that a save reads to learn whether they name one of its old pictures.
-const MAX_BESIDE: usize = 8;
-const MAX_BESIDE_BYTES: u64 = 100_000_000;
-
-/// Removes `files`, finished pictures a save of the document to `path` before this one made, with the checksums of their contents. One
-/// stays where another font may show it: fonts beside each other can have one folder for images, and an earlier version of this
-/// one can come back. `in_ufo`: they lie in the UFO itself.
-fn remove_pictures(s: &Session, path: &std::path::Path, mut files: Vec<(std::path::PathBuf, String)>, in_ufo: bool) {
-    fn names(font: &Font) -> impl Iterator<Item = String> + '_ {
+/// Removes those of `files`, finished pictures in the UFOs of the document, that no layer of `written` names, the font as it lies on
+/// disk. Gives back those that stay. One whose content is another by now is somebody else's.
+fn remove_pictures(s: &Session, written: &Font, files: Vec<(std::path::PathBuf, String)>) -> Vec<(std::path::PathBuf, String)> {
+    if files.is_empty() {
+        return files;
+    }
+    // By the name of the file alone: in a designspace one of the same name in another UFO keeps it too.
+    let mut named = std::collections::HashSet::new();
+    for font in std::iter::once(written).chain(s.documents().iter().map(|doc| &*doc.font)) {
         let images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of);
-        images.filter_map(|image| Some(std::path::Path::new(image.path.as_deref()?).file_name()?.to_string_lossy().to_lowercase()))
+        let paths = images.filter_map(|image| std::path::Path::new(image.path.as_deref()?).file_name());
+        named.extend(paths.map(|name| name.to_string_lossy().to_lowercase()));
     }
-    let drop_named = |files: &mut Vec<(std::path::PathBuf, String)>, font: &Font| {
-        if !files.is_empty() {
-            let named: std::collections::HashSet<String> = names(font).collect();
-            files.retain(|(file, _)| file.file_name().is_some_and(|name| !named.contains(&name.to_string_lossy().to_lowercase())));
-        }
-    };
-    if files.is_empty() || (!in_ufo && s.versions_folder().is_some()) {
-        return;
-    }
-    // Somebody may have placed one of them in a glyph by now.
-    for doc in s.documents().iter().filter(|doc| !in_ufo || doc.path.as_deref() == Some(path)) {
-        drop_named(&mut files, &doc.font);
-    }
-    if !in_ufo && !files.is_empty() {
-        let Some(beside) = fonts_beside(path) else { return };
-        for other in beside {
-            let Ok((font, _)) = crate::io::open_source(&other, None, &mut false) else { return };
-            drop_named(&mut files, &font);
-        }
-    }
-    for (file, sum) in files {
+    let (stay, unused): (Vec<_>, Vec<_>) =
+        files.into_iter().partition(|(file, _)| file.file_name().is_none_or(|name| named.contains(&name.to_string_lossy().to_lowercase())));
+    for (file, sum) in unused {
         let same = crate::io::read_file(&file).is_ok_and(|held| crate::links::sum_of(&held) == sum);
         if same && super::file_io::check_write(&file).is_ok() {
             let _ = std::fs::remove_file(&file);
         }
     }
-}
-
-/// The other font files in the folder of `path`; `None` where they are too many or too large to be read, or cannot be listed.
-fn fonts_beside(path: &std::path::Path) -> Option<Vec<std::path::PathBuf>> {
-    const FONTS: &[&str] = &["glyphs", "glyphspackage", "glyphcraft", "glyphcraftfolder", "ufo", "ufoz", "designspace"];
-    /// The bytes of a file, or of all files in a folder, as far as `most`.
-    fn size(path: &std::path::Path, most: u64, depth: usize) -> Option<u64> {
-        let meta = std::fs::symlink_metadata(path).ok()?;
-        if !meta.is_dir() {
-            return Some(meta.len());
-        }
-        let mut sum = 0u64;
-        for entry in std::fs::read_dir(path).ok()? {
-            let inside = if depth == 0 { return None } else { size(&entry.ok()?.path(), most, depth - 1)? };
-            sum = sum.saturating_add(inside);
-            if sum > most {
-                break;
-            }
-        }
-        Some(sum)
-    }
-    let folder = std::path::absolute(path).ok()?.parent()?.to_path_buf();
-    let (mut found, mut bytes) = (Vec::new(), 0u64);
-    for entry in std::fs::read_dir(folder).ok()? {
-        let file = entry.ok()?.path();
-        let font = file.extension().is_some_and(|ext| FONTS.iter().any(|font| ext.eq_ignore_ascii_case(font)));
-        if font && file.file_name() != path.file_name() {
-            bytes = bytes.saturating_add(size(&file, MAX_BESIDE_BYTES, 8)?);
-            found.push(file);
-        }
-        if found.len() > MAX_BESIDE || bytes > MAX_BESIDE_BYTES {
-            return None;
-        }
-    }
-    Some(found)
+    stay
 }
 
 /// What [`prepare`] did.
@@ -834,7 +777,7 @@ pub(super) struct Prepared {
     pub writes: crate::image_carry::Writes,
     /// The images whose masks and adjustments the format has no place for.
     pub finished: crate::scan_view::Finished,
-    /// Their pictures beside the new file or in its UFOs, written or there already, each with the checksum of its content.
+    /// Their pictures in the UFOs of the new file, written or there already, each with the checksum of its content.
     pub pictures: Vec<(std::path::PathBuf, String)>,
 }
 
@@ -936,9 +879,12 @@ pub(super) fn prepare(
     }
     // The save wrote the paths of the images anew for its file, but not for a UFO.
     let told = images.to.filter(|_| !format.is_ufo());
-    let finished =
-        if format.is_native() { Default::default() } else { crate::scan_view::finish(font, images.assets, told, draw && images.to.is_some())? };
-    converted.extend(finished.loss(if format.is_ufo() { "ufo" } else { "glyphs" }));
+    let finished = if format.is_native() {
+        Default::default()
+    } else {
+        crate::scan_view::finish(font, images.assets, told, draw && images.to.is_some(), Some(doc))?
+    };
+    converted.extend(finished.losses(if format.is_ufo() { "ufo" } else { "glyphs" }));
     let mut pictures = Vec::new();
     let packed = |key: &str| key.starts_with(crate::links::PACKED);
     let told_from = doc.image_base();
@@ -967,7 +913,7 @@ pub(super) fn prepare(
     if let Some(to) = images.to.filter(|_| !format.is_ufo()) {
         crate::own_pictures::carry(font, doc.image_base().as_deref(), to, &mut carried.writes)?;
         if !finished.is_empty() {
-            pictures = crate::own_pictures::place_finished(font, &finished, to, &mut carried.writes)?;
+            crate::own_pictures::place_finished(font, &finished, to, &mut carried.writes)?;
         }
     }
     let kept = doc.ext::<crate::io::ParkedFiles>();

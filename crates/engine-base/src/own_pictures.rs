@@ -222,8 +222,9 @@ pub fn carry(font: &mut Font, from: Option<&Path>, to: &Path, writes: &mut Write
 }
 
 /// Gives the finished pictures of `font`, which is on its way to `to`, their places in its folder for images: in `writes` what is
-/// still to write. Returns all of them, each with the checksum of its content.
-pub fn place_finished(font: &mut Font, finished: &crate::scan_view::Finished, to: &Path, writes: &mut Writes) -> Result<Vec<(PathBuf, String)>> {
+/// still to write. A picture that lies there already is used again, and none is ever removed: whether another font names it cannot be
+/// told.
+pub fn place_finished(font: &mut Font, finished: &crate::scan_view::Finished, to: &Path, writes: &mut Writes) -> Result<()> {
     let base = std::path::absolute(to).ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
     let mut placing = Placing::new(beside(to));
     for (file, bytes) in writes.iter() {
@@ -231,10 +232,8 @@ pub fn place_finished(font: &mut Font, finished: &crate::scan_view::Finished, to
             placing.taken.insert(name.to_lowercase(), Arc::clone(bytes));
         }
     }
-    let mut placed = Vec::new();
     finished.settle(font, &mut |name, bytes| {
         let file = placing.put(name, bytes)?;
-        placed.push((file.clone(), crate::links::sum_of(bytes)));
         let told = std::path::absolute(&file).ok().and_then(|file| crate::assets::relative_to(file.to_str()?, None, &base));
         told.ok_or_else(|| EngineError::Io(format!("{} cannot be named in a font", file.display())))
     })?;
@@ -242,7 +241,7 @@ pub fn place_finished(font: &mut Font, finished: &crate::scan_view::Finished, to
         crate::cmd::file_io::check_write(file)?;
     }
     writes.append(&mut placing.writes);
-    Ok(placed)
+    Ok(())
 }
 
 #[cfg(test)]

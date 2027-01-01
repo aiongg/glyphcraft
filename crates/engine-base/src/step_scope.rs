@@ -146,9 +146,13 @@ impl Session {
     /// Makes `restored` the font of the document at `at`, with what follows from the change brought up to date, as a new
     /// step that takes an older one back. The font `before_step` or the saved one stands in for an equal result, so that
     /// a document taken back to its file is unmodified. Returns the new step's number.
-    pub fn push_take_back(&mut self, at: usize, step: TakeBackStep, restored: Font, before_step: &Arc<Font>) -> Result<u64> {
+    pub fn push_take_back(&mut self, at: usize, step: TakeBackStep, mut restored: Font, before_step: &Arc<Font>) -> Result<u64> {
         let data = self.glyph_data_of(self.documents().get(at).ok_or(EngineError::NoDocument)?)?;
         let (doc_id, current) = self.documents().get(at).map(|d| (d.id, Arc::clone(&d.font))).ok_or(EngineError::NoDocument)?;
+        // A letter that comes back brings the page its scan lies on along.
+        let pages: Vec<_> = before_step.scans.iter().chain(current.scans.iter()).cloned().collect();
+        restored.take_scans(&pages);
+        restored.settle_scans(&current).map_err(crate::EngineError::Interaction)?;
         restored.check_changed(&current)?;
         let restored = Arc::new(restored);
         let mut upkeep = std::mem::take(&mut self.upkeep);

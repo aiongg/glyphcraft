@@ -540,7 +540,9 @@ picture.
 
 **Files without masks.** A `.glyphs` file and a UFO hold a rectangular mask as a crop. An image with any other mask, with
 adjustments or with a later page of a PDF gets a finished picture of its own in them. The open document keeps its masks and
-adjustments after such a save, and stays marked as changed.
+adjustments after such a save, and stays marked as changed. When the scan is missing at a later save, the file keeps the picture it
+has. A save removes a picture it made earlier only from the document's own UFO, and only when no layer there names it; beside a
+`.glyphs` file all of them stay, since another font may use them.
 
 **Display and export.** `view.showImage` toggles display, except that empty glyphs always show
 their image. Images are skipped at export unless a bitmap colour font (sbix) is built; an iColor

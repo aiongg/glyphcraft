@@ -615,7 +615,7 @@ mod tests {
             Font {
                 glyphs: crate::GlyphTable::from_glyphs(vec![std::sync::Arc::new(glyph)]),
                 scans: std::sync::Arc::new(vec![page]),
-                ..Font::default()
+                ..Font::new("Scans")
             }
         };
         let own = |font: &Font| font.glyph("a").unwrap().layers[0].info.image.as_ref().unwrap().own.iter().map(|own| own.id).collect::<Vec<_>>();
