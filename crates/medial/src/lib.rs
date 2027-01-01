@@ -124,6 +124,10 @@ const WHITE: f64 = 14.0;
 /// The whites on the two sides of a stroke shrink by the same factor.
 const EVEN: f64 = 3.0;
 const SHORT: f64 = 10.0;
+/// A node between two straight edges that go on nearly in one line keeps its place along it.
+const PLACE: f64 = 12.0;
+/// Up to the first turn, in degrees, it does so wholly, and from the second on not at all.
+const GOES_ON: (f64, f64) = (15.0, 30.0);
 /// A level stroke without white on both sides stays at its height.
 const HEIGHT: f64 = 1.0;
 /// The part of the white of plain scaling that stays at least.
@@ -939,6 +943,38 @@ fn buried(d: &Drawing, em: f64) -> Vec<Row> {
     rows
 }
 
+/// Each node between two straight edges in nearly the same direction stays as far along from the one neighbour to the other as it
+/// was. Else it could slide down a stem that gets thicker, to where a slanted edge above it meets the stem's new side at the
+/// angle it had.
+fn in_place(d: &Drawing, s: Vec2, serif: impl Fn(&Piece) -> bool) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for list in &d.contours {
+        for (before, after) in list.iter().zip(list.iter().cycle().skip(1)) {
+            let (Some(from), Some(node), Some(to)) = (before.c.first(), after.c.first(), after.c.get(1)) else { continue };
+            if before.c.len() != 2 || after.c.len() != 2 || serif(before) || serif(after) {
+                continue;
+            }
+            let place = |c: &Ctrl| {
+                let p = at(&d.points, c.a);
+                Point::new(p.x * s.x, p.y * s.y)
+            };
+            let (first, second, whole) = (place(node) - place(from), place(to) - place(node), place(to) - place(from));
+            let turn = first.cross(second).atan2(first.dot(second)).abs().to_degrees();
+            let length = whole.hypot();
+            if length < 1e-6 || turn >= GOES_ON.1 {
+                continue;
+            }
+            let firm = ((GOES_ON.1 - turn) / (GOES_ON.1 - GOES_ON.0)).min(1.0);
+            let along = whole / length;
+            let part = along.dot(first) / length;
+            let terms = [(node, 1.0), (from, part - 1.0), (to, -part)];
+            let terms = terms.into_iter().flat_map(|(c, k)| [(2 * c.a, along.x * k), (2 * c.a + 1, along.y * k)]).collect();
+            rows.push(row(terms, 0.0, PLACE * firm));
+        }
+    }
+    rows
+}
+
 /// The places of the nodes of `d` scaled by `s`, with `shares` of the strokes kept.
 #[allow(clippy::too_many_arguments)]
 fn settle(
@@ -1055,6 +1091,7 @@ fn settle(
         }
     }
     rows.extend(buried(d, em));
+    rows.extend(in_place(d, s, serif));
     let whites: Vec<Row> = found.whites.iter().map(|w| row(across(&w.from, &w.to, w.dir), ROOM * w.length, WHITE)).collect();
     let shape = Shape::new(d.points.len(), rows.iter().chain(&whites).map(|r| r.terms.as_slice()))?;
     let mut held = BTreeSet::new();
@@ -1873,6 +1910,22 @@ mod tests {
         assert_eq!(sizes(wedge), [(60.0, 40.0), (60.0, 40.0)]);
         // Rounded corners of a stem are no feet.
         assert!(sizes("M120 0 L160 0 C171 0 180 9 180 20 L180 600 L100 600 L100 20 C100 9 109 0 120 0 Z").is_empty());
+    }
+
+    #[test]
+    fn the_node_below_a_slanted_top_keeps_its_height_in_every_weight() {
+        // An l, thin and bold: node 8 lies between its slanted top and the right side of the stem.
+        for l in [
+            "M39 0 L39 24 L122 32 L122 688 L15 704 L15 723 L156 742 L165 742 L160 696 L160 32 L243 24 L243 0 Z",
+            "M34 0 L34 48 L117 68 L117 628 L8 668 L8 707 L205 742 L226 742 L216 639 L216 68 L295 48 L295 0 Z",
+        ] {
+            let l = drawn(l);
+            let shares = Shares { upright: 1.3, level: 1.3, serif_length: 1.0, serif_thickness: 1.0 };
+            let kept = keep(&l, &Scaling { shares, ..scaling(1.0, 1.0) }).unwrap();
+            let (was, now) = (l[0].nodes[8].point.y, kept.points[0][8].y);
+            assert!((was - now).abs() <= 5.0, "{was} {now}");
+            assert_eq!(kept.points[0][8].x, kept.points[0][9].x);
+        }
     }
 
     #[test]
