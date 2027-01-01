@@ -416,9 +416,10 @@ impl Session {
         named.next().filter(|_| named.next().is_none())
     }
 
-    /// Whether `link`'s file is another one than that an image of it is fitted to.
+    /// Whether `link`'s file is another one than that an image of it is fitted to. The images of a UFO are its own, and never are.
     pub fn link_changed(&self, link: &Link, facts: &Facts) -> bool {
-        let (Some(now), Ok(font), false) = (&facts.linked, self.font(), link.held) else { return false };
+        let of_ufo = link.held && !link.path.starts_with(PACKED);
+        let (Some(now), Ok(font), false) = (&facts.linked, self.font(), of_ufo) else { return false };
         let first = self.first_seen(link);
         link.uses.iter().any(|one| {
             let image = font.glyph(&one.glyph).and_then(|g| g.layers.iter().find(|l| l.id == one.layer)).and_then(|l| image_at(l, one.spot));
