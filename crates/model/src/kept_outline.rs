@@ -134,6 +134,7 @@ pub(crate) fn kept_shapes(font: &Font, master: &str, shapes: &[Shape], affine: A
         heights: [Some(0.0), height(metric::X_HEIGHT), height(metric::CAP_HEIGHT)].into_iter().flatten().collect(),
         shares: medial::Shares { upright: qa.abs(), level: qd.abs(), serif_length: qa.abs(), serif_thickness: qd.abs() },
         slant: 0.0,
+        stem: None,
     };
     let drawn = keep(&contours, &scaling)?;
     // Placing with `affine` takes these back to `turn` of the drawn places.

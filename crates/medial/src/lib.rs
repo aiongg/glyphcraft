@@ -185,6 +185,9 @@ pub struct Scaling {
     pub shares: Shares,
     /// How far the letter leans to the side for one unit up ([`leaning`]); it leans as much afterwards.
     pub slant: f64,
+    /// How thick the upright strokes of the font are, in units. A thicker dot gets as many units heavier or lighter as they do, both
+    /// ways, and a thinner one its share. Without it every dot gets its share.
+    pub stem: Option<f64>,
 }
 
 /// A drawing scaled, as if about (0, 0).
@@ -1569,7 +1572,9 @@ fn dots(d: &Drawing, em: f64) -> Vec<BTreeSet<usize>> {
 /// `plain` with each dot and comma in its own form and the size `shares` asks for. Sideways it stays around its place in `plain`, with no more
 /// room than the letter has there. What is on the baseline gets higher from there, a comma above it hangs from its top as a quote
 /// does, and any other dot stays around its middle.
-fn drawn_anew(d: &Drawing, marks: &Marks, plain: &[Point], shares: Vec2, em: f64) -> Vec<Point> {
+fn drawn_anew(d: &Drawing, marks: &Marks, plain: &[Point], s: Vec2, shares: Vec2, (em, stem): (f64, Option<f64>)) -> Vec<Point> {
+    // The part of the scaling that is the same both ways: a dot stays as round as it was.
+    let both = s.x.max(s.y).min(1.0).max(s.x.min(s.y));
     let mut x = plain.to_vec();
     let axis = |p: Point, k: usize| if k == 0 { p.x } else { p.y };
     for (k, share) in [(0, shares.x), (1, shares.y)] {
@@ -1578,6 +1583,10 @@ fn drawn_anew(d: &Drawing, marks: &Marks, plain: &[Point], shares: Vec2, em: f64
             places.fold((f64::INFINITY, f64::NEG_INFINITY), |b, v| (b.0.min(v), b.1.max(v)))
         };
         let (low, high) = span(plain, &|_| true);
+        let sized = |size: f64| match stem {
+            Some(stem) => size * both + (shares.x - both) * size.min(stem),
+            None => size * share,
+        };
         for part in &marks.parts {
             let (from, to) = span(&d.points, &|i| part.nodes.contains(&i));
             let (plain_from, plain_to) = span(plain, &|i| part.nodes.contains(&i));
@@ -1586,11 +1595,11 @@ fn drawn_anew(d: &Drawing, marks: &Marks, plain: &[Point], shares: Vec2, em: f64
                 continue;
             }
             let asked = match part.mark {
-                Some(Mark::Dot) => size * share,
-                // Its head gets the share, and the tail is as long as plain scaling makes it.
+                Some(Mark::Dot) => sized(size),
+                // Its head gets heavier as a dot does, and the tail is as long as plain scaling makes it.
                 Some(Mark::Comma(head)) => {
                     let head = head.min(size);
-                    head * share + (size - head) * (plain_to - plain_from) / size
+                    sized(head) + (size - head) * (plain_to - plain_from) / size
                 }
                 _ => continue,
             };
@@ -1731,7 +1740,7 @@ fn joins(drawn: &Drawing, scaled: &Drawing, em: f64) -> BTreeSet<(usize, usize)>
     out
 }
 
-/// The first of the tries `make(part)`, from all of the asked thickness down, that comes out and does not cross itself
+/// The first of the tries `make(part)`, from all of the asked change down, that comes out and does not cross itself
 /// where the plainly scaled drawing does not; else the plain one.
 fn untangled(
     plain: Vec<Contour>,
@@ -1747,8 +1756,8 @@ fn untangled(
     let mut part = 1.0;
     let mut tried: Vec<Vec2> = Vec::new();
     while part > 0.0 {
-        // Thinner than asked, never thinner than plain scaling: the level strokes alone, the upright ones alone, then both.
-        let less = |asked: f64, plain: f64, part: f64| if asked > plain { (asked * part).max(plain) } else { asked };
+        // Nearer to plain scaling than asked, never past it: the level strokes alone, the upright ones alone, then both.
+        let less = |asked: f64, plain: f64, part: f64| if asked > plain { (asked * part).max(plain) } else { plain + (asked - plain) * part };
         for (upright, level) in [(1.0, part), (part, 1.0), (part, part)] {
             let now = Vec2::new(less(asked.x, plain_share.x, upright), less(asked.y, plain_share.y, level));
             if tried.contains(&now) {
@@ -1851,7 +1860,7 @@ pub fn keep(contours: &[Contour], scaling: &Scaling) -> Result<Kept, Error> {
     };
     let mut kept = untangled(plain, &d, scaling.em, s, Vec2::new(shares.upright, shares.level), |now| {
         let shares = Shares { upright: now.x, level: now.y, ..shares };
-        let anew = drawn_anew(&d, &marks, &plain_points, now, scaling.em);
+        let anew = drawn_anew(&d, &marks, &plain_points, s, now, (scaling.em, scaling.stem.filter(|stem| stem.is_finite() && *stem > 0.0)));
         let mut points = settle(&d, &flat, &found, &feet, s, short, shares, (&standing, &marks, &anew, scaling.em))?;
         for &i in &marks.anew {
             if let Some(to) = points.get_mut(i) {
@@ -2022,7 +2031,7 @@ mod tests {
 
     fn scaling(x: f64, y: f64) -> Scaling {
         let shares = Shares { upright: 1.0, level: 1.0, serif_length: 1.0, serif_thickness: 1.0 };
-        Scaling { x, y, em: 1000.0, heights: vec![0.0, 700.0], shares, slant: 0.0 }
+        Scaling { x, y, em: 1000.0, heights: vec![0.0, 700.0], shares, slant: 0.0, stem: None }
     }
 
     fn drawn(svg: &str) -> Vec<Contour> {
@@ -2344,7 +2353,7 @@ mod tests {
         let (dot, high_dot) = (rect(60., 0., 160., 100.), rect(60., 400., 160., 500.));
         let comma = "M60 0 L100 0 L70 -120 L110 -120 L160 0 L160 100 L60 100 Z ";
         // Each box after strokes of 150 %: left, bottom, right, top of every path.
-        let cases: [(&str, String, &[[f64; 4]]); 9] = [
+        let cases: [(&str, String, &[[f64; 4]]); 10] = [
             ("hyphen", rect(50., 250., 350., 330.), &[[50., 230., 350., 350.]]),
             ("underscore", rect(0., -130., 500., -50.), &[[0., -150., 500., -30.]]),
             ("equal", rect(50., 200., 550., 260.) + &rect(50., 400., 550., 460.), &[[50., 185., 550., 275.], [50., 385., 550., 475.]]),
@@ -2353,15 +2362,17 @@ mod tests {
                 rect(50., 0., 550., 80.) + &rect(80., 310., 520., 390.) + &rect(50., 620., 550., 700.),
                 &[[50., 0., 550., 120.], [80., 290., 520., 410.], [50., 580., 550., 700.]],
             ),
-            ("period", dot.clone(), &[[35., 0., 185., 150.]]),
-            ("colon", dot.clone() + &high_dot, &[[35., 0., 185., 150.], [35., 375., 185., 525.]]),
-            ("comma", comma.to_owned(), &[[35., -120., 185., 150.]]),
-            ("i", rect(70., 0., 150., 500.) + &rect(60., 600., 160., 700.), &[[50., 0., 170., 500.], [35., 575., 185., 725.]]),
+            ("period", dot.clone(), &[[40., 0., 180., 140.]]),
+            ("bullet", rect(50., 250., 250., 450.), &[[30., 230., 270., 470.]]),
+            ("colon", dot.clone() + &high_dot, &[[40., 0., 180., 140.], [40., 380., 180., 520.]]),
+            ("comma", comma.to_owned(), &[[40., -120., 180., 140.]]),
+            ("i", rect(70., 0., 150., 500.) + &rect(60., 600., 160., 700.), &[[50., 0., 170., 500.], [40., 580., 180., 720.]]),
             ("quotes", rect(60., 450., 140., 700.) + &rect(260., 450., 340., 700.), &[[40., 450., 160., 700.], [240., 450., 360., 700.]]),
         ];
         let mut heavier = scaling(1.0, 1.0);
         (heavier.shares.upright, heavier.shares.level) = (1.5, 1.5);
         heavier.heights = vec![0.0, 500.0, 700.0];
+        heavier.stem = Some(80.0);
         for (name, svg, boxes) in cases {
             let kept = keep(&drawn(&svg), &heavier).unwrap();
             assert_eq!(kept.points.len(), boxes.len());
@@ -2370,6 +2381,17 @@ mod tests {
                 assert!(got.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1.0), "{name}: {got:?}, not {wanted:?}");
             }
         }
+    }
+
+    /// At a fifth of the thickness the rounded corners take up more than the end of the bar: it gets as thin as they let it.
+    #[test]
+    fn a_bar_with_rounded_corners_gets_lighter() {
+        let bar = "M60 0 L340 0 C346 0 350 4 350 10 L350 55 C350 61 346 65 340 65 L60 65 C54 65 50 61 50 55 L50 10 C50 4 54 0 60 0 Z";
+        let mut lighter = scaling(1.0, 1.0);
+        (lighter.shares.upright, lighter.shares.level) = (0.2, 0.2);
+        let kept = keep(&drawn(bar), &lighter).unwrap();
+        let b = kept.points[0].iter().fold(NO_BOX, |b, p| around(b, [p.x, p.y, p.x, p.y]));
+        assert!(b[3] - b[1] < 40.0 && (b[1] + b[3] - 65.0).abs() < 1.0, "{b:?}");
     }
 
     /// From the cut end of the flag to the far side of the stem is no stroke: kept as one, it takes the flat top's place.

@@ -55,6 +55,7 @@ use super::keep_marks::follow;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
+use glyphcraft_engine_base::stem_width;
 
 /// Most bytes of a suffix.
 const MAX_SUFFIX_BYTES: usize = 64;
@@ -133,6 +134,7 @@ struct MasterCx {
     shares: Shares,
     /// Where serifs stand.
     heights: Vec<f64>,
+    stem: Option<f64>,
 }
 
 impl MasterCx {
@@ -595,7 +597,7 @@ fn keep_strokes(
     }
     if !chosen.is_empty() {
         let em = f64::from(font.units_per_em);
-        let scaling = Scaling { x: m.across, y: m.scale, em, heights: m.heights.clone(), shares: m.shares, slant };
+        let scaling = Scaling { x: m.across, y: m.scale, em, heights: m.heights.clone(), shares: m.shares, slant, stem: m.stem };
         match medial::keep(&chosen, &scaling) {
             Ok(found) => {
                 // A mark without a width of its own stays over its place.
@@ -1268,7 +1270,7 @@ fn add_small_caps(s: &mut Session, v: &Value) -> Result<Value> {
         let across = factor(&p, "width ÷ the capital's", across.unwrap_or(scale))?;
         let (serif_length, serif_thickness) = serif.unwrap_or((across, h));
         let shares = Shares { upright: v, level: h, serif_length, serif_thickness };
-        masters_cx.push(MasterCx { id: m.id.clone(), scale, shift: 0.0, across, shares, heights });
+        masters_cx.push(MasterCx { id: m.id.clone(), scale, shift: 0.0, across, shares, heights, stem: stem_width::of_master(font, m) });
     }
     // Owned copies: the closure outlives the borrow of the font.
     let cps = rules.cps.clone();
@@ -1466,7 +1468,7 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
         let hung = figures.filter(|_| tag == "numr").map(|height| height * (1.0 - scale));
         let shift = given.or_else(|| own.shift(scale)).or(hung).unwrap_or(standard);
         let shares = Shares { upright, level, serif_length, serif_thickness };
-        masters_cx.push(MasterCx { id: m.id.clone(), scale, shift, across, shares, heights });
+        masters_cx.push(MasterCx { id: m.id.clone(), scale, shift, across, shares, heights, stem: stem_width::of_master(font, m) });
     }
     let derived_name = |base: &str| format!("{base}{suffix}");
     run_plans(s, &p, "Add Subscripts / Superscripts", plans, masters_cx, &derived_name, made)

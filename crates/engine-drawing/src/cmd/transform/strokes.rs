@@ -2,6 +2,7 @@
 //! ([`po::medial`]). All places are found from the font as it is, before any layer changes.
 
 use glyphcraft_engine_base::cmd::match_masters::compatible;
+use glyphcraft_engine_base::stem_width;
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_model::shown_metrics;
 
@@ -295,6 +296,7 @@ pub(super) fn plan(
     let step = grid(font);
     let mut out = Plan::default();
     let mut kept_jobs = Vec::with_capacity(jobs.len());
+    let mut stems: HashMap<&str, Option<f64>> = HashMap::new();
     for t in jobs.iter() {
         let r = t.resolve(font)?;
         crate::check_unlocked(r.glyph)?;
@@ -306,7 +308,8 @@ pub(super) fn plan(
         let mut kept = None;
         let mut x = x;
         if !here.is_empty() {
-            let scaling = po::medial::Scaling { x, y, em, heights, shares: strokes.shares, slant };
+            let stem = *stems.entry(r.master.id.as_str()).or_insert_with(|| stem_width::of_master(font, r.master));
+            let scaling = po::medial::Scaling { x, y, em, heights, shares: strokes.shares, slant, stem };
             let made = match &strokes.blend {
                 None => po::medial::keep(&here, &scaling).map_err(|e| e.to_string()),
                 Some(wanted) => {
