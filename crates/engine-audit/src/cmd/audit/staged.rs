@@ -226,6 +226,8 @@ fn start(s: &mut Session, v: &Value) -> Result<Value> {
     call_values(&p, &mut target.settings)?;
     let mut run = read_run(&p, s, &font, &mut target.settings)?;
     run.keeps_cache = true;
+    let facts = surveyed(s, &font)?;
+    run.surveyed = Some(facts);
     let values: BTreeSet<String> = target.settings.values.keys().cloned().collect();
     let raw = Raw::new(&target.settings.ignored, true);
     let mut staged = Staged {
@@ -236,7 +238,7 @@ fn start(s: &mut Session, v: &Value) -> Result<Value> {
         values,
         layer_checks: Vec::new(),
         layer_ids: Vec::new(),
-        context_facts: (None, None, false),
+        context_facts: facts,
         layers: 0,
         examined: 0,
         stage: Stage::Layers,
@@ -248,8 +250,6 @@ fn start(s: &mut Session, v: &Value) -> Result<Value> {
     staged.layer_checks = start_font(&font, 0, &staged.run, &facts, &mut staged.ex, &mut staged.raw);
     staged.layer_ids = layers_of(&font, &staged.run).into_iter().map(|(gi, _, li, _)| (gi, li)).collect();
     staged.layers = staged.layer_ids.len();
-    let ctx = AuditContext::new(&font);
-    staged.context_facts = (ctx.grid_step, ctx.main_curve, ctx.variable);
     if staged.layers == 0 {
         staged.stage = Stage::Source;
     }

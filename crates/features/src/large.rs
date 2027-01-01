@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(kept.len(), MAX_COMPILED_GLYPHS - 1);
         assert!(kept.contains("first") && kept.contains("second"));
 
-        font.glyphs.retain(|g| !g.name.starts_with("u2000"));
+        font.glyphs.retain(|g| !g.name.starts_with("u200"));
         assert_eq!(shaped_with(&font, None, &features(&code)), None, "one compiled font holds them all");
     }
 }

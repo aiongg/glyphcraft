@@ -30,6 +30,7 @@ const NOT_PATHS: &[(&str, &[&str], &str)] = &[
     ("settings.listLanguages", &["font"], "whether to tell what the open font has of each language"),
     ("font.features.addRule", &["input"], "the glyphs a rule replaces"),
     ("font.features.setRule", &["input"], "the glyphs a rule replaces"),
+    ("glyph.addTraced", &["outline"], "the drawing itself, as SVG path data"),
     ("path.nameContour", &["path"], "an outline path's index"),
     ("hint.tt.renderPreview", &["output"], "'outline' or 'bitmap'"),
     ("tables.show", &["path"], "a record path inside a table"),

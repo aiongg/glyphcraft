@@ -58,6 +58,13 @@ impl Raw {
         self.sift(run);
     }
 
+    /// [`Raw::take`] for the font at `fi` whose glyphs are at hand.
+    pub(super) fn take_on(&mut self, font: &Font, fi: usize, findings: &mut Vec<Finding>, run: &Run) {
+        let places = self.places.entry(fi).or_default();
+        findings.iter().for_each(|f| places.note(font, &f.location.glyph));
+        self.take(fi, findings, run);
+    }
+
     /// Takes what `add` puts in the list, findings with the index of their font.
     pub(super) fn take_from(&mut self, run: &Run, add: impl FnOnce(&mut Vec<(usize, Finding)>)) {
         add(&mut self.held);
