@@ -129,11 +129,19 @@ pub fn reads_in(path: &str) -> bool {
 /// Whether the file `path`, which is in the folder and which a save has nothing to write to, is one the font no longer has.
 /// `texts` tells what is the font's among the kerning and the feature code there: a file the user put beside them stays.
 pub fn is_stale(path: &str, texts: &Texts) -> bool {
-    reads(path) && if path.starts_with(KERNING) || path.starts_with(FEATURES) { texts.own.contains(path) } else { path != MAIN }
+    reads(path)
+        && if path.starts_with(KERNING) || path.starts_with(FEATURES) {
+            texts.own.contains(path)
+        } else {
+            path != MAIN && !texts.unread.contains(path)
+        }
 }
 
 /// The folders of [`Texts`] in a font's.
 pub const TEXT_FOLDERS: [&str; 2] = ["kerning", "features"];
+
+/// The folder of the work on pages of scans.
+pub const WORK_FOLDER: &str = "scans";
 
 /// What is in the folders of the kerning and the feature code, by path. The names there come from masters and features, and
 /// so may those a user gives to files.
@@ -143,6 +151,9 @@ pub struct Texts {
     own: BTreeSet<String>,
     /// All others.
     users: BTreeSet<String>,
+    /// The files of [`SCANS`] the font was opened without ([`Texts::with_work`]). They can hold an evening of work, so no save removes one
+    /// or writes over it.
+    unread: BTreeSet<String>,
 }
 
 impl Texts {
@@ -153,7 +164,17 @@ impl Texts {
         let read = Spelled::new(there.iter().map(String::as_str).filter(|path| reads(path)));
         let own: BTreeSet<String> = read.meant(&named).into_values().map(str::to_string).collect();
         there.retain(|path| !own.contains(path));
-        Texts { own, users: there }
+        Texts { own, users: there, unread: BTreeSet::new() }
+    }
+
+    /// Notes which of `files`, those of [`SCANS`], cannot be read or are of no page the `main` file has.
+    pub fn with_work(mut self, main: &[u8], files: &Files) -> Texts {
+        let font = main_font(main);
+        let pages = font.as_ref().and_then(|font| font.get("scans")?.as_array()).map(Vec::as_slice).unwrap_or_default();
+        let ids: HashSet<&str> = pages.iter().filter_map(|page| page.get("id")?.as_str()).collect();
+        let unread = files.keys().filter(|path| page_work(files, path).is_none_or(|(id, _)| !ids.contains(id.as_str())));
+        self.unread = unread.cloned().collect();
+        self
     }
 
     /// Names for the files of a save in `folder`.
@@ -318,7 +339,7 @@ pub fn write(font: &Font, texts: &Texts) -> Result<Files, FormatError> {
     if !bare.bitmap_strikes.is_empty() {
         out.json(STRIKES.into(), &serde_json::to_value(&*std::mem::take(&mut bare.bitmap_strikes)).map_err(encode)?)?;
     }
-    write_scans(&mut bare, &mut out)?;
+    write_scans(&mut bare, texts, &mut out)?;
     let optional = |path: &&String| *path == NOTES || *path == STRIKES || path.starts_with(HELD) || path.starts_with(SCANS);
     let parts: Vec<String> = out.files.keys().filter(optional).cloned().collect();
     let kerning = write_kerning(&mut bare, texts.names(KERNING), &mut out)?;
@@ -367,7 +388,7 @@ fn main_text(header: &[(String, Value)], parts: Vec<String>, font: Value) -> Str
 }
 
 /// Takes the work on pages of scans out of `font`, into a file for each page.
-fn write_scans(font: &mut Font, out: &mut Out) -> Result<(), FormatError> {
+fn write_scans(font: &mut Font, texts: &Texts, out: &mut Out) -> Result<(), FormatError> {
     if font.scans.iter().all(|page| page.work.is_none()) {
         return Ok(());
     }
@@ -382,22 +403,28 @@ fn write_scans(font: &mut Font, out: &mut Out) -> Result<(), FormatError> {
         if let Some(fields) = value.as_object_mut() {
             fields.insert(PAGE_KEY.into(), id.into());
         }
-        out.json(format!("{SCANS}{file}.json"), &value)?;
+        let taken: HashSet<String> = texts.unread.iter().map(|path| folded(path)).collect();
+        let free = |path: &String| !taken.contains(&folded(path)) && !out.files.contains_key(path);
+        let paths = std::iter::once(format!("{SCANS}{file}.json")).chain((2..).map(|n| format!("{SCANS}{file}.{n}.json")));
+        let path = paths.into_iter().find(free).unwrap_or_default();
+        out.json(path, &value)?;
     }
     Ok(())
+}
+
+/// The page and the work a file of [`SCANS`] holds.
+fn page_work(files: &Files, path: &str) -> Option<(String, PageWork)> {
+    let mut value: Value = serde_json::from_str(text(files, path).ok()??).ok()?;
+    let Value::String(id) = value.as_object_mut()?.remove(PAGE_KEY)? else { return None };
+    let work: PageWork = serde_json::from_value(value).ok()?;
+    work.check().is_ok().then_some((id, work))
 }
 
 /// Puts the work of the files of [`SCANS`] on the pages of `font`. A file that cannot be read keeps no font from opening.
 fn read_scans(font: &mut Font, files: &Files, report: &mut Report) {
     let mut bad = Vec::new();
     for path in files.keys().filter(|path| path.starts_with(SCANS)) {
-        let read = || -> Option<(String, PageWork)> {
-            let mut value: Value = serde_json::from_str(text(files, path).ok()??).ok()?;
-            let Value::String(id) = value.as_object_mut()?.remove(PAGE_KEY)? else { return None };
-            let work: PageWork = serde_json::from_value(value).ok()?;
-            work.check().is_ok().then_some((id, work))
-        };
-        let work = read().and_then(|(id, work)| Some((font.scans.iter().position(|page| page.id == id)?, work)));
+        let work = page_work(files, path).and_then(|(id, work)| Some((font.scans.iter().position(|page| page.id == id)?, work)));
         match work {
             Some((at, work)) => {
                 if let Some(page) = Arc::make_mut(&mut font.scans).get_mut(at) {

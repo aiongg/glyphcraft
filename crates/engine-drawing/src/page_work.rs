@@ -42,9 +42,17 @@ pub fn kind_of(work: &PageWork) -> Kind {
     }
 }
 
-/// A label for pages that were read together, by the checksums of their files and their pages; none for a single one.
-pub fn set_of<'a>(pages: impl IntoIterator<Item = (&'a str, usize)>) -> Option<String> {
-    let all: Vec<String> = pages.into_iter().map(|(sum, page)| format!("{sum}#{page}")).collect();
+/// The label of each of the pages that were read together, told by the checksum of its file, its number, and the label it came with from
+/// the font: that one stays, and a new page joins the first of them. None for a single new page. The order of the pages counts for nothing.
+pub fn sets_of<'a>(pages: impl IntoIterator<Item = (&'a str, usize, Option<&'a str>)>) -> Vec<Option<String>> {
+    let pages: Vec<_> = pages.into_iter().collect();
+    let common = pages.iter().filter_map(|(.., set)| *set).min().map(str::to_owned).or_else(|| set_of(&pages));
+    pages.iter().map(|(.., set)| set.map(str::to_owned).or_else(|| common.clone())).collect()
+}
+
+fn set_of(pages: &[(&str, usize, Option<&str>)]) -> Option<String> {
+    let mut all: Vec<String> = pages.iter().map(|(sum, page, _)| format!("{sum}#{page}")).collect();
+    all.sort();
     (all.len() > 1).then(|| crate::links::sum_of(all.join("\n").as_bytes()).chars().take(12).collect())
 }
 
@@ -60,12 +68,12 @@ pub fn place(at: At, size: (u32, u32)) -> Point {
 }
 
 /// What somebody did on the page `scan`. `choices` are those of all letters, whatever page they are on; `outlines` belong to this page.
-/// `None` when there is no such page or the font cannot hold it.
+/// `sum` is the checksum of its file. `None` when there is no such page. [`PageWork::check`] says whether the font can hold it.
 pub fn of(
     reading: &Reading,
     scan: usize,
     script: Script,
-    set: Option<&str>,
+    (set, sum): (Option<&str>, &str),
     choices: impl IntoIterator<Item = Choice>,
     outlines: OutlineWork,
 ) -> Option<PageWork> {
@@ -92,10 +100,11 @@ pub fn of(
         let own = here.filter_map(|place| Some(kept(on_page.to_scan(lines.get(place.1)?.letters.get(place.2)?.bounds.center()), size)));
         letters.insert(choice.name.clone(), Chosen { examples: own.collect(), average: choice.average, name: choice.name });
     }
-    let work = PageWork {
+    Some(PageWork {
         kind: if print { Writing::Print } else { Writing::Handwriting },
         script: script_id(script).to_owned(),
         set: set.map(str::to_owned),
+        sum: Some(sum.to_owned()),
         angle: page.angle,
         invert: page.invert,
         threshold: ink.threshold,
@@ -105,8 +114,7 @@ pub fn of(
         letters: letters.into_values().collect(),
         outlines,
         damaged: false,
-    };
-    work.check().is_ok().then_some(work)
+    })
 }
 
 fn change(repair: &Repair, size: (u32, u32)) -> LetterChange {

@@ -82,8 +82,8 @@ pub struct TracePages {
     adds: bool,
     /// What came of adding them.
     added: Rc<RefCell<Option<Result<(), String>>>>,
-    /// The jobs that bring pages the font keeps into an empty window, while nothing else was done.
-    opens: Option<u64>,
+    /// The first and the last group of jobs that brought pages the font keeps into an empty window, while nothing else was done.
+    opens: Option<(u64, u64)>,
     /// The letter to go to once its page is there.
     back: Option<Back>,
     /// How many of the glyphs will be added, and what that was counted for.
@@ -118,7 +118,7 @@ impl TracePages {
                     let source = Source::of(page);
                     if !page.there {
                         lost.push(page);
-                    } else if !self.state.sheets.iter().any(|sheet| sheet.source.is(&source)) {
+                    } else if !self.state.sheets.iter().map(|sheet| &*sheet.source).chain(&sources).any(|there| there.is(&source)) {
                         sources.push(source);
                     }
                 }
@@ -137,7 +137,8 @@ impl TracePages {
         let begun = sources.first().filter(|_| empty).and_then(|source| bring.of(source)).and_then(|work| page_work::script_of(&work.script));
         let script = begun.or_else(|| self.work.script()).unwrap_or(self.state.script);
         let (fonts, group) = (Fonts::gather(ui, cx, script), self.work.group());
-        self.opens = (empty && only).then_some(group);
+        let first = if empty { Some(group) } else { self.opens.map(|(first, _)| first) };
+        self.opens = first.filter(|_| only).map(|first| (first, group));
         self.fault = lost.first().map(|page| (group, files_in::missing(page)));
         for source in sources {
             self.work.ask_in(Job::Add(source, fonts.clone(), bring.clone()), group);
@@ -174,11 +175,16 @@ impl TracePages {
                     if state.version == self.state.version {
                         continue;
                     }
-                    let first =
-                        if self.opens == Some(done.group) { self.state.sheets.is_empty() } else { self.past.last_group() != Some(done.group) };
+                    let opened = self.opens.is_some_and(|(first, last)| (first..=last).contains(&done.group));
+                    let first = if opened { self.state.sheets.is_empty() } else { self.past.last_group() != Some(done.group) };
                     // Of files added together, the ones that can be read leave the message about another.
                     self.fault.take_if(|(group, _)| *group != done.group);
-                    self.opens.take_if(|group| *group != done.group);
+                    if !opened {
+                        self.opens = None;
+                    }
+                    if let Some(note) = done.note {
+                        self.fault = Some((done.group, note));
+                    }
                     if self.opens.is_none() {
                         self.past.note(self.held(), done.group, done.job.is_heavy());
                     }
@@ -478,7 +484,9 @@ impl TracePages {
             let params = add::params(&self.state, &self.drawn.drawings, &self.outlines, outlines::master(cx, &self.outlines), height);
             let (added, ctx) = (Rc::clone(&self.added), ui.ctx().clone());
             cx.work(move |session, _, stand| {
-                let result = add::run(session, &params).map(|names| {
+                let mut lost = None;
+                let result = add::run(session, &params).map(|(names, not_kept)| {
+                    lost = not_kept;
                     stand.picked = names.into_iter().collect();
                     stand.front = Front::Glyphs;
                     // A filter that hides them is let go of.
@@ -486,7 +494,7 @@ impl TracePages {
                 });
                 *added.borrow_mut() = Some(result);
                 ctx.request_repaint();
-                None
+                lost
             });
         }
     }

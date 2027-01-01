@@ -1978,7 +1978,15 @@ fn folder_texts(path: &Path) -> folder::Texts {
             let names = std::fs::read_dir(path.join(at)).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok());
             there.extend(names.map(|name| format!("{at}/{name}")));
         }
-        folder::Texts::new(&read_file(&path.join(FOLDER_MAIN)).unwrap_or_default(), there)
+        let main = read_file(&path.join(FOLDER_MAIN)).unwrap_or_default();
+        let works = std::fs::read_dir(path.join(folder::WORK_FOLDER)).into_iter().flatten().flatten();
+        let works = works.filter_map(|entry| Some((format!("{}/{}", folder::WORK_FOLDER, entry.file_name().into_string().ok()?), entry.path())));
+        let mut works: UfoFiles =
+            works.filter(|(name, _)| folder::reads(name)).map(|(name, file)| (name, read_file(&file).unwrap_or_default())).collect();
+        works.extend(
+            glyphcraft_format::output::held_under(path).into_iter().filter(|(name, _)| name.starts_with(folder::WORK_FOLDER) && folder::reads(name)),
+        );
+        folder::Texts::new(&main, there).with_work(&main, &works)
     })
 }
 

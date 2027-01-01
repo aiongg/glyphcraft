@@ -11,8 +11,8 @@
 
 use std::sync::Arc;
 
-use serde::de::{Error as _, IgnoredAny};
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::value::RawValue;
 
 use crate::{MAX_COORDINATE, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Shape};
 
@@ -34,6 +34,9 @@ pub struct PageWork {
     /// The same on all pages that were read together: their letters have common averages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub set: Option<String>,
+    /// The checksum of the file when it was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sum: Option<String>,
     /// Degrees, counterclockwise; like the next three only when it was set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub angle: Option<f64>,
@@ -220,8 +223,8 @@ impl PageWork {
         if texts.fold(0usize, |sum, text| sum.saturating_add(text.len())) > MAX_PAGE_TEXT {
             return Err(format!("its texts are longer than {MAX_PAGE_TEXT} bytes"));
         }
-        if !named(&self.script) || self.set.as_deref().is_some_and(|set| !named(set)) {
-            return Err("its script has no name".into());
+        if !named(&self.script) || [&self.set, &self.sum].into_iter().flatten().any(|one| !named(one)) {
+            return Err("its script, its set or its checksum is empty or too long".into());
         }
         let shares = [self.threshold, self.smallest_dot];
         if self.angle.is_some_and(|angle| !(angle.abs() <= 180.0)) || shares.iter().flatten().any(|v| !(0.0..=1.0).contains(v)) {
@@ -256,17 +259,10 @@ impl PageWork {
     }
 }
 
-/// Reads what is there, whatever it is: what is no work within the limits is [`PageWork::damaged`].
+/// Reads what is there, whatever it is: what is no work within the limits is [`PageWork::damaged`]. The text is taken as it stands first,
+/// since a number too large or a nesting too deep would end the reading of the whole font.
 pub(crate) fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Arc<PageWork>>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Read {
-        Work(Box<PageWork>),
-        Other(IgnoredAny),
-    }
-    let work = match Read::deserialize(d).map_err(D::Error::custom)? {
-        Read::Work(work) if work.check().is_ok() => *work,
-        Read::Work(_) | Read::Other(_) => PageWork { damaged: true, ..PageWork::default() },
-    };
-    Ok(Some(Arc::new(work)))
+    let text = Box::<RawValue>::deserialize(d)?;
+    let work = serde_json::from_str::<PageWork>(text.get()).ok().filter(|work| work.check().is_ok());
+    Ok(Some(Arc::new(work.unwrap_or_else(|| PageWork { damaged: true, ..PageWork::default() }))))
 }

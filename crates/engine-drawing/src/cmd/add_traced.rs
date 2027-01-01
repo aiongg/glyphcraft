@@ -113,7 +113,7 @@ pub struct Scanned {
     pub sum: Option<String>,
     /// The first one applied comes first.
     pub adjustments: Vec<AdjustmentKind>,
-    /// What was done on it, for the font to keep.
+    /// What was done on it, for the font to keep. What the font cannot hold ([`PageWork::check`]) is left out, and the reply says so.
     pub work: Option<Arc<PageWork>>,
 }
 
@@ -202,7 +202,6 @@ fn page(v: &Value) -> std::result::Result<Scanned, String> {
         None => None,
         Some(work) => {
             let work: PageWork = serde_json::from_value(work.clone()).map_err(|e| format!("`work`: {e}"))?;
-            work.check().map_err(|why| format!("`work`: {why}"))?;
             Some(Arc::new(work))
         }
     };
@@ -521,6 +520,14 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
         }
     }
 
+    let (mut held, mut not_kept) = (pages.to_vec(), Vec::new());
+    for page in &mut held {
+        if let Some(Err(why)) = page.work.as_ref().map(|work| work.check()) {
+            not_kept.push(json!({"file": page.file, "page": page.page, "reason": why}));
+            page.work = None;
+        }
+    }
+    let pages = held.as_slice();
     // The work on a page none of whose letters comes now still goes to the records the font has of it.
     let works = pages.iter().filter_map(|page| Some((page, page.work.as_ref()?)));
     let works: Vec<_> = works.map(|(page, work)| Ok((stored_path(s, &page.file)?, page.page, work))).collect::<Result<_>>()?;
@@ -617,6 +624,9 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
     });
     if let (Some(folder), Some(reply)) = (folder, reply.as_object_mut()) {
         reply.insert("folder".into(), json!(folder));
+    }
+    if let Some(reply) = reply.as_object_mut().filter(|_| !not_kept.is_empty()) {
+        reply.insert("workNotKept".into(), not_kept.into());
     }
     Ok(reply)
 }

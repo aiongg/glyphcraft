@@ -377,7 +377,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("no letter could be traced"));
     }
     let options = Options { space: rooms.map(|rooms| rooms.space() * x_height), ..options };
-    let set = page_work::set_of(sources.iter().zip(&sums).map(|((_, page, _), sum)| (sum.as_str(), *page)));
+    let sets = page_work::sets_of(sources.iter().zip(&sums).map(|((_, page, _), sum)| (sum.as_str(), *page, None)));
     // The numbers of single letters go with each of their drawings.
     let own_numbers = |scan: usize| -> Vec<OwnOutline> {
         let Some((size, page)) = reading.size(scan).zip(reading.page(scan)) else { return Vec::new() };
@@ -401,7 +401,8 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
             x_height: p.opt_f64("xHeight").ok().flatten(),
             not_in_turn: kind == Kind::Handwriting && !options.in_turn,
         };
-        page_work::of(&reading, scan, script, set.as_deref(), taken.iter().cloned(), outlines).map(Arc::new)
+        let set = sets.get(scan).and_then(Option::as_deref);
+        page_work::of(&reading, scan, script, (set, sums.get(scan)?), taken.iter().cloned(), outlines).map(Arc::new)
     };
     let pages: Vec<Scanned> = sources
         .iter()

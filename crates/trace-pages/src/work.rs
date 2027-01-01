@@ -29,6 +29,8 @@ pub struct Sheet {
     pub unit: f64,
     /// The checksum of its file when it was read.
     pub sum: Arc<str>,
+    /// The label the font has for the pages it was read with.
+    pub set: Option<String>,
     pub small: Arc<ColorImage>,
     picture: Arc<Picture>,
     pub lines: Arc<Vec<Line>>,
@@ -153,6 +155,8 @@ struct Made {
     /// The page to show.
     show: Option<u64>,
     next: Option<Job>,
+    /// What is to be said of it all the same.
+    note: Option<String>,
 }
 
 struct Running {
@@ -167,6 +171,7 @@ pub struct Done {
     pub job: Job,
     pub group: u64,
     pub result: Result<(State, Option<u64>), String>,
+    pub note: Option<String>,
 }
 
 #[derive(Default)]
@@ -290,6 +295,7 @@ impl Work {
             let made = running.made.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
             let made = made.or_else(|| over.then(|| Err("The page could not be read".to_owned())))?;
             let Running { asked: Asked { job, group }, .. } = self.running.take()?;
+            let note = made.as_ref().ok().and_then(|made| made.note.clone());
             let result = made.map(|made| {
                 if let Some(next) = made.next {
                     self.waiting.push_front(Asked { job: next, group });
@@ -297,7 +303,7 @@ impl Work {
                 (made.state, made.show)
             });
             ui.ctx().request_repaint();
-            return Some(Done { job, group, result });
+            return Some(Done { job, group, result, note });
         }
         let asked = self.waiting.pop_front()?;
         let (cancel, made) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
@@ -345,7 +351,7 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
     let version = VERSIONS.fetch_add(1, Ordering::Relaxed);
     state.version = version;
     let mut reading = Reading::clone(&state.reading);
-    let (mut show, mut next) = (None, None);
+    let (mut show, mut next, mut note) = (None, None, None);
     if !matches!(job, Job::Add(..)) {
         state.sheets.iter_mut().for_each(|sheet| sheet.before = None);
     }
@@ -357,12 +363,18 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
         Job::Add(source, fonts, bring) => {
             let named = |why: String| format!("{}: {why}", source.name());
             let Some(scanned) = read::read(source).map_err(named)? else {
-                return Ok(Made { state, show: None, next: None });
+                if bring.only {
+                    return Err(format!("{} is missing", source.name()));
+                }
+                return Ok(Made { state, show: None, next: None, note: None });
             };
             if stop() {
                 return Err(String::new());
             }
             let work = bring.of(source);
+            if work.and_then(|work| work.sum.as_deref()).is_some_and(|sum| *sum != *scanned.sum) {
+                note = Some(format!("{} has changed", source.name()));
+            }
             if let Some(work) = work.filter(|_| state.sheets.is_empty()) {
                 let (kind, script) = (page_work::kind_of(work), page_work::script_of(&work.script).unwrap_or(state.script));
                 if (kind, script) != (reading.kind(), state.script) {
@@ -386,14 +398,15 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
                         reading.restore(scan, before, stop).map_err(|e| named(e.to_string()))?;
                         for (scan, sheet) in state.sheets.iter().enumerate() {
                             if let Some(before) = &sheet.before {
-                                reading.name_as(scan, before);
+                                reading.name_as(scan, before, stop);
                             }
                         }
                     }
                     let id = version;
                     let (name, small, picture) = (source.name().into(), scanned.small, scanned.picture);
                     let (source, unit, sum) = (Arc::new(source.clone()), scanned.unit, scanned.sum);
-                    state.sheets.push(Sheet { id, name, source, unit, sum, small, picture, lines: Arc::default(), drawn: version, before });
+                    let set = work.and_then(|work| work.set.clone());
+                    state.sheets.push(Sheet { id, name, source, unit, sum, set, small, picture, lines: Arc::default(), drawn: version, before });
                     show = Some(id);
                 }
                 // An empty page of a book.
@@ -450,5 +463,5 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
     }
     state.reading = Arc::new(reading);
     state.renew();
-    Ok(Made { state, show, next })
+    Ok(Made { state, show, next, note })
 }

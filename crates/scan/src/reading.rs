@@ -517,15 +517,21 @@ impl Reading {
         }
         next.lay_typed(&here(&next), 3, cancel)?;
         next.name_all_again();
-        next.name_as(scan, before);
+        next.name_as(scan, before, cancel);
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
         *self = next;
         Ok(())
     }
 
     /// Gives the letters of a page the names they had, where nothing was typed. Another page that is read later can name them anew, so
     /// it is done again after that.
-    pub fn name_as(&mut self, scan: usize, before: &Before) {
+    pub fn name_as(&mut self, scan: usize, before: &Before, cancel: &dyn Fn() -> bool) {
         for (at, text) in &before.read {
+            if cancel() {
+                return;
+            }
             let Some(line) = self.line_at(scan, *at) else { continue };
             let Some(l) = self.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line)) else { continue };
             if l.typed.is_some() || text_of(&l.letters) == *text || text.contains(UNKNOWN) {
@@ -539,6 +545,9 @@ impl Reading {
             }
         }
         for (at, name) in &before.names {
+            if cancel() {
+                return;
+            }
             let Some(s) = self.scans.get(scan) else { continue };
             let on_page = s.page.from_scan(*at);
             let found = s.lines.iter().flat_map(|l| l.letters.iter()).find(|letter| letter.bounds.contains(on_page));
