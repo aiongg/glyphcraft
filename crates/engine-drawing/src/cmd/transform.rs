@@ -26,7 +26,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, edit_placed, placed, placed_x};
 use glyphcraft_model::{
     Component, Font, Glyph, Guide, Hint, HoiCurve, Layer, LayerParts, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, RawShape, Shape,
-    Transform, guide_data, hint_place, metric,
+    Transform, guide_data, hint_place, metric, nib,
 };
 use glyphcraft_pathops as po;
 use glyphcraft_tools::Scene;
@@ -513,7 +513,12 @@ fn map_placed(p: &Params, g: &mut Guide, m: Affine) -> Result<()> {
 pub(crate) fn apply(p: &Params, layer: &mut Layer, side: LayerSide, sel: &Selection, m: Affine, step: f64) -> Result<()> {
     check_resolves(p, layer.parts(side), sel)?;
     let width = layer.width;
-    drawing::change_side(layer, side, &mut Moved { p, sel, m, step, width })
+    // A path turns its nib when all of it moves.
+    let moves = |i: usize, n: usize| sel.shapes.contains(&i) || sel.points.contains(&(i, n));
+    let all =
+        |(i, shape): (usize, &Shape)| matches!(shape, Shape::Path(path) if !path.nodes.is_empty() && (0..path.nodes.len()).all(|n| moves(i, n)));
+    let whole = layer.parts(side).shapes.iter().enumerate().filter(|of| all(*of)).map(|(i, _)| i).collect();
+    drawing::change_side(layer, side, &mut Moved { p, sel, m, step, width, whole })
 }
 
 /// Refuses a selection that names something `parts` does not have.
@@ -542,6 +547,8 @@ struct Moved<'a, 'p> {
     m: Affine,
     step: f64,
     width: f64,
+    /// The paths every node of which moves.
+    whole: BTreeSet<usize>,
 }
 
 impl Moved<'_, '_> {
@@ -620,6 +627,14 @@ impl Change for Moved<'_, '_> {
     }
 
     fn stroke(&mut self, _at: PartAt, _size: &mut f64) -> Result<()> {
+        Ok(())
+    }
+
+    /// A path that is moved in part keeps its nib, as a node that is dragged does.
+    fn nib(&mut self, at: PartAt, angle: &mut f64) -> Result<()> {
+        if self.whole.contains(&at.index) {
+            *angle = nib::turned(*angle, self.m);
+        }
         Ok(())
     }
 

@@ -20,6 +20,7 @@ use std::collections::HashSet;
 use glyphcraft_geom::Affine;
 use glyphcraft_plist::{Array, Number, Value};
 
+use crate::nib::{self, Nib};
 use crate::node_width::{self, MAX_NODE_WIDTH};
 use crate::pinned::{PinnedOutlines, draw_as_paths};
 use crate::{Component, Dimension, Extra, Family, Font, Path, Shape, ShapeAttrs, Transform, width_points};
@@ -203,18 +204,30 @@ pub fn place_stroke(path: &mut Path, pen: Affine) {
         pen *= Affine::scale_non_uniform(-1.0, 1.0);
         swap_sides(path);
         mirror_angles(path);
+        if nib::has_one(&path.info.attrs) {
+            let angle = nib::stored(&path.info.attrs).angle;
+            nib::set_angle(&mut path.info.attrs, -angle);
+        }
     }
     let own = node_width::has_any(path);
     let attrs = &mut path.info.attrs;
     // A stroke of changing width has a round pen and no axis-aligned cap.
     let aligned = [attrs.line_cap_start, attrs.line_cap_end].contains(&Some(AXIS_ALIGNED_CAP));
-    let round = own || (height.is_none_or(|h| h == width) && !aligned);
+    let held = nib::drawn(attrs);
+    let round = held.is_plain() && (own || (height.is_none_or(|h| h == width) && !aligned));
     let [a, b, c, d, ..] = pen.as_coeffs();
     let near = |x: f64, y: f64| (x - y).abs() <= SAME_PEN * size;
     let (across, up) = (a.hypot(c), b.hypot(d));
-    let (across, up, rest) = if round && near((a * b + c * d) / size, 0.0) && (!own || near(across, up)) {
+    // A nib that is turned or flat takes a turn and an even scale as its own; a level cut on the stroke would turn with it.
+    let even = near(a, d) && near(b, -c) && (!aligned || own || held.flat || near(b, 0.0));
+    let (across, up, rest) = if !held.is_plain() && even {
+        if !near(b, 0.0) {
+            nib::set(attrs, Nib { angle: nib::turned(held.angle, pen), ..held });
+        }
+        (size, size, None)
+    } else if held.is_plain() && round && near((a * b + c * d) / size, 0.0) && (!own || near(across, up)) {
         (across, up, None)
-    } else if !own && near(b, 0.0) && near(c, 0.0) {
+    } else if held.is_plain() && !own && near(b, 0.0) && near(c, 0.0) {
         (a.abs(), d.abs(), None)
     } else {
         (size, size, Some(Affine::new([a / size, b / size, c / size, d / size, 0.0, 0.0])))

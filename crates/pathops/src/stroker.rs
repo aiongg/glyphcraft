@@ -521,6 +521,18 @@ pub(crate) fn cut_normal(t: Vec2, axis: CapAxis) -> Vec2 {
     if vertical { Vec2::new(1.0, 0.0) } else { Vec2::new(0.0, 1.0) }
 }
 
+/// [`cut_normal`] in a space where the page's level and upright lines run along `axes`: the normal of the cut, and its direction.
+pub(crate) fn cut_line(t: Vec2, axis: CapAxis, [level, upright]: [Vec2; 2]) -> (Vec2, Vec2) {
+    let n = Vec2::new(t.y, -t.x);
+    let vertical = match axis {
+        CapAxis::X => false,
+        CapAxis::Y => true,
+        CapAxis::Auto => n.dot(upright).abs() >= n.dot(level).abs(),
+    };
+    let along = if vertical { upright } else { level };
+    (Vec2::new(along.y, -along.x), along)
+}
+
 /// How far `q` moves along `dir` to reach the line through `through` with normal `normal`;
 /// `None` when `dir` runs along that line.
 pub(crate) fn to_cut(q: Point, dir: Vec2, through: Point, normal: Vec2) -> Option<f64> {

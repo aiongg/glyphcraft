@@ -16,7 +16,7 @@ use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{
     Dimension, Family, Font, Glyph, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, Shape, ShapeAttrs, metric, shown_metrics,
 };
-use glyphcraft_pathops::{Cap, CapAxis, Join, LayerShape, MaskMode, StrokeStyle, composite};
+use glyphcraft_pathops::{Cap, CapAxis, Join, LayerShape, MaskMode, StrokeStyle, Tip, composite};
 
 use crate::{EvalError, Field};
 
@@ -65,9 +65,12 @@ pub fn stroke_style(attrs: &ShapeAttrs) -> Result<Option<StrokeStyle>, String> {
     // No stored position is a centred stroke in every format version.
     let position = number(&attrs.stroke_pos, "stroke position")?.unwrap_or(0.0);
     let cap = |code: Option<u8>| code.and_then(Cap::from_code).unwrap_or_default();
+    let nib = glyphcraft_model::nib::drawn(attrs);
     Ok(Some(StrokeStyle {
         width,
         height,
+        angle: nib.angle,
+        tip: if nib.flat { Tip::Flat } else { Tip::Oval },
         position,
         join: attrs.line_join.and_then(Join::from_code).unwrap_or_default(),
         cap_start: cap(attrs.line_cap_start),

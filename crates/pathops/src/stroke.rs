@@ -2,7 +2,7 @@
 //! (`docs/spec/03a-edit-view-drawing.md` § 17).
 //!
 //! A stroke is a band along the path, `width` across for a horizontal pen and `height` for a
-//! vertical one (an elliptical pen). `position` moves the band sideways: −1 puts it wholly on
+//! vertical one (an elliptical pen), turned by `angle`. `position` moves the band sideways: −1 puts it wholly on
 //! the left of the path direction, 0 centres it, 1 puts it wholly on the right.
 //!
 //! The outline is built from pieces and united with the nonzero rule:
@@ -17,8 +17,9 @@
 //!
 //! A straight end, butt or axis-aligned, also cuts the bands just before it ([`crate::stroke_ends`]).
 //!
-//! The elliptical pen is a round pen in a space squeezed along its longer axis: the pieces are
-//! built there and stretched back, so round joins and caps become elliptical arcs.
+//! The elliptical pen is a round pen in a space squeezed along its longer axis, which an angle turns
+//! first: the pieces are built there and stretched back, so round joins and caps become elliptical arcs.
+//! A flat nib is no ellipse: [`crate::nib`] draws its stroke.
 //!
 //! The offsets, mitres, arcs, cap edges and axis-aligned cuts come from [`crate::stroker`], which
 //! Offset Curve's Make Stroke shares.
@@ -29,10 +30,11 @@ use glyphcraft_geom::{Affine, BezPath, CubicBez, Line, ParamCurve, PathEl, Point
 use kurbo::{ParamCurveArclen, PathSeg};
 
 use crate::contour::unit_roots;
+use crate::nib::{Frame, Tip, flat_outline};
 use crate::stroke_ends::{EndLine, behind, tail};
 use crate::stroke_redraw::without_slivers;
 pub use crate::stroker::MITER_LIMIT;
-use crate::stroker::{Bez, CapShape, Fit, arc, cap_edge, cut_normal, folds, miter_tip, offset_piece, to_cut, turn_stretches, unit};
+use crate::stroker::{Bez, CapShape, Fit, arc, cap_edge, cut_line, folds, miter_tip, offset_piece, to_cut, turn_stretches, unit};
 use crate::{PathOpError, check, union};
 
 /// Widest stroke, in font units, either way.
@@ -194,6 +196,9 @@ pub struct StrokeStyle {
     pub width: f64,
     /// The pen's vertical size, in font units.
     pub height: f64,
+    /// The degrees the pen is turned by, counter-clockwise.
+    pub angle: f64,
+    pub tip: Tip,
     /// −1 wholly left of the path direction, 0 centred, 1 wholly right.
     pub position: f64,
     pub join: Join,
@@ -213,6 +218,8 @@ impl StrokeStyle {
         Self {
             width,
             height: width,
+            angle: 0.0,
+            tip: Tip::Oval,
             position: 0.0,
             join: Join::Miter,
             cap_start: Cap::Butt,
@@ -233,7 +240,7 @@ impl StrokeStyle {
     /// Whether the numbers are ones a stroke can be built from: sizes above 0 and at most
     /// [`MAX_STROKE_WIDTH`], within [`MAX_PEN_RATIO`] of each other, a position from −1 to 1.
     pub fn check(&self) -> Result<(), PathOpError> {
-        if ![self.width, self.height, self.position].iter().all(|v| v.is_finite()) {
+        if ![self.width, self.height, self.position, self.angle].iter().all(|v| v.is_finite()) {
             return Err(PathOpError::NotFinite);
         }
         for (what, v) in [("width", self.width), ("height", self.height)] {
@@ -281,6 +288,9 @@ pub fn stroke_outline(path: &BezPath, style: &StrokeStyle) -> Result<Vec<BezPath
         return Ok(stroke_outline(&(into * path), &plain)?.into_iter().map(|p| back * p).collect());
     }
     let subpaths = subpaths(path)?;
+    if style.tip == Tip::Flat {
+        return flat_outline(&subpaths, style);
+    }
     let pen = Pen::new(style);
     let mut budget = 0usize;
     let mut pieces = Vec::new();
@@ -308,10 +318,10 @@ pub fn stroke_outline(path: &BezPath, style: &StrokeStyle) -> Result<Vec<BezPath
 }
 
 /// One subpath as segments.
-struct Subpath {
-    start: Point,
-    segs: Vec<PathSeg>,
-    closed: bool,
+pub(crate) struct Subpath {
+    pub(crate) start: Point,
+    pub(crate) segs: Vec<PathSeg>,
+    pub(crate) closed: bool,
 }
 
 /// The subpaths of `path`, after checking every coordinate and the segment count. A closed
@@ -367,7 +377,7 @@ fn subpaths(path: &BezPath) -> Result<Vec<Subpath>, PathOpError> {
     Ok(out)
 }
 
-fn path_of(start: Point, segs: &[PathSeg], closed: bool) -> BezPath {
+pub(crate) fn path_of(start: Point, segs: &[PathSeg], closed: bool) -> BezPath {
     let mut p = BezPath::new();
     p.move_to(start);
     for s in segs {
@@ -380,7 +390,7 @@ fn path_of(start: Point, segs: &[PathSeg], closed: bool) -> BezPath {
 }
 
 /// A segment whose points are all one point draws nothing and has no direction.
-fn degenerate(seg: &Bez) -> bool {
+pub(crate) fn degenerate(seg: &Bez) -> bool {
     match *seg {
         Bez::Line(a, b) => a == b,
         Bez::Cubic(c) => c.p0 == c.p1 && c.p0 == c.p2 && c.p0 == c.p3,
@@ -419,7 +429,7 @@ pub(crate) fn right(t: Vec2) -> Vec2 {
 }
 
 /// `p` drawn counter-clockwise, or `None` when it has no area or a point is not finite.
-fn oriented(p: BezPath) -> Option<BezPath> {
+pub(crate) fn oriented(p: BezPath) -> Option<BezPath> {
     let area = p.area();
     if !p.is_finite() || !area.is_finite() || area.abs() < MIN_PIECE_AREA {
         return None;
@@ -486,20 +496,16 @@ pub(crate) struct Pen {
     pub(crate) d1: f64,
     pub(crate) d2: f64,
     tolerance: f64,
+    /// The directions of the page's level and upright lines.
+    axes: [Vec2; 2],
 }
 
 impl Pen {
     pub(crate) fn new(style: &StrokeStyle) -> Self {
-        let (into, back, diameter, squeeze) = if style.width >= style.height {
-            let s = style.height / style.width;
-            (Affine::scale_non_uniform(s, 1.0), Affine::scale_non_uniform(1.0 / s, 1.0), style.height, s)
-        } else {
-            let s = style.width / style.height;
-            (Affine::scale_non_uniform(1.0, s), Affine::scale_non_uniform(1.0, 1.0 / s), style.width, s)
-        };
+        let Frame { into, back, diameter, squeeze, axes } = style.frame();
         let half = diameter / 2.0;
         let centre = style.position * half;
-        Self { into, back, d1: centre - half, d2: centre + half, tolerance: STROKE_TOLERANCE * squeeze }
+        Self { into, back, d1: centre - half, d2: centre + half, tolerance: STROKE_TOLERANCE * squeeze, axes }
     }
 
     fn half(&self) -> f64 {
@@ -708,8 +714,7 @@ impl Pen {
     /// the cut's axis.
     fn cut(&self, end: End, axis: CapAxis) -> Option<Cut> {
         let n = right(end.t);
-        let normal = cut_normal(end.t, axis);
-        let along = Vec2::new(normal.y, normal.x);
+        let (normal, along) = cut_line(end.t, axis, self.axes);
         let cos = n.dot(along).abs();
         if cos <= 1e-9 {
             return None;

@@ -20,7 +20,7 @@ use glyphcraft_color::{AssetStore, ColorError, MAX_SVG_FILE_BYTES, MAX_SVG_PAINT
 use glyphcraft_geom::{Affine, BezPath};
 use glyphcraft_imagery::{ImageFormat, is_turned, sniff};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_OUTLINE_ELEMENTS, Shape};
-use glyphcraft_pathops::{Cap, Join, StrokeStyle, stroke_outline};
+use glyphcraft_pathops::{Cap, Join, StrokeStyle, Tip, stroke_outline};
 
 use super::GlyphOrder;
 use super::crop::{Sheets, shown};
@@ -234,6 +234,8 @@ fn stroke_style(spec: &StrokeSpec) -> StrokeStyle {
     StrokeStyle {
         width: spec.width,
         height: spec.height,
+        angle: spec.nib.angle,
+        tip: if spec.nib.flat { Tip::Flat } else { Tip::Oval },
         position: spec.position,
         join: Join::from_code(spec.join).unwrap_or_default(),
         cap_start: Cap::from_code(spec.cap_start).unwrap_or_default(),
@@ -269,7 +271,7 @@ mod tests {
         }
         let fill = ShapeRef { layer: master.clone(), shapes: vec![0], stroke: None };
         // An outside stroke has no SVG form: it is expanded and filled.
-        let outside = StrokeSpec { width: 20.0, height: 20.0, position: 1.0, cap_start: 0, cap_end: 0, join: 0 };
+        let outside = StrokeSpec { width: 20.0, height: 20.0, position: 1.0, cap_start: 0, cap_end: 0, join: 0, nib: Default::default() };
         let stroke = ShapeRef { layer: master.clone(), shapes: vec![1], stroke: Some(outside) };
         let glyph = |shape, color| Paint::Glyph { shape, paint: Box::new(Paint::Solid(color)) };
         let paint = Paint::Layers(vec![glyph(fill, ColorRef::Palette { index: 0, alpha: 1.0 }), glyph(stroke, ColorRef::Rgba([0.0, 0.0, 1.0, 1.0]))]);

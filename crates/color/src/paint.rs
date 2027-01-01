@@ -38,6 +38,7 @@
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
+use glyphcraft_model::nib::{self, Nib};
 use glyphcraft_model::{Color, Component, Dimension, Extend, Font, Glyph, Gradient, GradientKind, Layer, PaletteEntry, Shape, ShapeAttrs};
 
 use crate::layers::{ColorLayerKind, export_kind};
@@ -143,6 +144,8 @@ pub struct StrokeSpec {
     pub cap_end: u8,
     /// 0 miter, 1 round, 2 bevel, 3 round full.
     pub join: u8,
+    /// The angle and the tip of an oval or flat nib.
+    pub nib: Nib,
 }
 
 /// The fill of a shape on a full-colour layer with neither a fill colour nor a gradient: the
@@ -645,6 +648,7 @@ fn stroke_spec(attrs: &ShapeAttrs) -> Result<Option<StrokeSpec>, String> {
         cap_start: attrs.line_cap_start.unwrap_or(0),
         cap_end: attrs.line_cap_end.unwrap_or(0),
         join: attrs.line_join.unwrap_or(0),
+        nib: nib::drawn(attrs),
     }))
 }
 
@@ -1191,7 +1195,8 @@ mod tests {
         ];
         let (font, g) = glyph_with(|m| vec![colour_layer(m, "c", shapes)]);
         let paint = paint_of(&font, &g).unwrap().unwrap();
-        let spec = |width: f64, position: f64, join: u8| StrokeSpec { width, height: width, position, cap_start: 0, cap_end: 0, join };
+        let spec =
+            |width: f64, position: f64, join: u8| StrokeSpec { width, height: width, position, cap_start: 0, cap_end: 0, join, nib: Nib::default() };
         let expected = Paint::Layers(vec![
             solid("c", vec![0, 1], None, ColorRef::Rgba(RED)),
             Paint::Glyph {

@@ -49,6 +49,7 @@ mod layer_info;
 pub mod link;
 pub mod mark_widths;
 pub mod master_lists;
+pub mod nib;
 pub mod node_width;
 mod noun;
 mod order;

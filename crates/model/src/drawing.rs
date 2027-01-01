@@ -19,7 +19,7 @@
 
 use crate::{
     Anchor, AnchorInfo, Annotation, Background, Component, ComponentInfo, Guide, Hint, Hoi, HoiAxis, HoiCurve, Image, Layer, LayerAttrs, LayerInfo,
-    LayerSide, Node, NodeInfo, Path, PathInfo, RawShape, Shadow, Shape, ShapeAttrs, Transform, node_width, width_points,
+    LayerSide, Node, NodeInfo, Path, PathInfo, RawShape, Shadow, Shape, ShapeAttrs, Transform, nib, node_width, width_points,
 };
 
 /// Where a shape, an anchor, a guide, a hint or an annotation is: its side and its index there.
@@ -66,6 +66,8 @@ pub trait Change {
 
     /// A stroke width or height of a shape. An expression that is no number is not handed over.
     fn stroke(&mut self, at: PartAt, size: &mut f64) -> Result<(), Self::Error>;
+    /// The angle of the nib a shape's stroke is drawn with ([`crate::nib`]), in degrees.
+    fn nib(&mut self, at: PartAt, angle: &mut f64) -> Result<(), Self::Error>;
     /// The blur and the offset of a shape's drop or inner shadow.
     fn shadow(&mut self, at: PartAt, blur: &mut f64, offset: &mut [f64; 2]) -> Result<(), Self::Error>;
 
@@ -178,6 +180,7 @@ pub fn change_attrs<C: Change>(attrs: &mut ShapeAttrs, at: PartAt, change: &mut 
         opacity: _,
         extra: _,
     } = attrs;
+    let has_nib = stroke_height.is_some();
     for size in [stroke_width, stroke_height].into_iter().flatten() {
         let Some(old) = size.number() else { continue };
         let mut new = old;
@@ -190,6 +193,15 @@ pub fn change_attrs<C: Change>(attrs: &mut ShapeAttrs, at: PartAt, change: &mut 
     for shadow in [shadow, shadow_in].into_iter().flatten() {
         let Shadow { blur, color: _, offset } = shadow;
         change.shadow(at, blur, offset)?;
+    }
+    // The angle is among the other entries of the attributes.
+    if has_nib {
+        let old = nib::stored(attrs).angle;
+        let mut new = old;
+        change.nib(at, &mut new)?;
+        if new != old {
+            nib::set_angle(attrs, new);
+        }
     }
     Ok(())
 }

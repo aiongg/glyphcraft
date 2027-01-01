@@ -18,7 +18,7 @@ pub use glyphcraft_engine_base::cmd::attributes_clipboard::*;
 use std::collections::BTreeSet;
 
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Family, LayerParts, MAX_GLYPH_TAGS, MAX_NAME_LEN, Node, Path, Shape, ShapeAttrs};
+use glyphcraft_model::{Family, LayerParts, MAX_GLYPH_TAGS, MAX_NAME_LEN, Node, Path, Shape, ShapeAttrs, nib};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -102,6 +102,7 @@ fn put(to: &mut ShapeAttrs, from: &ShapeAttrs, color: bool) {
     to.line_cap_start = from.line_cap_start;
     to.line_cap_end = from.line_cap_end;
     to.line_join = from.line_join;
+    nib::set(to, nib::stored(from));
     to.fill = from.fill;
     to.mask = from.mask;
     if from.extra.get(Family::Native, CAP_AXIS_KEY).is_some() {

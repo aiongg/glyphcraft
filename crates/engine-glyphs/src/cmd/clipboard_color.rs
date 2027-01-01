@@ -10,7 +10,7 @@ use glyphcraft_hinting::{RemapMode, RemapReport, remap_layer};
 use glyphcraft_io_svg::clipboard::{self, Fragment, FragmentShape};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::kept_outline::is_kept;
-use glyphcraft_model::{Component, Font, Glyph, Layer, LayerAttrs, MAX_COMPONENT_DEPTH, PaletteEntry, Shape, ShapeAttrs};
+use glyphcraft_model::{Component, Font, Glyph, Layer, LayerAttrs, MAX_COMPONENT_DEPTH, PaletteEntry, Shape, ShapeAttrs, nib};
 use serde_json::{Map, Value, json};
 
 use super::paste_scale::PasteScale;
@@ -100,6 +100,7 @@ fn give(to: &mut ShapeAttrs, paint: &ShapeAttrs) {
     to.line_cap_start = paint.line_cap_start;
     to.line_cap_end = paint.line_cap_end;
     to.line_join = paint.line_join;
+    nib::set(to, nib::stored(paint));
     to.shadow = paint.shadow.clone();
     to.shadow_in = paint.shadow_in.clone();
 }

@@ -8,7 +8,7 @@
 
 use std::borrow::Cow;
 
-use glyphcraft_model::{Font, Glyph, Layer, Shape, ShapeAttrs};
+use glyphcraft_model::{Font, Glyph, Layer, Shape, ShapeAttrs, nib};
 
 use crate::layers::{ColorLayerKind, export_kind};
 
@@ -40,7 +40,7 @@ fn attrs_mut(shape: &mut Shape) -> Option<&mut ShapeAttrs> {
 
 /// The part of `attrs` that colors a shape.
 fn colors(a: &ShapeAttrs) -> ShapeAttrs {
-    ShapeAttrs {
+    let mut out = ShapeAttrs {
         fill: a.fill,
         fill_color: a.fill_color,
         gradient: a.gradient.clone(),
@@ -52,7 +52,9 @@ fn colors(a: &ShapeAttrs) -> ShapeAttrs {
         line_cap_end: a.line_cap_end,
         line_join: a.line_join,
         ..ShapeAttrs::default()
-    }
+    };
+    nib::set(&mut out, nib::stored(a));
+    out
 }
 
 fn put(to: &mut ShapeAttrs, from: &ShapeAttrs) {
@@ -66,6 +68,7 @@ fn put(to: &mut ShapeAttrs, from: &ShapeAttrs) {
     to.line_cap_start = from.line_cap_start;
     to.line_cap_end = from.line_cap_end;
     to.line_join = from.line_join;
+    nib::set(to, nib::stored(from));
 }
 
 /// Whether nothing gives this shape a color: it is drawn gray.

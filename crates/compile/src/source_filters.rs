@@ -26,7 +26,7 @@ use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::plist::{Dict, Value};
 use glyphcraft_model::{
     Anchor, Family, Font, GlyphTable, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Metrics, Node, NodeKind, Path,
-    RawShape, ResolvedGlyph, Shape, Target, Transform, hint_place, is_ufo_family, ufo_classes,
+    RawShape, ResolvedGlyph, Shape, Target, Transform, hint_place, is_ufo_family, nib, ufo_classes,
 };
 
 use crate::components_opt::{FILTERS_KEY, FilterEntry, MAX_FILTERS, Scope, filter_entries, filter_key, filter_setting, in_ufo2ft};
@@ -378,6 +378,12 @@ impl Change for Filtered<'_> {
     }
 
     fn stroke(&mut self, _at: PartAt, _size: &mut f64) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    /// Turned with the glyph, whose paths are all transformed.
+    fn nib(&mut self, _at: PartAt, angle: &mut f64) -> Result<(), Infallible> {
+        *angle = nib::turned(*angle, self.by.matrix);
         Ok(())
     }
 

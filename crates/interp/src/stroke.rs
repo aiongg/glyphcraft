@@ -3,9 +3,11 @@
 //!
 //! The width, height and position of matching paths, their nodes' own widths and their width points
 //! interpolate.
-//! Joins, caps, fill and masks are choices, not numbers, and stay the heaviest master's.
+//! The angle of the nib goes the short way round, since a nib looks the same after a half turn.
+//! Joins, caps, fill, the tip of the nib and masks are choices, not numbers, and stay the heaviest master's.
 
 use glyphcraft_geom::Affine;
+use glyphcraft_model::nib::{self, Nib};
 use glyphcraft_model::node_width::{self, MAX_ANGLE, MAX_NODE_WIDTH, MAX_RATE, MIN_RATE, Pen};
 use glyphcraft_model::stroke_scale::{path_pen, set_path_pen};
 use glyphcraft_model::width_points::{self, WidthPoint};
@@ -97,6 +99,7 @@ fn blend_path(sources: &[Source<'_>], out: &mut Path, issues: &mut Issues) {
     issues.differ |= stroked.iter().any(|s| !s);
     let lead_style = style(&lead.info.attrs);
     issues.differ |= sources.iter().zip(&stroked).any(|((p, ..), s)| *s && style(&p.info.attrs) != lead_style);
+    blend_nib(sources, &stroked, lead, out, issues);
 
     // Position: unstroked masters take the lead's, so they do not pull it towards the centre.
     let lead_position = value(&lead.info.attrs.stroke_pos).map(|p| p.unwrap_or(0.0));
@@ -185,6 +188,33 @@ fn blend_path(sources: &[Source<'_>], out: &mut Path, issues: &mut Issues) {
         }
     }
     issues.differ |= !blend_points(sources, out);
+}
+
+/// Writes the nib's angle and tip into `out`. A master that draws an even line, or an oval nib as wide as it is thick, has no
+/// angle to blend: it takes that of the heaviest master that has one.
+fn blend_nib(sources: &[Source<'_>], stroked: &[bool], lead: &Path, out: &mut Path, issues: &mut Issues) {
+    let flat = nib::drawn(&lead.info.attrs).flat;
+    let angled = |attrs: &ShapeAttrs| {
+        let number = |d: &Option<Dimension>| d.as_ref().and_then(Dimension::number);
+        nib::has_one(attrs) && (nib::stored(attrs).flat || number(&attrs.stroke_width) != number(&attrs.stroke_height))
+    };
+    let of: Vec<(Option<f64>, f64)> = sources
+        .iter()
+        .zip(stroked)
+        .map(|((p, x, _), s)| {
+            let attrs = &p.info.attrs;
+            let there = *s && angled(attrs);
+            issues.differ |= *s && nib::drawn(attrs).flat != flat;
+            (there.then(|| nib::drawn(attrs).angle), *x)
+        })
+        .collect();
+    let heaviest = of.iter().filter_map(|(angle, x)| Some(((*angle)?, *x))).max_by(|a, b| a.1.total_cmp(&b.1));
+    let angle = heaviest.map_or(0.0, |(first, _)| {
+        let sum: f64 = of.iter().map(|(angle, x)| x * angle.map_or(first, |a| first + nib::half_turn(a - first))).sum();
+        // Of a sum of weights that is not exactly 1, or of an extrapolation.
+        if sum.is_finite() { nib::half_turn(snap(sum)) } else { first }
+    });
+    nib::set(&mut out.info.attrs, Nib { angle, flat });
 }
 
 fn add_pen(sum: Pen, x: f64, p: Pen) -> Pen {

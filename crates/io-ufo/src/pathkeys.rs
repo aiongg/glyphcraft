@@ -9,7 +9,7 @@
 //! The dictionary uses the `.glyphs` attribute names: `strokeWidth`, `strokeHeight` and
 //! `strokePos` (a number, or text for an expression; the position in the model's −1 to 1
 //! convention), `lineCapStart`, `lineCapEnd`, `lineJoin` and `mask` (the stored codes),
-//! `lineCapAxis` (the forced axis of an axis-aligned cap), `maskMode` (`intersect` for an
+//! `lineCapAxis` (the forced axis of an axis-aligned cap), `nibAngle` (degrees) and `nibTip` (`flat`), `maskMode` (`intersect` for an
 //! intersecting mask: a UFO does not record the `.glyphs` version that decides what `mask` 2
 //! means, so the mode is written out; reading it gives the path the native `maskMode` entry), `fill`, `reversePaths`, `hidden` and
 //! `locked` (written when true), `fillColor` and `strokeColor` (red, green, blue and alpha from 0
@@ -21,7 +21,7 @@
 //! The key is written only when a path has something to keep, and read only when it has one
 //! dictionary per contour, each with known keys of the right type; otherwise it stays user data.
 
-use glyphcraft_model::{Color, ColorLabel, Dimension, ExtraEntry, Family, Path, Shape, ShapeAttrs};
+use glyphcraft_model::{Color, ColorLabel, Dimension, ExtraEntry, Family, Path, Shape, ShapeAttrs, nib};
 use glyphcraft_plist::{Dict, Num, Str, Value};
 
 use crate::glyphkeys::{array, dict, int, number, string};
@@ -95,6 +95,7 @@ pub(crate) fn attrs_dict(a: &ShapeAttrs, locked: bool, glyphs_version: u32) -> V
     if let Some(axis) = a.extra.get(Family::Native, CAP_AXIS).and_then(Value::as_str) {
         e.push((CAP_AXIS, string(axis)));
     }
+    e.extend(nib::entries(&a.extra).map(|(key, v)| (key, v.clone())));
     if intersects(a, glyphs_version) {
         e.push((MASK_MODE, string("intersect")));
     }
@@ -119,7 +120,7 @@ pub(crate) fn attrs_dict(a: &ShapeAttrs, locked: bool, glyphs_version: u32) -> V
 
 /// Whether the key keeps this entry of a shape's extra.
 fn held(x: &ExtraEntry) -> bool {
-    x.family == Family::Native && [CAP_AXIS, MASK_MODE].contains(&x.key.as_str()) && x.value.as_str().is_some()
+    x.family == Family::Native && ([CAP_AXIS, MASK_MODE].contains(&x.key.as_str()) && x.value.as_str().is_some() || nib::is_value(&x.key, &x.value))
 }
 
 /// The attributes the key has no form for, alone: the gradient, the shadows and the other stored
@@ -239,6 +240,7 @@ pub(crate) fn read_dict(d: &Dict) -> Option<(bool, ShapeAttrs)> {
                 mode @ ("intersect" | "subtract") => a.extra.insert(Family::Native, MASK_MODE, Value::String(Str::new(mode))),
                 _ => return None,
             },
+            key @ (nib::ANGLE_KEY | nib::TIP_KEY) if nib::is_value(key, v) => a.extra.insert(Family::Native, key, v.clone()),
             "fill" => a.fill = v.as_bool()?,
             "reversePaths" => a.reverse_paths = v.as_bool()?,
             "hidden" => a.hidden = v.as_bool()?,

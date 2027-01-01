@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::width_law::Span;
 use glyphcraft_geom::{BezPath, CubicBez, Line, ParamCurve, PathEl, PathSeg, Point, QuadBez};
+use glyphcraft_model::nib::{self, Nib};
 use glyphcraft_model::stroke_scale::{path_pen, set_path_pen};
 use glyphcraft_model::width_points::{self, Run, WidthPoint};
 use glyphcraft_model::{Node, NodeKind, Path, node_width};
@@ -151,6 +152,7 @@ pub(crate) fn path_of(contour: &BezPath, template: &Path) -> Option<Path> {
     path.info = template.info.clone();
     path.info.attrs.stroke_width = None;
     path.info.attrs.stroke_height = None;
+    nib::set(&mut path.info.attrs, Nib::default());
     path.info.attrs.reverse_paths = false;
     set_path_pen(&mut path.info.attrs, None);
     path.info.tidy();

@@ -7,10 +7,11 @@ pub use glyphcraft_compile::drawing::{
 };
 
 use glyphcraft_geom::{BezPath, Point, Vec2, round_point};
+use glyphcraft_model::nib::{self, Nib};
 use glyphcraft_model::{Family, Node, NodeKind, Path, ShapeAttrs};
 use glyphcraft_pathops::{PathOpError, QUADRATIC_TOLERANCE, SMOOTH_MAX_DEGREES, contours_from_bez, make_quadratic};
 
-/// Removes every stroke attribute: sizes, position, caps, join, fill and the forced cap axis.
+/// Removes every stroke attribute: sizes, position, caps, join, fill, nib and the forced cap axis.
 pub fn clear_stroke(attrs: &mut ShapeAttrs) {
     attrs.stroke_width = None;
     attrs.stroke_height = None;
@@ -20,6 +21,7 @@ pub fn clear_stroke(attrs: &mut ShapeAttrs) {
     attrs.line_join = None;
     attrs.fill = false;
     attrs.extra.remove(Family::Native, CAP_AXIS_KEY);
+    nib::set(attrs, Nib::default());
 }
 
 /// [`clear_stroke`] of a stroke that became an outline: where only the stroke was painted, its color is that of the outline.

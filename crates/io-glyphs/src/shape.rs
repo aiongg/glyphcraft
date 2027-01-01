@@ -27,7 +27,7 @@
 
 use glyphcraft_model::{
     Alignment, Anchor, AnchorInfo, Component, ComponentInfo, Dimension, Family, GradientKind, Hoi, MAX_PART_PROPERTIES, Node, NodeInfo, NodeKind,
-    Orientation, Path, PathInfo, Rare, Shape, ShapeAttrs, SmartValue, Transform, UserData,
+    Orientation, Path, PathInfo, Rare, Shape, ShapeAttrs, SmartValue, Transform, UserData, nib,
 };
 use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
 
@@ -723,10 +723,10 @@ pub(crate) fn settle_attrs(w: &mut ShapeAttrs, r: &mut ShapeAttrs, version: u32)
 /// version 4 (written as smooth), node locks and orientations and drawing attributes in
 /// version 2, the version 4 paint attributes version 3 lacks, and the nodes' higher-order
 /// interpolation data before version 4. No version has a key for the forced axis of an
-/// axis-aligned cap, and only version 4 says that a mask intersects: for paths the layer user
-/// data keeps both (the `path_attributes` module), in the versions that have path attributes.
+/// axis-aligned cap or for a nib, and only version 4 says that a mask intersects: for paths the layer user
+/// data keeps them (the `path_attributes` module), in the versions that have path attributes.
 pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version: u32) -> Vec<String> {
-    let mut counts = [0usize; 13];
+    let mut counts = [0usize; 14];
     let shapes =
         glyphs.iter().flat_map(|g| g.layers.iter()).flat_map(|l| l.shapes.iter().chain(l.info.background.iter().flat_map(|b| b.shapes.iter())));
     for s in shapes {
@@ -739,6 +739,7 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         let kept = matches!(s, Shape::Path(_)) && version >= 3;
         if let Some(a) = attrs.filter(|_| !kept) {
             counts[11] += usize::from(a.extra.get(Family::Native, CAP_AXIS).is_some());
+            counts[13] += usize::from(!nib::stored(a).is_plain());
             counts[12] +=
                 usize::from(a.mask.is_some_and(|m| m != 0) && a.extra.get(Family::Native, MASK_MODE).and_then(Value::as_str) == Some("intersect"));
         }
@@ -800,6 +801,7 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         } else {
             "intersecting masks, which read back as subtracting masks"
         },
+        "the nibs of strokes",
     ];
     let mut out: Vec<String> = what.iter().zip(counts).filter(|(_, n)| *n > 0).map(|(w, n)| format!("{w} ({n})")).collect();
     // Version 3 has no radii at all, which the counts above report.

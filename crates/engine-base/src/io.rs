@@ -30,7 +30,7 @@ use glyphcraft_geom::parallel::{Failure, map};
 use glyphcraft_io_ufo::ufo::FilesFrom;
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
+use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat, nib};
 use serde_json::{Value, json};
 
 use crate::cmd::file_io::resolved;
@@ -1007,7 +1007,7 @@ pub fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     let none = |_: &glyphcraft_model::ExtraEntry| false;
     // Path data that the format's own writer either keeps or names in its loss report.
     let native = |e: &glyphcraft_model::ExtraEntry, keys: &[&str]| e.family == Family::Native && keys.contains(&e.key.as_str());
-    let drawn = |e: &glyphcraft_model::ExtraEntry| native(e, &[CAP_AXIS_KEY, MASK_MODE_KEY]);
+    let drawn = |e: &glyphcraft_model::ExtraEntry| native(e, &[CAP_AXIS_KEY, MASK_MODE_KEY, nib::ANGLE_KEY, nib::TIP_KEY]);
     count(&font.extra, &own);
     font.metrics.iter().for_each(|m| count(&m.extra, &own));
     font.masters.iter().for_each(|m| count(&m.extra, &own));

@@ -10,6 +10,8 @@
 //! - a corner that turns left in one source and right in another has a wedge for each side, and
 //!   each source draws one of them at the node.
 //!
+//! A flat nib has a plan of its own ([`crate::nib`]).
+//!
 //! The contours overlap and are not united: their union is the stroke [`crate::stroke_outline`]
 //! draws. Each is wound counter-clockwise by construction, in every source alike, so the overlaps
 //! fill under the nonzero rule. Each ends with a segment that returns to its start.
@@ -19,14 +21,15 @@ use std::f64::consts::PI;
 use glyphcraft_geom::{Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveNearest, PathEl, Point, QuadBez, Shape, Vec2};
 use kurbo::{ParamCurveArclen, PathSeg};
 
+use crate::nib::{FlatNib, Frame, Tip, sweep};
 use crate::stroke::{
     ARCLEN_ACCURACY, Cap, JOIN_GAP, Join, MAX_CAP_SLANT, MAX_FILLET_TAN, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, STROKE_TOLERANCE, StrokeStyle, right,
     straighten,
 };
-use crate::stroker::{Bez, cut_normal, fit, miter_tip, tangent, to_cut};
+use crate::stroker::{Bez, cut_line, fit, miter_tip, tangent, to_cut};
 use glyphcraft_geom::width_law::Span;
 
-use crate::thickness::{Widths, check_spans, turned};
+use crate::thickness::{Widths, check_spans, scaled, turned};
 use crate::{MAX_SEGMENTS, PathOpError, check};
 
 /// Most sources one stroke is built for at once.
@@ -81,23 +84,30 @@ pub fn stroke_outlines_compatible(sources: &[StrokeSource<'_>]) -> Result<Vec<Ve
         return Ok(drawn.into_iter().zip(&moved).map(|(paths, (_, back, _))| paths.into_iter().map(|p| *back * p).collect()).collect());
     }
     let variable = sources.iter().any(|s| s.widths.iter().any(Option::is_some));
+    let flat = first.style.tip == Tip::Flat;
     let mut parsed = Vec::with_capacity(sources.len());
     let mut total = 0usize;
     for source in sources {
         source.style.check()?;
         check_spans(source.spans)?;
         let (a, b) = (&source.style, &first.style);
-        if a.join != b.join {
+        if a.tip != b.tip {
+            return Err(invalid("the nib is oval in one source and flat in another"));
+        }
+        if flat && variable {
+            return Err(invalid("a flat nib cannot have widths of its own at nodes in several sources"));
+        }
+        if !flat && a.join != b.join {
             return Err(invalid("the stroke joins differ between the sources"));
         }
-        if a.cap_start != b.cap_start || a.cap_end != b.cap_end {
+        if !flat && (a.cap_start != b.cap_start || a.cap_end != b.cap_end) {
             return Err(invalid("the stroke caps differ between the sources"));
         }
         if a.fill != b.fill {
             return Err(invalid("the stroke fill differs between the sources"));
         }
-        // The stroke of changing width has a round pen, no inner fillet and three caps.
-        let uniform_only = a.height != a.width
+        // The stroke of changing width has a round pen unless its nib is turned, no inner fillet and three caps.
+        let uniform_only = (a.height != a.width && a.angle == 0.0)
             || a.join == Join::RoundFull
             || [a.cap_start, a.cap_end].iter().any(|c| matches!(c, Cap::RoundInset | Cap::AxisAligned));
         if variable && uniform_only && !source.widths.iter().any(Option::is_some) {
@@ -312,6 +322,23 @@ fn stroke_subpath(sources: &[StrokeSource<'_>], subs: &[&Subpath], variable: boo
         return Ok(());
     }
 
+    let Some(style) = sources.first().map(|s| s.style) else { return Ok(()) };
+    if style.tip == Tip::Flat {
+        let page = vec![Affine::IDENTITY; sources.len()];
+        let pieces = |r: &Vec<(PathSeg, usize, usize)>| kept.iter().filter_map(|&i| r.get(i).map(|(seg, _, _)| one_piece(*seg))).collect();
+        let paths: Vec<Vec<Bez>> = raw.iter().map(pieces).collect();
+        // A flat nib looks the same after a half turn: its corners go with the nearest ones of the first source.
+        let near = |angle: f64| style.angle + (angle - style.angle + 90.0).rem_euclid(180.0) - 90.0;
+        let nibs: Vec<FlatNib> = sources.iter().map(|s| FlatNib::new(&StrokeStyle { angle: near(s.style.angle), ..s.style })).collect();
+        for contour in sweep(&paths, &nibs) {
+            out.add(contour, &page)?;
+        }
+        if closed && style.fill {
+            out.add(fill_pieces(&raw, &kept), &page)?;
+        }
+        return Ok(());
+    }
+
     let mut list = Vec::with_capacity(sources.len());
     for (source, raw) in sources.iter().zip(&raw) {
         list.push(prepare(source, raw, &kept, closed, variable)?);
@@ -319,7 +346,6 @@ fn stroke_subpath(sources: &[StrokeSource<'_>], subs: &[&Subpath], variable: boo
     // A segment is drawn with straight edges only when it is a line in every source.
     let straight: Vec<bool> = (0..kept.len()).map(|i| list.iter().all(|s| s.segs.get(i).is_some_and(|g| g.line && g.from == g.to))).collect();
     let back: Vec<Affine> = list.iter().map(|s| s.back).collect();
-    let Some(style) = sources.first().map(|s| s.style) else { return Ok(()) };
 
     let n = kept.len();
     for i in 0..n {
@@ -350,35 +376,48 @@ fn stroke_subpath(sources: &[StrokeSource<'_>], subs: &[&Subpath], variable: boo
         }
     }
     if closed && style.fill {
-        let straight_raw: Vec<bool> = kept.iter().map(|&i| raw.iter().all(|r| matches!(r.get(i), Some((PathSeg::Line(_), _, _))))).collect();
-        let mut pieces: Vec<Vec<Bez>> = raw
-            .iter()
-            .map(|r| {
-                kept.iter()
-                    .zip(&straight_raw)
-                    .filter_map(|(&i, &line)| {
-                        let (s, _, _) = r.get(i)?;
-                        Some(if line { Bez::Line(s.start(), s.end()) } else { Bez::Cubic(s.to_cubic()) })
-                    })
-                    .collect()
-            })
-            .collect();
-        // The first source's direction decides for all, so that points keep corresponding.
-        let area: f64 = pieces.first().map_or(0.0, |p| {
-            let mut path = BezPath::new();
-            if let Some(first) = p.first() {
-                path.move_to(first.start());
-                p.iter().for_each(|b| b.push_to(&mut path));
-                path.close_path();
-            }
-            path.area()
-        });
-        if area < 0.0 {
-            pieces = pieces.iter().map(|p| reversed(p)).collect();
-        }
-        out.add(pieces, &vec![Affine::IDENTITY; sources.len()])?;
+        out.add(fill_pieces(&raw, &kept), &vec![Affine::IDENTITY; sources.len()])?;
     }
     Ok(())
+}
+
+/// `seg` as one piece: a straight curve that runs past its ends and back is the line between them.
+fn one_piece(seg: PathSeg) -> Bez {
+    match straighten(seg, STROKE_TOLERANCE).as_slice() {
+        [Bez::Cubic(c)] => Bez::Cubic(*c),
+        _ => Bez::Line(seg.start(), seg.end()),
+    }
+}
+
+/// The closed path itself, counter-clockwise, as each source draws it.
+fn fill_pieces(raw: &[Vec<(PathSeg, usize, usize)>], kept: &[usize]) -> Vec<Vec<Bez>> {
+    let straight_raw: Vec<bool> = kept.iter().map(|&i| raw.iter().all(|r| matches!(r.get(i), Some((PathSeg::Line(_), _, _))))).collect();
+    let mut pieces: Vec<Vec<Bez>> = raw
+        .iter()
+        .map(|r| {
+            kept.iter()
+                .zip(&straight_raw)
+                .filter_map(|(&i, &line)| {
+                    let (s, _, _) = r.get(i)?;
+                    Some(if line { Bez::Line(s.start(), s.end()) } else { Bez::Cubic(s.to_cubic()) })
+                })
+                .collect()
+        })
+        .collect();
+    // The first source's direction decides for all, so that points keep corresponding.
+    let area: f64 = pieces.first().map_or(0.0, |p| {
+        let mut path = BezPath::new();
+        if let Some(first) = p.first() {
+            path.move_to(first.start());
+            p.iter().for_each(|b| b.push_to(&mut path));
+            path.close_path();
+        }
+        path.area()
+    });
+    if area < 0.0 {
+        pieces = pieces.iter().map(|p| reversed(p)).collect();
+    }
+    pieces
 }
 
 fn reversed(piece: &[Bez]) -> Vec<Bez> {
@@ -390,19 +429,13 @@ fn reversed(piece: &[Bez]) -> Vec<Bez> {
 fn prepare(source: &StrokeSource<'_>, raw: &[(PathSeg, usize, usize)], kept: &[usize], closed: bool, variable: bool) -> Result<Source, PathOpError> {
     let style = &source.style;
     // The pen: round, in a space squeezed along the longer axis of an elliptical one.
-    let (into, back, diameter, squeeze) = if variable {
-        (Affine::IDENTITY, Affine::IDENTITY, style.width, 1.0)
-    } else if style.width >= style.height {
-        let s = style.height / style.width;
-        (Affine::scale_non_uniform(s, 1.0), Affine::scale_non_uniform(1.0 / s, 1.0), style.height, s)
-    } else {
-        let s = style.width / style.height;
-        (Affine::scale_non_uniform(1.0, s), Affine::scale_non_uniform(1.0, 1.0 / s), style.width, s)
-    };
+    let Frame { into, back, diameter, squeeze, axes } = if variable { style.frame_of_widths() } else { style.frame() };
     let tolerance = STROKE_TOLERANCE * squeeze;
     let half = diameter / 2.0;
+    // Widths are stated in the page's units, for the nib's whole width.
+    let share = diameter / style.width;
     let default = [half * (style.position - 1.0), half * (style.position + 1.0)];
-    let edges = |knot: usize| source.widths.get(knot).copied().flatten().map_or(default, |[l, r]| [-l, r]);
+    let edges = |knot: usize| source.widths.get(knot).copied().flatten().map_or(default, |[l, r]| [-l * share, r * share]);
 
     let mut curves = Vec::with_capacity(kept.len());
     for &i in kept {
@@ -414,7 +447,7 @@ fn prepare(source: &StrokeSource<'_>, raw: &[(PathSeg, usize, usize)], kept: &[u
             [Bez::Cubic(c)] => (*c, false),
             _ => (line_cubic(seg.start(), seg.end()), true),
         };
-        curves.push((c, line, edges(a), edges(b), source.spans.get(b).copied().flatten()));
+        curves.push((c, line, edges(a), edges(b), source.spans.get(b).copied().flatten().map(|s| scaled(s, share))));
     }
 
     // The part of each segment that is left after the ends are shortened.
@@ -430,7 +463,7 @@ fn prepare(source: &StrokeSource<'_>, raw: &[(PathSeg, usize, usize)], kept: &[u
             *trim = match cap {
                 Cap::RoundInset => half,
                 Cap::AxisAligned => {
-                    match end.and_then(|(p, t, [d1, d2])| slant(t, style).map(|(normal, s)| (p + right(t) * ((d1 + d2) / 2.0), normal, s))) {
+                    match end.and_then(|(p, t, [d1, d2])| slant(t, style, axes).map(|(normal, s)| (p + right(t) * ((d1 + d2) / 2.0), normal, s))) {
                         Some((m, normal, s)) => {
                             *cut = Some((m, normal));
                             half * s
@@ -508,10 +541,10 @@ fn prepare(source: &StrokeSource<'_>, raw: &[(PathSeg, usize, usize)], kept: &[u
 
 /// The cut of an axis-aligned cap for a path that ends in direction `t`: the cut's normal and the
 /// slant against a butt cut, or `None` for a butt end.
-fn slant(t: Vec2, style: &StrokeStyle) -> Option<(Vec2, f64)> {
+fn slant(t: Vec2, style: &StrokeStyle, axes: [Vec2; 2]) -> Option<(Vec2, f64)> {
     let n = right(t);
-    let normal = cut_normal(t, style.cap_axis);
-    let cos = n.dot(Vec2::new(normal.y, normal.x)).abs();
+    let (normal, along) = cut_line(t, style.cap_axis, axes);
+    let cos = n.dot(along).abs();
     if cos <= 1e-9 {
         return None;
     }

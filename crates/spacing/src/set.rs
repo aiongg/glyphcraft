@@ -293,6 +293,11 @@ impl<K: Fn(Reference) -> bool> drawing::Change for Sideways<K> {
         Ok(())
     }
 
+    /// A size or a move does not turn it.
+    fn nib(&mut self, _at: PartAt, _angle: &mut f64) -> Moved {
+        Ok(())
+    }
+
     fn shadow(&mut self, _at: PartAt, _blur: &mut f64, _offset: &mut [f64; 2]) -> Moved {
         Ok(())
     }

@@ -13,14 +13,16 @@
 //! | Each end of an open path | Butt (none), round (a half disk across the band) or square |
 //! | A closed path with `fill` | The path itself |
 //!
-//! The pen is round: the stroke height is not used once widths vary. The edge curves are cubic
+//! The pen is round where the nib is level: its height is not used once widths vary. A turned oval nib keeps its shape and a
+//! flat one too ([`crate::nib`]): they grow and shrink as their width does. The edge curves are cubic
 //! Hermite pieces through points of the exact edge, split until they lie within
 //! [`STROKE_TOLERANCE`] of it.
 
 use glyphcraft_geom::width_law::{Span, Station};
-use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Shape, Vec2};
+use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Shape, Vec2};
 use kurbo::ParamCurveDeriv;
 
+use crate::nib::{FlatNib, Frame, Tip, swelling};
 use crate::stroke::{Cap, Join, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle};
 use crate::stroke_redraw::without_slivers;
 use crate::stroker::{FOLD_SAMPLES, arc, turn_stretches};
@@ -61,6 +63,15 @@ impl Seg {
         Station { sides: [l0 + (l1 - l0) * t, r0 + (r1 - r0) * t], angle: 0.0 }
     }
 
+    /// The segment in the space `into` leads to, its widths `share` times as large.
+    fn within(&self, into: Affine, share: f64) -> Self {
+        if into == Affine::IDENTITY {
+            return *self;
+        }
+        let [from, to] = [self.from, self.to].map(|w| w.map(|w| w * share));
+        Self { c: into * self.c, from, to, span: self.span.map(|s| scaled(s, share)) }
+    }
+
     fn part(&self, a: f64, b: f64) -> Self {
         Self { c: self.c.subsegment(a..b), from: self.station(a).sides, to: self.station(b).sides, span: self.span.map(|s| s.part(a, b)) }
     }
@@ -73,6 +84,12 @@ pub(crate) fn turned(v: Vec2, degrees: f64) -> Vec2 {
     }
     let (sin, cos) = degrees.to_radians().sin_cos();
     Vec2::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos)
+}
+
+/// `span` with its widths `by` times as large.
+pub(crate) fn scaled(span: Span, by: f64) -> Span {
+    let station = |s: Station| Station { sides: s.sides.map(|w| w * by), ..s };
+    Span { from: station(span.from), to: station(span.to), ..span }
 }
 
 struct Subpath {
@@ -118,25 +135,40 @@ pub fn stroke_outline_spans(
     let subpaths = subpaths(path, &at, spans)?;
     let mut budget = MAX_SEGMENTS;
     let mut pieces = Vec::new();
+    let flat = (style.tip == Tip::Flat).then(|| FlatNib::new(style));
+    let frame = style.frame_of_widths();
+    let Frame { into, back, .. } = frame;
+    let share = frame.diameter / style.width;
+    let tolerance = STROKE_TOLERANCE * frame.squeeze;
     for sub in &subpaths {
-        for seg in &sub.segs {
-            pieces.extend(band(seg, &mut budget)?);
+        if let Some(nib) = &flat {
+            for seg in &sub.segs {
+                pieces.extend(swelling(&seg.c, &|t| seg.station(t).sides.iter().sum::<f64>() / style.width, nib, &mut budget)?);
+            }
+            if sub.closed && style.fill {
+                pieces.push(sub.outline.clone());
+            }
+            continue;
         }
-        let count = sub.segs.len();
+        let segs: Vec<Seg> = sub.segs.iter().map(|seg| seg.within(into, share)).collect();
+        for seg in &segs {
+            pieces.extend(band(seg, back, tolerance, &mut budget)?);
+        }
+        let count = segs.len();
         let joins = if sub.closed { count } else { count.saturating_sub(1) };
         for i in 0..joins {
-            if let (Some(a), Some(b)) = (sub.segs.get(i), sub.segs.get((i + 1) % count.max(1))) {
-                pieces.extend(join(a, b, style.join));
+            if let (Some(a), Some(b)) = (segs.get(i), segs.get((i + 1) % count.max(1))) {
+                pieces.extend(join(a, b, style.join, tolerance).map(|p| back * p));
             }
         }
         if !sub.closed
-            && let (Some(first), Some(last)) = (sub.segs.first(), sub.segs.last())
+            && let (Some(first), Some(last)) = (segs.first(), segs.last())
         {
             if let Some(t) = tangent(&first.c, 0.0) {
-                pieces.extend(cap(first.c.p0, t, -t, first.station(0.0), style.cap_start));
+                pieces.extend(cap(first.c.p0, t, -t, first.station(0.0), style.cap_start, tolerance).map(|p| back * p));
             }
             if let Some(t) = tangent(&last.c, 1.0) {
-                pieces.extend(cap(last.c.p3, t, t, last.station(1.0), style.cap_end));
+                pieces.extend(cap(last.c.p3, t, t, last.station(1.0), style.cap_end, tolerance).map(|p| back * p));
             }
         }
         if sub.closed && style.fill {
@@ -148,7 +180,8 @@ pub fn stroke_outline_spans(
         return Ok(Vec::new());
     }
     let widest = widths.iter().flatten().map(|[l, r]| l + r).fold(style.width, f64::max);
-    Ok(without_slivers(union(&pieces)?, widest))
+    let thinnest = if style.angle == 0.0 && flat.is_none() { widest } else { widest * style.height.min(style.width) / style.width };
+    Ok(without_slivers(union(&pieces)?, thinnest))
 }
 
 /// Spans come from the same stored values as widths; refuse what would not be finite.
@@ -283,7 +316,7 @@ fn edge_deriv(seg: &Seg, side: f64, t: f64) -> Vec2 {
 }
 
 /// One edge of `seg` as cubic pieces from t = 0 to t = 1.
-fn edge(seg: &Seg, side: f64, budget: &mut usize) -> Result<Vec<CubicBez>, PathOpError> {
+fn edge(seg: &Seg, side: f64, tolerance: f64, budget: &mut usize) -> Result<Vec<CubicBez>, PathOpError> {
     let mut out = Vec::new();
     // Intervals still to fit, last first, so the pieces come out in order.
     let mut stack = vec![(0.0_f64, 1.0_f64, 0u32)];
@@ -292,7 +325,7 @@ fn edge(seg: &Seg, side: f64, budget: &mut usize) -> Result<Vec<CubicBez>, PathO
         let (e0, e1) = (edge_point(seg, side, t0), edge_point(seg, side, t1));
         let piece = CubicBez::new(e0, e0 + edge_deriv(seg, side, t0) * (dt / 3.0), e1 - edge_deriv(seg, side, t1) * (dt / 3.0), e1);
         let off = [0.25, 0.5, 0.75].iter().map(|&u| (piece.eval(u) - edge_point(seg, side, t0 + u * dt)).hypot()).fold(0.0_f64, f64::max);
-        if (off > STROKE_TOLERANCE || !off.is_finite()) && depth < MAX_EDGE_DEPTH {
+        if (off > tolerance || !off.is_finite()) && depth < MAX_EDGE_DEPTH {
             let tm = (t0 + t1) / 2.0;
             stack.push((tm, t1, depth + 1));
             stack.push((t0, tm, depth + 1));
@@ -306,15 +339,15 @@ fn edge(seg: &Seg, side: f64, budget: &mut usize) -> Result<Vec<CubicBez>, PathO
 
 /// The band along one segment, as pieces that cover nothing backwards: where an edge folds over (the
 /// curve turns tighter than the width there), the band of each of the curve's [`turn_stretches`],
-/// united on its own.
-fn band(seg: &Seg, budget: &mut usize) -> Result<Vec<BezPath>, PathOpError> {
+/// united on its own. `back` leads from the space of the pen to the page.
+fn band(seg: &Seg, back: Affine, tolerance: f64, budget: &mut usize) -> Result<Vec<BezPath>, PathOpError> {
     if ![1.0, -1.0].iter().any(|side| folds(seg, *side)) {
-        return Ok(strip(seg, budget)?.into_iter().collect());
+        return Ok(strip(seg, tolerance, budget)?.into_iter().map(|p| back * p).collect());
     }
     let mut out = Vec::new();
     for (from, to) in turn_stretches(&seg.c) {
         let part = seg.part(from, to);
-        if let Some(p) = strip(&part, budget)?.and_then(oriented) {
+        if let Some(p) = strip(&part, tolerance, budget)?.and_then(|p| oriented(back * p)) {
             out.extend(union(&[p])?);
         }
     }
@@ -330,9 +363,9 @@ fn folds(seg: &Seg, side: f64) -> bool {
 }
 
 /// The band along one segment: its left edge forward, its right edge back.
-fn strip(seg: &Seg, budget: &mut usize) -> Result<Option<BezPath>, PathOpError> {
-    let near = edge(seg, 1.0, budget)?;
-    let far = edge(seg, -1.0, budget)?;
+fn strip(seg: &Seg, tolerance: f64, budget: &mut usize) -> Result<Option<BezPath>, PathOpError> {
+    let near = edge(seg, 1.0, tolerance, budget)?;
+    let far = edge(seg, -1.0, tolerance, budget)?;
     let (Some(first), Some(back)) = (near.first(), far.last()) else { return Ok(None) };
     let mut p = BezPath::new();
     p.move_to(first.p0);
@@ -348,7 +381,7 @@ fn strip(seg: &Seg, budget: &mut usize) -> Result<Option<BezPath>, PathOpError> 
 }
 
 /// The corner piece where `a` meets `b`, on the outer side of the turn.
-fn join(a: &Seg, b: &Seg, kind: Join) -> Option<BezPath> {
+fn join(a: &Seg, b: &Seg, kind: Join, tolerance: f64) -> Option<BezPath> {
     let (t_in, t_out) = (tangent(&a.c, 1.0)?, tangent(&b.c, 0.0)?);
     let turn = t_in.cross(t_out);
     if turn.abs() < STRAIGHT && t_in.dot(t_out) > 0.0 {
@@ -386,14 +419,14 @@ fn join(a: &Seg, b: &Seg, kind: Join) -> Option<BezPath> {
         }
         Join::Round | Join::RoundFull => {
             let sweep = turn.atan2(t_in.dot(t_out));
-            Some(sector(k, p - k, sweep))
+            Some(sector(k, p - k, sweep, tolerance))
         }
     }
 }
 
 /// The cap at an end point `k` with direction of travel `t`, `out` pointing away from the path,
 /// and the widths there.
-fn cap(k: Point, t: Vec2, out: Vec2, station: Station, kind: Cap) -> Option<BezPath> {
+fn cap(k: Point, t: Vec2, out: Vec2, station: Station, kind: Cap, tolerance: f64) -> Option<BezPath> {
     let [l, r] = station.sides;
     let h = (l + r) / 2.0;
     if h <= 0.0 {
@@ -406,18 +439,18 @@ fn cap(k: Point, t: Vec2, out: Vec2, station: Station, kind: Cap) -> Option<BezP
         Cap::Round => {
             let centre = k + n * ((l - r) / 2.0);
             let sweep = std::f64::consts::PI.copysign(n.cross(out));
-            Some(sector(centre, a - centre, sweep))
+            Some(sector(centre, a - centre, sweep, tolerance))
         }
         Cap::Butt | Cap::RoundInset | Cap::AxisAligned => None,
     }
 }
 
 /// The circle sector around `centre` from `centre + u`, turning by `sweep` radians.
-fn sector(centre: Point, u: Vec2, sweep: f64) -> BezPath {
+fn sector(centre: Point, u: Vec2, sweep: f64, tolerance: f64) -> BezPath {
     let mut p = BezPath::new();
     p.move_to(centre);
     p.line_to(centre + u);
-    for c in arc(centre, u, Vec2::new(-u.y, u.x), sweep, STROKE_TOLERANCE) {
+    for c in arc(centre, u, Vec2::new(-u.y, u.x), sweep, tolerance) {
         p.curve_to(c.p1, c.p2, c.p3);
     }
     p.close_path();

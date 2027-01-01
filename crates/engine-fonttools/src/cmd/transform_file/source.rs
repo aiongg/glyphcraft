@@ -20,7 +20,7 @@ use glyphcraft_model::attach::map_cap_place;
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::guide_follow::{Holder, Reference, reference};
 use glyphcraft_model::{
-    Font, GlyphReference, GlyphTable, Guide, Hint, HoiCurve, LayerSide, MAX_COORDINATE, RawShape, Shape, Transform, guide_data, hint_place,
+    Font, GlyphReference, GlyphTable, Guide, Hint, HoiCurve, LayerSide, MAX_COORDINATE, RawShape, Shape, Transform, guide_data, hint_place, nib,
 };
 use glyphcraft_tables::transform::{GlyphKey, GlyphTableEntry, TransformOptions, Widths, options_matrix, settings_by_glyph};
 use serde_json::json;
@@ -213,6 +213,12 @@ impl Change for Transformed<'_> {
     }
 
     fn stroke(&mut self, _at: PartAt, _size: &mut f64) -> Result<()> {
+        Ok(())
+    }
+
+    /// Turned with the glyph, whose paths are all transformed.
+    fn nib(&mut self, _at: PartAt, angle: &mut f64) -> Result<()> {
+        *angle = nib::turned(*angle, Affine::new(self.own));
         Ok(())
     }
 

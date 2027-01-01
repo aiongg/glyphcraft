@@ -6,10 +6,11 @@
 
 use std::collections::HashMap;
 
-use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Shape, Vec2};
+use glyphcraft_geom::{Affine, BezPath, ParamCurve, PathEl, Point, Shape, Vec2};
 use kurbo::{Line, PathSeg};
 
 use crate::contour::{NodeKind, Ring, contours_from_bez};
+use crate::nib::{FlatNib, Tip};
 use crate::simplify::{MARKED_SMOOTH_DEGREES, redraw};
 use crate::stroke::{Cap, Pen, StrokeStyle};
 use crate::stroker::{Bez, intersect, unit};
@@ -66,7 +67,13 @@ pub fn redraw_stroke(
         return Ok(redraw_stroke(&outline, &(into * path), &plain, widths, spans)?.into_iter().map(|p| back * p).collect());
     }
     let own = widths.iter().any(Option::is_some);
-    let widest = if own { widths.iter().map(|w| w.map_or(style.width, |[l, r]| l + r)).fold(0.0, f64::max) } else { style.width.min(style.height) };
+    let level = style.angle == 0.0 && style.tip == Tip::Oval;
+    let widest = if own {
+        let widest = widths.iter().map(|w| w.map_or(style.width, |[l, r]| l + r)).fold(0.0, f64::max);
+        if level { widest } else { widest * style.width.min(style.height) / style.width }
+    } else {
+        style.width.min(style.height)
+    };
     let scale = scale(widest);
     let across = nodes_across(path, style, own.then_some(widths), spans)?;
     let mut out = Vec::with_capacity(outline.len());
@@ -103,6 +110,9 @@ fn nodes_across(path: &BezPath, style: &StrokeStyle, widths: Option<&[Option<Wid
         arriving.or_else(|| spans.get(knot + 1).copied().flatten().map(|s| s.at(0.0).angle)).unwrap_or(0.0)
     };
     let pen = Pen::new(style);
+    let flat = (style.tip == Tip::Flat).then(|| FlatNib::new(style));
+    let frame = style.frame_of_widths();
+    let share = frame.diameter / style.width;
     // The two edge points at `p`, where the path runs along `t`; both in the space of the pen.
     let edges = |p: Point, t: Vec2, knot: usize| {
         let right = turned(Vec2::new(t.y, -t.x), angle(knot));
@@ -110,14 +120,19 @@ fn nodes_across(path: &BezPath, style: &StrokeStyle, widths: Option<&[Option<Wid
             Some(own) => {
                 let half = style.width / 2.0;
                 let [l, r] = own.get(knot).copied().flatten().unwrap_or([half * (1.0 - style.position), half * (1.0 + style.position)]);
-                (-l, r)
+                (-l * share, r * share)
             }
             None => (pen.d1, pen.d2),
         };
         [p + d1 * right, p + d2 * right]
     };
-    // Widths of the nodes are drawn with a round pen.
-    let (into, back) = if widths.is_some() { (Affine::IDENTITY, Affine::IDENTITY) } else { (pen.into, pen.back) };
+    let (into, back) = match (&flat, widths) {
+        (Some(_), _) => (Affine::IDENTITY, Affine::IDENTITY),
+        (None, Some(_)) => (frame.into, frame.back),
+        (None, None) => (pen.into, pen.back),
+    };
+    // How large a flat nib is at a node.
+    let size = |knot: usize| widths.and_then(|own| own.get(knot).copied().flatten()).map_or(1.0, |[l, r]| (l + r) / style.width);
     let tip = |[a, b]: [Point; 2], out: Vec2, cap: Cap| match cap {
         Cap::Round => Some(a.midpoint(b) + out * (a.distance(b) / 2.0)),
         Cap::RoundInset => Some(a.midpoint(b)),
@@ -148,6 +163,14 @@ fn nodes_across(path: &BezPath, style: &StrokeStyle, widths: Option<&[Option<Wid
             knot += 1;
         }
         let seg = Bez::of_seg(into * seg);
+        if let Some(nib) = &flat {
+            let (from, arrives) = (size(last.1), size(to.1));
+            for t in nib.splits(&seg) {
+                out.extend(nib.at(seg.path_seg().eval(t), from + (arrives - from) * t));
+            }
+            last = to;
+            continue;
+        }
         if let (Some(t0), Some(t1)) = (seg.start_dir(), seg.end_dir()) {
             let from = edges(seg.start(), t0, last.1);
             if end.is_none() {

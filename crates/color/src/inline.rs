@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_geom::{Affine, Point};
-use glyphcraft_model::{Alignment, Color, Component, Dimension, Font, Layer, MAX_COORDINATE, PaletteEntry, Shape, Transform};
+use glyphcraft_model::{Alignment, Color, Component, Dimension, Font, Layer, MAX_COORDINATE, PaletteEntry, Shape, Transform, nib};
 
 use crate::MAX_PAINT_DEPTH;
 use crate::error::MAX_LAYER_GLYPHS;
@@ -193,6 +193,9 @@ impl Inline<'_> {
                         if let Some(v) = d.as_ref().and_then(Dimension::number) {
                             *d = Some(Dimension::Number(v * scale));
                         }
+                    }
+                    if nib::has_one(a) {
+                        nib::set_angle(a, nib::turned(nib::stored(a).angle, t));
                     }
                     if color.is_some() {
                         a.fill_color = color;

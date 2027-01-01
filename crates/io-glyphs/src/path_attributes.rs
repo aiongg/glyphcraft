@@ -1,11 +1,11 @@
 //! What a path holds that no `.glyphs` version has a key for, kept in its layer's user data: the
-//! forced axis of an axis-aligned cap, the mode of a version 3 intersecting mask and a contour
+//! forced axis of an axis-aligned cap, the nib of a stroke, the mode of a version 3 intersecting mask and a contour
 //! name.
 //!
 //! `com.glyphcraft.pathAttributes` is a list with one dictionary per path of the layer, in shape
 //! order, and `com.glyphcraft.backgroundPathAttributes` the same for the background; a path
 //! with nothing to keep has an empty dictionary. The keys are `contourName` (every version),
-//! `lineCapAxis` (versions 3 and 4) and `maskMode` = `intersect` (version 3, where `mask` 2 reads
+//! `lineCapAxis`, `nibAngle` and `nibTip` (versions 3 and 4) and `maskMode` = `intersect` (version 3, where `mask` 2 reads
 //! as subtract). Version 2 has no path attributes, so it keeps only the names.
 //!
 //! Reading takes a list out of the user data when it has one dictionary per path and every
@@ -14,7 +14,7 @@
 use std::borrow::Cow;
 
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
-use glyphcraft_model::{Family, Font, Layer, Path, Shape, UserData};
+use glyphcraft_model::{Family, Font, Layer, Path, Shape, UserData, nib};
 use glyphcraft_plist::{Array, Dict, Str, Value};
 
 use crate::shape::{CAP_AXIS, MASK_MODE};
@@ -38,6 +38,11 @@ fn path_entry(p: &Path, version: u32) -> Dict {
         && let Some(axis) = a.extra.get(Family::Native, CAP_AXIS).and_then(Value::as_str)
     {
         d.insert(CAP_AXIS, string(axis));
+    }
+    if version >= 3 {
+        for (key, value) in nib::entries(&a.extra) {
+            d.insert(key, value.clone());
+        }
     }
     if version == 3 && a.mask.is_some_and(|m| m != 0) && a.extra.get(Family::Native, MASK_MODE).and_then(Value::as_str) == Some(INTERSECT) {
         d.insert(MASK_MODE, string(INTERSECT));
@@ -96,6 +101,7 @@ pub(crate) fn with_keys(font: &Font, version: u32) -> Cow<'_, Font> {
 struct Kept<'a> {
     name: Option<&'a str>,
     axis: Option<&'a str>,
+    nib: Vec<(&'a str, &'a Value)>,
     intersect: bool,
 }
 
@@ -105,6 +111,7 @@ fn read_entry(v: &Value) -> Option<Kept<'_>> {
         match k.as_str() {
             NAME => kept.name = Some(v.as_str()?),
             CAP_AXIS => kept.axis = Some(v.as_str()?),
+            key if nib::is_value(key, v) => kept.nib.push((key, v)),
             MASK_MODE if v.as_str() == Some(INTERSECT) => kept.intersect = true,
             _ => return None,
         }
@@ -131,6 +138,11 @@ fn apply(shapes: &mut [Shape], v: &Value, version: u32) -> bool {
             && let Some(axis) = kept.axis
         {
             p.info.attrs.extra.insert(Family::Native, CAP_AXIS, string(axis));
+        }
+        if version >= 3 {
+            for (key, value) in kept.nib {
+                p.info.attrs.extra.insert(Family::Native, key, value.clone());
+            }
         }
         // A mode without its mask says nothing: another program removed the mask.
         if kept.intersect && version == 3 && p.info.attrs.mask.is_some_and(|m| m != 0) {

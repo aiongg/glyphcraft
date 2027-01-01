@@ -45,10 +45,11 @@ pub struct BitmapPlacement {
 }
 
 /// Whether a stroke is written as an SVG stroke. SVG strokes have one round pen, one cap for
-/// both ends and centre on the path; anything else (a stroke on one side, an oval pen, a round
+/// both ends and centre on the path; anything else (a stroke on one side, an oval or flat nib, a round
 /// inset or axis-aligned cap, a fully round join) is expanded to an outline by the caller.
 pub fn is_native_stroke(spec: &StrokeSpec) -> bool {
-    spec.position == 0.0
+    spec.nib.is_plain()
+        && spec.position == 0.0
         && spec.width.is_finite()
         && spec.width > 0.0
         && spec.height == spec.width
@@ -721,7 +722,7 @@ mod tests {
     }
 
     fn stroke(position: f64) -> StrokeSpec {
-        StrokeSpec { width: 20.0, height: 20.0, position, cap_start: 1, cap_end: 1, join: 0 }
+        StrokeSpec { width: 20.0, height: 20.0, position, cap_start: 1, cap_end: 1, join: 0, nib: Default::default() }
     }
 
     fn glyph(shape: ShapeRef, paint: Paint) -> Paint {

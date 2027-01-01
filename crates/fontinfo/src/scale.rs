@@ -803,6 +803,11 @@ impl Change for Scaling<'_> {
         Ok(())
     }
 
+    /// A size or a move does not turn it.
+    fn nib(&mut self, _at: PartAt, _angle: &mut f64) -> Result<(), ScaleError> {
+        Ok(())
+    }
+
     fn shadow(&mut self, at: PartAt, blur: &mut f64, offset: &mut [f64; 2]) -> Result<(), ScaleError> {
         for v in std::iter::once(blur).chain(offset) {
             *v = self.scaler.exact(*v, self.what(at.side))?;
