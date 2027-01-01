@@ -559,3 +559,21 @@ fn changes_on_disk_and_unsaved_ones_each_keep_the_image_they_hold() {
         }
     }
 }
+
+#[test]
+fn a_locked_glyph_that_a_merge_renames_keeps_its_image() {
+    let dir = folder("merge-rename");
+    let mut s = holding(&dir, &[("b", "p.png", picture(1, 2))]);
+    let theirs = dir.join("Theirs.glyphcraft");
+    std::fs::copy(dir.join("Font.glyphcraft"), &theirs).unwrap();
+    let mut other = Session::new();
+    run(&mut other, "file.open", json!({ "path": theirs }));
+    write(&dir.join("x/p.png"), &picture(2, 2));
+    run(&mut other, "links.relink", json!({ "link": "p.png", "to": dir.join("x/p.png") }));
+    run(&mut other, "links.copyToFontFolder", json!({}));
+    run(&mut other, "glyph.rename", json!({ "glyph": "b", "newName": "b.alt", "updateInfo": false }));
+    run(&mut other, "file.save", json!({}));
+    run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["b"], "locked": true }));
+    run(&mut s, "document.mergeFromFile", json!({ "path": theirs, "take": "all" }));
+    assert_eq!((path(&s, "b.alt").as_str(), shown(&s, "b.alt")), ("packed images/p.png", picture(1, 2)));
+}

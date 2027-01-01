@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use glyphcraft_color::{AssetError, AssetStore, MAX_ASSET_BYTES};
 use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, MAX_SIDE};
 use glyphcraft_model::plist::{Dict, Number, Value as Plist};
-use glyphcraft_model::{Family, FileStore, Font, Image, Layer, Shape, Transform};
+use glyphcraft_model::{Family, FileStore, Font, Image, Layer, Renamed, Shape, Transform};
 use sha2::{Digest as _, Sha256};
 
 use crate::image_carry::{KEYED, name_parts, numbered};
@@ -552,13 +552,14 @@ struct Joined {
 /// Gives each image of `font`, which was put together from the two fonts `sides`, the file that the one it comes from holds for
 /// it. `font` has the files of one of them, or none of their images. Where two files have one path, one of them gets another,
 /// never that of a glyph locked in the first font; an image whose own side holds no file shows as missing. When a file moves,
-/// those that no image shows are left out. Says which found no room.
-pub fn join_held(font: &mut Font, sides: [&Font; 2]) -> Vec<String> {
+/// those that no image shows are left out. `renames` are the glyphs of the first font with their names in `font`. Says which
+/// found no room.
+pub fn join_held(font: &mut Font, sides: [&Font; 2], renames: &[Renamed]) -> Vec<String> {
     if sides.iter().all(|side| !has_packed(&side.files)) {
         return Vec::new();
     }
     let files = Arc::clone(&font.files);
-    let images = joined_images(font, sides);
+    let images = joined_images(font, sides, renames);
     if images.iter().all(|one| one.stays) {
         return Vec::new();
     }
@@ -634,7 +635,8 @@ fn same_file(one: &Option<Arc<[u8]>>, two: &Option<Arc<[u8]>>) -> bool {
 }
 
 /// The images of `font` with a path for a file the font holds, each with the file it is to show.
-fn joined_images(font: &Font, sides: [&Font; 2]) -> Vec<Joined> {
+fn joined_images(font: &Font, sides: [&Font; 2], renames: &[Renamed]) -> Vec<Joined> {
+    let was: HashMap<&str, &str> = renames.iter().map(|one| (one.to.as_str(), one.from.as_str())).collect();
     // The files at a path in `font` and its sides, equal ones as one and the same: many glyphs can show one large page.
     let mut at_path: HashMap<String, [Option<Arc<[u8]>>; 3]> = HashMap::new();
     // The images of each side by their paths, for a glyph that has another name now.
@@ -644,7 +646,8 @@ fn joined_images(font: &Font, sides: [&Font; 2]) -> Vec<Joined> {
     };
     let mut out = Vec::new();
     for (at, glyph) in font.glyphs.iter().enumerate() {
-        let is_locked = sides.first().and_then(|side| side.glyph(&glyph.name)).is_some_and(|glyph| glyph.info.locked);
+        let names = [was.get(glyph.name.as_str()).copied().unwrap_or(&glyph.name), glyph.name.as_str()];
+        let is_locked = sides.iter().zip(names).next().and_then(|(side, name)| side.glyph(name)).is_some_and(|glyph| glyph.info.locked);
         for (on, layer) in glyph.layers.iter().enumerate() {
             for (n, image) in crate::assets::images_of(layer).into_iter().enumerate() {
                 let Some(path) = image.path.as_deref().filter(|path| path.starts_with(PACKED)) else { continue };
@@ -658,7 +661,9 @@ fn joined_images(font: &Font, sides: [&Font; 2]) -> Vec<Joined> {
                 let mut one = Joined { place: [at, on, n], path: path.to_owned(), bytes: here.clone(), locked: false, stays: true };
                 let alike = same_file(mine, theirs) && same_file(here, mine);
                 if !alike || is_locked {
-                    let mut from = sides.map(|side| of_side(side, &glyph.name, image));
+                    let [first, second] = sides;
+                    let [own, new] = names;
+                    let mut from = [of_side(first, own, image), of_side(second, new, image)];
                     if from == [false, false] {
                         let by_path = by_path.get_or_insert_with(|| sides.map(images_by_path));
                         from = [0, 1].map(|n| by_path.get(n).and_then(|side| side.get(path)).is_some_and(|all| all.contains(&image)));

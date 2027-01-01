@@ -333,7 +333,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
                 warnings.extend(references.finish(&mut next, &mut file)?);
                 theirs = Cow::Owned(file);
             }
-            warnings.extend(crate::links::join_held(&mut next, [&cur, &theirs]));
+            warnings.extend(crate::links::join_held(&mut next, [&cur, &theirs], &[]));
             warnings.extend(super::merged_layers::settle_places(&cur, &mut next));
             // The file does not say what another program renamed.
             warnings.extend(locks::keep(&mut next, &cur, &[]));
@@ -382,7 +382,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         } else {
             let mut merged = merge(&saved, &disk, &since, &Picks::all(&since));
             // What finds no room was said of the document.
-            let _ = crate::links::join_held(&mut merged, [&saved, &disk]);
+            let _ = crate::links::join_held(&mut merged, [&saved, &disk], &[]);
             doc.ids.number_state(&mut merged, &doc.font);
             Arc::new(merged)
         };
