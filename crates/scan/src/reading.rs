@@ -85,6 +85,11 @@ pub struct Line {
     pub text: String,
 }
 
+/// What the text of a line has for a letter without a name.
+pub const UNKNOWN: &str = "\u{fffd}";
+/// How far, in x-heights, a line may run from the place it is looked for at.
+const SAME_LINE: f64 = 0.8;
+
 /// A repair by the person. Places are pixels of the scan, so that it outlives a new angle.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Repair {
@@ -106,6 +111,19 @@ pub enum Change {
     /// A letter of the ink that belongs to none, in the box from `at` to this corner; with a name if
     /// the person gave one.
     Add(Point, Option<String>),
+}
+
+/// What was done with a page before, for [`Reading::restore`]. Places are pixels of the scan.
+#[derive(Clone, Debug, Default)]
+pub struct Before {
+    /// A place in a line, as [`Reading::middle`] gives it, and what was typed for it.
+    pub typed: Vec<(Point, String)>,
+    /// The same for what the lines that are not typed were read as.
+    pub read: Vec<(Point, String)>,
+    /// In the order they were made.
+    pub repairs: Vec<Repair>,
+    /// A place in a letter, and the name it had.
+    pub names: Vec<(Point, String)>,
 }
 
 /// One letter cut out of its page.
@@ -422,7 +440,7 @@ impl Reading {
             let (x, y) = next.ink.from_page(next.page.from_scan(old.page.to_scan(middle.anchor)));
             let away = |l: &Lined| l.away(x, y - 0.5 * l.row.x_height);
             let near = next.lines.iter_mut().min_by(|a, b| away(a).total_cmp(&away(b)));
-            if let Some(l) = near.filter(|l| away(l) < 0.8 * l.row.x_height && l.typed.is_none()) {
+            if let Some(l) = near.filter(|l| away(l) < SAME_LINE * l.row.x_height && l.typed.is_none()) {
                 l.typed = Some(text.clone());
             }
         }
@@ -450,6 +468,93 @@ impl Reading {
         self.lay_typed(&self.typed_lines(), 3, cancel)?;
         self.name_all_again();
         Ok(())
+    }
+
+    /// The place by which a line of `scan` is found again: its middle letter on the baseline, in pixels of the scan.
+    pub fn middle(&self, scan: usize, line: usize) -> Option<Point> {
+        let s = self.scans.get(scan)?;
+        let letters = &s.lines.get(line)?.letters;
+        Some(s.page.to_scan(letters.get(letters.len() / 2)?.anchor))
+    }
+
+    /// Does again what was done with a page that was just added. Lines that were not typed get the names they had, which can be others
+    /// than they are read as now: the fonts to compare with and the other pages are not the same. On an error nothing changes.
+    pub fn restore(&mut self, scan: usize, before: &Before, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
+        let mut next = self.clone();
+        let mut left = next.typed_at(scan, &before.typed);
+        if let Some(s) = next.scans.get_mut(scan) {
+            let typed = s.lines.iter().filter_map(|l| l.typed.as_deref());
+            if let Some(leftward) = most_leftward(typed) {
+                s.order(leftward);
+            }
+        }
+        let here = |next: &Reading| next.typed_lines().into_iter().filter(|t| t.0 == scan).collect::<Vec<_>>();
+        // A repair needs the letters of its line.
+        for at in here(&next) {
+            next.lay(at, false);
+        }
+        for (at, repair) in before.repairs.iter().enumerate() {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            progress::of(at, before.repairs.len());
+            if !next.repair(scan, repair.clone())
+                && let Some(s) = next.scans.get_mut(scan)
+            {
+                s.repairs.push(repair.clone());
+            }
+            // The line of a letter that was added is there only now.
+            if matches!(repair.change, Change::Add(..)) && !left.is_empty() {
+                left = next.typed_at(scan, &left);
+            }
+        }
+        next.lay_typed(&here(&next), 3, cancel)?;
+        next.name_all_again();
+        for (at, text) in &before.read {
+            let Some(line) = next.line_at(scan, *at) else { continue };
+            let Some(l) = next.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line)) else { continue };
+            if l.typed.is_some() || text_of(&l.letters) == *text || text.contains(UNKNOWN) {
+                continue;
+            }
+            let was = l.clone();
+            l.typed = Some(text.clone());
+            next.lay((scan, line), false);
+            if let Some(l) = next.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line)) {
+                if l.missing.is_empty() { l.typed = None } else { *l = was }
+            }
+        }
+        for (at, name) in &before.names {
+            let Some(s) = next.scans.get(scan) else { continue };
+            let on_page = s.page.from_scan(*at);
+            let found = s.lines.iter().flat_map(|l| l.letters.iter()).find(|letter| letter.bounds.contains(on_page));
+            if found.is_some_and(|letter| letter.name != *name) {
+                next.repair(scan, Repair { at: *at, change: Change::Name(name.clone()) });
+            }
+        }
+        *self = next;
+        Ok(())
+    }
+
+    /// The line that runs through a place of the scan, which is on its baseline.
+    fn line_at(&self, scan: usize, at: Point) -> Option<usize> {
+        let s = self.scans.get(scan)?;
+        let (x, y) = s.ink.from_page(s.page.from_scan(at));
+        let away = |l: &Lined| l.away(x, y - 0.5 * l.row.x_height);
+        let (line, near) = s.lines.iter().enumerate().min_by(|a, b| away(a.1).total_cmp(&away(b.1)))?;
+        (away(near) < SAME_LINE * near.row.x_height).then_some(line)
+    }
+
+    /// Gives lines what was typed for them, and returns what found no line.
+    fn typed_at(&mut self, scan: usize, typed: &[(Point, String)]) -> Vec<(Point, String)> {
+        let mut left = Vec::new();
+        for (at, text) in typed {
+            let line = self.line_at(scan, *at);
+            match line.and_then(|line| self.scans.get_mut(scan)?.lines.get_mut(line)).filter(|l| l.typed.is_none()) {
+                Some(l) => l.typed = Some(text.chars().take(4 * names::MOST_TYPED).collect()),
+                None => left.push((*at, text.clone())),
+            }
+        }
+        left
     }
 
     fn read(&self, picture: Arc<Picture>, wanted: Wanted, mut page: Arc<Page>, cancel: &dyn Fn() -> bool) -> Result<Scan, Error> {
@@ -1213,7 +1318,7 @@ fn text_of(letters: &[Letter]) -> String {
         .map(|l| {
             // A ligature as its characters stand from left to right.
             let name: String = names::typed(&l.name).into_iter().map(|t| t.text).collect();
-            let name = if name.is_empty() { "\u{fffd}" } else { &name };
+            let name = if name.is_empty() { UNKNOWN } else { &name };
             if l.space { format!(" {name}") } else { name.to_string() }
         })
         .collect();
@@ -1355,6 +1460,27 @@ mod tests {
         assert!(r.lines(0)[3].text.starts_with("Qo hound"), "{}", r.lines(0)[3].text);
         assert_eq!([1, 3].map(|l| r.lines(0)[l].letters.len()).to_vec(), added);
         assert_eq!(r.repairs(0).len(), 5);
+
+        // The page read anew, with another letter in the font to compare with, is as it was left.
+        let mut again = with_letters();
+        let other = strokes('u').into_iter().map(|b| glyphcraft_geom::Shape::to_path(&Rect::new(b.0, b.1, b.2, b.3), 0.1)).collect();
+        again.compare_with(1, 4.0, [("v", other)]);
+        let (page_settings, ink_settings) = r.settings(0).unwrap();
+        again.add(self::page(), page_settings, ink_settings, GO_ON).unwrap();
+        let mut before = Before { repairs: r.repairs(0).to_vec(), ..Before::default() };
+        for (k, line) in r.lines(0).iter().enumerate() {
+            let at = r.middle(0, k).unwrap();
+            match &line.typed {
+                Some(typed) => before.typed.push((at, typed.clone())),
+                None => before.read.push((at, line.text.clone())),
+            }
+        }
+        again.restore(0, &before, GO_ON).unwrap();
+        assert_eq!(text(&again), text(&r));
+        assert_eq!(again.repairs(0), r.repairs(0));
+        let boxes = |r: &Reading| r.lines(0).iter().flat_map(|l| l.letters.iter().map(|l| l.bounds).collect::<Vec<_>>()).collect::<Vec<_>>();
+        assert_eq!(boxes(&again), boxes(&r));
+        assert_eq!(again.lines(0)[1].typed, r.lines(0)[1].typed);
 
         // Running text finds its lines, and the pieces cut out are the letters.
         r.paste(0, &LINES.join(" "), GO_ON).unwrap();

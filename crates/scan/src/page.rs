@@ -451,7 +451,7 @@ pub(crate) fn usual_flat(tilt: (f64, f64)) -> f64 {
 
 /// Whether the letters of a dark page are lighter than what is around them. A page in a dim light is dark too, but its letters are darker
 /// still. Each block of the page has one vote, so that a table around the page doesn't decide.
-pub(crate) fn is_light_on_dark(scan: &Picture) -> bool {
+pub fn is_light_on_dark(scan: &Picture) -> bool {
     if 2 * scan.ink.iter().filter(|ink| **ink > 127).count() <= scan.ink.len() {
         return false;
     }
