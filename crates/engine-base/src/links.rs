@@ -1,0 +1,516 @@
+//! The image files a font links to: which images name which file, what each file is, and what an image remembers of its file.
+//!
+//! - An image remembers the size and the checksum its file had when it was placed, relinked or updated ([`Linked`]), because
+//!   its crop and scale count that file's pixels. A file that is another one now has changed; [`refit`] gives the image the
+//!   same place and size on the letter with it. Only native files and UFOs keep the record. For an image without one the
+//!   session takes the file as it first saw it.
+//! - A font in a single file can hold copies of its images ([`PACKED`]): in [`Font::files`], where every edit, Undo step and
+//!   document shares the bytes. A save in a form that has a folder for images moves them there, and a folder saved as a single
+//!   file takes its `images/` in ([`pack_folder`]).
+//! - What is asked of a file is kept by its version ([`KeptFacts`]), so that a list of 40 scans reads each once.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use glyphcraft_color::{AssetError, AssetStore, MAX_ASSET_BYTES};
+use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, MAX_SIDE};
+use glyphcraft_model::plist::{Dict, Number, Value as Plist};
+use glyphcraft_model::{Family, FileStore, Font, Image, Layer, Shape, Transform};
+use sha2::{Digest as _, Sha256};
+
+use crate::image_carry::{KEYED, name_parts, numbered};
+use crate::{Result, Session};
+
+/// What the paths of the images a font holds itself start with: both in [`Image::path`] and in [`Font::files`].
+pub const PACKED: &str = "packed images/";
+/// Most bytes of one image a font holds: a larger file is not read either.
+pub const MAX_PACKED_ONE: usize = MAX_ASSET_BYTES;
+/// Most bytes of all images a font holds. In the file they take a third more.
+pub const MAX_PACKED: usize = 512 << 20;
+/// The key of [`Linked`] among an image's own.
+pub const LINKED: &str = "linked";
+/// How far the proportions of two files may differ for the same page scanned again.
+const SAME_PROPORTIONS: f64 = 0.01;
+/// Most files whose state is kept.
+const MAX_KEPT: usize = 20_000;
+
+// ── what an image remembers of its file ─────────────────────────────────────────────────────────
+
+/// A file as it was when an image was fitted to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Linked {
+    /// In the units of the image's transform and crop ([`crate::cmd::image::file_size`]).
+    pub size: Option<(f64, f64)>,
+    pub bytes: u64,
+    pub sum: String,
+}
+
+impl Linked {
+    pub fn of(image: &Image) -> Option<Linked> {
+        let record = image.extra.get(Family::Native, LINKED)?.as_dict()?;
+        let number = |key: &str| record.get(key).and_then(Plist::as_num).map(|n| n.as_f64()).filter(|n| n.is_finite() && *n > 0.0);
+        let sum = record.get("sum")?.as_str()?.to_owned();
+        Some(Linked { size: number("width").zip(number("height")), bytes: number("bytes").unwrap_or(0.0) as u64, sum })
+    }
+
+    pub fn keep(&self, image: &mut Image) {
+        let mut record = Dict::new();
+        if let Some((width, height)) = self.size
+            && let (Some(width), Some(height)) = (Number::float(width), Number::float(height))
+        {
+            record.insert("width", Plist::Number(width));
+            record.insert("height", Plist::Number(height));
+        }
+        record.insert("bytes", Plist::Number(Number::int(i64::try_from(self.bytes).unwrap_or(i64::MAX))));
+        record.insert("sum", Plist::String(self.sum.as_str().into()));
+        image.extra.insert(Family::Native, LINKED, Plist::Dict(record));
+    }
+
+    /// Whether the file is the same one. Its size is no part of it: a later build may measure a kind this one doesn't.
+    pub fn same(&self, other: &Linked) -> bool {
+        self.sum == other.sum
+    }
+}
+
+/// Fits `image`, whose crop and scale count the pixels of a file of the size `old`, to one of the size `new`: the same part of
+/// the page stays at the same place on the letter. When the proportions differ it keeps its width and its lower left corner, and
+/// nothing is stretched. Without a size there is nothing to go by, and the numbers stay. False when the crop lies outside the
+/// new file: the whole image shows then.
+pub fn refit(image: &mut Image, old: Option<(f64, f64)>, new: Option<(f64, f64)>) -> bool {
+    let Some((width, height)) = new.filter(|(w, h)| *w > 0.0 && *h > 0.0) else { return true };
+    if let Some((was_wide, was_high)) = old.filter(|(w, h)| *w > 0.0 && *h > 0.0) {
+        let (x, mut y) = (was_wide / width, was_high / height);
+        if (x / y - 1.0).abs() > SAME_PROPORTIONS {
+            y = x;
+        }
+        if x != 1.0 || y != 1.0 {
+            match &mut image.transform {
+                Transform::Decomposed { scale, .. } => *scale = (scale.0 * x, scale.1 * y),
+                Transform::Matrix([a, b, c, d, ..]) => (*a, *b, *c, *d) = (*a * x, *b * x, *c * y, *d * y),
+            }
+            image.crop = image.crop.map(|[left, bottom, wide, high]| [left / x, bottom / y, wide / x, high / y]);
+        }
+    }
+    let Some([left, bottom, wide, high]) = image.crop else { return true };
+    let (from, to) = ((left.max(0.0), bottom.max(0.0)), ((left + wide).min(width), (bottom + high).min(height)));
+    let crop = [from.0, from.1, to.0 - from.0, to.1 - from.1];
+    let inside = crop.iter().all(|v| v.is_finite()) && to.0 - from.0 > 0.0 && to.1 - from.1 > 0.0;
+    image.crop = inside.then_some(crop);
+    inside
+}
+
+// ── what a file is ──────────────────────────────────────────────────────────────────────────────
+
+/// Why an image file is not drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    Missing,
+    /// It is there, and is no image or a damaged one.
+    Unreadable,
+    /// It has more bytes or pixels than are read.
+    TooLarge,
+}
+
+#[derive(Clone, Debug)]
+pub struct Facts {
+    pub format: ImageFormat,
+    pub pixels: Option<(u32, u32)>,
+    /// `None` when its bytes were not read.
+    pub linked: Option<Linked>,
+    pub trouble: Option<(Trouble, String)>,
+}
+
+impl Facts {
+    fn failed(path: &str, trouble: Trouble, why: String) -> Facts {
+        Facts { format: ImageFormat::from_extension(path), pixels: None, linked: None, trouble: Some((trouble, why)) }
+    }
+
+    /// Whether an image can be linked to the file: one of a known kind, though it may be too large to be drawn.
+    pub fn is_image(&self) -> bool {
+        self.linked.is_some() && self.format != ImageFormat::Other && !matches!(self.trouble, Some((Trouble::Unreadable, _)))
+    }
+
+    /// The facts of `path`, as the store takes it.
+    fn read(store: &dyn AssetStore, path: &str) -> Facts {
+        let bytes = match store.read(path) {
+            Ok(bytes) => bytes,
+            Err(e @ AssetError::Missing(_)) => return Facts::failed(path, Trouble::Missing, e.to_string()),
+            Err(e @ AssetError::TooLarge { .. }) => return Facts::failed(path, Trouble::TooLarge, e.to_string()),
+            Err(e) => return Facts::failed(path, Trouble::Unreadable, e.to_string()),
+        };
+        let (pixels, size) = crate::cmd::image::sizes_of(&bytes);
+        let linked = Linked { size, bytes: bytes.len() as u64, sum: sum_of(&bytes) };
+        let (format, trouble) = match glyphcraft_imagery::sniff(&bytes) {
+            Err(e) => (ImageFormat::from_extension(path), Some((Trouble::Unreadable, e.to_string()))),
+            Ok(info) if info.format == ImageFormat::Other => (info.format, Some((Trouble::Unreadable, "it is not an image file".into()))),
+            Ok(info) if matches!(info.format, ImageFormat::Pdf | ImageFormat::Svg) && size.is_none() => {
+                (info.format, Some((Trouble::Unreadable, "its size cannot be read".into())))
+            }
+            Ok(info) => {
+                let over = u64::from(info.width).saturating_mul(u64::from(info.height)) > MAX_PIXELS || info.width.max(info.height) > MAX_SIDE;
+                let why = || format!("it has {} × {} pixels; at most {MAX_PIXELS} are drawn, {MAX_SIDE} on a side", info.width, info.height);
+                (info.format, over.then(|| (Trouble::TooLarge, why())))
+            }
+        };
+        Facts { format, pixels, linked: Some(linked), trouble }
+    }
+}
+
+fn sum_of(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().take(16).map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// What is known of each file by its path on disk, with the version it was read at, and as the session first saw it.
+#[derive(Debug, Default)]
+pub struct KeptFacts {
+    now: Mutex<HashMap<PathBuf, (u64, Facts)>>,
+    first: Mutex<HashMap<PathBuf, Linked>>,
+}
+
+// ── which images name which file ────────────────────────────────────────────────────────────────
+
+/// Where on its layer an image is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+    Image,
+    Background,
+    Shape(usize),
+    BackgroundShape(usize),
+}
+
+impl Spot {
+    pub fn behind(self) -> bool {
+        matches!(self, Spot::Background | Spot::BackgroundShape(_))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Use {
+    pub glyph: String,
+    pub layer: String,
+    pub master: String,
+    pub spot: Spot,
+}
+
+/// A file with every image of the font that names it.
+#[derive(Clone, Debug)]
+pub struct Link {
+    /// Names the link: the file on disk, or the path of one the font holds. Empty for images that name no file.
+    pub id: String,
+    /// What the asset store takes for it.
+    pub stored: String,
+    /// The path as the first image has it.
+    pub path: String,
+    pub file: Option<PathBuf>,
+    /// The font holds the file itself.
+    pub held: bool,
+    pub uses: Vec<Use>,
+}
+
+impl Link {
+    /// The file's own name.
+    pub fn name(&self) -> &str {
+        self.id.rsplit(['/', '\\']).next().unwrap_or_default()
+    }
+
+    /// The glyphs that use it, each once, in the order of the font.
+    pub fn glyphs(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = self.uses.iter().map(|one| one.glyph.as_str()).collect();
+        out.dedup();
+        out
+    }
+}
+
+/// Every image of `layer` with its place.
+pub fn images_at(layer: &Layer) -> Vec<(Spot, &Image)> {
+    let among =
+        |shapes: &[Shape]| shapes.iter().enumerate().filter_map(|(at, shape)| matches!(shape, Shape::Image(_)).then_some(at)).collect::<Vec<_>>();
+    let mut spots = vec![Spot::Image, Spot::Background];
+    spots.extend(among(&layer.shapes).into_iter().map(Spot::Shape));
+    spots.extend(layer.info.background.iter().flat_map(|b| among(&b.shapes)).map(Spot::BackgroundShape));
+    spots.into_iter().filter_map(|spot| Some((spot, image_at(layer, spot)?))).collect()
+}
+
+pub fn image_at(layer: &Layer, spot: Spot) -> Option<&Image> {
+    match spot {
+        Spot::Image => layer.info.image.as_ref(),
+        Spot::Background => layer.info.background.as_ref()?.image.as_ref(),
+        Spot::Shape(at) => among(layer.shapes.get(at)),
+        Spot::BackgroundShape(at) => among(layer.info.background.as_ref()?.shapes.get(at)),
+    }
+}
+
+fn among(shape: Option<&Shape>) -> Option<&Image> {
+    match shape {
+        Some(Shape::Image(image)) => Some(image),
+        _ => None,
+    }
+}
+
+fn image_at_mut(layer: &mut Layer, spot: Spot) -> Option<&mut Image> {
+    fn among(shape: Option<&mut Shape>) -> Option<&mut Image> {
+        match shape {
+            Some(Shape::Image(image)) => Some(image),
+            _ => None,
+        }
+    }
+    match spot {
+        Spot::Image => layer.info.image.as_mut(),
+        Spot::Background => layer.info.background.as_mut()?.image.as_mut(),
+        Spot::Shape(at) => among(layer.shapes.get_mut(at)),
+        Spot::BackgroundShape(at) => among(layer.info.background.as_mut()?.shapes.get_mut(at)),
+    }
+}
+
+/// Runs `change` on each image of `link`. It says whether the image kept its crop; the glyphs of those that didn't come back.
+pub fn change(font: &mut Font, link: &Link, mut change: impl FnMut(&mut Image) -> bool) -> Result<BTreeSet<String>> {
+    let mut lost = BTreeSet::new();
+    for one in &link.uses {
+        let mut glyph = font.glyph_mut(&one.glyph)?;
+        let Some(layer) = glyph.layers.iter_mut().find(|layer| layer.id == one.layer) else { continue };
+        if image_at_mut(layer, one.spot).is_some_and(|image| !change(image)) {
+            lost.insert(one.glyph.clone());
+        }
+    }
+    Ok(lost)
+}
+
+impl Session {
+    /// The files the active font links to, in the order of their names.
+    pub fn links(&self) -> Result<Vec<Link>> {
+        let (font, store) = (self.font()?, self.assets());
+        let mut found: BTreeMap<String, Link> = BTreeMap::new();
+        for glyph in font.glyphs.iter() {
+            for layer in &glyph.layers {
+                for (spot, image) in images_at(layer) {
+                    let path = image.path.as_deref().unwrap_or_default();
+                    let stored = store.on_layer(&layer.master, path);
+                    let held = stored.starts_with(KEYED);
+                    let file = self.asset_file(&stored).map(|file| crate::assets::normalize(&file).unwrap_or(file));
+                    let id = match (held, &file) {
+                        (true, _) => stored.trim_start_matches(KEYED).to_owned(),
+                        (false, Some(file)) => file.to_string_lossy().into_owned(),
+                        (false, None) => path.to_owned(),
+                    };
+                    let link = found.entry(id.clone()).or_insert_with(|| Link {
+                        id,
+                        stored: stored.into_owned(),
+                        path: path.to_owned(),
+                        file,
+                        held,
+                        uses: Vec::new(),
+                    });
+                    link.uses.push(Use { glyph: glyph.name.clone(), layer: layer.id.clone(), master: layer.master.clone(), spot });
+                }
+            }
+        }
+        let mut links: Vec<Link> = found.into_values().collect();
+        links.sort_by_cached_key(|link| (link.name().to_lowercase(), link.id.clone()));
+        Ok(links)
+    }
+
+    /// What the file `stored` is, as [`AssetStore::on_layer`] gives it. It is read again only when it is another one.
+    pub fn link_facts(&self, stored: &str) -> Facts {
+        let store = self.assets();
+        let file = self.asset_file(stored).filter(|_| !stored.starts_with(KEYED));
+        let (Some(file), Some(version)) = (file, store.version(stored)) else { return Facts::read(store.as_ref(), stored) };
+        let kept = || self.assets.facts.now.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, facts)) = kept().get(&file).filter(|(then, _)| *then == version) {
+            return facts.clone();
+        }
+        let facts = Facts::read(store.as_ref(), stored);
+        let mut kept = kept();
+        if kept.len() >= MAX_KEPT {
+            kept.clear();
+        }
+        kept.insert(file.clone(), (version, facts.clone()));
+        if let Some(linked) = &facts.linked {
+            let mut first = self.assets.facts.first.lock().unwrap_or_else(PoisonError::into_inner);
+            if first.len() < MAX_KEPT {
+                first.entry(file).or_insert_with(|| linked.clone());
+            }
+        }
+        facts
+    }
+
+    /// The file `image` is fitted to: what it remembers, else the file of `link` as this session first saw it.
+    pub fn fitted_to(&self, link: &Link, image: &Image) -> Option<Linked> {
+        Linked::of(image).or_else(|| {
+            let first = self.assets.facts.first.lock().unwrap_or_else(PoisonError::into_inner);
+            first.get(link.file.as_ref()?).cloned()
+        })
+    }
+
+    /// Whether `link`'s file is another one than that an image of it is fitted to.
+    pub fn link_changed(&self, link: &Link, facts: &Facts) -> bool {
+        let (Some(now), Ok(font), false) = (&facts.linked, self.font(), link.held) else { return false };
+        link.uses.iter().any(|one| {
+            let image = font.glyph(&one.glyph).and_then(|g| g.layers.iter().find(|l| l.id == one.layer)).and_then(|l| image_at(l, one.spot));
+            image.and_then(|image| self.fitted_to(link, image)).is_some_and(|then| !then.same(now))
+        })
+    }
+}
+
+// ── images the font holds ───────────────────────────────────────────────────────────────────────
+
+/// Whether `path` is that of an image `files` holds.
+pub fn is_packed(files: &FileStore, path: &str) -> bool {
+    path.starts_with(PACKED) && files.0.contains_key(path)
+}
+
+pub fn has_packed(files: &FileStore) -> bool {
+    files.0.range::<str, _>(PACKED..).next().is_some_and(|(path, _)| path.starts_with(PACKED))
+}
+
+fn packed_bytes(files: &FileStore) -> usize {
+    files.0.range::<str, _>(PACKED..).take_while(|(path, _)| path.starts_with(PACKED)).map(|(_, bytes)| bytes.len()).sum()
+}
+
+/// Puts `bytes` into `font` under `name`, or with a number, and gives its path. The same bytes are held once.
+pub fn pack(font: &mut Font, name: &str, bytes: &Arc<[u8]>) -> std::result::Result<String, String> {
+    const MB: usize = 1 << 20;
+    if bytes.len() > MAX_PACKED_ONE {
+        return Err(format!("`{name}` has {} MB; a font in a single file holds images of at most {} MB", bytes.len() / MB, MAX_PACKED_ONE / MB));
+    }
+    let (stem, ext) = name_parts(name);
+    let taken: HashMap<String, String> =
+        font.files.0.keys().filter(|path| path.starts_with(PACKED)).map(|path| (path.to_lowercase(), path.clone())).collect();
+    for name in numbered(&stem, ext.as_deref()) {
+        let path = format!("{PACKED}{name}");
+        match taken.get(&path.to_lowercase()) {
+            Some(held) if font.files.0.get(held).is_some_and(|held| held == bytes) => return Ok(held.clone()),
+            Some(_) => continue,
+            None => {}
+        }
+        if packed_bytes(&font.files).saturating_add(bytes.len()) > MAX_PACKED {
+            return Err(format!(
+                "with `{name}` the images in the font would have more than {} MB; saved as a folder it has room for it",
+                MAX_PACKED / MB
+            ));
+        }
+        Arc::make_mut(&mut font.files).0.insert(path.clone(), Arc::clone(bytes));
+        return Ok(path);
+    }
+    Err(format!("there is no free name for `{name}` in the font"))
+}
+
+/// Takes out the files among `paths` that no image of `font` names any more.
+pub fn drop_unused(font: &mut Font, paths: &[String]) {
+    let mut gone: BTreeSet<&str> = paths.iter().map(String::as_str).filter(|path| is_packed(&font.files, path)).collect();
+    for image in font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of) {
+        if gone.is_empty() {
+            return;
+        }
+        gone.remove(image.path.as_deref().unwrap_or_default());
+    }
+    drop_packed(font, |path| gone.contains(path));
+}
+
+/// Takes the images the font holds out of it, those `which` says.
+pub fn drop_packed(font: &mut Font, which: impl Fn(&str) -> bool) {
+    if has_packed(&font.files) {
+        Arc::make_mut(&mut font.files).0.retain(|path, _| !(path.starts_with(PACKED) && which(path)));
+    }
+}
+
+/// Takes the images in the folder of the font at `from` into `font`, which is on its way into the single file `to`, whose folder
+/// its image paths are told from. Returns why one stays outside.
+pub fn pack_folder(font: &mut Font, from: &Path, to: &Path) -> Vec<String> {
+    let absolute = |path: &Path| std::path::absolute(path).ok().and_then(|path| crate::assets::normalize(&path));
+    let (Some(images), Some(base)) = (absolute(&crate::own_pictures::beside(from)), absolute(to).and_then(|to| to.parent().map(Path::to_path_buf)))
+    else {
+        return Vec::new();
+    };
+    let mut placed: HashMap<PathBuf, Option<String>> = HashMap::new();
+    let mut outside = Vec::new();
+    for at in 0..font.glyphs.len() {
+        let Some(glyph) = font.glyphs.as_arcs().get(at).cloned() else { continue };
+        let mut renames = HashMap::new();
+        for layer in &glyph.layers {
+            for path in crate::assets::images_of(layer).into_iter().filter_map(|image| image.path.as_deref()) {
+                if is_packed(&font.files, path) {
+                    continue;
+                }
+                let Some(file) = crate::assets::normalize(&base.join(path)).filter(|file| file.starts_with(&images)) else { continue };
+                if !placed.contains_key(&file) {
+                    let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                    // One that is gone keeps its path, which the font shows as missing.
+                    let new = match crate::io::read_file(&file) {
+                        Ok(bytes) => pack(font, &name, &Arc::from(bytes)).map_err(|why| outside.push(why)).ok(),
+                        Err(_) => None,
+                    };
+                    placed.insert(file.clone(), new);
+                }
+                if let Some(Some(new)) = placed.get(&file) {
+                    renames.insert((layer.master.clone(), path.to_owned()), new.clone());
+                }
+            }
+        }
+        drop(glyph);
+        crate::image_carry::rename(font, at, &renames);
+    }
+    outside
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn image(crop: [f64; 4]) -> Image {
+        let transform = Transform::Decomposed { pos: (10.0, -20.0), scale: (0.5, 0.5), angle: 0.0, slant: (0.0, 0.0) };
+        Image { transform, crop: Some(crop), ..Image::default() }
+    }
+
+    /// The corners of the shown part on the letter.
+    fn shown(image: &Image) -> [glyphcraft_geom::Point; 2] {
+        let [x, y, w, h] = image.crop.unwrap();
+        [(x, y), (x + w, y + h)].map(|at| image.transform.affine() * glyphcraft_geom::Point::from(at))
+    }
+
+    #[test]
+    fn the_same_part_of_a_page_scanned_again_stays_where_it_was() {
+        let mut one = image([100.0, 200.0, 50.0, 60.0]);
+        let before = shown(&one);
+        assert!(refit(&mut one, Some((1000.0, 2000.0)), Some((2000.0, 4000.0))));
+        assert_eq!(one.crop, Some([200.0, 400.0, 100.0, 120.0]));
+        for (now, then) in shown(&one).iter().zip(before) {
+            assert!((*now - then).hypot() < 1e-9);
+        }
+        // Other proportions: the width counts, and nothing is stretched.
+        let mut one = image([100.0, 200.0, 50.0, 60.0]);
+        assert!(refit(&mut one, Some((1000.0, 2000.0)), Some((2000.0, 3000.0))));
+        assert_eq!(one.crop, Some([200.0, 400.0, 100.0, 120.0]));
+        assert!(matches!(one.transform, Transform::Decomposed { scale: (0.25, 0.25), .. }));
+        // Without the old size the pixels stay, cut off at the edge of the new file, and gone outside it.
+        let mut one = image([100.0, 200.0, 50.0, 60.0]);
+        assert!(refit(&mut one, None, Some((120.0, 4000.0))));
+        assert_eq!(one.crop, Some([100.0, 200.0, 20.0, 60.0]));
+        assert!(!refit(&mut one, None, Some((50.0, 50.0))));
+        assert_eq!(one.crop, None);
+    }
+
+    #[test]
+    fn what_an_image_remembers_comes_back() {
+        let mut one = Image::default();
+        assert_eq!(Linked::of(&one), None);
+        let linked = Linked { size: Some((1580.0, 12.5)), bytes: 77, sum: sum_of(b"page") };
+        linked.keep(&mut one);
+        assert_eq!(Linked::of(&one), Some(linked));
+    }
+
+    #[test]
+    fn packed_images_are_held_once_and_never_replaced() {
+        let mut font = Font::new("Packed");
+        let (one, other): (Arc<[u8]>, Arc<[u8]>) = (Arc::from(&b"one"[..]), Arc::from(&b"other"[..]));
+        assert_eq!(pack(&mut font, "a.png", &one).unwrap(), "packed images/a.png");
+        assert_eq!(pack(&mut font, "a.png", &Arc::from(&b"one"[..])).unwrap(), "packed images/a.png");
+        assert_eq!(pack(&mut font, "A.png", &other).unwrap(), "packed images/A_1.png");
+        assert!(Arc::ptr_eq(font.files.0.get("packed images/a.png").unwrap(), &one));
+        drop_unused(&mut font, &["packed images/a.png".into()]);
+        assert!(has_packed(&font.files) && !is_packed(&font.files, "packed images/a.png"));
+    }
+}

@@ -847,6 +847,7 @@ fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<(Arc<Font>, 
 fn with_images_on_disk(font: &Font, from: &ImageBase) -> (Arc<Font>, usize) {
     let mut out = crate::image_carry::keyed(font).unwrap_or_else(|| font.clone());
     let unfiled = crate::image_carry::settle_on_disk(&mut out, from.path.as_deref());
+    crate::image_carry::settle(&mut out, &font.files);
     crate::assets::carry_image_paths(&mut out, from, &ImageBase { path: None, in_ufo: false });
     (Arc::new(out), unfiled)
 }

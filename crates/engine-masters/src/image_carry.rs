@@ -18,13 +18,12 @@ pub const MAX_CARRIED_BYTES: usize = 1 << 30;
 /// `None` when it cannot be read or decoded within the image limits. Without `decode` only the
 /// header is read, and the file is empty.
 fn read_png(assets: &dyn AssetStore, path: &str, decode: bool) -> Option<Arc<[u8]>> {
-    use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, MAX_SIDE};
+    use glyphcraft_imagery::{ImageFormat, MAX_PIXELS};
     let bytes = assets.read(path).ok()?;
-    let info = glyphcraft_imagery::sniff(&bytes).ok()?;
-    let fits = info.width <= MAX_SIDE && info.height <= MAX_SIDE && u64::from(info.width) * u64::from(info.height) <= MAX_PIXELS;
-    if !info.format.decodable() || !fits {
+    if !becomes_png(&bytes) {
         return None;
     }
+    let info = glyphcraft_imagery::sniff(&bytes).ok()?;
     if !decode {
         return Some(Arc::from(Vec::new()));
     }
@@ -33,6 +32,14 @@ fn read_png(assets: &dyn AssetStore, path: &str, decode: bool) -> Option<Arc<[u8
     }
     let image = glyphcraft_imagery::decode_rgba(&bytes, MAX_PIXELS).ok()?;
     glyphcraft_imagery::to_png(&image).ok().map(Arc::from)
+}
+
+/// Whether [`into_ufo`] takes the image file `bytes`, as far as its header says.
+pub fn becomes_png(bytes: &[u8]) -> bool {
+    use glyphcraft_imagery::{MAX_PIXELS, MAX_SIDE};
+    glyphcraft_imagery::sniff(bytes).is_ok_and(|info| {
+        info.format.decodable() && info.width <= MAX_SIDE && info.height <= MAX_SIDE && u64::from(info.width) * u64::from(info.height) <= MAX_PIXELS
+    })
 }
 
 /// Where [`into_ufo`] puts the images.

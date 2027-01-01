@@ -1007,6 +1007,8 @@ pub fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     let none = |_: &glyphcraft_model::ExtraEntry| false;
     // Path data that the format's own writer either keeps or names in its loss report.
     let native = |e: &glyphcraft_model::ExtraEntry, keys: &[&str]| e.family == Family::Native && keys.contains(&e.key.as_str());
+    // What an image remembers of its file is no loss: it is there again with the next look at the links.
+    let placed = |e: &glyphcraft_model::ExtraEntry| own(e) || native(e, &[crate::links::LINKED]);
     let drawn = |e: &glyphcraft_model::ExtraEntry| native(e, &[CAP_AXIS_KEY, MASK_MODE_KEY, nib::ANGLE_KEY, nib::TIP_KEY]);
     count(&font.extra, &own);
     font.metrics.iter().for_each(|m| count(&m.extra, &own));
@@ -1019,13 +1021,13 @@ pub fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
             count(&l.info.attrs.extra, &own);
             l.info.guides.iter().for_each(|g| count(&g.extra, &own));
             l.info.annotations.iter().for_each(|a| count(&a.extra, &own));
-            l.info.image.iter().for_each(|i| count(&i.extra, &own));
+            l.info.image.iter().for_each(|i| count(&i.extra, &placed));
             let background = l.info.background.as_ref();
             if let Some(b) = background {
                 count(&b.extra, &own);
                 b.guides.iter().for_each(|g| count(&g.extra, &own));
                 b.annotations.iter().for_each(|a| count(&a.extra, &own));
-                b.image.iter().for_each(|i| count(&i.extra, &own));
+                b.image.iter().for_each(|i| count(&i.extra, &placed));
             }
             let anchors = l.anchors.iter().chain(background.into_iter().flat_map(|b| b.anchors.iter()));
             anchors.for_each(|a| count(&a.extra, &none));
@@ -1043,7 +1045,7 @@ pub fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
                         count(&c.extra, &none);
                         count(&c.info.attrs.extra, &drawn);
                     }
-                    Shape::Image(i) => count(&i.extra, &none),
+                    Shape::Image(i) => count(&i.extra, &|e| native(e, &[crate::links::LINKED])),
                     Shape::Raw(_) => {}
                 }
             }

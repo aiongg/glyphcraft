@@ -31,6 +31,7 @@ pub struct Detached {
     memory: glyphcraft_color::MemoryAssets,
     /// Tells the session of the files that are written here.
     written: Arc<AtomicU64>,
+    facts: Arc<crate::links::KeptFacts>,
 }
 
 impl Session {
@@ -91,6 +92,7 @@ impl Session {
             export_outside: self.export_outside,
             memory: self.assets.memory.clone(),
             written: self.assets.looks.written(),
+            facts: std::sync::Arc::clone(&self.assets.facts),
         }
     }
 }
@@ -111,6 +113,7 @@ impl Detached {
         s.export_outside = self.export_outside;
         s.assets.memory = self.memory;
         s.assets.looks = crate::kept_files::KeptLooks::telling(self.written);
+        s.assets.facts = self.facts;
         s.push_numbered_document(Arc::unwrap_or_clone(self.font), self.ids, None);
         if let Ok(doc) = s.doc_mut() {
             doc.path = self.path;

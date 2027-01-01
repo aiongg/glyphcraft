@@ -801,7 +801,25 @@ pub(super) fn prepare(
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
     }
-    let mut carried = if format.is_ufo() { Default::default() } else { crate::image_carry::out_of_ufo(font, images.to)? };
+    let packed = |key: &str| key.starts_with(crate::links::PACKED);
+    let told_from = doc.image_base();
+    let mut carried = if format.is_ufo() {
+        // Images a UFO has no form for go beside it.
+        let which = |key: &str, bytes: &[u8]| packed(key) && !crate::image_carry::becomes_png(bytes);
+        crate::image_carry::out_of_font(font, images.to, told_from.as_deref(), &which)?
+    } else {
+        // A single file keeps those it holds.
+        crate::image_carry::out_of_font(font, images.to, images.to, &|key, _| format != SaveFormat::Native || !packed(key))?
+    };
+    crate::links::drop_packed(font, |key| format.is_ufo() || carried.keys.contains(key));
+    let main = |path: &std::path::Path| path.file_name().is_some_and(|name| name == glyphcraft_format::folder::MAIN);
+    if let (SaveFormat::Native, Some(from), Some(to)) = (format, told_from.as_deref().filter(|from| main(from)), images.to) {
+        let outside = crate::links::pack_folder(font, from, to);
+        if !outside.is_empty() {
+            let what = "images that stay in the folder of the font and are linked there";
+            converted.push(serde_json::json!({ "family": "glyphcraft", "entries": outside.len(), "what": what, "items": outside }));
+        }
+    }
     if let Some(to) = images.to.filter(|_| !format.is_ufo()) {
         crate::own_pictures::carry(font, doc.image_base().as_deref(), to, &mut carried.writes)?;
     }

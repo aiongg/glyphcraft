@@ -63,6 +63,7 @@ pub mod io;
 pub mod joined_letters;
 pub mod kept_files;
 pub mod linked;
+pub mod links;
 pub mod locks;
 pub mod log;
 pub mod macros;

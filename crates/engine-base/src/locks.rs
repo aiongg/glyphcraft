@@ -38,6 +38,8 @@ pub enum Lock {
     #[default]
     Stays,
     MayOpen,
+    /// Images may name other files, with their crop and scale in the pixels of those: the drawing is the same one.
+    Relinks,
 }
 
 /// Why a command leaves a glyph alone: a locked path would change (`path.lockPath`).
@@ -184,7 +186,7 @@ pub const LOCKED_LAYER: &str = "the master is locked: unlock it first";
 
 /// Whether the command `id` with `params` passes over layer locks: what is done to the whole font or a whole master.
 pub fn passes_layer_locks(id: &str, params: &Value) -> bool {
-    id.starts_with("font.") || id.starts_with("master.") || params.get("ignoreLocks") == Some(&Value::Bool(true))
+    id.starts_with("font.") || id.starts_with("master.") || id.starts_with("links.") || params.get("ignoreLocks") == Some(&Value::Bool(true))
 }
 
 /// The layers, by glyph and id, that are locked as a whole in `before`, stay locked in `next` and have another width, path,
@@ -298,10 +300,23 @@ pub fn broken(next: &Font, before: &Font, renames: &[Renamed], lock: Lock) -> Op
         let was = was.glyph(&g.name).filter(|was| was.info.locked)?;
         let followed = with_renamed_references(was, &names);
         let drawn = followed.as_ref().unwrap_or(was);
-        let redrawn =
-            drawn.info.metrics_keys != g.info.metrics_keys || (drawn.layers != g.layers && !held_in_place((before, was), &drawn.layers, (next, g)));
-        (redrawn || (lock == Lock::Stays && !g.info.locked)).then(|| was.name.clone())
+        let same = || {
+            drawn.layers == g.layers
+                || (lock == Lock::Relinks && without_links(&drawn.layers) == without_links(&g.layers))
+                || held_in_place((before, was), &drawn.layers, (next, g))
+        };
+        let redrawn = drawn.info.metrics_keys != g.info.metrics_keys || !same();
+        (redrawn || (lock != Lock::MayOpen && !g.info.locked)).then(|| was.name.clone())
     })
+}
+
+/// `layers` with nothing in their images that depends on the file behind them.
+fn without_links(layers: &[Layer]) -> Vec<Layer> {
+    let mut layers = layers.to_vec();
+    for image in layers.iter_mut().flat_map(crate::assets::images_mut) {
+        *image = glyphcraft_model::Image { id: image.id, alpha: image.alpha, locked: image.locked, ..Default::default() };
+    }
+    layers
 }
 
 /// Whether `now`, a glyph of `next`, differs from `was`, the same one in `before`, only in where its components stand, and
