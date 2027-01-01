@@ -7,6 +7,7 @@ use egui::Ui;
 use glyphcraft_kit::dialog::{Dialog, QUESTION};
 use glyphcraft_kit::engine::save_beside::SaveRun;
 use glyphcraft_kit::engine::{EngineError, work};
+use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Value, json, plain};
 
 use crate::app::App;
@@ -120,7 +121,7 @@ impl App {
         if !large || !matches!(command, "file.save" | "file.saveAs") {
             return false;
         }
-        let Some(job) = self.session.begin_save(command, params) else { return false };
+        let Some(job) = timed("a save beside: the copy", || self.session.begin_save(command, params)) else { return false };
         let landing = Arc::new(Mutex::new(None));
         let land = Landing { place: Some(Arc::clone(&landing)), ctx: self.ctx.clone() };
         let (token, far) = (work::Token::new(), Arc::new(Far::default()));
@@ -181,12 +182,12 @@ impl App {
         let Saving { whose, command, params, again, token, stopped, .. } = save;
         if let (Some(window), true) = (stopped, token.is_cancelled()) {
             let name = whose.font.and_then(|font| self.doc_of(font)).map(|doc| doc.shown_name()).unwrap_or_default();
-            self.say(window, format!("Saving {name} stopped. Nothing changed."));
+            self.say(window, format!("Saving {name} stopped. The file is unchanged."));
         }
         let done = match run {
             Some(SaveRun::Asks(_)) if token.is_cancelled() => return self.save_cancelled(whose, again),
             Some(SaveRun::Asks(questions)) => return self.ask_about(whose, command, questions),
-            Some(SaveRun::Ended(ended)) => match self.session.end_save(*ended) {
+            Some(SaveRun::Ended(ended)) => match timed("a save beside: taking it over", || self.session.end_save(*ended)) {
                 Err(EngineError::Cancelled) => return self.save_cancelled(whose, again),
                 done => done.map(|_| ()).map_err(|e| plain(&e)),
             },

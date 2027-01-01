@@ -592,7 +592,10 @@ fn update_glyph_info(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let mut files = crate::include_files::for_rename(s)?;
     let report = s.edit_renaming("Update Glyph Info", |font, renames| {
+        crate::work::plan(names.len());
         for name in &names {
+            crate::work::check()?;
+            crate::work::advance(1, name);
             let mut g = font.glyph_mut(name)?;
             if let Some(cps) = codes.get(name)
                 && g.unicodes != *cps

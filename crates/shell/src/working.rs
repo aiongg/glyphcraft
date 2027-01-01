@@ -14,6 +14,7 @@ use glyphcraft_kit::cx::SlowThen;
 use glyphcraft_kit::engine::beside::BesideEnded;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::{self, EngineError, work};
+use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Ask, Slow, Value, list, plain};
 
 use crate::app::App;
@@ -101,6 +102,8 @@ pub(crate) struct Ring {
     /// The share of the work that is counted, and when all of that was done.
     counted: f64,
     all: Option<Instant>,
+    /// It was seen with a part of the units done. Work that counts all of them at once says nothing about its length.
+    partly: bool,
     shown: f64,
     /// Somebody tried to change the font, or to leave: it shows before its time.
     asked_for: bool,
@@ -108,7 +111,7 @@ pub(crate) struct Ring {
 
 impl Ring {
     pub fn new(far: Arc<Far>, counted: f64) -> Ring {
-        Ring { far, began: Instant::now(), counted: counted.clamp(0.0, 1.0), all: None, shown: 0.0, asked_for: false }
+        Ring { far, began: Instant::now(), counted: counted.clamp(0.0, 1.0), all: None, partly: false, shown: 0.0, asked_for: false }
     }
 
     /// Whether the foot of the window shows it, or how long until then.
@@ -126,7 +129,8 @@ impl Ring {
     /// From 0 to 1; `None` while nobody knows.
     pub fn share(&mut self) -> Option<f32> {
         let (done, of) = self.far.now();
-        if of == 0 || done == 0 {
+        self.partly |= done > 0 && done < of;
+        if !self.partly {
             return None;
         }
         let part = (done as f64 / of as f64).clamp(0.0, 1.0);
@@ -291,7 +295,7 @@ impl App {
         if self.session.active().is_none_or(|doc| doc.id != font) {
             return;
         }
-        let job = match self.session.begin_beside(command) {
+        let job = match timed("a command beside: the copy", || self.session.begin_beside(command)) {
             Ok(job) => job,
             Err(e) => {
                 self.window.say = plain(&e);
@@ -347,7 +351,7 @@ impl App {
     fn end_work(&mut self, work: Working, ended: Option<BesideEnded>) {
         let Working { whose, font, name, then, stopped, .. } = work;
         let done = match ended {
-            Some(ended) => self.session.end_beside(ended),
+            Some(ended) => timed("a command beside: taking it over", || self.session.end_beside(ended)),
             None => {
                 self.session.forget_beside(font);
                 Err(EngineError::Internal(format!("{name} failed")))

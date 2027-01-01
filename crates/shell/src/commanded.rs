@@ -10,6 +10,7 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_kit::engine::EngineError;
 use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Picked;
+use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Front, Value, json, plain};
 use glyphcraft_tools::Selection;
 
@@ -302,7 +303,8 @@ impl App {
         }
         // The layer that is cleared is the one worked on.
         let command = if chosen.background && command == "path.clearLayer" { "path.clearBackground" } else { command };
-        let found = self.session.query("commands.resolveTargets", &chosen.targets(command)).map_err(|e| plain(&e))?;
+        let found = timed("a menu command: what it is for", || self.session.query("commands.resolveTargets", &chosen.targets(command)));
+        let found = found.map_err(|e| plain(&e))?;
         if let Some(words) = found.get("refused").and_then(Value::as_str) {
             return Err(words.to_owned());
         }
