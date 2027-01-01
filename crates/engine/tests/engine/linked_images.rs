@@ -33,14 +33,10 @@ fn write(path: &Path, bytes: &[u8]) {
     std::fs::write(path, bytes).unwrap();
 }
 
-/// A font saved at `dir`/Font.glyphcraft with the glyphs a, b and c.
+/// A new font, which has the glyphs a to z, saved at `dir`/Font.glyphcraft.
 fn font(dir: &Path, format: &str) -> Session {
     let mut s = Session::with_document();
-    for name in ["a", "b", "c"] {
-        if s.font().unwrap().glyph(name).is_none() {
-            run(&mut s, "glyph.newGlyph", json!({ "name": name }));
-        }
-    }
+    std::fs::create_dir_all(dir).unwrap();
     run(&mut s, "file.saveAs", json!({ "path": dir.join("Font.glyphcraft"), "format": format }));
     s
 }
@@ -110,22 +106,30 @@ fn relink_reaches_every_image_of_a_file_as_one_step() {
 
     for (glyph, side) in [("a", "foreground"), ("a", "background"), ("b", "foreground")] {
         let image = image(&s, glyph, side);
-        assert_eq!(image.path.as_deref(), Some("new/page again.png"));
+        // From inside the folder that the font is.
+        assert_eq!(image.path.as_deref(), Some("../new/page again.png"));
         assert_eq!(scale(&image), (old.0 / 2.0, old.1 / 2.0));
     }
     assert_eq!(image(&s, "a", "foreground").crop, Some([2.0, 4.0, 4.0, 2.0]));
     assert_eq!(states(&mut s), [ok("page again.png")]);
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(*s.font().unwrap(), before);
+
+    // The font and the picture move together.
+    run(&mut s, "edit.redo", json!({}));
+    run(&mut s, "file.save", json!({}));
+    let moved = folder("relink-moved").join("job");
+    std::fs::rename(&dir, &moved).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": moved.join("Font.glyphcraft") }));
+    assert_eq!(states(&mut s), [ok("page again.png")]);
+    assert_eq!(shown(&s, "a"), picture(1, 8));
 }
 
 #[test]
 fn relink_finds_other_missing_files_and_never_guesses_between_two() {
     let dir = folder("others");
     let mut s = font(&dir, "glyphcraftfolder");
-    for name in ["d", "e", "f"] {
-        run(&mut s, "glyph.newGlyph", json!({ "name": name }));
-    }
     // Two of one name, one that will lie elsewhere, and two of one name that will be one file.
     let files = ["1/p.png", "2/p.png", "q.png", "x/r.png", "y/r.png"];
     for (at, (file, glyph)) in files.into_iter().zip(["a", "b", "c", "d", "e"]).enumerate() {
@@ -140,8 +144,8 @@ fn relink_finds_other_missing_files_and_never_guesses_between_two() {
     let link = path(&s, "a");
     let reply = run(&mut s, "links.relink", json!({ "link": link, "to": dir.join("moved/1/p.png") }));
     assert_eq!(reply["stillMissing"], json!(["r.png", "r.png"]), "{reply}");
-    assert_eq!([path(&s, "a"), path(&s, "b"), path(&s, "c")], ["moved/1/p.png", "moved/2/p.png", "moved/1/q.png"]);
-    assert_eq!([path(&s, "d"), path(&s, "e")], ["scans/x/r.png", "scans/y/r.png"]);
+    assert_eq!([path(&s, "a"), path(&s, "b"), path(&s, "c")], ["../moved/1/p.png", "../moved/2/p.png", "../moved/1/q.png"]);
+    assert_eq!([path(&s, "d"), path(&s, "e")], ["../scans/x/r.png", "../scans/y/r.png"]);
 }
 
 #[test]
@@ -253,7 +257,7 @@ fn holding(dir: &Path, images: &[(&str, &str, Vec<u8>)]) -> Session {
     }
     run(&mut s, "links.copyToFontFolder", json!({}));
     run(&mut s, "file.save", json!({}));
-    std::fs::remove_dir_all(dir.join("in")).unwrap();
+    let _ = std::fs::remove_dir_all(dir.join("in"));
     s
 }
 
@@ -445,7 +449,6 @@ fn safety_copies_write_the_images_a_font_holds_once() {
     let file = dir.join("p.png");
     write(&file, &picture(1, 16));
     let mut s = Session::with_document();
-    run(&mut s, "glyph.newGlyph", json!({ "name": "c" }));
     add(&mut s, "c", &file, "foreground");
     run(&mut s, "links.copyToFontFolder", json!({}));
     std::fs::remove_file(&file).unwrap();
@@ -496,7 +499,6 @@ fn a_picture_goes_with_the_last_safety_copy_that_names_it() {
         let file = dir.join(format!("{red}.png"));
         write(&file, &picture(red, 2));
         run(&mut s, "file.new", json!({}));
-        run(&mut s, "glyph.newGlyph", json!({ "name": "c" }));
         add(&mut s, "c", &file, "foreground");
         run(&mut s, "links.copyToFontFolder", json!({}));
     }

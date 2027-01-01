@@ -578,6 +578,9 @@
 {"run":["layout.convertSyntax",{"input":"$TMP/inc.ufo/features.fea"}],"after":[["font.features.addFeature",{"tag":"kern","code":"pos A V -10;"}],["file.saveAs",{"path":"$TMP/inc.ufo"}],["file.saveAs",{"path":"$TMP/Inc.glyphcraft"}],["font.features.addFeature",{"tag":"liga","code":"include(inc.ufo/features.fea);"}],["font.features.setIncluded",{"include":"inc.ufo/features.fea","code":"FontDame GSUB table\n\nscript table begin\nlatn\tdefault\t0\nscript table end\n\nfeature table begin\n0\tliga\t0\nfeature table end\n\nlookup\t0\tsingle\na\tn\nlookup end\n"}],["font.features.writeIncluded",{"force":true}]]}
 {"run":["layout.decompileFeatures",{"font":"$TMP/Kerned.ttf"}],"after":[["glyph.newGlyph",{"name":"left.k"}],["glyph.newGlyph",{"name":"right.k"}],["file.exportStatic",{"destination":"$TMP/Kerned.ttf","timestamp":0}]]}
 {"run":["layout.normalize",{"font":"$TMP/kern.ttf"}],"after":[["file.exportStatic",{"destination":"$TMP/kern.ttf","timestamp":0}]]}
+{"run":["links.copyToFontFolder",{}],"on":"image"}
+{"run":["links.relink",{"link":"E.png","to":"$TMP/art/E.svg"}],"on":"image"}
+{"run":["links.update",{}],"on":"image","after":[["path.addPath",{"glyph":"E","nodes":[{"x":0,"y":0},{"x":900,"y":0},{"x":900,"y":700},{"x":0,"y":700}]}],["glyph.exportArtwork",{"glyphs":["E"],"format":"png","directory":"$TMP/art","pixelsPerEm":512}]]}
 {"run":["metrics.importKerning",{"text":"@MMK_R_N = [C Y];\nfeature kern {\n  pos T @MMK_R_N -90;\n} kern;\n"}]}
 {"run":["path.addEllipse",{"glyph":"A","height":100,"holes":true,"width":100,"x":100,"y":100}]}
 {"run":["path.addExtremes",{"glyphs":["A"]}],"after":[["path.addPath",{"closed":true,"glyph":"A","nodes":[{"x":0,"y":0},{"type":"offcurve","x":0,"y":100},{"type":"offcurve","x":200,"y":100},{"type":"curve","x":200,"y":0}]}]]}
