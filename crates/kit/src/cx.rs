@@ -110,6 +110,7 @@ pub enum Ask {
     WorkThen(Box<dyn Again<Then>>),
     /// Runs a command that can take longer than a second ([`Cx::slow`]).
     Slow(Slow),
+    Aside(crate::aside::Aside),
     /// Asks for a folder, under this title, then for what happens with it.
     PickFolderThen(String, FilesAsk),
     /// Shows a file in the file manager of the system.
@@ -536,6 +537,17 @@ impl<'a> Cx<'a> {
     /// Runs a command that can take longer than a second, beside the window.
     pub fn slow(&self, slow: Slow) {
         self.ask(Ask::Slow(slow));
+    }
+
+    /// Runs what changes no font, such as an export, on a copy of everything that is open: one goes on working. It writes all its files
+    /// or none. `watch` tells how far it is; `then` gets the result, which is [`EngineError::Cancelled`] after a stop.
+    pub fn aside<R: Send + 'static>(
+        &self,
+        watch: &std::sync::Arc<crate::aside::Watch>,
+        run: impl FnOnce(&mut Session) -> Result<R, EngineError> + Send + 'static,
+        then: impl FnOnce(&Cx<'_>, Result<R, EngineError>) + 'static,
+    ) {
+        self.ask(Ask::Aside(crate::aside::Aside::new(std::sync::Arc::clone(watch), run, then)));
     }
 
     /// Works as [`Cx::work`], then `then` gets the result and asks for what follows, such as [`Cx::say_with`].

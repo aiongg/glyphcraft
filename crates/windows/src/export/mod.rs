@@ -16,24 +16,27 @@ mod styles;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
-use egui::Ui;
-use glyphcraft_kit::controls::or_return;
+use egui::{FontId, Sense, Ui, vec2};
+use glyphcraft_kit::aside::{InPart, LOOK, Watch};
+use glyphcraft_kit::controls::{or_return, words};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
-use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Part, Value, gap, json};
-use glyphcraft_widgets::blocks::from_to;
+use glyphcraft_kit::engine::{EngineError, Session};
+use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, plain, size};
+use glyphcraft_widgets::blocks::{from_to, ring_part, turning};
 use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs};
 
 use crate::opened::Opened;
 use after::Left;
-pub(crate) use all::export_all;
+pub(crate) use all::all;
 use carry::{Done, Fonts, Job, What, carry_out};
 use choices::Choices;
 use fit::Fit;
+use fonts::Count;
 use listed::Listed;
 use place::There;
 use problems::Checked;
@@ -43,6 +46,7 @@ use styles::{Style, Variable, Words};
 pub(crate) const ID: &str = "22.2.1";
 const PAGES: [&str; 3] = ["Fonts", "Images", "Metrics"];
 const FONTS: usize = 0;
+const STOPPED: &str = "Export stopped. Nothing was written.";
 const IMAGES: usize = 1;
 
 /// What an export came to.
@@ -50,6 +54,8 @@ const IMAGES: usize = 1;
 struct Outcome {
     /// What the last export wrote, or why it wrote nothing; shown instead of the choices.
     after: Option<Result<Done, String>>,
+    /// What the foot says of the last export, which was stopped.
+    stopped: Option<&'static str>,
     /// The folder chosen in the file window.
     folder: Option<String>,
     /// A test install that waits because the family is installed already.
@@ -89,6 +95,8 @@ pub struct Export {
     there: There,
     fit: Fit,
     outcome: Rc<RefCell<Outcome>>,
+    /// The export under way.
+    running: RefCell<Option<InPart>>,
     /// The list a problem led to; shown instead of everything else.
     listed: RefCell<Option<Listed>>,
     opened: Opened,
@@ -190,23 +198,36 @@ impl Export {
         if let Some(font) = cx.font().filter(|_| self.page == FONTS) {
             choices.without = self.without.iter().map(|name| (name.clone(), choices::stamp(font, name, &self.choices))).collect();
         }
-        Some(Job { what, folder, choices, empty: Vec::new() })
+        Some(Job { what, folder, choices, empty: Vec::new(), made: 0 })
     }
 
-    /// Carries the export out once the window is drawn.
+    /// Carries the export out beside the window. One that ends while this window is closed is told of in that of the font.
     fn start(&self, cx: &Cx<'_>, job: Job) {
         let (outcome, installs) = (Rc::clone(&self.outcome), Rc::clone(&self.installs));
         let install = matches!(job.what, What::Install(_));
         let without = if self.page == FONTS { self.without.clone() } else { BTreeSet::new() };
         // The files of the folder are others after this.
         self.drawn.forget();
-        cx.work_then(
-            move |session, _, _| carry_out(session, job).map(|done| done.without(&without)),
-            move |_, result| {
+        let watch = Watch::new(if install { "Installing" } else { "Exporting" }, job.made);
+        *self.running.borrow_mut() = Some(InPart::new(&watch));
+        outcome.borrow_mut().stopped = None;
+        let own = Arc::clone(&watch);
+        cx.aside(
+            &watch,
+            move |session| carry_out(session, job).map(|done| done.without(&without)),
+            move |cx, result| {
                 installs.forget();
-                // Installed fonts are counted in the row Test Install.
-                if !install || result.is_err() {
-                    outcome.borrow_mut().after = Some(result);
+                let here = own.is_in_part();
+                match result {
+                    Err(EngineError::Cancelled) => {
+                        let words = if install { "Installation stopped. Nothing was installed." } else { STOPPED };
+                        if here { outcome.borrow_mut().stopped = Some(words) } else { cx.say(words) }
+                    }
+                    // Installed fonts are counted in the row Test Install.
+                    Ok(_) if here && install => {}
+                    result if here => outcome.borrow_mut().after = Some(result.map_err(|e| plain(&e))),
+                    Ok(done) => after::tell(cx, &done, install),
+                    Err(e) => cx.say(plain(&e)),
                 }
             },
         );
@@ -245,7 +266,8 @@ impl Export {
             };
         }
         let Some(install) = answer else { return };
-        if let Some(waiting) = self.outcome.borrow_mut().install.take().filter(|_| install) {
+        let waiting = self.outcome.borrow_mut().install.take();
+        if let Some(waiting) = waiting.filter(|_| install) {
             self.start(cx, waiting.job);
         }
     }
@@ -273,11 +295,11 @@ impl Export {
             }
             IMAGES => {
                 let counted = self.pictures(cx).and_then(|params| self.picture_count(ui, cx, &params));
-                count = counted.map(|counted| counted.0);
+                count = counted.map(|(files, _)| Count { files, made: files });
                 self.images_page(ui, cx, counted);
             }
             _ => {
-                count = Some(1);
+                count = Some(Count { files: 1, made: 1 });
                 self.metrics_page(ui, cx);
             }
         }
@@ -285,9 +307,11 @@ impl Export {
         let install = self.page == FONTS && self.install;
         let folder = self.choices.folder.clone();
         let there = install || (!folder.is_empty() && self.there.is(ui, &folder));
-        let job = self
-            .job(cx, styles, variable)
-            .filter(|_| there && (self.page != FONTS || checked.known) && !checked.stops && count.is_some_and(|count| count > 0));
+        let (count, made) = (count.map(|count| count.files), count.map_or(0, |count| count.made));
+        let running = self.running.borrow().as_ref().is_some_and(|running| !running.has_ended());
+        // Whether the family is installed from elsewhere is asked before, so an installation waits for the whole answer.
+        let known = self.page != FONTS || (checked.known && !(install && checked.checking));
+        let job = self.job(cx, styles, variable).filter(|_| !running && there && known && !checked.stops && count.is_some_and(|count| count > 0));
         let s = if count == Some(1) { "" } else { "s" };
         let label = match count.filter(|count| *count > 0) {
             Some(count) if install => format!("Install {count} Font{s}"),
@@ -295,20 +319,32 @@ impl Export {
             None if install => "Install".to_owned(),
             None => "Export".to_owned(),
         };
-        let buttons = [FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new(label, DialogRole::Accept).enabled(job.is_some())];
+        let stops = !running || self.running.borrow().as_ref().is_some_and(|running| running.stops());
+        let buttons =
+            [FooterButton::new("Cancel", DialogRole::Cancel).enabled(stops), FooterButton::new(label, DialogRole::Accept).enabled(job.is_some())];
         let fonts = self.page == FONTS;
         let picked = fit::foot(ui, |ui| {
             let footer = FooterBar::buttons(buttons.clone()).show_footer_leading(ui, |ui, _| {
-                if fonts {
+                let stopped = self.outcome.borrow().stopped;
+                if running {
+                    self.exporting(ui);
+                } else if let Some(words) = stopped {
+                    say(ui, words);
+                } else if fonts {
                     self.sign(ui, cx, &checked);
                 }
             });
             footer.0.picked
         });
         match or_return(ui, picked, job.is_some().then_some(1)) {
+            Some(0) if running => {
+                if let Some(running) = self.running.borrow().as_ref() {
+                    running.stop();
+                }
+            }
             Some(0) => cx.close(ID),
             Some(_) => {
-                if let Some(job) = job {
+                if let Some(job) = job.map(|job| Job { made, ..job }) {
                     self.begin(cx, job, &checked);
                 }
             }
@@ -316,11 +352,46 @@ impl Export {
         }
         self.installed_elsewhere(ui, cx);
     }
+
+    /// At the start of the row of the buttons: how far the export is, after a second.
+    fn exporting(&self, ui: &mut Ui) {
+        let running = self.running.borrow();
+        let Some(running) = running.as_ref() else { return };
+        match running.due() {
+            Ok(()) => {
+                under_way(ui, &running.words(), running.share());
+                ui.ctx().request_repaint_after(LOOK);
+            }
+            Err(left) => ui.ctx().request_repaint_after(left),
+        }
+    }
+}
+
+/// A ring, which turns while nobody knows how far the work is, and its words.
+fn under_way(ui: &mut Ui, words: &str, share: Option<f32>) {
+    let (place, _) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
+    match share {
+        Some(share) => ring_part(ui, place.center(), 0.0, share),
+        None => turning(ui, place.center()),
+    }
+    ui.add_space(gap::xs());
+    say(ui, words);
+}
+
+fn say(ui: &mut Ui, text: &str) {
+    let ink = Look::of(ui).text;
+    let wide = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size::WORDS), ink).size().x.ceil() + 1.0;
+    let (row, response) = ui.allocate_exact_size(vec2(wide.min(ui.available_width()), size::control()), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+    words(ui, row, text, ink);
 }
 
 impl Part for Export {
     fn closed(&mut self, _cx: &Cx<'_>) {
-        self.outcome.borrow_mut().after = None;
+        if let Some(running) = self.running.borrow().as_ref() {
+            running.show(false);
+        }
+        *self.outcome.borrow_mut() = Outcome::default();
         *self.listed.borrow_mut() = None;
     }
 
@@ -328,6 +399,9 @@ impl Part for Export {
         let Some(doc) = cx.doc() else { return };
         if self.of != Some(doc.id) {
             *self = Export { of: Some(doc.id), page: self.page, fit: self.fit, ..Export::default() };
+        }
+        if let Some(running) = self.running.borrow().as_ref() {
+            running.show(true);
         }
         self.fill(ui, cx);
         if let Some(folder) = self.outcome.borrow_mut().folder.take() {

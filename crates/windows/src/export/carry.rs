@@ -4,9 +4,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glyphcraft_kit::engine::cmd::file_io::write_together;
-use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::{Value, json, plain};
+use glyphcraft_kit::engine::{EngineError, Session, work};
+use glyphcraft_kit::{Value, json};
 
 use super::choices::Choices;
 use super::styles::{key_of, key_of_variable};
@@ -24,6 +23,8 @@ pub struct Job {
     pub choices: Choices,
     /// The exported glyphs that have a character but no drawing.
     pub empty: Vec<String>,
+    /// How many files are made, those that are packed into a collection too.
+    pub made: usize,
 }
 
 #[derive(Clone)]
@@ -168,20 +169,20 @@ fn size_of(file: &Value) -> u64 {
     file.get("bytes").and_then(Value::as_u64).unwrap_or(0)
 }
 
-/// Runs the job. A run that fails leaves the files as they were; the error says so where it could not.
-pub fn carry_out(session: &mut Session, job: Job) -> Result<Done, String> {
-    let Job { what, folder, choices, empty } = job;
+/// Runs the job, as work that writes all of its files or none ([`glyphcraft_kit::aside`]).
+pub fn carry_out(session: &mut Session, job: Job) -> Result<Done, EngineError> {
+    let Job { what, folder, choices, empty, made: _ } = job;
     let mut done = Done { folder: folder.clone(), empty, ..Done::default() };
     match what {
         What::Fonts(fonts) => {
-            write_together(|| fonts_into(session, &fonts, &folder, &mut done)).map_err(|e| plain(&e))?;
+            fonts_into(session, &fonts, &folder, &mut done)?;
         }
         What::Install(params) => {
-            let reply = session.execute("file.exportFonts", &params).map_err(|e| plain(&e))?;
+            let reply = session.execute("file.exportFonts", &params)?;
             done.fonts(&reply, &[], false);
         }
         What::Files(command, params) => {
-            let reply = write_together(|| session.execute(command, &params)).map_err(|e| plain(&e))?;
+            let reply = session.execute(command, &params)?;
             match reply.get("path").and_then(Value::as_str) {
                 Some(path) => done.file(Path::new(path)),
                 None => {
@@ -267,11 +268,13 @@ fn write_fonts(session: &mut Session, fonts: &Fonts, folder: &str, aside: Option
             done.file(Path::new(path));
         }
         done.rest(&page);
+        work::advance(1, "");
     }
     if fonts.name_list {
         let path = Path::new(folder).join(format!("{}.nam", file_stem(&fonts.family)));
         session.execute("font.exportNamelist", &json!({ "path": &path }))?;
         done.file(&path);
+        work::advance(1, "");
     }
     Ok(())
 }

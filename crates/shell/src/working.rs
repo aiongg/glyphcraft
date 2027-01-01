@@ -23,7 +23,7 @@ use crate::closing::Then;
 use crate::files::{For, Whose};
 
 /// So long the window waits for a command before it goes on without it. A short one then ends before the next click.
-const HERE: Duration = Duration::from_millis(80);
+pub(crate) const HERE: Duration = Duration::from_millis(80);
 /// After this long the foot of the window says what runs.
 const SAY: Duration = Duration::from_secs(1);
 /// How long until the window looks again how far the work is.
@@ -308,7 +308,7 @@ impl Works {
 }
 
 /// Wakes the window when the thread ends, also by a panic.
-struct Wake(egui::Context);
+pub(crate) struct Wake(pub egui::Context);
 
 impl Drop for Wake {
     fn drop(&mut self) {
@@ -494,7 +494,7 @@ impl App {
     }
 
     /// The window something was asked for in, or another one of the font when that was closed.
-    fn window_for(&mut self, whose: Whose) -> Option<u64> {
+    pub(crate) fn window_for(&mut self, whose: Whose) -> Option<u64> {
         let there = self.window_mut(whose.window).is_some_and(|window| window.font == whose.font);
         if there { Some(whose.window) } else { self.window_of(whose.font?) }
     }
@@ -850,12 +850,15 @@ impl App {
     /// Whether `then` has to wait for a command.
     fn waits_for_work(&self, then: Then) -> bool {
         match then {
-            Then::Quit => !self.works.is_empty(),
+            Then::Quit => !self.works.is_empty() || self.aside.is_some(),
             Then::Revert(font) => self.is_busy(Some(font)),
             Then::Close(id) => {
                 let font = self.all().find(|window| window.id == id).and_then(|window| window.font);
                 font.is_some_and(|font| {
-                    !self.shown_beside(font, id) && (self.is_busy(Some(font)) || self.works.later.iter().any(|later| later.font() == Some(font)))
+                    !self.shown_beside(font, id)
+                        && (self.is_busy(Some(font))
+                            || self.aside.as_ref().is_some_and(|aside| aside.is_of(font))
+                            || self.works.later.iter().any(|later| later.font() == Some(font)))
                 })
             }
         }
@@ -876,6 +879,10 @@ impl App {
             work.ring.show_now();
             runs = true;
         }
+        if let Some(aside) = self.aside.as_ref().filter(|aside| of.is_none_or(|font| aside.is_of(font))) {
+            aside.watch.show_now();
+            runs = true;
+        }
         // A font isn't taken back from under a command, nor after it: that would take its work, too.
         if !matches!(then, Then::Revert(_)) {
             self.works.leave_after(then);
@@ -888,14 +895,18 @@ impl App {
         true
     }
 
-    /// What the foot of a window of `font` shows: the command that runs on it, or else its save.
+    /// What the foot of a window of `font` shows: the command that runs on it, or else its save, or else its export.
     pub(crate) fn under_way(&mut self, font: Option<u64>) -> Option<Shown> {
         let font = font?;
         let (ring, name, token) = match self.works.running.iter_mut().find(|work| work.font == font) {
             Some(work) => (&mut work.ring, work.name.clone(), &work.token),
             None => {
                 let name = self.session.documents().iter().find(|doc| doc.id == font).map(engine::DocState::shown_name)?;
-                let (ring, token) = self.saves.ring(font)?;
+                let Some((ring, token)) = self.saves.ring(font) else {
+                    let shown = self.aside.as_ref().and_then(|aside| aside.shown(font))?;
+                    self.ctx.request_repaint_after(shown.as_ref().map_or_else(|left| *left, |_| LOOK));
+                    return shown.ok();
+                };
                 (ring, format!("Saving {name}"), token)
             }
         };
@@ -920,8 +931,12 @@ impl App {
                 }
             }
             None => {
-                if self.saves.cancel(font, window) {
-                    self.stay_after_save();
+                if self.saves.fonts().contains(&font) {
+                    if self.saves.cancel(font, window) {
+                        self.stay_after_save();
+                    }
+                } else if let Some(aside) = self.aside.as_ref().filter(|aside| aside.is_of(font)) {
+                    aside.watch.stop();
                 }
             }
         }

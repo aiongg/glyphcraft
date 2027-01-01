@@ -31,6 +31,14 @@ const CURVES: f32 = 56.0;
 const NAMED: f32 = 96.0;
 const ICON_NAMES: &str = "Icon Ligatures";
 
+/// How many files an export leaves in the folder, and how many it makes: the fonts of a collection, and the files of a split font
+/// that go into one, are made besides.
+#[derive(Clone, Copy)]
+pub(super) struct Count {
+    pub files: usize,
+    pub made: usize,
+}
+
 /// The name of a part with its box and how many fonts it has. Gives the new state of the box.
 fn heading(ui: &mut Ui, name: &str, count: usize, on: Option<bool>, end: impl FnOnce(&mut Ui)) -> Option<bool> {
     let mut turned = None;
@@ -288,7 +296,7 @@ impl Export {
 
     /// How many files there will be, for the button: the fonts of the check, a collection in place of the single ones, and what is
     /// made besides.
-    pub(super) fn count(&self, checked: &Checked, styles: &[Style], variable: &[Variable]) -> Option<usize> {
+    pub(super) fn count(&self, checked: &Checked, styles: &[Style], variable: &[Variable]) -> Option<Count> {
         let ticks = |on: &[bool]| on.iter().filter(|on| **on).count();
         // A font for every palette comes besides the one with all of them.
         let each = |on: bool| if on && checked.palettes > 1 { checked.palettes + 1 } else { 1 };
@@ -307,7 +315,7 @@ impl Export {
             (fixed + if self.choices.variable { kept * each_variable } else { 0 }) * files
         });
         if self.install {
-            return Some(fonts);
+            return Some(Count { files: fonts, made: fonts });
         }
         let fixed = !self.static_runs(styles, variable).is_empty();
         let collects = self.collects(styles, variable);
@@ -317,10 +325,11 @@ impl Export {
         // The files of each split font in one.
         let packs = self.packs_split(styles, variable);
         let single = fonts.saturating_sub(packed) / if packs { files } else { 1 };
-        let fonts = single + if collects { plain } else { 0 };
+        let collections = if collects { plain } else { 0 };
         let page =
             !packs && ((fixed && self.choices.web_page && !collects) || (self.choices.variable_web_page && self.variable_run(variable).is_some()));
-        Some(fonts + usize::from(page) + usize::from(fixed && self.choices.name_list))
+        let besides = usize::from(page) + usize::from(fixed && self.choices.name_list);
+        Some(Count { files: single + collections + besides, made: fonts + besides })
     }
 
     pub(super) fn fonts_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, checked: &Checked, styles: &[Style], variable: &[Variable]) {

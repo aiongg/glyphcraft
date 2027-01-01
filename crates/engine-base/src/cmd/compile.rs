@@ -709,7 +709,8 @@ pub fn build_with(
     }
     let prepared = glyphcraft_compile::prepare_source(font, &mut report.warnings);
     if found.is_none() {
-        work::plan(jobs.len().saturating_mul(req.flavours.len()));
+        // The progress counts files.
+        work::plan(jobs.len().saturating_mul(req.flavours.len()).saturating_mul(req.containers.len()));
     }
     let whole = font;
     let mut folds = crate::astray::Folds::default();
@@ -846,8 +847,9 @@ pub fn build_with(
             if report.feature_code.is_none() {
                 report.feature_code = compiled.feature_code.take();
             }
+            let made = files.len();
             report.fonts.push(FontOut { job: job.clone(), flavour, glyph_order: compiled.glyph_order, warnings, files });
-            work::advance(1, &job.label);
+            work::advance(made, &job.label);
         }
     }
     if let Some(e) = code_error.filter(|_| report.fonts.len() == already) {

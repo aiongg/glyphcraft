@@ -99,7 +99,7 @@ impl Kept {
 }
 
 /// The kept settings of unsaved documents, by document id, in the order they were kept.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct SessionKept(Vec<(u64, Kept)>);
 
 /// A kept set of `tab`, every key checked, or why it cannot be used.
@@ -393,10 +393,52 @@ pub(super) fn remember_choices(s: &mut Session, choices: Map<String, Value>) -> 
     put(s, WINDOW, choices, |kept| &mut kept.window)
 }
 
+/// What was kept for each document when the copy of the session was made, by document id.
+#[derive(Default)]
+struct Lent(Vec<(u64, Kept)>);
+
+/// Gives `copy`, a copy of the session `s`, what is kept for the unsaved documents.
+pub fn lend_kept(s: &Session, copy: &mut Session) {
+    copy.slot_mut::<Lent>().0 = s.documents().iter().map(|doc| (doc.id, kept_as_is(s, doc))).collect();
+    if let Some(kept) = s.slot::<SessionKept>() {
+        *copy.slot_mut::<SessionKept>() = kept.clone();
+    }
+}
+
+/// Keeps what exports kept for the documents in `copy`, a copy of the session `s`, where the documents are now. What they left as
+/// it was lent stays as it is in `s`. Gives a warning when it can't.
+pub fn take_kept(s: &mut Session, copy: &Session) -> Option<String> {
+    let mut warning = None;
+    for made in copy.documents() {
+        let Some((_, before)) = copy.slot::<Lent>().and_then(|lent| lent.0.iter().find(|(id, _)| *id == made.id)) else { continue };
+        let Kept { otf, variable, window } = kept_as_is(copy, made);
+        for (tab, set) in [(Tab::Otf, otf), (Tab::Variable, variable)] {
+            if let Some(set) = set.filter(|set| before.tab(tab) != Some(set)) {
+                warning = put_for(s, made.id, tab.id(), set, |kept| kept.tab_mut(tab)).or(warning);
+            }
+        }
+        if let Some(set) = window.filter(|set| before.window.as_ref() != Some(set)) {
+            warning = put_for(s, made.id, WINDOW, set, |kept| &mut kept.window).or(warning);
+        }
+    }
+    warning
+}
+
 /// Puts `set` under `key` of what is kept for the active document, where `place` has it once it is read.
 fn put(s: &mut Session, key: &str, set: Map<String, Value>, place: impl Fn(&mut Kept) -> &mut Option<Map<String, Value>>) -> Option<String> {
-    let doc = s.doc().ok()?;
-    let (id, path, before) = (doc.id, path_key(doc), kept_as_is(s, doc));
+    let id = s.doc().ok()?.id;
+    put_for(s, id, key, set, place)
+}
+
+fn put_for(
+    s: &mut Session,
+    id: u64,
+    key: &str,
+    set: Map<String, Value>,
+    place: impl Fn(&mut Kept) -> &mut Option<Map<String, Value>>,
+) -> Option<String> {
+    let doc = s.documents().iter().find(|doc| doc.id == id)?;
+    let (path, before) = (path_key(doc), kept_as_is(s, doc));
     match path {
         Some(path) => {
             let mut items = match entries(s) {

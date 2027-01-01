@@ -7,6 +7,8 @@
 //!
 //! In between the document is away: it can be read, but every command and every edit that would change, save or close it fails
 //! with [`AWAY`] and changes nothing. Other documents are free. Its tabs and view can change; they stay as they are then.
+//!
+//! Work that changes no document takes nothing away: it gets a copy of the whole session ([`Session::aside`]).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -85,6 +87,15 @@ impl Session {
         if self.interaction.as_ref().is_some_and(|it| it.doc == doc.id) || self.dialog_in_the_way().is_some() {
             return Err(EngineError::Interaction("an interaction is running: commit or cancel it first".into()));
         }
+        let mut session = self.for_another_thread();
+        session.docs.push(doc.clone());
+        session.active = Some(0);
+        self.away.push(doc.id);
+        Ok(Beside { session, before: doc, command })
+    }
+
+    /// A session without documents for the work of this one on another thread.
+    fn for_another_thread(&self) -> Session {
         let mut session = self.without_documents();
         session.assets.cache = Arc::clone(&self.assets.cache);
         session.assets.memory = self.assets.memory.clone();
@@ -99,10 +110,40 @@ impl Session {
         // Filters can be modules.
         session.extensions.registry = self.extensions.registry.clone();
         session.extensions.safe_mode = self.extensions.safe_mode;
-        session.docs.push(doc.clone());
-        session.active = Some(0);
-        self.away.push(doc.id);
-        Ok(Beside { session, before: doc, command })
+        session
+    }
+
+    /// A copy with all documents as they are now, for what changes none of them, such as an export: this session goes on
+    /// meanwhile, and its documents can be changed. Fails in the middle of a command, a drag or a dialog. Hand what it did to
+    /// [`Session::end_aside`].
+    pub fn aside(&self) -> Result<Session> {
+        if self.depth > 0 || self.batch.is_some() {
+            return Err(EngineError::Internal("a copy of the session was asked for in the middle of a command".into()));
+        }
+        if self.interaction.is_some() || self.dialog_in_the_way().is_some() {
+            return Err(EngineError::Interaction("an interaction is running: commit or cancel it first".into()));
+        }
+        let mut session = self.for_another_thread();
+        session.docs.clone_from(&self.docs);
+        session.active = self.active;
+        // A command works on these: here they are as they were before it.
+        session.away.clone_from(&self.away);
+        Ok(session)
+    }
+
+    /// Takes over what the work on a copy ([`Session::aside`]) leaves besides its files: its lines in the log and, when it was
+    /// `done`, the fonts of the last export. What it changed in the documents goes with it.
+    pub fn end_aside(&mut self, copy: &mut Session, done: bool) {
+        let fonts: Vec<(u64, Arc<Font>)> = self.docs.iter().map(|doc| (doc.id, Arc::clone(&doc.font))).collect();
+        for (command, error) in self.extensions.log.take_over(&copy.extensions.log) {
+            // Questions are in the log alone.
+            if cmd::registry::find(&command).is_none_or(|spec| spec.journal) {
+                self.log_command(&command, error.map_or(Ok(()), Err), &fonts);
+            }
+        }
+        if done && copy.slot::<cmd::text_preview_fonts::LastExport>().is_some_and(|last| !last.files.is_empty()) {
+            *self.slot_mut::<cmd::text_preview_fonts::LastExport>() = std::mem::take(copy.slot_mut::<cmd::text_preview_fonts::LastExport>());
+        }
     }
 
     /// Whether a command works on a copy of the document `id`.

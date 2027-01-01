@@ -8,7 +8,7 @@
 //! that ran to its end [`seal`]s the token before its change is kept, so a cancel either undoes the command whole or
 //! comes too late; one that wrote files is kept even then ([`keep`]), as the files stand. Work inside other work (a
 //! step of a batch, a filter of an export) can be cancelled too, but only the outermost command reports progress and
-//! seals ([`enter`]).
+//! seals ([`enter`]). Of several commands that count only together, each reports its progress and none seals ([`several`]).
 //!
 //! The compiler, below this crate, asks through [`glyphcraft_compile::stop`] whether the work was cancelled.
 
@@ -68,6 +68,8 @@ struct Scope {
     report: Option<Report>,
     /// Commands under way, one inside the other.
     level: usize,
+    /// The commands are parts of one piece of work: none of them alone makes it too late to stop.
+    several: bool,
     done: u64,
     total: u64,
 }
@@ -98,7 +100,7 @@ fn swap<T>(scope: Option<Scope>, f: impl FnOnce() -> T) -> T {
 
 /// Runs `f` as the work `token` cancels, reporting its progress to `report`.
 pub fn with<T>(token: Arc<Token>, report: Option<Report>, f: impl FnOnce() -> T) -> T {
-    swap(Some(Scope { token, report, level: 0, done: 0, total: 0 }), f)
+    swap(Some(Scope { token, report, level: 0, several: false, done: 0, total: 0 }), f)
 }
 
 /// Runs `f` out of reach of a cancel, for work that must not stop half way.
@@ -126,6 +128,22 @@ pub fn enter() -> Level {
     Level(())
 }
 
+/// Commands that count only together, until it is dropped.
+#[must_use]
+pub struct Several(bool);
+
+impl Drop for Several {
+    fn drop(&mut self) {
+        read(|scope| scope.several = self.0);
+    }
+}
+
+/// Runs the commands from here on as parts of one piece of work: their progress adds up, and a cancel is not too late after one of
+/// them. Whoever runs them takes back what the first ones did when a later one is cancelled, and seals once all are done.
+pub fn several() -> Several {
+    Several(read(|scope| std::mem::replace(&mut scope.several, true)).unwrap_or(false))
+}
+
 /// Whether the work was cancelled.
 pub fn cancelled() -> bool {
     read(|scope| scope.token.is_cancelled()).unwrap_or(false)
@@ -138,7 +156,7 @@ pub fn check() -> Result<()> {
 
 /// Fails when the work was cancelled; otherwise it can no longer be, when the outermost command asks.
 pub fn seal() -> Result<()> {
-    match read(|scope| if scope.level <= 1 { scope.token.seal() } else { !scope.token.is_cancelled() }) {
+    match read(|scope| if scope.level <= 1 && !scope.several { scope.token.seal() } else { !scope.token.is_cancelled() }) {
         Some(false) => Err(EngineError::Cancelled),
         _ => Ok(()),
     }
@@ -153,7 +171,7 @@ pub fn or_cancelled<T>(done: Result<T>) -> Result<T> {
 /// Says that the work was done even if it was cancelled meanwhile: what it did stands (a written file).
 pub fn keep() {
     read(|scope| {
-        if scope.level <= 1 {
+        if scope.level <= 1 && !scope.several {
             scope.token.0.store(SEALED, Ordering::Release);
         }
     });
@@ -225,5 +243,22 @@ mod tests {
             assert!(seal().is_ok());
             assert!(!token.cancel() && check().is_ok(), "too late");
         });
+        let seen: Rc<RefCell<Vec<(u64, u64)>>> = Rc::default();
+        let to = Rc::clone(&seen);
+        let token = Token::new();
+        with(Arc::clone(&token), Some(Rc::new(move |done: u64, total: u64, _: &str| to.borrow_mut().push((done, total)))), || {
+            let several = several();
+            for _ in 0..2 {
+                let _command = enter();
+                plan(1);
+                advance(1, "");
+                assert!(seal().is_ok());
+                keep();
+            }
+            assert!(!token.is_sealed(), "the next command can still be stopped");
+            drop(several);
+            assert!(seal().is_ok() && token.is_sealed());
+        });
+        assert_eq!(*seen.borrow(), [(1, 1), (2, 2)]);
     }
 }

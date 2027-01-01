@@ -976,7 +976,7 @@ pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&m
         if !variants.is_empty() && matches!(dest, Dest::File(_)) {
             return Err(p.bad("`destination` is one file, but `eachPalette` writes several: give a folder"));
         }
-        work::plan(picked.len().saturating_mul(variants.len().saturating_add(1)));
+        work::plan(picked.len().saturating_mul(variants.len().saturating_add(1)).saturating_mul(containers.len()));
         let every: &Font = &linked;
         let palette_fonts = variants.iter().map(|one| (Some(one.palette.as_str()), &one.font));
         for (palette, linked) in std::iter::once((None, every)).chain(palette_fonts) {
@@ -1041,6 +1041,7 @@ pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&m
                         data: f.data.clone(),
                     }));
                 }
+                let made = files.len();
                 let files: Vec<Value> = files
                     .iter()
                     .map(|file| {
@@ -1067,7 +1068,7 @@ pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&m
                     }
                 }
                 fonts.push(entry);
-                work::advance(1, &stem);
+                work::advance(made, &stem);
             }
             // What a palette's fonts and the further files skip, the first fonts have skipped and listed.
             if palette.is_some() || at > 0 {
