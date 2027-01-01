@@ -387,7 +387,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                             .limit(MAX_NAME)
                             .id_salt("workspace name");
                         let field = if fresh { field.request_focus(FocusRequest::Take) } else { field };
-                        field.show(ui);
+                        let field = field.show(ui).response.id;
+                        glyphcraft_kit::controls::holds_nothing(ui, field);
                         if taken {
                             paragraph(ui, "This name exists already.");
                         }

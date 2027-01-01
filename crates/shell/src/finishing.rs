@@ -100,7 +100,9 @@ impl Typing {
                 names = picked.iter().filter(|name| gone(name)).cloned().collect();
             }
             draft.followed = Some((ctx.cumulative_pass_nr_for(draft.place.0).saturating_add(FOLLOWS), names));
-            ctx.request_repaint_of(draft.place.0);
+            if crate::windows::is_there(ctx, draft.place.0) {
+                ctx.request_repaint_of(draft.place.0);
+            }
         }
     }
 
@@ -146,6 +148,7 @@ impl Typing {
                 draft.typed = false;
             }
             draft.about = about.clone().or(draft.about.take());
+            draft.followed.take_if(|(until, _)| *until < pass);
             draft.typed = (draft.typed || writes) && !given && !gives_up && held != Some(Held::Nothing);
         }
         if let Some(field) = field.filter(|_| !drafts.iter().any(|draft| draft.place == place && draft.left.is_none())) {
@@ -154,10 +157,11 @@ impl Typing {
         }
         drafts.retain(|draft| {
             let Some(at) = draft.left.filter(|_| draft.place == place) else { return true };
-            if draft.typed && pass < at.saturating_add(GIVES) {
+            // A window that was closed and opened again counts its passes from the start.
+            if draft.typed && (at..at.saturating_add(GIVES)).contains(&pass) {
                 return true;
             }
-            if draft.typed {
+            if draft.typed && pass >= at {
                 draft.lose(at, lost);
             }
             false
@@ -183,6 +187,7 @@ impl Draft {
 /// click on a button can leave them to it.
 pub(crate) fn note(ctx: &Context, panel: Option<(&'static str, Rect)>, typing: &mut Typing) {
     let (at, said) = (ctx.viewport_id(), glyphcraft_kit::take_said());
+    typing.drafts.retain(|draft| crate::windows::is_there(ctx, draft.place.0));
     let typed = types_now(ctx, &typing.at);
     typing.at.retain(|other| *other != at);
     let field = has_field(ctx).then(|| ctx.memory(|memory| memory.focused()).unwrap_or(Id::NULL));
@@ -201,8 +206,7 @@ pub(crate) fn note(ctx: &Context, panel: Option<(&'static str, Rect)>, typing: &
     if typed || left {
         typing.lately = TYPED;
     }
-    if typing.drafts.iter().any(|draft| draft.left.is_some() || draft.followed.as_ref().is_some_and(|(until, _)| ctx.cumulative_pass_nr() <= *until))
-    {
+    if typing.drafts.iter().any(|draft| draft.place == place && (draft.left.is_some() || draft.followed.is_some())) {
         ctx.request_repaint();
     }
 }
@@ -425,6 +429,18 @@ mod tests {
         }
         typing.keep_panels(&Context::default(), |panel, _| panel == "other");
         assert_eq!(typing.drafts.iter().map(|draft| draft.place.1).collect::<Vec<_>>(), ["", "other"]);
+    }
+
+    /// A window that was closed over a field and is open again counts its passes from 1: the field of before holds nothing for long.
+    #[test]
+    fn a_window_that_is_open_again_holds_nothing() {
+        let mut typing = Typing::default();
+        for (pass, field, typed) in [(900, Some(Id::unique("field")), 1), (901, None, 1), (1, None, 0)] {
+            let said = Said { given: false, field: field.map(|_| Held::For("one.typed".to_owned())) };
+            typing.see(Seen { place: (ViewportId::ROOT, ""), pass, field, said, writes: field.is_some(), gives_up: false });
+            assert_eq!(typing.drafts.iter().filter(|draft| draft.typed).count(), typed, "{pass}");
+        }
+        assert!(typing.take_lost().is_empty());
     }
 
     /// A search holds nothing back, whatever is typed in it, and a panel doesn't touch the texts of its neighbour.

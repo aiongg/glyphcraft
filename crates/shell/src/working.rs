@@ -982,7 +982,7 @@ mod tests {
         let slow = Slow::new("Slow", "glyph.newGlyph", Value::Null);
         let run = move |session: &mut engine::BaseSession| {
             let _ = wait.recv();
-            session.execute("glyph.setNote", &json!({"glyph": "typed.two", "note": "made"}))?;
+            session.execute("glyph.setNote", &json!({"glyphs": ["typed.two"], "note": "made"}))?;
             session.execute("glyph.newGlyph", &json!({"name": "made"}))
         };
         app.begin_slow(Slow { several: true, run: Box::new(run), ..slow });
@@ -1011,7 +1011,7 @@ mod tests {
     }
 
     fn typed(name: &str) -> Value {
-        json!({"glyph": name, "note": "typed"})
+        json!({"glyphs": [name], "note": "typed"})
     }
 
     /// Everything a part can ask for, and what becomes of it while a command works on the font: after typing, and after a click.
@@ -1024,7 +1024,7 @@ mod tests {
             |cx| {
                 cx.work(|s, _, stand| {
                     stand.picked.clear();
-                    let both = |s: &mut engine::Session| {
+                    let both = |s: &mut engine::BaseSession| {
                         ["typed.one", "before"].iter().try_for_each(|name| s.execute("glyph.setNote", &typed(name)).map(|_| ()))
                     };
                     s.one_step("Both", both).err().map(|e| plain(&e))
@@ -1137,7 +1137,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("glyphcraft-typed-{}.glyphcraft", std::process::id()));
         app.window.typing.lately = crate::finishing::TYPED;
         app.with_cx(|cx| {
-            cx.run("glyph.setNote", json!({"glyph": "typed.one", "note": "first"}));
+            cx.run("glyph.setNote", json!({"glyphs": ["typed.one"], "note": "first"}));
             cx.work(|s, _, _| s.execute("glyph.setNote", &typed("typed.two")).err().map(|e| plain(&e)));
             cx.run("command.batch", json!({"steps": [{"command": "glyph.setNote", "params": typed("typed.two")}]}));
             cx.work(|s, _, _| s.execute("glyph.setNote", &typed("typed.one")).err().map(|e| plain(&e)));
@@ -1257,7 +1257,7 @@ mod tests {
                 app.held = whose.font.map(|font| (font, steps));
             } else {
                 app.session.begin("Drag").unwrap();
-                app.session.preview("glyph.setNote", &json!({"glyph": "before", "note": "dragged"})).unwrap();
+                app.session.preview("glyph.setNote", &json!({"glyphs": ["before"], "note": "dragged"})).unwrap();
             }
             app.with_cx(|cx| {
                 cx.typed(About::glyphs(["typed.one"]), |s, _, _| s.execute("glyph.setNote", &typed("typed.one")).err().map(|e| plain(&e)))
@@ -1286,10 +1286,10 @@ mod tests {
         go.send(()).unwrap();
         finish(&mut app);
         let steps = app.session.undo_len();
-        let mut frame = |gave, over, name: &'static str, text: &str| {
+        let mut frame = |gave: bool, over: bool, name: &'static str, text: &str| {
             let (asks, none) = (std::cell::RefCell::default(), glyphcraft_kit::Desk::default());
             Cx::new(app.doc(), &none, &app.window.stand, &app.letters, &asks, crate::dialog::given)
-                .run("glyph.setNote", json!({"glyph": name, "note": text}));
+                .run("glyph.setNote", json!({"glyphs": [name], "note": text}));
             app.carry_out_drag(scrub::Step { back: !gave, over, gave }, asks.into_inner());
         };
         frame(false, false, "typed.one", "typed");

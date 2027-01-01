@@ -165,7 +165,8 @@ impl Proof {
             let field = TextField::new("Sizes".to_owned(), Bind::bound(sizes)).sizing(Sizing::FillWidth).limit(400).id_salt("proof sizes");
             ui.allocate_ui_with_layout(vec2(width, size::control()), Layout::left_to_right(Align::Min), |ui| {
                 ui.set_width(width);
-                field.show(ui);
+                let field = field.show(ui).response.id;
+                glyphcraft_kit::controls::holds_nothing(ui, field);
             });
         }
         if let Some(text) = Proof::words_of(sheet).and_then(|(at, _)| self.texts.get_mut(at)?.as_mut()) {
@@ -177,7 +178,8 @@ impl Proof {
                 .id_salt("proof text");
             ui.allocate_ui_with_layout(vec2(width, page_height(3)), Layout::left_to_right(Align::Min), |ui| {
                 ui.set_width(width);
-                field.show(ui);
+                let field = field.show(ui).response.id;
+                glyphcraft_kit::controls::holds_nothing(ui, field);
             });
         }
         let said = self.said.borrow().clone();

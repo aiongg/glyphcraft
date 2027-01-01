@@ -9,7 +9,7 @@ use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
 
 use crate::open::Open;
-use crate::{COUNTERS, Page, STEMS, drags, has_keys, sided};
+use crate::{COUNTERS, Page, STEMS, drags, has_keys, holds_for, sided};
 
 /// The most numbers of one kind.
 const MOST: usize = 200;
@@ -33,10 +33,16 @@ struct Typed {
     /// The letter, its drawing and side, and the limits its number is counted with.
     of: Value,
     stem: usize,
+    /// Where the stem was: another one can get its index when the outline changes.
+    edges: Value,
     was: String,
     text: String,
     begins: bool,
     marked: bool,
+}
+
+fn edges(stem: &Value) -> Value {
+    json!([stem.get("first"), stem.get("second")])
 }
 
 fn pair(value: Option<&Value>) -> Option<(f64, f64)> {
@@ -86,12 +92,14 @@ impl Stems {
             };
             let words = trimmed(width, 1);
             let middle = first.0.lerp(first.1, 0.5).lerp(second.0.lerp(second.1, 0.5), 0.5);
-            let Some(rect) = free(ui, &words, middle, (first.1 - first.0).normalized(), &mut taken) else { continue };
             let index = stem.get("index").and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
-            if let Some(typed) = self.typed.as_ref().filter(|typed| Some(typed.stem) == index && typed.of == of) {
-                place = Some((rect, typed.stem));
+            let free = free(ui, &words, middle, (first.1 - first.0).normalized(), &mut taken);
+            if let Some(typed) = self.typed.as_ref().filter(|typed| Some(typed.stem) == index && typed.of == of && typed.edges == edges(stem)) {
+                // What is typed stays, also where a smaller drawing leaves no room for the number.
+                place = Some((free.unwrap_or_else(|| Rect::from_center_size(middle, Vec2::ZERO)), typed.stem));
                 continue;
             }
+            let Some(rect) = free else { continue };
             let color = match stem.get("class").and_then(Value::as_str) {
                 Some("common") => page.look.good,
                 Some("uncommon") => page.look.unsaved,
@@ -106,7 +114,15 @@ impl Stems {
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Stem {words}")));
             number(ui, page, rect, &words, color, response.hovered());
             if response.clicked() {
-                self.typed = Some(Typed { of: of.clone(), stem: index, was: words.clone(), text: words.clone(), begins: true, marked: false });
+                self.typed = Some(Typed {
+                    of: of.clone(),
+                    stem: index,
+                    edges: edges(stem),
+                    was: words.clone(),
+                    text: words.clone(),
+                    begins: true,
+                    marked: false,
+                });
                 place = Some((rect, index));
                 ui.ctx().request_repaint();
             }
@@ -130,7 +146,13 @@ impl Stems {
         }
         match (place, self.typed.take()) {
             (Some((rect, _)), Some(typed)) => self.write(ui, page, rect, typed),
-            // The stem is gone, or another letter is open.
+            // The outline was changed: the number was for a stem that isn't there any more.
+            (None, Some(typed)) if typed.of == of && typed.text.trim() != typed.was => {
+                glyphcraft_kit::give();
+                cx.say(format!("“{}” was changed meanwhile: what you typed was left out.", open.glyph.name));
+                false
+            }
+            // Another letter is open.
             _ => false,
         }
     }
@@ -149,6 +171,7 @@ impl Stems {
             .align(Align2::CENTER_CENTER)
             .char_limit(8);
         let field = ui.put(rect, field);
+        holds_for(&field, typed.of.get("glyph").and_then(Value::as_str).unwrap_or_default());
         if !fresh(ui) {
             self.typed = Some(typed);
             return true;
@@ -180,6 +203,7 @@ impl Stems {
             return true;
         }
         field.surrender_focus();
+        glyphcraft_kit::give();
         if let Some(width) = now.filter(|_| !escape && typed.text.trim() != typed.was) {
             let mut params = typed.of;
             if let Some(map) = params.as_object_mut() {

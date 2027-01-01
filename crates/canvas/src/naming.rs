@@ -13,7 +13,7 @@ use glyphcraft_tools::side_view;
 
 use crate::hand::Held;
 use crate::open::Open;
-use crate::{Page, has_keys, sided};
+use crate::{Page, has_keys, holds_for, sided};
 
 const WIDTH: f32 = 170.0;
 const ROW: f32 = 32.0;
@@ -191,6 +191,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
         field
     });
     let field = shown.inner;
+    holds_for(&field, &naming.glyph);
     if !fresh(ui) {
         held.borrow_mut().naming = Some(naming);
         return true;
@@ -247,12 +248,14 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
     }
     if let Some(name) = taken_name {
         field.surrender_focus();
+        glyphcraft_kit::give();
         held.borrow_mut().deaf = elsewhere;
         take(page, naming, &name);
         return true;
     }
     if elsewhere || escape {
         field.surrender_focus();
+        glyphcraft_kit::give();
         held.borrow_mut().deaf = elsewhere;
         return true;
     }

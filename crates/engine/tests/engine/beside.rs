@@ -61,11 +61,11 @@ fn a_finished_command_is_one_step_of_undo() {
     let ended = std::thread::spawn(move || job.run(false, |s| s.execute(COMMAND, &params()))).join().unwrap();
     let reply = s.end_beside(ended).unwrap();
     assert_eq!(reply, place.execute(COMMAND, &params()).unwrap());
-    assert_eq!(**s.font().unwrap(), **place.font().unwrap());
+    assert_eq!(*s.font().unwrap(), *place.font().unwrap());
     assert!(s.active().unwrap().modified());
     assert_eq!(s.undo_len(), steps + 1);
     s.execute("edit.undo", &json!({})).unwrap();
-    assert_eq!(**s.font().unwrap(), *font);
+    assert_eq!(*s.font().unwrap(), *font);
 }
 
 /// Meanwhile whatever would change, save or close the font is refused whole, a step of a batch too, and another font is free.
@@ -93,7 +93,7 @@ fn a_font_a_command_works_on_takes_no_change() {
     assert!(s.begin("Drag").is_err() && s.begin_beside(COMMAND).is_err());
     assert!(s.refused_away() > refused);
     s.take_refused_about();
-    let about = json!({ "steps": [{ "command": "glyph.setNote", "params": { "glyph": "before", "note": "typed" } }] });
+    let about = json!({ "steps": [{ "command": "glyph.setNote", "params": { "glyphs": ["before"], "note": "typed" } }] });
     assert!(s.execute("command.batch", &about).is_err());
     assert_eq!(s.take_refused_about(), About::glyphs(["before"]), "what the refused change was about");
     s.execute("document.activate", &json!({ "index": 1 })).unwrap();
@@ -136,7 +136,7 @@ fn what_was_typed_is_about_its_glyphs_and_pairs() {
     s.execute("glyph.newGlyph", &json!({ "name": "zero" })).unwrap();
     let master = s.font().unwrap().masters[0].id.clone();
     let before = Arc::clone(&s.active().unwrap().font);
-    s.execute("glyph.setNote", &json!({ "glyph": "zero", "note": "made" })).unwrap();
+    s.execute("glyph.setNote", &json!({ "glyphs": ["zero"], "note": "made" })).unwrap();
     s.execute("kerning.setPair", &json!({ "left": "before", "right": "zero", "value": -20, "master": master })).unwrap();
     let after = Arc::clone(&s.active().unwrap().font);
     for (params, changed) in [
