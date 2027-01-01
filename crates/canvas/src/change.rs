@@ -148,7 +148,7 @@ impl Target {
                 let (letters, stand) = (of.letters.iter().flat_map(|(_, glyphs)| glyphs), of.stand.iter().map(|(_, glyph, _)| glyph));
                 About::glyphs(letters.chain(stand).map(String::as_str))
             }
-            Target::Pair(of) => About::of(&of.locks.params),
+            Target::Pair(of) => About::of("", &of.locks.params),
         }
     }
 

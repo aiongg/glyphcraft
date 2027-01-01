@@ -196,12 +196,17 @@ impl Session {
     }
 
     /// Keeps what a refused command was about.
-    pub(crate) fn note_refused(&mut self, params: &Value) {
-        self.refused_about.add(params);
+    pub(crate) fn note_refused(&mut self, command: &str, params: &Value) {
+        self.refused_about.add(command, params);
     }
 
-    /// What those commands were about that were refused as [`Session::refused_away`] counts, since the last call. Work that stops
-    /// at the first refusal says nothing of its later commands.
+    /// Counts the commands that were refused because an interaction runs, as [`Session::refused_away`] does for the other reason.
+    pub fn refused_held(&self) -> u64 {
+        self.refused_held
+    }
+
+    /// What those commands were about that were refused as [`Session::refused_away`] and [`Session::refused_held`] count, since the
+    /// last call. Work that stops at the first refusal says nothing of its later commands.
     pub fn take_refused_about(&mut self) -> About {
         std::mem::take(&mut self.refused_about)
     }
@@ -234,12 +239,24 @@ impl Session {
 /// How deep [`About::of`] looks into steps of steps.
 const STEPS_DEEP: usize = 4;
 
+/// Ends of the names of commands that give a thing another name or another place in its list, and those that do so to the lists
+/// of a font ([`About::comes_last`]).
+const DISPLACE: [&str; 2] = ["rename", "reorder"];
+const DISPLACE_IN_FONT: [&str; 4] = ["add", "insert", "duplicate", "remove"];
+
+fn displaces(command: &str) -> bool {
+    let verb = command.rsplit('.').next().unwrap_or(command);
+    let is_any = |verbs: &[&str]| verbs.iter().any(|one| verb.starts_with(one));
+    is_any(&DISPLACE) || (command.starts_with("font.") && is_any(&DISPLACE_IN_FONT))
+}
+
 /// What a change is about: when something else changed the same meanwhile, the change was meant for what isn't there any more.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct About {
     glyphs: BTreeSet<String>,
     /// Kerning pairs: the two sides as commands name them, and the master, if it is about one.
     pairs: BTreeSet<(String, String, Option<String>)>,
+    last: bool,
 }
 
 impl About {
@@ -247,12 +264,23 @@ impl About {
         About { glyphs: names.into_iter().map(Into::into).collect(), ..About::default() }
     }
 
-    /// What the parameters of a command say, those of its steps too. Only the keys that always stand for glyphs count: a `name` can
+    /// What a command and its parameters say, those of its steps too. Only the keys that always stand for glyphs count: a `name` can
     /// be that of a feature, a layer or an anchor.
-    pub fn of(params: &Value) -> About {
+    pub fn of(command: &str, params: &Value) -> About {
         let mut about = About::default();
-        about.add(params);
+        about.add(command, params);
         about
+    }
+
+    /// For what is about the outcome of a change that is about `before`, and nothing else.
+    pub fn following(before: &About) -> About {
+        About { last: before.last, ..About::default() }
+    }
+
+    /// Whether the change gives something another name or place. Of several changes that were all asked for while one saw the old
+    /// names it is done last, as the others go by those.
+    pub fn comes_last(&self) -> bool {
+        self.last
     }
 
     pub fn is_empty(&self) -> bool {
@@ -262,13 +290,15 @@ impl About {
     pub fn append(&mut self, mut other: About) {
         self.glyphs.append(&mut other.glyphs);
         self.pairs.append(&mut other.pairs);
+        self.last |= other.last;
     }
 
-    fn add(&mut self, params: &Value) {
-        self.add_in(params, STEPS_DEEP);
+    fn add(&mut self, command: &str, params: &Value) {
+        self.add_in(command, params, STEPS_DEEP);
     }
 
-    fn add_in(&mut self, params: &Value, deep: usize) {
+    fn add_in(&mut self, command: &str, params: &Value, deep: usize) {
+        self.last |= displaces(command);
         let of = |key: &str| params.get(key).and_then(Value::as_array).into_iter().flatten();
         let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
         self.glyphs.extend(text(params, "glyph"));
@@ -277,7 +307,10 @@ impl About {
         let pair = |value: &Value| Some((text(value, "left")?, text(value, "right")?, master.clone()));
         self.pairs.extend(std::iter::once(params).chain(of("pairs")).filter_map(pair));
         if let Some(deeper) = deep.checked_sub(1) {
-            of("steps").filter_map(|step| step.get("params")).for_each(|params| self.add_in(params, deeper));
+            for step in of("steps") {
+                let command = step.get("command").and_then(Value::as_str).unwrap_or_default();
+                self.add_in(command, step.get("params").unwrap_or(&Value::Null), deeper);
+            }
         }
     }
 

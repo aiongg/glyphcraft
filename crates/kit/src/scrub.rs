@@ -108,13 +108,16 @@ thread_local! {
     /// Esc was pressed in a drag whose field may not be drawn in that frame.
     static ESCAPED: Cell<bool> = const { Cell::new(false) };
     static WAITS: Cell<bool> = const { Cell::new(false) };
+    /// The frame in which the last [`own_drag`] began, if it waits for what was typed.
+    static OWN: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// So many frames after the press a field may still give what was typed in it.
 const TYPED: u8 = 2;
 
-/// Whether a drag that begins now gives its first number only once the field that had the keys has given what was typed: the
-/// shell takes the two apart while a command works on the font. Called before a window is drawn.
+/// Whether a drag that begins now gives its first number only once the field that had the keys has given what was typed, which
+/// comes a frame after the press. The numbers of a drag replace each other, and with them they would replace what was typed if it
+/// came in the same frame. Called before a window is drawn.
 pub fn wait_for_typed(waits: bool) {
     WAITS.set(waits);
 }
@@ -164,8 +167,14 @@ pub fn own_drag(ui: &Ui, back: bool, over: bool) -> bool {
 }
 
 /// Forgets an Esc from before the press: called where [`own_drag`] begins.
-pub fn own_drag_begins() {
+pub fn own_drag_begins(ctx: &Context) {
     ESCAPED.set(false);
+    OWN.set(WAITS.get().then(|| ctx.cumulative_frame_nr()));
+}
+
+/// Whether what was typed before the press may still come, so that an [`own_drag`] gives no number yet.
+pub fn own_drag_waits(ctx: &Context) -> bool {
+    OWN.get().is_some_and(|began| ctx.cumulative_frame_nr().saturating_sub(began) <= u64::from(TYPED))
 }
 
 /// Keeps an Esc for the drag that goes on. For a place that closes itself on Esc: it may leave the field out in that very frame.

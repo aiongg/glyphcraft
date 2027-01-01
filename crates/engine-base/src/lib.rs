@@ -776,6 +776,8 @@ pub struct Session {
     /// The documents a command works on a copy of ([`beside`]), and how often a change of one was refused.
     away: Vec<u64>,
     refused_away: u64,
+    /// How often a command was refused because an interaction runs.
+    refused_held: u64,
     /// What the refused commands were about.
     refused_about: beside::About,
     /// A command that builds characters runs ([`proposals`]).
@@ -1756,6 +1758,8 @@ impl Session {
         let edits = spec.is_some_and(|c| c.journal) && !view_state::is_view_command(id);
         let result = if self.depth == 0 && self.interaction.is_some() && edits {
             let why = self.dialog_in_the_way().unwrap_or_else(|| "an interaction is running: commit or cancel it first".into());
+            self.refused_held = self.refused_held.wrapping_add(1);
+            self.note_refused(id, params);
             Err(EngineError::Disabled(id.to_string(), why))
         } else {
             let script = (self.depth == 0 && id.starts_with("script.")).then(|| self.next_step());
@@ -1890,7 +1894,7 @@ impl Session {
         let refused = self.refused_away;
         let done = self.run_any_command(id, params, record, accept);
         if self.refused_away != refused {
-            self.note_refused(params);
+            self.note_refused(id, params);
         }
         done
     }

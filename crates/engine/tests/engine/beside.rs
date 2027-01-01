@@ -151,6 +151,19 @@ fn what_was_typed_is_about_its_glyphs_and_pairs() {
         (json!({ "left": "before", "right": "before", "master": master, "value": 1 }), None),
         (json!({ "left": true, "right": true }), None),
     ] {
-        assert_eq!(About::of(&params).changed(&before, &after).as_deref(), changed, "{params}");
+        assert_eq!(About::of("glyph.setNote", &params).changed(&before, &after).as_deref(), changed, "{params}");
+    }
+    let rename = json!({ "steps": [{ "command": "glyph.setNote", "params": {} }, { "command": "glyph.rename", "params": {} }] });
+    for (command, params, last) in [
+        ("glyph.rename", json!({}), true),
+        ("font.features.rename", json!({}), true),
+        ("font.features.addFeature", json!({}), true),
+        ("font.axes.reorder", json!({}), true),
+        ("command.batch", rename, true),
+        ("font.features.setCode", json!({}), false),
+        ("glyph.setNote", json!({}), false),
+        ("anchor.add", json!({}), false),
+    ] {
+        assert_eq!(About::of(command, &params).comes_last(), last, "{command}");
     }
 }

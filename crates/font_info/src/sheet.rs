@@ -5,7 +5,7 @@
 //! master is chosen goes to the master it was opened for.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use craft::ui::choice::Switch;
 use craft::ui::contract::{Bind, Props as _, Show as _};
@@ -34,6 +34,16 @@ const UNKNOWN: &str = "This entry is unknown. It is kept in the file and changes
 #[derive(Clone, Default)]
 pub struct Hand(Rc<RefCell<Said>>);
 
+/// Whether a text that was given to the font ([`Hand::typed`]) is still to come there: a command or a drag can hold it up. The
+/// work that brings it has the other end, and is gone once it is done or given up.
+pub struct Underway(Weak<()>);
+
+impl Underway {
+    pub fn is_on(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+}
+
 /// What stands at the foot of the window.
 #[derive(Clone, Default)]
 pub struct Said {
@@ -54,15 +64,23 @@ impl Hand {
         cx.work(move |session, _, _| keep(&said, session, |session| Said { words: work(session).err().unwrap_or_default(), done: false }));
     }
 
-    /// Runs a command for a text that is given later than it was typed, after a pause or when the page goes.
-    pub fn typed(&self, cx: &Cx<'_>, command: &'static str, params: Value) {
+    /// Runs a command for a text that is given later than it was typed, after a pause or when the page goes. The font can take it
+    /// much later, when this window may be gone: a text that it doesn't take is told of in the main window, too.
+    pub fn typed(&self, cx: &Cx<'_>, command: &'static str, params: Value) -> Underway {
         let said = Rc::clone(&self.0);
-        cx.typed(About::of(&params), move |session, _, _| {
+        let way = Rc::new(());
+        let underway = Underway(Rc::downgrade(&way));
+        cx.typed(About::of(command, &params), move |session, _, _| {
+            let mut left_out = None;
             keep(&said, session, |session| {
                 let words = session.execute(command, &params).err().map(|e| glyphcraft_kit::plain(&e)).unwrap_or_default();
+                left_out = (!words.is_empty()).then(|| format!("What you typed was left out: {words}"));
                 Said { words, done: false }
-            })
+            });
+            drop(way);
+            left_out
         });
+        underway
     }
 
     /// Runs a command that can change more than was asked for, and says what its answer has under `warnings`.

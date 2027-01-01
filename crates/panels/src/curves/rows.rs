@@ -195,7 +195,7 @@ impl Rows {
         }
         held.frame = frame;
         let same = target == Some(&held.target);
-        if let Some(at) = at.filter(|_| same) {
+        if let Some(at) = at.filter(|_| same && !scrub::own_drag_waits(ui.ctx())) {
             held.moved |= (at.x - held.from).abs() >= STARTS;
             if held.moved {
                 (held.now, held.step) = wanted(track, (held.percent, held.line), held.line + at.x - held.from, modifiers);
@@ -298,7 +298,7 @@ impl Rows {
             gripped = Some(grip(shown, &mark.curves, if both { 0..=1 } else { row..=row }, false, false));
             let own = rooms.get(row).is_some_and(|(_, _, _, response)| response.is_pointer_button_down_on());
             if let (Some(at), Some(target), true) = (pointer, target, pressed && own && fresh(ui)) {
-                scrub::own_drag_begins();
+                scrub::own_drag_begins(ui.ctx());
                 self.held = Some(Held {
                     target: target.clone(),
                     start: curves.to_vec(),

@@ -176,7 +176,7 @@ fn drag_lines(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, of: &Value, drawn: &
         let pressed = ui.input(|input| input.pointer.primary_pressed());
         if page.line_drag.is_none() && pressed && response.is_pointer_button_down_on() && fresh(ui) {
             let Some(from) = response.interact_pointer_pos() else { continue };
-            own_drag_begins();
+            own_drag_begins(ui.ctx());
             let order = lines.iter().map(|line| line.0).collect();
             page.line_drag = Some(LineDrag { line, from: from.y, start: value, now: value, fit: drawn.fit, order });
             live(Live::Begin(format!("Move {name}")));
