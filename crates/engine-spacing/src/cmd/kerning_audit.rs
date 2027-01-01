@@ -41,6 +41,8 @@ use super::shared::MAX_KERN_VALUE;
 use super::*;
 use crate::params::Params;
 
+/// Distances nearer to each other than this, in font units, are one.
+const SAME_DISTANCE: f64 = 1e-6;
 /// Most glyph pairs one audit measures, over all its masters.
 pub const MAX_AUDIT_PAIRS: usize = MAX_PAIRS;
 /// Most characters the `texts` of one audit hold.
@@ -230,7 +232,8 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
             if distance.is_finite() && smallest.as_ref().is_none_or(|(least, _)| distance < *least) {
                 smallest = Some((distance, json!({"master": id, "left": j.first, "right": j.second, "distance": distance})));
             }
-            if distance.is_nan() || distance >= threshold {
+            // `needed` below is snapped as far: a pair it repaired is not reported again.
+            if distance.is_nan() || distance >= threshold - SAME_DISTANCE {
                 continue;
             }
             let mut entry = Map::new();

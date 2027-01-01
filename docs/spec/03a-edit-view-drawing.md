@@ -507,7 +507,7 @@ A per-node state whose effect depends on the neighbouring segments:
   eight knobs. Drag a knob: scale about the opposite knob; `Shift` proportional; `Alt` about the
   box centre (`boundingBox.scaleKnobs`). `Cmd` on the knob of a side: skew, the opposite side stays,
   with `Alt` the box centre (`boundingBox.skewSides`). Drag just outside the box: rotate about the opposite
-  knob; `Alt` about the selection centre (`boundingBox.rotateOutside`).
+  knob; `Shift` in steps of 90°; `Alt` about the selection centre (`boundingBox.rotateOutside`).
 - **Rotate tool** (`rotate`, `R`) and **Scale tool** (`scale`, `S`): click sets the origin, drag
   transforms the selection. `Shift` = 90° steps (rotate) or proportional (scale).
 
@@ -608,7 +608,8 @@ segment with the Draw tool and `Alt` at the end of a Knife drag run it directly.
   that path's direction.
 - **Knife** (`knife`, `E` / `Shift+E`): draw a cutting line over a path with a drag; the path is
   split and each piece closed along the cut. Across several overlapping paths the cut pieces are
-  rewired with one another, each on one side of the cut. Headless: `path.cutWithLine` (inferred).
+  rewired with one another, each on one side of the cut. Headless: `path.cutWithLine` (inferred). `Shift`
+  keeps the line level or upright, in an italic also along the slant or at right angles to it (ours).
 - **Erase** (`erase`, `E` / `Shift+E`) shares the button. In the PDF edition of the handbook (August
   2026), § 3.2.10, a click deletes a node and `Alt`+click a segment. Ours takes away the area it
   covers (`path.erase`), by click or drag, one undo step on release; `Shift` keeps the way horizontal

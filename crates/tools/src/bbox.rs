@@ -12,6 +12,7 @@
 //! | `Cmd` while dragging a side knob | `transform.slantRight` (top, bottom) or `transform.slantUp` (left, right): the opposite side stays, with `Alt` the box centre; a corner knob scales |
 //! | drag from just outside the box | `transform.rotateCounterclockwise` about the knob opposite the grab position |
 //! | `Alt` while rotating | about the box centre |
+//! | `Shift` while rotating | steps of 90° |
 //! | click just outside the box | what a click on empty canvas does: clear the selection |
 //! | drag a knob of one selected smart component | `smartComponent.setValue` of its Width (horizontal) and Height (vertical) property; nothing on an axis without one |
 //!
@@ -534,7 +535,11 @@ impl BoxDrag {
                     None => Some(scale_invocation(cx.scene, &self.selection, factors, FixedPoint::At(fixed))),
                 }
             }
-            Grab::Outside(_) => Some(rotate_invocation(cx.scene, &self.selection, rotation_angle(fixed, self.down, pos), FixedPoint::At(fixed))),
+            Grab::Outside(_) => {
+                let angle = rotation_angle(fixed, self.down, pos);
+                let angle = if mods.shift { snap_angle(angle, 90.0) } else { angle };
+                Some(rotate_invocation(cx.scene, &self.selection, angle, FixedPoint::At(fixed)))
+            }
         }
     }
 

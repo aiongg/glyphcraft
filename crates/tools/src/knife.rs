@@ -1,7 +1,8 @@
 //! The Knife tool (`E`, sharing its toolbar button with Erase): drag a straight line across
 //! outlines to cut them along it (`docs/spec/03a-edit-view-drawing.md` § 12). While the drag goes on the canvas draws the
 //! line with a dot at every crossing; the release is one undo step. A line that crosses nothing, and a press that does not
-//! move past the drag threshold, change nothing. With `Alt` held every master is cut.
+//! move past the drag threshold, change nothing. With `Alt` held every master is cut; `Shift` keeps the line level or
+//! upright, in an italic also along the slant or at right angles to it.
 //!
 //! | The options bar says | A closed path crossed twice, an open one | A closed path crossed once |
 //! |---|---|---|
@@ -16,8 +17,8 @@ use glyphcraft_geom::{Point, line_crossings};
 use glyphcraft_model::Shape;
 use serde_json::{Value, json};
 
-use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
-use crate::geometry::{dist, finite};
+use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+use crate::geometry::{dist, finite, lock};
 use crate::options::Cut;
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
 use crate::scene::Scene;
@@ -31,8 +32,15 @@ const SAME_PLACE: f64 = 0.5;
 #[derive(Clone, Copy, Debug)]
 struct Press {
     start: Point,
+    /// Where the pointer is, and where the line ends.
+    pointer: Point,
     current: Point,
     dragged: bool,
+}
+
+/// Where the line from `from` ends with the pointer at `to`.
+pub fn line_end(from: Point, to: Point, shift: bool, slant: f64) -> Point {
+    if shift { lock(from, to, slant).1 } else { to }
 }
 
 /// The Knife tool.
@@ -55,12 +63,13 @@ impl Tool for KnifeTool {
         match ev.kind {
             PointerKind::Down => {
                 self.dots.clear();
-                self.press = Some(Press { start: ev.pos, current: ev.pos, dragged: false });
+                self.press = Some(Press { start: ev.pos, pointer: ev.pos, current: ev.pos, dragged: false });
                 Output::handled()
             }
             PointerKind::Drag => {
                 let Some(p) = self.press.as_mut() else { return Output::default() };
-                p.current = ev.pos;
+                p.pointer = ev.pos;
+                p.current = line_end(p.start, ev.pos, ev.mods.shift, cx.scene.slant);
                 if dist(cx.view.to_screen(p.start), cx.view.to_screen(ev.pos)) >= cx.settings.drag_threshold {
                     p.dragged = true;
                 }
@@ -72,10 +81,11 @@ impl Tool for KnifeTool {
             PointerKind::Up => {
                 self.dots.clear();
                 let Some(p) = self.press.take() else { return Output::default() };
-                if !p.dragged || p.start == ev.pos {
+                let end = line_end(p.start, ev.pos, ev.mods.shift, cx.scene.slant);
+                if !p.dragged || p.start == end {
                     return Output::handled();
                 }
-                match cut(cx, p.start, ev.pos, ev.mods.alt) {
+                match cut(cx, p.start, end, ev.mods.alt) {
                     Some(invocation) => Output::with(Action::Run { invocation }),
                     None => Output::handled(),
                 }
@@ -91,6 +101,13 @@ impl Tool for KnifeTool {
             return out;
         }
         Output::default()
+    }
+
+    fn modifiers(&mut self, cx: &Context<'_>, mods: Modifiers) -> Output {
+        let Some(p) = self.press.as_mut().filter(|p| p.dragged) else { return Output::default() };
+        p.current = line_end(p.start, p.pointer, mods.shift, cx.scene.slant);
+        self.dots = Crossed::of(cx.scene, p.start, p.current).at;
+        Output::handled()
     }
 
     fn cancel(&mut self) -> Output {

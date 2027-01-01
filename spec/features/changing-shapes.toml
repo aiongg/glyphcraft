@@ -72,6 +72,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "Key E. A dot marks every place where the line crosses an outline.",
+  "⇧ keeps the line level or upright, in an italic also along the angle or at right angles to it. *(ours)*",
   "On release, both sides are closed with straight lines.",
   "A line that ends inside a shape opens the path at that one crossing.",
   "Across two overlapping shapes, parts of both can end up in one path.",
@@ -131,7 +132,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "With two or more nodes selected, a box appears: drag a handle to scale, just outside to rotate.",
-  "⇧ keeps the proportions. ⌥ scales or rotates around the center.",
+  "⇧ keeps the proportions, and turns by 90°. ⌥ scales or rotates around the center.",
   "Control bar: position, width and height of the selection, with a chain for proportions.",
   "*Transform*: move, slant, rotate, scale, flip. Back at 0 and 100 %, the old shape is there again.",
   "Center: a corner or the middle of the selection, a point you click, or a height such as half x-height.",

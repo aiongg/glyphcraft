@@ -83,7 +83,7 @@ const GUIDE: [&Group<Field>; 4] = [
     TURN,
     FLIP,
     &[
-        Column::two(140.0, GuideName, Stays),
+        Column::two(192.0, GuideName, Stays),
         Column::two(118.0, LockAngle, Distances),
         Column::two(110.0, LinkNodes, Nothing),
         Column::two(170.0, LinkAllNodes, UnlinkAllNodes),
