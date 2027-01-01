@@ -433,14 +433,44 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
     if layouts.as_ref().is_some_and(|l| l.unused) {
         report.warnings.push("`interpolateBinaryLayout` changes nothing: no instance is built, and masters keep their own layout".into());
     }
+    let makes_static = super::export_split::Makes::Static(&jobs);
+    let parts = if !jobs.is_empty() || !sel.formats.variable.is_empty() {
+        let own = glyphcraft_compile::var::with_subspace_settings(font)?;
+        let settings = glyphcraft_compile::var::variable_targets(own.as_ref().unwrap_or(font));
+        let mut makes = vec![makes_static];
+        if !sel.formats.variable.is_empty() {
+            makes.push(super::export_split::Makes::Variable(&settings));
+        }
+        super::export_split::parts(&p, font, &data, &doc.title, &makes)?
+    } else {
+        None
+    };
+    if let Some(parts) = &parts {
+        if matches!(req.dest, Dest::File(_)) && !collection {
+            let count = parts.len();
+            return Err(
+                p.bad(format!("`destination` is one file, but the font has too many glyphs for one and is split into {count}: give a folder"))
+            );
+        }
+        if sel.output.wants_tables() || layouts.is_some() || !sel.formats.masters.is_empty() {
+            return Err(
+                p.bad("the font has too many glyphs for one file and is split: leave out `tables`, `interpolateBinaryLayout` and the masters")
+            );
+        }
+        parts.check(&p)?;
+        report.warnings.extend(parts.warnings());
+    }
     if collection && staged.is_some() {
         return Err(p.bad("a collection is written on its own: leave out `collection`"));
     }
     if collection {
         let mut result = if packs_variable {
+            if parts.is_some() {
+                return Err(p.bad("the variable font has too many glyphs for one file and is split: leave out `collection`, and pack its files with collection.pack"));
+            }
             compile_variable_collection(s, &p, font, &sel, req, collection_file, report)?
         } else {
-            compile_collection(s, &p, font, &jobs, req, collection_file, report)?
+            compile_collection(s, &p, font, parts.as_ref(), &jobs, req, collection_file, report)?
         };
         if sel.output.quiet() {
             without_warnings(&mut result);
@@ -483,8 +513,19 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
     };
     let rewrite: Option<Rewrite<'_>> = if layouts.is_some() || sel.formats.cff2 || sel.output.rewrites() { Some(&relayout) } else { None };
     let glyph_data = data.clone();
+    let count = parts.as_ref().map_or(1, super::export_split::Parts::len);
+    check_total(&req, jobs.len().saturating_mul(count), picks.len().saturating_mul(sel.formats.variable.len()).saturating_mul(count))?;
+    // The family name of each static font of a split font.
+    let mut families: Vec<String> = Vec::new();
     if !jobs.is_empty() {
-        build_with(font, FontSource::of(doc), data, &jobs, &req, sink, &mut report, rewrite, None)?;
+        for at in 0..count {
+            let part = parts.as_ref().map(|parts| parts.font(at)).transpose()?;
+            let font = part.as_ref().unwrap_or(font);
+            build_with(font, FontSource::of(doc), data.clone(), &jobs, &req, sink, &mut report, rewrite, None)?;
+            if let Some(parts) = &parts {
+                families.resize(report.fonts.len(), parts.name(at).to_owned());
+            }
+        }
     }
     let (raw_tables, mut rewrite_notes) = raw.take();
     report.warnings.append(&mut rewrite_notes);
@@ -503,8 +544,29 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
         }
     }
     let mut fonts = report.fonts_json(false);
+    for (font, family) in fonts.iter_mut().zip(families) {
+        if let Some(font) = font.as_object_mut() {
+            font.insert("family".into(), json!(family));
+        }
+    }
     if sel.formats.cff2 {
         super::compile_masters::name_cff2(&mut fonts);
+    }
+    if let Some(parts) = parts.as_ref().filter(|_| !sel.formats.variable.is_empty()) {
+        let build = select::VariableBuild { optimize_deltas: optimize_deltas(&p)?, output: &sel.output, data: &glyph_data };
+        for at in 0..count {
+            let font = parts.font(at)?;
+            let mut picks = select::variable_picks(&p, &font, &mut Vec::new())?;
+            select::name_by_postscript(&font, req.naming, &mut picks, &fonts)?;
+            font.check()?;
+            let linked = crate::export_steps::linked(&font, doc.path.as_deref(), &glyph_data, &mut report.warnings)?;
+            let before = fonts.len();
+            select::build_variable(&linked, &picks, &sel.formats.variable, &req, &build, sink, &mut report, &mut fonts, &mut table_files)?;
+            for font in fonts.iter_mut().skip(before).filter_map(Value::as_object_mut) {
+                font.insert("family".into(), json!(parts.name(at)));
+            }
+        }
+        picks.clear();
     }
     select::name_by_postscript(font, req.naming, &mut picks, &fonts)?;
     if !picks.is_empty() || !sel.formats.masters.is_empty() {
@@ -515,6 +577,18 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
             select::build_variable(&linked, &picks, &sel.formats.variable, &req, &build, sink, &mut report, &mut fonts, &mut table_files)?;
         }
         super::compile_masters::build(&linked, &doc.title, &sel.formats.masters, &req, sink, &mut report, &mut fonts)?;
+    }
+    if parts.is_some() {
+        report.warnings.retain(|warning| !super::export_split::of_one_file(warning));
+        let (mut warned, mut left) = (std::collections::HashSet::new(), Vec::new());
+        report.warnings.retain(|warning| warned.insert(warning.clone()));
+        // Each file skips the same fonts.
+        for entry in report.skipped.drain(..) {
+            if !left.contains(&entry) {
+                left.push(entry);
+            }
+        }
+        report.skipped = left;
     }
     let files: usize = fonts.iter().filter_map(|f| f.get("files").and_then(Value::as_array)).map(Vec::len).sum();
     if matches!(req.dest, Dest::File(_)) && files > 1 {
@@ -587,10 +661,12 @@ fn collection_stem(title: &str) -> String {
 /// fonts are built in memory (at most [`MAX_COLLECTION_BYTES`]) and packed into one collection
 /// that stores identical tables once (`ttc.export`, `compile.collectionSharing`), written like
 /// any built file. The head tables share one timestamp, so they differ only where the fonts do.
+#[allow(clippy::too_many_arguments)]
 fn compile_collection(
     s: &Session,
     p: &Params,
     font: &Font,
+    parts: Option<&super::export_split::Parts<'_>>,
     jobs: &[Job],
     req: Request,
     file: Option<std::path::PathBuf>,
@@ -642,7 +718,13 @@ fn compile_collection(
             Some(data) => data.clone(),
             None => s.glyph_data()?,
         };
-        build(font, FontSource::of(doc), data, jobs, &built, &mut memory, &mut part)?;
+        for at in 0..parts.map_or(1, super::export_split::Parts::len) {
+            let own = parts.map(|parts| parts.font(at)).transpose()?;
+            build(own.as_ref().unwrap_or(font), FontSource::of(doc), data.clone(), jobs, &built, &mut memory, &mut part)?;
+        }
+        if parts.is_some() {
+            part.warnings.retain(|warning| !super::export_split::of_one_file(warning));
+        }
         // The collection is one file, and it would hold the font that is left out.
         if let Some(entry) = part.skipped.iter().find(|entry| shares_a_code(entry)) {
             return Err(super::export_check::nothing_built(std::slice::from_ref(entry)));
@@ -835,6 +917,8 @@ pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&m
         None => s.glyph_data()?,
     };
     let file_flavours = [file_flavour];
+    let parts = super::export_split::parts(&p, font, &glyph_data, &doc.title, &[super::export_split::Makes::Variable(&picked)])?;
+    let count = parts.as_ref().map_or(1, super::export_split::Parts::len);
     let mut subject = super::export_check::subject(
         s,
         doc,
@@ -851,7 +935,15 @@ pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&m
         );
     }
     let mut warnings = Vec::new();
-    let linked = crate::export_steps::linked(font, doc.path.as_deref(), &glyph_data, &mut warnings)?;
+    if let Some(parts) = &parts {
+        if matches!(dest, Dest::File(_)) {
+            return Err(
+                p.bad(format!("`destination` is one file, but the font has too many glyphs for one and is split into {count}: give a folder"))
+            );
+        }
+        parts.check(&p)?;
+        warnings.extend(parts.warnings());
+    }
     let var_options = VariableOptions { flavour, optimize_deltas };
     let outlines = if flavour == VarFlavour::Cff2 { "cff2" } else { "truetype" };
     let kept = super::export_settings::ran_with(
@@ -870,108 +962,124 @@ pub(super) fn variable_fonts(s: &mut Session, p: &Value, mut together: Option<&m
         Some(together) => &mut together.sink,
         None => own_sink.insert(Sink::new(&dest, true, outside)?),
     };
-    let variants = super::export_palettes::asked(&p, &linked, &doc.title, &mut warnings)?;
-    if !variants.is_empty() && matches!(dest, Dest::File(_)) {
-        return Err(p.bad("`destination` is one file, but `eachPalette` writes several: give a folder"));
-    }
     let mut fonts = Vec::with_capacity(picked.len());
     let mut skipped = Vec::new();
     let mut folds = crate::astray::Folds::default();
-    work::plan(picked.len().saturating_mul(variants.len().saturating_add(1)));
-    let every: &Font = &linked;
-    let palette_fonts = variants.iter().map(|one| (Some(one.palette.as_str()), &one.font));
-    for (palette, linked) in std::iter::once((None, every)).chain(palette_fonts) {
-        let listed = skipped.len();
-        for &setting in &picked {
-            work::check()?;
-            let asked = &containers;
-            let containers = crate::export_steps::setting_containers(linked, setting, asked, &mut warnings);
-            if matches!(dest, Dest::File(_)) && containers != *asked {
-                return Err(p.bad(
-                    "`destination` is one file, but the setting's Webfont Formats parameter asks for other files than that one: give a folder",
-                ));
-            }
-            let label = setting.and_then(|i| font.instances.get(i)).map_or_else(|| "default".to_string(), |i| i.name.clone());
-            let named = var::names::variable_names(linked, setting).map_err(|e| super::export_check::refusal(&subjects, Some(e.into())))?;
-            let mut stem = named.file_stem;
-            let names = containers.iter().map(|c| format!("{stem}.{}", c.extension(file_flavour)));
-            let folder = match variable_folder(linked, setting, &dest, sink, names) {
-                Ok(folder) => folder,
-                Err(reason) => {
-                    skipped.push(skip_variable(&label, &reason));
+    for at in 0..count {
+        let part = parts.as_ref().map(|parts| parts.font(at)).transpose()?;
+        let family = parts.as_ref().map(|parts| parts.name(at));
+        let font = part.as_ref().unwrap_or(font);
+        let linked = crate::export_steps::linked(font, doc.path.as_deref(), &glyph_data, &mut warnings)?;
+        let variants = super::export_palettes::asked(&p, &linked, &doc.title, &mut warnings)?;
+        if !variants.is_empty() && matches!(dest, Dest::File(_)) {
+            return Err(p.bad("`destination` is one file, but `eachPalette` writes several: give a folder"));
+        }
+        work::plan(picked.len().saturating_mul(variants.len().saturating_add(1)));
+        let every: &Font = &linked;
+        let palette_fonts = variants.iter().map(|one| (Some(one.palette.as_str()), &one.font));
+        for (palette, linked) in std::iter::once((None, every)).chain(palette_fonts) {
+            let listed = skipped.len();
+            for &setting in &picked {
+                work::check()?;
+                let asked = &containers;
+                let containers = crate::export_steps::setting_containers(linked, setting, asked, &mut warnings);
+                if matches!(dest, Dest::File(_)) && containers != *asked {
+                    return Err(p.bad(
+                        "`destination` is one file, but the setting's Webfont Formats parameter asks for other files than that one: give a folder",
+                    ));
+                }
+                let label = setting.and_then(|i| font.instances.get(i)).map_or_else(|| "default".to_string(), |i| i.name.clone());
+                let named = var::names::variable_names(linked, setting).map_err(|e| super::export_check::refusal(&subjects, Some(e.into())))?;
+                let mut stem = named.file_stem;
+                let names = containers.iter().map(|c| format!("{stem}.{}", c.extension(file_flavour)));
+                let folder = match variable_folder(linked, setting, &dest, sink, names) {
+                    Ok(folder) => folder,
+                    Err(reason) => {
+                        skipped.push(skip_variable(&label, &reason));
+                        continue;
+                    }
+                };
+                let named = |c: Container| {
+                    let name = format!("{stem}.{}", c.extension(file_flavour));
+                    folder.as_deref().map_or_else(|| name.clone(), |folder| crate::export_steps::in_folder(folder, &name))
+                };
+                if let Some(entry) = skip_refused(linked, setting, &options, &label, containers.iter().map(|&c| (named(c), c))) {
+                    skipped.push(entry);
                     continue;
                 }
-            };
-            let named = |c: Container| {
-                let name = format!("{stem}.{}", c.extension(file_flavour));
-                folder.as_deref().map_or_else(|| name.clone(), |folder| crate::export_steps::in_folder(folder, &name))
-            };
-            if let Some(entry) = skip_refused(linked, setting, &options, &label, containers.iter().map(|&c| (named(c), c))) {
-                skipped.push(entry);
-                continue;
-            }
-            folds.add_variable(linked, setting);
-            let ctx = crate::export_steps::StepContext { data: &glyph_data };
-            let filtered = crate::export_steps::prepare_variable(linked, setting, &[], &ctx, &mut warnings)?;
-            let extras = web_extras(linked, &woff_metadata::variable_params(&filtered, setting), &containers, &mut warnings);
-            let mut built = ByContainer::new(glyphcraft_compile::export_params::may_differ_by_container(&filtered));
-            let mut files = Vec::with_capacity(containers.len());
-            for &container in &containers {
-                let font = built.get(container, |web_container| {
-                    let v = var::compile_variable(&filtered, setting, &Options { web_container, ..options.clone() }, &var_options)
-                        .map_err(|e| super::export_check::refusal(&subjects, Some(e.into())))?;
-                    stem = v.file_stem;
-                    Ok(v.compiled)
-                })?;
-                let data = container.wrap(&font.bytes, &extras)?;
-                let name = format!("{stem}.{}", container.extension(file_flavour));
-                let name = match &folder {
-                    Some(folder) => crate::export_steps::in_folder(folder, &name),
-                    None => name,
-                };
-                files.push(sink.put_placed(name, container, data, &mut warnings)?);
-            }
-            let Some((compiled, notes)) = built.finish() else { continue };
-            if installs {
-                to_install.extend(files.iter().filter(|f| f.container == Container::Plain).map(|f| super::test_install::Built {
-                    name: f.name.clone(),
-                    path: f.path.clone(),
-                    data: f.data.clone(),
-                }));
-            }
-            let files: Vec<Value> = files
-                .iter()
-                .map(|file| {
-                    let mut v = json!({ "name": file.name, "container": file.container.name(), "bytes": file.bytes });
-                    if let Value::Object(m) = &mut v {
-                        match (&file.path, &file.data) {
-                            (Some(path), _) => m.insert("path".into(), json!(path.to_string_lossy())),
-                            (None, Some(data)) if !installs => {
-                                m.insert("dataBase64".into(), json!(base64::engine::general_purpose::STANDARD.encode(data)))
-                            }
-                            _ => None,
-                        };
+                folds.add_variable(linked, setting);
+                let ctx = crate::export_steps::StepContext { data: &glyph_data };
+                let filtered = crate::export_steps::prepare_variable(linked, setting, &[], &ctx, &mut warnings)?;
+                let extras = web_extras(linked, &woff_metadata::variable_params(&filtered, setting), &containers, &mut warnings);
+                let mut built = ByContainer::new(glyphcraft_compile::export_params::may_differ_by_container(&filtered));
+                let mut files = Vec::with_capacity(containers.len());
+                for &container in &containers {
+                    let font = built.get(container, |web_container| {
+                        let v = var::compile_variable(&filtered, setting, &Options { web_container, ..options.clone() }, &var_options)
+                            .map_err(|e| super::export_check::refusal(&subjects, Some(e.into())))?;
+                        stem = v.file_stem;
+                        Ok(v.compiled)
+                    })?;
+                    let data = container.wrap(&font.bytes, &extras)?;
+                    let name = format!("{stem}.{}", container.extension(file_flavour));
+                    let name = match &folder {
+                        Some(folder) => crate::export_steps::in_folder(folder, &name),
+                        None => name,
+                    };
+                    files.push(sink.put_placed(name, container, data, &mut warnings)?);
+                }
+                let Some((compiled, mut notes)) = built.finish() else { continue };
+                if family.is_some() {
+                    notes.retain(|note| !super::export_split::of_one_file(note));
+                }
+                if installs {
+                    to_install.extend(files.iter().filter(|f| f.container == Container::Plain).map(|f| super::test_install::Built {
+                        name: f.name.clone(),
+                        path: f.path.clone(),
+                        data: f.data.clone(),
+                    }));
+                }
+                let files: Vec<Value> = files
+                    .iter()
+                    .map(|file| {
+                        let mut v = json!({ "name": file.name, "container": file.container.name(), "bytes": file.bytes });
+                        if let Value::Object(m) = &mut v {
+                            match (&file.path, &file.data) {
+                                (Some(path), _) => m.insert("path".into(), json!(path.to_string_lossy())),
+                                (None, Some(data)) if !installs => {
+                                    m.insert("dataBase64".into(), json!(base64::engine::general_purpose::STANDARD.encode(data)))
+                                }
+                                _ => None,
+                            };
+                        }
+                        v
+                    })
+                    .collect();
+                let mut entry = json!({
+                    "setting": label, "fileName": stem, "glyphs": compiled.glyph_order.len(),
+                    "warnings": notes, "files": files,
+                });
+                for (key, name) in [("family", family), ("palette", palette)] {
+                    if let Some((entry, name)) = entry.as_object_mut().zip(name) {
+                        entry.insert(key.into(), json!(name));
                     }
-                    v
-                })
-                .collect();
-            let mut entry = json!({
-                "setting": label, "fileName": stem, "glyphs": compiled.glyph_order.len(),
-                "warnings": notes, "files": files,
-            });
-            if let (Some(palette), Some(entry)) = (palette, entry.as_object_mut()) {
-                entry.insert("palette".into(), json!(palette));
+                }
+                fonts.push(entry);
+                work::advance(1, &stem);
             }
-            fonts.push(entry);
-            work::advance(1, &stem);
-        }
-        // What a palette's fonts skip, the fonts with every palette have skipped and listed.
-        if palette.is_some() {
-            skipped.truncate(listed);
+            // What a palette's fonts and the further files skip, the first fonts have skipped and listed.
+            if palette.is_some() || at > 0 {
+                skipped.truncate(listed);
+            }
         }
     }
     if fonts.is_empty() {
         return Err(super::export_check::nothing_written(&subjects, &skipped));
+    }
+    if parts.is_some() {
+        warnings.retain(|warning| !super::export_split::of_one_file(warning));
+        let mut seen = std::collections::HashSet::new();
+        warnings.retain(|warning| seen.insert(warning.clone()));
     }
     folds.before(&mut warnings);
     work::check()?;

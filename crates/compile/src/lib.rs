@@ -85,6 +85,7 @@ pub mod preflight;
 pub mod preview;
 pub use glyphcraft_model::ranges;
 pub mod source_filters;
+pub mod split;
 pub mod thickness;
 pub mod tt_hints;
 mod ufo_anchors;

@@ -7,42 +7,14 @@ use std::sync::Arc;
 use glyphcraft_color::export::{COLOR_PALETTE_FOR_CPAL, COLOR_PALETTE_FOR_SVG};
 use glyphcraft_color::palette::{self, COLOR_PALETTES_PARAM};
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Font, Params as Parameters, Properties, PropertyValue};
+use glyphcraft_model::{Font, Params as Parameters};
 
+use super::font_names::{Names, each_params, in_stem};
 use crate::Result;
 use crate::params::Params;
 
 /// The longest part a palette's name adds to the family name, in characters.
 const MAX_SUFFIX_CHARS: usize = 31;
-
-/// The names that are a family name and get the palette's name after it.
-const FAMILY_KEYS: [&str; 9] = [
-    "familyNames",
-    "preferredFamilyNames",
-    "preferredFamilyName",
-    "openTypeNamePreferredFamilyName",
-    "styleMapFamilyNames",
-    "styleMapFamilyName",
-    "WWSFamilyName",
-    "openTypeNameWWSFamilyName",
-    "Variable Font Family Name",
-];
-/// The PostScript names and file names, which get it before their style part.
-const STEM_KEYS: [&str; 5] =
-    ["postscriptFontName", "variablePostscriptFontName", "variationsPostScriptNamePrefix", "fileName", "Variable Font File Name"];
-/// Names stated whole, which every palette would repeat: without them the compiler makes each from the names above.
-const DERIVED_KEYS: [&str; 8] = [
-    "uniqueID",
-    "openTypeNameUniqueID",
-    "postscriptFullName",
-    "postscriptFullNames",
-    "compatibleFullNames",
-    "compatibleFullName",
-    "openTypeNameCompatibleFullName",
-    COLOR_PALETTE_FOR_CPAL,
-];
-/// The `name` IDs of those names, for `Name Table Entry` parameters.
-const NAME_IDS: [&str; 8] = ["1", "3", "4", "6", "16", "18", "21", "25"];
 
 /// The fonts `eachPalette` asks for besides the one with every palette; none when it is off, or the export has no color.
 pub(super) fn asked(p: &Params<'_>, font: &Font, title: &str, warnings: &mut Vec<String>) -> Result<Vec<Variant>> {
@@ -87,63 +59,6 @@ fn suffixes(font: &Font, count: usize) -> Vec<String> {
         .collect()
 }
 
-/// `name` with `part` before its first `-`, where the style begins.
-fn in_stem(name: &str, part: &str) -> String {
-    match name.split_once('-') {
-        Some((family, style)) => format!("{family}{part}-{style}"),
-        None => format!("{name}{part}"),
-    }
-}
-
-/// The names of a palette's font: `family` follows family names, `stem` goes into PostScript and file names.
-struct Suffix {
-    family: String,
-    stem: String,
-}
-
-impl Suffix {
-    fn renamed(&self, key: &str, value: &str) -> Option<String> {
-        if value.is_empty() {
-            None
-        } else if FAMILY_KEYS.contains(&key) {
-            Some(format!("{value} {}", self.family))
-        } else if STEM_KEYS.contains(&key) {
-            Some(in_stem(value, &self.stem))
-        } else {
-            None
-        }
-    }
-
-    fn properties(&self, properties: &mut Properties) {
-        properties.0.retain(|p| !DERIVED_KEYS.contains(&p.key.as_str()));
-        for property in &mut properties.0 {
-            let key = property.key.as_str();
-            let values: Vec<&mut String> = match &mut property.value {
-                PropertyValue::Single(value) => vec![value],
-                PropertyValue::Localized(list) => list.iter_mut().map(|one| &mut one.value).collect(),
-            };
-            for value in values {
-                if let Some(new) = self.renamed(key, value) {
-                    *value = new;
-                }
-            }
-        }
-    }
-
-    fn params(&self, params: &mut Parameters) {
-        params.0.retain(|p| {
-            let entry = p.name == "Name Table Entry"
-                && p.value.as_str().is_some_and(|text| text.split([' ', ';']).next().is_some_and(|id| NAME_IDS.contains(&id)));
-            !(entry || DERIVED_KEYS.contains(&p.name.as_str()) || p.name == COLOR_PALETTE_FOR_SVG)
-        });
-        for param in &mut params.0 {
-            if let Some(new) = param.value.as_str().and_then(|value| self.renamed(&param.name, value)) {
-                param.value = Value::String(new.into());
-            }
-        }
-    }
-}
-
 /// Leaves of a `Color Palettes` parameter only palette `at`, or palette 0 where it has none of that place.
 fn keep_palette(params: &mut Parameters, at: usize) -> bool {
     let mut missing = false;
@@ -186,25 +101,21 @@ pub(super) fn variants(font: &Font, title: &str, warnings: &mut Vec<String>) -> 
         .into_iter()
         .enumerate()
         .map(|(at, name)| {
-            let suffix = Suffix { stem: name.chars().filter(|c| c.is_ascii_alphanumeric()).collect(), family: name };
+            let stem: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
             let mut out = font.clone();
-            out.family_name = format!("{family} {}", suffix.family);
-            let info = Arc::make_mut(&mut out.info);
-            suffix.properties(&mut info.properties);
-            suffix.params(&mut info.params);
-            let mut missing = keep_palette(&mut info.params, at);
+            out.family_name = format!("{family} {name}");
+            Names { family: &|value| format!("{value} {name}"), stem: &|value| in_stem(value, &stem) }.give(&mut out);
+            each_params(&mut out, |params| {
+                params.0.retain(|p| p.name != COLOR_PALETTE_FOR_CPAL && p.name != COLOR_PALETTE_FOR_SVG);
+            });
+            let mut missing = keep_palette(&mut Arc::make_mut(&mut out.info).params, at);
             for master in Arc::make_mut(&mut out.masters) {
-                suffix.params(&mut master.params);
                 missing |= keep_palette(&mut master.params, at);
             }
-            for instance in Arc::make_mut(&mut out.instances) {
-                suffix.properties(&mut instance.properties);
-                suffix.params(&mut instance.params);
-            }
             if missing {
-                warnings.push(format!("a master has no palette {}, so {} has that master's first palette", at.saturating_add(1), suffix.family));
+                warnings.push(format!("a master has no palette {}, so {name} has that master's first palette", at.saturating_add(1)));
             }
-            Variant { palette: suffix.family, font: out }
+            Variant { palette: name, font: out }
         })
         .collect()
 }

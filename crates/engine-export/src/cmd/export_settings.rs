@@ -146,6 +146,8 @@ enum Choice {
     One(&'static [&'static str]),
     Some(&'static [&'static str]),
     Folder,
+    /// The files of a split font, each with its name and its blocks.
+    Files,
 }
 
 const CHOICES: &[(&str, Choice)] = &[
@@ -165,6 +167,8 @@ const CHOICES: &[(&str, Choice)] = &[
     ("variableWebPage", Choice::Switch),
     ("nameList", Choice::Switch),
     ("collection", Choice::Switch),
+    ("split", Choice::Files),
+    ("splitCollection", Choice::Switch),
     ("selected", Choice::Switch),
     ("leftOut", Choice::Names),
     ("variableOut", Choice::Names),
@@ -194,6 +198,20 @@ impl Choice {
             Choice::Pixels => value.as_f64().is_some_and(|pixels| (1.0..=16384.0).contains(&pixels)),
             Choice::One(known) => value.as_str().is_some_and(|word| known.contains(&word)),
             Choice::Some(known) => words(&|word| known.contains(&word), known.len()),
+            Choice::Files => value.as_array().is_some_and(|files| {
+                let short = |name: &Value| name.as_str().is_some_and(|name| name.len() <= MAX_NAME_BYTES);
+                let blocks = |list: &Value| list.as_array().is_some_and(|list| list.len() <= MAX_CHOSEN_NAMES && list.iter().all(short));
+                files.len() <= glyphcraft_compile::split::MAX_FILES
+                    && files.iter().all(|file| {
+                        file.as_object().is_some_and(|file| {
+                            file.iter().all(|(key, value)| match key.as_str() {
+                                "name" => short(value),
+                                "blocks" => blocks(value),
+                                _ => false,
+                            })
+                        })
+                    })
+            }),
             Choice::Folder => value.as_str().is_some_and(|folder| folder.len() <= MAX_PATH_BYTES && !folder.contains('\0')),
         }
     }
