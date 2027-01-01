@@ -415,8 +415,8 @@ fn add_image(s: &mut Session, p: &Value) -> Result<Value> {
 /// An image as Add Image places it, its format and its pixel size when known.
 pub(super) type ReadImage = (Image, ImageFormat, Option<(u32, u32)>);
 
-/// The image Add Image places for `file`, its format and pixel size. Only the file's start is
-/// read ([`HEADER_BYTES`]) unless the header lies beyond it, as a TIFF's may.
+/// The image Add Image places for `file`, its format and pixel size. Its header is
+/// looked for in the file's start ([`HEADER_BYTES`]), and in all of it when it lies beyond, as a TIFF's may.
 pub(super) fn read_image(s: &Session, store: &dyn AssetStore, p: &Params, file: &str) -> Result<ReadImage> {
     let stored = s.stored_image_path(file).ok_or_else(|| p.bad(format!("`{file}` is not a usable file path")))?;
     let mut bytes = store.read_head(&stored, HEADER_BYTES).map_err(|e| p.bad(e.to_string()))?;
@@ -438,8 +438,9 @@ pub(super) fn read_image(s: &Session, store: &dyn AssetStore, p: &Params, file: 
         ImageFormat::Pdf => (POINTS_PER_INCH, POINTS_PER_INCH),
         _ => imagery::resolution(&bytes).unwrap_or((DEFAULT_PPI, DEFAULT_PPI)),
     };
+    let linked = s.link_facts(&stored).linked;
     let parts = Parts { pos: (0.0, 0.0), scale: (POINTS_PER_INCH / ppi_x, POINTS_PER_INCH / ppi_y), angle: 0.0, slant: (0.0, 0.0) };
-    let image = Image {
+    let mut image = Image {
         id: Default::default(),
         path: Some(stored),
         transform: parts.transform(),
@@ -448,6 +449,10 @@ pub(super) fn read_image(s: &Session, store: &dyn AssetStore, p: &Params, file: 
         locked: false,
         extra: Extra::new(),
     };
+    // By it a file that changes later is known.
+    if let Some(linked) = linked {
+        linked.keep(&mut image);
+    }
     // A PDF whose page cannot be read is still placed, as a reference without a size.
     let pixels = match info.format {
         ImageFormat::Pdf => pdf_size(&bytes).ok(),

@@ -500,7 +500,7 @@ pub fn relative_to(stored: &str, old_base: Option<&Path>, new_base: &Path) -> Op
 
 /// An absolute `path` with `.` dropped and `..` applied; `None` for a relative path or one that
 /// climbs above its root.
-pub(crate) fn normalize(path: &Path) -> Option<PathBuf> {
+pub fn normalize(path: &Path) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
     }

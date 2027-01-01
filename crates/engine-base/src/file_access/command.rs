@@ -59,6 +59,7 @@ pub fn implicit_place(id: &str, params: &Value) -> Option<Implicit> {
     let given = |key: &str| params.get(key).is_some_and(|v| !v.is_null());
     match id {
         "file.save" if !given("path") => Some(Implicit::Documents),
+        "links.copyToFontFolder" => Some(Implicit::Documents),
         "file.exportWithProfiles" if given("bySource") && params.get("bySource") != Some(&Value::Bool(false)) => Some(Implicit::Documents),
         "project.save" if !given("path") => Some(Implicit::ProjectFiles),
         "project.export" => Some(Implicit::ProjectExports),

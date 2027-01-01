@@ -3,12 +3,16 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod copies;
 #[cfg(not(target_arch = "wasm32"))]
+mod pictures;
+#[cfg(not(target_arch = "wasm32"))]
 mod store;
 
 pub use glyphcraft_engine_base::recovery::*;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use copies::{Copies, MAX_AGE, MAX_BYTES, folder, settings_dir_is_own};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use pictures::put_back;
 
 use glyphcraft_model::Font;
 

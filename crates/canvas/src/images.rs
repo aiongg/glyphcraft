@@ -6,12 +6,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::epaint::Vertex;
 use egui::{Align2, Color32, ColorImage, FontId, Mesh, Pos2, Rect, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2};
-use glyphcraft_kit::engine::color::AssetStore;
 use glyphcraft_kit::engine::guard::catch_panic;
-use glyphcraft_kit::engine::imagery::{self, ImageFormat, Rgba8};
+use glyphcraft_kit::engine::imagery::ImageFormat;
 use glyphcraft_kit::engine::model::{self, Image, Layer, LayerSide};
 use glyphcraft_kit::{Cx, size};
 use glyphcraft_tools::image::ImageGeom;
+use glyphcraft_widgets::picture_file::{Found, decoded};
 
 use crate::open::Open;
 use crate::{IMAGE, Page};
@@ -22,8 +22,6 @@ const SIDE: u32 = 4096;
 /// How a file whose opacity isn't said is drawn, in percent, and how much of that a locked one keeps.
 const FAINT: f64 = 50.0;
 const LOCKED: f32 = 0.5;
-/// The pixels a point of a PDF page gets.
-const PDF: f64 = 4.0;
 /// The side of the mark for a file that isn't there.
 pub(crate) const MARK: f32 = 48.0;
 /// Half the side of a handle.
@@ -31,14 +29,6 @@ const KNOB: f32 = 2.5;
 
 /// The font, the master whose folder the path belongs to, and the path the drawing states.
 type Key = (u64, String, String);
-
-/// What was found in a file. The size is the picture's own: its pixels, or the points of a PDF page.
-enum Found {
-    Pixels(Rgba8, [u32; 2]),
-    /// A format that is kept but not drawn.
-    Other(ImageFormat),
-    Nothing,
-}
 
 enum Kept {
     Reading,
@@ -213,73 +203,4 @@ fn mark(ui: &Ui, open: &Open<'_>, at: Pos2, format: Option<&str>) {
     if ui.rect_contains_pointer(rect) && !ui.input(|input| input.pointer.any_down()) {
         egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("picture"), rect).show(|ui| ui.label(words));
     }
-}
-
-/// Reads the file; the limits on what is read are those of `imagery` and `io-pdf`.
-fn decoded(assets: &dyn AssetStore, file: &str, side: u32) -> Found {
-    let Ok(bytes) = assets.read(file) else { return Found::Nothing };
-    let Ok(info) = imagery::sniff(&bytes) else { return Found::Nothing };
-    if info.format == ImageFormat::Pdf {
-        return page(&bytes, side);
-    }
-    if !info.format.decodable() {
-        return Found::Other(info.format);
-    }
-    if bytes.len() > imagery::MAX_FILE_BYTES {
-        return Found::Nothing;
-    }
-    match imagery::decode_rgba(&bytes, imagery::MAX_PIXELS) {
-        Ok(image) => whole(image).map_or(Found::Nothing, |image| {
-            let size = [image.width, image.height];
-            Found::Pixels(shrunk(image, side), size)
-        }),
-        Err(_) => Found::Nothing,
-    }
-}
-
-/// The first page of a PDF, whose size counts in points.
-fn page(bytes: &[u8], side: u32) -> Found {
-    let Ok((width, height)) = glyphcraft_io_pdf::page_size(bytes) else { return Found::Nothing };
-    let points = |length: f64| length.round().clamp(1.0, f64::from(u32::MAX)) as u32;
-    let fit = f64::from(side) / width.max(height);
-    let scale = if fit.is_finite() && fit > 0.0 { PDF.min(fit) } else { return Found::Nothing };
-    match glyphcraft_io_pdf::render_pdf(bytes, scale, u64::from(side) * u64::from(side)) {
-        Ok(drawn) => whole(drawn.image).map_or(Found::Nothing, |image| Found::Pixels(shrunk(image, side), [points(width), points(height)])),
-        Err(_) => Found::Nothing,
-    }
-}
-
-/// The picture, when it has just the pixels its size says.
-fn whole(image: Rgba8) -> Option<Rgba8> {
-    let pixels = u64::from(image.width) * u64::from(image.height) * 4;
-    (pixels > 0 && u64::try_from(image.pixels.len()).ok() == Some(pixels)).then_some(image)
-}
-
-/// Smaller by a whole factor, so that no side is longer than `side`: each pixel is the mean of a square.
-fn shrunk(image: Rgba8, side: u32) -> Rgba8 {
-    let by = image.width.max(image.height).div_ceil(side.max(1)) as usize;
-    if by <= 1 {
-        return image;
-    }
-    let (width, height) = (image.width as usize, image.height as usize);
-    let (across, down) = (width.div_ceil(by), height.div_ceil(by));
-    let mut pixels = Vec::with_capacity(across * down * 4);
-    for top in (0..height).step_by(by) {
-        for left in (0..width).step_by(by) {
-            let (mut sum, mut count) = ([0u32; 4], 0u32);
-            for y in top..(top + by).min(height) {
-                let from = (y * width + left) * 4;
-                let until = (y * width + (left + by).min(width)) * 4;
-                for pixel in image.pixels.get(from..until).unwrap_or_default().chunks_exact(4) {
-                    for (sum, part) in sum.iter_mut().zip(pixel) {
-                        *sum += u32::from(*part);
-                    }
-                    count += 1;
-                }
-            }
-            pixels.extend(sum.map(|sum| sum.checked_div(count).and_then(|mean| u8::try_from(mean).ok()).unwrap_or(0)));
-        }
-    }
-    let smaller = |length: usize| u32::try_from(length).unwrap_or(u32::MAX);
-    Rgba8 { width: smaller(across), height: smaller(down), pixels }
 }

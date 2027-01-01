@@ -123,6 +123,7 @@ mod hoi;
 mod hoi_describe;
 pub use glyphcraft_engine_glyphs::cmd::import_drawings;
 use glyphcraft_engine_layers::cmd::image;
+pub use glyphcraft_engine_layers::cmd::links;
 mod import_naming;
 use glyphcraft_engine_features::cmd::language_list;
 use glyphcraft_engine_fonttools::cmd::inspect;
@@ -578,6 +579,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     color_layer::specs,
     attributes::specs,
     image::specs,
+    links::specs,
     color_export::specs,
     tables_file::specs,
     table_tree::specs,

@@ -221,6 +221,12 @@ impl Store {
         out
     }
 
+    /// Whether a file of the folder has `extension`, also one of a run that is gone. A folder that cannot be read has one.
+    pub(super) fn holds_any(&self, extension: &str) -> bool {
+        let Ok(read) = std::fs::read_dir(&self.dir) else { return true };
+        read.take(MAX_ENTRIES).any(|e| e.is_ok_and(|e| e.path().extension().is_some_and(|x| x == extension)))
+    }
+
     /// Whether this run writes `key`: a new document's or an adopted one.
     fn owns_key(&self, key: &str) -> bool {
         let adopted = self.adopted.lock().unwrap_or_else(PoisonError::into_inner);
@@ -228,7 +234,7 @@ impl Store {
     }
 
     /// Whether another run holds its lock in this folder.
-    fn other_run_alive(&self) -> bool {
+    pub(super) fn other_run_alive(&self) -> bool {
         let Ok(read) = std::fs::read_dir(&self.dir) else { return false };
         let names: Vec<String> = read.flatten().take(MAX_ENTRIES).filter_map(|e| e.file_name().into_string().ok()).collect();
         names.iter().any(|n| n.starts_with("instance-") && n.ends_with(".lock") && *n != self.instance && self.held_by_another(n))
@@ -350,7 +356,7 @@ fn remove_key(dir: &Path, key: &str) -> std::io::Result<()> {
     result
 }
 
-fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+pub(super) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

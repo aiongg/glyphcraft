@@ -1331,7 +1331,8 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     // The native reader checks the font it returns; anything else in the recovery folder is refused.
     let bytes = crate::io::read_file(&copy)?;
     // A copy a newer version of the app left is read as far as this build understands it.
-    let (font, mut warnings, copy_version) = glyphcraft_format::load_any_version(&bytes)?;
+    let (mut font, mut warnings, copy_version) = glyphcraft_format::load_any_version(&bytes)?;
+    crate::recovery::put_back(&copy, &mut font, &mut warnings);
     if let Some(version) = copy_version {
         warnings.insert(0, format!("{}; it is view-only: Save As writes another file", crate::io::newer_than_this(version)));
     }

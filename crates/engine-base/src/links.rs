@@ -10,6 +10,7 @@
 //! - What is asked of a file is kept by its version ([`KeptFacts`]), so that a list of 40 scans reads each once.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -157,7 +158,8 @@ impl Facts {
     }
 }
 
-fn sum_of(bytes: &[u8]) -> String {
+/// The checksum of `bytes`: 32 hexadecimal digits.
+pub fn sum_of(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().take(16).map(|byte| format!("{byte:02x}")).collect()
 }
@@ -167,6 +169,29 @@ fn sum_of(bytes: &[u8]) -> String {
 pub struct KeptFacts {
     now: Mutex<HashMap<PathBuf, (u64, Facts)>>,
     first: Mutex<HashMap<PathBuf, Linked>>,
+}
+
+impl KeptFacts {
+    fn read(&self, store: &dyn AssetStore, file: Option<PathBuf>, stored: &str) -> Facts {
+        let (Some(file), Some(version)) = (file, store.version(stored)) else { return Facts::read(store, stored) };
+        let now = || self.now.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, facts)) = now().get(&file).filter(|(then, _)| *then == version) {
+            return facts.clone();
+        }
+        let facts = Facts::read(store, stored);
+        let mut now = now();
+        if now.len() >= MAX_KEPT {
+            now.clear();
+        }
+        now.insert(file.clone(), (version, facts.clone()));
+        if let Some(linked) = &facts.linked {
+            let mut first = self.first.lock().unwrap_or_else(PoisonError::into_inner);
+            if first.len() < MAX_KEPT {
+                first.entry(file).or_insert_with(|| linked.clone());
+            }
+        }
+        facts
+    }
 }
 
 // ── which images name which file ────────────────────────────────────────────────────────────────
@@ -264,6 +289,18 @@ fn image_at_mut(layer: &mut Layer, spot: Spot) -> Option<&mut Image> {
     }
 }
 
+/// Gives each image of `link` the file `now` at `path`, with the same part of the page at the same place ([`refit`]). `first` is
+/// what an image that remembers no file is fitted to. The glyphs whose crop lies outside the new file come back.
+pub fn repoint(font: &mut Font, link: &Link, path: &str, now: &Linked, first: Option<&Linked>) -> Result<BTreeSet<String>> {
+    change(font, link, |image| {
+        let old = Linked::of(image).or_else(|| first.cloned()).and_then(|linked| linked.size);
+        let kept = refit(image, old, now.size);
+        image.path = Some(path.to_owned());
+        now.keep(image);
+        kept
+    })
+}
+
 /// Runs `change` on each image of `link`. It says whether the image kept its crop; the glyphs of those that didn't come back.
 pub fn change(font: &mut Font, link: &Link, mut change: impl FnMut(&mut Image) -> bool) -> Result<BTreeSet<String>> {
     let mut lost = BTreeSet::new();
@@ -313,42 +350,53 @@ impl Session {
 
     /// What the file `stored` is, as [`AssetStore::on_layer`] gives it. It is read again only when it is another one.
     pub fn link_facts(&self, stored: &str) -> Facts {
-        let store = self.assets();
-        let file = self.asset_file(stored).filter(|_| !stored.starts_with(KEYED));
-        let (Some(file), Some(version)) = (file, store.version(stored)) else { return Facts::read(store.as_ref(), stored) };
-        let kept = || self.assets.facts.now.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, facts)) = kept().get(&file).filter(|(then, _)| *then == version) {
-            return facts.clone();
-        }
-        let facts = Facts::read(store.as_ref(), stored);
-        let mut kept = kept();
-        if kept.len() >= MAX_KEPT {
-            kept.clear();
-        }
-        kept.insert(file.clone(), (version, facts.clone()));
-        if let Some(linked) = &facts.linked {
-            let mut first = self.assets.facts.first.lock().unwrap_or_else(PoisonError::into_inner);
-            if first.len() < MAX_KEPT {
-                first.entry(file).or_insert_with(|| linked.clone());
-            }
-        }
-        facts
+        self.link_reader(stored)()
     }
 
-    /// The file `image` is fitted to: what it remembers, else the file of `link` as this session first saw it.
-    pub fn fitted_to(&self, link: &Link, image: &Image) -> Option<Linked> {
-        Linked::of(image).or_else(|| {
-            let first = self.assets.facts.first.lock().unwrap_or_else(PoisonError::into_inner);
-            first.get(link.file.as_ref()?).cloned()
-        })
+    /// [`Session::link_facts`] for a thread of its own: a large scan takes a while. The answer is kept for this session too.
+    pub fn link_reader(&self, stored: &str) -> impl FnOnce() -> Facts + Send + 'static {
+        let (store, kept, stored) = (self.assets(), Arc::clone(&self.assets.facts), stored.to_owned());
+        let file = self.asset_file(&stored).filter(|_| !stored.starts_with(KEYED));
+        move || kept.read(store.as_ref(), file, &stored)
+    }
+
+    /// What [`Session::link_facts`] found, when the file is the same one still or is gone: nothing is read.
+    pub fn link_facts_kept(&self, stored: &str) -> Option<Facts> {
+        let store = self.assets();
+        if !store.exists(stored) {
+            return Some(Facts::read(store.as_ref(), stored));
+        }
+        let (file, version) = (self.asset_file(stored).filter(|_| !stored.starts_with(KEYED))?, store.version(stored)?);
+        let kept = self.assets.facts.now.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.get(&file).filter(|(then, _)| *then == version).map(|(_, facts)| facts.clone())
+    }
+
+    /// The file of `link` as this session first saw it: what an image that remembers none is fitted to.
+    pub fn first_seen(&self, link: &Link) -> Option<Linked> {
+        let first = self.assets.facts.first.lock().unwrap_or_else(PoisonError::into_inner);
+        first.get(link.file.as_ref()?).cloned()
+    }
+
+    /// The one of `links` that `text` names: its id, its path in the font, its file, or the name of a file only one of them has.
+    pub fn find_link<'l>(&self, links: &'l [Link], text: &str) -> Option<&'l Link> {
+        if let Some(link) = links.iter().find(|link| link.id == text || link.path == text) {
+            return Some(link);
+        }
+        let file = self.asset_file(text).and_then(|file| crate::assets::normalize(&file));
+        if let Some(link) = links.iter().find(|link| file.is_some() && link.file == file) {
+            return Some(link);
+        }
+        let mut named = links.iter().filter(|link| !text.is_empty() && link.name() == text);
+        named.next().filter(|_| named.next().is_none())
     }
 
     /// Whether `link`'s file is another one than that an image of it is fitted to.
     pub fn link_changed(&self, link: &Link, facts: &Facts) -> bool {
         let (Some(now), Ok(font), false) = (&facts.linked, self.font(), link.held) else { return false };
+        let first = self.first_seen(link);
         link.uses.iter().any(|one| {
             let image = font.glyph(&one.glyph).and_then(|g| g.layers.iter().find(|l| l.id == one.layer)).and_then(|l| image_at(l, one.spot));
-            image.and_then(|image| self.fitted_to(link, image)).is_some_and(|then| !then.same(now))
+            image.and_then(|image| Linked::of(image).or_else(|| first.clone())).is_some_and(|then| !then.same(now))
         })
     }
 }
@@ -361,11 +409,16 @@ pub fn is_packed(files: &FileStore, path: &str) -> bool {
 }
 
 pub fn has_packed(files: &FileStore) -> bool {
-    files.0.range::<str, _>(PACKED..).next().is_some_and(|(path, _)| path.starts_with(PACKED))
+    files.0.range::<str, _>((Bound::Included(PACKED), Bound::Unbounded)).next().is_some_and(|(path, _)| path.starts_with(PACKED))
 }
 
 fn packed_bytes(files: &FileStore) -> usize {
-    files.0.range::<str, _>(PACKED..).take_while(|(path, _)| path.starts_with(PACKED)).map(|(_, bytes)| bytes.len()).sum()
+    files
+        .0
+        .range::<str, _>((Bound::Included(PACKED), Bound::Unbounded))
+        .take_while(|(path, _)| path.starts_with(PACKED))
+        .map(|(_, bytes)| bytes.len())
+        .sum()
 }
 
 /// Puts `bytes` into `font` under `name`, or with a number, and gives its path. The same bytes are held once.

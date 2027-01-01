@@ -16,6 +16,7 @@ glyphcraft-engine-base.workspace = true
 glyphcraft-engine-core.workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-glyphquery.workspace = true
+glyphcraft-io-pdf.workspace = true
 glyphcraft-render.workspace = true
 glyphcraft-spacing.workspace = true
 glyphcraft-kit.workspace = true
