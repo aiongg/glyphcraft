@@ -8,6 +8,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_compile::{Flavour, information};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::{Map, Value, json};
 
@@ -15,6 +16,7 @@ use super::compile::{self, Container, Dest, Sink};
 use super::export_check::{self, Build, MAX_JOBS, Problems, Subject};
 use super::export_palettes;
 use super::export_settings::{self, Tab};
+use super::export_split::{self, Makes};
 use super::file_io::same_file_key;
 use super::own_hinting::OwnHinting;
 use super::test_install::{self, Built};
@@ -54,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Keep Export Choices",
             [],
             None,
-            "{choices: {…}} keeps what was chosen in the window Export for the active document, beside the settings of its last export; file.exportSettings gives it back as window. Keys: static, variable, color, removeOverlap, autohint, webPage, eachPalette, variableEachPalette, variableColor, variableAutohint, variableWebPage, nameList, collection, selected (true or false), leftOut and variableOut (names of instances and of variable fonts not to export), without (glyphs left out, each with a mark of its drawing as it was), formats (of \"otf\", \"ttf\", \"woff2\", \"woff\"), variableFormats (of \"ttf\", \"woff2\", \"woff\"), curves (\"truetype\" or \"cff2\"), picture (\"svg\", \"pdf\" or \"png\"), metrics (\"metrics\" or \"afm\"), pixels (1 to 16384), folder → {warning?: why they were not kept}",
+            "{choices: {…}} keeps what was chosen in the window Export for the active document, beside the settings of its last export; file.exportSettings gives it back as window. Keys: static, variable, color, removeOverlap, autohint, webPage, eachPalette, variableEachPalette, variableColor, variableAutohint, variableWebPage, nameList, collection, splitCollection, selected (true or false), leftOut and variableOut (names of instances and of variable fonts not to export), without (glyphs left out, each with a mark of its drawing as it was), formats (of \"otf\", \"ttf\", \"woff2\", \"woff\"), variableFormats (of \"ttf\", \"woff2\", \"woff\"), curves (\"truetype\" or \"cff2\"), picture (\"svg\", \"pdf\" or \"png\"), metrics (\"metrics\" or \"afm\"), pixels (1 to 16384), split (the files of a font with too many glyphs for one, each {name?, blocks?}, as in file.exportStatic), folder → {warning?: why they were not kept}",
             has_doc,
             keep_choices
         ),
@@ -217,11 +219,44 @@ fn check(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(Value::Object(out))
 }
 
+/// The files of a font as a check goes through them.
+struct Files {
+    count: usize,
+    /// Those with too many glyphs, which is all there is to say about them.
+    large: BTreeSet<usize>,
+    is_split: bool,
+}
+
+impl Files {
+    fn of(parts: Option<&export_split::Parts<'_>>, data: &GlyphData, found: &mut Problems, warnings: &mut Vec<String>) -> Files {
+        let Some(parts) = parts else { return Files { count: 1, large: BTreeSet::new(), is_split: false } };
+        let mut large = BTreeSet::new();
+        for (at, why) in parts.too_large() {
+            large.insert(at);
+            found.add("font", why, None, Value::Null);
+        }
+        if let Some(name) = parts.same_name() {
+            found.add("font", format!("two files have the family name {name}"), None, Value::Null);
+        }
+        let new: Vec<String> = parts.warnings(data).into_iter().filter(|warning| !warnings.contains(warning)).collect();
+        warnings.extend(new);
+        Files { count: parts.len(), large, is_split: true }
+    }
+
+    /// Adds what the check of one file found to that of all.
+    fn add(&self, all: &mut export_check::Checked, one: export_check::Checked) {
+        all.skipped.extend(one.skipped.into_iter().filter(|entry| !all.skipped.contains(entry)).collect::<Vec<_>>());
+        all.warnings.extend(one.warnings.into_iter().filter(|warning| !(self.is_split && export_split::of_one_file(warning))));
+        all.without_color.extend(one.without_color);
+    }
+}
+
 /// Everything the check says but the marks, and the marks the anchors give no place.
 fn looked_at(s: &Session, v: &Value) -> Result<(Map<String, Value>, Vec<mark_places::Unanchored>)> {
     let p = Params::new("file.exportFontsCheck", v)?;
     let Runs { list, .. } = read_runs(&p)?;
     let doc = s.doc()?;
+    let data = s.glyph_data_of(doc)?;
     let mut found = Problems::default();
     let (mut skipped, mut warnings) = (Vec::new(), Vec::<String>::new());
     let mut named: HashSet<String> = HashSet::new();
@@ -240,21 +275,31 @@ fn looked_at(s: &Session, v: &Value) -> Result<(Map<String, Value>, Vec<mark_pla
                 hinting.add(font, &glyphs, !matches!(p.opt_str("outlines")?, Some("cff" | "cff2")), autohint);
                 exported.extend(glyphs);
                 let plan = super::compile_export::static_plan(s, &p, font)?;
-                let build = Build::Static { jobs: &plan.jobs, req: &plan.req };
-                let mut checked = Subject { font, ..export_check::subject(s, doc, build)? }.check(&mut found, MAX_JOBS)?;
-                checked.skipped.splice(0..0, plan.skipped);
+                let parts = export_split::parts(&p, font, &data, &doc.title, &[Makes::Static(&plan.jobs)])?;
+                let split = Files::of(parts.as_ref(), &data, &mut found, &mut warnings);
+                let (mut checked, mut names) = (export_check::Checked::default(), Vec::new());
+                for at in 0..split.count {
+                    if split.large.contains(&at) {
+                        continue;
+                    }
+                    let part = parts.as_ref().map(|parts| parts.font(at)).transpose()?;
+                    let font = part.as_ref().unwrap_or(font);
+                    let build = || Build::Static { jobs: &plan.jobs, req: &plan.req };
+                    let mut own = Subject { font, ..export_check::subject(s, doc, build())? }.check(&mut found, MAX_JOBS)?;
+                    files = files.saturating_add(own.files);
+                    names.extend(std::mem::take(&mut own.names));
+                    for variant in export_palettes::asked(&p, font, &doc.title, &mut warnings)? {
+                        let subject = Subject { font: &variant.font, ..export_check::subject(s, doc, build())? };
+                        // Its problems are those of the fonts with every palette, which are listed above.
+                        let one = subject.check(&mut Problems::default(), MAX_JOBS)?;
+                        files = files.saturating_add(one.files);
+                        names.extend(one.names);
+                    }
+                    split.add(&mut checked, own);
+                }
+                checked.skipped.splice(0..0, plan.skipped.iter().cloned());
                 let builds = plan.jobs.iter().map(|job| information::Build::Static(job.target.clone()));
                 let idle = export_check::idle_parameters(doc, &*s.glyph_data()?, builds)?;
-                files = files.saturating_add(checked.files);
-                let mut names = std::mem::take(&mut checked.names).into_iter().collect::<Vec<_>>();
-                for variant in export_palettes::asked(&p, font, &doc.title, &mut warnings)? {
-                    let subject =
-                        Subject { font: &variant.font, ..export_check::subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })? };
-                    // Its problems are those of the fonts with every palette, which are listed above.
-                    let one = subject.check(&mut Problems::default(), MAX_JOBS)?;
-                    files = files.saturating_add(one.files);
-                    names.extend(one.names);
-                }
                 (checked, names, idle)
             }
             Tab::Variable => {
@@ -268,10 +313,8 @@ fn looked_at(s: &Session, v: &Value) -> Result<(Map<String, Value>, Vec<mark_pla
                 hinting.add(font, &glyphs, plain == "ttf", p.bool_or("autohint", false)?);
                 exported.extend(glyphs);
                 let settings = compile::picked_settings(&p, font)?;
-                let build = Build::Variable { settings: &settings, dest: &dest, flavours: &[Flavour::TrueType], containers: &containers };
-                let checked = Subject { font, ..export_check::subject(s, doc, build)? }.check(&mut found, MAX_JOBS)?;
-                let own = glyphcraft_compile::var::with_subspace_settings(font)?;
-                let own = own.as_ref().unwrap_or(font);
+                let parts = export_split::parts(&p, font, &data, &doc.title, &[Makes::Variable(&settings)])?;
+                let split = Files::of(parts.as_ref(), &data, &mut found, &mut warnings);
                 let mut names = Vec::new();
                 let mut add = |font: &glyphcraft_model::Font, stems: &[(Option<usize>, String)]| {
                     for (setting, stem) in stems {
@@ -281,11 +324,23 @@ fn looked_at(s: &Session, v: &Value) -> Result<(Map<String, Value>, Vec<mark_pla
                         }
                     }
                 };
-                add(own, &checked.stems);
-                for variant in export_palettes::asked(&p, own, &doc.title, &mut warnings)? {
-                    let build = Build::Variable { settings: &settings, dest: &dest, flavours: &[Flavour::TrueType], containers: &containers };
-                    let subject = Subject { font: &variant.font, ..export_check::subject(s, doc, build)? };
-                    add(&variant.font, &subject.check(&mut Problems::default(), MAX_JOBS)?.stems);
+                let mut checked = export_check::Checked::default();
+                for at in 0..split.count {
+                    if split.large.contains(&at) {
+                        continue;
+                    }
+                    let part = parts.as_ref().map(|parts| parts.font(at)).transpose()?;
+                    let font = part.as_ref().unwrap_or(font);
+                    let build = || Build::Variable { settings: &settings, dest: &dest, flavours: &[Flavour::TrueType], containers: &containers };
+                    let one = Subject { font, ..export_check::subject(s, doc, build())? }.check(&mut found, MAX_JOBS)?;
+                    let own = glyphcraft_compile::var::with_subspace_settings(font)?;
+                    let own = own.as_ref().unwrap_or(font);
+                    add(own, &one.stems);
+                    for variant in export_palettes::asked(&p, own, &doc.title, &mut warnings)? {
+                        let subject = Subject { font: &variant.font, ..export_check::subject(s, doc, build())? };
+                        add(&variant.font, &subject.check(&mut Problems::default(), MAX_JOBS)?.stems);
+                    }
+                    split.add(&mut checked, one);
                 }
                 files = files.saturating_add(names.len());
                 let idle = export_check::idle_parameters(doc, &*s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?;

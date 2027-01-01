@@ -37,6 +37,8 @@ pub struct Fonts {
     pub fixed: Vec<Value>,
     pub variable: Option<Value>,
     pub collection: bool,
+    /// The files of each split font go into one.
+    pub together: bool,
     /// Whether the static fonts are on the page for the web, and whether the variable ones are.
     pub web: [bool; 2],
     pub name_list: bool,
@@ -101,8 +103,9 @@ impl Done {
                 let at = font.get("instanceIndex").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
                 (at.and_then(|at| names.get(at)).cloned().unwrap_or_else(stem), key_of(at))
             };
-            // The font of one palette is a row of its own, named as its files: the style's name alone doesn't tell the palettes apart.
-            let (name, key) = match word(font, "palette") {
+            // The font of one palette, and a file of a split font, is a row of its own, named as its files: the style's name alone
+            // doesn't tell them apart.
+            let (name, key) = match word(font, "palette").or_else(|| word(font, "family")) {
                 Some(_) => (stem(), None),
                 None => (name, Some(key)),
             };
@@ -200,7 +203,7 @@ pub fn carry_out(session: &mut Session, job: Job) -> Result<Done, String> {
 /// Writes the fonts into `folder`, with what is made besides.
 pub fn fonts_into(session: &mut Session, fonts: &Fonts, folder: &str, done: &mut Done) -> Result<(), EngineError> {
     // The single fonts of a collection are written aside and removed again.
-    let aside = fonts.collection.then(aside);
+    let aside = (fonts.collection || fonts.together).then(aside);
     let result = write_fonts(session, fonts, folder, aside.as_deref(), done);
     if let Some(aside) = &aside {
         let _ = std::fs::remove_dir_all(aside);
@@ -212,21 +215,31 @@ fn write_fonts(session: &mut Session, fonts: &Fonts, folder: &str, aside: Option
     let mut paged: Vec<String> = Vec::new();
     let mut take = |reply: &Value| {
         for font in list(reply, "fonts") {
-            let on = if word(font, "tab") == Some("variable") { fonts.web[1] } else { fonts.web[0] && aside.is_none() };
+            let on = if word(font, "tab") == Some("variable") { fonts.web[1] && !fonts.together } else { fonts.web[0] && aside.is_none() };
             if on {
                 paged.extend(list(font, "files").filter_map(|file| word(file, "path")).map(str::to_owned));
             }
         }
     };
     if let Some(aside) = aside {
-        let params = json!({ "static": fonts.fixed, "destination": aside, "keptDestination": folder });
-        let reply = session.execute("file.exportFonts", &params)?;
-        done.fonts(&reply, &fonts.names, false);
-        let files: Vec<&str> = list(&reply, "fonts").flat_map(|font| list(font, "files")).filter_map(|file| word(file, "path")).collect();
-        for packed in pack(session, &files, folder, &fonts.family)? {
-            done.file(&packed);
+        if !fonts.fixed.is_empty() {
+            let params = json!({ "static": fonts.fixed, "destination": aside, "keptDestination": folder });
+            let reply = session.execute("file.exportFonts", &params)?;
+            done.fonts(&reply, &fonts.names, false);
+            let packed = if fonts.collection {
+                let files: Vec<&str> = list(&reply, "fonts").flat_map(|font| list(font, "files")).filter_map(|file| word(file, "path")).collect();
+                pack(session, &files, folder, &fonts.family)?
+            } else {
+                pack_split(session, &reply, folder)?
+            };
+            packed.iter().for_each(|path| done.file(path));
         }
-        if let Some(variable) = &fonts.variable {
+        if let Some(variable) = fonts.variable.as_ref().filter(|_| fonts.together) {
+            let params = json!({ "variable": variable, "destination": aside, "keptDestination": folder });
+            let reply = session.execute("file.exportFonts", &params)?;
+            done.fonts(&reply, &fonts.names, false);
+            pack_split(session, &reply, folder)?.iter().for_each(|path| done.file(path));
+        } else if let Some(variable) = &fonts.variable {
             let reply = session.execute("file.exportFonts", &json!({ "variable": variable, "destination": folder }))?;
             done.fonts(&reply, &fonts.names, true);
             take(&reply);
@@ -276,6 +289,32 @@ fn pack(session: &mut Session, files: &[&str], folder: &str, family: &str) -> Re
             continue;
         }
         let output = Path::new(folder).join(format!("{}.{collection}", file_stem(family)));
+        session.execute("collection.pack", &json!({ "fonts": fonts, "output": output }))?;
+        packed.push(output);
+    }
+    Ok(packed)
+}
+
+/// One collection for the files of each split font in `reply`, named as its first file and in the same folder.
+fn pack_split(session: &mut Session, reply: &Value, folder: &str) -> Result<Vec<PathBuf>, EngineError> {
+    let mut sets: Vec<(Value, PathBuf, Vec<&str>)> = Vec::new();
+    for font in list(reply, "fonts") {
+        for file in list(font, "files") {
+            let Some((name, path)) = word(file, "name").zip(word(file, "path")) else { continue };
+            let end = if path.ends_with(".ttf") { "ttc" } else { "otc" };
+            let of = json!([font.get("instanceIndex"), font.get("setting"), font.get("palette"), end]);
+            match sets.iter_mut().find(|set| set.0 == of) {
+                Some(set) => set.2.push(path),
+                None => sets.push((of, Path::new(folder).join(name).with_extension(end), vec![path])),
+            }
+        }
+    }
+    let mut packed = Vec::new();
+    for (_, output, fonts) in sets {
+        if let Some(folder) = output.parent() {
+            // Packing says it when there is no folder.
+            let _ = std::fs::create_dir_all(folder);
+        }
         session.execute("collection.pack", &json!({ "fonts": fonts, "output": output }))?;
         packed.push(output);
     }

@@ -253,8 +253,8 @@ fn code_page_bit(page: i64) -> Option<u32> {
     })
 }
 
-/// The `codePageRanges` parameter: code pages as numbers, strings of numbers or `bit N`.
-fn code_pages(v: &Value) -> Option<BTreeSet<u32>> {
+/// The bits of the `codePageRanges` parameter: code pages as numbers, strings of numbers or `bit N`.
+pub fn code_pages(v: &Value) -> Option<BTreeSet<u32>> {
     v.as_array()?
         .items
         .iter()

@@ -22,6 +22,38 @@ fn first_line(count: usize) -> String {
     }
 }
 
+/// Whether `warning` is the one of [`apart_warning`].
+pub fn tells_pairs_apart(warning: &str) -> bool {
+    let line = warning.lines().next().unwrap_or_default();
+    line.split(' ').next().and_then(|count| count.parse().ok()).is_some_and(|count| apart_line(count) == line)
+}
+
+/// The first line of [`apart_warning`], each form a whole text for the translators.
+fn apart_line(count: usize) -> String {
+    match count {
+        1 => "1 kerning pair left out: its glyphs are in different files".to_string(),
+        n => format!("{n} kerning pairs left out: their glyphs are in different files"),
+    }
+}
+
+/// The warning about the pairs that no file of a split font has ([`crate::split::Split::pairs_apart`]), listed as in
+/// [`warning`]: a line for each first glyph or group, with its pairs.
+pub fn apart_warning(pairs: &[(String, String)]) -> Option<String> {
+    if pairs.is_empty() {
+        return None;
+    }
+    let mut text = apart_line(pairs.len());
+    let mut last = None;
+    for (first, pair) in pairs.iter().take(MAX_LISTED_PAIRS) {
+        let same = last.replace(first) == Some(first);
+        text.push_str(&if same { format!(", {pair}") } else { format!("\n{first}: {pair}") });
+    }
+    if pairs.len() > MAX_LISTED_PAIRS {
+        text.push_str(&format!("\nand {} more", pairs.len().saturating_sub(MAX_LISTED_PAIRS)));
+    }
+    Some(text)
+}
+
 /// The groups at one place of a pair: those a glyph of the font is in, and those an exported one is in.
 #[derive(Default)]
 struct Groups<'f> {
@@ -41,7 +73,7 @@ fn is_left_out(font: &Font, side: &str, groups: &Groups, is_exported: &impl Fn(&
 /// A glyph, or a group with `@` before its name, that an export lacks, and its pairs, each as `first second`.
 pub type Missing<'w> = (&'w str, Vec<&'w str>);
 
-/// What the warning of [`warning`] lists, and how many pairs it doesn't name.
+/// What the warning of [`warning`] or [`apart_warning`] lists, and how many pairs it doesn't name.
 pub fn pairs_left_out(warning: &str) -> (Vec<Missing<'_>>, usize) {
     let mut more = 0;
     let mut out = Vec::new();
@@ -55,7 +87,7 @@ pub fn pairs_left_out(warning: &str) -> (Vec<Missing<'_>>, usize) {
 }
 
 /// How a pair's side is written in the warning: a group with `@` before its name.
-fn shown(side: &str) -> String {
+pub(crate) fn shown(side: &str) -> String {
     side_group(side).map_or_else(|| side.to_string(), |group| format!("@{group}"))
 }
 

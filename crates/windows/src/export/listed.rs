@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Rect, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Face, or_return, words_as};
-use glyphcraft_kit::engine::lost_kerning::{pairs_left_out, tells_pairs_left_out};
+use glyphcraft_kit::engine::lost_kerning::{pairs_left_out, tells_pairs_apart, tells_pairs_left_out};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Look, Value, gap, size};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows};
@@ -34,17 +34,28 @@ pub fn marks_words(count: usize) -> String {
 /// The kerning pairs left out of the fonts of an export, each once however many styles lack it.
 #[derive(Default)]
 pub struct Lost<'w> {
-    /// By the glyph or group that isn't exported.
+    /// By the glyph or group that isn't exported, or the first of two in different files.
     pairs: BTreeMap<&'w str, Vec<&'w str>>,
     /// How many are not named.
     more: usize,
+    /// Every glyph is exported, but those of a pair are in different files of a split font.
+    pub apart: bool,
 }
 
 impl<'w> Lost<'w> {
-    /// Those of all `warnings` that list such pairs; `None` when none does.
+    /// Those of all `warnings` that list pairs of glyphs that aren't exported; `None` when none does.
     pub fn of(warnings: impl Iterator<Item = &'w str>) -> Option<Lost<'w>> {
+        Self::read(warnings.filter(|warning| tells_pairs_left_out(warning)))
+    }
+
+    /// Those of all `warnings` that list pairs of glyphs in different files; `None` when none does.
+    pub fn apart(warnings: impl Iterator<Item = &'w str>) -> Option<Lost<'w>> {
+        Some(Lost { apart: true, ..Self::read(warnings.filter(|warning| tells_pairs_apart(warning)))? })
+    }
+
+    fn read(warnings: impl Iterator<Item = &'w str>) -> Option<Lost<'w>> {
         let mut out: Option<Lost<'w>> = None;
-        for warning in warnings.filter(|warning| tells_pairs_left_out(warning)) {
+        for warning in warnings {
             let out = out.get_or_insert_default();
             let (missing, more) = pairs_left_out(warning);
             out.more = out.more.max(more);
@@ -87,13 +98,17 @@ impl Listed {
         Listed { title: marks_words(marks.len()), rows: marks.iter().map(one).collect() }
     }
 
-    /// The pairs of `lost`, under the glyph or group each of them lacks.
+    /// The pairs of `lost`, under the glyph or group each of them lacks, or under the first of two in different files.
     pub fn kerning(font: &Font, lost: &Lost<'_>) -> Listed {
         let mut rows = Vec::new();
         for (missing, pairs) in &lost.pairs {
             let missing = *missing;
             let glyph = Some(missing).filter(|name| font.glyph(name).is_some());
-            let why = if glyph.is_some() { "Not exported" } else { "No glyph exported" };
+            let why = match glyph {
+                _ if lost.apart => "In different files",
+                Some(_) => "Not exported",
+                None => "No glyph exported",
+            };
             rows.push(row(font, false, glyph, missing, why, ""));
             rows.extend(pairs.iter().map(|pair| ProblemRow { bare: true, name: (*pair).to_owned(), ..ProblemRow::default() }));
         }

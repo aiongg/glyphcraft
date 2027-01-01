@@ -10,6 +10,7 @@ mod listed;
 mod others;
 mod place;
 mod problems;
+mod split;
 mod styles;
 
 use std::cell::RefCell;
@@ -36,6 +37,7 @@ use fit::Fit;
 use listed::Listed;
 use place::There;
 use problems::Checked;
+use split::Files;
 use styles::{Style, Variable, Words};
 
 pub(crate) const ID: &str = "22.2.1";
@@ -81,6 +83,8 @@ pub struct Export {
     checked: Beside<Value>,
     /// The pictures the page Images would write.
     drawn: Beside<Value>,
+    /// The files of a font that is split.
+    files: Files,
     words: Words,
     there: There,
     fit: Fit,
@@ -160,6 +164,7 @@ impl Export {
         Some(Fonts {
             variable: self.variable_run(variable),
             collection: self.collects(styles, variable),
+            together: self.packs_split(styles, variable),
             web: [self.choices.web_page, self.choices.variable_web_page],
             name_list: self.choices.name_list && !fixed.is_empty(),
             family: font.family_name.clone(),
@@ -254,9 +259,14 @@ impl Export {
         let count;
         match self.page {
             FONTS => {
+                let split = self.ask_split(ui, cx);
                 checked = self.check(ui, cx, self.fonts(styles, variable).filter(|_| self.filled).as_ref());
                 count = self.count(&checked, styles, variable);
                 self.fonts_page(ui, cx, &checked, styles, variable);
+                if let Some((files, fresh)) = split {
+                    let can_pack = self.can_pack_split(styles, variable);
+                    self.split_part(ui, &files, fresh, can_pack);
+                }
                 self.problems(ui, cx, &checked);
                 ui.add_space(gap::l());
                 self.place(ui, cx, true);

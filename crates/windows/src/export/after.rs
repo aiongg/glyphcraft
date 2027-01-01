@@ -3,7 +3,7 @@
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Face, or_return, words_as};
-use glyphcraft_kit::engine::lost_kerning::tells_pairs_left_out;
+use glyphcraft_kit::engine::lost_kerning::{tells_pairs_apart, tells_pairs_left_out};
 use glyphcraft_kit::{Cx, Look, gap, icons, sentence, size};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows, StyleRow, StyleRows, folder_path};
 
@@ -71,11 +71,14 @@ impl Export {
             if !done.empty.is_empty() {
                 said.push(empty_row(font, done.empty.len()));
             }
-            let tells_pairs = |one: &&Said| !one.left_out && tells_pairs_left_out(&one.words);
-            // The list of pairs, and the place of the row that leads to it.
-            let pairs = Lost::of(done.said.iter().filter(tells_pairs).map(|one| one.words.as_str())).map(|lost| (said.len(), lost));
-            if let Some((_, lost)) = &pairs {
-                said.push(kerning_row(font, lost));
+            let tells_pairs = |one: &&Said| !one.left_out && (tells_pairs_left_out(&one.words) || tells_pairs_apart(&one.words));
+            // The lists of pairs, and the place of the row that leads to each.
+            let listing = || done.said.iter().filter(tells_pairs).map(|one| one.words.as_str());
+            let mut pairs: Vec<(usize, Lost<'_>)> = Vec::new();
+            for lost in [Lost::of(listing()), Lost::apart(listing())].into_iter().flatten() {
+                let place = said.len();
+                said.push(kerning_row(font, &lost));
+                pairs.push((place, lost));
             }
             for one in done.said.iter().filter(|one| !tells_pairs(one)) {
                 let whole = sentence(&one.words);
@@ -96,7 +99,7 @@ impl Export {
             if let Some(ProblemHit::Open(at)) = ProblemRows::new(&said).show(ui, Drawn::of(cx)) {
                 if let Some(name) = said.get(at).and_then(|row| row.glyph.as_deref()) {
                     self.opened.glyph(cx, name);
-                } else if let Some((_, lost)) = pairs.as_ref().filter(|(place, _)| *place == at) {
+                } else if let Some((_, lost)) = pairs.iter().find(|(place, _)| *place == at) {
                     *self.listed.borrow_mut() = Some(Listed::kerning(font, lost));
                 } else {
                     *self.listed.borrow_mut() = Some(Listed::empty(font, &done.empty));

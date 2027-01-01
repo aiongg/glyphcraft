@@ -91,7 +91,7 @@ fn formats(ui: &mut Ui, icon: &str, row: [Format<'_>; 2]) {
     ui.add_space(gap::xs());
 }
 
-fn option(ui: &mut Ui, name: &str, on: &mut bool, picture: Option<OptionPicture>) {
+pub(super) fn option(ui: &mut Ui, name: &str, on: &mut bool, picture: Option<OptionPicture>) {
     let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), size::row(OPTION)), Sense::hover());
     let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)));
     if let Some(now) = check(&mut row, name, *on) {
@@ -164,6 +164,17 @@ impl Export {
         can && self.choices.collection && self.fixed(variable) && !self.install
     }
 
+    /// Whether the files of a split font can go into one: files for the web can't.
+    pub(super) fn can_pack_split(&self, styles: &[Style], variable: &[Variable]) -> bool {
+        let runs: Vec<Value> = self.static_runs(styles, variable).into_iter().chain(self.variable_run(variable)).collect();
+        let plain = runs.iter().all(|run| run.get("containers") == Some(&json!(["plain"])));
+        cfg!(not(target_arch = "wasm32")) && self.files.count > 1 && !self.install && !runs.is_empty() && plain
+    }
+
+    pub(super) fn packs_split(&self, styles: &[Style], variable: &[Variable]) -> bool {
+        self.choices.split_collection && self.can_pack_split(styles, variable)
+    }
+
     /// The runs of the static fonts: one for each kind of curves, the files for the web with TrueType if that is made.
     pub(super) fn static_runs(&self, styles: &[Style], variable: &[Variable]) -> Vec<Value> {
         let ticked = self.ticked(styles);
@@ -222,13 +233,21 @@ impl Export {
         Some(params)
     }
 
-    fn shared(&self, params: &mut Value, color: bool, each_palette: bool) {
+    /// Which glyphs the fonts hold, and in which files.
+    pub(super) fn holds(&self, params: &mut Value) {
         if !self.without.is_empty() {
             super::set(params, "removeGlyphs", json!(self.without));
         }
         if self.choices.icon_names {
             super::set(params, "iconNames", json!(true));
         }
+        if !self.choices.split.is_empty() {
+            super::set(params, "split", json!({ "files": self.choices.split }));
+        }
+    }
+
+    fn shared(&self, params: &mut Value, color: bool, each_palette: bool) {
+        self.holds(params);
         if !color {
             super::set(params, "color", json!(false));
         } else if each_palette {
@@ -245,6 +264,7 @@ impl Export {
         let each = |on: bool| if on && checked.palettes > 1 { checked.palettes + 1 } else { 1 };
         let (each_static, each_variable) =
             (each(self.choices.color && self.choices.each_palette), each(self.choices.variable_color && self.choices.variable_each_palette));
+        let files = self.files.count.max(1);
         // Until the check of what was chosen last is there: a file for each style and format.
         let fonts = checked.files.unwrap_or_else(|| {
             let [otf, ttf, woff2, woff] = self.choices.formats;
@@ -253,8 +273,8 @@ impl Export {
                 if self.fixed(variable) { self.ticked(styles).len() * ticks(&[otf, ttf, woff2 && web, woff && web]) * each_static } else { 0 };
             let [plain, woff2, woff] = self.choices.variable_formats;
             let kinds = ticks(&[plain, woff2 && web, woff && web]);
-            let files = variable.iter().filter(|one| !self.choices.variable_out.contains(&one.name)).count() * kinds;
-            fixed + if self.choices.variable { files * each_variable } else { 0 }
+            let kept = variable.iter().filter(|one| !self.choices.variable_out.contains(&one.name)).count() * kinds;
+            (fixed + if self.choices.variable { kept * each_variable } else { 0 }) * files
         });
         if self.install {
             return Some(fonts);
@@ -263,8 +283,13 @@ impl Export {
         let collects = self.collects(styles, variable);
         let plain = self.choices.formats.iter().take(2).filter(|on| **on).count();
         // A collection holds the fonts of every palette too.
-        let fonts = if collects { fonts.saturating_sub(self.ticked(styles).len() * plain * each_static) + plain } else { fonts };
-        let page = (fixed && self.choices.web_page && !collects) || (self.choices.variable_web_page && self.variable_run(variable).is_some());
+        let packed = if collects { self.ticked(styles).len() * plain * each_static * files } else { 0 };
+        // The files of each split font in one.
+        let packs = self.packs_split(styles, variable);
+        let single = fonts.saturating_sub(packed) / if packs { files } else { 1 };
+        let fonts = single + if collects { plain } else { 0 };
+        let page =
+            !packs && ((fixed && self.choices.web_page && !collects) || (self.choices.variable_web_page && self.variable_run(variable).is_some()));
         Some(fonts + usize::from(page) + usize::from(fixed && self.choices.name_list))
     }
 
