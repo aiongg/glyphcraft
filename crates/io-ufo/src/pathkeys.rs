@@ -120,7 +120,8 @@ pub(crate) fn attrs_dict(a: &ShapeAttrs, locked: bool, glyphs_version: u32) -> V
 
 /// Whether the key keeps this entry of a shape's extra.
 fn held(x: &ExtraEntry) -> bool {
-    x.family == Family::Native && ([CAP_AXIS, MASK_MODE].contains(&x.key.as_str()) && x.value.as_str().is_some() || nib::is_value(x.key.as_str(), &x.value))
+    x.family == Family::Native
+        && ([CAP_AXIS, MASK_MODE].contains(&x.key.as_str()) && x.value.as_str().is_some() || nib::is_value(x.key.as_str(), &x.value))
 }
 
 /// The attributes the key has no form for, alone: the gradient, the shadows and the other stored

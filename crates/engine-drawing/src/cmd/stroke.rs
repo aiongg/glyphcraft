@@ -14,8 +14,8 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::cu2qu_multi::curves_to_quadratic;
 use glyphcraft_geom::{BezPath, CubicBez, PathEl, Point, round_point};
-use glyphcraft_model::plist::{Str, Value as Plist};
 use glyphcraft_model::nib::{self, Kind, Nib};
+use glyphcraft_model::plist::{Str, Value as Plist};
 use glyphcraft_model::{Dimension, Family, Font, Layer, LayerPartsMut, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs};
 use glyphcraft_pathops::{Cap, CapAxis, Join, MAX_STROKE_WIDTH, MaskMode, QUADRATIC_TOLERANCE, StrokeSource, stroke_outlines_compatible};
 use serde_json::{Value, json};
