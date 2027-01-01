@@ -769,7 +769,7 @@ pub(super) struct Images<'a> {
 /// those a layer names.
 ///
 /// Where the format has no masks and adjustments, a letter that has some gets a finished picture ([`crate::scan_view::finish`]),
-/// an empty one without `draw`.
+/// an empty one without `draw`. The work on the pages of its scans goes into the font's user data ([`crate::kept_pages`]).
 pub(super) fn prepare(
     p: &Params,
     doc: &crate::DocState,
@@ -837,6 +837,7 @@ pub(super) fn prepare(
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
     }
+    let traced = crate::kept_pages::gather(font, format.is_native());
     // The save wrote the paths of the images anew for its file, but not for a UFO.
     let told = images.to.filter(|_| !format.is_ufo());
     let finished = if format.is_native() {
@@ -921,6 +922,7 @@ pub(super) fn prepare(
             all_carried(p, font, &doc.font, images)?;
         }
     }
+    crate::kept_pages::write(font, traced);
     // Files an earlier save parked are left out of this one too, unless it writes the file that
     // one wrote.
     let own = doc.path.is_some() && SaveFormat::of_source(doc.file_format()) == Some(format);

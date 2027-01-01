@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use glyphcraft_geom::{BezPath, Point};
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, sniff};
@@ -27,9 +27,11 @@ use super::common::master_metrics;
 use super::image::PDF_PIXELS_PER_POINT;
 use super::*;
 use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{At, OutlineNumbers, OutlineWork, OwnOutline};
 
 use crate::EngineError;
 use crate::compare_fonts::{self, Letters};
+use crate::page_work;
 use crate::params::Params;
 
 pub const ID: &str = "file.tracePages";
@@ -47,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Trace Pages",
             [],
             None,
-            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), script?: \"latin\" | \"greek\" | \"cyrillic\" | \"hebrew\" (default: latin; the letters that are suggested where nothing is typed), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), computerFonts?: bool (default true: compare with the fonts on this computer too)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. Names as for glyph.addTraced → {pages: [{file, page, lines, letters}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
+            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), script?: \"latin\" | \"greek\" | \"cyrillic\" | \"hebrew\" (default: latin; the letters that are suggested where nothing is typed), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), computerFonts?: bool (default true: compare with the fonts on this computer too)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
             has_doc,
             trace_pages
         )
@@ -180,13 +182,21 @@ fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, &dyn Fn() -
 }
 
 fn script_of(p: &Params) -> Result<Script> {
-    Ok(match p.opt_str("script")? {
-        None | Some("latin") => Script::Latin,
-        Some("greek") => Script::Greek,
-        Some("cyrillic") => Script::Cyrillic,
-        Some("hebrew") => Script::Hebrew,
-        Some(other) => return Err(p.bad(format!("`script` is \"latin\", \"greek\", \"cyrillic\" or \"hebrew\", not \"{other}\""))),
-    })
+    let Some(id) = p.opt_str("script")? else { return Ok(Script::Latin) };
+    page_work::script_of(id).ok_or_else(|| p.bad(format!("`script` is \"latin\", \"greek\", \"cyrillic\" or \"hebrew\", not \"{id}\"")))
+}
+
+/// What the font keeps of the numbers of outlines: those that are not as at the start.
+fn kept_numbers(outline: &outline::Settings, tidied: f64) -> OutlineNumbers {
+    let usual = outline::Settings::default();
+    OutlineNumbers {
+        tolerance: outline.tolerance,
+        corners: Some(outline.corners).filter(|corners| *corners != usual.corners),
+        offset: Some(outline.offset).filter(|offset| *offset != usual.offset),
+        upright: outline.upright,
+        level: outline.level,
+        tidy: (tidied != tidy::DEFAULT_AMOUNT).then_some(100.0 * tidied),
+    }
 }
 
 /// What each page says, in the order of the pages.
@@ -367,6 +377,32 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("no letter could be traced"));
     }
     let options = Options { space: rooms.map(|rooms| rooms.space() * x_height), ..options };
+    let set = page_work::set_of(sources.iter().zip(&sums).map(|((_, page, _), sum)| (sum.as_str(), *page)));
+    // The numbers of single letters go with each of their drawings.
+    let own_numbers = |scan: usize| -> Vec<OwnOutline> {
+        let Some((size, page)) = reading.size(scan).zip(reading.page(scan)) else { return Vec::new() };
+        let lines = reading.lines(scan);
+        let mut out = Vec::new();
+        for choice in taken.iter().filter(|choice| single.contains_key(choice.name.as_str())) {
+            let here = examples.get(&choice.name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
+            let numbers = Some(kept_numbers(&of(&choice.name).outline, amount));
+            let one = |example: Option<At>| OwnOutline { name: choice.name.clone(), example, numbers, ..OwnOutline::default() };
+            out.extend((here && choice.average).then(|| one(None)));
+            let places = choice.examples.iter().filter(|place| place.0 == scan);
+            let letters = places.filter_map(|place| lines.get(place.1)?.letters.get(place.2));
+            out.extend(letters.map(|letter| one(Some(page_work::kept(page.to_scan(letter.bounds.center()), size)))));
+        }
+        out
+    };
+    let work = |scan: usize| {
+        let outlines = OutlineWork {
+            all: kept_numbers(&of_all.outline, amount),
+            own: own_numbers(scan),
+            x_height: p.opt_f64("xHeight").ok().flatten(),
+            not_in_turn: kind == Kind::Handwriting && !options.in_turn,
+        };
+        page_work::of(&reading, scan, script, set.as_deref(), taken.iter().cloned(), outlines).map(Arc::new)
+    };
     let pages: Vec<Scanned> = sources
         .iter()
         .enumerate()
@@ -375,6 +411,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
             page: u32::try_from(*page).unwrap_or(u32::MAX),
             sum: sums.get(scan).cloned(),
             adjustments: reading.steps(scan).iter().map(crate::scan_view::kind_of).collect(),
+            work: work(scan),
         })
         .collect();
     let mut reply = add_traced::add(s, &p, drawings, &pages, &options)?;

@@ -263,3 +263,95 @@ fn a_page_given_twice_has_one_record() {
         assert_eq!(s.font().unwrap().scans, changed);
     }
 }
+
+/// What `image.getTracedPage` tells of the scan behind a glyph.
+fn traced_page(s: &mut Session, glyph: &str) -> Value {
+    let layers = s.font().unwrap().glyph(glyph).unwrap().layers.clone();
+    let layer = layers.iter().find(|l| l.info.image.is_some()).unwrap().id.clone();
+    s.query("image.getTracedPage", &json!({"glyph": glyph, "layer": layer})).unwrap()["page"].clone()
+}
+
+fn with_work(dir: &std::path::Path) -> (Value, Value) {
+    let mut params = scan(dir);
+    let work = json!({
+        "kind": "print", "script": "latin", "angle": 4.0, "threshold": 0.4,
+        "lines": [{"x": 0.5, "y": 0.7, "typed": "a \"b\" ü"}, {"x": 0.5, "y": 0.9, "read": "c d"}],
+        "changes": [{"x": 0.1, "y": 0.2, "change": "split", "toX": 0.12, "toY": 0.2}, {"x": 0.3, "y": 0.2, "change": "leaveOut"}],
+        "letters": [{"name": "a", "average": false, "examples": [{"x": 0.525, "y": 0.5}]}],
+        "outlines": {"all": {"offset": 2.0}},
+    });
+    params["pages"][0]["work"] = work.clone();
+    (params, work)
+}
+
+/// If this breaks, an evening of typing and correcting on a page is gone once the font was saved, or Undo leaves some of it behind. The
+/// font is saved in a folder beside the scan, then again in one below that.
+#[test]
+fn the_work_on_a_page_is_there_after_saving_and_opening() {
+    for file in ["Work.glyphcraft", "WorkFolder.glyphcraft", "Work.glyphs", "Work.ufo"] {
+        let dir = temp_dir("traced-work").join(file.replace('.', "-"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("fonts/later")).unwrap();
+        let (params, work) = with_work(&dir);
+        let mut s = Session::with_document();
+        let before = serde_json::to_value(s.font().unwrap()).unwrap();
+        run(&mut s, "glyph.addTraced", params);
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before, "{file}: one Undo takes everything back");
+        run(&mut s, "edit.redo", json!({}));
+        for folder in ["fonts", "fonts/later"] {
+            let path = dir.join(folder).join(file);
+            let mut save = json!({"path": path});
+            if file.starts_with("WorkFolder") {
+                save["format"] = json!("glyphcraftfolder");
+            }
+            run(&mut s, "file.saveAs", save);
+            assert_eq!(traced_page(&mut s, "a")["work"], work, "{file}: in the document that goes on");
+            s = Session::new();
+            run(&mut s, "file.open", json!({"path": path}));
+            let page = traced_page(&mut s, "a");
+            assert_eq!(page["work"], work, "{file} in {folder}");
+            assert_eq!((&page["exists"], &page["glyphs"]), (&json!(true), &json!(["a"])), "{file} in {folder}: {page}");
+            let near = |key: &str, to: f64| (page["position"][key].as_f64().unwrap() - to).abs() < 1e-3;
+            assert!(near("x", 0.525) && near("y", 0.5), "{file} in {folder}: {}", page["position"]);
+        }
+        // With its last letter the work on the page goes.
+        run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["a"]}));
+        let path = dir.join("fonts/later").join(file);
+        run(&mut s, "file.save", json!({}));
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": path}));
+        let font = s.font().unwrap();
+        assert!(font.scans.is_empty() && font.info.user_data.get(glyphcraft_engine_base::kept_pages::KEY).is_none(), "{file}");
+    }
+}
+
+/// Turns red when a text that somebody else wrote or that was cut short keeps a font from opening, or is dropped without a word.
+#[test]
+fn damaged_work_in_another_format_is_left_out_and_told() {
+    use glyphcraft_engine_base::kept_pages::KEY;
+    for text in ["[{\"file\":\"page.png\"", "{}", "[7]", "[{\"file\":\"p.png\",\"glyphs\":{},\"work\":{\"kind\":\"print\",\"script\":\"\"}}]"] {
+        let mut font = Font::new("Damaged");
+        let value = glyphcraft_engine::model::plist::Value::String(text.into());
+        Arc::make_mut(&mut font.info).user_data.0.insert(KEY, value);
+        let mut warnings = Vec::new();
+        glyphcraft_engine_base::kept_pages::take_damaged(&mut font, &mut warnings);
+        assert_eq!(warnings.len(), 1, "{text}");
+        assert!(font.info.user_data.get(KEY).is_none(), "{text}");
+    }
+}
+
+/// Turns red when letters that are added again leave the older work in the font, also where the font keeps all its glyphs.
+#[test]
+fn adding_again_keeps_the_later_work() {
+    let dir = temp_dir("traced-work").join("again");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut params, _) = with_work(&dir);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addTraced", params.clone());
+    params["pages"][0]["work"]["lines"][0]["typed"] = json!("other");
+    run(&mut s, "glyph.addTraced", params);
+    assert_eq!(traced_page(&mut s, "a")["work"]["lines"][0]["typed"], "other");
+    assert_eq!(s.font().unwrap().scans.len(), 1);
+}

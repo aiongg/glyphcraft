@@ -544,13 +544,16 @@ fn rebase(font: &mut glyphcraft_model::Font, old_path: Option<&Path>, new_path: 
     if old_base.as_deref() == Some(new_base.as_path()) {
         return 0;
     }
-    rewrite_image_paths(font, |stored| {
-        if in_ufo && !crate::image_carry::on_disk(stored) {
-            return None;
-        }
-        let moved = relative_to(stored, old_base.as_deref(), &new_base)?;
-        Some(if in_ufo { crate::image_carry::disk_path(moved) } else { moved })
-    })
+    let held = |path: &str| path.starts_with(crate::links::PACKED);
+    let pages = crate::kept_pages::rewrite_paths(font, |file| if held(file) { None } else { relative_to(file, old_base.as_deref(), &new_base) });
+    pages
+        + rewrite_image_paths(font, |stored| {
+            if in_ufo && !crate::image_carry::on_disk(stored) {
+                return None;
+            }
+            let moved = relative_to(stored, old_base.as_deref(), &new_base)?;
+            Some(if in_ufo { crate::image_carry::disk_path(moved) } else { moved })
+        })
 }
 
 /// A document's file and whether bare image names in it are files of its UFO's `images/` folder.

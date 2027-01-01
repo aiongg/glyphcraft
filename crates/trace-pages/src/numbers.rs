@@ -1,10 +1,12 @@
 //! What is set in the part Outlines: the numbers of each drawing, the letters changed by hand, and how the glyphs go into the font.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{Affine, Point};
-use glyphcraft_kit::engine::model::Shape;
+use glyphcraft_kit::engine::model::{OutlineNumbers, OutlineWork, OwnOutline, PageWork, Shape};
+use glyphcraft_kit::engine::page_work;
+use glyphcraft_scan::Kind;
 use glyphcraft_scan::outline::{DEFAULT_CORNERS, Settings, TOLERANCE_SHARE};
 use glyphcraft_scan::reading::TYPE_PER_X;
 use glyphcraft_scan::tidy;
@@ -95,6 +97,31 @@ impl Numbers {
             upright: self.upright,
             level: self.level,
             ..Settings::default()
+        }
+    }
+
+    /// What the font keeps of them: those that are not as at the start.
+    fn kept(&self) -> OutlineNumbers {
+        let usual = Numbers::default();
+        OutlineNumbers {
+            tolerance: self.tolerance,
+            corners: Some(self.corners).filter(|corners| *corners != usual.corners),
+            offset: Some(self.offset).filter(|offset| *offset != usual.offset),
+            upright: self.upright,
+            level: self.level,
+            tidy: Some(self.tidy).filter(|tidy| *tidy != usual.tidy),
+        }
+    }
+
+    fn of_kept(kept: &OutlineNumbers) -> Numbers {
+        let usual = Numbers::default();
+        Numbers {
+            tolerance: kept.tolerance,
+            corners: kept.corners.unwrap_or(usual.corners),
+            offset: kept.offset.unwrap_or(usual.offset),
+            upright: kept.upright,
+            level: kept.level,
+            tidy: kept.tidy.unwrap_or(usual.tidy),
         }
     }
 
@@ -209,6 +236,49 @@ impl Outlines {
 
     pub fn draw_by_hand(&mut self, key: Key, shapes: Arc<Vec<Shape>>, x_height: f64) {
         Arc::make_mut(&mut self.by_hand).insert(key, ByHand { shapes, x_height });
+    }
+
+    /// What the font keeps of them with the page `sheet`, whose scan has `size` pixels: of averages those of the letters `here` on it, of
+    /// examples those on it.
+    pub fn kept(&self, print: bool, sheet: u64, size: (u32, u32), here: impl Fn(&str) -> bool) -> OutlineWork {
+        let keys: BTreeSet<&Key> = self.keys().filter(|key| key.print == print && here(&key.name)).collect();
+        let own = keys.into_iter().filter_map(|key| {
+            let example = match key.what.place() {
+                Some((of, at)) => Some(page_work::kept(at, size)).filter(|_| of == sheet).map(Some)?,
+                None => None,
+            };
+            let by_hand = self.by_hand.get(key);
+            Some(OwnOutline {
+                name: key.name.clone(),
+                example,
+                numbers: self.own.get(key).map(Numbers::kept),
+                shapes: by_hand.map(|own| Vec::clone(&own.shapes)).unwrap_or_default(),
+                x_height: by_hand.map(|own| own.x_height),
+            })
+        });
+        OutlineWork { all: self.of_all(print).kept(), own: own.collect(), x_height: self.x_height, not_in_turn: !print && !self.in_turn }
+    }
+
+    /// Takes in what was set with a page when its letters were added the last time. `first`: what counts for all drawings too.
+    pub fn bring(&mut self, work: &PageWork, sheet: u64, size: (u32, u32), first: bool) {
+        let print = page_work::kind_of(work) == Kind::Print;
+        let kept = &work.outlines;
+        if first {
+            if let Some(base) = self.base.get_mut(usize::from(!print)) {
+                *base = Numbers::of_kept(&kept.all);
+            }
+            (self.x_height, self.in_turn) = (kept.x_height.filter(|height| *height >= 1.0), !kept.not_in_turn);
+        }
+        for one in &kept.own {
+            let what = one.example.map_or(What::Average, |at| What::example(sheet, page_work::place(at, size)));
+            let key = Key { print, name: one.name.clone(), what };
+            if let Some(numbers) = &one.numbers {
+                Arc::make_mut(&mut self.own).insert(key.clone(), Numbers::of_kept(numbers));
+            }
+            if let Some(x_height) = one.x_height.filter(|height| *height >= 1.0 && !one.shapes.is_empty()) {
+                self.draw_by_hand(key, Arc::new(one.shapes.clone()), x_height);
+            }
+        }
     }
 
     pub fn trace_again(&mut self, of: &[Key]) {

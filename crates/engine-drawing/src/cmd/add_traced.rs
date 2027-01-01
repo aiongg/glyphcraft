@@ -19,7 +19,7 @@ use glyphcraft_imagery::ImageFormat;
 use glyphcraft_model::glyphdata::{GlyphData, code_point_name};
 use glyphcraft_model::{
     Adjustment, AdjustmentKind, Anchor, FileStore, Font, Glyph, Image, Layer, LayerSide, MAX_ADJUSTMENTS, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN,
-    MAX_OUTLINE_ELEMENTS, Mask, Path, ScanPage, Shape, Transform, insert_by_sort_key,
+    MAX_OUTLINE_ELEMENTS, Mask, PageWork, Path, ScanPage, Shape, Transform, insert_by_sort_key,
 };
 use glyphcraft_pathops::contours_from_bez;
 use glyphcraft_scan::drawn::Lying;
@@ -62,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Add Traced Letters",
         [],
         None,
-        "{drawings: [{name: string (the letter as the page has it: \"a\", \"fi\"; \"a.sc\" a small capital, \"1.osf\" an old-style figure, \"T.initial\" an initial), outline: SVG path data (y up, in units, (0, 0) = the letter's anchor on the baseline), scan?: {page: number (its place in `pages`, from 0), position: [x, y] (the lower left corner of the file before its page is straightened), scale: units for one pixel of the file, or for one point of a PDF, pivot: [x, y] (what the page is straightened around), mask: SVG path data (closed paths: what shows of the scan)} (all in units from the anchor), picture?: {png: base64, anchor: [x, y] (in pixels from the bottom left), unitsPerPixel: number} (in place of `scan`), left?, right?: number (sidebearings; default: 5 % of the em), leftCut?, rightCut?: [x, y] (where joined writing was cut from its neighbours, in units from the anchor: the anchors `entry` and `exit`)}], pages?: [{file: path of a scan, page?: number (of a PDF, from 1), sum?: string (the first 32 hexadecimal digits of the SHA-256 of the file the drawings were made from: nothing is added when the file is another one by now), adjustments?: [{kind: \"levels\" | \"invert\" | \"evenPaper\" | \"straighten\", black?, white?: percent, angle?: degrees, tilt?: [across, down] (percent), photo?: [lean, height]}] (the first one applied comes first; where the font straightens the page in the same way already, its own stay)}], master?: id (default: the first), existing?: \"keep\" | \"replace\" | \"background\" (default: keep; what happens to glyphs that are drawn in this master), alternatesInTurn?: bool (default: false; rules in `calt` give a letter with several drawings another one each time it comes again), space?: number (width of the space, where the font has none or nothing is drawn yet)} put finished drawings into the font as one step of Undo. The first drawing of a name is the glyph, the next ones its alternates a.ss01, a.ss02… Each scan is linked, and lies locked on a background layer exactly behind its outline, as does each picture. With `background` outline and scan go behind the glyph and it stays as it is. Only `master` is drawn in; locked glyphs are kept → {added: [names], replaced: [names], background: [names], kept: [names], count, folder?: path of the pictures}",
+        "{drawings: [{name: string (the letter as the page has it: \"a\", \"fi\"; \"a.sc\" a small capital, \"1.osf\" an old-style figure, \"T.initial\" an initial), outline: SVG path data (y up, in units, (0, 0) = the letter's anchor on the baseline), scan?: {page: number (its place in `pages`, from 0), position: [x, y] (the lower left corner of the file before its page is straightened), scale: units for one pixel of the file, or for one point of a PDF, pivot: [x, y] (what the page is straightened around), mask: SVG path data (closed paths: what shows of the scan)} (all in units from the anchor), picture?: {png: base64, anchor: [x, y] (in pixels from the bottom left), unitsPerPixel: number} (in place of `scan`), left?, right?: number (sidebearings; default: 5 % of the em), leftCut?, rightCut?: [x, y] (where joined writing was cut from its neighbours, in units from the anchor: the anchors `entry` and `exit`)}], pages?: [{file: path of a scan, page?: number (of a PDF, from 1), sum?: string (the first 32 hexadecimal digits of the SHA-256 of the file the drawings were made from: nothing is added when the file is another one by now), adjustments?: [{kind: \"levels\" | \"invert\" | \"evenPaper\" | \"straighten\", black?, white?: percent, angle?: degrees, tilt?: [across, down] (percent), photo?: [lean, height]}] (the first one applied comes first; where the font straightens the page in the same way already, its own stay), work?: {kind: \"print\" | \"handwriting\", script, …} (what was done on the page, as image.getTracedPage tells it: the font keeps it for the next time the page is opened, in place of what it has of that page)}], master?: id (default: the first), existing?: \"keep\" | \"replace\" | \"background\" (default: keep; what happens to glyphs that are drawn in this master), alternatesInTurn?: bool (default: false; rules in `calt` give a letter with several drawings another one each time it comes again), space?: number (width of the space, where the font has none or nothing is drawn yet)} put finished drawings into the font as one step of Undo. The first drawing of a name is the glyph, the next ones its alternates a.ss01, a.ss02… Each scan is linked, and lies locked on a background layer exactly behind its outline, as does each picture. With `background` outline and scan go behind the glyph and it stays as it is. Only `master` is drawn in; locked glyphs are kept → {added: [names], replaced: [names], background: [names], kept: [names], count, folder?: path of the pictures}",
         has_doc,
         add_traced
     )
@@ -113,6 +113,8 @@ pub struct Scanned {
     pub sum: Option<String>,
     /// The first one applied comes first.
     pub adjustments: Vec<AdjustmentKind>,
+    /// What was done on it, for the font to keep.
+    pub work: Option<Arc<PageWork>>,
 }
 
 /// One finished drawing of a letter.
@@ -141,6 +143,9 @@ pub struct Options {
 /// The path of `file` as the font stores it.
 pub fn stored_path(s: &Session, file: &str) -> Result<String> {
     let wrong = |why: String| EngineError::Io(format!("{file}: {why}"));
+    if s.font().is_ok_and(|font| crate::links::is_packed(&font.files, file)) {
+        return Ok(file.to_owned());
+    }
     let full = if cfg!(target_arch = "wasm32") {
         file.to_owned()
     } else {
@@ -193,7 +198,15 @@ fn page(v: &Value) -> std::result::Result<Scanned, String> {
         None => None,
         Some(sum) => Some(sum.as_str().ok_or("`sum` is a text")?.to_owned()),
     };
-    Ok(Scanned { file: file.to_owned(), page, sum, adjustments })
+    let work = match v.get("work").filter(|v| !v.is_null()) {
+        None => None,
+        Some(work) => {
+            let work: PageWork = serde_json::from_value(work.clone()).map_err(|e| format!("`work`: {e}"))?;
+            work.check().map_err(|why| format!("`work`: {why}"))?;
+            Some(Arc::new(work))
+        }
+    };
+    Ok(Scanned { file: file.to_owned(), page, sum, adjustments, work })
 }
 
 fn adjustment(v: &Value) -> std::result::Result<AdjustmentKind, String> {
@@ -508,6 +521,10 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
         }
     }
 
+    // The work on a page none of whose letters comes now still goes to the record the font has of it.
+    let worked = pages.iter().enumerate().filter(|(at, page)| page.work.is_some() && !links.contains_key(at));
+    let mut others: BTreeMap<usize, Image> = worked.filter_map(|(at, page)| Some((at, link(s, page, &mut counted).ok()?))).collect();
+
     // A UFO holds its pictures. Beside another font they are files, written before the font names them.
     let in_ufo = s.active().is_some_and(|doc| crate::assets::ImageBase::of(doc).in_ufo);
     let pictures =
@@ -538,7 +555,8 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
         let mut new: Vec<Glyph> = Vec::new();
         let mut used: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
         let mut paths_of = paths.into_iter();
-        records(font, &mut links, pages);
+        records(font, &mut links, pages, true);
+        records(font, &mut others, pages, false);
         for mut job in jobs {
             let behind = job.behind.take().and_then(|(image, shown)| match shown {
                 Shown::Picture(_) => Some(Image { path: Some(paths_of.next()?), ..image }),
@@ -664,8 +682,9 @@ fn straightened_alike(one: Option<Straightened>, other: Option<Straightened>) ->
 }
 
 /// Names on each of the `links` how its page is cleaned up. Where the font straightens the page in the same way already, it stays as it
-/// is there; another way has a record of its own, since the letters on it lie elsewhere.
-fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned]) {
+/// is there; another way has a record of its own, since the letters on it lie elsewhere. The record gets the work on the page. Without
+/// `new`, only those the font has.
+fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned], new: bool) {
     // The pages that are done: one that is given twice has one record.
     let mut done: Vec<Image> = Vec::new();
     for (at, image) in links {
@@ -680,14 +699,19 @@ fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned
             .filter_map(|other| font.scan_of(other))
             .find(|own| alike(own))
             .map(|own| own.id.clone());
-        if known.is_some() || page.adjustments.is_empty() {
+        if let (Some(id), Some(work)) = (&known, &page.work)
+            && let Some(own) = Arc::make_mut(&mut font.scans).iter_mut().find(|own| own.id == *id)
+        {
+            own.work = Some(Arc::clone(work));
+        }
+        if known.is_some() || !new || (page.adjustments.is_empty() && page.work.is_none()) {
             image.scan = known;
             done.push(image.clone());
             continue;
         }
         let id = crate::scan_view::new_id(font, image);
         let adjustments = (1..).zip(&page.adjustments).map(|(id, kind)| Adjustment { id, hidden: false, kind: *kind }).collect();
-        Arc::make_mut(&mut font.scans).push(ScanPage { id: id.clone(), adjustments, work: None });
+        Arc::make_mut(&mut font.scans).push(ScanPage { id: id.clone(), adjustments, work: page.work.clone() });
         image.scan = Some(id);
         done.push(image.clone());
     }

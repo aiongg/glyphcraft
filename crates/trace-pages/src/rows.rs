@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use egui::{Context, Ui, ViewportId};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::guard::catch_panic_in;
+use glyphcraft_kit::engine::model::PageWork;
+use glyphcraft_kit::engine::page_work;
 use glyphcraft_scan::average::{self, Example, MAX_PRINTS};
 use glyphcraft_scan::reading::{Cut, Letter, Place, Reading};
 use glyphcraft_scan::{Kind, Picture};
@@ -35,6 +37,20 @@ struct Pick {
 /// What was taken by hand, for print and for handwriting. A letter that isn't in it has what is taken at the start.
 #[derive(Clone, Default)]
 pub struct Picks(Arc<BTreeMap<(bool, String), Pick>>);
+
+impl Picks {
+    /// With what was chosen on a page when its letters were added the last time.
+    pub fn with_page(&self, sheet: u64, size: (u32, u32), work: &PageWork) -> Picks {
+        let print = page_work::kind_of(work) == Kind::Print;
+        let mut all = BTreeMap::clone(&self.0);
+        for one in &work.letters {
+            let own = all.entry((print, one.name.clone())).or_default();
+            own.average |= one.average;
+            own.taken.extend(one.examples.iter().map(|at| (sheet, page_work::place(*at, size))));
+        }
+        Picks(Arc::new(all))
+    }
+}
 
 /// Which cells of a row are taken.
 #[derive(Clone, Default)]

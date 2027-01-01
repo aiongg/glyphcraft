@@ -63,6 +63,7 @@ pub mod interp_cache;
 pub mod io;
 pub mod joined_letters;
 pub mod kept_files;
+pub mod kept_pages;
 pub mod linked;
 pub mod links;
 pub mod locks;

@@ -397,6 +397,11 @@ impl Drawings {
         Some((hash(|hasher| (key, drawing.nth).hash(hasher)), pictures.get(drawing.nth)?))
     }
 
+    /// What is taken of each letter.
+    pub fn choices(&self) -> impl Iterator<Item = &Choice> {
+        self.by_name.values().map(|letter| &letter.choice)
+    }
+
     /// The widths of the stems, as measured before one was given to them.
     pub fn stems(&self, key: &Key, upright: bool) -> impl Iterator<Item = f64> {
         let stems = self.traced.get(key).map(|(_, traced)| traced.stems.as_slice()).unwrap_or_default();

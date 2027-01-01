@@ -119,7 +119,7 @@ pub use order::{
     GLYPH_ORDER_PARAM, Placement, glyph_order, glyph_order_names, glyph_order_sections, insert_by_sort_key, insertion_index, is_section_header,
     keeps_alternates, place_by_sort_key, sort_key,
 };
-pub use page_work::PageWork;
+pub use page_work::{At, ChangeKind, Chosen, LetterChange, LineWork, OutlineNumbers, OutlineWork, OwnOutline, PageWork, Writing, share};
 pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow, add_range_stops, drop_range_stops};
 pub use per_axis::{Keyed, Missing, PerAxis};
 pub use props_cache::PropsCache;

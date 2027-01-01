@@ -341,6 +341,13 @@ impl Reading {
         self.scans.get(scan).map(|s| (s.page_settings, s.ink_settings))
     }
 
+    /// The settings of a page that somebody made: light on dark is none when it is as it was found.
+    pub fn set_by_hand(&self, scan: usize) -> Option<(page::Settings, ink::Settings)> {
+        let s = self.scans.get(scan)?;
+        let invert = s.page_settings.invert.filter(|on| *on != page::is_light_on_dark(&s.picture));
+        Some((page::Settings { invert, ..s.page_settings }, s.ink_settings))
+    }
+
     /// The letter a file is called after, as given to [`Reading::add_called`].
     pub fn called(&self, scan: usize) -> Option<&str> {
         Some(self.names.text(self.scans.get(scan)?.called?))
@@ -510,29 +517,35 @@ impl Reading {
         }
         next.lay_typed(&here(&next), 3, cancel)?;
         next.name_all_again();
+        next.name_as(scan, before);
+        *self = next;
+        Ok(())
+    }
+
+    /// Gives the letters of a page the names they had, where nothing was typed. Another page that is read later can name them anew, so
+    /// it is done again after that.
+    pub fn name_as(&mut self, scan: usize, before: &Before) {
         for (at, text) in &before.read {
-            let Some(line) = next.line_at(scan, *at) else { continue };
-            let Some(l) = next.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line)) else { continue };
+            let Some(line) = self.line_at(scan, *at) else { continue };
+            let Some(l) = self.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line)) else { continue };
             if l.typed.is_some() || text_of(&l.letters) == *text || text.contains(UNKNOWN) {
                 continue;
             }
             let was = l.clone();
             l.typed = Some(text.clone());
-            next.lay((scan, line), false);
-            if let Some(l) = next.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line)) {
+            self.lay((scan, line), false);
+            if let Some(l) = self.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line)) {
                 if l.missing.is_empty() { l.typed = None } else { *l = was }
             }
         }
         for (at, name) in &before.names {
-            let Some(s) = next.scans.get(scan) else { continue };
+            let Some(s) = self.scans.get(scan) else { continue };
             let on_page = s.page.from_scan(*at);
             let found = s.lines.iter().flat_map(|l| l.letters.iter()).find(|letter| letter.bounds.contains(on_page));
             if found.is_some_and(|letter| letter.name != *name) {
-                next.repair(scan, Repair { at: *at, change: Change::Name(name.clone()) });
+                self.repair(scan, Repair { at: *at, change: Change::Name(name.clone()) });
             }
         }
-        *self = next;
-        Ok(())
     }
 
     /// The line that runs through a place of the scan, which is on its baseline.

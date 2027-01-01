@@ -37,7 +37,7 @@ pub struct Page {
     drag: Option<Drag>,
     /// The box with the menu: its line and a point of the page in it.
     marked: Option<(usize, usize)>,
-    /// The doubtful letter the arrows came to.
+    /// The letter the arrows to doubtful ones came to, or that the page was opened for.
     doubt: Option<(usize, usize)>,
     /// The strip the menu or the field of a letter is in: its line, or none for the whole page.
     shown_in: Option<usize>,
@@ -287,6 +287,15 @@ impl Page {
         };
         self.doubt = next.copied();
         self.reveal = next.map(|(line, _)| *line);
+    }
+
+    /// Goes to the letter at a point of the scan.
+    pub fn go_to(&mut self, state: &State, sheet: &Sheet, at: Point) {
+        self.turn_to(sheet.id);
+        let Some(at) = state.place(sheet.id).and_then(|scan| state.reading.page(scan)).map(|page| page.from_scan(at)) else { return };
+        let letter = |(n, line): (usize, &Line)| Some((n, line.letters.iter().position(|letter| letter.bounds.contains(at))?));
+        self.doubt = sheet.lines.iter().enumerate().find_map(letter);
+        self.reveal = self.doubt.map(|(line, _)| line);
     }
 
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, state: &State, sheet: &Sheet, work: &mut Work) {

@@ -8,9 +8,12 @@ use egui::{ColorImage, Context, Ui, ViewportId};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::compare_fonts;
 use glyphcraft_kit::engine::guard::catch_panic_in;
-use glyphcraft_scan::reading::{DOUBTFUL, Letter, Line, Place, Reading, Repair};
+use glyphcraft_kit::engine::model::PageWork;
+use glyphcraft_kit::engine::page_work;
+use glyphcraft_scan::reading::{Before, DOUBTFUL, Letter, Line, Place, Reading, Repair};
 use glyphcraft_scan::scripts::Script;
 use glyphcraft_scan::{Error, Kind, Picture, ink, page};
+use glyphcraft_widgets::files_in::Kept;
 
 use crate::fonts::Fonts;
 use crate::read::{self, Source};
@@ -31,6 +34,22 @@ pub struct Sheet {
     pub lines: Arc<Vec<Line>>,
     /// Changes when the straight page is made again.
     pub drawn: u64,
+    /// What was done on it before, until something else is done in the window: another page that is read can name its letters anew.
+    before: Option<Arc<Before>>,
+}
+
+/// What the font keeps of pages, for those that are read.
+#[derive(Clone, Default)]
+pub struct Bring {
+    pub kept: Arc<Vec<Kept>>,
+    /// The pages that follow in the file are left out.
+    pub only: bool,
+}
+
+impl Bring {
+    pub fn of(&self, source: &Source) -> Option<&Arc<PageWork>> {
+        self.kept.iter().find(|page| Source::of(page).is(source)).map(|page| &page.work)
+    }
 }
 
 #[derive(Clone)]
@@ -97,7 +116,7 @@ pub fn doubtful(doubt: f64) -> bool {
 
 #[derive(Clone)]
 pub enum Job {
-    Add(Source, Fonts),
+    Add(Source, Fonts, Bring),
     Remove(u64),
     Set(u64, page::Settings, ink::Settings),
     Kind(Kind),
@@ -191,7 +210,7 @@ impl Work {
 
     /// The files that are still to be read.
     pub fn to_come(&self) -> Vec<String> {
-        self.jobs().filter_map(|job| if let Job::Add(source, _) = job { Some(source.name()) } else { None }).collect()
+        self.jobs().filter_map(|job| if let Job::Add(source, ..) = job { Some(source.name()) } else { None }).collect()
     }
 
     pub fn adds(&self) -> bool {
@@ -327,12 +346,15 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
     state.version = version;
     let mut reading = Reading::clone(&state.reading);
     let (mut show, mut next) = (None, None);
+    if !matches!(job, Job::Add(..)) {
+        state.sheets.iter_mut().for_each(|sheet| sheet.before = None);
+    }
     let place = match job.sheet() {
         Some(id) => state.place(id).ok_or_else(gone)?,
         None => 0,
     };
     match job {
-        Job::Add(source, fonts) => {
+        Job::Add(source, fonts, bring) => {
             let named = |why: String| format!("{}: {why}", source.name());
             let Some(scanned) = read::read(source).map_err(named)? else {
                 return Ok(Made { state, show: None, next: None });
@@ -340,25 +362,42 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
             if stop() {
                 return Err(String::new());
             }
+            let work = bring.of(source);
+            if let Some(work) = work.filter(|_| state.sheets.is_empty()) {
+                let (kind, script) = (page_work::kind_of(work), page_work::script_of(&work.script).unwrap_or(state.script));
+                if (kind, script) != (reading.kind(), state.script) {
+                    (reading, state.script, state.compared) = (Reading::new(kind), script, false);
+                }
+            }
             if !state.compared {
                 fonts.hand_to(&mut reading, state.script);
                 state.compared = true;
             }
-            if scanned.more {
-                next = Some(Job::Add(Source { file: source.file.clone(), index: source.index + 1 }, fonts.clone()));
+            if scanned.more && !bring.only {
+                next = Some(Job::Add(Source { index: source.index + 1, ..source.clone() }, fonts.clone(), bring.clone()));
             }
             let letter = glyph_data().filter(|_| source.index == 0).and_then(|data| compare_fonts::letter_of_file(data, &source.file));
-            let (page, ink) = (page::Settings::default(), ink::Settings::default());
+            let size = (scanned.picture.width(), scanned.picture.height());
+            let (page, ink) = work.map(|work| page_work::settings(work, size)).unwrap_or_default();
+            let before = work.map(|work| Arc::new(page_work::before(work, size)));
             match reading.add_called(Picture::clone(&scanned.picture), letter.as_deref(), page, ink, stop) {
-                Ok(_) => {
+                Ok(scan) => {
+                    if let Some(before) = &before {
+                        reading.restore(scan, before, stop).map_err(|e| named(e.to_string()))?;
+                        for (scan, sheet) in state.sheets.iter().enumerate() {
+                            if let Some(before) = &sheet.before {
+                                reading.name_as(scan, before);
+                            }
+                        }
+                    }
                     let id = version;
                     let (name, small, picture) = (source.name().into(), scanned.small, scanned.picture);
                     let (source, unit, sum) = (Arc::new(source.clone()), scanned.unit, scanned.sum);
-                    state.sheets.push(Sheet { id, name, source, unit, sum, small, picture, lines: Arc::default(), drawn: version });
+                    state.sheets.push(Sheet { id, name, source, unit, sum, small, picture, lines: Arc::default(), drawn: version, before });
                     show = Some(id);
                 }
                 // An empty page of a book.
-                Err(Error::NoText) if scanned.more || source.index > 0 => {}
+                Err(Error::NoText) if !bring.only && (scanned.more || source.index > 0) => {}
                 Err(e) => return Err(named(e.to_string())),
             }
         }

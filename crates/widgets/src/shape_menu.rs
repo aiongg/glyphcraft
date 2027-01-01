@@ -31,6 +31,7 @@ use crate::acting::{masters_left_out, users};
 use crate::adjustments;
 use crate::code_place::show_languages;
 use crate::color_rows::color_rows;
+use crate::files_in;
 use crate::forms;
 use crate::linked::{Linked, To};
 use crate::links;
@@ -157,6 +158,8 @@ pub enum Act {
     /// The picture in the window Links, and another file for it.
     Links(PictureAt),
     Relink(PictureAt),
+    /// The page the picture lies on, in the window Trace Pages.
+    TracedPage(PictureAt),
     /// An adjustment of this kind for the picture, or a mask.
     Adjust(PictureAt, &'static str),
     Mask(PictureAt),
@@ -457,6 +460,12 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             right.item("guide.makeLocal").and_then(|_| line(row.label, Some(Act::Dialog("23.1.6"))))
         }
         "trace" => line(row.label, (!is_locked(font, glyph)).then_some(Act::Filter("filter.trace"))),
+        "open-in-trace-pages" => {
+            let at = right.picture();
+            let kept = files_in::traced_image(font, &at).is_some();
+            let act = kept.then_some(Act::TracedPage(at));
+            Some(Line { label: row.label.to_owned(), act, checked: None, why: (!kept).then_some("Not traced in Trace Pages") })
+        }
         "show-in-links" => line(row.label, Some(Act::Links(right.picture()))),
         "relink" => line(row.label, Some(Act::Relink(right.picture()))),
         "create-component-from-selection" => line(row.label, Some(Act::Dialog("23.2.8"))),
@@ -722,6 +731,7 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
         }
         Act::Links(at) => links::show(cx, at.clone()),
         Act::Relink(at) => links::relink_picture(cx, at.clone()),
+        Act::TracedPage(at) => files_in::trace_again(cx, at.clone()),
         Act::Adjust(at, kind) => adjustments::add(cx, at.clone(), kind),
         Act::Mask(at) => adjustments::add_mask(cx, at.clone()),
         Act::Take(question) => {

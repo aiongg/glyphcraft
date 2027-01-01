@@ -3,6 +3,7 @@
 use glyphcraft_geom::BezPath;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Shape;
+use glyphcraft_kit::engine::page_work;
 use glyphcraft_kit::{Value, json, plain};
 use glyphcraft_scan::adjust::{Step, Straighten};
 use glyphcraft_scan::{Kind, drawn};
@@ -64,9 +65,15 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: O
         }
         all.push(one);
     }
+    let set = page_work::set_of(state.sheets.iter().map(|sheet| (&*sheet.sum, sheet.source.index + 1)));
+    let work = |scan: usize, sheet: &Sheet| {
+        let here = |name: &str| state.examples.get(name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
+        let outlines = outlines.kept(!hand, sheet.id, state.reading.size(scan)?, here);
+        page_work::of(&state.reading, scan, state.script, set.as_deref(), drawings.choices().cloned(), outlines)
+    };
     let page = |(scan, sheet): (usize, &Sheet)| {
         let adjustments: Vec<Value> = state.reading.steps(scan).iter().map(adjustment).collect();
-        json!({ "file": sheet.source.file.to_string_lossy(), "page": sheet.source.index + 1, "sum": &*sheet.sum, "adjustments": adjustments })
+        json!({ "file": sheet.source.file.to_string_lossy(), "page": sheet.source.index + 1, "sum": &*sheet.sum, "adjustments": adjustments, "work": work(scan, sheet) })
     };
     let pages: Vec<Value> = state.sheets.iter().enumerate().map(page).collect();
     let mut params = json!({

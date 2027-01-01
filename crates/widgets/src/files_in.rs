@@ -2,9 +2,13 @@
 //! drawings to the glyphs they are named after.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::state::Question;
+use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::kept_pages::{self, KeptPage};
+use glyphcraft_kit::engine::links::is_packed;
+use glyphcraft_kit::engine::model::{At, Font, LayerSide, PageWork};
+use glyphcraft_kit::state::{PictureAt, Question};
 use glyphcraft_kit::{Cx, Value, json, plain};
 
 const OUTLINES: &str = "file.importOutlines";
@@ -135,21 +139,107 @@ pub fn outlines(cx: &Cx<'_>, files: Vec<PathBuf>, letter: Option<(String, String
     cx.open(NO_GLYPH);
 }
 
+/// A page whose work the font keeps, as the window Trace Pages reads it.
+#[derive(Clone)]
+pub struct Kept {
+    /// The whole path, or the name of a picture the font holds itself.
+    pub file: PathBuf,
+    pub held: Option<Arc<[u8]>>,
+    /// The page of a PDF, from 0.
+    pub index: usize,
+    pub work: Arc<PageWork>,
+    /// Its file can be found.
+    pub there: bool,
+}
+
+/// What the window Trace Pages is asked for.
+#[derive(Clone)]
+pub struct ToTrace {
+    font: u64,
+    /// Scans to read.
+    pub files: Vec<PathBuf>,
+    /// A page to go back to.
+    pub back: Option<Back>,
+    /// All pages whose work the font keeps.
+    pub kept: Arc<Vec<Kept>>,
+}
+
+/// A letter on a page whose work the font keeps.
+#[derive(Clone)]
+pub struct Back {
+    pub page: Kept,
+    /// The letter, as a share of the width and the height of the scan.
+    pub at: Option<At>,
+    /// The master it is drawn in.
+    pub master: String,
+}
+
 thread_local! {
-    /// Scans on their way to the window Trace Pages, each with its font's id.
-    static TO_TRACE: std::cell::RefCell<Vec<(u64, PathBuf)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// What is on its way to the window Trace Pages.
+    static TO_TRACE: std::cell::RefCell<Vec<ToTrace>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Opens Trace Pages with these scans, or adds them there.
+fn kept_as(session: &Session, page: KeptPage) -> Kept {
+    let held = session.font().ok().filter(|font| is_packed(&font.files, &page.file)).and_then(|font| font.files.0.get(&page.file).cloned());
+    let file = session.asset_file(&page.file).filter(|_| held.is_none());
+    let there = held.is_some() || file.as_deref().is_some_and(Path::is_file);
+    Kept { file: file.unwrap_or_else(|| page.file.into()), held, index: page.page.saturating_sub(1) as usize, work: page.work, there }
+}
+
+fn kept_in(session: &Session) -> Arc<Vec<Kept>> {
+    let pages = session.font().map(kept_pages::all).unwrap_or_default();
+    Arc::new(pages.into_iter().map(|(page, _)| kept_as(session, page)).collect())
+}
+
+/// Opens Trace Pages with these scans, or adds them there. One whose work the font keeps comes as it was left.
 pub fn trace(cx: &Cx<'_>, files: Vec<PathBuf>) {
-    let Some(doc) = cx.doc() else { return };
-    TO_TRACE.with_borrow_mut(|waiting| waiting.extend(files.into_iter().map(|file| (doc.id, file))));
-    cx.open(TRACE_PAGES);
+    let Some(font) = cx.doc().map(|doc| doc.id).filter(|_| !files.is_empty()) else { return };
+    cx.work_then(
+        |session, _, _| kept_in(session),
+        move |cx, kept| {
+            TO_TRACE.with_borrow_mut(|waiting| waiting.push(ToTrace { font, files, back: None, kept }));
+            cx.open(TRACE_PAGES);
+        },
+    );
 }
 
-/// The scans that wait for the window of this font.
-pub fn take_scans(font: u64) -> Vec<PathBuf> {
-    TO_TRACE.with_borrow_mut(|waiting| waiting.extract_if(.., |(of, _)| *of == font).map(|(_, file)| file).collect())
+/// The picture at a place, when the font keeps the work on its page.
+pub fn traced_image(font: &Font, at: &PictureAt) -> Option<(KeptPage, Option<At>)> {
+    let layer = font.glyph(&at.glyph)?.layers.iter().find(|layer| layer.id == at.layer)?;
+    let image = layer.image_on(if at.background { LayerSide::Background } else { LayerSide::Foreground })?;
+    kept_pages::of_image(font, &at.glyph, image)
+}
+
+/// Opens Trace Pages with the page a picture lies on, as it was left, before the letter of the picture.
+pub fn trace_again(cx: &Cx<'_>, at: PictureAt) {
+    let Some(font) = cx.doc().map(|doc| doc.id) else { return };
+    let back = move |session: &Session| {
+        let font = session.font().ok()?;
+        let (page, place) = traced_image(font, &at)?;
+        let master = font.glyph(&at.glyph)?.layers.iter().find(|layer| layer.id == at.layer)?.master.clone();
+        Some(Back { page: kept_as(session, page), at: place, master })
+    };
+    cx.work_then(
+        move |session, _, _| (back(session), kept_in(session)),
+        move |cx, (back, kept)| match back {
+            Some(back) if back.page.there => {
+                TO_TRACE.with_borrow_mut(|waiting| waiting.push(ToTrace { font, files: Vec::new(), back: Some(back), kept }));
+                cx.open(TRACE_PAGES);
+            }
+            Some(back) => cx.say(missing(&back.page)),
+            None => {}
+        },
+    );
+}
+
+/// What is said of a page whose file cannot be found.
+pub fn missing(page: &Kept) -> String {
+    format!("{} is missing", shown(&page.file))
+}
+
+/// What waits for the window of this font.
+pub fn take_scans(font: u64) -> Vec<ToTrace> {
+    TO_TRACE.with_borrow_mut(|waiting| waiting.extract_if(.., |one| one.font == font).collect())
 }
 
 /// Whether pictures without a letter are pages of letters: all are scans, none is named after a glyph by its name or its
