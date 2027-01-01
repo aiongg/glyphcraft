@@ -529,12 +529,14 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "The middle line stays editable, shown gray.",
+  "The first of four buttons is *No Stroke*. The others give one: even, an oval nib or a flat one.",
+  "A new stroke is as wide as the last one you selected, else as the stem of the master.",
   "Two widths, for upright and level parts.",
   "The stroke lies centered on the line, on one side, or anywhere between, in %.",
   "A closed path gives a ring. *Fill* fills the inside too.",
   "Widths blend between masters.",
   "The font gets the outline. A message at export names strokes that don’t match between masters.",
-  "The trash beside the width removes the stroke. So does a width of `0` or an empty field.",
+  "*No Stroke* removes the stroke in all masters. So does a width of `0` or an empty field.",
   "To give other paths the same stroke: right-click › *Copy Attributes*, then *Paste Attributes* on them.",
 ]
 
@@ -594,13 +596,15 @@ details = [
 id = "1.4.5"
 name = "Nib"
 what = "Thick and thin from the direction of the line, as with a broad pen."
-how = "*Properties › Stroke* › width, thickness and angle"
+how = "*Properties › Stroke* › *Oval Nib* or *Flat Nib*, then width, thickness and angle"
 when = "v1"
 ref = "VectorCraft, Calligraphic brush"
 details = [
   "Width and thickness are the two sizes of the nib, the angle is how it is held.",
-  "Two tips: oval, or flat with a straight edge.",
+  "Two tips: oval, or flat with a straight edge. The flat one makes its own ends and corners.",
+  "It starts at 30° and a quarter as thick as it is wide.",
   "A width point makes single places thicker or thinner.",
+  "Turning or mirroring a whole path turns or mirrors its nib.",
   "Each master has its own nib. The weights in between are calculated.",
   "The font gets the outline.",
 ]

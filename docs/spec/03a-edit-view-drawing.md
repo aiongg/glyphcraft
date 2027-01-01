@@ -754,6 +754,8 @@ an interpolated layer blend the strokes of matching paths before the outline is 
 | Width points | Place and widths weighted as horizontal coordinates. A master without any on a segment counts the widths its stroke has at the others' points. With different numbers of points the heaviest master's stay |
 | Master without a stroke on the path | Width 0; its position is that of the heaviest stroked master |
 | Join, caps, fill, mask | The heaviest master's |
+| Angle of the nib | Weighted as horizontal coordinates, the short way round. A master with an even stroke takes the angle of the heaviest master with a nib |
+| Tip | The heaviest master's. Masters with other tips are named in the export report |
 | Expression that is not a number | The heaviest master's value |
 | Limits | Widths from 0 to 10,000; height within a factor of 100 of the width; position from −100 % to 100 % |
 
@@ -777,6 +779,8 @@ built that way is refused:
 - a stroke on some sources only, or on different paths;
 - different numbers of width points on a segment, when more than one source has some there and the
   united outlines differ;
+- an oval nib against a flat one, when the united outlines differ in points;
+- a flat nib whose path has widths of its own at nodes or width points, in more than one source;
 - joins, caps or fill that differ, when the united outlines differ in points. When they happen to
   have the same points they are used as they are, with a warning.
 
@@ -791,9 +795,14 @@ How GlyphCraft's Stroke section works:
 
 - A path counts as selected when it is selected whole or one of its nodes or handles is. With
   several, a field shows a value only when every selected path has it.
-- Width always; emptying it removes the stroke (`width: null`). With a stroke: height (empty
-  means the width), position with the presets −100, 0 and 100, Fill for closed paths, the four
-  joins, and for open paths the five start caps and the five end caps.
+- First come four buttons: *No Stroke*, *Even Stroke*, *Oval Nib*, *Flat Nib*, and the angle of a nib. They act on every
+  matching master in one undo step (`matchLayers`), each with its own sizes, since the masters need the same kind of stroke
+  for a variable font. The numbers belong to the master one works on.
+- A new stroke begins as wide as the one selected last, in each master; else as wide as the first vertical stem of the
+  master; else as a twelfth of the em. A nib begins at 30° and a quarter as thick as it is wide.
+- With a stroke: width (empty or 0 removes the stroke in every matching master), height (empty means an even stroke),
+  position with the presets −100, 0 and 100, Fill for closed paths, the joins, and for open paths the five start caps and
+  the five end caps. A flat nib has no position, joins and caps; what was set comes back with another tip.
 - Each control runs `path.setStroke` with only the key it changes.
 - A click on the axis-aligned cap uses the automatic axis. Holding it for half a second opens a
   menu: automatic, X axis, Y axis. The forced axis is stored once per path, so it serves both
@@ -807,6 +816,28 @@ left, 0 centred, 1 right); a document not read from a `.glyphs` file is saved as
 that form. No stored position is a centred stroke. Cap code 4 and the forced cap axis (the native
 key `lineCapAxis`, `x` or `y`) are not confirmed against the reference's files. A UFO keeps these
 attributes in the glyph lib (`com.glyphcraft.pathAttributes`).
+
+### Nibs
+
+A stroke with a height of its own is drawn with a nib (`crates/model/src/nib.rs`, `crates/pathops/src/nib.rs`): as wide as
+the stroke, as thick as the height, and held at one angle all along the path. Thick and thin follow from the direction of
+the line. Our design, after the calligraphic brushes of drawing apps.
+
+- **Angle:** degrees counter-clockwise from level, above −90 and at most 90, since a nib looks the same after a half turn.
+- **Oval tip:** the elliptical pen of the table above, turned. The path is turned by minus the angle, stroked and turned
+  back. Level and upright ends stay level and upright on the page. At 0° it is the stroke of a width and a height.
+- **Flat tip:** a rectangle with sharp corners. The stroke is the area it covers on its way. It lies centered on the path
+  and makes the ends and corners; position, joins and caps are stored and not used. Each curve is split where it runs along
+  a side of the nib, and each stretch between is one contour: the path moved by two corners of the nib, joined by the
+  nib's own corners. Masters that turn in other places get stretches without length, so that all have the same nodes.
+- **Widths at nodes and width points:** they scale the nib there, thickness included. The angle of a width point does not
+  turn a flat nib. A level oval nib keeps the older rule: with a width of its own anywhere, the stroke is even.
+- **Transforming:** turning a whole path turns its nib; mirroring mirrors it; scaling and slanting leave it, as they leave the
+  width. Moving nodes leaves it. A component turned or mirrored with its strokes turns and mirrors their nibs.
+- **Storage:** the native keys `nibAngle` and `nibTip` (`flat`) of the path's attributes, in `.glyphs` and UFO. Level and
+  oval write no key.
+- **Variable fonts:** points move on straight lines while a nib turns, so a stroke is thinner halfway between two angles, by
+  3 % for a turn of 30°. A wider turn gets a warning.
 
 ### Compatible strokes
 
