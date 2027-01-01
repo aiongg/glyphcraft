@@ -363,13 +363,16 @@ fn tinted(share: Color32, colour: Color32) -> Color32 {
     if share.a() == u8::MAX { colour } else { colour.gamma_multiply_u8(share.a()) }
 }
 
-/// The contours of `path` mapped by `affine`, as polylines: curves flattened to a quarter of a point.
+/// How far the lines drawn for a curve lie from it, in points. Coarser ones show as facets on large letters.
+const FLATNESS: f64 = 0.05;
+
+/// The contours of `path` mapped by `affine`, as polylines.
 pub fn flatten(path: &BezPath, affine: Affine) -> Vec<Vec<Pos2>> {
     let mapped = affine * path.clone();
     let mut contours: Vec<Vec<Pos2>> = Vec::new();
     let mut count = 0usize;
     let point = |p: kurbo::Point| pos2(p.x as f32, p.y as f32);
-    glyphcraft_geom::flatten(&mapped, 0.25, |el| {
+    glyphcraft_geom::flatten(&mapped, FLATNESS, |el| {
         count = count.saturating_add(1);
         if count > MAX_POINTS {
             return;
