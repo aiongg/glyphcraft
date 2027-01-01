@@ -219,7 +219,7 @@ pub fn place_stroke(path: &mut Path, pen: Affine) {
     let near = |x: f64, y: f64| (x - y).abs() <= SAME_PEN * size;
     let (across, up) = (a.hypot(c), b.hypot(d));
     // A nib that is turned or flat takes a turn and an even scale as its own; a level cut on the stroke would turn with it.
-    let even = near(a, d) && near(b, -c) && (!aligned || own || held.flat || near(b, 0.0));
+    let even = near(a, d) && near(b, -c) && (!aligned || own || held.is_flat() || near(b, 0.0));
     let (across, up, rest) = if !held.is_plain() && even {
         if !near(b, 0.0) {
             nib::set(attrs, Nib { angle: nib::turned(held.angle, pen), ..held });
@@ -227,7 +227,7 @@ pub fn place_stroke(path: &mut Path, pen: Affine) {
         (size, size, None)
     } else if held.is_plain() && round && near((a * b + c * d) / size, 0.0) && (!own || near(across, up)) {
         (across, up, None)
-    } else if held.is_plain() && !own && near(b, 0.0) && near(c, 0.0) {
+    } else if held.is_level_oval() && !own && near(b, 0.0) && near(c, 0.0) {
         (a.abs(), d.abs(), None)
     } else {
         (size, size, Some(Affine::new([a / size, b / size, c / size, d / size, 0.0, 0.0])))

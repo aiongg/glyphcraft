@@ -9,7 +9,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::{CAP_AXIS_KEY, layer_outline};
 use glyphcraft_engine::io::{SaveFormat, open, save};
 use glyphcraft_engine::model::corner::{self, CornerHint, CornerTarget};
-use glyphcraft_engine::model::nib;
+use glyphcraft_engine::model::nib::{self, Tip};
 use glyphcraft_engine::model::{Component, Dimension, Family, Layer, Node, NodeKind, Path, Shape, ShapeAttrs};
 use glyphcraft_geom::{BezPath, Point, Shape as _};
 use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
@@ -72,7 +72,7 @@ fn a_tip_goes_to_every_matching_master_with_its_own_sizes_in_one_step_of_undo() 
         Shape::Path(p) => {
             let (a, n) = (&p.info.attrs, nib::stored(&p.info.attrs));
             let number = |d: &Option<Dimension>| d.as_ref().and_then(Dimension::number);
-            (number(&a.stroke_width), number(&a.stroke_height), n.angle, n.flat)
+            (number(&a.stroke_width), number(&a.stroke_height), n.angle, n.tip)
         }
         other => panic!("not a path: {other:?}"),
     };
@@ -82,13 +82,13 @@ fn a_tip_goes_to_every_matching_master_with_its_own_sizes_in_one_step_of_undo() 
         run(s, "path.setStroke", params)
     };
     set(&mut s, json!({"tip": "flat", "startWidths": {ids[0].clone(): 80, ids[1].clone(): 120}}));
-    assert_eq!([of(&s, &ids[0]), of(&s, &ids[1])], [(Some(80.0), Some(20.0), 30.0, true), (Some(120.0), Some(30.0), 30.0, true)]);
+    assert_eq!([of(&s, &ids[0]), of(&s, &ids[1])], [(Some(80.0), Some(20.0), 30.0, Tip::Flat), (Some(120.0), Some(30.0), 30.0, Tip::Flat)]);
     // From nib to nib the numbers stay.
     run(&mut s, "path.setStroke", json!({"glyph": "A", "layer": ids[1], "shapes": [0], "angle": 45, "height": 24}));
     set(&mut s, json!({"tip": "oval"}));
-    assert_eq!([of(&s, &ids[0]), of(&s, &ids[1])], [(Some(80.0), Some(20.0), 30.0, false), (Some(120.0), Some(24.0), 45.0, false)]);
+    assert_eq!([of(&s, &ids[0]), of(&s, &ids[1])], [(Some(80.0), Some(20.0), 30.0, Tip::Oval), (Some(120.0), Some(24.0), 45.0, Tip::Oval)]);
     set(&mut s, json!({"tip": "even"}));
-    assert_eq!([of(&s, &ids[0]), of(&s, &ids[1])], [(Some(80.0), None, 0.0, false), (Some(120.0), None, 0.0, false)]);
+    assert_eq!([of(&s, &ids[0]), of(&s, &ids[1])], [(Some(80.0), None, 0.0, Tip::Unstated), (Some(120.0), None, 0.0, Tip::Unstated)]);
     assert!(s.execute("path.setStroke", &json!({"glyph": "A", "layer": ids[0], "shapes": [0], "angle": 30})).is_err());
     set(&mut s, json!({"width": null}));
     assert_eq!([of(&s, &ids[0]).0, of(&s, &ids[1]).0], [None, None]);

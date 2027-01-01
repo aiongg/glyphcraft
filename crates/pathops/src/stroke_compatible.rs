@@ -91,7 +91,7 @@ pub fn stroke_outlines_compatible(sources: &[StrokeSource<'_>]) -> Result<Vec<Ve
         source.style.check()?;
         check_spans(source.spans)?;
         let (a, b) = (&source.style, &first.style);
-        if a.tip != b.tip {
+        if (a.tip == Tip::Flat) != flat {
             return Err(invalid("the nib is oval in one source and flat in another"));
         }
         if flat && variable {

@@ -67,10 +67,9 @@ pub fn redraw_stroke(
         return Ok(redraw_stroke(&outline, &(into * path), &plain, widths, spans)?.into_iter().map(|p| back * p).collect());
     }
     let own = widths.iter().any(Option::is_some);
-    let level = style.angle == 0.0 && style.tip == Tip::Oval;
     let widest = if own {
         let widest = widths.iter().map(|w| w.map_or(style.width, |[l, r]| l + r)).fold(0.0, f64::max);
-        if level { widest } else { widest * style.width.min(style.height) / style.width }
+        if style.is_round_with_widths() { widest } else { widest * style.width.min(style.height) / style.width }
     } else {
         style.width.min(style.height)
     };

@@ -7,7 +7,7 @@
 //! Joins, caps, fill, the tip of the nib and masks are choices, not numbers, and stay the heaviest master's.
 
 use glyphcraft_geom::Affine;
-use glyphcraft_model::nib::{self, Nib};
+use glyphcraft_model::nib::{self, Nib, Tip};
 use glyphcraft_model::node_width::{self, MAX_ANGLE, MAX_NODE_WIDTH, MAX_RATE, MIN_RATE, Pen};
 use glyphcraft_model::stroke_scale::{path_pen, set_path_pen};
 use glyphcraft_model::width_points::{self, WidthPoint};
@@ -193,10 +193,10 @@ fn blend_path(sources: &[Source<'_>], out: &mut Path, issues: &mut Issues) {
 /// Writes the nib's angle and tip into `out`. A master that draws an even line, or an oval nib as wide as it is thick, has no
 /// angle to blend: it takes that of the heaviest master that has one.
 fn blend_nib(sources: &[Source<'_>], stroked: &[bool], lead: &Path, out: &mut Path, issues: &mut Issues) {
-    let flat = nib::drawn(&lead.info.attrs).flat;
+    let flat = nib::drawn(&lead.info.attrs).is_flat();
     let angled = |attrs: &ShapeAttrs| {
         let number = |d: &Option<Dimension>| d.as_ref().and_then(Dimension::number);
-        nib::has_one(attrs) && (nib::stored(attrs).flat || number(&attrs.stroke_width) != number(&attrs.stroke_height))
+        nib::has_one(attrs) && (nib::stored(attrs).is_flat() || number(&attrs.stroke_width) != number(&attrs.stroke_height))
     };
     let of: Vec<(Option<f64>, f64)> = sources
         .iter()
@@ -204,7 +204,7 @@ fn blend_nib(sources: &[Source<'_>], stroked: &[bool], lead: &Path, out: &mut Pa
         .map(|((p, x, _), s)| {
             let attrs = &p.info.attrs;
             let there = *s && angled(attrs);
-            issues.differ |= *s && nib::drawn(attrs).flat != flat;
+            issues.differ |= *s && nib::drawn(attrs).is_flat() != flat;
             (there.then(|| nib::drawn(attrs).angle), *x)
         })
         .collect();
@@ -214,7 +214,17 @@ fn blend_nib(sources: &[Source<'_>], stroked: &[bool], lead: &Path, out: &mut Pa
         // Of a sum of weights that is not exactly 1, or of an extrapolation.
         if sum.is_finite() { nib::half_turn(snap(sum)) } else { first }
     });
-    nib::set(&mut out.info.attrs, Nib { angle, flat });
+    // An oval tip that one of the masters states counts; an even line states none.
+    let stated = sources
+        .iter()
+        .zip(stroked)
+        .any(|((p, x, _), s)| *s && *x != 0.0 && nib::has_one(&p.info.attrs) && nib::stored(&p.info.attrs).tip == Tip::Oval);
+    let tip = match (flat, stated) {
+        (true, _) => Tip::Flat,
+        (false, true) => Tip::Oval,
+        (false, false) => Tip::Unstated,
+    };
+    nib::set(&mut out.info.attrs, Nib { angle, tip });
 }
 
 fn add_pen(sum: Pen, x: f64, p: Pen) -> Pen {
@@ -348,20 +358,20 @@ mod tests {
 
     #[test]
     fn the_angle_of_a_nib_blends_the_short_way_round() {
-        let with = |angle: f64, flat: bool| {
+        let with = |angle: f64, tip: Tip| {
             move |p: &mut Path| {
                 (p.info.attrs.stroke_width, p.info.attrs.stroke_height) = (Some(Dimension::Number(80.0)), Some(Dimension::Number(20.0)));
-                nib::set(&mut p.info.attrs, Nib { angle, flat });
+                nib::set(&mut p.info.attrs, Nib { angle, tip });
             }
         };
         for (a, b, want) in [(20.0, 40.0, 30.0), (80.0, -80.0, 90.0), (-70.0, 80.0, -85.0)] {
-            let (p, notes) = at(500.0, with(a, true), with(b, true));
+            let (p, notes) = at(500.0, with(a, Tip::Flat), with(b, Tip::Flat));
             let made = nib::stored(&p.info.attrs);
-            assert!((made.angle - want).abs() < 1e-9 && made.flat && notes.is_empty(), "{a} {b}: {made:?} {notes:?}");
+            assert!((made.angle - want).abs() < 1e-9 && made.is_flat() && notes.is_empty(), "{a} {b}: {made:?} {notes:?}");
         }
-        let (p, notes) = at(500.0, width(20.0), with(30.0, false));
-        assert_eq!((nib::stored(&p.info.attrs).angle, notes.len()), (30.0, 0), "an even stroke has no angle of its own");
-        assert_eq!(at(500.0, with(30.0, false), with(30.0, true)).1.len(), 1, "other tips are told");
+        let (p, notes) = at(500.0, width(20.0), with(30.0, Tip::Oval));
+        assert_eq!((nib::stored(&p.info.attrs), notes.len()), (Nib { angle: 30.0, tip: Tip::Oval }, 0), "an even stroke has no angle of its own");
+        assert_eq!(at(500.0, with(30.0, Tip::Oval), with(30.0, Tip::Flat)).1.len(), 1, "other tips are told");
     }
 
     #[test]

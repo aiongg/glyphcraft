@@ -9,7 +9,7 @@
 //! The dictionary uses the `.glyphs` attribute names: `strokeWidth`, `strokeHeight` and
 //! `strokePos` (a number, or text for an expression; the position in the model's −1 to 1
 //! convention), `lineCapStart`, `lineCapEnd`, `lineJoin` and `mask` (the stored codes),
-//! `lineCapAxis` (the forced axis of an axis-aligned cap), `nibAngle` (degrees) and `nibTip` (`flat`), `maskMode` (`intersect` for an
+//! `lineCapAxis` (the forced axis of an axis-aligned cap), `nibAngle` (degrees) and `nibTip` (`oval` or `flat`), `maskMode` (`intersect` for an
 //! intersecting mask: a UFO does not record the `.glyphs` version that decides what `mask` 2
 //! means, so the mode is written out; reading it gives the path the native `maskMode` entry), `fill`, `reversePaths`, `hidden` and
 //! `locked` (written when true), `fillColor` and `strokeColor` (red, green, blue and alpha from 0
@@ -313,7 +313,7 @@ mod tests {
                 ..Default::default()
             };
             line.info.attrs.extra.insert(Family::Native, CAP_AXIS, Value::String(Str::new("x")));
-            nib::set(&mut line.info.attrs, nib::Nib { angle: 32.5, flat: true });
+            nib::set(&mut line.info.attrs, nib::Nib { angle: 32.5, tip: nib::Tip::Flat });
             let plain = Path::rect(200.0, 0.0, 300.0, 100.0);
             let mut mask = Path::rect(0.0, 0.0, 50.0, 50.0);
             mask.info.attrs = ShapeAttrs { mask: Some(1), fill: true, color: Some(ColorLabel::Index(3)), opacity: Some(0.5), ..Default::default() };

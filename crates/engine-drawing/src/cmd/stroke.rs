@@ -220,9 +220,13 @@ impl StrokeEdit {
             nib::change(attrs, kind, start);
         }
         if let Some(h) = self.height {
+            let was = Kind::of(attrs);
             attrs.stroke_height = h.map(Dimension::Number);
-            if h.is_none() {
-                nib::set(attrs, Nib::default());
+            match h {
+                None => nib::set(attrs, Nib::default()),
+                // A nib is made: its height counts everywhere.
+                Some(_) if was == Kind::Even => nib::state_tip(attrs),
+                Some(_) => {}
             }
         }
         if let Some(angle) = self.angle {
@@ -230,6 +234,7 @@ impl StrokeEdit {
                 return Err("an even stroke has no angle; give `tip` or `height` with it".into());
             }
             nib::set_angle(attrs, nib::half_turn(angle));
+            nib::state_tip(attrs);
         }
         if let Some(f) = self.fill {
             attrs.fill = f;

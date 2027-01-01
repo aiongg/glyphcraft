@@ -368,7 +368,7 @@ fn a_scaled_component_takes_its_share_of_the_scale_for_its_outlines() {
 fn with_nib(mut shape: Shape, angle: f64, flat: bool) -> Shape {
     if let Shape::Path(path) = &mut shape {
         path.info.attrs.stroke_height = Some(Dimension::Number(20.0));
-        nib::set(&mut path.info.attrs, nib::Nib { angle, flat });
+        nib::set(&mut path.info.attrs, nib::Nib { angle, tip: if flat { nib::Tip::Flat } else { nib::Tip::Oval } });
     }
     shape
 }

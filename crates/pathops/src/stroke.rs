@@ -219,7 +219,7 @@ impl StrokeStyle {
             width,
             height: width,
             angle: 0.0,
-            tip: Tip::Oval,
+            tip: Tip::Plain,
             position: 0.0,
             join: Join::Miter,
             cap_start: Cap::Butt,

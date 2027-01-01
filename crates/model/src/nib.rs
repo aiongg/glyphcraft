@@ -2,7 +2,8 @@
 //!
 //! A stroke that states a height is drawn with a nib as wide as the stroke and as thick as that height; one that states none is
 //! an even line. The angle and the tip have no model field and no known key in the reference format: they are native extra
-//! entries of the path's attributes, which both source formats save. A stroke without them has a level, oval nib.
+//! entries of the path's attributes, which both source formats save. A stroke without them has a level, oval nib. One that states
+//! its oval tip keeps its height where nodes and width points have widths of their own; without that it is even there.
 
 use glyphcraft_geom::Affine;
 use glyphcraft_plist::{Number, Str, Value};
@@ -11,25 +12,59 @@ use crate::{Dimension, Extra, Family, ShapeAttrs};
 
 /// The native extra key of a nib's angle, in degrees counter-clockwise.
 pub const ANGLE_KEY: &str = "nibAngle";
-/// The native extra key of a nib's tip: [`FLAT`], or none for an oval one.
+/// The native extra key of a nib's tip: `oval` or `flat`.
 pub const TIP_KEY: &str = "nibTip";
-pub const FLAT: &str = "flat";
 /// Angles this near to a multiple of 90 degrees after a turn are that one.
 const SAME_ANGLE: f64 = 1e-7;
+
+/// The shape of a nib.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tip {
+    /// Not stated: oval. A level one leaves a stroke with widths of its own at nodes even.
+    #[default]
+    Unstated,
+    /// An ellipse.
+    Oval,
+    /// A rectangle.
+    Flat,
+}
+
+impl Tip {
+    /// The word it is stored as.
+    fn name(self) -> Option<&'static str> {
+        match self {
+            Tip::Unstated => None,
+            Tip::Oval => Some("oval"),
+            Tip::Flat => Some("flat"),
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Tip> {
+        [Tip::Oval, Tip::Flat].into_iter().find(|tip| tip.name() == Some(name))
+    }
+}
 
 /// A nib, without its sides.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Nib {
     /// Degrees, counter-clockwise, from level.
     pub angle: f64,
-    /// The tip is a rectangle; else an ellipse.
-    pub flat: bool,
+    pub tip: Tip,
 }
 
 impl Nib {
-    /// Level and oval: what a stroke that says nothing of its nib has.
+    /// Level and with no stated tip: what a stroke that says nothing of its nib has.
     pub fn is_plain(&self) -> bool {
         *self == Nib::default()
+    }
+
+    pub fn is_flat(&self) -> bool {
+        self.tip == Tip::Flat
+    }
+
+    /// Oval and with its sides level and upright.
+    pub fn is_level_oval(&self) -> bool {
+        self.angle == 0.0 && !self.is_flat()
     }
 }
 
@@ -45,7 +80,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// The kind of the stroke of `attrs`. A level, oval nib as thick as it is wide is an even line.
+    /// The kind of the stroke of `attrs`. A level nib as thick as it is wide whose tip is not stated is
+    /// an even line.
     pub fn of(attrs: &ShapeAttrs) -> Kind {
         let number = |d: &Option<Dimension>| d.as_ref().and_then(Dimension::number);
         let width = number(&attrs.stroke_width);
@@ -55,7 +91,7 @@ impl Kind {
         let nib = stored(attrs);
         match () {
             _ if !has_one(attrs) => Kind::Even,
-            _ if nib.flat => Kind::Flat,
+            _ if nib.is_flat() => Kind::Flat,
             _ if nib.is_plain() && width.is_some() && width == number(&attrs.stroke_height) => Kind::Even,
             _ => Kind::Oval,
         }
@@ -68,11 +104,11 @@ pub const FIRST_ANGLE: f64 = 30.0;
 pub const FIRST_THICKNESS: f64 = 0.25;
 
 /// Draws the stroke of `attrs` with `kind`. A nib on a path without one begins at [`FIRST_ANGLE`] and [`FIRST_THICKNESS`]; from
-/// one nib to the other the numbers stay. A path without a stroke gets one `start` wide. [`Kind::Off`] changes nothing here:
+/// one nib to the other the numbers stay. The tip is stated, also where the stroke has that nib already. A path without a stroke gets one `start` wide. [`Kind::Off`] changes nothing here:
 /// what goes with a stroke is more than a nib.
 pub fn change(attrs: &mut ShapeAttrs, kind: Kind, start: f64) {
     let was = Kind::of(attrs);
-    if kind == Kind::Off || kind == was {
+    if kind == Kind::Off || (kind == Kind::Even && kind == was) {
         return;
     }
     if was == Kind::Off {
@@ -89,14 +125,14 @@ pub fn change(attrs: &mut ShapeAttrs, kind: Kind, start: f64) {
         attrs.stroke_height = Some(Dimension::Number(if height >= 1.0 { height.round() } else { height }));
         set_angle(attrs, FIRST_ANGLE);
     }
-    set_flat(attrs, kind == Kind::Flat);
+    set_tip(attrs, if kind == Kind::Flat { Tip::Flat } else { Tip::Oval });
 }
 
 /// The angle and tip that `attrs` state, whether or not their stroke has a nib.
 pub fn stored(attrs: &ShapeAttrs) -> Nib {
     let angle = attrs.extra.get(Family::Native, ANGLE_KEY).and_then(Value::as_num).map_or(0.0, |n| n.as_f64());
-    let flat = attrs.extra.get(Family::Native, TIP_KEY).and_then(Value::as_str) == Some(FLAT);
-    Nib { angle: if angle.is_finite() { angle } else { 0.0 }, flat }
+    let tip = attrs.extra.get(Family::Native, TIP_KEY).and_then(Value::as_str).and_then(Tip::from_name).unwrap_or_default();
+    Nib { angle: if angle.is_finite() { angle } else { 0.0 }, tip }
 }
 
 /// Whether the stroke of `attrs` states a height, and so has a nib.
@@ -112,7 +148,7 @@ pub fn drawn(attrs: &ShapeAttrs) -> Nib {
     }
     let number = |d: &Option<Dimension>| d.as_ref().and_then(Dimension::number);
     let nib = stored(attrs);
-    if !nib.flat && number(&attrs.stroke_width) == number(&attrs.stroke_height) {
+    if !nib.is_flat() && number(&attrs.stroke_width) == number(&attrs.stroke_height) {
         return Nib::default();
     }
     Nib { angle: half_turn(nib.angle), ..nib }
@@ -134,26 +170,34 @@ pub fn set_angle(attrs: &mut ShapeAttrs, degrees: f64) {
     }
 }
 
-/// States the tip; an oval one takes the entry away.
-pub fn set_flat(attrs: &mut ShapeAttrs, flat: bool) {
-    if flat {
-        attrs.extra.insert(Family::Native, TIP_KEY, Value::String(Str::from(FLAT)));
-    } else {
-        attrs.extra.remove(Family::Native, TIP_KEY);
+/// States the tip; [`Tip::Unstated`] takes the entry away.
+pub fn set_tip(attrs: &mut ShapeAttrs, tip: Tip) {
+    match tip.name() {
+        Some(name) => attrs.extra.insert(Family::Native, TIP_KEY, Value::String(Str::from(name))),
+        None => {
+            attrs.extra.remove(Family::Native, TIP_KEY);
+        }
+    }
+}
+
+/// States that the tip is oval where nothing is stated.
+pub fn state_tip(attrs: &mut ShapeAttrs) {
+    if stored(attrs).tip == Tip::Unstated {
+        set_tip(attrs, Tip::Oval);
     }
 }
 
 /// States both.
 pub fn set(attrs: &mut ShapeAttrs, nib: Nib) {
     set_angle(attrs, nib.angle);
-    set_flat(attrs, nib.flat);
+    set_tip(attrs, nib.tip);
 }
 
 /// Whether `key` is one of these entries and `value` one it can have.
 pub fn is_value(key: &str, value: &Value) -> bool {
     match key {
         ANGLE_KEY => value.as_num().is_some_and(|n| n.as_f64().is_finite()),
-        TIP_KEY => value.as_str() == Some(FLAT),
+        TIP_KEY => value.as_str().and_then(Tip::from_name).is_some(),
         _ => false,
     }
 }

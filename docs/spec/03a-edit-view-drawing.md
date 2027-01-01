@@ -831,11 +831,12 @@ the line. Our design, after the calligraphic brushes of drawing apps.
   a side of the nib, and each stretch between is one contour: the path moved by two corners of the nib, joined by the
   nib's own corners. Masters that turn in other places get stretches without length, so that all have the same nodes.
 - **Widths at nodes and width points:** they scale the nib there, thickness included. The angle of a width point does not
-  turn a flat nib. A level oval nib keeps the older rule: with a width of its own anywhere, the stroke is even.
+  turn a flat nib. An oval nib at 0° keeps its thickness there when its tip is stored with the path, as it
+  is for every nib made here; without the key, the stroke is even.
 - **Transforming:** turning a whole path turns its nib; mirroring mirrors it; scaling and slanting leave it, as they leave the
   width. Moving nodes leaves it. A component turned or mirrored with its strokes turns and mirrors their nibs.
-- **Storage:** the native keys `nibAngle` and `nibTip` (`flat`) of the path's attributes, in `.glyphs` and UFO. Level and
-  oval write no key.
+- **Storage:** the native keys `nibAngle` and `nibTip` (`oval` or `flat`) of the path's attributes, in `.glyphs` and UFO.
+  *Oval Nib*, a height given to an even stroke and a given angle write the tip. A path that came without a key gets none.
 - **Variable fonts:** points move on straight lines while a nib turns, so a stroke is thinner halfway between two angles, by
   3 % for a turn of 30°. A wider turn gets a warning.
 

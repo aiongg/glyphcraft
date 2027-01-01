@@ -41,8 +41,10 @@ const DERIV_STEP: f64 = 1e-4;
 /// The end of the pen a stroke is drawn with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tip {
-    /// An ellipse.
+    /// An ellipse. While it is level, a stroke with widths of its own at nodes has a round pen instead.
     #[default]
+    Plain,
+    /// An ellipse, also in a stroke with widths of its own at nodes.
     Oval,
     /// A rectangle. It makes ends and corners itself and lies on the path: position, joins and caps don't count.
     Flat,
@@ -111,9 +113,14 @@ impl StrokeStyle {
         Frame { into, back: Affine::new([cos, sin, -sin, cos, 0.0, 0.0]) * level.back, axes, ..level }
     }
 
-    /// [`StrokeStyle::frame`] for a stroke with widths of its own at nodes, which has a round pen unless its nib is turned.
+    /// Whether the pen is round in a stroke with widths of its own at nodes, whatever the height.
+    pub(crate) fn is_round_with_widths(&self) -> bool {
+        self.angle == 0.0 && self.tip == Tip::Plain
+    }
+
+    /// [`StrokeStyle::frame`] for a stroke with widths of its own at nodes, which can have a round pen.
     pub(crate) fn frame_of_widths(&self) -> Frame {
-        if self.angle == 0.0 { Frame::page(self.width) } else { self.frame() }
+        if self.is_round_with_widths() { Frame::page(self.width) } else { self.frame() }
     }
 }
 

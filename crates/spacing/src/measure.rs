@@ -12,6 +12,7 @@
 //! `italicAngle` entry is measured at that angle.
 
 use glyphcraft_geom::{Affine, BezPath, Line, ParamCurve, Point, Rect, Shape as _};
+use glyphcraft_model::nib::{self, Nib};
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{
     Dimension, Family, Font, Glyph, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, Shape, ShapeAttrs, metric, shown_metrics,
@@ -53,6 +54,15 @@ pub fn cap_axis(attrs: &ShapeAttrs) -> CapAxis {
     attrs.extra.get(Family::Native, CAP_AXIS_KEY).and_then(Plist::as_str).and_then(CapAxis::from_name).unwrap_or_default()
 }
 
+/// The tip a stroke with `nib` is drawn with.
+pub fn tip(nib: Nib) -> Tip {
+    match nib.tip {
+        nib::Tip::Unstated => Tip::Plain,
+        nib::Tip::Oval => Tip::Oval,
+        nib::Tip::Flat => Tip::Flat,
+    }
+}
+
 /// The stroke that `attrs` describe, or `None`
 /// when there is no stroke width or it is 0 or less. Unknown join and cap codes read as miter
 /// and butt.
@@ -65,12 +75,12 @@ pub fn stroke_style(attrs: &ShapeAttrs) -> Result<Option<StrokeStyle>, String> {
     // No stored position is a centred stroke in every format version.
     let position = number(&attrs.stroke_pos, "stroke position")?.unwrap_or(0.0);
     let cap = |code: Option<u8>| code.and_then(Cap::from_code).unwrap_or_default();
-    let nib = glyphcraft_model::nib::drawn(attrs);
+    let nib = nib::drawn(attrs);
     Ok(Some(StrokeStyle {
         width,
         height,
         angle: nib.angle,
-        tip: if nib.flat { Tip::Flat } else { Tip::Oval },
+        tip: tip(nib),
         position,
         join: attrs.line_join.and_then(Join::from_code).unwrap_or_default(),
         cap_start: cap(attrs.line_cap_start),

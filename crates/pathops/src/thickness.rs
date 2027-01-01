@@ -180,7 +180,7 @@ pub fn stroke_outline_spans(
         return Ok(Vec::new());
     }
     let widest = widths.iter().flatten().map(|[l, r]| l + r).fold(style.width, f64::max);
-    let thinnest = if style.angle == 0.0 && flat.is_none() { widest } else { widest * style.height.min(style.width) / style.width };
+    let thinnest = if style.is_round_with_widths() { widest } else { widest * style.height.min(style.width) / style.width };
     Ok(without_slivers(union(&pieces)?, thinnest))
 }
 
@@ -554,6 +554,16 @@ mod tests {
         assert!((area(&out).abs() - (120.0 * 120.0 - 80.0 * 80.0)).abs() < 1e-3, "{}", area(&out));
         let (x0, y0, x1, y1) = bounds(&out);
         assert!((x0 + 10.0).abs() < 1e-6 && (y0 + 10.0).abs() < 1e-6 && (x1 - 110.0).abs() < 1e-6 && (y1 - 110.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_level_nib_keeps_its_height_at_a_width_point_when_its_tip_is_stated() {
+        let widths = [None, Some([60.0, 60.0])];
+        for (tip, want) in [(Tip::Oval, 24.0), (Tip::Plain, 120.0)] {
+            let style = StrokeStyle { height: 20.0, tip, ..StrokeStyle::new(100.0) };
+            let (_, y0, _, y1) = bounds(&stroke_outline_widths(&open_line(), &style, &widths).unwrap());
+            assert!((y1 - y0 - want).abs() < 0.1, "{tip:?}: {y0} {y1}");
+        }
     }
 
     #[test]

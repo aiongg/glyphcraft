@@ -20,7 +20,7 @@ use glyphcraft_color::{AssetStore, ColorError, MAX_SVG_FILE_BYTES, MAX_SVG_PAINT
 use glyphcraft_geom::{Affine, BezPath};
 use glyphcraft_imagery::{ImageFormat, is_turned, sniff};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_OUTLINE_ELEMENTS, Shape};
-use glyphcraft_pathops::{Cap, Join, StrokeStyle, Tip, stroke_outline};
+use glyphcraft_pathops::{Cap, Join, StrokeStyle, stroke_outline};
 
 use super::GlyphOrder;
 use super::crop::{Sheets, shown};
@@ -235,7 +235,7 @@ fn stroke_style(spec: &StrokeSpec) -> StrokeStyle {
         width: spec.width,
         height: spec.height,
         angle: spec.nib.angle,
-        tip: if spec.nib.flat { Tip::Flat } else { Tip::Oval },
+        tip: glyphcraft_spacing::measure::tip(spec.nib),
         position: spec.position,
         join: Join::from_code(spec.join).unwrap_or_default(),
         cap_start: Cap::from_code(spec.cap_start).unwrap_or_default(),
