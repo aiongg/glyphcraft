@@ -487,6 +487,13 @@ impl Stand {
     }
 }
 
+/// Whose character list: the font's, or that of a style by its place among the exports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListOf {
+    Font,
+    Style(usize),
+}
+
 /// What narrows the overview: the rows of its sidebar and its search field. The sidebar writes it, the grid reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Overview {
@@ -504,6 +511,8 @@ pub struct Overview {
     pub components: Option<String>,
     /// Only the glyphs that use this one as a component.
     pub uses: Option<String>,
+    /// Only the glyphs that are not on the character list of the font or of a style.
+    pub off_list: Option<ListOf>,
     /// The order of the components: by name, not the most useful first.
     pub components_by_name: bool,
     pub search: String,
@@ -522,11 +531,12 @@ impl Overview {
         self.entries.clear();
         self.tags.clear();
         (self.to_review, self.unspaced, self.changed, self.components, self.uses) = (false, false, false, None, None);
+        self.off_list = None;
     }
 
     /// Whether nothing in the sidebar is selected but *All*.
     pub fn shows_all(&self) -> bool {
-        let own = self.to_review || self.unspaced || self.changed || self.components.is_some() || self.uses.is_some();
+        let own = self.to_review || self.unspaced || self.changed || self.components.is_some() || self.uses.is_some() || self.off_list.is_some();
         self.entries.is_empty() && self.tags.is_empty() && !own
     }
 }

@@ -61,6 +61,13 @@ The licence text of each bundled third-party file sits next to it, and the file 
   kMandarin, kTGHZ2013, kCantonese, kJapaneseOn, kJapaneseKun and kHangul. Tones are left out. Unicode License v3,
   Copyright (c) 1991-2026 Unicode, Inc. (LICENSE-Unicode.txt).
 
+  crates/cid-lists/data/cid-lists.bin, the numbers of the characters in the public character collections Japan1, GB1,
+  CNS1, Korea1, KR and Manga1, is made by `cargo run -p glyphcraft-han-data -- cid-lists` from the CMap resources
+  (https://github.com/adobe-type-tools/cmap-resources) at commit
+  f5cf3bca7fdfeaceb77aa82847e974f2306c20b4: cid2code.txt of each
+  collection and the identity CMaps of its supplements. BSD 3-Clause License, Copyright 1990-2023 Adobe
+  (LICENSE-cmap-resources.txt).
+
   crates/glyphdata/data/han-parts.bin, the components of Han characters with their pictures, is made by
   `cargo xtask han-parts` from the open data of CNS11643 (https://data.cns11643.gov.tw/opendata/): Properties.zip,
   version 20261228, and MapingTables.zip, version 20261028. It is not under the MIT or Apache licence. It carries the

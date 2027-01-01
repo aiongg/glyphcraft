@@ -484,6 +484,11 @@ impl Sheet {
         if self.values.show(ui, cx, hand, &answer.asked, entry) { Vec::new() } else { value(ui, cx, entry, cursor) }
     }
 
+    /// The rows under the character list of the font.
+    pub fn hint_values(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, name: f32) {
+        self.values.list.hint_values(ui, cx, hand, name);
+    }
+
     /// Chooses nothing, and copies and pastes for what `about` names.
     pub fn clipboard(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>) {
         self.keys(ui, cx, hand, about);

@@ -7,6 +7,7 @@ mod add_instances;
 mod axes;
 mod axis_mappings;
 mod carry;
+mod character_list;
 mod code;
 mod colors;
 mod entries;

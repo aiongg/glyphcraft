@@ -69,7 +69,7 @@ const STEM_WIDTH: f32 = 64.0;
 fn stem_rows_wide() -> f32 {
     size::control() + STEM_NAME + STEM_WIDTH + size::control() + 3.0 * gap::s()
 }
-const STEM_DRAWN: egui::Vec2 = egui::vec2(150.0, 112.0);
+pub const STEM_DRAWN: egui::Vec2 = egui::vec2(150.0, 112.0);
 
 /// A rule across the page and the name of what follows, with `add` at the right.
 pub fn part(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
@@ -93,20 +93,26 @@ fn when_in_hand(ui: &mut Ui, row: Rect, always: bool, add: impl FnOnce(&mut Ui))
 
 /// The letters of a text in a master, each with where it starts, how wide they are and how far down and up they reach, in
 /// font units. A font without any of them gives its first letter.
-struct Set {
-    glyphs: Vec<(String, f64)>,
-    width: f64,
-    reach: (f64, f64),
+pub struct Set {
+    pub glyphs: Vec<(String, f64)>,
+    pub width: f64,
+    pub reach: (f64, f64),
 }
 
-fn set(cx: &Cx<'_>, doc: &DocState, master: &str, text: &str) -> Set {
+pub fn set(cx: &Cx<'_>, doc: &DocState, master: &str, text: &str) -> Set {
     let font = &doc.font;
     let mut names: Vec<&str> = text.chars().filter_map(|letter| Some(font.encoded_glyph(u32::from(letter))?.name.as_str())).collect();
     if names.is_empty() {
         names.extend(page::letter_for(cx, doc, master, "H"));
     }
+    set_of(cx, doc, master, &names)
+}
+
+/// The glyphs `names` beside each other.
+pub fn set_of(cx: &Cx<'_>, doc: &DocState, master: &str, names: &[&str]) -> Set {
+    let font = &doc.font;
     let mut set = Set { glyphs: Vec::new(), width: 0.0, reach: (0.0, 0.0) };
-    for name in names {
+    for &name in names {
         let Some(layer) = font.glyph(name).and_then(|glyph| glyph.layer(master)) else { continue };
         if let Some(outline) = cx.letters.outline(doc, name, master).filter(|outline| !outline.elements().is_empty()) {
             let bounds = outline.bounding_box();
@@ -118,7 +124,7 @@ fn set(cx: &Cx<'_>, doc: &DocState, master: &str, text: &str) -> Set {
     set
 }
 
-fn paint(painter: &egui::Painter, cx: &Cx<'_>, doc: &DocState, master: &str, set: &Set, at: Pos2, scale: f32, ink: egui::Color32) {
+pub fn paint(painter: &egui::Painter, cx: &Cx<'_>, doc: &DocState, master: &str, set: &Set, at: Pos2, scale: f32, ink: egui::Color32) {
     for (name, x) in &set.glyphs {
         cx.letters.paint(painter, doc, name, master, at + vec2(*x as f32 * scale, 0.0), scale, ink);
     }

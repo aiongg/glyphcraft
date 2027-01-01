@@ -68,7 +68,7 @@ use crate::{CompileError, Compiled, HintingOptions, cff_hints, ot_round};
 const LISTED: usize = 5;
 
 /// The custom parameter that makes an export CID-keyed and names its character collection.
-pub const ROS_PARAM: &str = "ROS";
+pub const ROS_PARAM: &str = glyphcraft_model::cid::ROS_PARAM;
 
 /// The CMap files of a CID-keyed build, read by the caller, and the Macintosh subtable's ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

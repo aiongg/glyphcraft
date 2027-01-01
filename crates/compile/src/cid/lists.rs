@@ -14,7 +14,7 @@ use super::{CodeKind, cid_in_name, parse_cmap};
 /// In the font's user data: lists read from CMap files, by `Registry-Ordering`.
 pub const OWN_LISTS_KEY: &str = "com.glyphcraft.characterLists";
 /// The value of the `ROS` parameter that says: no character list, whatever the font has.
-pub const NONE: &str = "None";
+pub const NONE: &str = glyphcraft_model::cid::NO_ROS;
 /// What the name of a vertical form ends in.
 const VERTICAL: &str = ".vert";
 

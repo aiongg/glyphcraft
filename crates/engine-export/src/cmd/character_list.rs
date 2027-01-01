@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Character List",
             [],
             None,
-            "{instance?: index (default: the font), missing?: bool, groups?: bool, master?: id (default: the first)} the character list an OpenType font with PostScript outlines is numbered by (the parameter ROS, else what the font was opened with) → {list: \"Japan1\", \"Identity\" or null, ros: \"Registry-Ordering-Supplement\" or null, supplement, newest: the last supplement the list has or null, own: whether it came from a CMap file, problem: string or null, have: how many exported glyphs are on the list, of: how many there are; both null for Identity, lists: [{list, ros, newest}] the built-in ones, byScript: whether each script has hint values of its own}. missing: also missing: [names] of the exported glyphs not on the list. groups: also groups: [{group: \"Han\"|\"Kana\"|\"Hangul\"|\"Latin\"|\"Other\", glyphs: count, edited: bool, zones: [[position, size]], horizontalStems: [width], verticalStems: [width]}] for the master; what was not edited is measured",
+            "{instance?: index (default: the font), missing?: bool, groups?: bool, master?: id (default: the first)} the character list an OpenType font with PostScript outlines is numbered by (the parameter ROS, else what the font was opened with) → {list: \"Japan1\", \"Identity\" or null, ros: \"Registry-Ordering-Supplement\" or null, supplement, newest: the last supplement the list has or null, own: whether it came from a CMap file, problem: string or null, have: how many exported glyphs are on the list, of: how many there are; both null for Identity, lists: [{list, ros, newest}] the built-in ones, byScript: whether each script has hint values of its own}. missing: also missing: [names] of the exported glyphs not on the list. groups: also groups: [{group: \"Han\"|\"Kana\"|\"Hangul\"|\"Latin\"|\"Other\", glyphs: count, first: name of its first glyph, edited: bool, zones: [[position, size]], horizontalStems: [width], verticalStems: [width]}] for the master; what was not edited is measured",
             has_doc,
             read
         ),
@@ -159,6 +159,7 @@ fn group_rows(font: &Font, master: &str, data: &glyphcraft_model::glyphdata::Gly
         json!({
             "group": group.name(),
             "glyphs": names.len(),
+            "first": names.first(),
             "edited": own,
             "zones": found.zones.iter().map(|zone| [zone.pos, zone.size]).collect::<Vec<_>>(),
             "horizontalStems": found.stems_h,

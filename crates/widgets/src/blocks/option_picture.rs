@@ -13,6 +13,8 @@ pub enum OptionPicture {
     Overlap,
     /// Stems that lie between the pixels move onto them.
     Hint,
+    /// A character becomes its number in a list.
+    Number,
 }
 
 impl OptionPicture {
@@ -58,6 +60,21 @@ impl OptionPicture {
                 bar(49.0, 3.0, 54.0, 23.0);
                 bar(64.0, 3.0, 69.0, 23.0);
                 bar(54.0, 8.0, 64.0, 13.0);
+            }
+            OptionPicture::Number => {
+                let strokes: [[(f32, f32); 2]; 8] = [
+                    [(3.0, 9.0), (21.0, 9.0)],
+                    [(12.0, 3.0), (12.0, 23.0)],
+                    [(11.5, 9.5), (3.5, 18.0)],
+                    [(12.5, 9.5), (20.5, 18.0)],
+                    [(57.5, 6.5), (55.0, 20.0)],
+                    [(63.0, 6.5), (60.5, 20.0)],
+                    [(53.5, 11.0), (65.0, 11.0)],
+                    [(52.5, 15.5), (64.0, 15.5)],
+                ];
+                for [(x, y), (to_x, to_y)] in strokes {
+                    painter.line_segment([at(x, y), at(to_x, to_y)], Stroke::new(1.5, look.icon));
+                }
             }
         }
     }

@@ -19,7 +19,7 @@
 //! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports), a script before the number (`greek: 705`) kept; the UFO lengths without an entry (caret offsets, blue and stem lists, default and nominal widths); a UFO's `post` underline position | how a step works: grid and keyboard steps, the curve error, the units in one point |
 //! | the zones of Family Alignment Zones and TTFZones, the widths of TTFStems | their names, filters, alignments and deltas (pixels at a size) |
 //! | the control values of `cvt Table`, whole numbers whatever the grid | one that would leave the table's range, which is no length of the font |
-//! | the hinting values of a CID font's sub-fonts, by the same names as the parameters | |
+//! | the hinting values of a CID font's sub-fonts, by the same names as the parameters; the edited hint values of each script | |
 //! | the constants of the `MATH` table, the connectors of its glyph assemblies | its three percentages |
 //! | | numbers inside texts: feature code (reported when it has positions), Filter and PreFilter strings, the TrueType autohinter's options and control instructions ([`unscaled_texts`]), expressions of anchors and strokes |
 //!
@@ -50,7 +50,7 @@ use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::fc_keys::FORM_FOR;
 use glyphcraft_model::{
     Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, MetricsKeys, Params, RawShape, ShapeAttrs, Transform,
-    UserData, cid, guide_data, hint_place, metric, node_width,
+    UserData, cid, guide_data, hint_groups, hint_place, metric, node_width,
 };
 use glyphcraft_plist::{Number, Str, Value};
 use glyphcraft_spacing::{Field, Scope, parse_stored};
@@ -652,7 +652,7 @@ impl Scaler {
     }
 
     /// What the user data of a master or the font holds in font units: a UFO's `post` underline
-    /// position, the `MATH` constants and the hinting values of a CID font's sub-fonts.
+    /// position, the `MATH` constants, the hinting values of a CID font's sub-fonts and those of each script.
     fn font_data(&self, data: &mut UserData, what: &str) -> Result<(), ScaleError> {
         for (key, value) in &mut data.0.entries {
             match (key.as_str(), value) {
@@ -667,6 +667,14 @@ impl Scaler {
                         let Value::Dict(subfont) = subfont else { continue };
                         let Some(Value::Dict(private)) = subfont.get_mut("PrivateDict") else { continue };
                         for (_, v) in private.entries.iter_mut().filter(|(k, _)| is_length(k.as_str())) {
+                            self.number(v, what, 0)?;
+                        }
+                    }
+                }
+                (hint_groups::GROUP_VALUES_KEY, Value::Dict(groups)) => {
+                    for (_, group) in &mut groups.entries {
+                        let Value::Dict(values) = group else { continue };
+                        for (_, v) in &mut values.entries {
                             self.number(v, what, 0)?;
                         }
                     }

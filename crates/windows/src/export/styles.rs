@@ -24,6 +24,8 @@ pub struct Style {
     /// The name of the instance as the export takes it; empty for a font without instances.
     pub name: String,
     pub full: String,
+    /// The place of the instance in the font.
+    pub at: Option<usize>,
 }
 
 /// A variable font that can be exported.
@@ -52,12 +54,12 @@ pub fn styles(font: &Font) -> Vec<Style> {
     let full = |name: &str| format!("{} {name}", font.family_name).trim().to_owned();
     if !font.instances.iter().any(|one| one.kind.as_deref() != Some("variable")) {
         let master = font.masters.first().map(|master| master.name.as_str()).unwrap_or_default();
-        return vec![Style { key: key_of(None), name: String::new(), full: full(master) }];
+        return vec![Style { key: key_of(None), name: String::new(), full: full(master), at: None }];
     }
     let label = |at: usize, name: &str| if name.is_empty() { format!("#{at}") } else { name.to_owned() };
     exported(font)
         .filter(|(_, one)| one.makes_static_font())
-        .map(|(at, one)| Style { key: key_of(Some(at)), name: label(at, &one.name), full: full(&label(at, &one.name)) })
+        .map(|(at, one)| Style { key: key_of(Some(at)), name: label(at, &one.name), full: full(&label(at, &one.name)), at: Some(at) })
         .collect()
 }
 
