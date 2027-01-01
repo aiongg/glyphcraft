@@ -51,6 +51,10 @@ const MOST_LEAN: f64 = 0.5;
 const USUAL_DISTANCE: f64 = 2.5;
 /// Height of the bands in which upright strokes are compared, as a share of half the diagonal.
 const BAND: f64 = 0.03;
+/// Blocks along the longer side of a page, each judged alone for whether its letters are light, and how far the pixels of one differ
+/// that has nothing but the grain of the paper.
+const BLOCKS: usize = 16;
+const GRAIN: f64 = 10.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Settings {
@@ -58,8 +62,8 @@ pub struct Settings {
     pub angle: Option<f64>,
     /// Leave a page photographed at an angle as it is.
     pub keep_tilt: bool,
-    /// The letters are light on dark.
-    pub invert: bool,
+    /// Whether the letters are light on dark; `None` finds it ([`is_light_on_dark`]).
+    pub invert: Option<bool>,
 }
 
 /// Where a pixel of the page comes from in the scan. Both count from the top left, y down.
@@ -445,13 +449,49 @@ pub(crate) fn usual_flat(tilt: (f64, f64)) -> f64 {
     if tilt.hypot() > 0.03 { flatness(tilt, 0.0, USUAL_DISTANCE) } else { 1.0 }
 }
 
+/// Whether the letters of a dark page are lighter than what is around them. A page in a dim light is dark too, but its letters are darker
+/// still. Each block of the page has one vote, so that a table around the page doesn't decide.
+pub(crate) fn is_light_on_dark(scan: &Picture) -> bool {
+    if 2 * scan.ink.iter().filter(|ink| **ink > 127).count() <= scan.ink.len() {
+        return false;
+    }
+    let width = (scan.width as usize).max(1);
+    let side = width.max(scan.height as usize) / BLOCKS + 1;
+    let mut votes = 0.0;
+    for rows in scan.ink.chunks(width * side) {
+        for x in (0..width).step_by(side) {
+            let mut counts = [0_usize; 256];
+            let pixels = rows.chunks(width).filter_map(|row| row.get(x..(x + side).min(row.len()))).flatten();
+            pixels.for_each(|ink| counts.iter_mut().skip(usize::from(*ink)).take(1).for_each(|count| *count += 1));
+            let all: usize = counts.iter().sum();
+            let mut below = 0;
+            let paper = counts.iter().take_while(|count| {
+                below += **count;
+                2 * below < all
+            });
+            let paper = paper.count() as f64;
+            let apart = |ink: usize, count: usize| (ink as f64 - paper).powi(3) * count as f64;
+            let (mut darker, mut lighter) = (0.0, 0.0);
+            for (ink, count) in counts.into_iter().enumerate() {
+                let apart = apart(ink, count);
+                darker += apart.max(0.0);
+                lighter += (-apart).max(0.0);
+            }
+            if darker + lighter > GRAIN.powi(3) * all as f64 {
+                votes += (lighter - darker) / (darker + lighter);
+            }
+        }
+    }
+    votes > 0.0
+}
+
 /// The scan (ink as in [`Picture`]: 255 is black) as a straight page on even paper.
 pub fn page(scan: &Picture, settings: &Settings, cancel: &dyn Fn() -> bool) -> Result<Page, Error> {
     if settings.angle.is_some_and(|a| !(a.abs() <= 180.0)) {
         return Err(Error::BadSetting("the angle must be from -180 to 180 degrees"));
     }
     let inverted;
-    let scan = if settings.invert {
+    let scan = if settings.invert == Some(true) {
         inverted = Picture { ink: scan.ink.iter().map(|ink| 255 - ink).collect(), ..*scan };
         &inverted
     } else {
@@ -503,7 +543,7 @@ mod tests {
     /// How dark the places of a picture of 1000 × 1000 pixels are on its page. `ink` is the darkness at a pixel.
     fn on_page(ink: impl Fn(f64, f64) -> f64, places: &[(usize, usize)]) -> Vec<u8> {
         let pixels = (0..1_000_000).map(|i| (ink(f64::from(i % 1000), f64::from(i / 1000)) * 255.0) as u8).collect();
-        let still = Settings { angle: Some(0.0), keep_tilt: true, invert: false };
+        let still = Settings { angle: Some(0.0), keep_tilt: true, invert: None };
         let page = page(&Picture::new(1000, 1000, pixels).unwrap(), &still, &|| false).unwrap();
         places.iter().map(|&(x, y)| page.ink.ink[y * 1000 + x]).collect()
     }

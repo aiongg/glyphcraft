@@ -262,8 +262,8 @@ impl TracePages {
         }
         top += size::row(ROW);
         at(ui, row(top), "invert", |ui| {
-            if let Some(on) = check(ui, "Invert", now.0.invert) {
-                now.0.invert = on;
+            if let Some(on) = check(ui, "Invert", now.0.invert == Some(true)) {
+                now.0.invert = Some(on);
             }
         });
         if let Some(threshold) =

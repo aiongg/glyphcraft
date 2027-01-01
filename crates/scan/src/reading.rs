@@ -337,8 +337,7 @@ impl Reading {
         self.add_called(picture, None, page, ink, cancel)
     }
 
-    /// As [`Reading::add`], for a file called after a letter: the only letter on the page has that name. A dark page without
-    /// letters is read once more for light ones.
+    /// As [`Reading::add`], for a file called after a letter: the only letter on the page has that name.
     pub fn add_called(
         &mut self,
         picture: Picture,
@@ -355,11 +354,8 @@ impl Reading {
             let straight = Arc::new(progress::part(0.0, 0.3, || page::page(&picture, &page, cancel))?);
             progress::part(0.3, 0.95, || self.read(Arc::clone(&picture), Wanted { page, ink, called }, straight, cancel))
         };
-        let dark = || 2 * picture.ink.iter().filter(|ink| **ink > 127).count() > picture.ink.len();
-        let scan = match read(page) {
-            Err(Error::NoText) if !page.invert && dark() => read(page::Settings { invert: true, ..page })?,
-            scan => scan?,
-        };
+        let invert = page.invert.unwrap_or_else(|| page::is_light_on_dark(&picture));
+        let scan = read(page::Settings { invert: Some(invert), ..page })?;
         self.scans.push(scan);
         let n = self.scans.len() - 1;
         self.name_again(n, None);
@@ -920,7 +916,7 @@ impl Reading {
         if s.page.angle != 0.0 || s.page.tilt != (0.0, 0.0) {
             out.push(Step::Straighten(s.page.straighten()));
         }
-        if s.page_settings.invert {
+        if s.page_settings.invert == Some(true) {
             out.push(Step::Invert);
         }
         out.push(Step::EvenPaper);
@@ -1308,7 +1304,7 @@ mod tests {
                 let behind = drawn.behind.unwrap();
                 let back = behind.place.inverse();
                 let area = Rect::from_points(back * Point::new(0.0, 0.0), back * Point::new(f64::from(w), f64::from(h)));
-                let mut part = scan.part(&r.steps(0), behind.pivot, area, (w, h), GO_ON).unwrap();
+                let mut part = scan.part(&r.steps(0), behind.pivot, area, (w, h), &|| false).unwrap();
                 let mut lines: Vec<Vec<Point>> = Vec::new();
                 glyphcraft_geom::flatten(back * behind.mask, 0.1, |el| match el {
                     glyphcraft_geom::PathEl::MoveTo(p) => lines.push(vec![p]),
