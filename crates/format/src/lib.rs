@@ -127,6 +127,11 @@ pub fn save(font: &Font) -> Result<Vec<u8>, FormatError> {
 /// What was written before an error is part of a file: write to a file with [`write_atomic_with`]. `font` is assumed
 /// valid ([`Font::check`]).
 pub fn write_to(font: &Font, to: &mut dyn Write) -> Result<u64, FormatError> {
+    write_counted(font, to, &mut |_| ())
+}
+
+/// [`write_to`], telling `written` after every few glyphs how many more are out.
+pub fn write_counted(font: &Font, to: &mut dyn Write, written: &mut dyn FnMut(usize)) -> Result<u64, FormatError> {
     let least = glyph_parts::least_size(font);
     if least > MAX_BYTES {
         return Err(FormatError::TooLarge(least));
@@ -145,7 +150,7 @@ pub fn write_to(font: &Font, to: &mut dyn Write) -> Result<u64, FormatError> {
     }
     top.push_str("  \"font\": ");
     out.text(&top)?;
-    glyph_parts::write(font, &value, &mut |text| out.text(text))?;
+    glyph_parts::write(font, &value, &mut |text| out.text(text), written)?;
     out.text("\n}\n")?;
     out.finish()
 }
@@ -523,13 +528,14 @@ mod tests {
                 g.layers.extend(layer.clone());
                 font.glyphs.push(g);
             }
-            let mut parts = String::new();
+            let (mut parts, mut written) = (String::new(), 0);
             let rest = glyph_parts::rest(&font).unwrap();
-            glyph_parts::write(&font, &rest, &mut |text| {
+            let mut out = |text: &str| {
                 parts.push_str(text);
                 Ok(())
-            })
-            .unwrap();
+            };
+            glyph_parts::write(&font, &rest, &mut out, &mut |glyphs| written += glyphs).unwrap();
+            assert_eq!(written, count);
             let mut whole = String::new();
             layout::write(&mut whole, &serde_json::to_value(&font).unwrap(), 1);
             assert_eq!(parts, whole);

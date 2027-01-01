@@ -1790,8 +1790,9 @@ impl PreparedSave {
             }
             Body::Native(font) => {
                 check_single_native(path)?;
+                crate::work::plan(font.glyphs.len());
                 let bytes = glyphcraft_format::write_atomic_with(path, |out| {
-                    let bytes = glyphcraft_format::write_to(&font, out)?;
+                    let bytes = glyphcraft_format::write_counted(&font, out, &mut |glyphs| crate::work::advance(glyphs, "Saving"))?;
                     // The old file is still there.
                     crate::work::seal().map_err(|_| glyphcraft_format::FormatError::Io("the save was stopped".into()))?;
                     Ok(bytes)

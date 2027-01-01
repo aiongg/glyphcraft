@@ -102,7 +102,12 @@ fn text(font: &Font, glyphs: &[Arc<Glyph>]) -> Result<String, FormatError> {
 }
 
 /// Writes `font` as the value of the key `font`, piece by piece, to `out`. `rest` is what [`rest`] gave.
-pub fn write(font: &Font, rest: &Value, out: &mut dyn FnMut(&str) -> Result<(), FormatError>) -> Result<(), FormatError> {
+pub fn write(
+    font: &Font,
+    rest: &Value,
+    out: &mut dyn FnMut(&str) -> Result<(), FormatError>,
+    written: &mut dyn FnMut(usize),
+) -> Result<(), FormatError> {
     let no_glyphs = || FormatError::Encode("the font has no list of glyphs".into());
     let fields = rest.as_object().filter(|fields| fields.contains_key(GLYPHS)).ok_or_else(no_glyphs)?;
     let mut piece = String::from("{\n");
@@ -113,7 +118,7 @@ pub fn write(font: &Font, rest: &Value, out: &mut dyn FnMut(&str) -> Result<(), 
             piece.push_str("[\n");
             out(&piece)?;
             piece.clear();
-            glyphs(font, out)?;
+            glyphs(font, out, written)?;
             piece.push('\n');
             layout::indent(&mut piece, 2);
             piece.push(']');
@@ -127,18 +132,19 @@ pub fn write(font: &Font, rest: &Value, out: &mut dyn FnMut(&str) -> Result<(), 
     out(&piece)
 }
 
-fn glyphs(font: &Font, out: &mut dyn FnMut(&str) -> Result<(), FormatError>) -> Result<(), FormatError> {
+fn glyphs(font: &Font, out: &mut dyn FnMut(&str) -> Result<(), FormatError>, written: &mut dyn FnMut(usize)) -> Result<(), FormatError> {
     let all = font.glyphs.as_arcs();
     let jobs = runs(all.iter().map(|g| weight(g)), CHUNK, JOB_NODES);
     let mut first = true;
     for (run, _) in runs(jobs.iter().map(|(_, weight)| *weight), RUN_JOBS, RUN_NODES) {
         let jobs = jobs.get(run).unwrap_or_default();
         let done = map(jobs, || (), |(), _, (range, _)| text(font, all.get(range.clone()).unwrap_or_default())).map_err(stopped)?;
-        for text in done {
+        for (text, (range, _)) in done.into_iter().zip(jobs) {
             if !std::mem::take(&mut first) {
                 out(",\n")?;
             }
             out(&text)?;
+            written(range.len());
         }
     }
     Ok(())
