@@ -3,7 +3,6 @@
 //! it comes at once then, and otherwise after a second. What is typed in a field waits for the command, and so do Save,
 //! closing the font and quitting.
 
-use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use craft::host::Picked;
 use glyphcraft_kit::cx::SlowThen;
-use glyphcraft_kit::engine::beside::{self, BesideEnded};
+use glyphcraft_kit::engine::beside::{About, BesideEnded};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::{self, EngineError, work};
 use glyphcraft_kit::part::Live;
@@ -190,7 +189,7 @@ pub(crate) type AtWork = (Option<String>, Vec<String>);
 enum Way {
     /// It is done now. The engine refuses it if it changes the font.
     Now(Ask),
-    /// It may have been typed, and only the engine knows whether it changes the font: what it refuses is done after the command.
+    /// It was typed, and only the engine knows whether it changes the font: what it refuses is done after the command.
     Tries(Ask),
     /// It is done after the command.
     Waits,
@@ -219,11 +218,11 @@ enum Later {
         then: Done,
         done: Result<Value, EngineError>,
     },
-    /// What was typed. With the letters it may be about, and the one of them the command changed.
+    /// What was typed. With what it is about, and the one of that the command changed.
     Typed {
         whose: Whose,
         place: Place,
-        about: BTreeSet<String>,
+        about: About,
         lost: Option<String>,
         ask: Ask,
     },
@@ -250,12 +249,7 @@ impl Later {
     /// Notes whether a command that ended changed what was typed for.
     fn note_changes(&mut self, before: &Font, after: &Font) {
         if let Later::Typed { about, lost: lost @ None, .. } = self {
-            let same = |name: &&String| match (before.glyph(name), after.glyph(name)) {
-                (Some(old), Some(new)) => Arc::ptr_eq(old, new),
-                (None, None) => true,
-                _ => false,
-            };
-            *lost = about.iter().find(|name| !same(name)).cloned();
+            *lost = about.changed(before, after);
         }
     }
 }
@@ -328,9 +322,12 @@ impl App {
 
     /// Tells the parts of every window whether its font can be changed.
     fn mark_busy(&mut self) {
-        let session = &self.session;
+        let (session, later) = (&self.session, &self.works.later);
         for window in std::iter::once(&mut self.window).chain(&mut self.beside) {
-            window.stand.busy = window.font.is_some_and(|font| session.is_away(font));
+            // What waits is still to come when a drag in another font holds it up.
+            let waits = |font: u64| later.iter().any(|later| matches!(later, Later::Typed { .. }) && later.font() == Some(font));
+            window.stand.busy = window.font.is_some_and(|font| session.is_away(font) || waits(font));
+            window.stand.comes_again = false;
         }
     }
 
@@ -343,8 +340,7 @@ impl App {
     /// Runs the command `command` of the engine beside the window when `params` name so many glyphs that it can take long, and
     /// gives `then` the answer. `false` when it is to run as any other.
     pub(crate) fn begin_many(&mut self, command: &str, params: &Value, then: impl FnOnce(&mut App, Result<Value, EngineError>) + 'static) -> bool {
-        let many = params.get("glyphs").and_then(Value::as_array).is_some_and(|glyphs| glyphs.len() > MANY);
-        let Some(spec) = engine::find_command(command).filter(|spec| many && ON_MANY.contains(&spec.id)) else { return false };
+        let Some(spec) = on_many(command, params) else { return false };
         let (command, params) = (spec.id, params.clone());
         let run = Box::new(move |session: &mut engine::BaseSession| session.execute(command, &params));
         self.begin_work(Job { name: spec.label.to_owned(), command, several: false, counted: 1.0, run }, Box::new(then));
@@ -474,11 +470,24 @@ impl App {
         Place { front, letter, work: self.at_work() }
     }
 
+    /// `place` with the name its letter has now: a command can rename the one that is open.
+    fn renamed(&self, place: &Place) -> Place {
+        let mut place = place.clone();
+        let gone = |name: &String| self.doc().is_some_and(|doc| doc.font.glyph(name).is_none());
+        if let Some(old) = place.letter.take_if(|name| gone(name)) {
+            place.letter = self.desk_now().and_then(|desk| desk.front(place.front)).and_then(|tab| tab.open_letter()).map(str::to_owned);
+            if place.work.0.as_ref() == Some(&old) {
+                place.work.0.clone_from(&place.letter);
+            }
+        }
+        place
+    }
+
     /// Does `act` as if the window in hand still showed `place`, and goes back to what it shows. The selection `act` leaves in
     /// a tab is about the letter that was open there: another letter keeps its own. `stays`: a person who went on to another tab
     /// stays there, whatever `act` shows.
     fn at_place(&mut self, place: &Place, stays: bool, act: impl FnOnce(&mut App)) {
-        let now = self.place();
+        let (now, place) = (self.place(), &self.renamed(place));
         let act = |app: &mut App| {
             app.works.at_work = Some(place.work.clone());
             act(app);
@@ -600,10 +609,10 @@ impl App {
 
     /// Carries out what the parts of the window in hand asked for, in order.
     ///
-    /// While a command works on the font, three things decide about each ask. Would it change the font? For a command that is
-    /// read from its name, for work the engine says it when it refuses it. Was it typed? Then it waits for the command, and is
-    /// refused otherwise. What is it about? The glyphs its commands name: when the command changed one of them, what was typed is
-    /// left out.
+    /// While a command works on the font, three things decide about each ask. Was it typed? [`Ask::Typed`] says so; of a command
+    /// and of work it is known by the keys of the last frames. What was not typed is for the font as it is now. Would it change the
+    /// font? The engine says it when it refuses it: then it waits for the command. What is it about? The glyphs and the pairs
+    /// that its commands name, and those a typed ask says itself: when the command changed one of them, what was typed is left out.
     pub(crate) fn carry_out(&mut self, asks: Vec<Ask>) {
         let (mut waited, free) = (false, !self.is_busy(self.window.font));
         for ask in asks {
@@ -635,48 +644,79 @@ impl App {
     /// What becomes of `ask`, which is kept here when it waits. `waited`: one before it waits, and what it does to the window may
     /// come from that. `behind`: it was asked for together with the command that runs, to be done after it.
     fn way(&mut self, ask: Ask, waited: &mut bool, behind: bool) -> Way {
-        if !self.is_busy(self.window.font) || (!behind && !self.types()) {
+        let (says, busy) = (matches!(ask, Ask::Typed(..)), self.is_busy(self.window.font));
+        // A drag in another font holds up what was typed, too.
+        if !busy && says && !self.work_here() {
+            return Way::Tries(ask);
+        }
+        if !busy || !(behind || says || self.types()) {
             return Way::Now(ask);
         }
-        let about = match &ask {
-            Ask::Run(command, params) | Ask::Enter(_, command, params) if edits(command) => beside::named(params),
-            Ask::Work(_) | Ask::WorkThen(_) if !behind => return Way::Tries(ask),
-            Ask::Work(_) | Ask::WorkThen(_) | Ask::Slow(_) => BTreeSet::new(),
-            Ask::Desk(_) if *waited => BTreeSet::new(),
-            _ => return Way::Now(ask),
+        let changes = match &ask {
+            Ask::Run(command, _) | Ask::Enter(_, command, _) => edits(command),
+            Ask::Work(_) | Ask::WorkThen(_) | Ask::Typed(..) => true,
+            _ => false,
         };
+        if changes && !behind {
+            return Way::Tries(ask);
+        }
+        if !changes && !matches!(ask, Ask::Slow(_)) && !(*waited && matches!(ask, Ask::Desk(_))) {
+            return Way::Now(ask);
+        }
         *waited = true;
         // What follows a command is about what that made.
-        self.wait_with_typed(if behind { BTreeSet::new() } else { about }, ask);
+        self.wait_with_typed(About::default(), ask);
         if !behind {
             self.show_work(self.window.font);
         }
         Way::Waits
     }
 
-    fn wait_with_typed(&mut self, about: BTreeSet<String>, ask: Ask) {
+    fn wait_with_typed(&mut self, about: About, ask: Ask) {
         let (whose, place) = (self.whose(), self.place());
         self.works.later.push(Later::Typed { whose, place, about, lost: None, ask });
     }
 
-    /// Does work that may have been typed. When the engine refuses a part of it, the window is as before and all of it waits.
+    /// Does what was typed. When the engine refuses a part of it, the window is as before and all of it waits.
     fn try_typed(&mut self, ask: Ask, waited: &mut bool) {
+        let (mut about, mut large) = (About::default(), false);
         let again = match &ask {
+            Ask::Run(command, params) => {
+                (about, large) = (About::of(params), on_many(command, params).is_some());
+                Ask::Run(command, params.clone())
+            }
+            Ask::Enter(field, command, params) => {
+                about = About::of(params);
+                Ask::Enter(field.clone(), command, params.clone())
+            }
             Ask::Work(work) => Ask::Work(work.again()),
             Ask::WorkThen(work) => Ask::WorkThen(work.again()),
+            Ask::Typed(of, work) => {
+                about = of.clone();
+                Ask::Typed(of.clone(), work.again())
+            }
             _ => return self.carry_out_one(ask),
         };
-        // Another font is being changed: this one can't even be tried.
-        if !self.work_here() {
+        // Another font is being changed, so that this one can't even be tried, or it would run beside the window itself.
+        if !self.work_here() || large {
             *waited = true;
             self.show_work(self.window.font);
-            return self.wait_with_typed(BTreeSet::new(), again);
+            return self.wait_with_typed(about, again);
         }
         let (font, refused) = (self.window.font.unwrap_or(0), self.session.refused_away());
         let (desk, stand) = (self.desks.get(&font).cloned(), self.window.stand.clone());
-        self.session.take_refused_names();
-        self.carry_out_one(ask);
-        if self.session.refused_away() == refused {
+        self.session.take_refused_about();
+        self.window.stand.comes_again = true;
+        let tried = match ask {
+            // What follows it waits for itself.
+            Ask::WorkThen(work) => self.work_then(work),
+            ask => {
+                self.carry_out_one(ask);
+                self.session.refused_away() == refused
+            }
+        };
+        self.window.stand.comes_again = false;
+        if tried {
             return;
         }
         self.window.stand = stand;
@@ -684,7 +724,7 @@ impl App {
             self.desks.insert(font, desk);
         }
         *waited = true;
-        let about = self.session.take_refused_names();
+        about.append(self.session.take_refused_about());
         self.wait_with_typed(about, again);
     }
 
@@ -774,16 +814,31 @@ impl App {
                 }
             }
             None => {
-                self.saves.cancel(font, window);
+                if self.saves.cancel(font, window) {
+                    self.stay_after_save();
+                }
             }
         }
         self.ctx.request_repaint();
+    }
+
+    /// Closing a window or the app that only waited for saves is given up, as one of them was stopped or failed.
+    pub(crate) fn stay_after_save(&mut self) {
+        let mut leaving = std::mem::take(&mut self.works.leaving);
+        leaving.retain(|then| self.waits_for_work(*then));
+        self.works.leaving = leaving;
     }
 }
 
 /// Whether a command changes the font.
 pub(crate) fn edits(command: &str) -> bool {
     engine::find_command(command).is_some_and(|spec| spec.journal) && !engine::view_state::is_view_command(command)
+}
+
+/// The command `command` when it is to run beside the window, as `params` name so many glyphs that it can take long.
+fn on_many(command: &str, params: &Value) -> Option<&'static engine::CommandSpec> {
+    let many = params.get("glyphs").and_then(Value::as_array).is_some_and(|glyphs| glyphs.len() > MANY);
+    engine::find_command(command).filter(|spec| many && ON_MANY.contains(&spec.id))
 }
 
 /// That what was typed for these glyphs was left out.
@@ -851,7 +906,7 @@ mod tests {
     }
 
     /// Everything a part can ask for, and what becomes of it while a command works on the font: after typing, and after a click.
-    const ASKS: [(&str, fn(&Cx<'_>), Out, Out); 11] = [
+    const ASKS: [(&str, fn(&Cx<'_>), Out, Out); 12] = [
         ("a command", |cx| cx.run("glyph.setNote", typed("typed.one")), Out::Waits, Out::Refused),
         ("a field", |cx| cx.enter("note", "glyph.setNote", typed("typed.one")), Out::Waits, Out::Refused),
         ("work", |cx| cx.work(|s, _, _| s.execute("glyph.setNote", &typed("typed.one")).err().map(|e| plain(&e))), Out::Waits, Out::Refused),
@@ -874,6 +929,12 @@ mod tests {
             |cx| cx.work_then(|s, _, _| s.execute("glyph.setNote", &typed("typed.one")).is_ok(), |cx, done| cx.say(format!("done: {done}"))),
             Out::Waits,
             Out::Refused,
+        ),
+        (
+            "what a field gives after a pause",
+            |cx| cx.typed(About::glyphs(["typed.one"]), |s, _, _| s.begin("Typed").err().map(|e| plain(&e))),
+            Out::Waits,
+            Out::Waits,
         ),
         (
             "a setting",
@@ -901,7 +962,7 @@ mod tests {
             match app.works.later.pop() {
                 Some(Later::Typed { about, .. }) => {
                     assert!(app.window.stand.picked == picked, "the window went on without the change");
-                    assert!(about.is_empty() || about.contains("typed.one"), "{about:?}");
+                    assert!(about.is_empty() || about == About::glyphs(["typed.one"]), "{about:?}");
                     Out::Waits
                 }
                 Some(_) => panic!("something else waits"),
@@ -909,6 +970,8 @@ mod tests {
                 None => Out::Done,
             }
         };
+        app.with_cx(|cx| cx.run("settings.set", json!({"id": "appearance.mode", "value": "light"})));
+        assert!(app.works.later.is_empty(), "a setting is no change of the font");
         for (name, ask, after_typing, after_click) in ASKS {
             assert_eq!((out(&mut app, ask, true), out(&mut app, ask, false)), (after_typing, after_click), "{name}");
             assert!(!app.window.say.starts_with("done") && !app.window.say.contains("running"), "{name}: {}", app.window.say);
@@ -939,8 +1002,8 @@ mod tests {
     fn what_was_typed_before_a_drag_waits_and_the_drag_does_not() {
         let (mut app, _, go) = busy();
         app.window.typed_lately = crate::finishing::TYPED;
-        for (name, ask, _, _) in ASKS.iter().take(5) {
-            for (gave, waits) in [(false, 1), (true, 0)] {
+        for (name, ask, _, after_click) in ASKS.iter().take(6) {
+            for (gave, waits) in [(false, 1), (true, usize::from(*after_click == Out::Waits))] {
                 let asks = std::cell::RefCell::default();
                 let none = glyphcraft_kit::Desk::default();
                 ask(&Cx::new(app.doc(), &none, &app.window.stand, &app.letters, &asks, crate::dialog::given));

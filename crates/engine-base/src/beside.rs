@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, side_group};
 use serde_json::Value;
 
 use crate::cmd::CommandSpec;
@@ -195,16 +195,15 @@ impl Session {
         self.refused_away
     }
 
-    /// Keeps which glyphs a refused command was about.
+    /// Keeps what a refused command was about.
     pub(crate) fn note_refused(&mut self, params: &Value) {
-        let Session { docs, away, refused_names, .. } = self;
-        let has = |name: &String| docs.iter().any(|doc| away.contains(&doc.id) && doc.font.glyph(name).is_some());
-        refused_names.extend(named(params).into_iter().filter(has));
+        self.refused_about.add(params);
     }
 
-    /// The glyphs that commands named which were refused as [`Session::refused_away`] counts, since the last call.
-    pub fn take_refused_names(&mut self) -> BTreeSet<String> {
-        std::mem::take(&mut self.refused_names)
+    /// What those commands were about that were refused as [`Session::refused_away`] counts, since the last call. Work that stops
+    /// at the first refusal says nothing of its later commands.
+    pub fn take_refused_about(&mut self) -> About {
+        std::mem::take(&mut self.refused_about)
     }
 
     /// Refuses `spec` before it starts where it would save, close or take back a document that is away.
@@ -232,23 +231,93 @@ impl Session {
     }
 }
 
-/// How deep [`named`] looks into steps of steps.
+/// How deep [`About::of`] looks into steps of steps.
 const STEPS_DEEP: usize = 4;
 
-/// The glyphs the parameters of a command name, those of its steps too.
-pub fn named(params: &Value) -> BTreeSet<String> {
-    named_in(params, STEPS_DEEP)
+/// What a change is about: when something else changed the same meanwhile, the change was meant for what isn't there any more.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct About {
+    glyphs: BTreeSet<String>,
+    /// Kerning pairs: the two sides as commands name them, and the master, if it is about one.
+    pairs: BTreeSet<(String, String, Option<String>)>,
 }
 
-fn named_in(params: &Value, deep: usize) -> BTreeSet<String> {
-    let one = ["glyph", "name"].iter().filter_map(|key| params.get(key)?.as_str());
-    let of = |key: &str| params.get(key).and_then(Value::as_array).into_iter().flatten();
-    let mut names: BTreeSet<String> = one.chain(of("glyphs").filter_map(Value::as_str)).map(str::to_owned).collect();
-    let Some(deeper) = deep.checked_sub(1) else { return names };
-    for step in of("steps").filter_map(|step| step.get("params")) {
-        names.append(&mut named_in(step, deeper));
+impl About {
+    pub fn glyphs<S: Into<String>>(names: impl IntoIterator<Item = S>) -> About {
+        About { glyphs: names.into_iter().map(Into::into).collect(), ..About::default() }
     }
-    names
+
+    /// What the parameters of a command say, those of its steps too. Only the keys that always stand for glyphs count: a `name` can
+    /// be that of a feature, a layer or an anchor.
+    pub fn of(params: &Value) -> About {
+        let mut about = About::default();
+        about.add(params);
+        about
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.glyphs.is_empty() && self.pairs.is_empty()
+    }
+
+    pub fn append(&mut self, mut other: About) {
+        self.glyphs.append(&mut other.glyphs);
+        self.pairs.append(&mut other.pairs);
+    }
+
+    fn add(&mut self, params: &Value) {
+        self.add_in(params, STEPS_DEEP);
+    }
+
+    fn add_in(&mut self, params: &Value, deep: usize) {
+        let of = |key: &str| params.get(key).and_then(Value::as_array).into_iter().flatten();
+        let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+        self.glyphs.extend(text(params, "glyph"));
+        self.glyphs.extend(of("glyphs").filter_map(Value::as_str).map(str::to_owned));
+        let master = text(params, "master");
+        let pair = |value: &Value| Some((text(value, "left")?, text(value, "right")?, master.clone()));
+        self.pairs.extend(std::iter::once(params).chain(of("pairs")).filter_map(pair));
+        if let Some(deeper) = deep.checked_sub(1) {
+            of("steps").filter_map(|step| step.get("params")).for_each(|params| self.add_in(params, deeper));
+        }
+    }
+
+    /// The first of it that `after` has otherwise than `before`, by its name.
+    pub fn changed(&self, before: &Font, after: &Font) -> Option<String> {
+        let same = |name: &&String| match (before.glyph(name), after.glyph(name)) {
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (None, None) => true,
+            _ => false,
+        };
+        if let Some(name) = self.glyphs.iter().find(|name| !same(name)) {
+            return Some(name.clone());
+        }
+        if Arc::ptr_eq(&before.kerning, &after.kerning) {
+            return None;
+        }
+        let same = |(left, right, master): &&(String, String, Option<String>)| {
+            kerned(before, left, right, master.as_deref()) == kerned(after, left, right, master.as_deref())
+        };
+        self.pairs.iter().find(|pair| !same(pair)).map(|(left, right, _)| format!("{left} {right}"))
+    }
+}
+
+/// The values a pair has in the tables of the font, by the direction and the master.
+fn kerned<'a>(font: &'a Font, left: &str, right: &str, master: Option<&str>) -> Vec<(usize, &'a str, f64)> {
+    let mut out = Vec::new();
+    for (at, table) in [&font.kerning.ltr, &font.kerning.rtl, &font.kerning.vertical].into_iter().enumerate() {
+        for of in table.0.iter().filter(|of| master.is_none_or(|master| of.master == master)) {
+            for first in of.firsts.iter().filter(|first| is_side(&first.first, left)) {
+                let values = first.seconds.iter().filter(|(second, _)| is_side(second, right));
+                out.extend(values.map(|(_, value)| (at, of.master.as_str(), *value)));
+            }
+        }
+    }
+    out
+}
+
+/// Whether the side a font stores is the one a command calls `name`, which is `@A` for a group.
+fn is_side(stored: &str, name: &str) -> bool {
+    stored == name || name.strip_prefix('@').is_some_and(|group| side_group(stored) == Some(group))
 }
 
 /// Whether `now` has the font, the steps and the included files that `old` has.

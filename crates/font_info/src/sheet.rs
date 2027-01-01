@@ -12,6 +12,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _};
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{check, clip_free, fresh, icon_button, no_cut, pick, words};
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::beside::About;
 use glyphcraft_kit::message::sign_at;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::fields::{Cursor, Line, Num, SEVERAL};
@@ -50,9 +51,17 @@ impl Hand {
     /// where a command needs the answer of the one before.
     pub fn work(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<(), String> + Clone + 'static) {
         let said = Rc::clone(&self.0);
-        cx.work(move |session, _, _| {
-            *said.borrow_mut() = Said { words: work(session).err().unwrap_or_default(), done: false };
-            None
+        cx.work(move |session, _, _| keep(&said, session, |session| Said { words: work(session).err().unwrap_or_default(), done: false }));
+    }
+
+    /// Runs a command for a text that is given later than it was typed, after a pause or when the page goes.
+    pub fn typed(&self, cx: &Cx<'_>, command: &'static str, params: Value) {
+        let said = Rc::clone(&self.0);
+        cx.typed(About::of(&params), move |session, _, _| {
+            keep(&said, session, |session| {
+                let words = session.execute(command, &params).err().map(|e| glyphcraft_kit::plain(&e)).unwrap_or_default();
+                Said { words, done: false }
+            })
         });
     }
 
@@ -67,11 +76,10 @@ impl Hand {
     pub fn work_and_tell(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<String, String> + Clone + 'static) {
         let said = Rc::clone(&self.0);
         cx.work(move |session, _, _| {
-            *said.borrow_mut() = match work(session) {
+            keep(&said, session, |session| match work(session) {
                 Ok(words) => Said { words, done: true },
                 Err(words) => Said { words, done: false },
-            };
-            None
+            })
         });
     }
 
@@ -93,6 +101,16 @@ impl Hand {
     pub fn clear(&self) {
         *self.0.borrow_mut() = Said::default();
     }
+}
+
+/// Keeps what `work` says. What is refused because a command works on the font says nothing: the message of that command does.
+fn keep(said: &RefCell<Said>, session: &mut Session, work: impl FnOnce(&mut Session) -> Said) -> Option<String> {
+    let refused = session.refused_away();
+    let words = work(session);
+    if session.refused_away() == refused {
+        *said.borrow_mut() = words;
+    }
+    None
 }
 
 /// Several commands as one change: one step of Undo called `label`, and the engine looks over the font once for all of them.

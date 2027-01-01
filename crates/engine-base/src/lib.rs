@@ -776,8 +776,8 @@ pub struct Session {
     /// The documents a command works on a copy of ([`beside`]), and how often a change of one was refused.
     away: Vec<u64>,
     refused_away: u64,
-    /// The glyphs of such a document that the refused commands named.
-    refused_names: std::collections::BTreeSet<String>,
+    /// What the refused commands were about.
+    refused_about: beside::About,
     /// A command that builds characters runs ([`proposals`]).
     proposing: bool,
     /// The shapes that are not to be seen (`view.setShapeHidden`). A view setting: no file and no export knows of it.

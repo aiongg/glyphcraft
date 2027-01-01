@@ -261,6 +261,7 @@ impl App {
             if let Err(e) = result {
                 // Whoever wanted to leave has to see it first.
                 if self.saves.stay() {
+                    self.stay_after_save();
                     self.bring(window);
                 }
                 self.not_saved(window, e);

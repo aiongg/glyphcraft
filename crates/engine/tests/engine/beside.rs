@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use glyphcraft_engine::beside::About;
 use glyphcraft_engine::save_beside::SaveRun;
 use glyphcraft_engine::{EngineError, Session, work};
 use serde_json::{Value, json};
@@ -91,10 +92,10 @@ fn a_font_a_command_works_on_takes_no_change() {
     assert!(!path.exists());
     assert!(s.begin("Drag").is_err() && s.begin_beside(COMMAND).is_err());
     assert!(s.refused_away() > refused);
-    s.take_refused_names();
+    s.take_refused_about();
     let about = json!({ "steps": [{ "command": "glyph.setNote", "params": { "glyph": "before", "note": "typed" } }] });
     assert!(s.execute("command.batch", &about).is_err());
-    assert_eq!(s.take_refused_names().into_iter().collect::<Vec<_>>(), ["before"], "what the refused change was about");
+    assert_eq!(s.take_refused_about(), About::glyphs(["before"]), "what the refused change was about");
     s.execute("document.activate", &json!({ "index": 1 })).unwrap();
     s.execute("glyph.newGlyph", &json!({ "name": "other" })).unwrap();
 
@@ -125,4 +126,31 @@ fn a_save_that_ends_after_a_command_keeps_both() {
     s.execute("file.save", &json!({})).unwrap();
     assert!(!s.active().unwrap().modified());
     std::fs::remove_file(&path).unwrap();
+}
+
+/// What was typed is left out when the glyph or the pair it was for was changed meanwhile, and only then: a feature, a layer or an
+/// anchor can have the name of a glyph.
+#[test]
+fn what_was_typed_is_about_its_glyphs_and_pairs() {
+    let mut s = with_glyph();
+    s.execute("glyph.newGlyph", &json!({ "name": "zero" })).unwrap();
+    let master = s.font().unwrap().masters[0].id.clone();
+    let before = Arc::clone(&s.active().unwrap().font);
+    s.execute("glyph.setNote", &json!({ "glyph": "zero", "note": "made" })).unwrap();
+    s.execute("kerning.setPair", &json!({ "left": "before", "right": "zero", "value": -20, "master": master })).unwrap();
+    let after = Arc::clone(&s.active().unwrap().font);
+    for (params, changed) in [
+        (json!({ "kind": "feature", "index": 0, "name": "zero", "code": "sub a by b;" }), None),
+        (json!({ "glyph": "before", "layer": master, "name": "zero" }), None),
+        (json!({ "glyph": "zero", "value": 1 }), Some("zero")),
+        (json!({ "glyphs": ["before", "zero"], "value": 1 }), Some("zero")),
+        (json!({ "steps": [{ "command": "glyph.setNote", "params": { "glyph": "zero" } }] }), Some("zero")),
+        (json!({ "left": "before", "right": "zero", "master": master, "value": 1 }), Some("before zero")),
+        (json!({ "pairs": [{ "left": "before", "right": "zero" }], "master": master, "value": 1 }), Some("before zero")),
+        (json!({ "left": "@before", "right": "zero", "master": master, "value": 1 }), None),
+        (json!({ "left": "before", "right": "before", "master": master, "value": 1 }), None),
+        (json!({ "left": true, "right": true }), None),
+    ] {
+        assert_eq!(About::of(&params).changed(&before, &after).as_deref(), changed, "{params}");
+    }
 }

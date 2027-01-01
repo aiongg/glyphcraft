@@ -771,7 +771,7 @@ impl Gaps {
         match entered {
             Some(Some(to)) if to.is_finite() => {
                 let (target, base) = (target.clone(), cell.value.unwrap_or(0.0));
-                page.cx.work(move |session, _, _| {
+                page.cx.typed(target.about(), move |session, _, _| {
                     let mut live = Live::default();
                     live.show(session, &target, (base, to), false).or_else(|| live.keep(session, &target))
                 });

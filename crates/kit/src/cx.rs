@@ -6,6 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use glyphcraft_engine::beside::About;
 use glyphcraft_engine::model::Font;
 use glyphcraft_engine::{BaseSession, DocState, EngineError, Session};
 use glyphcraft_state::{Caret, Desk, Place, Stand, Tab, Tool};
@@ -35,6 +36,8 @@ pub enum Ask {
     DeskOf(u64, DeskAsk),
     /// Works with the session itself, for what is more than one command. Gives what to say, if anything.
     Work(Box<dyn Again<Option<String>>>),
+    /// The same for what was typed, with what it is about ([`Cx::typed`]).
+    Typed(About, Box<dyn Again<Option<String>>>),
     /// The same for what changes no font ([`Cx::look`]).
     Look(WorkAsk),
     /// The same for what the pointer does to a drawing ([`Cx::hand`]).
@@ -451,6 +454,13 @@ impl<'a> Cx<'a> {
     /// what was typed is done once more after it: nothing in `work` may count on being done once.
     pub fn work(&self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + Clone + 'static) {
         self.ask(Ask::Work(Box::new(work)));
+    }
+
+    /// Works as [`Cx::work`] for what was typed, where the window can't tell that by itself: it is given later than it was typed,
+    /// or begins with something else than a command that names its glyphs. `about` says what it is for: when a command beside the
+    /// window changes that, what was typed is left out and the window says so.
+    pub fn typed(&self, about: About, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + Clone + 'static) {
+        self.ask(Ask::Typed(about, Box::new(work)));
     }
 
     /// Works as [`Cx::work`] where that changes no font, such as a question to the engine: it doesn't wait for a command that

@@ -16,6 +16,7 @@ use craft::ui::shell::app::{AppSpec, ShellApp};
 use craft::ui::shell::embed::CloseDecision;
 use craft_ext::ui::shell::app::WindowApp;
 use egui::{Color32, Ui};
+use glyphcraft_kit::cx::{Again, Then as Next};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::font_changes::ChangeKind;
 use glyphcraft_kit::engine::settings::UserSettings;
@@ -508,8 +509,8 @@ impl App {
     /// Carries out what was asked for while the icon of a number field is dragged: the changes of the font are shown as previews,
     /// each in place of the one before, and are one step of Undo at the end. A number that is back at its start changes nothing.
     pub(crate) fn carry_out_drag(&mut self, step: scrub::Step, asks: Vec<Ask>) {
-        // What was typed is entered by the press that begins a drag, and comes before that gives a number.
-        if self.is_busy(self.window.font) && !step.gave && self.types() {
+        // What was typed is entered by the press that begins a drag, and comes before that gives a number: it is no part of the drag.
+        if !step.gave && self.scrubbed.is_none() && self.held.is_none() {
             self.carry_out(asks);
         } else {
             self.carry_out_dragged(step, asks);
@@ -553,7 +554,11 @@ impl App {
         }
         // A drag is no typing: what it asks of a font a command works on is refused.
         for ask in others {
-            self.act("a step of a drag", |app| app.carry_out_one(ask));
+            if matches!(ask, Ask::Typed(..)) {
+                self.carry_out(vec![ask]);
+            } else {
+                self.act("a step of a drag", |app| app.carry_out_one(ask));
+            }
         }
     }
 
@@ -605,7 +610,7 @@ impl App {
             return self.show_work(self.window.font);
         }
         // While a drag runs in the window of another font, a command would change that font.
-        if matches!(ask, Ask::Live(_) | Ask::Work(_) | Ask::Look(_) | Ask::Hand(_) | Ask::WorkThen(_)) && !self.work_here() {
+        if matches!(ask, Ask::Live(_) | Ask::Work(_) | Ask::Typed(..) | Ask::Look(_) | Ask::Hand(_) | Ask::WorkThen(_)) && !self.work_here() {
             log::debug!("dropped a change: another font is being changed");
             return;
         }
@@ -650,7 +655,7 @@ impl App {
                     change(self.desks.entry(font).or_default(), &mut window.stand);
                 }
             }
-            Ask::Work(work) => self.work(|session, desk, stand| work.run(session, desk, stand)),
+            Ask::Work(work) | Ask::Typed(_, work) => self.work(|session, desk, stand| work.run(session, desk, stand)),
             Ask::Look(work) | Ask::Hand(work) => self.work(work),
             Ask::Pick(pick, then) => self.pick_for_part(pick, then),
             Ask::PickFiles(pick, then) => self.pick_files_for_part(pick, then),
@@ -680,14 +685,7 @@ impl App {
                 };
             }
             Ask::WorkThen(work) => {
-                let refused = self.session.refused_away();
-                let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
-                let then = work.run(&mut self.session, desk, &mut self.window.stand);
-                self.note_opened(self.window.font);
-                self.follow_changes();
-                if self.session.refused_away() == refused {
-                    self.with_cx(then);
-                }
+                self.work_then(work);
             }
             Ask::PickFolderThen(title, then) => self.pick_folder_then(title, then),
             Ask::OpenPage(address) => self.ctx.open_url(egui::OpenUrl::new_tab(address)),
@@ -702,6 +700,21 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Does `work`, then what it gives. `false` when the engine refused a part of it because of a command that works on the font:
+    /// nothing follows then.
+    pub(crate) fn work_then(&mut self, work: Box<dyn Again<Next>>) -> bool {
+        let refused = self.session.refused_away();
+        let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
+        let then = work.run(&mut self.session, desk, &mut self.window.stand);
+        self.note_opened(self.window.font);
+        self.follow_changes();
+        let done = self.session.refused_away() == refused;
+        if done {
+            self.with_cx(then);
+        }
+        done
     }
 
     fn work(&mut self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String>) {

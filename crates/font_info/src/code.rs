@@ -49,6 +49,7 @@ pub struct Fault {
 }
 
 /// What stands in the field.
+#[derive(Clone, Copy)]
 pub struct Shown<'a> {
     pub key: &'a Key,
     pub code: &'a str,
@@ -94,6 +95,9 @@ struct Go {
 #[derive(Default)]
 pub struct Code {
     typed: Option<Typed>,
+    /// What was given to the font last, for each entry or file: it stands in the field until the font has it, which a command can
+    /// hold up.
+    given: Vec<(Key, bool, String)>,
     change: Option<Change>,
     /// The list of names that fit at the cursor.
     suggest: Suggest,
@@ -125,12 +129,14 @@ impl Code {
     /// Gives the font what was typed. Call it before anything else changes the entries.
     pub fn save(&mut self, cx: &Cx<'_>, hand: &Hand) {
         if let Some(Typed { font, key, text, file, .. }) = self.typed.take() {
+            self.given.retain(|(of, in_file, _)| (of, *in_file) != (&key, file.is_some()));
+            self.given.push((key.clone(), file.is_some(), text.clone()));
             match file {
                 Some(version) => {
                     let params = json!({"include": key.name, "code": text, "version": version, "document": font});
-                    hand.run(cx, "font.features.setIncluded", params);
+                    hand.typed(cx, "font.features.setIncluded", params);
                 }
-                None => hand.run(cx, "font.features.setCode", key.with(&[("code", json!(text)), ("document", json!(font))])),
+                None => hand.typed(cx, "font.features.setCode", key.with(&[("code", json!(text)), ("document", json!(font))])),
             }
         }
     }
@@ -156,6 +162,15 @@ impl Code {
         if self.typed.as_ref().is_some_and(|typed| typed.key != *shown.key || typed.file.is_some() != shown.file.is_some()) {
             self.save(cx, hand);
         }
+        if !cx.stand.busy {
+            self.given.clear();
+        }
+        let given = self.given.iter().find(|(key, in_file, _)| (key, *in_file) == (shown.key, shown.file.is_some())).map(|(_, _, text)| text.clone());
+        let shown = match given.as_deref().filter(|given| *given != shown.code) {
+            // What was found is about the code the font has.
+            Some(code) => &Shown { code, faults: &[], found: &[], ..*shown },
+            None => shown,
+        };
         let mut fix = None;
         ScrollArea::vertical().id_salt(("code", shown.key)).auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
             fix = self.field(ui, cx, hand, shown, height);

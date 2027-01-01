@@ -45,7 +45,7 @@ pub type Coming = Rc<RefCell<Vec<Came>>>;
 /// Runs one command, or several as one step, for the row `key`.
 pub fn run(cx: &Cx<'_>, coming: &Coming, key: Key, label: &'static str, mut steps: Vec<Value>, restore: Option<Draft>) {
     let coming = Rc::clone(coming);
-    cx.work(move |session, _, _| {
+    cx.work(move |session, _, stand| {
         let several = steps.len() > 1;
         let (command, params) = if several {
             ("command.batch".to_owned(), json!({"label": label, "steps": steps}))
@@ -54,7 +54,12 @@ pub fn run(cx: &Cx<'_>, coming: &Coming, key: Key, label: &'static str, mut step
             (step.get("command")?.as_str()?.to_owned(), step.get("params")?.clone())
         };
         let before = session.active().map(newest);
+        let refused = session.refused_away();
         let done = session.execute(&command, &params);
+        // Nothing came of it yet.
+        if stand.comes_again && session.refused_away() != refused {
+            return None;
+        }
         let made = session.active().map(newest).filter(|made| before != Some(*made));
         let said = match done {
             Ok(reply) => {
