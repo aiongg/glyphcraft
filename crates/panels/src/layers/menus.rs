@@ -86,6 +86,7 @@ pub(super) fn row(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>,
             }
         }),
         (Key::Picture(place), What::Picture(image)) => context_menu(ui, on, MENU, |ui| {
+            // *Trace Image* finds a picture by its layer alone, which doesn't name one on the background side of a drawing.
             if !place.background && menu_row(ui, "Trace\u{2026}", true) {
                 // Its layer tells which picture is meant. The outline of one in a background goes into the drawing in front.
                 act::click(panel, cx, here, line, egui::Modifiers::NONE);

@@ -125,6 +125,24 @@ fn a_node_over_the_image_wins_and_a_locked_or_hidden_image_takes_nothing() {
 }
 
 #[test]
+fn a_locked_image_that_was_selected_by_its_row_takes_no_change() {
+    let mut shell = Shell::new((300.0, 0.0));
+    if let Some(image) = shell.image.as_mut() {
+        image.geom.locked = true;
+    }
+    shell.handles.select_image();
+    shell.with(|handles, cx| handles.sync(cx));
+    assert!(shell.handles.image_selected());
+    for key in [Key::Delete, Key::Left] {
+        assert!(shell.with(|handles, cx| handles.key(cx, "select", &KeyEvent::press(key, NONE), false)).is_none());
+    }
+    shell.drag("rotate", (350.0, 50.0), (370.0, 90.0), NONE);
+    shell.drag("select", (500.0, 100.0), (550.0, 100.0), NONE);
+    assert_eq!(shell.last_preview(), None, "{:?}", shell.actions);
+    assert!(!shell.handles.image_selected(), "a click with the Select tool lets go of it");
+}
+
+#[test]
 fn ctrl_alt_on_a_knob_of_the_selected_image_crops_it() {
     let mut shell = Shell::new((300.0, 0.0));
     shell.settings.bounding_box = true;

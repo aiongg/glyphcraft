@@ -1,6 +1,8 @@
 //! 19.2.2 Fields of the selection: place and size about one of nine points, angle and slant, flip, align, and what only this
 //! kind of thing has. What doesn't apply is gray and keeps its place. With ⌥ a change counts in all masters, but in a drag on an
 //! icon ⌥ makes the steps finer.
+//!
+//! For the picture behind the letter they are about the frame around what shows of it, in the open drawing alone.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -11,8 +13,12 @@ use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::scrub;
+use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Cx, NoteKind, Now, Part, RowDef, RowState, Tool, Ui, Value, json, plain, size};
+use glyphcraft_tools::bbox::BoxPoint;
+use glyphcraft_tools::image::{Entered, ImageGeom};
 use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
+use glyphcraft_widgets::adjustments;
 use glyphcraft_widgets::fields::{Line, Num, above_zero, not_zero};
 use glyphcraft_widgets::handle::Handle;
 use glyphcraft_widgets::linked::{Linked, To};
@@ -116,6 +122,7 @@ const UPRIGHT: [Press; 3] = [
 pub struct Selection {
     asked: Asked,
     component: Asked,
+    picture: Asked,
     hint: Hint,
     /// The search for another glyph of a component.
     finder: RefCell<NameButton>,
@@ -254,6 +261,46 @@ impl Kind {
     }
 }
 
+/// The selected picture behind the letter.
+struct Picture {
+    at: PictureAt,
+    geom: ImageGeom,
+    /// The point of its frame that X and Y are the place of.
+    about: BoxPoint,
+    /// Neither it nor its letter is locked.
+    open: bool,
+}
+
+impl Picture {
+    /// The one that is selected, once it is known how large its file is.
+    fn of(ui: &Ui, cx: &Cx<'_>, file: &Asked, about: &str) -> Option<Picture> {
+        let alone = cx.stand.picture && cx.tab()?.selection.is_empty() && !cx.in_mask();
+        if !alone || matches!(cx.tool(), Tool::Text | Tool::Note) {
+            return None;
+        }
+        let at = PictureAt { glyph: cx.letter()?.to_owned(), layer: cx.layer()?.to_owned(), background: cx.in_background() };
+        let (_, image) = adjustments::picture(cx, &at)?;
+        let question = adjustments::of(&at, json!({}));
+        let answer = file.get(ui, cx, "image.getInfo", &question).filter(|answer| *answer.asked == question)?;
+        let told = &answer.value["image"];
+        // An SVG has no pixels, and a sheared picture is told without its size in the letter.
+        let side = |shown: &str, scale: usize, pixels: &str| {
+            let own = told[shown].as_f64().zip(told["scale"][scale].as_f64()).map(|(shown, scale)| shown / scale.abs());
+            own.or_else(|| told[pixels].as_f64())
+        };
+        let geom = ImageGeom::new(image, side("width", 0, "pixelWidth").zip(side("height", 1, "pixelHeight")));
+        let open = !image.locked && cx.font()?.glyph(&at.glyph).is_some_and(|glyph| !glyph.info.locked);
+        Some(Picture { at, geom, about: BoxPoint::parse(about)?, open })
+    }
+
+    fn set(&self, cx: &Cx<'_>, entered: Entered) {
+        let target = adjustments::of(&self.at, json!({}));
+        if let Some(change) = target.as_object().and_then(|target| self.geom.entered(entered, self.about, target)) {
+            run(cx, "image.setTransform", change.params, json!({}));
+        }
+    }
+}
+
 impl Part for Selection {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         if self.hint.show(ui, cx) {
@@ -286,17 +333,19 @@ impl Part for Selection {
             }
             _ => None,
         };
+        let picture = Picture::of(ui, cx, &self.picture, about);
         let shown = Shown {
             cx,
             asked,
             shown: answer.as_ref().and_then(|answer| answer.get("selection")).unwrap_or(&Value::Null),
             component: component.as_ref().and_then(|answer: &Answer| answer.get("component")).unwrap_or(&Value::Null),
-            of: asked.to_string(),
+            of: picture.as_ref().map_or_else(|| asked.to_string(), |picture| adjustments::of(&picture.at, json!({})).to_string()),
             origin: settings.origin_param(),
             finder: &self.finder,
             point,
             kind,
             layer,
+            picture,
             open: glyph.is_some_and(|glyph| !glyph.info.locked),
             all: ui.input(|input| input.modifiers.alt),
         };
@@ -342,6 +391,7 @@ struct Shown<'a> {
     point: Option<String>,
     kind: Kind,
     layer: Option<&'a Layer>,
+    picture: Option<Picture>,
     /// The letter isn't locked.
     open: bool,
     all: bool,
@@ -367,7 +417,7 @@ impl Shown<'_> {
     fn field(&self, ui: &mut Ui, field: Field, lock: &mut bool) {
         match field {
             Nine => {
-                if let Some(point) = nine_points(ui, self.point.as_deref(), self.boxed()) {
+                if let Some(point) = nine_points(ui, self.point.as_deref(), self.boxed() || self.picture.is_some()) {
                     self.cx.run("transform.setOrigin", json!({ "mode": "box", "boxPoint": point }));
                 }
             }
@@ -376,7 +426,12 @@ impl Shown<'_> {
             W => self.size(ui, "W", "Width of the Selection", "width", "scaleX", *lock),
             H => self.size(ui, "H", "Height of the Selection", "height", "scaleY", *lock),
             Lock => {
-                if icon_button(ui, if *lock { "link" } else { "link-broken" }, "Keep Proportions", self.boxed()) {
+                if icon_button(
+                    ui,
+                    if *lock { "link" } else { "link-broken" },
+                    "Keep Proportions",
+                    self.boxed() || self.picture.as_ref().is_some_and(|picture| picture.open),
+                ) {
                     *lock = !*lock;
                 }
             }
@@ -448,6 +503,14 @@ impl Shown<'_> {
             }
             return;
         }
+        if let Some(picture) = &self.picture {
+            let now = picture.geom.place(picture.about);
+            let (now, entered): (f64, fn(f64) -> Entered) = if key == "x" { (now.x, Entered::X) } else { (now.y, Entered::Y) };
+            if let Some(new) = self.number(ui, Num::new(name, now).sign(name).keeps_fraction(), "", picture.open) {
+                picture.set(self.cx, entered(new));
+            }
+            return;
+        }
         let now = self.read(key);
         if let Some(new) = self.number(ui, Num::maybe(name, now).sign(name).keeps_fraction(), "", self.open && now.is_some()) {
             if !self.anchors().is_empty() && glyphcraft_kit::all_masters(ui.ctx()) {
@@ -497,6 +560,18 @@ impl Shown<'_> {
             self.handle_part(ui, handle, key);
             return;
         }
+        if let Some(picture) = &self.picture {
+            let size = picture.geom.shown_size();
+            let now = size.map(|(width, height)| if key == "width" { width } else { height });
+            let field = Num::maybe(name, now).sign(short).between(1.0, f64::MAX);
+            let entered = self.number(ui, field, "", picture.open && now.is_some());
+            if let (Some(new), Some((width, height))) = (above_zero(self.cx, name, entered), size) {
+                let other = |own: f64, other: f64| lock.then_some(other * new / own);
+                let (width, height) = if key == "width" { (Some(new), other(width, height)) } else { (other(height, width), Some(new)) };
+                picture.set(self.cx, Entered::Size { width, height });
+            }
+            return;
+        }
         if let Kind::Components(shapes) = &self.kind {
             let now = self.component.get(scale).and_then(Value::as_f64);
             let shown = Now::told(now, &self.component["ranges"][scale]);
@@ -529,6 +604,15 @@ impl Shown<'_> {
     fn turn(&self, ui: &mut Ui, icon: &str, name: &str, key: &str, command: &'static str) {
         if let Some(handle) = Handle::of(self.shown) {
             self.handle_turn(ui, handle, key);
+            return;
+        }
+        if let Some(picture) = &self.picture {
+            let turns = key == "rotation";
+            // It has a slant only from a file, and keeps it.
+            let now = if turns { picture.geom.angle() } else { picture.geom.parts.map(|parts| parts.slant.0) };
+            if let Some(new) = self.number(ui, Num::maybe(name, now).icon(icon), "°", turns && picture.open && now.is_some()) {
+                picture.set(self.cx, Entered::Angle(new));
+            }
             return;
         }
         if let Kind::Components(shapes) = &self.kind {

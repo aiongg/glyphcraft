@@ -1,15 +1,19 @@
-//! 20.2.6 Picture: the file of the picture behind the letter.
+//! 20.2.6 Picture: the file of the picture behind the letter, and how strongly it is drawn.
 
 use egui::{Align, Event, Layout, Sense, vec2};
 use glyphcraft_kit::controls::{button, words};
 use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Cx, Look, Ui, json, size};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::adjustments::of;
+use glyphcraft_widgets::adjustments::{of, picture};
 use glyphcraft_widgets::blocks::line as rule;
+use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::links::relink_picture;
 
-use crate::head::{Head, row};
+use crate::head::{Head, NUMBER, row};
+
+/// How strongly a picture is drawn that says nothing of it, in percent.
+const USUAL: f64 = 50.0;
 
 #[derive(Default)]
 pub struct Images {
@@ -48,6 +52,16 @@ impl Images {
                 });
             });
         }
+        let Some((_, image)) = picture(cx, &at) else { return };
+        let open = cx.font().and_then(|font| font.glyph(glyph)).is_some_and(|glyph| !glyph.info.locked);
+        // A locked picture takes it, too: one draws over it and wants to see the outline.
+        row(ui, "opacity", "Opacity", |ui| {
+            let now = image.alpha.filter(|alpha| alpha.is_finite()).unwrap_or(USUAL).clamp(0.0, 100.0);
+            let field = Num::new("Opacity", now).unit("%").decimals(0).held(ui.min_rect()).between(0.0, 100.0).enabled(open);
+            if let Some(new) = field.of(&question.to_string()).show(ui, NUMBER) {
+                cx.run("image.setOpacity", of(&at, json!({ "opacity": new.clamp(0.0, 100.0) })));
+            }
+        });
     }
 }
 

@@ -20,6 +20,8 @@
 //! the image's top edge wherever that lies on screen. Scaling happens along the image's own axes,
 //! so a rotated image stays a rotated rectangle.
 //!
+//! The same numbers typed into fields are [`Entered`]: [`ImageGeom::entered`] gives the command for one of them.
+//!
 //! A locked image is never hit ([`ImageGeom::contains`] says no), so clicks and drags pass
 //! through it; the context menu finds it with [`ImageGeom::covers`].
 
@@ -27,7 +29,7 @@ use glyphcraft_geom::{Affine, Point, Rect, Vec2};
 use glyphcraft_model::{Image, MAX_COORDINATE, Transform};
 use serde_json::{Map, Value, json};
 
-use crate::bbox::{Knob, rotation_angle, scale_factors, snap_angle};
+use crate::bbox::{BoxPoint, Knob, rotation_angle, scale_factors, snap_angle};
 use crate::event::Modifiers;
 use crate::output::Invocation;
 use crate::view::View;
@@ -187,11 +189,96 @@ impl ImageGeom {
         Point::new(x, y)
     }
 
+    /// `point` of the shown part in the image's own space. On a mirrored image left is still the left one; on a turned one the
+    /// points turn along. `None` while the shown part isn't known.
+    fn own_point(&self, point: BoxPoint) -> Option<Point> {
+        let Rect { x0, y0, x1, y1 } = self.visible()?;
+        let (sx, sy) = self.parts.map_or((1.0, 1.0), |parts| parts.scale);
+        let (x0, x1) = if sx < 0.0 { (x1, x0) } else { (x0, x1) };
+        let (y0, y1) = if sy < 0.0 { (y1, y0) } else { (y0, y1) };
+        Some(point.point_in(Rect { x0, y0, x1, y1 }))
+    }
+
+    /// Where `point` of the shown part lies in the glyph. An image whose size isn't known has only its own corner.
+    pub fn place(&self, point: BoxPoint) -> Point {
+        self.affine * self.own_point(point).unwrap_or(Point::ZERO)
+    }
+
+    /// The width and height of the shown part along the image's own sides, in font units: what they are without the turn.
+    /// `None` for a sheared image and one whose file could not be read.
+    pub fn shown_size(&self) -> Option<(f64, f64)> {
+        let (_, parts, shown) = (self.size?, self.parts?, self.visible()?);
+        Some((shown.width() * parts.scale.0.abs(), shown.height() * parts.scale.1.abs()))
+    }
+
+    /// How far the image is turned, more than -180 and at most 180 degrees; `None` for a sheared one.
+    pub fn angle(&self) -> Option<f64> {
+        let angle = self.parts?.angle.rem_euclid(360.0);
+        Some(if angle > 180.0 { angle - 360.0 } else { angle })
+    }
+
+    /// The command that gives the image a number of a field. `about` of the shown part stays in place under a new size and angle,
+    /// and is what X and Y are the place of. `target`: the command's `glyph`, `layer` and `side`. `None` where the image has no
+    /// such number.
+    pub fn entered(&self, entered: Entered, about: BoxPoint, target: &Map<String, Value>) -> Option<Invocation> {
+        let (own, place, corner) = (self.own_point(about).unwrap_or(Point::ZERO), self.place(about), self.position());
+        let mut params = target.clone();
+        let mut set = |key: &str, number: f64| params.insert(key.to_owned(), json!(round(number)));
+        let parts = match entered {
+            Entered::X(x) => {
+                set("x", corner.x + x - place.x);
+                None
+            }
+            Entered::Y(y) => {
+                set("y", corner.y + y - place.y);
+                None
+            }
+            Entered::Size { width, height } => {
+                let ((wide, high), (w, h), mut parts) = (self.shown_size()?, self.size?, self.parts?);
+                if let Some(width) = width {
+                    parts.scale.0 *= width / wide;
+                    set("width", w * parts.scale.0.abs());
+                }
+                if let Some(height) = height {
+                    parts.scale.1 *= height / high;
+                    set("height", h * parts.scale.1.abs());
+                }
+                Some(parts)
+            }
+            Entered::Angle(angle) => {
+                set("rotation", angle);
+                Some(Parts { angle, ..self.parts? })
+            }
+        };
+        if let Some(Parts { scale, angle, slant, .. }) = parts {
+            // Where the corner comes to lie when `own` stays in its place.
+            let corner = place - (Transform::Decomposed { pos: (0.0, 0.0), scale, angle, slant }.affine() * own).to_vec2();
+            set("x", corner.x);
+            set("y", corner.y);
+        }
+        let finite = params.values().filter_map(Value::as_f64).all(f64::is_finite) && !params.values().any(Value::is_null);
+        finite.then(|| Invocation::new("image.setTransform", Value::Object(params)))
+    }
+
     /// The linear part of the transform applied to `v`.
     fn linear(&self, v: Vec2) -> Vec2 {
         let [a, b, c, d, _, _] = self.affine.as_coeffs();
         Vec2::new(a * v.x + c * v.y, b * v.x + d * v.y)
     }
+}
+
+/// A number typed into a field of a placed image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Entered {
+    X(f64),
+    Y(f64),
+    /// The size of the shown part ([`ImageGeom::shown_size`]); a side that isn't given stays as it is.
+    Size {
+        width: Option<f64>,
+        height: Option<f64>,
+    },
+    /// Degrees, counter-clockwise.
+    Angle(f64),
 }
 
 /// What a drag does.
@@ -400,6 +487,59 @@ mod tests {
         let (_, p) = params(drag.invocation(Point::new(50.0, 100.0), Modifiers::NONE));
         // A quarter turn about (50, 50) takes the corner (0, 0) to (100, 0).
         assert_eq!(p, json!({"glyph": "A", "x": 100.0, "y": 0.0, "rotation": 90.0}));
+    }
+
+    /// A mirrored, turned and cropped image: a number typed for it is the one the field shows afterwards, and the point it is
+    /// about has not moved.
+    #[test]
+    fn a_typed_number_keeps_the_chosen_point_in_place() {
+        let placed = Parts { pos: Point::new(30.0, -70.0), scale: (-2.0, 1.5), angle: 30.0, slant: (0.0, 0.0) };
+        let geom = |Parts { pos, scale, angle, slant }: Parts| {
+            let t = Transform::Decomposed { pos: (pos.x, pos.y), scale, angle, slant };
+            ImageGeom::new(&image(t, Some([10.0, 20.0, 50.0, 40.0])), Some((100.0, 80.0)))
+        };
+        let before = geom(placed);
+        assert_eq!(before.shown_size(), Some((100.0, 60.0)));
+        // What the engine makes of the command.
+        let after = |entered, about| {
+            let (id, p) = params(before.entered(entered, about, &target()));
+            assert_eq!(id, "image.setTransform");
+            let of = |key: &str, old: f64| p.get(key).and_then(Value::as_f64).unwrap_or(old);
+            geom(Parts {
+                pos: Point::new(of("x", placed.pos.x), of("y", placed.pos.y)),
+                scale: (-of("width", 200.0) / 100.0, of("height", 120.0) / 80.0),
+                angle: of("rotation", placed.angle),
+                ..placed
+            })
+        };
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-4, "{a} is not {b}");
+        for about in ["topLeft", "center", "right", "bottomLeft"].map(|name| BoxPoint::parse(name).unwrap()) {
+            let (x, y) = (before.place(about).x, before.place(about).y);
+            let size = |width, height| Entered::Size { width, height };
+            let cases = [
+                (Entered::X(400.0), (400.0, y), (100.0, 60.0), 30.0),
+                (Entered::Y(-5.0), (x, -5.0), (100.0, 60.0), 30.0),
+                (size(Some(250.0), None), (x, y), (250.0, 60.0), 30.0),
+                (size(Some(50.0), Some(30.0)), (x, y), (50.0, 30.0), 30.0),
+                (Entered::Angle(-45.0), (x, y), (100.0, 60.0), -45.0),
+            ];
+            for (entered, place, size, angle) in cases {
+                let now = after(entered, about);
+                near(now.place(about).x, place.0);
+                near(now.place(about).y, place.1);
+                near(now.shown_size().unwrap().0, size.0);
+                near(now.shown_size().unwrap().1, size.1);
+                near(now.angle().unwrap(), angle);
+            }
+        }
+        // Mirrored, the left point is the one further left along the image's own side.
+        let straight = geom(Parts { angle: 0.0, ..placed });
+        assert!(straight.place(BoxPoint::Left).x < straight.place(BoxPoint::Right).x);
+        // Without its file an image still moves and turns, about its own corner.
+        let missing = ImageGeom { size: None, crop: None, ..before.clone() };
+        assert_eq!(missing.entered(Entered::Size { width: Some(5.0), height: None }, BoxPoint::Center, &target()), None);
+        let (_, p) = params(missing.entered(Entered::Angle(10.0), BoxPoint::Center, &target()));
+        assert_eq!(p, json!({"glyph": "A", "rotation": 10.0, "x": 30.0, "y": -70.0}));
     }
 
     #[test]

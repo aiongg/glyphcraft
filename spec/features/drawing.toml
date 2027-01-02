@@ -628,7 +628,7 @@ details = [
   "Lower left on the baseline at the left edge, sized by the file’s resolution.",
   "Move, scale and rotate it like a shape, also with the numbers in the control bar.",
   "*Properties › Opacity*: how strongly it shows.",
-  "Locked: faded and can’t be clicked. Right-click › *Unlock*.",
+  "Locked: faded and can’t be clicked. Its row in Layers shows its numbers, and its opacity can be changed. Right-click › *Unlock*.",
   "The font file stores where the file is, not the picture. A missing file shows a mark.",
   "*View › Show › Image* hides pictures, except in letters with no drawing.",
   "Pictures are not in the exported font.",

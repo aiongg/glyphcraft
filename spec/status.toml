@@ -60,7 +60,7 @@
 "1.4.3" = { engine = "complete", window = "complete" }
 "1.4.4" = { engine = "complete", window = "complete" }
 "1.4.5" = { engine = "mostly", window = "mostly", missing = "A width point does not turn a flat nib; a flat nib with width points is refused in a variable font; the handles of a width point stand at the width of the nib, not at the edge" }
-"1.5.1" = { engine = "complete", window = "mostly", missing = "Numbers in the control bar; opacity" }
+"1.5.1" = { engine = "complete", window = "complete" }
 "1.5.2" = { engine = "complete", window = "mostly", missing = "Trace… in the menu of the picture; the outline over the picture while there are several steps" }
 "1.5.3" = { engine = "complete", window = "complete" }
 "1.5.4" = { engine = "mostly", window = "mostly", missing = "Joined letters are cut wrongly where a stroke lies over its neighbor; one script for all pages; on a page with both dark and light letters one kind is read at a time" }
@@ -349,7 +349,7 @@
 "20.2.3" = { window = "complete" }
 "20.2.4" = { window = "complete" }
 "20.2.5" = { window = "complete" }
-"20.2.6" = { window = "mostly", missing = "Opacity" }
+"20.2.6" = { window = "complete" }
 "20.2.7" = { window = "complete" }
 "21.1.1" = { window = "complete" }
 "21.1.2" = { window = "complete" }

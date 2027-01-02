@@ -18,7 +18,7 @@
 //! | Instructor badge dropped on a node or handle | `hint.tt.moveInstruction` to that point; on its own point nothing |
 //! | `Delete` or `Backspace` with instructions selected (Instructor) | `hint.tt.deleteInstructions`; then none is selected |
 //!
-//! A locked image, or one that is not shown, takes nothing. Every drag starts after the drag threshold and ends as one
+//! A locked image, or one that is not shown, takes nothing, and a press with the Select tool lets go of it. Every drag starts after the drag threshold and ends as one
 //! undo step; the geometry is [`crate::image`]'s.
 
 use glyphcraft_color::paint::gradient_run;
@@ -354,7 +354,8 @@ impl Handles {
         self.image_selected
     }
 
-    /// Selects the image. [`Handles::sync`] drops it where the edited side has none that can be selected.
+    /// Selects the image. [`Handles::sync`] drops it where the edited side shows none. A locked one is
+    /// selected only by this: its numbers can be read, and nothing changes them.
     pub fn select_image(&mut self) {
         self.image_selected = true;
         self.width = None;
@@ -410,7 +411,7 @@ impl Handles {
     }
 
     /// Finds the selected instructions in the layer as it is now, and drops the image selection when it no longer
-    /// applies: something else is selected, or the image is gone, hidden or locked.
+    /// applies: something else is selected, or the image is gone or hidden.
     pub fn sync(&mut self, cx: &Context<'_>) {
         // One without an id is in no document, where nothing changes its index. Without the Instructor there are no badges.
         self.instructions.retain_mut(|one| {
@@ -419,7 +420,7 @@ impl Handles {
             }
             one.id.is_none() || cx.scene.layer.info.hints.iter().any(|hint| hint.id == one.id)
         });
-        if self.image_selected && !(cx.selection.is_empty() && selectable(cx)) {
+        if self.image_selected && !(cx.selection.is_empty() && shown(cx)) {
             self.image_selected = false;
         }
         if self.width.is_some_and(|place| !cx.selection.is_empty() || !width_drag::marks(&cx.scene.layer).iter().any(|mark| mark.place == place)) {
@@ -481,7 +482,7 @@ impl Handles {
         {
             return Some(Output::with(Action::Run { invocation: width_drag::removal(place, image_targets(cx), m.alt) }));
         }
-        if !ev.pressed || self.pressed.is_some() || tool_busy || !self.image_selected || !selectable(cx) {
+        if !ev.pressed || self.pressed.is_some() || tool_busy || !self.image_selected || !changeable(cx) {
             return None;
         }
         let mut params = image_targets(cx);
@@ -555,7 +556,7 @@ impl Handles {
             return None;
         };
         let geom = &image.geom;
-        let selected = self.image_selected && selectable(cx);
+        let selected = self.image_selected && changeable(cx);
         let tolerance = cx.settings.hit_tolerance;
         match tool {
             "select" if image.shown && !geom.locked => {
@@ -575,6 +576,11 @@ impl Handles {
                 self.image_selected = true;
                 self.start(cx, DragKind::Move, ev.pos, geom.clone());
                 Some(Output::with(Action::Select { selection: Selection::new() }))
+            }
+            // A locked one was selected by its row in a list.
+            "select" => {
+                self.image_selected = false;
+                None
             }
             "rotate" | "scale" if selected && cx.selection.is_empty() => {
                 let kind = if tool == "rotate" { DragKind::Rotate } else { DragKind::Scale };
@@ -775,7 +781,12 @@ fn drop_point(cx: &Context<'_>, at: Point) -> Option<(usize, usize)> {
     best.map(|(_, node)| node)
 }
 
-/// Whether the scene's image can be selected: there is one, it is shown and it is not locked.
-fn selectable(cx: &Context<'_>) -> bool {
-    cx.scene.image.as_ref().is_some_and(|i| i.shown && !i.geom.locked)
+/// Whether the scene has an image that is shown.
+fn shown(cx: &Context<'_>) -> bool {
+    cx.scene.image.as_ref().is_some_and(|image| image.shown)
+}
+
+/// Whether the selected image can be moved and changed by hand: it is shown and not locked.
+fn changeable(cx: &Context<'_>) -> bool {
+    shown(cx) && cx.scene.image.as_ref().is_some_and(|image| !image.geom.locked)
 }

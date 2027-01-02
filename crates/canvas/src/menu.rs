@@ -305,6 +305,7 @@ fn under_pointer(
         right.number = if picture.is_some() { PICTURE } else { "21.2.10" };
         right.line = height_at(font, &scene, stand, right, view, at).map(To::Height);
         right.scan_behind = scan_behind(font, right, at);
+        right.traces_behind = traces_behind(font, right, at);
         *selection = Selection::new();
     }
     let object = match (&hint, &hit) {
@@ -348,16 +349,32 @@ fn scan_behind(font: &Font, right: &Right, at: Point) -> Option<PictureAt> {
         sides.into_iter().filter_map(move |(side, background)| Some((layer, layer.image_on(side)?, background)))
     });
     let scans: Vec<_> = behind.filter(|(_, image, _)| kept_pages::of_image(font, image).is_some()).collect();
-    let shows = |image: &Image| match image.shown_outline() {
+    let (layer, _, background) = scans.iter().find(|(_, image, _)| shows_at(image, at)).or(scans.first())?;
+    Some(PictureAt { glyph: right.glyph.clone(), layer: layer.id.clone(), background: *background })
+}
+
+/// Whether something of `image` shows at `at`.
+fn shows_at(image: &Image, at: Point) -> bool {
+    match image.shown_outline() {
         Some(outline) => outline.contains(at),
         None => Linked::of(image).and_then(|linked| linked.size).is_some_and(|(width, height)| {
             let to_font = image.transform.affine();
             let on = to_font.inverse() * at;
             to_font.determinant().abs() > 1e-18 && (0.0..=width).contains(&on.x) && (0.0..=height).contains(&on.y)
         }),
+    }
+}
+
+/// Whether the picture that *Trace Image* takes for the letter is the one meant at `at`: it shows there, or is the scan that
+/// *Open in Trace Pages* is about. Of several pictures it takes the first, so the others have no row.
+fn traces_behind(font: &Font, right: &Right, at: Point) -> bool {
+    let taken = || {
+        let glyph = font.glyph(&right.glyph)?;
+        let layer = glyph.picture_layer(glyph.layers.iter().find(|layer| layer.id == right.layer)?)?;
+        let scan = right.scan_behind.as_ref().is_some_and(|scan| scan.layer == layer.id && !scan.background);
+        Some(scan || shows_at(layer.info.image.as_ref()?, at))
     };
-    let (layer, _, background) = scans.iter().find(|(_, image, _)| shows(image)).or(scans.first())?;
-    Some(PictureAt { glyph: right.glyph.clone(), layer: layer.id.clone(), background: *background })
+    taken().unwrap_or(false)
 }
 
 /// The height of the letter whose line lies at `at`.

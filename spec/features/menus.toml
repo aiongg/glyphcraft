@@ -630,6 +630,7 @@ rows = [
   { label = "Show All Glyphs That Use This", serves = ["5.2.7"], note = "in a glyph that serves as a component" },
   { label = "Show in Glyphs View", serves = ["10.1.1"] },
   { label = "Set Contextual Alternate…", serves = ["7.1.5"], note = "this letter changes" },
+  { label = "Trace…", serves = ["1.5.2"], note = "with a picture in a background at this spot" },
   { label = "Open in Trace Pages", serves = ["1.5.4"], note = "with a scan behind the letter whose page was worked on there; of two scans the one at this spot" },
   { line = true },
   { label = "Autohint", serves = ["15.1"] },
