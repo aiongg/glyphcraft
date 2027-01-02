@@ -7,9 +7,11 @@ use glyphcraft_engine::components::metrics::realign_glyphs;
 use glyphcraft_engine::model::fc_keys::SPACED;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Anchor, Component, Font, Glyph, Layer, Shape, Transform};
+use glyphcraft_engine::save_beside::SaveRun;
 use glyphcraft_engine::{Session, same_but_last_change};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -34,13 +36,17 @@ fn apart(a: &Font, b: &Font) -> String {
     format!("differs in {glyphs:?}")
 }
 
+fn with_clock(s: &mut Session) {
+    let seconds = AtomicI64::new(1_790_000_000);
+    s.set_clock(Some(Arc::new(move || Some(seconds.fetch_add(1, Ordering::Relaxed)))));
+}
+
 /// `E`, `O`, `n` and the acute with a drawing, `Eacute`, `Oacute` and `nacute` built of them, and an empty form of the acute for
 /// capitals. `O` has an anchor of its own for capitals that only the form attaches to: with the plain acute, alignment leaves
 /// `Oacute` alone. Every edit has a later time.
 fn session() -> Session {
     let mut s = Session::with_document();
-    let seconds = AtomicI64::new(1_790_000_000);
-    s.set_clock(Some(Arc::new(move || Some(seconds.fetch_add(1, Ordering::Relaxed)))));
+    with_clock(&mut s);
     for name in ["E", "O", "n", "o", "o.alt", "acutecomb", "acutecomb.case", "Eacute", "Oacute", "nacute"] {
         if s.font().unwrap().glyph(name).is_none() {
             run(&mut s, "glyph.newGlyph", json!({"name": name}));
@@ -77,6 +83,13 @@ fn session() -> Session {
 fn draw(s: &mut Session, glyph: &str, y: f64) {
     let nodes = json!([{"x": 50.0, "y": y}, {"x": 150.0, "y": y}, {"x": 150.0, "y": y + 60.0}]);
     run(s, "path.addPath", json!({"glyph": glyph, "nodes": nodes, "closed": true}));
+}
+
+/// One step that draws the same in each of `layers`.
+fn draw_in(s: &mut Session, glyph: &str, y: f64, layers: &[Value]) {
+    let nodes = json!([{"x": 50.0, "y": y}, {"x": 150.0, "y": y}, {"x": 150.0, "y": y + 60.0}]);
+    let add = |layer| json!({"command": "path.addPath", "params": {"glyph": glyph, "layer": layer, "nodes": nodes, "closed": true}});
+    run(s, "command.batch", json!({"steps": layers.iter().map(add).collect::<Vec<_>>()}));
 }
 
 /// One step that gives each of `glyphs` the note `text`, made with `open` open.
@@ -235,6 +248,258 @@ fn the_saved_mark_of_a_letter_goes_with_its_own_steps() {
 }
 
 const FORM: &str = "acutecomb.case";
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("undo-followers-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The fixture, opened from the file `path`.
+fn opened(path: &Path) -> Session {
+    if !path.exists() {
+        run(&mut session(), "file.saveAs", json!({"path": path}));
+    }
+    let mut s = Session::new();
+    with_clock(&mut s);
+    run(&mut s, "file.open", json!({"path": path}));
+    s
+}
+
+/// What is drawn: the shapes and the widths of all glyphs.
+fn drawn(s: &Session) -> Vec<(String, Vec<(f64, Vec<Shape>)>)> {
+    let layers = |g: &Glyph| g.layers.iter().map(|layer| (layer.width, layer.shapes.clone())).collect();
+    s.font().unwrap().glyphs.iter().map(|g| (g.name.clone(), layers(g))).collect()
+}
+
+fn differ(s: &Session, want: &[(String, Vec<(f64, Vec<Shape>)>)]) -> Vec<String> {
+    drawn(s).into_iter().zip(want).filter(|(is, want)| is != *want).map(|(is, _)| is.0).collect()
+}
+
+/// A save fits the font to its format. That belongs to no step: Undo and Redo go as without the save, whatever the formats are and
+/// whether the steps stood or were taken back when the font was saved.
+#[test]
+fn a_save_is_no_part_of_a_step() {
+    const FORMATS: [&str; 4] = ["glyphcraft", "glyphs", "ufo", "designspace"];
+    let dir = temp("saves");
+    let mut wrong = Vec::new();
+    for from in FORMATS {
+        let path = dir.join(format!("from.{from}"));
+        for (of, after) in [(FORM, 1), ("", 1), (FORM, 2), ("", 2), (FORM, 3), ("", 4)] {
+            let steps: [&dyn Fn(&mut Session) -> bool; 6] = [
+                &|s| {
+                    draw(s, "Eacute", 800.0);
+                    true
+                },
+                &|s| {
+                    draw(s, FORM, 540.0);
+                    true
+                },
+                &|s| s.execute("edit.undo", &json!({"glyph": "Eacute"})).is_ok(),
+                &|s| {
+                    let can = run(s, "edit.history", json!({"glyph": FORM}))["canUndo"] == json!(true);
+                    can && s.execute("edit.undo", &if of.is_empty() { json!({}) } else { json!({"glyph": of}) }).is_ok()
+                },
+                &|s| s.execute("edit.redo", &if of.is_empty() { json!({}) } else { json!({"glyph": of}) }).is_ok(),
+                &|s| s.execute("edit.redo", &json!({"glyph": "Eacute"})).is_ok(),
+            ];
+            let mut s = opened(&path);
+            let want: Vec<_> = steps.iter().map(|step| (step(&mut s), drawn(&s))).collect();
+            assert!(want.iter().all(|(done, _)| *done), "{from} {of:?}");
+            assert_eq!(parts(&s, "Eacute"), ["E", FORM], "{from}");
+            for to in FORMATS {
+                let mut s = opened(&path);
+                for (at, step) in steps.iter().enumerate() {
+                    let done = step(&mut s);
+                    if at == after {
+                        run(&mut s, "file.saveAs", json!({"path": dir.join(format!("{from}-{after}-{}.{to}", of.len()))}));
+                    }
+                    let differ = differ(&s, &want[at].1);
+                    if !done || !differ.is_empty() {
+                        wrong.push(format!("{from} to {to} after {after}, {of:?}: step {at} done {done}, differs in {differ:?}"));
+                        break;
+                    }
+                    if after == 1 && at >= 1 && s.doc().unwrap().font_modified() != (at < 5 && at > 1) {
+                        wrong.push(format!("{from} to {to}, {of:?}: modified or not, step {at}"));
+                    }
+                }
+                if after == 1 {
+                    for (id, modified) in [("edit.undo", true), ("edit.redo", false)] {
+                        run(&mut s, id, json!({}));
+                        if s.doc().unwrap().font_modified() != modified {
+                            wrong.push(format!("{from} to {to}, {of:?}: modified or not, {id} in the Glyphs view"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// What a step changed is that step's also where the save changed it too: the masters, which a UFO states more of. A save that fails
+/// leaves the steps as they are.
+#[test]
+fn a_save_leaves_a_step_what_it_changed() {
+    let dir = temp("own-values");
+    for to in ["glyphs", "ufo", "designspace"] {
+        let mut s = opened(&dir.join("from.glyphcraft"));
+        note(&mut s, None, &["Eacute"], "own");
+        let first = font(&s);
+        run(&mut s, "guide.addGlobal", json!({"x": 200, "angle": 90}));
+        s.edit("Name", |f| {
+            f.family_name = "Another".into();
+            Ok(())
+        })
+        .unwrap();
+        let fonts = |s: &Session| s.doc().unwrap().history.undo.iter().map(|step| Arc::as_ptr(&step.font)).collect::<Vec<_>>();
+        let before = fonts(&s);
+        s.execute("file.saveAs", &json!({"path": dir.join("from.glyphcraft").join(format!("no.{to}"))})).unwrap_err();
+        assert_eq!(fonts(&s), before, "{to}");
+        run(&mut s, "file.saveAs", json!({"path": dir.join(format!("saved.{to}"))}));
+        run(&mut s, "edit.undo", json!({"glyph": "Eacute"}));
+        for _ in 0..2 {
+            run(&mut s, "edit.undo", json!({"scope": "font"}));
+        }
+        let now = font(&s);
+        assert_eq!((&now.family_name, now.masters[0].guides.len()), (&first.family_name, 0), "{to}");
+        for _ in 0..2 {
+            run(&mut s, "edit.redo", json!({"scope": "font"}));
+        }
+        run(&mut s, "edit.redo", json!({"glyph": "Eacute"}));
+        assert!(!s.doc().unwrap().font_modified(), "{to}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The fixture with a second master, drawn like the first.
+fn with_two_masters() -> Session {
+    let mut s = session();
+    s.edit("Master", |f| {
+        let mut second = f.masters[0].clone();
+        (second.id, second.name) = (SECOND.into(), "Second".into());
+        let first = f.masters[0].id.clone();
+        Arc::make_mut(&mut f.masters).push(second);
+        let names: Vec<String> = f.glyphs.iter().map(|g| g.name.to_string()).collect();
+        for name in names {
+            let mut glyph = f.glyph_mut(&name)?;
+            let mut layer = glyph.layers.iter().find(|layer| layer.id == first).unwrap().clone();
+            (layer.id, layer.master) = (SECOND.into(), SECOND.into());
+            glyph.layers.push(layer);
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "edit.clearHistory", json!({}));
+    s
+}
+
+const SECOND: &str = "second";
+
+/// A step for all masters gives the links of a global guide the new places of their nodes, and is a step of the glyph alone. Undo
+/// goes on in the glyph and in the Glyphs view, and the links go with it, also when a guide was added since.
+#[test]
+fn the_links_of_a_global_guide_go_with_the_step_that_moved_them() {
+    for (of, added) in [("E", false), ("", false), ("E", true)] {
+        let mut s = with_two_masters();
+        let guide = run(&mut s, "guide.addGlobal", json!({"x": 150, "angle": 90}))["guide"].take();
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": "E", "guides": [guide]}));
+        note(&mut s, None, &["Eacute"], "own");
+        let first = font(&s);
+        let insert = json!({"command": "path.insertNode", "params": {"glyph": "E", "segment": [0, 1]}});
+        run(&mut s, "command.batch", json!({"steps": [insert], "everyMaster": true}));
+        let all = font(&s);
+        let links = |font: &Font| font.masters[0].guides[0].clone();
+        assert_ne!(links(&all), links(&first), "the step moved the links");
+        if added {
+            run(&mut s, "guide.addGlobal", json!({"x": 20, "angle": 90}));
+        }
+        undo(&mut s, "Eacute");
+        assert_eq!(run(&mut s, "edit.history", json!({"glyph": "E"}))["canUndo"], json!(true), "{added}");
+        undo(&mut s, of);
+        assert_eq!(links(&font(&s)), links(&first), "{of:?} {added}");
+        assert_eq!(glyph(&font(&s), "E").layers, glyph(&first, "E").layers, "{of:?} {added}");
+        redo(&mut s, of);
+        redo(&mut s, "Eacute");
+        if added {
+            assert_eq!((links(&font(&s)), font(&s).masters[0].guides.len()), (links(&all), 2));
+        } else {
+            assert_eq!(apart(&font(&s), &all), "", "{of:?}");
+        }
+    }
+}
+
+/// An automatic layer makes its parts anew when a form is drawn. Undo in the form gives the other layers of the letter their plain
+/// mark back all the same.
+#[test]
+fn a_layer_made_anew_does_not_keep_the_others_from_following() {
+    let mut s = with_two_masters();
+    s.edit("Recipe", |f| {
+        let mut letter = f.glyph_mut("Eacute")?;
+        let layer = letter.layers.iter_mut().find(|layer| layer.id == SECOND).unwrap();
+        glyphcraft_engine::components::auto_layer::set_layer_recipe(layer, Some("E+acutecomb"));
+        Ok(())
+    })
+    .unwrap();
+    let marks = |s: &Session| {
+        let mut font = font(s);
+        let mut letter = font.glyph_mut("Eacute").unwrap();
+        letter.layers.iter_mut().map(|layer| mark(layer).glyph.to_string()).collect::<Vec<_>>()
+    };
+    let layers: Vec<Value> = s.font().unwrap().masters.iter().map(|m| json!(m.id)).collect();
+    draw_in(&mut s, FORM, 540.0, &layers);
+    assert_eq!(marks(&s), [FORM, "acutecomb"]);
+    for of in [FORM, ""] {
+        undo(&mut s, of);
+        assert_eq!(marks(&s), ["acutecomb", "acutecomb"], "{of:?}");
+        redo(&mut s, of);
+        assert_eq!(marks(&s), [FORM, "acutecomb"], "{of:?}");
+    }
+}
+
+/// The same after a save that ran beside a change, and after the font went back to what its file or an earlier version of it has.
+#[test]
+fn undo_goes_on_after_a_save_beside_a_change_and_after_reverting() {
+    for (i, way) in ["save", "beside", "saved", "version", "saved, taken back", "version, taken back"].into_iter().enumerate() {
+        let dir = temp(&format!("ways-{i}"));
+        // A version of a UFO font is read back with dates in every letter, so that step is one of every letter.
+        let mut s = opened(&dir.join(if way == "version" { "font.glyphcraft" } else { "font.ufo" }));
+        s.set_versions_dir(Some(dir.join("Versions")));
+        run(&mut s, "settings.set", json!({"id": "user.useVersions", "value": true}));
+        draw(&mut s, "Eacute", 800.0);
+        draw(&mut s, FORM, 540.0);
+        let all = drawn(&s);
+        if way == "beside" {
+            let save = s.begin_save("file.save", &json!({})).unwrap();
+            note(&mut s, None, &["n"], "meanwhile");
+            let SaveRun::Ended(saved) = save.run() else { panic!("nothing is asked") };
+            s.end_save(*saved).unwrap();
+        } else {
+            run(&mut s, "file.save", json!({}));
+            draw(&mut s, "n", 300.0);
+        }
+        if way.starts_with("version") {
+            run(&mut s, "file.save", json!({}));
+            let versions = run(&mut s, "file.listVersions", json!({}))["versions"].take();
+            run(&mut s, "file.revertTo", json!({"version": versions[0]["version"]}));
+        } else if way.starts_with("saved") {
+            run(&mut s, "file.revertToSaved", json!({}));
+        }
+        if way.ends_with("taken back") {
+            undo(&mut s, "");
+        }
+        undo(&mut s, "Eacute");
+        undo(&mut s, FORM);
+        assert_eq!(parts(&s, "Eacute"), ["E", "acutecomb"], "{way}");
+        redo(&mut s, "Eacute");
+        redo(&mut s, FORM);
+        let changed: &[&str] = if matches!(way, "beside" | "saved" | "version") { &[] } else { &["n"] };
+        assert_eq!(differ(&s, &all), changed, "{way}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
 
 fn side(s: &mut Session, glyph: &str, value: f64) {
     run(s, "spacing.setLeftSidebearing", json!({"glyphs": [glyph], "value": value}));
@@ -430,30 +695,58 @@ enum Step {
     Note(&'static str, usize),
     /// The mark of a letter, chosen by hand.
     Mark(&'static str, &'static str),
+    /// Another component as the mark.
+    Replace(&'static str, &'static str),
+    /// The mark as outlines, in the first master.
+    Decompose(&'static str),
+}
+
+/// The mark of a letter in the first master; empty when it is outlines.
+fn mark_of(s: &Session, letter: &str) -> String {
+    parts(s, letter).into_iter().nth(1).unwrap_or_default()
+}
+
+/// Some steps are made in the second master, where there is one.
+fn layer_for(s: &Session, value: f64) -> Value {
+    let font = s.font().unwrap();
+    json!(font.masters[if value as i64 % 30 == 0 { font.masters.len() - 1 } else { 0 }].id)
 }
 
 impl Step {
     fn on(&self) -> &'static str {
         match self {
             Self::Side(on, _) | Self::Anchor(on, ..) | Self::Draw(on, _) | Self::Note(on, _) | Self::Mark(on, _) => on,
+            Self::Replace(on, _) | Self::Decompose(on) => on,
         }
     }
 
     /// Makes it. Returns how the letters took it: which marks they had before and have after it, and which of them it marked as
     /// spaced.
     fn make(&self, s: &mut Session) -> [Vec<String>; 3] {
-        let marks = |s: &Session| LETTERS.map(|letter| parts(s, letter).remove(1)).to_vec();
+        let marks = |s: &Session| LETTERS.map(|letter| mark_of(s, letter)).to_vec();
         let spaced = |s: &Session| {
             let font = font(s);
             LETTERS.map(|letter| glyph(&font, letter).layers[0].info.user_data.get(SPACED).is_some())
         };
         let (before, were) = (marks(s), spaced(s));
         match self {
-            Self::Side(on, value) => side(s, on, *value),
+            Self::Side(on, value) => {
+                let layer = layer_for(s, *value);
+                run(s, "spacing.setLeftSidebearing", json!({"glyphs": [on], "value": value, "layer": layer}));
+            }
             Self::Anchor(on, name, x) => anchor(s, on, name, *x),
-            Self::Draw(on, y) => draw(s, on, *y),
+            Self::Draw(on, y) => {
+                // Letters take a form that is drawn in every master.
+                let layers = if *on == FORM { s.font().unwrap().masters.iter().map(|m| json!(m.id)).collect() } else { vec![layer_for(s, *y)] };
+                draw_in(s, on, *y, &layers);
+            }
             Self::Note(on, text) => note(s, None, &[on], &text.to_string()),
             Self::Mark(on, name) => by_hand(s, on, |layer| mark(layer).glyph = (*name).into()),
+            Self::Replace(on, name) => by_hand(s, on, |layer| {
+                layer.shapes.truncate(1);
+                layer.shapes.push(Shape::Component(Component::new(*name, 0.0, 0.0)));
+            }),
+            Self::Decompose(on) => drop(run(s, "component.decompose", json!({"glyph": on, "components": [1]}))),
         }
         let set = LETTERS.into_iter().zip(were.into_iter().zip(spaced(s))).filter(|(_, (was, is))| is != was);
         [before, marks(s), set.map(|(letter, _)| letter.to_string()).collect()]
@@ -463,17 +756,19 @@ impl Step {
 const LETTERS: [&str; 2] = ["Eacute", "Oacute"];
 
 /// What stands is told here by the test itself: each glyph has its steps in one order. After every Undo and Redo the font is the one
-/// that the steps that stand make from the start, and aligning it again changes nothing.
+/// that the steps that stand make from the start, and aligning it again changes nothing. Every second font has two masters, and every
+/// third is saved in another format on the way. Undo and Redo in the Glyphs view take one of these steps as well.
 ///
 /// One difference is allowed. A step that found other marks or places in the letters than it finds from the start, because one that
 /// stood then is gone, did something else to them: gave them no form, left them unaligned or marked them as spaced. The letters
-/// then have only the right mark, drawing and note.
+/// then have only the right mark, drawing and note. So has a letter whose mark was made into outlines: they are drawn as it was then.
 #[test]
 fn the_font_is_the_one_that_the_standing_steps_make_from_the_start() {
     const SEEDS: u64 = 60;
     const TURNS: usize = 18;
     const ON: [&str; 7] = ["E", "O", "acutecomb", FORM, "Eacute", "Oacute", "o"];
     let data = GlyphData::new().unwrap();
+    let dir = temp("replay");
     let mut wrong: Vec<String> = Vec::new();
     let (mut exact, mut looser, mut with_form) = (0, 0, 0);
     for seed in 1..=SEEDS {
@@ -482,16 +777,24 @@ fn the_font_is_the_one_that_the_standing_steps_make_from_the_start() {
             random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
             (random >> 33) as usize % n
         };
-        let mut s = session();
+        let start = if seed % 2 == 0 { session } else { with_two_masters };
+        let saved_at = (seed % 3 == 0).then_some(8);
+        let mut s = start();
         let first = font(&s);
         let mut made: Vec<(Step, [Vec<String>; 3])> = Vec::new();
+        let mut numbers: Vec<u64> = Vec::new();
         let mut lines: HashMap<&str, [Vec<usize>; 2]> = ON.iter().map(|on| (*on, [Vec::new(), Vec::new()])).collect();
         let mut told: Vec<String> = Vec::new();
         for turn in 0..TURNS {
             let on = ON[pick(ON.len())];
+            if saved_at == Some(turn) {
+                let to = dir.join(format!("{seed}.{}", ["glyphs", "designspace", "glyphcraft"][pick(3)]));
+                run(&mut s, "file.saveAs", json!({"path": to}));
+                told.push("saved".into());
+            }
             let before = font(&s);
             // Some steps first, then mostly Undo and Redo.
-            let what = if turn < 5 { 0 } else { pick(8) };
+            let what = if turn < 5 { 0 } else { pick(10) };
             if what < 2 {
                 let x = 60.0 + 10.0 * pick(12) as f64;
                 let step = match on {
@@ -500,7 +803,15 @@ fn the_font_is_the_one_that_the_standing_steps_make_from_the_start() {
                     "acutecomb" => Step::Anchor("acutecomb", "_top", x),
                     FORM => [Step::Draw(FORM, 500.0 + x), Step::Draw(FORM, 400.0 + x), Step::Anchor(FORM, "_UCtop", x)][pick(3)].clone(),
                     "o" => Step::Note("o", turn),
-                    letter => [Step::Note(letter, turn), Step::Mark(letter, ["acutecomb", FORM][pick(2)])][pick(2)].clone(),
+                    letter => {
+                        let name = ["acutecomb", FORM][pick(2)];
+                        let (note, other) = (Step::Note(letter, turn), Step::Replace(letter, name));
+                        if mark_of(&s, letter).is_empty() {
+                            [note, other][pick(2)].clone()
+                        } else {
+                            [note, Step::Mark(letter, name), other, Step::Decompose(letter)][pick(4)].clone()
+                        }
+                    }
                 };
                 let steps = s.doc().unwrap().history.undo.len();
                 let marks = step.make(&mut s);
@@ -512,6 +823,37 @@ fn the_font_is_the_one_that_the_standing_steps_make_from_the_start() {
                 away.clear();
                 told.push(format!("{step:?}"));
                 made.push((step, marks));
+                // A new step ends the Redo of what Undo in the Glyphs view put on the redo list.
+                let undo = &s.doc().unwrap().history.undo;
+                numbers.push(undo.last().unwrap().step);
+                lines.values_mut().for_each(|[_, away]| away.retain(|step| undo.iter().any(|e| e.step == numbers[*step])));
+            } else if what > 7 {
+                let id = ["edit.undo", "edit.redo"][what - 8];
+                let worked = s.execute(id, &json!({}));
+                told.push(format!("{id}"));
+                let stood: Vec<usize> = lines.values().flat_map(|[standing, _]| standing).copied().collect();
+                let stand: Vec<usize> = ON
+                    .iter()
+                    .flat_map(|on| run(&mut s, "edit.history", json!({"glyph": on}))["steps"].as_array().unwrap().clone())
+                    .filter(|step| step["takenBack"] == json!(false))
+                    .map(|step| numbers.iter().position(|number| json!(number) == step["step"]).unwrap())
+                    .collect();
+                let (from, to) = if what == 8 { (&stood, &stand) } else { (&stand, &stood) };
+                let moved: Vec<usize> = from.iter().filter(|step| !to.contains(step)).copied().collect();
+                let wanted = match what {
+                    8 => stood.iter().max().into_iter().copied().collect::<Vec<_>>(),
+                    _ => moved.iter().take(usize::from(worked.is_ok())).copied().collect(),
+                };
+                assert!(
+                    moved == wanted && from.len() == to.len() + moved.len(),
+                    "seed {seed}: {}; {stood:?}, {stand:?}, {worked:?}",
+                    told.join("; ")
+                );
+                let Some(step) = moved.first() else { continue };
+                let [standing, away] = lines.get_mut(made[*step].0.on()).unwrap();
+                let (from, to) = if what == 8 { (standing, away) } else { (away, standing) };
+                from.retain(|one| one != step);
+                to.push(*step);
             } else {
                 let redoing = what > 5;
                 let [standing, away] = lines.get_mut(on).unwrap();
@@ -531,16 +873,21 @@ fn the_font_is_the_one_that_the_standing_steps_make_from_the_start() {
             let now = font(&s);
             let mut standing: Vec<usize> = lines.values().flat_map(|[standing, _]| standing).copied().collect();
             standing.sort_unstable();
-            let mut fresh = session();
+            let mut fresh = start();
             let mut alike = true;
             for step in &standing {
                 let (step, marks) = &made[*step];
                 alike &= step.make(&mut fresh) == *marks;
             }
             let fresh = font(&fresh);
+            let saved = saved_at.is_some_and(|at| turn >= at);
             // Which mark a letter has: that of its own newest choice, else the form once a step that gave it stands.
             let given = |letter: usize| {
-                let chosen = |step: &Step| if let Step::Mark(on, mark) = step { (*on == LETTERS[letter]).then_some(*mark) } else { None };
+                let chosen = |step: &Step| match step {
+                    Step::Mark(on, mark) | Step::Replace(on, mark) => (*on == LETTERS[letter]).then_some(*mark),
+                    Step::Decompose(on) => (*on == LETTERS[letter]).then_some(""),
+                    _ => None,
+                };
                 standing.iter().fold("acutecomb", |mark, at| {
                     let (step, [was, is, _]) = &made[*at];
                     let took = was[letter] != is[letter] && mark == was[letter];
@@ -549,14 +896,19 @@ fn the_font_is_the_one_that_the_standing_steps_make_from_the_start() {
             };
             let mut off: Vec<String> = Vec::new();
             for (letter, name) in LETTERS.into_iter().enumerate() {
-                let mark = parts(&s, name).remove(1);
+                let mark = mark_of(&s, name);
                 with_form += usize::from(mark == FORM);
                 if mark != given(letter) {
                     off.push(format!("{name} has {mark}"));
                 }
             }
             for (is, want) in now.glyphs.iter().zip(fresh.glyphs.iter()) {
-                let same = if alike {
+                let outlines = LETTERS.contains(&is.name.as_str()) && mark_of(&s, &is.name).is_empty();
+                let same = if alike && saved && !outlines {
+                    // The format says more of a letter than its drawing.
+                    let drawing = |glyph: &Glyph| glyph.layers.iter().map(|layer| (layer.width, layer.shapes.clone())).collect::<Vec<_>>();
+                    is.info.note == want.info.note && drawing(is) == drawing(want)
+                } else if alike && !outlines {
                     same_but_last_change(is, want)
                 } else if LETTERS.contains(&is.name.as_str()) {
                     is.info.note == want.info.note && is.layers[0].shapes.len() == want.layers[0].shapes.len()
@@ -579,7 +931,7 @@ fn the_font_is_the_one_that_the_standing_steps_make_from_the_start() {
             if again != now {
                 off.push(format!("aligning again: {}", apart(&again, &now)));
             }
-            if standing.is_empty() && now != first {
+            if standing.is_empty() && !saved && now != first {
                 off.push(format!("nothing stands: {}", apart(&now, &first)));
             }
             if !off.is_empty() {
@@ -588,6 +940,7 @@ fn the_font_is_the_one_that_the_standing_steps_make_from_the_start() {
             }
         }
     }
+    let _ = std::fs::remove_dir_all(&dir);
     wrong.sort_by_key(String::len);
     let shortest = wrong.iter().take(3).cloned().collect::<Vec<_>>().join("\n\n");
     assert!(wrong.is_empty(), "{} of {SEEDS} seeds, the shortest:\n{shortest}", wrong.len());

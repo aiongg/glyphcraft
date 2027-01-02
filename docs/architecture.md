@@ -233,6 +233,10 @@ has the ids, and gives the numbers for the drawing there is then, without what i
 One history per document, of whole-font snapshots. The limit is 10,000 steps; a step costs a few pointers plus the data that
 changed.
 
+A save fits the font to its file: the format it is read from, what each master states, where its images are. That is no part of a
+step, so each step gets it as well (`crates/engine-base/src/saved_steps.rs`), in every part and glyph that is there as it was
+before the save.
+
 Undo in a letter and in Font Info is a view of that one history (`crates/engine/src/cmd/edit_letter.rs`): `edit.undo` and
 `edit.redo` with `glyph` or `scope` take one of its steps back out of turn, as a new entry on top. A letter has
 

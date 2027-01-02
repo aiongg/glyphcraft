@@ -99,16 +99,22 @@ impl Followed {
         }
     }
 
-    /// `glyph` with these values; `None` when it has them, or has a component that they say nothing of.
+    /// `glyph` with these values; `None` when it has them. A layer with a component that they say nothing of stays as it is.
     fn on(&self, glyph: &Glyph) -> Option<Glyph> {
         let mut out = glyph.clone();
+        let mut all = true;
         for layer in out.layers.iter_mut().filter(|layer| components(layer).next().is_some()) {
-            let now = self.layers.get(&layer.id)?;
+            let now = self.layers.get(&layer.id);
+            let told = now.filter(|now| components(layer).all(|c| now.parts.get(&c.id).is_some_and(|part| part.glyph.is_some())));
+            let Some(now) = told else {
+                all = false;
+                continue;
+            };
             for shape in &mut layer.shapes {
                 let Shape::Component(c) = shape else { continue };
-                let part = now.parts.get(&c.id)?;
-                c.glyph.clone_from(part.glyph.as_ref()?);
-                c.transform = part.place;
+                let Some(Part { glyph: Some(stands_for), place }) = now.parts.get(&c.id) else { continue };
+                c.glyph.clone_from(stands_for);
+                c.transform = *place;
             }
             if layer.width != now.width {
                 let before = std::mem::replace(&mut layer.width, now.width);
@@ -121,6 +127,9 @@ impl Followed {
                     None => data.retain(|key, _| key != SPACED),
                 }
             }
+        }
+        if !all && out == *glyph {
+            return None;
         }
         if out.info.last_change != self.date {
             out.info.last_change.clone_from(&self.date);
@@ -140,11 +149,22 @@ pub(super) struct After<'a> {
 
 /// A glyph on its way through the history.
 struct Way {
-    /// Its name before each event and at the end, where anything was renamed.
-    names: Option<Vec<String>>,
+    /// Where anything was renamed.
+    names: Option<Trail>,
     /// `None` before the first event that changed it, and while it is removed.
     values: Option<Followed>,
     begun: bool,
+}
+
+/// The names of a glyph: each with the last event before which it had it, the one it has in the end first, at the number of events.
+struct Trail(Vec<(usize, String)>);
+
+impl Trail {
+    /// The name before the event `at`.
+    fn before(&self, at: usize) -> Option<&str> {
+        let later = self.0.partition_point(|(last, _)| *last >= at);
+        self.0.get(later.checked_sub(1)?).map(|(_, name)| name.as_str())
+    }
 }
 
 impl After<'_> {
@@ -194,17 +214,18 @@ impl After<'_> {
         out
     }
 
-    /// The name that the glyph called `name` in the end has before each event, and at the end.
-    fn trail(&self, name: &str) -> Vec<String> {
+    /// The names of the glyph called `name` in the end.
+    fn trail(&self, name: &str) -> Trail {
         let mut called = Called::new(name);
         called.go(self.renames.iter().map(|r| (&r.to, &r.from)));
-        let mut names = vec![called.now().to_string()];
-        for event in self.reading.events.iter().rev() {
+        let mut names = vec![(self.reading.events.len(), called.now().to_string())];
+        for (at, event) in self.reading.events.iter().enumerate().rev().filter(|(_, event)| !event.entry.renames.is_empty()) {
             called.go(event.renames().iter().map(|r| (&r.to, &r.from)));
-            names.push(called.now().to_string());
+            if names.last().is_none_or(|(_, name)| name != called.now()) {
+                names.push((at, called.now().to_string()));
+            }
         }
-        names.reverse();
-        names
+        Trail(names)
     }
 
     /// The values of the `wanted` glyphs after the steps that stand in `now`, in their order. Before the first step they are those
@@ -226,7 +247,7 @@ impl After<'_> {
             let standing = (event.is_step() && now.stands(event.entry.step)).then(|| now.standing_in(event.entry));
             let entire = standing.as_ref().is_some_and(|standing| standing.values().all(|stands| *stands));
             ways.retain_mut(|(name, way)| {
-                let called = |at: usize| way.names.as_ref().map_or(Some(name.as_str()), |names| names.get(at).map(String::as_str));
+                let called = |at: usize| way.names.as_ref().map_or(Some(name.as_str()), |names| names.before(at));
                 let (Some(then), Some(next)) = (called(at), called(at + 1)) else { return false };
                 let (was, is) = (event.before.0.glyphs.get(then), event.after.0.glyphs.get(next));
                 if was.zip(is).map_or(was.is_none() && is.is_none(), |(was, is)| Arc::ptr_eq(was, is)) {

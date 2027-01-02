@@ -12,7 +12,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, LayerSide, Renamed, ScanPage, Shape};
+use glyphcraft_model::{Font, Glyph, LayerSide, Master, Renamed, ScanPage, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -791,8 +791,7 @@ fn goes_whole(reading: &Reading, of: Of, index: usize) -> Result<bool> {
         Some(t) => return Ok(t.whole),
         None => entry,
     };
-    let (want, had) = (reading.was(index)?, reading.after(index)?);
-    Ok(matches!(of, Of::Font) || is_whole(source) || parts_differ(&want, &had) || !same_names(&want, &had))
+    Ok(matches!(of, Of::Font) || is_whole(source) || !same_names(&*reading.was(index)?, &*reading.after(index)?))
 }
 
 /// The font with what the event at `index` changed put back as it was before it, for `of` alone; `None` when that
@@ -830,13 +829,14 @@ fn restored(reading: &Reading, of: Of, own: &Own, index: usize) -> Result<Option
 /// `None` as for [`restored`].
 fn restored_glyphs<S: AsRef<str>>(reading: &Reading, glyphs: &[S], index: usize) -> Result<Option<Font>> {
     let (want, had) = (reading.was(index)?, reading.after(index)?);
-    if parts_differ(&want, &had) || !same_names(&want, &had) {
+    if !same_names(&want, &had) {
         return Ok(reapply(&reading.doc.font, &want, &had, true));
     }
     put_back(reading, glyphs, index).map(Some)
 }
 
-/// The font with each of `glyphs`, by their names now, put back as it was before the event at `index`.
+/// The font with each of `glyphs`, by their names now, put back as it was before the event at `index`, and with what the step
+/// changed besides glyphs ([`put_parts_back`]).
 fn put_back<S: AsRef<str>>(reading: &Reading, glyphs: &[S], index: usize) -> Result<Font> {
     let current = &reading.doc.font;
     let want = named_as_in(current, &reading.was(index)?, &reading.renames_from(index))?;
@@ -844,7 +844,73 @@ fn put_back<S: AsRef<str>>(reading: &Reading, glyphs: &[S], index: usize) -> Res
     for glyph in glyphs {
         with_glyph_of(&mut out, glyph.as_ref(), &want)?;
     }
+    put_parts_back(reading, &mut out, glyphs, index)?;
     Ok(out)
+}
+
+/// Puts back in `out` what a step that is not font-wide ([`is_whole`]) changed besides glyphs: the links of global guides and metric
+/// lines follow the nodes of a glyph that got other places. It goes once nothing of the step stands and comes once all of it does,
+/// each part where it still is as it was left.
+fn put_parts_back<S: AsRef<str>>(reading: &Reading, out: &mut Font, glyphs: &[S], index: usize) -> Result<()> {
+    let event = reading.event(index)?;
+    let back = event.is_step() || event.entry.takes_back.as_ref().is_some_and(|t| t.redo);
+    let step = event.takes().unwrap_or(event.entry.step);
+    // The step itself may have been dropped from the history.
+    let made = reading.events.iter().position(|event| event.is_step() && event.entry.step == step).unwrap_or(index);
+    let (was, after) = (reading.was(made)?, reading.after(made)?);
+    let (want, had) = if back || made == index { (was, after) } else { (after, was) };
+    if is_whole(reading.event(made)?.entry) || !parts_differ(&want, &had) {
+        return Ok(());
+    }
+    let mut now = reading.ledger();
+    glyphs.iter().for_each(|glyph| now.take(step, Some(&glyph.as_ref().to_string()), !back, reading.events.len()));
+    let (standing, all) = (now.standing(step).len(), now.steps.get(&step).map_or(0, Vec::len));
+    if standing == if back { 0 } else { all } {
+        with_parts_of(out, &want, &had);
+    }
+    Ok(())
+}
+
+/// Gives `out` the parts besides glyphs that differ between `had` and `want` as `want` has them, where `out` has them as in `had`.
+fn with_parts_of(out: &mut Font, want: &Font, had: &Font) {
+    if !same(&out.masters, &had.masters) && !same(&want.masters, &had.masters) {
+        let of = |font: &Font, id: &str| font.masters.iter().find(|master| master.id == id).cloned();
+        for master in Arc::make_mut(&mut out.masters) {
+            let (Some(want), Some(had)) = (of(want, &master.id), of(had, &master.id)) else { continue };
+            for guide in &mut master.guides {
+                let of = |master: &Master| master.guides.iter().find(|one| one.id == guide.id).cloned();
+                if let (Some(want), Some(had)) = (of(&want), of(&had))
+                    && *guide == had
+                {
+                    *guide = want;
+                }
+            }
+            if master.metric_values == had.metric_values {
+                master.metric_values = want.metric_values;
+            }
+            if master.user_data == had.user_data {
+                master.user_data = want.user_data;
+            }
+        }
+    }
+    macro_rules! plain {
+        ($($part:ident),*) => {$(
+            if want.$part != had.$part && out.$part == had.$part {
+                out.$part = want.$part.clone();
+            }
+        )*};
+    }
+    macro_rules! shared {
+        ($($part:ident),*) => {$(
+            if !same(&want.$part, &had.$part) && same(&out.$part, &had.$part) {
+                out.$part = Arc::clone(&want.$part);
+            }
+        )*};
+    }
+    each_part!(plain, shared);
+    if let Some(scans) = reapply_pages(out, want, had, true) {
+        out.scans = scans;
+    }
 }
 
 /// Moves the redo list back into the undo list, followed by an entry for each of its steps that takes back what stood of it, as the
@@ -1062,7 +1128,8 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         let can = |font: &Font| holds(&doc.font, &before, font).is_ok();
         // What follows is worked out only where it may make the difference.
         if !can(&font) {
-            let after = After { reading: &reading, renames: &[], moved: HashSet::from([step]) };
+            let renames = if matches!(of, Of::Font) { glyph_renames::reversed(&reading.event(index).ok()?.entry.renames) } else { Vec::new() };
+            let after = After { reading: &reading, renames: &renames, moved: HashSet::from([step]) };
             after.settled(font, (step, redoing), &glyphs).ok().filter(can)?;
         }
         Some(if own.within(step).is_empty() { Vec::new() } else { parts })

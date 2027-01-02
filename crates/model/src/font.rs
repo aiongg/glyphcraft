@@ -1035,7 +1035,7 @@ impl GlyphTable {
     }
 
     /// Puts `glyph` at `i`, in the place of one with the same name.
-    pub(crate) fn share_at(&mut self, i: usize, glyph: Arc<Glyph>) {
+    pub fn share_at(&mut self, i: usize, glyph: Arc<Glyph>) {
         self.codes.take();
         if let Some(slot) = Arc::make_mut(&mut self.order).get_mut(i) {
             debug_assert_eq!(slot.name, glyph.name);

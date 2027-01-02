@@ -640,7 +640,7 @@ pub fn rebased(font: Arc<glyphcraft_model::Font>, old_path: Option<&Path>, new_p
 }
 
 /// Whether `layer` holds a placed image, an image shape, or either in its background.
-fn has_image(layer: &Layer) -> bool {
+pub(crate) fn has_image(layer: &Layer) -> bool {
     let shapes = |s: &[Shape]| s.iter().any(|s| matches!(s, Shape::Image(_)));
     layer.info.image.is_some() || shapes(&layer.shapes) || layer.info.background.as_ref().is_some_and(|b| b.image.is_some() || shapes(&b.shapes))
 }
