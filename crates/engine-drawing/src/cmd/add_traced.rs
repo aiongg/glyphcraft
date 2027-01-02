@@ -54,7 +54,7 @@ const LAST_SET: usize = 20;
 /// The name of the background with the scan or the picture.
 const SCAN: &str = "Scan";
 /// Ligatures with a character of their own.
-const LIGATURES: [(&str, u32); 5] = [("ff", 0xFB00), ("fi", 0xFB01), ("fl", 0xFB02), ("ffi", 0xFB03), ("ffl", 0xFB04)];
+pub(super) const LIGATURES: [(&str, u32); 5] = [("ff", 0xFB00), ("fi", 0xFB01), ("fl", 0xFB02), ("ffi", 0xFB03), ("ffl", 0xFB04)];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
@@ -444,7 +444,8 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
             (Fate::Behind, Some(layer)) => ends(layer).map_or((layer.width - ink.width()) / 2.0, |(left, _)| left),
             _ => one.left.unwrap_or(usual),
         };
-        let shift = Vec2::new(round_to_grid(start, step) - ink.x0, 0.0);
+        // By whole steps: the nodes come to lie on the grid the same way wherever the letter stands.
+        let shift = Vec2::new(round_to_grid(start - ink.x0, step), 0.0);
         let mut paths = Vec::new();
         let mut own = 0usize;
         for contour in contours_from_bez(&(glyphcraft_geom::Affine::translate(shift) * one.outline)) {
@@ -494,7 +495,7 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
             fate,
             codes,
             paths,
-            width: round_to_grid(start + ink.width() + one.right.unwrap_or(usual), step).max(0.0),
+            width: round_to_grid(ink.x1 + shift.x + one.right.unwrap_or(usual), step).max(0.0),
             entry: one.left_cut.map(|at| glyphcraft_geom::round_point(at + shift, step)),
             exit: one.right_cut.map(|at| glyphcraft_geom::round_point(at + shift, step)),
             behind,

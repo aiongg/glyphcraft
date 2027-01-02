@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_compile::{Options, compile_ttf};
-use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, Shape};
+use glyphcraft_engine::{Session, traced_letter};
 use glyphcraft_engine_base::scan_view;
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, to_png};
@@ -323,6 +323,83 @@ fn the_work_on_a_page_is_there_after_saving_and_opening() {
         run(&mut s, "file.open", json!({"path": path}));
         let font = s.font().unwrap();
         assert!(font.scans.is_empty() && font.info.user_data.get(glyphcraft_engine_base::kept_pages::KEY).is_none(), "{file}");
+    }
+}
+
+/// If this breaks, a letter that is traced again loses the drawing it had although one asked to keep it, lands beside its scan, or
+/// Trace Pages shows it with other numbers than it was traced with.
+#[test]
+fn a_letter_traced_again_stays_on_its_scan_and_its_numbers_go_to_its_page() {
+    let dir = temp_dir("traced-work").join("one-letter");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (params, work) = with_work(&dir);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addTraced", params);
+    let before = serde_json::to_value(s.font().unwrap()).unwrap();
+    let was = outline(s.font().unwrap(), "a");
+    let drawn = |s: &Session| {
+        let glyph = s.font().unwrap().glyph("a").unwrap().clone();
+        let front = glyph.layers.iter().find(|l| l.is_master_layer()).unwrap().shapes.len();
+        (front, glyph.layers.iter().map(|l| l.shapes.len()).sum::<usize>())
+    };
+    assert_eq!(drawn(&s), (1, 1));
+    for (existing, after) in [("replace", (1, 1)), ("add", (2, 2)), ("background", (1, 2))] {
+        let params = json!({"glyphs": ["a"], "keptNumbers": true, "tolerance": 6, "existing": existing});
+        let answer = run(&mut s, "glyph.autotraceImage", params);
+        assert_eq!(answer["skipped"], json!([]), "{existing}");
+        assert_eq!(drawn(&s), after, "{existing}");
+        let now = outline(s.font().unwrap(), "a");
+        // The page has an offset of 2 for all letters; a pixel is three units.
+        let off = [now.x0 - was.x0, now.y0 - was.y0, now.x1 - was.x1, now.y1 - was.y1];
+        assert!(off.iter().all(|by| by.abs() <= 8.0), "{existing}: {was:?} became {now:?}");
+        let kept = traced_page(&mut s, "a")["work"].clone();
+        if existing == "replace" {
+            let own = &kept["outlines"]["own"][0];
+            assert_eq!((&own["name"], &own["numbers"]), (&json!("a"), &json!({"tolerance": 6.0, "offset": 2.0})), "{kept}");
+            assert_eq!(kept["lines"], work["lines"]);
+        } else {
+            assert_eq!(kept, work, "{existing}: the drawing Trace Pages made is still there");
+        }
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before, "{existing}: one Undo takes everything back");
+    }
+}
+
+/// If this breaks, tracing a letter again with nothing changed gives another outline than the one Trace Pages made: the average of other
+/// prints, a neighbour's ink, or handwriting that is not tidied; or a scan that was replaced is traced as it was.
+#[test]
+fn a_letter_traced_again_with_nothing_changed_is_the_same() {
+    let outlines = |s: &Session| -> Vec<(String, Vec<String>)> {
+        let svg = |shape: &Shape| if let Shape::Path(path) = shape { Some(path.to_bez().ok()?.to_svg()) } else { None };
+        let front = |glyph: &Arc<glyphcraft_engine::model::Glyph>| (glyph.name.clone(), glyph.layers[0].shapes.iter().filter_map(svg).collect());
+        s.font().unwrap().glyphs.iter().map(front).filter(|(name, paths): &(String, Vec<String>)| name != ".notdef" && !paths.is_empty()).collect()
+    };
+    for kind in ["print", "handwriting"] {
+        let dir = temp_dir("traced-work").join(format!("the-same-{kind}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = printed(&dir, 235);
+        let mut s = Session::with_document();
+        run(
+            &mut s,
+            "file.tracePages",
+            json!({"files": [&file], "kind": kind, "computerFonts": false, "text": "hund nud hun\nnudn hud dun", "drawings": 3}),
+        );
+        let was = outlines(&s);
+        assert!(was.len() >= 4, "{kind}: {was:?}");
+        let glyphs: Vec<&String> = was.iter().map(|(name, _)| name).collect();
+        let again = json!({"glyphs": glyphs, "keptNumbers": true, "existing": "replace"});
+        s.doc_mut().unwrap().set_ext(traced_letter::Shared(Arc::default()));
+        for from in ["the file", "what was read before"] {
+            let answer = run(&mut s, "glyph.autotraceImage", again.clone());
+            assert_eq!(answer["skipped"], json!([]), "{kind}, from {from}");
+            assert_eq!(outlines(&s), was, "{kind}, from {from}");
+        }
+        // What was read before no longer counts when the file is another one.
+        std::fs::write(&file, to_png(&Rgba8 { width: 20, height: 20, pixels: vec![255; 1600] }).unwrap()).unwrap();
+        let blank = s.execute("glyph.autotraceImage", &again);
+        assert!(blank.as_ref().map_or(true, |answer| answer["skipped"].as_array().unwrap().len() == was.len()), "{kind}: {blank:?}");
     }
 }
 

@@ -20,6 +20,11 @@ use crate::{Error, Picture, progress};
 
 /// The tolerance, as a share of the type height: larger gives fewer nodes and a looser outline.
 pub const TOLERANCE_SHARE: f64 = 0.0065;
+/// The tolerance, in units, that goes without saying for letters whose small ones are `x_height` units high.
+pub fn usual_tolerance(x_height: f64) -> f64 {
+    (TOLERANCE_SHARE * crate::reading::TYPE_PER_X * x_height).round().max(1.0)
+}
+
 /// The least tolerance in pixels of the picture: a small picture cannot show finer detail.
 const TOLERANCE_PIXELS: f64 = 0.45;
 /// The angle, in degrees, over which a bend is a corner: larger gives fewer corners.

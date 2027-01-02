@@ -1,7 +1,7 @@
 //! The ring of work under way.
 
 use egui::{Color32, Pos2, Shape, Stroke, Ui, vec2};
-use glyphcraft_kit::Look;
+use glyphcraft_kit::{Look, size};
 
 const RADIUS: f32 = 6.0;
 /// The share of the ring that turns while nobody knows how much is left, and how long it takes to go around.
@@ -43,4 +43,10 @@ pub fn turning(ui: &Ui, middle: Pos2) {
     let from = (ui.input(|input| input.time) / AROUND).fract() as f32;
     ring_part(ui, middle, from, PIECE);
     ui.ctx().request_repaint();
+}
+
+/// The same in a row, as large as an icon.
+pub fn turning_in_row(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::control()), egui::Sense::hover());
+    turning(ui, rect.center());
 }

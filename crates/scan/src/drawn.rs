@@ -220,6 +220,9 @@ pub fn at_start(reading: &Reading, name: &str, places: &[Place], most: usize, ca
     Ok(Choice { name: name.to_owned(), average: false, examples: chosen })
 }
 
+/// The thickness of the pen is a whole number of these shares of the type height, so that one more example doesn't change every letter.
+const PEN_STEPS: f64 = 500.0;
+
 /// The usual thickness of the pen in all letters that are taken, for [`draw`]; `None` for print.
 pub fn pen(reading: &Reading, choices: &[Choice], cancel: &dyn Fn() -> bool) -> Result<Option<f64>, Error> {
     if reading.kind() == Kind::Print {
@@ -237,7 +240,7 @@ pub fn pen(reading: &Reading, choices: &[Choice], cancel: &dyn Fn() -> bool) -> 
         all.extend(tidy::pen(&examples, type_px)?);
     }
     all.sort_by(f64::total_cmp);
-    Ok(all.get(all.len() / 2).copied())
+    Ok(all.get(all.len() / 2).map(|pen| (pen * PEN_STEPS).round().max(1.0) / PEN_STEPS))
 }
 
 /// The pictures of the drawings of one letter: its average, then the examples taken. Handwriting is tidied toward the

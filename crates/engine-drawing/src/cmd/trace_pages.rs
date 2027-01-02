@@ -12,8 +12,10 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::RangeInclusive;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use glyphcraft_geom::{Affine, BezPath, Point};
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, sniff};
@@ -36,6 +38,7 @@ use crate::compare_fonts::{self, Letters};
 use crate::kept_pages::{self, KeptPage};
 use crate::page_work::{self, Numbers};
 use crate::params::Params;
+use crate::work::Token;
 
 pub const ID: &str = "file.tracePages";
 
@@ -46,6 +49,8 @@ const MAX_NAMED: usize = 5;
 /// Most examples of a letter that become drawings.
 const MAX_DRAWINGS: usize = 32;
 const THREADS: usize = 6;
+/// How often the threads hear of a cancel.
+const LOOK: Duration = Duration::from_millis(50);
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -63,20 +68,20 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// What the caller says of the outlines, for all letters or for one.
-#[derive(Clone, Copy, Debug, Default)]
-struct Given {
-    tolerance: Option<f64>,
-    corners: Option<f64>,
-    offset: Option<f64>,
-    upright: Option<f64>,
-    level: Option<f64>,
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Given {
+    pub tolerance: Option<f64>,
+    pub corners: Option<f64>,
+    pub offset: Option<f64>,
+    pub upright: Option<f64>,
+    pub level: Option<f64>,
     /// Most drawings.
     most: Option<usize>,
     average: Option<bool>,
 }
 
 impl Given {
-    fn over(&self, base: outline::Settings) -> outline::Settings {
+    pub fn over(&self, base: outline::Settings) -> outline::Settings {
         let mut out = base;
         out.tolerance = self.tolerance.or(base.tolerance);
         out.corners = self.corners.unwrap_or(base.corners);
@@ -91,9 +96,9 @@ const TOLERANCE: RangeInclusive<f64> = 0.01..=1_000.0;
 const CORNERS: RangeInclusive<f64> = 6.0..=174.0;
 const OFFSET: RangeInclusive<f64> = -1_000.0..=1_000.0;
 const STEM: RangeInclusive<f64> = 0.1..=10_000.0;
-const X_HEIGHT: RangeInclusive<f64> = 1.0..=100_000.0;
+pub(super) const X_HEIGHT: RangeInclusive<f64> = 1.0..=100_000.0;
 
-fn given(p: &Params, map: &Map<String, Value>) -> Result<Given> {
+pub(super) fn given(p: &Params, map: &Map<String, Value>) -> Result<Given> {
     let number = |key: &str, range: RangeInclusive<f64>| -> Result<Option<f64>> {
         let Some(v) = map.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
         let v = v.as_f64().filter(|v| range.contains(v));
@@ -118,7 +123,7 @@ fn given(p: &Params, map: &Map<String, Value>) -> Result<Given> {
 }
 
 /// The numbers a font keeps, with how far handwriting is tidied. One that no command takes counts as not set.
-fn numbers_of(kept: &OutlineNumbers) -> (outline::Settings, f64) {
+pub(super) fn numbers_of(kept: &OutlineNumbers) -> (outline::Settings, f64) {
     let within = |v: Option<f64>, range: RangeInclusive<f64>| v.filter(|v| range.contains(v));
     let usual = outline::Settings::default();
     let outline = outline::Settings {
@@ -133,7 +138,7 @@ fn numbers_of(kept: &OutlineNumbers) -> (outline::Settings, f64) {
 }
 
 /// Ink on white paper.
-fn ink_of(image: &Rgba8) -> std::result::Result<Picture, String> {
+pub(super) fn ink_of(image: &Rgba8) -> std::result::Result<Picture, String> {
     let dark = |pixel: &[u8]| {
         let &[r, g, b, a] = pixel else { return 0 };
         let a = u32::from(a);
@@ -179,7 +184,7 @@ type Traced = std::result::Result<Vec<(BezPath, Drawn)>, String>;
 
 /// `work` for each of `count`, on several threads where there are such; an error when the command was cancelled. One that
 /// panics is `None`.
-fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, &dyn Fn() -> bool) -> T + Sync) -> Result<Vec<Option<T>>> {
+pub(super) fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, &dyn Fn() -> bool) -> T + Sync) -> Result<Vec<Option<T>>> {
     crate::work::plan(count);
     let mut out: Vec<Option<T>> = std::iter::repeat_with(|| None).take(count).collect();
     let mut take = |n: usize, one: Option<T>| {
@@ -195,19 +200,20 @@ fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, &dyn Fn() -
         }
         return Ok(out);
     }
-    let (next, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
+    // A thread does not know of the work it does a part of.
+    let (next, token) = (AtomicUsize::new(0), Token::new());
     let (send, done) = mpsc::channel();
     std::thread::scope(|threads| {
         for _ in 0..THREADS.min(count) {
-            let (send, next, stop, work) = (send.clone(), &next, &stop, &work);
+            let (send, next, token, work) = (send.clone(), &next, &token, &work);
             threads.spawn(move || {
-                let cancelled = || stop.load(Ordering::Relaxed);
+                let cancelled = || token.is_cancelled();
                 for _ in 0..count {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     if n >= count || cancelled() {
                         break;
                     }
-                    let one = crate::guard::catch_panic_in(ID, || work(n, &cancelled)).ok();
+                    let one = crate::guard::catch_panic_in(ID, || crate::work::with(Arc::clone(token), None, || work(n, &cancelled))).ok();
                     if send.send((n, one)).is_err() {
                         break;
                     }
@@ -216,10 +222,14 @@ fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, &dyn Fn() -
         }
         drop(send);
         // Ends when the last thread does.
-        for (n, one) in &done {
-            take(n, one);
+        loop {
+            match done.recv_timeout(LOOK) {
+                Ok((n, one)) => take(n, one),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
             if crate::work::cancelled() {
-                stop.store(true, Ordering::Relaxed);
+                token.cancel();
             }
         }
     });
@@ -233,7 +243,7 @@ fn script_of(p: &Params) -> Result<Option<Script>> {
 }
 
 /// What the font keeps of the numbers of outlines: those that are not as at the start.
-fn kept_numbers(outline: &outline::Settings, tidied: f64) -> OutlineNumbers {
+pub(super) fn kept_numbers(outline: &outline::Settings, tidied: f64) -> OutlineNumbers {
     let usual = outline::Settings::default();
     OutlineNumbers {
         tolerance: outline.tolerance,
@@ -243,6 +253,15 @@ fn kept_numbers(outline: &outline::Settings, tidied: f64) -> OutlineNumbers {
         level: outline.level,
         tidy: (tidied != tidy::DEFAULT_AMOUNT).then_some(100.0 * tidied),
     }
+}
+
+/// Puts outlines in the order of the window, so that the file of a page differs only where the work does.
+pub(super) fn in_order(all: &mut [OwnOutline]) {
+    let by = |own: &OwnOutline| own.example.map_or([f64::NEG_INFINITY; 2], |at| [at.x, at.y]);
+    all.sort_by(|a, b| {
+        let ([ax, ay], [bx, by]) = (by(a), by(b));
+        a.name.cmp(&b.name).then(ax.total_cmp(&bx)).then(ay.total_cmp(&by))
+    });
 }
 
 /// What each page says, in the order of the pages.
@@ -439,9 +458,8 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
             None => failed.push(json!({"name": name, "reason": "no example could be cut out of the page"})),
         }
     }
-    let pen = drawn::pen(&reading, &taken, cancel).map_err(scan_error)?;
     let joined = p.bool_or("joined", drawn::joined(&reading))?;
-    let meet = if joined { ends::height(&reading, &taken, cancel).map_err(scan_error)? } else { None };
+    let hand = Hand::of(&reading, &taken, joined, cancel).map_err(scan_error)?;
     // What a drawing is traced with, and how far it is tidied: a letter's own numbers, else those of all; what the caller says goes before.
     let numbers_for = |name: &str, place: Option<Place>| {
         let own = before.outline(name, place).and_then(|own| own.numbers.as_ref()).map(numbers_of);
@@ -453,7 +471,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         let places = places_of(choice);
         let numbers = places.iter().map(|place| numbers_for(&choice.name, *place)).collect::<Vec<_>>();
         let by_hand = places.iter().map(|place| before.by_hand(&choice.name, *place, x_height)).collect::<Vec<_>>();
-        Some(outlines(&reading, choice, Hand { pen, meet }, x_height, (&numbers, &by_hand), cancel))
+        Some(outlines(&reading, choice, hand, x_height, (&numbers, &by_hand), cancel))
     })?;
 
     let rooms = p.bool_or("spacing", true)?.then(|| drawn::rooms(&reading));
@@ -523,12 +541,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         let others =
             before.outlines.iter().filter(|own| own.scan == scan && (own.is_lost() || !told.contains(&(own.outline.name.as_str(), own.place))));
         out.extend(others.map(|own| own.outline.clone()));
-        // The order of the window, so that the file of a page differs only where the work does.
-        let by = |own: &OwnOutline| own.example.map_or([f64::NEG_INFINITY; 2], |at| [at.x, at.y]);
-        out.sort_by(|a, b| {
-            let ([ax, ay], [bx, by]) = (by(a), by(b));
-            a.name.cmp(&b.name).then(ax.total_cmp(&bx)).then(ay.total_cmp(&by))
-        });
+        in_order(&mut out);
         out
     };
     let traced: HashSet<&str> = taken.iter().map(|choice| choice.name.as_str()).collect();
@@ -584,9 +597,9 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// What was chosen and set for the letters of pages whose work the font keeps, with the places it is at now.
-struct Earlier {
+pub(super) struct Earlier {
     /// By the name of the letter.
-    choices: BTreeMap<String, Choice>,
+    pub choices: BTreeMap<String, Choice>,
     numbers: Numbers,
     outlines: Vec<EarlierOutline>,
 }
@@ -606,7 +619,7 @@ impl EarlierOutline {
 
 impl Earlier {
     /// Only from pages of this `kind`.
-    fn of(reading: &Reading, works: &[Option<Arc<PageWork>>], kind: Kind, examples: &BTreeMap<String, Vec<Place>>) -> Earlier {
+    pub fn of(reading: &Reading, works: &[Option<Arc<PageWork>>], kind: Kind, examples: &BTreeMap<String, Vec<Place>>) -> Earlier {
         let mut out = Earlier { choices: BTreeMap::new(), numbers: Numbers::default(), outlines: Vec::new() };
         let mut ordered: BTreeMap<String, Vec<(u32, Place)>> = BTreeMap::new();
         for (scan, work) in works.iter().enumerate() {
@@ -653,6 +666,11 @@ impl Earlier {
         own.map(|own| &own.outline)
     }
 
+    /// How far the example at `place` is tidied, where all letters are by `usual`.
+    pub fn tidied(&self, name: &str, place: Place, usual: f64) -> f64 {
+        self.outline(name, Some(place)).and_then(|own| own.numbers.as_ref()).map_or(usual, |own| numbers_of(own).1)
+    }
+
     /// The outline somebody drew by hand, for letters of the height `x_height`.
     fn by_hand(&self, name: &str, place: Option<Place>, x_height: f64) -> Option<BezPath> {
         let own = self.outline(name, place)?;
@@ -670,10 +688,31 @@ fn places_of(choice: &Choice) -> Vec<Option<Place>> {
 
 /// How handwriting is evened out.
 #[derive(Clone, Copy, Debug)]
-struct Hand {
+pub(super) struct Hand {
     pen: Option<f64>,
     /// The height at which joined letters meet.
     meet: Option<f64>,
+}
+
+impl Hand {
+    /// By all letters that are taken; `joined`: they are to meet.
+    pub fn of(reading: &Reading, taken: &[Choice], joined: bool, cancel: &dyn Fn() -> bool) -> std::result::Result<Hand, glyphcraft_scan::Error> {
+        Ok(Hand { pen: drawn::pen(reading, taken, cancel)?, meet: if joined { ends::height(reading, taken, cancel)? } else { None } })
+    }
+}
+
+/// The pictures the drawings of one letter are traced from, one for each of [`places_of`]. Handwriting has no average: each amount is
+/// that of an example.
+pub(super) fn pictures(
+    reading: &Reading,
+    choice: &Choice,
+    hand: Hand,
+    tidied: &[f64],
+    cancel: &dyn Fn() -> bool,
+) -> std::result::Result<Vec<Drawn>, glyphcraft_scan::Error> {
+    let all = drawn::draw(reading, choice, hand.pen, tidied, cancel)?;
+    let Some(height) = hand.meet else { return Ok(all) };
+    all.into_iter().map(|drawn| ends::meet(drawn, height)).collect()
 }
 
 /// The drawings of one letter with their pictures. For each of [`places_of`] there are its numbers and the outline drawn by hand.
@@ -685,19 +724,16 @@ fn outlines(
     (numbers, by_hand): (&[(outline::Settings, f64)], &[Option<BezPath>]),
     cancel: &dyn Fn() -> bool,
 ) -> Traced {
-    // Handwriting has no average: each amount is that of an example.
     let amounts: Vec<f64> = numbers.iter().map(|(_, tidy)| *tidy).collect();
-    let pictures = drawn::draw(reading, choice, hand.pen, &amounts, cancel).map_err(|e| e.to_string())?;
+    let pictures = pictures(reading, choice, hand, &amounts, cancel).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(pictures.len());
-    for ((mut drawn, (settings, _)), by_hand) in pictures.into_iter().zip(numbers).zip(by_hand) {
-        if let Some(height) = hand.meet {
-            drawn = ends::meet(drawn, height).map_err(|e| e.to_string())?;
-        }
+    for ((drawn, (settings, _)), by_hand) in pictures.into_iter().zip(numbers).zip(by_hand) {
         if let Some(path) = by_hand {
             out.push((path.clone(), drawn));
             continue;
         }
-        let traced = outline::trace(&drawn.picture, &drawn.scale(x_height), settings, cancel).map_err(|e| e.to_string())?;
+        let settings = outline::Settings { tolerance: settings.tolerance.or(Some(outline::usual_tolerance(x_height))), ..*settings };
+        let traced = outline::trace(&drawn.picture, &drawn.scale(x_height), &settings, cancel).map_err(|e| e.to_string())?;
         let mut path = BezPath::new();
         for one in traced.paths {
             path.extend(one);

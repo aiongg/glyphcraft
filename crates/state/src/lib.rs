@@ -7,7 +7,9 @@
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
 
+use glyphcraft_model::Layer;
 use glyphcraft_tools::ShapeId;
 
 mod kept;
@@ -355,6 +357,16 @@ pub struct AdjustmentAt {
     pub id: u32,
 }
 
+/// An outline that is in no font yet and lies over the scan of a letter.
+#[derive(Clone, Debug)]
+pub struct TracedOver {
+    /// The id of the open document, and the glyph.
+    pub doc: u64,
+    pub glyph: String,
+    /// The outline alone, under the id of the layer it is for.
+    pub layer: Arc<Layer>,
+}
+
 /// What one window shows of a font: beside its tab, the tool and what is switched on.
 #[derive(Clone, Debug, Default)]
 pub struct Stand {
@@ -375,6 +387,8 @@ pub struct Stand {
     pub shape_size: Option<[f64; 2]>,
     /// The row of the menu Filter that the filter window (23.1.1) opens for: `filter.round-corners`.
     pub filter: Option<&'static str>,
+    /// The outline that Trace Image would give the open letter, while its window is open.
+    pub traced: Option<TracedOver>,
     /// What a click with the Note tool adds.
     pub note: NoteKind,
     /// A menu row that the open letter carries out when it is drawn next, as it has the tools and the clipboard: `edit.copy`.

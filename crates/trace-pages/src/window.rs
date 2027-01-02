@@ -20,6 +20,7 @@ use glyphcraft_widgets::blocks::{Tabs, turning};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::files_in::{self, Back, Kept, SCANS, ToTrace};
 use glyphcraft_widgets::page_tabs::page_tabs;
+use glyphcraft_widgets::traced_numbers::{Number, SMALLEST_DOT, Shared, Shows, THRESHOLD};
 
 use crate::add;
 use crate::fonts::Fonts;
@@ -365,14 +366,18 @@ impl TracePages {
                 now.0.invert = Some(on);
             }
         });
-        if let Some(threshold) =
-            number(ui, &mut top, "Threshold", Num::new("Threshold", threshold).icon("dark").unit("%").decimals(0).between(1.0, 99.0))
-        {
+        let mut shared = |ui: &mut Ui, number: &Number, value: f64| {
+            top += size::row(ROW);
+            label(ui, row(top), number.label);
+            let mut entered = None;
+            let shows = Shows { enabled: true, live: false, of: &of, width: 112.0, cursor: None };
+            at(ui, row(top).with_min_x(rect.right() - 112.0), number.name, |ui| entered = number.show(ui, Shared::One(value), &shows));
+            entered.flatten()
+        };
+        if let Some(threshold) = shared(ui, &THRESHOLD, threshold) {
             now.1.threshold = Some(threshold / 100.0);
         }
-        if let Some(dot) =
-            number(ui, &mut top, "Smallest dot", Num::new("Smallest dot", dot).icon("diameter").unit("px").decimals(0).between(0.0, 1000.0))
-        {
+        if let Some(dot) = shared(ui, &SMALLEST_DOT, dot) {
             now.1.smallest_dot = Some(dot);
         }
         if now != before {
