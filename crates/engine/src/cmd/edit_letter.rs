@@ -229,6 +229,13 @@ impl Event<'_> {
         if self.back { glyph_renames::reversed(&self.entry.renames).into() } else { (&*self.entry.renames).into() }
     }
 
+    /// Whether it goes with the files a save moved ([`HistoryEntry::moved_files`]), which the save did as part of it where a batch
+    /// did both.
+    fn moved_files(&self) -> bool {
+        let (before, after) = (self.before.0, self.after.0);
+        self.entry.moved_files || before.source.format != after.source.format || !same(&before.files, &after.files)
+    }
+
     /// A step itself, not one that is taken back or done again.
     fn is_step(&self) -> bool {
         self.entry.takes_back.is_none() && !self.back
@@ -296,11 +303,11 @@ impl<'a> Reading<'a> {
         Ok((here(self.doc, before.0, before.1), here(self.doc, after.0, after.1)))
     }
 
-    /// Whether the event at `at` is a step that goes with the files a save moved ([`HistoryEntry::moved_files`]), or takes one back.
+    /// Whether the event at `at` is a step that goes with the files a save moved ([`Event::moved_files`]), or takes one back.
     fn moved_files(&self, at: usize) -> Result<bool> {
         let event = self.event(at)?;
-        let takes = |one: &Event| one.is_step() && Some(one.entry.step) == event.takes() && one.entry.moved_files;
-        Ok(event.entry.moved_files || self.events.iter().any(takes))
+        let takes = |one: &Event| one.is_step() && Some(one.entry.step) == event.takes() && one.moved_files();
+        Ok(event.moved_files() || self.events.iter().any(takes))
     }
 
     /// The renames of the events from `at` on, as one.
@@ -1526,7 +1533,7 @@ pub(super) fn take_whole_step(s: &mut Session, at: usize, index: usize, filters_
     let refuse = || EngineError::Disabled("edit.undo".into(), format!("\"{label}\" cannot be taken back without other work going with it"));
     let now = reading.ledger();
     let standing = now.standing(step);
-    let (restored, mut moved, back) = if standing.is_empty() {
+    let (restored, mut moved, back) = if standing.is_empty() || reading.moved_files(index)? {
         let back: Vec<Renamed> = glyph_renames::reversed(&reading.renames_from(index));
         let (restored, moved) = before_wide(&reading, index, &now, &back)?.ok_or_else(refuse)?;
         (restored, moved, back)
@@ -1549,8 +1556,40 @@ pub(super) fn take_whole_step(s: &mut Session, at: usize, index: usize, filters_
     Ok(label)
 }
 
-/// The font before the step at `index`, which has a font-wide change, with what was taken back of older steps or done again since.
-/// `back` leads from the names now to those it had. With it the older steps of which something else stands now than then.
+/// Replaces the glyph called `name` in `font` by the one `source` has, and takes the files along that only `source` holds: into the
+/// `images/` folder of a UFO, else into the font itself. `None` when there is no room for one.
+fn with_glyph_and_files_of(font: &mut Font, name: &str, source: &Font) -> Result<Option<()>> {
+    use crate::image_carry::{KEYED, rename, settle, stored};
+    use crate::links::{PACKED, pack};
+    with_glyph_of(font, name, source)?;
+    let Some(at) = font.glyphs.as_arcs().iter().position(|glyph| glyph.name == name) else { return Ok(None) };
+    let named = |font: &Font| font.glyph(name).map(|glyph| stored(font, glyph)).unwrap_or_default();
+    let held = named(font);
+    let in_ufo = glyphcraft_model::is_ufo_family(font.source.format);
+    let mut renames = HashMap::new();
+    for (image, key) in named(source) {
+        let Some(bytes) = source.files.0.get(&key) else { continue };
+        if held.get(&image) == Some(&key) && font.files.0.get(&key) == Some(bytes) {
+            continue;
+        }
+        let new = if in_ufo || key.starts_with(PACKED) {
+            format!("{KEYED}{key}")
+        } else {
+            let Ok(path) = pack(font, key.rsplit('/').next().unwrap_or(&key), bytes) else { return Ok(None) };
+            path
+        };
+        renames.insert(image, new);
+    }
+    if renames.is_empty() {
+        return Ok(Some(()));
+    }
+    rename(font, at, &renames);
+    Ok(settle(font, &source.files).is_empty().then_some(()))
+}
+
+/// The font before the step at `index`, which has a font-wide change or goes with the files a save moved, with what was taken back of
+/// older steps or done again since. `back` leads from the names now to those it had. With it the older steps of which something else
+/// stands now than then.
 fn before_wide(reading: &Reading, index: usize, now: &Ledger, back: &[Renamed]) -> Result<Option<(Font, HashSet<u64>)>> {
     let doc = reading.doc;
     let step = reading.event(index)?.entry.step;
@@ -1573,7 +1612,9 @@ fn before_wide(reading: &Reading, index: usize, now: &Ledger, back: &[Renamed]) 
     for name in names {
         let then = back.iter().find(|r| r.from == name).map_or(name, |r| &r.to);
         match (current.glyph(then).is_some(), restored.glyph(then).is_some()) {
-            (true, true) => with_glyph_of(&mut restored, then, &current)?,
+            (true, true) => {
+                let Some(()) = with_glyph_and_files_of(&mut restored, then, &current)? else { return Ok(None) };
+            }
             (false, false) => {}
             _ => return Ok(None),
         }
