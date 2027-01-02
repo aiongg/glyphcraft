@@ -44,7 +44,7 @@ use crate::windows::Windows;
 use crate::working::edits;
 use crate::workspaces::Workspaces;
 use crate::{dialog, dock};
-use crate::{folder, keys, menus, native, pastes, rows, surfaces, watching, windows};
+use crate::{folder, keys, menus, native, pastes, presses, rows, surfaces, watching, windows};
 
 /// The application id, which a Linux desktop matches with the installed `.desktop` file.
 const APP_ID: &str = "ai.storyteller.glyphcraft";
@@ -97,6 +97,7 @@ pub fn run(mut options: Options, registry: Registry) -> Result<(), String> {
     let first = move |ctx: &egui::Context| {
         glyphcraft_kit::faces::begin(ctx);
         pastes::install(ctx);
+        presses::install(ctx);
         if watched {
             watching::install(ctx);
         }

@@ -76,6 +76,9 @@ place and zoom in them nor what else belongs to the window (`Stand`).
 
 egui can draw a frame twice, with the same keys and clicks. Whoever reads keys or clicks from `ui.input`, or adds something for
 each click, asks `controls::fresh(ui)` first. Esc comes from `controls::escape(ui)`: craft takes it out of the input.
+For a part of our own (`ui.interact`) a mouse press that stayed in its place is a click however long it lasted, and one that
+moved is a drag (`crates/shell/src/presses.rs`): don't wait for a drag to start by time alone. Parts of craft that take both
+clicks and drags follow craft's own limit, `MAX_CLICK_TIME`.
 
 A key pressed in Font Info, a dialog or a pulled-out panel never changes the font behind it. Of the menu rows only those of
 `rows::beside` in the shell run there: File, Window, Help, Font Info, Undo and Redo, and in a pulled-out panel View. Cut, Copy
