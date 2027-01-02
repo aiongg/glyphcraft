@@ -54,7 +54,7 @@ const LAST_SET: usize = 20;
 /// The name of the background with the scan or the picture.
 const SCAN: &str = "Scan";
 /// Ligatures with a character of their own.
-const LIGATURES: [(&str, u32); 5] = [("ff", 0xFB00), ("fi", 0xFB01), ("fl", 0xFB02), ("ffi", 0xFB03), ("ffl", 0xFB04)];
+pub(super) const LIGATURES: [(&str, u32); 5] = [("ff", 0xFB00), ("fi", 0xFB01), ("fl", 0xFB02), ("ffi", 0xFB03), ("ffl", 0xFB04)];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
