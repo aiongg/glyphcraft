@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 miniz_oxide = "0.8"
+# Says which paths a compile of feature code reads (includes.rs).
+glyphcraft-fea.workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-model.workspace = true
 serde.workspace = true

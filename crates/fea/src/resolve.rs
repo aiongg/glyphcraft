@@ -501,6 +501,13 @@ pub(crate) fn byte_order_mark(text: &str) -> usize {
     if text.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 }
 }
 
+/// The paths of the include statements of `text`, as this compiler reads them ([`include_statements`], both views): for one
+/// who has to judge a text by what a compile of it opens.
+pub fn included_paths(text: &str) -> BTreeSet<&str> {
+    let both = [View::Written, View::Parsed].into_iter().flat_map(|view| include_statements(text, view));
+    both.map(|(path, _)| path).filter(|path| !path.trim().is_empty()).collect()
+}
+
 /// The include statements of `text`: the path with surrounding white space trimmed, and the
 /// statement's byte range. Comments, strings and the paths themselves are skipped. `include`
 /// counts wherever fea-rs reads it as the keyword, whatever stands before it: its error recovery

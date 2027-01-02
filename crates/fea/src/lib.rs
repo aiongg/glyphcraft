@@ -132,7 +132,7 @@ pub use limits::{
 };
 pub use output::{AnonymousBlock, Compiled, FeatureSummary, FirstPass, HeadValues, LayoutTable, MetricsValues, Os2Values, VmtxValues};
 pub use part::defines;
-pub use resolve::{IncludedFile, included_files};
+pub use resolve::{IncludedFile, included_files, included_paths};
 pub use revision::{MAX_REVISION, RevisionRule, VersionBump};
 pub use run::beside;
 pub use split::lookup_break;

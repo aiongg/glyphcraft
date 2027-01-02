@@ -3,6 +3,10 @@
 //! Feature code is read later with the rights of whoever compiles it, so this is asked where the bytes of a request's
 //! file are written, whatever the file is called and whichever command writes it. An include that the file at that place
 //! already has may stay: saving a font that has one adds nothing.
+//!
+//! The paths are those the compiler takes from the text as a reader has it, with the escapes of its strings resolved. The
+//! compiler looks a relative one up from the folder beside the font first, also when a file that the font includes names it,
+//! so it is judged from the file's folder and from every folder above it that may be read.
 
 use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
@@ -14,6 +18,10 @@ const MAX_STATEMENT: usize = 8192;
 const HEAD: usize = 4096;
 /// Most different includes of one file.
 const MAX_INCLUDES: usize = 10_000;
+/// The files that make a folder a font of another format, and the endings of such a folder's name, which counts while its
+/// files are still being written.
+const OTHER_MAINS: [&str; 3] = ["metainfo.plist", "fontinfo.plist", "font.props"];
+const OTHER_ENDINGS: [&str; 3] = ["ufo", "glyphspackage", "sfdir"];
 
 /// The paths of the `include(…)` statements in the bytes fed so far.
 #[derive(Default)]
@@ -28,25 +36,127 @@ struct Includes {
     main: bool,
     /// The file is a font by itself, so its folder is none by it, whatever its name.
     single: bool,
+    /// The quoted string that the bytes are in.
+    string: Quoted,
+}
+
+/// Reads the quoted strings of JSON and of property lists as their bytes come.
+#[derive(Default)]
+struct Quoted {
+    state: State,
+    text: Vec<u8>,
+    /// The first half of a character that is written as two escapes.
+    half: Option<u32>,
+}
+
+#[derive(Default, Clone, Copy)]
+enum State {
+    #[default]
+    Outside,
+    Inside,
+    Escape,
+    /// An escaped number: its base, how many digits may follow, and the value so far.
+    Number(u32, u8, u32),
+}
+
+impl Quoted {
+    /// The string that ends with `byte`, if one does.
+    fn take(&mut self, byte: u8) -> Option<Vec<u8>> {
+        if let State::Number(base, left, value) = self.state {
+            let digit = char::from(byte).to_digit(base);
+            let value = digit.map_or(value, |digit| value.saturating_mul(base).saturating_add(digit));
+            if digit.is_some() && left > 1 {
+                self.state = State::Number(base, left - 1, value);
+                return None;
+            }
+            self.state = State::Inside;
+            self.push(value);
+            if digit.is_some() {
+                return None;
+            }
+        }
+        match self.state {
+            State::Outside if byte == b'"' => self.state = State::Inside,
+            State::Outside | State::Number(..) => {}
+            State::Inside => match byte {
+                b'"' => {
+                    self.state = State::Outside;
+                    return Some(std::mem::take(&mut self.text));
+                }
+                b'\\' => self.state = State::Escape,
+                _ => self.text.push(byte),
+            },
+            State::Escape => {
+                self.state = State::Inside;
+                match byte {
+                    b'n' => self.text.push(b'\n'),
+                    b'r' => self.text.push(b'\r'),
+                    b't' => self.text.push(b'\t'),
+                    b'f' => self.text.push(0x0C),
+                    b'b' => self.text.push(0x08),
+                    b'u' | b'U' => self.state = State::Number(16, 4, 0),
+                    b'0'..=b'7' => self.state = State::Number(8, 2, u32::from(byte - b'0')),
+                    _ => self.text.push(byte),
+                }
+            }
+        }
+        None
+    }
+
+    fn push(&mut self, value: u32) {
+        let value = match (self.half.take(), value) {
+            (_, 0xD800..=0xDBFF) => {
+                self.half = Some(value);
+                return;
+            }
+            (Some(high), 0xDC00..=0xDFFF) => 0x10000_u32.saturating_add((high.saturating_sub(0xD800) << 10) | (value & 0x3FF)),
+            _ => value,
+        };
+        let mut bytes = [0; 4];
+        self.text.extend_from_slice(char::from_u32(value).unwrap_or(char::REPLACEMENT_CHARACTER).encode_utf8(&mut bytes).as_bytes());
+    }
 }
 
 impl Includes {
     fn feed(&mut self, bytes: &[u8], last: bool) {
-        self.carry.extend_from_slice(bytes);
+        for &byte in bytes {
+            if let Some(text) = self.string.take(byte) {
+                self.compiled(&text);
+                self.scan(&text, text.len());
+            }
+        }
+        let mut carry = std::mem::take(&mut self.carry);
+        carry.extend_from_slice(bytes);
         // A statement that may go on in the next bytes is read then.
-        let until = if last { self.carry.len() } else { self.carry.len().saturating_sub(MAX_STATEMENT + 7) };
-        let starts = self.carry.windows(7).take(until).enumerate().filter(|(_, word)| *word == b"include");
-        for (at, _) in starts {
-            let rest = self.carry.get(at.saturating_add(7)..).unwrap_or_default();
+        let until = if last { carry.len() } else { carry.len().saturating_sub(MAX_STATEMENT + 7) };
+        self.scan(&carry, until);
+        carry.drain(..until);
+        self.carry = carry;
+    }
+
+    /// The statements that begin in the first `until` bytes of `text`: also those that only another compiler follows.
+    fn scan(&mut self, text: &[u8], until: usize) {
+        for (at, _) in text.windows(7).take(until).enumerate().filter(|(_, word)| *word == b"include") {
+            let rest = text.get(at.saturating_add(7)..).unwrap_or_default();
             match statement(rest.get(..MAX_STATEMENT).unwrap_or(rest)) {
-                Ok(Some(path)) if self.found.len() <= MAX_INCLUDES => {
-                    self.found.insert(path);
-                }
+                Ok(Some(path)) => self.add(&path),
                 Err(Unended) if rest.len() > MAX_STATEMENT => self.unended = true,
                 _ => {}
             }
         }
-        self.carry.drain(..until);
+    }
+
+    /// The paths that the compiler reads from `text`, a whole piece of feature code.
+    fn compiled(&mut self, text: &[u8]) {
+        for path in glyphcraft_fea::included_paths(&String::from_utf8_lossy(text)) {
+            self.add(path);
+        }
+    }
+
+    fn add(&mut self, path: &str) {
+        if self.found.len() <= MAX_INCLUDES {
+            self.found.insert(path.to_string());
+        }
     }
 
     /// The includes of a whole file, compressed or not.
@@ -54,16 +164,23 @@ impl Includes {
         let mut includes = Includes { single: crate::folder::is_single(bytes.get(..HEAD).unwrap_or(bytes)), ..Includes::default() };
         if crate::gzip::is_gzip(bytes) {
             let text = crate::gzip::decompress(bytes).map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e.to_string()))?;
+            includes.compiled(&text);
             includes.feed(&text, true);
         } else {
             // The main file of a font that is a folder has its texts in lines, each a string of its own.
             match crate::folder::strings(bytes) {
                 Some(Ok(strings)) => {
                     includes.main = true;
-                    strings.iter().for_each(|text| includes.feed(text.as_bytes(), true));
+                    for text in &strings {
+                        includes.compiled(text.as_bytes());
+                        includes.scan(text.as_bytes(), text.len());
+                    }
                 }
                 Some(Err(e)) => return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("automation path rejected: {e}"))),
-                None => includes.feed(bytes, true),
+                None => {
+                    includes.compiled(bytes);
+                    includes.feed(bytes, true);
+                }
             }
         }
         Ok(includes)
@@ -106,9 +223,8 @@ fn refused(why: impl std::fmt::Display) -> io::Error {
 
 /// Refuses `includes` when one leads out of the folders that the file at `path` doesn't have.
 ///
-/// The compiler looks up a relative path beside a font that is a folder, not in it, also for the files that its files
-/// include. So where the folder beside such a font may not be read, the font gets no include it doesn't have: a file in it
-/// may have been written when the folder was no font yet, and judged by its own place.
+/// The compiler looks up a relative path beside a font that is a folder, not in it, whatever its format. So where the folder
+/// beside such a font may not be read, the font gets no include it doesn't have.
 fn judge(path: &Path, includes: &Includes) -> io::Result<()> {
     if includes.found.is_empty() && !includes.unended {
         return Ok(());
@@ -130,9 +246,15 @@ fn judge(path: &Path, includes: &Includes) -> io::Result<()> {
         Ok(BTreeSet::new())
     };
     let there = there.unwrap_or_default();
-    let beside: Vec<&Path> = fonts.iter().filter_map(|font| font.parent()).collect();
-    let closed = beside.iter().any(|folder| crate::access::check_read(folder).is_err());
-    let folders: Vec<&Path> = path.parent().into_iter().chain(place.parent()).chain(beside).collect();
+    let closed = place
+        .ancestors()
+        .skip(1)
+        .filter(|folder| fonts.contains(folder) || is_other_font(folder))
+        .any(|font| font.parent().is_none_or(|beside| crate::access::check_read(beside).is_err()));
+    // The file's own folder counts whether it may be read or not; those above it as far as they may.
+    let above = path.ancestors().skip(2).chain(place.ancestors().skip(2));
+    let above = above.filter(|folder| !folder.as_os_str().is_empty() && crate::access::check_read(folder).is_ok());
+    let folders: BTreeSet<&Path> = path.parent().into_iter().chain(place.parent()).chain(above).collect();
     for include in includes.found.difference(&there) {
         let written = Path::new(include);
         // A relative path is looked up from the font's folder as well, so none may climb.
@@ -169,6 +291,13 @@ fn holds_main(folder: &Path) -> bool {
         // One that can't be read counts.
         main.is_file() && (read.is_err() || !crate::folder::is_single(&head))
     })
+}
+
+/// Whether `folder` is, or by its name is about to be, a font of another format that is a folder.
+fn is_other_font(folder: &Path) -> bool {
+    let ending = folder.extension().and_then(|e| e.to_str());
+    ending.is_some_and(|ending| OTHER_ENDINGS.iter().any(|other| ending.eq_ignore_ascii_case(other)))
+        || crate::access::unguarded(|| OTHER_MAINS.iter().any(|main| folder.join(main).is_file()))
 }
 
 /// Whether `folder` is a font: one of those that [`holds_main`] finds, so that no main file counts in one place only.
@@ -327,6 +456,81 @@ mod tests {
             std::fs::write(dir.join("One.glyphcraft"), "{}").unwrap();
             assert!(check_folder(&dir.join("One.glyphcraft"), &files).is_ok());
         });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Red when the check and the compiler take an include to name different files, for any kind of font.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_check_answers_for_what_the_compiler_opens() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-includes-table-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let (kept, outside) = (dir.join("kept"), dir.join("outside"));
+        let beside = kept.join("sub");
+        std::fs::create_dir_all(&beside).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(beside.join("x.fea"), "# near").unwrap();
+        std::fs::write(outside.join("x.fea"), "# far").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, beside.join("link")).unwrap();
+
+        let json = |code: &str| serde_json::to_string(code).unwrap();
+        let single = |code: &str| format!(r#"{{"format": "glyphcraft", "version": 3, "font": {{"code": {}}}}}"#, json(code));
+        let plist = |code: &str| format!("{{ features = ( {{ code = {}; }} ); }}", json(code).replace("\\n", "\\012"));
+        let text = |code: &str| code.to_string();
+        type Written<'a> = &'a dyn Fn(&str) -> String;
+        // The kind, the file that holds the code, and how it holds it.
+        let kinds: [(&str, &str, Written); 5] = [
+            ("single file", "One.glyphcraft", &single),
+            ("folder", "Font.glyphcraft/features/liga.fea", &text),
+            ("UFO", "Font.ufo/features.fea", &text),
+            ("package", "Font.glyphspackage/fontinfo.plist", &plist),
+            (".glyphs", "Font.glyphs", &plist),
+        ];
+        let far = outside.join("x.fea");
+        let far = far.to_str().unwrap();
+        // The way it is written, the file the compiler of this app opens for it, and whether the check lets it pass.
+        let mut ways = vec![
+            ("relative", "include(x.fea);".to_string(), Some(beside.join("x.fea")), true),
+            ("..", "include(../../outside/x.fea);".to_string(), Some(outside.join("x.fea")), false),
+            // It reads no absolute path; other compilers do.
+            ("absolute", format!("include({far});"), None, false),
+            ("lines and spaces", format!("include(\n  {far}  \n);"), None, false),
+        ];
+        if cfg!(unix) {
+            ways.push(("link", "include(\n link/x.fea );".to_string(), Some(outside.join("x.fea")), false));
+        }
+        let roots = crate::access::AutomationRoots::new(Some(&kept), Some(&kept)).unwrap();
+        for (kind, file, written) in &kinds {
+            for (way, code, opens, passes) in &ways {
+                let files = glyphcraft_fea::VirtualFiles::new("features.fea", code).unwrap().with_include_dir(beside.clone());
+                let opened = glyphcraft_fea::included_files(&files, &glyphcraft_fea::Limits::default());
+                let opened = opened.into_iter().find_map(|file| file.path);
+                assert_eq!(&opened, opens, "{kind}, {way}: what the compiler opens");
+                let bytes = written(code);
+                let answer = crate::access::confine(roots.as_ref(), || check(&beside.join(file), bytes.as_bytes()));
+                assert_eq!(answer.is_ok(), *passes, "{kind}, {way}: {answer:?}");
+            }
+        }
+
+        // Kept to a font that is a folder: the compiler looks beside it, where the agent may not.
+        for (kept_to, file, bytes) in
+            [("Font.ufo", "features.fea", "include(x.fea);".to_string()), ("P.glyphspackage", "fontinfo.plist", plist("include(x.fea);"))]
+        {
+            let font = beside.join(kept_to);
+            std::fs::create_dir_all(&font).unwrap();
+            let roots = crate::access::AutomationRoots::new(Some(&font), Some(&font)).unwrap();
+            let answer = crate::access::confine(roots.as_ref(), || check(&font.join(file), bytes.as_bytes()));
+            assert!(answer.is_err(), "{kept_to}");
+        }
+        // A link beside a font, named by a file deeper in the folder that holds the font: looked up beside the font first.
+        #[cfg(unix)]
+        {
+            let deeper = beside.join("more/code.fea");
+            let answer = crate::access::confine(roots.as_ref(), || check(&deeper, b"include(link/x.fea);"));
+            assert!(answer.is_err());
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
