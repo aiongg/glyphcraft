@@ -88,18 +88,20 @@ fn an_agent_adds_no_include_to_a_font_of_any_kind() {
                 // The UFOs are in folders of their own, and the compiler looks beside the first.
                 std::fs::create_dir_all(path.with_file_name("a")).unwrap();
                 std::fs::create_dir_all(path.with_file_name("b")).unwrap();
-                save_ufo(&path.with_file_name("a").join("A.ufo"), "A");
-                save_ufo(&path.with_file_name("b").join("B.ufo"), "A");
+                save_ufo(&path.with_file_name("a").join("A.ufo"), "zz.one");
+                save_ufo(&path.with_file_name("b").join("B.ufo"), "zz.one");
                 let second = r#"<source filename="b/B.ufo" name="B"><location><dimension name="Weight" xvalue="700"/></location></source>"#;
                 let two = designspace("a/A.ufo").replace("maximum=\"400\"", "maximum=\"700\"").replace("</sources>", &format!("{second}</sources>"));
                 std::fs::write(&path, two).unwrap();
                 run(&mut s, "file.open", json!({"path": path}));
             }
-            put(&mut s, part, &text.replace("PATH", &format!("{up}/../outside/secret.fea")));
+            let include = format!("{up}/../outside/secret.fea");
+            put(&mut s, part, &text.replace("PATH", &include));
             let roots: Arc<AutomationRoots> = AutomationRoots::new(Some(&kept), Some(&kept)).unwrap().unwrap();
             let save = json!({"path": path, "format": format, "force": true});
             let written = confine(Some(&roots), || s.execute("file.saveAs", &save));
-            assert!(written.as_ref().is_err_and(|e| e.to_string().contains("outside/secret.fea")), "{what}: {written:?}");
+            let why = written.expect_err(&what).to_string();
+            assert!(why.contains("adds no include") && why.contains(&format!("include({include}) in ")), "{what}: {why}");
             // The person may, and then the agent saves the font as it is.
             run(&mut s, "file.saveAs", save.clone());
             if let Part::Code(followed) = part {
@@ -121,7 +123,8 @@ fn an_agent_adds_no_include_to_a_file_of_any_name() {
     let write = |name: &str, text: &str| confine(Some(&roots), || file_access::write(&base.join(name), text.as_bytes()));
     for (way, text, _) in WAYS {
         for name in ["code.fea", "code"] {
-            assert!(write(name, &text.replace("PATH", "near.fea")).is_err(), "{name}, {way}");
+            let why = write(name, &text.replace("PATH", "near.fea")).expect_err(way).to_string();
+            assert!(why.contains(&format!("include(near.fea) in {name}")), "{name}, {way}: {why}");
         }
     }
     write("code.fea", "# what this font includes (so far)\nsub a by b;").unwrap();
