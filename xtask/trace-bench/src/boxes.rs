@@ -5,6 +5,7 @@
 //! | alone | nothing |
 //! | six | the first six lines typed; they are not counted |
 //! | all | the whole text pasted |
+//! | odd | the whole text with one mistake in each line, see [`odd`] |
 //! | kept | the lines as a font keeps them, not typed, as `Reading::restore` takes them |
 //!
 //! Without fonts it is read by three rules, see [`RUNS`]: any neighbours in one piece of ink are one letter; ligatures alone; and
@@ -26,7 +27,7 @@ use crate::pages::{self, Faces, Known, SETS};
 
 /// In x-heights.
 const OFF: f64 = 0.2;
-const TEXTS: [&str; 4] = ["alone", "six", "all", "kept"];
+const TEXTS: [&str; 5] = ["alone", "six", "all", "odd", "kept"];
 /// What each run is called, its fonts and its rule. The first is the measure for scans.
 const RUNS: [(&str, Faces, Joins); 5] = [
     ("Bench", Faces::Bench, Joins::Any),
@@ -64,7 +65,7 @@ pub fn scan(path: &Path, out: &Path, fonts: &Path) -> Result<(), String> {
     run(&Input { name, kind, script, own: None, picture, text, truth: None }, out, fonts)
 }
 
-fn letters(reading: &Reading) -> Vec<Vec<Known>> {
+pub fn letters(reading: &Reading) -> Vec<Vec<Known>> {
     let Some(page) = reading.page(0) else { return Vec::new() };
     let place = |b: Rect| {
         let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)].map(|c| page.to_scan(c.into()));
@@ -78,11 +79,11 @@ fn sides(a: Rect, b: Rect) -> [f64; 4] {
     [b.x0 - a.x0, b.y0 - a.y0, b.x1 - a.x1, b.y1 - a.y1]
 }
 
-fn is_same(a: Rect, b: Rect, x: f64) -> bool {
+pub fn is_same(a: Rect, b: Rect, x: f64) -> bool {
     sides(a, b).iter().all(|v| v.abs() <= OFF * x)
 }
 
-fn nearest<'a>(found: &'a [&'a Known], place: Rect) -> Option<&'a Known> {
+pub fn nearest<'a>(found: &'a [&'a Known], place: Rect) -> Option<&'a Known> {
     found.iter().copied().map(|f| (pages::overlap(f.1, place), f)).filter(|f| f.0 > 0.0).max_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1)
 }
 
@@ -142,7 +143,7 @@ fn is_apart(all: &[&Known], letter: &Known, x: f64) -> bool {
 }
 
 /// Whether `own` is a ligature that is the letter `place` of a line of the truth and its neighbours.
-fn is_one(own: &Known, letters: &[Known], place: usize, x: f64) -> bool {
+pub fn is_one(own: &Known, letters: &[Known], place: usize, x: f64) -> bool {
     let count = own.0.chars().count();
     is_ligature(&own.0)
         && (place.saturating_sub(count - 1)..=place).any(|from| {
@@ -150,6 +151,23 @@ fn is_one(own: &Known, letters: &[Known], place: usize, x: f64) -> bool {
             let Some(all) = run.iter().map(|l| l.1).reduce(|a, b| a.union(b)) else { return false };
             run.iter().map(|l| l.0.as_str()).collect::<String>() == own.0 && is_same(all, own.1, x)
         })
+}
+
+/// By turns a letter too many, one too few and a wrong one, at places spread over the lines.
+fn odd(text: &str) -> String {
+    let change = |(k, line): (usize, &str)| {
+        let mut all: Vec<char> = line.chars().collect();
+        let places: Vec<usize> = (0..all.len()).filter(|i| all[*i].is_alphabetic()).collect();
+        let Some(&at) = places.get((k * 7 + 3) % places.len().max(1)) else { return line.to_string() };
+        let other = ['e', 'i', 'n', 'r', 'l'][k % 5];
+        match k % 3 {
+            0 => all.insert(at, other),
+            1 => drop(all.remove(at)),
+            _ => all[at] = if all[at] == other { 'o' } else { other },
+        }
+        all.into_iter().collect()
+    };
+    text.lines().filter(|l| !l.trim().is_empty()).enumerate().map(change).collect::<Vec<_>>().join("\n")
 }
 
 fn given(reading: &Reading, text: &str, which: &str, kept: &Before) -> Result<Reading, String> {
@@ -162,6 +180,9 @@ fn given(reading: &Reading, text: &str, which: &str, kept: &Before) -> Result<Re
         }
         "all" => {
             out.paste(0, text, &|| false).map_err(|e| e.to_string())?;
+        }
+        "odd" => {
+            out.paste(0, &odd(text), &|| false).map_err(|e| e.to_string())?;
         }
         "kept" => out.restore(0, kept, &|| false).map_err(|e| e.to_string())?,
         _ => {}
@@ -205,10 +226,14 @@ fn run(input: &Input, out: &Path, fonts: &Path) -> Result<(), String> {
         plain.set_joins(joins);
         let reading_took = begun.elapsed().as_secs_f64();
         // Without typed text, and with lines that are kept, the rule changes nothing.
-        for which in TEXTS.into_iter().filter(|t| joins == Joins::Any || matches!(*t, "six" | "all")) {
+        for which in TEXTS.into_iter().filter(|t| joins == Joins::Any || matches!(*t, "six" | "all" | "odd")) {
             let begun = Instant::now();
             let reading = given(&plain, &input.text, which, &kept)?;
             let took = begun.elapsed().as_secs_f64();
+            if input.kind == Kind::Handwriting {
+                let (ink, drawn) = (reading.has_joined_ink(0), glyphcraft_scan::drawn::joined(&reading));
+                println!("joined\t{}\t{faces}\t{which}\tink {ink}\tdrawn {drawn}", input.name);
+            }
             let found = letters(&reading);
             let skip = if which == "six" { TYPED } else { 0 };
             let (right, same) = (count(&found, truth, skip, x), count(&found, &as_best, skip, x));
@@ -227,8 +252,8 @@ fn run(input: &Input, out: &Path, fonts: &Path) -> Result<(), String> {
                 right.stuck,
                 reading.cut_apart(0).len(),
             );
-            if which == "all" {
-                cuts(&reading, &format!("{file}-{faces}").to_lowercase(), &found, truth, input, out, x)?;
+            if which == "all" || which == "odd" {
+                cuts(&reading, &format!("{file}-{faces}-{which}").to_lowercase(), &found, truth, input, out, x)?;
             }
             if which == "all" || which == "kept" {
                 let title = format!("{file}-{faces}-{which}").to_lowercase();
@@ -264,6 +289,7 @@ fn cuts(reading: &Reading, title: &str, found: &[Vec<Known>], truth: &[Vec<Known
     let Some(page) = reading.page(0) else { return Ok(()) };
     let all: Vec<&Known> = found.iter().flatten().collect();
     let mut shown = Vec::new();
+    let told = |v: Option<f64>| v.map_or_else(|| "-".to_string(), |v| format!("{v:.3}"));
     for (n, cut) in reading.cut_apart(0).iter().enumerate() {
         let (p, q) = (page.to_scan(cut.bounds.origin()), page.to_scan(Point::new(cut.bounds.x1, cut.bounds.y1)));
         let place = Rect::from_points(p, q);
@@ -271,7 +297,15 @@ fn cuts(reading: &Reading, title: &str, found: &[Vec<Known>], truth: &[Vec<Known
         let own: Vec<&Known> = truth.iter().flatten().filter(inside).collect();
         let right = own.iter().filter(|t| nearest(&all, t.1).is_some_and(|f| f.0 == t.0 && is_same(t.1, f.1, x))).count();
         let names: String = own.iter().map(|t| t.0.as_str()).collect();
-        println!("cut\t{title}\t{n}\tline {}\t{}|{}\ttruth {names}: {right} of {} right", cut.line + 1, cut.letters[0], cut.letters[1], own.len());
+        println!(
+            "cut\t{title}\t{n}\tline {}\t{}|{}\t{}\t{}\ttruth {names}: {right} of {} right",
+            cut.line + 1,
+            cut.letters[0],
+            cut.letters[1],
+            told(cut.unlike[0]),
+            told(cut.unlike[1]),
+            own.len()
+        );
         shown.push(Wrong { line: cut.line, place: 0, truth: (cut.letters.concat(), place, false), found: None });
     }
     if shown.is_empty() {

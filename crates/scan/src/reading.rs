@@ -41,6 +41,10 @@ const TEACHES: f64 = 0.9;
 const ROUNDS: usize = 6;
 /// Up to this many typed lines a new one lays the others again too.
 const FEW_LINES: usize = 4;
+/// How unlike a part of a piece may be to the same letter elsewhere for a cut by the text of a model.
+const ALIKE: f64 = 0.12;
+/// Ink smaller than this, in x-heights, is no letter that was forgotten.
+const SPECK: f64 = 0.3;
 /// Paper kept around a letter, and how far its soft edge reaches, in x-heights.
 const MARGIN: f64 = 0.2;
 const SOFT: f64 = 0.1;
@@ -190,6 +194,10 @@ struct Lined {
     typed: Option<String>,
     /// Which characters of `typed` are one letter, where that is known from before.
     runs: Option<Runs>,
+    /// The text is of a model: pieces are cut only where both parts look like their letters elsewhere.
+    by_model: bool,
+    /// What the model says of each character, see [`names::typed_seen`].
+    seen: Vec<(f64, f64)>,
     named: Vec<Named>,
     missing: Vec<String>,
     letters: Arc<Vec<Letter>>,
@@ -209,6 +217,8 @@ impl Lined {
             learned: BTreeMap::new(),
             typed: None,
             runs: None,
+            by_model: false,
+            seen: Vec::new(),
             named: Vec::new(),
             missing: Vec::new(),
             letters: Arc::default(),
@@ -244,12 +254,23 @@ impl Lined {
     }
 }
 
+/// A line for [`Reading::say_lines`].
+#[derive(Clone, Debug, Default)]
+pub struct SaidLine {
+    pub text: String,
+    pub by_model: bool,
+    /// For each character that is no space its place on the scan and how sure it is, from 0 to 1; empty where nothing is known.
+    pub seen: Vec<(Point, f64)>,
+}
+
 /// A piece that was cut.
 #[derive(Clone, Debug)]
 pub struct CutApart {
     pub line: usize,
     /// The letter on the left of the cut, and those on its right.
     pub letters: [String; 2],
+    /// How unlike both sides are to their letters elsewhere, where that is known.
+    pub unlike: [Option<f64>; 2],
     /// Before the cut, in pixels of the straight page.
     pub bounds: Rect,
 }
@@ -333,6 +354,11 @@ impl Reading {
 
     pub fn set_joins(&mut self, joins: Joins) {
         self.joins = joins;
+    }
+
+    /// Whether the ink of a page is of joined writing, known before any letter has a name.
+    pub fn has_joined_ink(&self, scan: usize) -> bool {
+        self.scans.get(scan).is_some_and(|s| s.ink.joined)
     }
 
     /// The pieces of a page that were cut because they held several letters.
@@ -852,11 +878,16 @@ impl Reading {
             touching.sort_by_key(|t| std::cmp::Reverse(t.0));
             for &(atom, first, count) in &touching {
                 let Some(run) = text.get(first..first + count) else { continue };
-                let (Some(x), Some(bits)) = (known.parting(&row, atom, run, &mut self.names), row.atoms.get(atom).map(|a| &a.bits)) else { continue };
+                let (Some((x, unlike)), Some(bits)) = (known.parting(&row, atom, run, &mut self.names), row.atoms.get(atom).map(|a| &a.bits)) else {
+                    continue;
+                };
+                if l.by_model && !unlike.iter().all(|u| u.is_some_and(|u| u <= ALIKE)) {
+                    continue;
+                }
                 let (p, q) = (s.ink.to_page(bits.x as f64, bits.y as f64), s.ink.to_page(bits.right(), (bits.y + bits.h) as f64));
                 let part = |run: &[names::Typed]| run.iter().map(|t| t.text.as_str()).collect::<String>();
                 let letters = [part(run.get(..1).unwrap_or_default()), part(run.get(1..).unwrap_or_default())];
-                s.cut_apart.push(CutApart { line: at.1, letters, bounds: Rect::from_points(p, q) });
+                s.cut_apart.push(CutApart { line: at.1, letters, unlike, bounds: Rect::from_points(p, q) });
                 row.part(atom, x);
                 cut = true;
             }
@@ -885,8 +916,10 @@ impl Reading {
         let Some(text) = &l.typed else { return Vec::new() };
         let fonts: Vec<&Shape> = self.shapes.iter().filter(|x| s.fonts.contains(&x.font)).collect();
         let known = Known { fonts: &fonts, learned: &self.models };
+        // Handwriting is not cut by its text.
+        let joins = if self.kind == Kind::Handwriting && self.joins == Joins::Cut { Joins::Ligatures } else { self.joins };
         let Laid { letters: named, missing, touching } =
-            names::lay(&l.row, &names::typed(text), l.runs.as_ref(), &mut self.names, &known, self.joins, s.ink.joined, early);
+            names::lay(&l.row, &names::typed_seen(text, &l.seen), l.runs.as_ref(), &mut self.names, &known, joins, s.ink.joined, early);
         (l.named, l.missing) = (named, missing);
         l.letters = Arc::new(letters(&s.ink, &s.page.ink, l, &self.names));
         touching
@@ -972,6 +1005,37 @@ impl Reading {
         next.name_all_again();
         *self = next;
         Ok(here.len())
+    }
+
+    /// The text of each line, as a model read it or a person typed it. Lines without text are laid over as they are.
+    pub fn say_lines(&mut self, scan: usize, said: &[SaidLine], cancel: &dyn Fn() -> bool) -> Result<(), Error> {
+        let mut next = self.clone();
+        let Some(s) = next.scans.get_mut(scan) else { return Ok(()) };
+        for (l, said) in s.lines.iter_mut().zip(said) {
+            l.typed = Some(said.text.trim().to_string()).filter(|t| !t.is_empty());
+            (l.runs, l.by_model) = (None, said.by_model);
+            l.seen = said.seen.iter().map(|(at, sure)| (s.ink.from_page(s.page.from_scan(*at)).0, *sure)).collect();
+        }
+        let here: Vec<(usize, usize)> = next.typed_lines().into_iter().filter(|t| t.0 == scan).collect();
+        next.lay_typed(&here, ROUNDS, cancel)?;
+        next.learn_all(1);
+        next.name_all_again();
+        *self = next;
+        Ok(())
+    }
+
+    /// How many pieces of a line, larger than a speck, belong to no letter.
+    pub fn left_over(&self, scan: usize, line: usize) -> usize {
+        let Some(l) = self.scans.get(scan).and_then(|s| s.lines.get(line)) else { return 0 };
+        let of_letter = |i: usize| l.named.iter().filter_map(|n| l.row.candidates.get(n.candidate)).any(|c| (c.first..=c.last).contains(&i));
+        let large = |a: &Atom| a.bits.w.max(a.bits.h) as f64 > SPECK * l.row.x_height;
+        l.row.atoms.iter().enumerate().filter(|(i, a)| large(a) && !of_letter(*i)).count()
+    }
+
+    /// For each letter of a typed line which of its characters it is: the first, and how many.
+    pub fn characters(&self, scan: usize, line: usize) -> Vec<Option<(usize, usize)>> {
+        let line = self.scans.get(scan).and_then(|s| s.lines.get(line));
+        line.map_or_else(Vec::new, |l| l.named.iter().map(|n| n.chars).collect())
     }
 
     /// Changes one letter or adds one. Returns whether there was something to change.

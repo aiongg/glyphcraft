@@ -1,4 +1,4 @@
-//! `cargo xtask trace-bench [--out DIR] [--folder DIR] [--pages DIR] [--fonts DIR] [--only letters|pages|changes|boxes]`
+//! `cargo xtask trace-bench [--out DIR] [--folder DIR] [--pages DIR] [--fonts DIR] [--only letters|pages|changes|boxes|model]`
 //!
 //! Letters drawn from the craft fonts, clean and as an old rough print (blur, spread, tilt,
 //! grain, stains and specks from a fixed seed), traced by the tracer of Filter > Trace Image and
@@ -23,6 +23,7 @@ mod boxes;
 mod changes;
 mod draw;
 mod measure;
+mod model;
 mod pages;
 mod sheet;
 
@@ -111,6 +112,7 @@ struct Args {
     changes: Option<PathBuf>,
     /// The number of a drawn page, or a scan.
     boxes: Option<String>,
+    model: Option<PathBuf>,
 }
 
 fn args() -> Result<Args, String> {
@@ -126,6 +128,7 @@ fn args() -> Result<Args, String> {
         page_scan: None,
         changes: None,
         boxes: None,
+        model: None,
     };
     let mut rest = std::env::args().skip(1);
     while let Some(flag) = rest.next() {
@@ -141,6 +144,7 @@ fn args() -> Result<Args, String> {
             "--page-scan" => a.page_scan = Some(value.into()),
             "--changes" => a.changes = Some(value.into()),
             "--boxes" => a.boxes = Some(value),
+            "--model" => a.model = Some(value.into()),
             "--scan" => a.scan = Some(value.into()),
             _ => return Err(format!("unknown option {flag}")),
         }
@@ -301,6 +305,9 @@ fn run() -> Result<(), String> {
     if let Some(path) = &a.page_scan {
         return pages::scan(path, &a.out, &fonts);
     }
+    if let Some(path) = &a.model {
+        return model::scan(path, &fonts);
+    }
     if let Some(what) = &a.boxes {
         return match what.parse() {
             Ok(i) => boxes::page(i, &a.out, &fonts),
@@ -321,6 +328,10 @@ fn run() -> Result<(), String> {
     }
     if only("changes") {
         change_pages(&a)?;
+    }
+    if a.only.as_deref() == Some("model") {
+        let scans = pages::scans(a.pages.as_deref()).into_iter().map(|p| ("--model", p.display().to_string()));
+        at_once(&a, scans.collect())?;
     }
     if a.only.as_deref() == Some("boxes") {
         let scans = pages::scans(a.pages.as_deref()).into_iter().map(|p| p.display().to_string());

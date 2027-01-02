@@ -96,6 +96,13 @@ const SPACE_NARROW: f64 = 0.1;
 const GAP_IN_WORD: f64 = 0.25;
 /// Typed text: added where the person named the piece otherwise.
 const NAMED_OTHERWISE: f64 = 0.3;
+/// Text of a model: a character may lie this far outside its letter, in x-heights, and costs so much for each x-height
+/// beyond, up to a limit.
+const SEEN_SLACK: f64 = 0.25;
+const SEEN_BESIDE: f64 = 0.6;
+const SEEN_MOST: f64 = 1.2;
+/// The least share of the cost of a character without ink, for one that the model was not sure of.
+const SEEN_MISSING: f64 = 0.4;
 /// Most characters of a line.
 pub(crate) const MOST_TYPED: usize = 500;
 
@@ -722,12 +729,23 @@ pub(crate) struct Typed {
     place: usize,
     /// A space on its left.
     space: bool,
+    /// Where along the line a model saw it, in pixels of the work page, and how sure it was, from 0 to 1.
+    seen: Option<(f64, f64)>,
 }
 
 impl Typed {
     pub fn space(&self) -> bool {
         self.space
     }
+}
+
+/// The same with what a model says of each character that is no space, in the order of the text.
+pub(crate) fn typed_seen(text: &str, seen: &[(f64, f64)]) -> Vec<Typed> {
+    let mut out = typed(text);
+    for t in &mut out {
+        t.seen = seen.get(t.place).copied();
+    }
+    out
 }
 
 /// Right-to-left scripts.
@@ -750,7 +768,7 @@ pub(crate) fn typed(text: &str) -> Vec<Typed> {
         } else if let Some(last) = out.last_mut().filter(|_| is_combining_mark(c) && !space) {
             last.text.push(c);
         } else if out.len() < MOST_TYPED {
-            out.push(Typed { text: c.to_string(), place: out.len(), space });
+            out.push(Typed { text: c.to_string(), place: out.len(), space, seen: None });
             space = false;
         }
     }
@@ -888,8 +906,9 @@ impl Known<'_> {
     }
 
     /// The column at which a piece is cut that holds all letters of `run`, between the first and the others: where the ink is
-    /// thin and both sides are most like their letters.
-    pub fn parting(&self, row: &Row, atom: usize, run: &[Typed], names: &mut Names) -> Option<usize> {
+    /// thin and both sides are most like their letters. With it, how unlike each side is to what was learned of its letter; `None`
+    /// for a letter that nothing was learned of, and for several.
+    pub fn parting(&self, row: &Row, atom: usize, run: &[Typed], names: &mut Names) -> Option<(usize, [Option<f64>; 2])> {
         let bits = &row.atoms.get(atom)?.bits;
         let (first, rest) = run.split_first().filter(|(_, rest)| !rest.is_empty())?;
         let wide = [self.width(names, first), rest.iter().map(|t| self.width(names, t)).sum::<f64>()];
@@ -911,7 +930,10 @@ impl Known<'_> {
             let (left, right) = bits.parted(|at, _| at < x);
             Some((ink / row.x_height + own(0, &left?) + own(1, &right?), x))
         };
-        places.filter_map(cost).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
+        let (_, x) = places.filter_map(cost).min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let (left, right) = bits.parted(|at, _| at < x);
+        let unlike = |side: usize, bits: Option<Bits>| Some(models.get(side).copied().flatten()?.cost(&row.seen(&bits?)));
+        Some((x, [unlike(0, left), unlike(1, right)]))
     }
 
     /// The cost of a name for every candidate of the row.
@@ -987,6 +1009,14 @@ pub(crate) fn lay(
         named.push((set.is_some(), list));
         touching.push(touch);
     }
+    let beside = |i: usize, length: usize, c: &Candidate| -> f64 {
+        let one = |t: &Typed| {
+            let Some((x, _)) = t.seen else { return 0.0 };
+            let away = (c.x0 - x).max(x - c.x1).max(0.0) / row.x_height;
+            (SEEN_BESIDE * (away - SEEN_SLACK).max(0.0)).min(SEEN_MOST)
+        };
+        text.get(i..i + length).unwrap_or_default().iter().map(one).sum()
+    };
     let edge = |i: usize| row.atoms.get(i).map_or((0.0, 0.0), |a| (a.bits.x as f64, (a.bits.x + a.bits.w) as f64));
     let starts: Vec<usize> = (0..=n).map(|j| row.candidates.partition_point(|c| c.first < j)).collect();
     let not_found = if early { NOT_FOUND_EARLY } else { NOT_FOUND };
@@ -1017,7 +1047,8 @@ pub(crate) fn lay(
                 improve(&mut best, i, j + 1, here + small, Move::Skip);
             }
             let (Some(t), Some((set, list))) = (text.get(i), named.get(i)) else { continue };
-            improve(&mut best, i + 1, j, here + not_found, Move::Missing);
+            let sure = t.seen.map_or(1.0, |s| s.1.max(SEEN_MISSING));
+            improve(&mut best, i + 1, j, here + not_found * sure, Move::Missing);
             let gap = if i > 0 && j > 0 && j < n {
                 let gap = (edge(j).0 - edge(j - 1).1) / row.x_height;
                 match (t.space, gap) {
@@ -1043,14 +1074,14 @@ pub(crate) fn lay(
                         None => own,
                     };
                     let extra = (length - 1) as f64;
-                    let cost = here + (own + c.cost + LIGATURE * extra) * (1.0 + LIGATURE_SHARE * extra) + gap;
+                    let cost = here + (own + c.cost + LIGATURE * extra) * (1.0 + LIGATURE_SHARE * extra) + gap + beside(i, length, c);
                     let by = Move::Letter { length, candidate: k, name, own };
                     improve(&mut best, i + length, c.last + 1, cost, by);
                 }
                 if c.first == c.last && row.atoms.get(j).is_some_and(|a| !a.whole && a.name.is_none()) {
                     for &(length, name, wide) in touching.get(i).into_iter().flatten() {
                         let off = (c.width.max(0.02) / wide.max(0.02)).ln().abs();
-                        let cost = here + c.cost + gap + UNKNOWN * length as f64 + TOUCHING + TOUCHING_WIDTH * off;
+                        let cost = here + c.cost + gap + UNKNOWN * length as f64 + TOUCHING + TOUCHING_WIDTH * off + beside(i, length, c);
                         improve(&mut best, i + length, c.last + 1, cost, Move::Touching { length, candidate: k, name });
                     }
                 }
