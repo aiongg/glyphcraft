@@ -6,9 +6,11 @@ use std::sync::Arc;
 use egui::{Color32, ColorImage};
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, most_bytes, sniff};
 use glyphcraft_io_pdf::{PdfError, looks_like_pdf, render_pdf_page};
+use glyphcraft_kit::engine::assets::normalize;
 use glyphcraft_kit::engine::links::sum_of;
 use glyphcraft_kit::engine::scan_view::PDF_PIXELS_PER_POINT;
 use glyphcraft_scan::Picture;
+use glyphcraft_widgets::files_in::Kept;
 
 /// The longer side of the small picture, in pixels.
 const SMALL: u32 = 260;
@@ -19,9 +21,21 @@ pub struct Source {
     pub file: PathBuf,
     /// The page of a PDF, from 0.
     pub index: usize,
+    /// What is in the file, when the font holds it itself.
+    pub held: Option<Arc<[u8]>>,
 }
 
 impl Source {
+    pub fn of(kept: &Kept) -> Source {
+        Source { file: kept.file.clone(), index: kept.index, held: kept.held.clone() }
+    }
+
+    /// Whether both are one page of one file.
+    pub fn is(&self, other: &Source) -> bool {
+        let whole = |file: &Path| std::path::absolute(file).ok().and_then(|file| normalize(&file));
+        self.index == other.index && (self.file == other.file || whole(&self.file).is_some_and(|file| Some(file) == whole(&other.file)))
+    }
+
     pub fn name(&self) -> String {
         let name = self.file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         if self.index == 0 { name } else { format!("{name}, page {}", self.index + 1) }
@@ -44,7 +58,10 @@ pub fn read(source: &Source) -> Result<Option<Scanned>, String> {
     if source.file.to_str().is_none() {
         return Err("the name of the file or of a folder it is in is not in UTF-8".to_owned());
     }
-    let bytes = bytes(&source.file)?;
+    let bytes: Arc<[u8]> = match &source.held {
+        Some(held) => Arc::clone(held),
+        None => bytes(&source.file)?.into(),
+    };
     let pdf = looks_like_pdf(&bytes);
     let (image, unit) = if pdf {
         // As it is drawn behind a letter: pixel for pixel the same.

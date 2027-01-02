@@ -697,8 +697,10 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
         }
         written += 1;
     }
-    // The adjustments of the images it got.
-    font.scans = Arc::clone(&doc.font.scans);
+    // The adjustments of the images it got, beside the pages its own are on.
+    let own = font.scans.iter().filter(|page| doc.font.scans.iter().all(|one| one.id != page.id));
+    font.scans = Arc::new(doc.font.scans.iter().chain(own).cloned().collect());
+    font.share_work();
     ids.number_state(&mut font, &doc.font);
     Ok((font, json!({"name": wanted, "glyphs": written, "skipped": skipped})))
 }
@@ -769,7 +771,7 @@ pub(super) struct Images<'a> {
 /// those a layer names.
 ///
 /// Where the format has no masks and adjustments, a letter that has some gets a finished picture ([`crate::scan_view::finish`]),
-/// an empty one without `draw`.
+/// an empty one without `draw`. The finished pictures keep the work on the pages of its scans ([`crate::kept_pages`]).
 pub(super) fn prepare(
     p: &Params,
     doc: &crate::DocState,
@@ -837,6 +839,7 @@ pub(super) fn prepare(
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
     }
+    let traced = (!format.is_native()).then(|| crate::kept_pages::gather(font));
     // The save wrote the paths of the images anew for its file, but not for a UFO.
     let told = images.to.filter(|_| !format.is_ufo());
     let finished = if format.is_native() {
@@ -921,6 +924,14 @@ pub(super) fn prepare(
             all_carried(p, font, &doc.font, images)?;
         }
     }
+    if let Some(mut traced) = traced {
+        if let Some(to) = images.to {
+            // The paths of a UFO are told from its folder only after this.
+            let from = if format.is_ufo() { told_from.as_deref() } else { Some(to) };
+            traced.take_out(&doc.font.files, to, from, &mut carried.writes)?;
+        }
+        crate::kept_pages::mark(font, traced);
+    }
     // Files an earlier save parked are left out of this one too, unless it writes the file that
     // one wrote.
     let own = doc.path.is_some() && SaveFormat::of_source(doc.file_format()) == Some(format);
@@ -936,8 +947,7 @@ pub(super) fn prepare(
 /// The images of `font` that name a file `held` holds itself and this one doesn't.
 fn still_packed<'f>(font: &Font, held: &'f Font) -> impl Iterator<Item = (&'f String, &'f Arc<[u8]>)> {
     let named: std::collections::BTreeSet<&str> = if crate::links::has_packed(&held.files) {
-        let images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of);
-        images.filter_map(|image| image.path.as_deref()).filter(|path| path.starts_with(crate::links::PACKED)).collect()
+        crate::links::named_files(font).into_iter().filter(|path| path.starts_with(crate::links::PACKED)).collect()
     } else {
         Default::default()
     };
@@ -951,8 +961,7 @@ fn all_carried(p: &Params, font: &Font, held: &Font, images: &Images<'_>) -> Res
     if images.to.is_none() {
         return Ok(());
     }
-    let inside = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of);
-    let inside = inside.filter_map(|image| image.path.as_deref()).find(|path| crate::links::is_packed(&font.files, path)).map(str::to_owned);
+    let inside = crate::links::named_files(font).into_iter().find(|path| crate::links::is_packed(&font.files, path)).map(str::to_owned);
     match inside.or_else(|| still_packed(font, held).next().map(|(path, _)| path.clone())) {
         Some(path) => Err(p.bad(format!("the image `{}` cannot be saved beside the font", path.trim_start_matches(crate::links::PACKED)))),
         None => Ok(()),

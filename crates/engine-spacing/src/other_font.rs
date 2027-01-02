@@ -32,9 +32,9 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, 
 
 use crate::cmd::layers::{MAX_LAYERS, new_layer_id};
 use crate::cmd::merged_layers::{drop_tags, leave_out_crowded, say_on, tags_left};
-use crate::image_carry;
 use crate::interp_cache::parts_of;
 use crate::stated_placement::{Copies, ROUNDING};
+use crate::{image_carry, kept_pages};
 
 const ROUNDED: f64 = 0.75;
 /// The part of the black in which the same letter may differ between a source and a compiled font.
@@ -594,7 +594,10 @@ impl Matched<'_> {
                 }
             }
         }
-        font.take_scans(&self.then.scans);
+        font.take_scans(&from.scans);
+        if kin {
+            kept_pages::bring_resting(font, self.then);
+        }
         if keyed.is_some() {
             taking.out.images = image_carry::settle(font, &self.then.files);
         }

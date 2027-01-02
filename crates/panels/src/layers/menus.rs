@@ -9,6 +9,7 @@ use glyphcraft_kit::{Cx, Front, Ui, Value, json};
 use glyphcraft_widgets::acting::{any, chosen};
 use glyphcraft_widgets::adjustments;
 use glyphcraft_widgets::code_place::show_master;
+use glyphcraft_widgets::files_in;
 use glyphcraft_widgets::links;
 use glyphcraft_widgets::shape_menu;
 
@@ -92,6 +93,7 @@ pub(super) fn row(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>,
                 cx.open("23.1.1");
             }
             let of = || act::picture_at(here, place);
+            trace_pages(ui, cx, here, place);
             let (adjusts, masks) = adjustments::takes(cx, &of());
             if adjusts {
                 submenu(ui, "Add Adjustment", |ui| {
@@ -228,6 +230,14 @@ fn drawing(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, line: 
     });
 }
 
+/// Goes back to the page the picture of `place` was traced from, where the font keeps the work on it.
+fn trace_pages(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, place: &Place) {
+    let at = act::picture_at(here, place);
+    if files_in::traced_image(here.font, &at).is_some() && menu_row(ui, "Open in Trace Pages", true) {
+        files_in::trace_again(cx, at);
+    }
+}
+
 fn background(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, layer: &Layer, on: &Response) {
     let Some(place) = line.place() else { return };
     context_menu(ui, on, MENU, |ui| {
@@ -244,6 +254,7 @@ fn background(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, lin
         };
         let everywhere = !place.background && layer.is_for_all_masters();
         let master = if everywhere { here.master } else { layer.master.as_str() };
+        trace_pages(ui, cx, here, &place);
         if menu_row(ui, "Rename", true) {
             panel.editor = Editor::of(here, line);
         }

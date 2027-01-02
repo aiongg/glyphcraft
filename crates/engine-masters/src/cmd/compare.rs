@@ -675,6 +675,9 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
             source = Arc::new(keyed);
         }
         crate::assets::carry_image_paths(Arc::make_mut(&mut source), &from.images, &ImageBase::of(into));
+        if let Some(apart) = source.scans_apart(&into.font, None) {
+            source = Arc::new(apart);
+        }
     }
     let before = s.documents().get(to.index).map(|d| d.revision);
     let taken_from = from.path.as_deref().and_then(Path::file_stem).map_or_else(|| "Other Font".into(), |name| name.to_string_lossy());

@@ -89,6 +89,26 @@ impl Placing {
         Placing { folder, taken: HashMap::new(), writes: Vec::new() }
     }
 
+    /// Into the folder for images of the font at `to`, where `writes` are on their way already.
+    pub fn beside(to: &Path, writes: &Writes) -> Placing {
+        let mut placing = Placing::new(beside(to));
+        for (file, bytes) in writes {
+            if let Some(name) = file.file_name().and_then(|n| n.to_str()) {
+                placing.taken.insert(name.to_lowercase(), Arc::clone(bytes));
+            }
+        }
+        placing
+    }
+
+    /// Adds what is still to write to `writes`.
+    pub fn finish(mut self, writes: &mut Writes) -> Result<()> {
+        for (file, _) in &self.writes {
+            crate::cmd::file_io::check_write(file)?;
+        }
+        writes.append(&mut self.writes);
+        Ok(())
+    }
+
     /// Where `bytes` go: under `name`, or with a number.
     pub fn put(&mut self, name: &str, bytes: &Arc<[u8]>) -> Result<PathBuf> {
         let (stem, ext) = name_parts(name);
@@ -172,7 +192,7 @@ pub fn take_back(written: &[(PathBuf, Arc<[u8]>)]) {
     }
 }
 
-/// Before `font` is written with its image paths told from the folder of `to`: its pictures in [`folder`] go to its own
+/// Before `font` is written with its image paths told from the folder of `to`: its pictures and scans in [`folder`] go to its own
 /// folder for images ([`beside`]), in `writes`, and it names them there. So do those in the font's folder when it is one, its
 /// paths were told from `from`, and it goes to another folder.
 pub fn carry(font: &mut Font, from: Option<&Path>, to: &Path, writes: &mut Writes) -> Result<()> {
@@ -182,43 +202,40 @@ pub fn carry(font: &mut Font, from: Option<&Path>, to: &Path, writes: &mut Write
     let in_old = |file: &Path| old.as_ref().is_some_and(|old| file.starts_with(old));
     let base = std::path::absolute(to).ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let Some(base) = base else { return Ok(()) };
-    let mut placing = Placing::new(beside(to));
-    for (file, bytes) in writes.iter() {
-        if let Some(name) = file.file_name().and_then(|n| n.to_str()) {
-            placing.taken.insert(name.to_lowercase(), Arc::clone(bytes));
-        }
-    }
+    let mut placing = Placing::beside(to, writes);
     let mut placed: HashMap<PathBuf, String> = HashMap::new();
+    let mut place = |path: &str| -> Result<Option<String>> {
+        let Some(file) = crate::assets::normalize(&base.join(path)).filter(|file| holds(file) || in_old(file)) else { return Ok(None) };
+        if !placed.contains_key(&file) {
+            // One that is gone stays a path that leads nowhere, which the font shows as missing.
+            let read = || crate::io::read_file(&file);
+            let Ok(bytes) = (if holds(&file) { file_access::unguarded(read) } else { read() }) else { return Ok(None) };
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("image.png");
+            let new = placing.put(name, &Arc::from(bytes))?;
+            let new = std::path::absolute(&new).ok().and_then(|new| crate::assets::relative_to(new.to_str()?, None, &base));
+            placed.extend(new.map(|new| (file.clone(), new)));
+        }
+        Ok(placed.get(&file).cloned())
+    };
     for i in 0..font.glyphs.len() {
         let Some(glyph) = font.glyphs.as_arcs().get(i).cloned() else { continue };
         let mut renames = HashMap::new();
         for layer in &glyph.layers {
             for path in crate::assets::images_of(layer).into_iter().filter_map(|image| image.path.as_deref()) {
-                let Some(file) = crate::assets::normalize(&base.join(path)).filter(|file| holds(file) || in_old(file)) else { continue };
-                if !placed.contains_key(&file) {
-                    // One that is gone stays a path that leads nowhere, which the font shows as missing.
-                    let read = || crate::io::read_file(&file);
-                    let Ok(bytes) = (if holds(&file) { file_access::unguarded(read) } else { read() }) else { continue };
-                    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("image.png");
-                    let new = placing.put(name, &Arc::from(bytes))?;
-                    let Some(new) = std::path::absolute(&new).ok().and_then(|new| crate::assets::relative_to(new.to_str()?, None, &base)) else {
-                        continue;
-                    };
-                    placed.insert(file.clone(), new);
-                }
-                if let Some(new) = placed.get(&file) {
-                    renames.insert((layer.master.clone(), path.to_owned()), new.clone());
+                if let Some(new) = place(path)? {
+                    renames.insert((layer.master.clone(), path.to_owned()), new);
                 }
             }
         }
         drop(glyph);
         crate::image_carry::rename(font, i, &renames);
     }
-    for (file, _) in &placing.writes {
-        crate::cmd::file_io::check_write(file)?;
+    let mut moved: HashMap<String, String> = HashMap::new();
+    for path in font.scans.iter().filter_map(|page| page.file.as_deref()) {
+        moved.extend(place(path)?.map(|new| (path.to_owned(), new)));
     }
-    writes.append(&mut placing.writes);
-    Ok(())
+    crate::kept_pages::rewrite_paths(font, |path| moved.get(path).cloned());
+    placing.finish(writes)
 }
 
 /// Gives the finished pictures of `font`, which is on its way to `to`, their places in its folder for images: in `writes` what is
@@ -226,22 +243,13 @@ pub fn carry(font: &mut Font, from: Option<&Path>, to: &Path, writes: &mut Write
 /// told.
 pub fn place_finished(font: &mut Font, finished: &crate::scan_view::Finished, to: &Path, writes: &mut Writes) -> Result<()> {
     let base = std::path::absolute(to).ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
-    let mut placing = Placing::new(beside(to));
-    for (file, bytes) in writes.iter() {
-        if let Some(name) = file.file_name().and_then(|n| n.to_str()) {
-            placing.taken.insert(name.to_lowercase(), Arc::clone(bytes));
-        }
-    }
+    let mut placing = Placing::beside(to, writes);
     finished.settle(font, &mut |name, bytes| {
         let file = placing.put(name, bytes)?;
         let told = std::path::absolute(&file).ok().and_then(|file| crate::assets::relative_to(file.to_str()?, None, &base));
         told.ok_or_else(|| EngineError::Io(format!("{} cannot be named in a font", file.display())))
     })?;
-    for (file, _) in &placing.writes {
-        crate::cmd::file_io::check_write(file)?;
-    }
-    writes.append(&mut placing.writes);
-    Ok(())
+    placing.finish(writes)
 }
 
 #[cfg(test)]

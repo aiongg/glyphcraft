@@ -273,6 +273,9 @@ pub struct Image {
     /// What stays in place when the page is straightened, in font units.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pivot: Option<(f64, f64)>,
+    /// For a finished picture on a page that names its scan ([`crate::ScanPage::file`]): where the letter is on that scan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<crate::At>,
     /// Opacity in the editor, in percent (the reference's default is 50).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<f64>,
@@ -284,7 +287,7 @@ pub struct Image {
 
 impl PartialEq for Image {
     fn eq(&self, other: &Self) -> bool {
-        let Self { id: _, path, page, transform, crop, mask, scan, own, pivot, alpha, locked, extra } = self;
+        let Self { id: _, path, page, transform, crop, mask, scan, own, pivot, at, alpha, locked, extra } = self;
         *path == other.path
             && *transform == other.transform
             && *page == other.page
@@ -293,6 +296,7 @@ impl PartialEq for Image {
             && *scan == other.scan
             && *own == other.own
             && *pivot == other.pivot
+            && *at == other.at
             && *alpha == other.alpha
             && *locked == other.locked
             && *extra == other.extra

@@ -245,6 +245,8 @@ pub struct Link {
     /// The font holds the file itself.
     pub held: bool,
     pub uses: Vec<Use>,
+    /// The file as records of pages name it ([`glyphcraft_model::ScanPage::file`]): no image on such a page does.
+    pub records: Vec<String>,
 }
 
 impl Link {
@@ -259,6 +261,13 @@ impl Link {
         out.dedup();
         out
     }
+}
+
+/// Every file the scans and the other images of `font` are in, as it names them: those its images name, and those the records of its pages
+/// do. Whoever drops, packs, copies, relinks or lists files goes by these.
+pub fn named_files(font: &Font) -> BTreeSet<&str> {
+    let images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of);
+    images.filter_map(|image| image.path.as_deref()).chain(font.scans.iter().filter_map(|page| page.file.as_deref())).collect()
 }
 
 /// Every image of `layer` with its place.
@@ -332,29 +341,30 @@ impl Session {
     pub fn links(&self) -> Result<Vec<Link>> {
         let (font, store) = (self.font()?, self.assets());
         let mut found: BTreeMap<String, Link> = BTreeMap::new();
+        let link_of = |path: &str, stored: String| {
+            let held = stored.starts_with(KEYED);
+            let file = self.asset_file(&stored).map(|file| crate::assets::normalize(&file).unwrap_or(file));
+            let id = match (held, &file) {
+                (true, _) => stored.trim_start_matches(KEYED).to_owned(),
+                (false, Some(file)) => file.to_string_lossy().into_owned(),
+                (false, None) => path.to_owned(),
+            };
+            Link { id, stored, path: path.to_owned(), file, held, uses: Vec::new(), records: Vec::new() }
+        };
         for glyph in font.glyphs.iter() {
             for layer in &glyph.layers {
                 for (spot, image) in images_at(layer) {
                     let path = image.path.as_deref().unwrap_or_default();
-                    let stored = store.on_layer(&layer.master, path);
-                    let held = stored.starts_with(KEYED);
-                    let file = self.asset_file(&stored).map(|file| crate::assets::normalize(&file).unwrap_or(file));
-                    let id = match (held, &file) {
-                        (true, _) => stored.trim_start_matches(KEYED).to_owned(),
-                        (false, Some(file)) => file.to_string_lossy().into_owned(),
-                        (false, None) => path.to_owned(),
-                    };
-                    let link = found.entry(id.clone()).or_insert_with(|| Link {
-                        id,
-                        stored: stored.into_owned(),
-                        path: path.to_owned(),
-                        file,
-                        held,
-                        uses: Vec::new(),
-                    });
-                    link.uses.push(Use { glyph: glyph.name.clone(), layer: layer.id.clone(), master: layer.master.clone(), spot });
+                    let link = link_of(path, store.on_layer(&layer.master, path).into_owned());
+                    let one = Use { glyph: glyph.name.clone(), layer: layer.id.clone(), master: layer.master.clone(), spot };
+                    found.entry(link.id.clone()).or_insert(link).uses.push(one);
                 }
             }
+        }
+        for path in font.scans.iter().filter_map(|page| page.file.as_deref()).collect::<BTreeSet<_>>() {
+            let stored = if is_packed(&font.files, path) { format!("{KEYED}{path}") } else { self.stored_scan(path) };
+            let link = link_of(path, stored);
+            found.entry(link.id.clone()).or_insert(link).records.push(path.to_owned());
         }
         let mut links: Vec<Link> = found.into_values().collect();
         links.sort_by_cached_key(|link| (link.name().to_lowercase(), link.id.clone()));
@@ -466,7 +476,7 @@ impl Session {
     }
 
     /// The files open documents hold at `path`, now or in a step of Undo, with their checksums.
-    fn held_at(&self, path: &str) -> Vec<(Arc<[u8]>, String)> {
+    pub(crate) fn held_at(&self, path: &str) -> Vec<(Arc<[u8]>, String)> {
         let mut found: Vec<Arc<[u8]>> = Vec::new();
         for doc in self.documents() {
             let steps = doc.history.undo.iter().rev().chain(&doc.history.redo).map(|step| &step.font);
@@ -536,10 +546,17 @@ pub fn bring_back<'n>(font: &mut Font, state: &Font, names: impl Iterator<Item =
     left.into_iter().collect()
 }
 
-/// An image of a font put together from two, for [`join_held`].
-struct Joined {
+/// Where a font names a file.
+enum Names {
     /// The glyph, the layer and the place among the images there.
-    place: [usize; 3],
+    Image([usize; 3]),
+    /// The place of a record in [`Font::scans`].
+    Record(usize),
+}
+
+/// A file named in a font put together from two, for [`join_held`].
+struct Joined {
+    place: Names,
     path: String,
     /// The file it is to show; `None` where the side it comes from holds none.
     bytes: Option<Arc<[u8]>>,
@@ -549,8 +566,8 @@ struct Joined {
     stays: bool,
 }
 
-/// Gives each image of `font`, which was put together from the two fonts `sides`, the file that the one it comes from holds for
-/// it. `font` has the files of one of them, or none of their images. Where two files have one path, one of them gets another,
+/// Gives each image and each page of `font`, which was put together from the two fonts `sides`, the file that the one it comes from holds
+/// for it. `font` has the files of one of them, or none of their images. Where two files have one path, one of them gets another,
 /// never that of a glyph locked in the first font; an image whose own side holds no file shows as missing. When a file moves,
 /// those that no image shows are left out. `renames` are the glyphs of the first font with their names in `font`. Says which
 /// found no room.
@@ -609,10 +626,18 @@ pub fn join_held(font: &mut Font, sides: [&Font; 2], renames: &[Renamed]) -> Vec
                 }
             },
         };
-        let [at, on, n] = one.place;
         if new == one.path {
             continue;
         }
+        let [at, on, n] = match one.place {
+            Names::Image(at) => at,
+            Names::Record(at) => {
+                if let Some(page) = Arc::make_mut(&mut font.scans).get_mut(at) {
+                    page.file = Some(new);
+                }
+                continue;
+            }
+        };
         let Some(mut glyph) = font.glyphs.get_mut_at(at) else { continue };
         let Some(layer) = glyph.layers.get_mut(on) else { continue };
         if let Some(image) = crate::assets::images_mut(layer).into_iter().nth(n) {
@@ -634,7 +659,7 @@ fn same_file(one: &Option<Arc<[u8]>>, two: &Option<Arc<[u8]>>) -> bool {
     }
 }
 
-/// The images of `font` with a path for a file the font holds, each with the file it is to show.
+/// The images and pages of `font` with a path for a file the font holds, each with the file it is to show.
 fn joined_images(font: &Font, sides: [&Font; 2], renames: &[Renamed]) -> Vec<Joined> {
     let was: HashMap<&str, &str> = renames.iter().map(|one| (one.to.as_str(), one.from.as_str())).collect();
     // The files at a path in `font` and its sides, equal ones as one and the same: many glyphs can show one large page.
@@ -644,22 +669,39 @@ fn joined_images(font: &Font, sides: [&Font; 2], renames: &[Renamed]) -> Vec<Joi
     let of_side = |side: &'_ Font, glyph: &str, image: &Image| {
         side.glyph(glyph).is_some_and(|glyph| glyph.layers.iter().flat_map(crate::assets::images_of).any(|one| one == image))
     };
+    // The file at `path` in `font` and in each side.
+    let mut held_at = |path: &str| -> [Option<Arc<[u8]>>; 3] {
+        let held = at_path.entry(path.to_owned()).or_insert_with(|| {
+            let [one, two] = sides.map(|side| side.files.0.get(path).cloned());
+            let here = font.files.0.get(path).cloned();
+            let one = if one == here { here.clone() } else { one };
+            let two = [&here, &one].into_iter().find(|held| **held == two).cloned().unwrap_or(two);
+            [here, one, two]
+        });
+        held.clone()
+    };
     let mut out = Vec::new();
+    for (at, page) in font.scans.iter().enumerate() {
+        let Some(path) = page.file.as_deref().filter(|path| path.starts_with(PACKED)) else { continue };
+        let [here, mine, theirs] = held_at(path);
+        let of_side = |side: &Font| side.scans.iter().any(|one| one.id == page.id && one.file == page.file);
+        let bytes = match sides.map(of_side) {
+            [true, false] => mine,
+            [false, true] => theirs,
+            _ => here.clone().or(mine).or(theirs),
+        };
+        let stays = same_file(&bytes, &here);
+        out.push(Joined { place: Names::Record(at), path: path.to_owned(), bytes, locked: false, stays });
+    }
     for (at, glyph) in font.glyphs.iter().enumerate() {
         let names = [was.get(glyph.name.as_str()).copied().unwrap_or(&glyph.name), glyph.name.as_str()];
         let is_locked = sides.iter().zip(names).next().and_then(|(side, name)| side.glyph(name)).is_some_and(|glyph| glyph.info.locked);
         for (on, layer) in glyph.layers.iter().enumerate() {
             for (n, image) in crate::assets::images_of(layer).into_iter().enumerate() {
                 let Some(path) = image.path.as_deref().filter(|path| path.starts_with(PACKED)) else { continue };
-                let [here, mine, theirs] = at_path.entry(path.to_owned()).or_insert_with(|| {
-                    let [one, two] = sides.map(|side| side.files.0.get(path).cloned());
-                    let here = font.files.0.get(path).cloned();
-                    let one = if one == here { here.clone() } else { one };
-                    let two = [&here, &one].into_iter().find(|held| **held == two).cloned().unwrap_or(two);
-                    [here, one, two]
-                });
-                let mut one = Joined { place: [at, on, n], path: path.to_owned(), bytes: here.clone(), locked: false, stays: true };
-                let alike = same_file(mine, theirs) && same_file(here, mine);
+                let [here, mine, theirs] = held_at(path);
+                let mut one = Joined { place: Names::Image([at, on, n]), path: path.to_owned(), bytes: here.clone(), locked: false, stays: true };
+                let alike = same_file(&mine, &theirs) && same_file(&here, &mine);
                 if !alike || is_locked {
                     let [first, second] = sides;
                     let [own, new] = names;
@@ -670,12 +712,12 @@ fn joined_images(font: &Font, sides: [&Font; 2], renames: &[Renamed]) -> Vec<Joi
                     }
                     one.locked = is_locked && from.first() == Some(&true);
                     let bytes = match from {
-                        [true, false] => &*mine,
-                        [false, true] => &*theirs,
-                        _ if one.locked => &*mine,
-                        _ => [&*here, &*mine, &*theirs].into_iter().find(|held| held.is_some()).unwrap_or(here),
+                        [true, false] => &mine,
+                        [false, true] => &theirs,
+                        _ if one.locked => &mine,
+                        _ => [&here, &mine, &theirs].into_iter().find(|held| held.is_some()).unwrap_or(&here),
                     };
-                    (one.bytes, one.stays) = (bytes.clone(), same_file(bytes, here) && (bytes.is_some() || alike || one.locked));
+                    (one.bytes, one.stays) = (bytes.clone(), same_file(bytes, &here) && (bytes.is_some() || alike || one.locked));
                 }
                 out.push(one);
             }
@@ -787,19 +829,18 @@ pub fn pack(font: &mut Font, name: &str, bytes: &Arc<[u8]>) -> std::result::Resu
     Err(format!("there is no free name for `{name}` in the font"))
 }
 
-/// Takes out the files among `paths` that no image of `font` names any more.
+/// Takes out the files among `paths` that `font` names no more ([`named_files`]).
 pub fn drop_unused(font: &mut Font, paths: &[String]) {
     let mut gone: BTreeSet<&str> = paths.iter().map(String::as_str).filter(|path| is_packed(&font.files, path)).collect();
-    for image in font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of) {
-        if gone.is_empty() {
-            return;
-        }
-        gone.remove(image.path.as_deref().unwrap_or_default());
+    if gone.is_empty() {
+        return;
     }
+    let named = named_files(font);
+    gone.retain(|path| !named.contains(path));
     drop_packed(font, |path| gone.contains(path));
 }
 
-/// Takes out the images no layer of `font` names. Undo steps hold their own.
+/// Takes out the images `font` names nowhere ([`named_files`]). Undo steps hold their own.
 pub fn drop_unnamed(font: &mut Font) {
     let all: Vec<String> = font.files.0.keys().filter(|path| path.starts_with(PACKED)).cloned().collect();
     if !all.is_empty() {
@@ -828,42 +869,46 @@ pub fn pack_folder(font: &mut Font, from: &Path, to: &Path) -> Vec<String> {
     else {
         return Vec::new();
     };
-    let mut placed: HashMap<PathBuf, Option<String>> = HashMap::new();
     let (mut outside, mut fitted) = (Vec::new(), HashMap::new());
+    let mut placed: HashMap<PathBuf, Option<String>> = HashMap::new();
+    let mut place = |font: &mut Font, path: &str| -> Option<String> {
+        if is_packed(&font.files, path) {
+            return None;
+        }
+        let file = crate::assets::normalize(&base.join(path)).filter(|file| file.starts_with(&images))?;
+        if !placed.contains_key(&file) {
+            let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            // One that is gone keeps its path, which the font shows as missing.
+            let new = crate::io::read_file(&file).ok().and_then(|bytes| {
+                let new = pack(font, &name, &Arc::from(bytes.as_slice())).map_err(|why| outside.push(why)).ok()?;
+                fitted.insert(new.clone(), Linked::of_bytes(&bytes));
+                Some(new)
+            });
+            placed.insert(file.clone(), new);
+        }
+        placed.get(&file).cloned().flatten()
+    };
+    let mut packed = Vec::new();
     for at in 0..font.glyphs.len() {
         let Some(glyph) = font.glyphs.as_arcs().get(at).cloned() else { continue };
         let mut renames = HashMap::new();
         for layer in &glyph.layers {
             for path in crate::assets::images_of(layer).into_iter().filter_map(|image| image.path.as_deref()) {
-                if is_packed(&font.files, path) {
-                    continue;
-                }
-                let Some(file) = crate::assets::normalize(&base.join(path)).filter(|file| file.starts_with(&images)) else { continue };
-                if !placed.contains_key(&file) {
-                    let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                    // One that is gone keeps its path, which the font shows as missing.
-                    let new = match crate::io::read_file(&file) {
-                        Ok(bytes) => {
-                            let new = pack(font, &name, &Arc::from(bytes.as_slice())).map_err(|why| outside.push(why)).ok();
-                            if let Some(new) = &new {
-                                fitted.insert(new.clone(), Linked::of_bytes(&bytes));
-                            }
-                            new
-                        }
-                        Err(_) => None,
-                    };
-                    placed.insert(file.clone(), new);
-                }
-                if let Some(Some(new)) = placed.get(&file) {
-                    renames.insert((layer.master.clone(), path.to_owned()), new.clone());
+                if let Some(new) = place(font, path) {
+                    renames.insert((layer.master.clone(), path.to_owned()), new);
                 }
             }
         }
         drop(glyph);
         crate::image_carry::rename(font, at, &renames);
-        if renames.is_empty() {
-            continue;
+        if !renames.is_empty() {
+            packed.push(at);
         }
+    }
+    let files: Vec<String> = font.scans.iter().filter_map(|page| page.file.clone()).collect();
+    let moved: HashMap<String, String> = files.into_iter().filter_map(|path| Some((path.clone(), place(font, &path)?))).collect();
+    crate::kept_pages::rewrite_paths(font, |path| moved.get(path).cloned());
+    for at in packed {
         // One that remembered no file was fitted to this one, as far as anybody knows.
         let Some(mut glyph) = font.glyphs.get_mut_at(at) else { continue };
         for image in glyph.layers.iter_mut().flat_map(crate::assets::images_mut).filter(|image| Linked::of(image).is_none()) {

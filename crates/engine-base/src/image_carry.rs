@@ -61,7 +61,8 @@ pub const KEYED: char = '\0';
 
 /// `font` with each image of a file in its UFO's `images/` folder naming that file by its path in
 /// [`Font::files`], so that its layers can go to another master or document, where [`settle`] or
-/// [`settle_on_disk`] names the file again. `None` when no layer names such a file.
+/// [`settle_on_disk`] names the file again. The records of pages whose scan the font holds name that in the same way. `None` when
+/// neither a layer nor a record names such a file.
 pub fn keyed(font: &Font) -> Option<Font> {
     let mut out: Option<Font> = None;
     for (i, glyph) in font.glyphs.as_arcs().iter().enumerate() {
@@ -71,6 +72,13 @@ pub fn keyed(font: &Font) -> Option<Font> {
         }
         let renames: HashMap<(String, String), String> = found.into_iter().map(|(at, key)| (at, format!("{KEYED}{key}"))).collect();
         rename(out.get_or_insert_with(|| font.clone()), i, &renames);
+    }
+    let bare = |file: &str| file.strip_prefix(KEYED).unwrap_or(file).to_owned();
+    let held = |page: &glyphcraft_model::ScanPage| page.file.as_deref().is_some_and(|file| crate::links::is_packed(&font.files, &bare(file)));
+    if font.scans.iter().any(held) {
+        for page in Arc::make_mut(&mut out.get_or_insert_with(|| font.clone()).scans).iter_mut().filter(|page| held(page)) {
+            page.file = page.file.take().map(|file| format!("{KEYED}{}", bare(&file)));
+        }
     }
     out
 }
@@ -82,7 +90,8 @@ fn has_keyed(layer: &glyphcraft_model::Layer) -> bool {
 
 /// Names the images [`keyed`] marked, whose files are in `files`, in the `images/` folder of the
 /// UFO of their layer's master, for a font of the UFO family. A file of another UFO is added there,
-/// under a numbered name when the folder has other content under its own.
+/// under a numbered name when the folder has other content under its own. The scans that records name so
+/// ([`Session::bring_scans`](crate::Session::bring_scans)) go into the font itself.
 ///
 /// Returns why an image the other font holds itself did not come along: it shows as missing then.
 pub fn settle(font: &mut Font, files: &FileStore) -> Vec<String> {
@@ -144,6 +153,21 @@ pub fn settle(font: &mut Font, files: &FileStore) -> Vec<String> {
         }
         drop(glyph);
         rename(font, i, &renames);
+    }
+    let keyed = font.scans.iter().enumerate().filter_map(|(at, page)| Some((at, page.file.as_deref()?.strip_prefix(KEYED)?.to_owned())));
+    for (at, key) in keyed.collect::<Vec<_>>() {
+        let name = file_name(&key);
+        let packed = match files.0.get(&key) {
+            Some(bytes) => crate::links::pack(font, &name, bytes),
+            None => Err(format!("the scan `{name}` is not there any more")),
+        };
+        let new = packed.unwrap_or_else(|why| {
+            left.insert(why);
+            crate::links::left_path(&key)
+        });
+        if let Some(page) = Arc::make_mut(&mut font.scans).get_mut(at) {
+            page.file = Some(new);
+        }
     }
     left.into_iter().collect()
 }

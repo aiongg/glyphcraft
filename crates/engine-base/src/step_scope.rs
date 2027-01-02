@@ -152,6 +152,7 @@ impl Session {
         // A letter that comes back brings the page its scan lies on along.
         let pages: Vec<_> = current.scans.iter().chain(before_step.scans.iter()).cloned().collect();
         restored.take_scans(&pages);
+        crate::kept_pages::bring_resting(&mut restored, before_step);
         restored.settle_scans(&current).map_err(crate::EngineError::Interaction)?;
         restored.check_changed(&current)?;
         let restored = Arc::new(restored);

@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use craft::theme::Variant;
 use craft::ui::buttons::Button;
@@ -10,13 +10,15 @@ use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Align2, Event, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{ask_paste, button, check, clip_free, fresh, icon_button, pick, words_in};
 use glyphcraft_kit::engine::cmd::add_traced::glyph_of;
+use glyphcraft_kit::engine::model::PageWork;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
+use glyphcraft_kit::engine::page_work::{self, Numbers};
 use glyphcraft_kit::{Cx, FilePick, Front, Look, Part, gap, icons, size};
 use glyphcraft_scan::Kind;
 use glyphcraft_scan::scripts::Script;
 use glyphcraft_widgets::blocks::{Tabs, turning};
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::files_in::{self, SCANS};
+use glyphcraft_widgets::files_in::{self, Back, Kept, SCANS, ToTrace};
 use glyphcraft_widgets::page_tabs::page_tabs;
 
 use crate::add;
@@ -28,7 +30,7 @@ use crate::page::{Page, count_doubtful};
 use crate::past::{Held, Past};
 use crate::read::Source;
 use crate::rows::{Picks, THREADS};
-use crate::work::{Job, Sheet, State, Work};
+use crate::work::{Bring, Job, Sheet, State, Work};
 
 const PARTS: [&str; 3] = ["Page", "Letters", "Outlines"];
 const SIDE: f32 = 20.0;
@@ -80,6 +82,12 @@ pub struct TracePages {
     adds: bool,
     /// What came of adding them.
     added: Rc<RefCell<Option<Result<(), String>>>>,
+    /// The groups of jobs that bring pages the font keeps into an empty window, while nothing else was done; else none.
+    opens: Vec<u64>,
+    /// The pages whose work the font had when some were opened last.
+    kept: Arc<Vec<Kept>>,
+    /// The letter to go to once its page is there.
+    back: Option<Back>,
     /// How many of the glyphs will be added, and what that was counted for.
     comes: Option<(Counted, usize)>,
 }
@@ -96,16 +104,88 @@ impl TracePages {
         Held { state: self.state.clone(), picks: self.picks.clone(), outlines: self.outlines.clone(), sheet: self.sheet }
     }
 
-    fn add(&mut self, ui: &Ui, cx: &Cx<'_>, files: Vec<std::path::PathBuf>) {
-        if files.is_empty() {
+    fn add(&mut self, ui: &Ui, cx: &Cx<'_>, ToTrace { files, back, kept, .. }: ToTrace) {
+        let empty = self.state.sheets.is_empty() && self.work.is_idle();
+        let (mut sources, mut lost): (Vec<Source>, Vec<&Kept>) =
+            (files.into_iter().map(|file| Source { file, index: 0, held: None }).collect(), Vec::new());
+        let only = back.is_some();
+        if let Some(back) = &back {
+            self.shown = Shown::Page;
+            let own = Source::of(&back.page);
+            if !self.state.sheets.iter().any(|sheet| sheet.source.is(&own)) {
+                // The pages it was read with: the averages are made of all of them.
+                let with = |page: &&Kept| back.page.set.is_some() && page.set == back.page.set && !Source::of(page).is(&own);
+                sources.push(own.clone());
+                for page in kept.iter().filter(with) {
+                    let source = Source::of(page);
+                    if !page.there {
+                        lost.push(page);
+                    } else if !self.state.sheets.iter().map(|sheet| &*sheet.source).chain(&sources).any(|there| there.is(&source)) {
+                        sources.push(source);
+                    }
+                }
+            }
+        }
+        if empty && let Some(back) = &back {
+            (self.picks, self.past) = (Picks::default(), Past::default());
+            self.outlines = Outlines::default();
+            self.outlines.master = Some(back.master.clone());
+        }
+        self.back = back.or(self.back.take());
+        self.kept = Arc::clone(&kept);
+        if sources.is_empty() {
             return;
         }
-        self.fault = None;
-        let script = self.work.script().unwrap_or(self.state.script);
+        let bring = Bring { kept: Arc::clone(&kept), only };
+        let begun = sources.first().filter(|_| empty).and_then(|source| bring.of(source)).and_then(|page| page_work::script_of(&page.work.script));
+        let script = begun.or_else(|| self.work.script()).unwrap_or(self.state.script);
         let (fonts, group) = (Fonts::gather(ui, cx, script), self.work.group());
-        for file in files {
-            self.work.ask_in(Job::Add(Source { file, index: 0 }, fonts.clone()), group);
+        if empty || !only {
+            self.opens.clear();
         }
+        if only && (empty || !self.opens.is_empty()) {
+            self.opens.push(group);
+        }
+        self.fault = lost.first().map(|page| (group, files_in::missing(page)));
+        for source in sources {
+            self.work.ask_in(Job::Add(source, fonts.clone(), bring.clone()), group);
+        }
+    }
+
+    /// Goes to the letter a page was opened for, once all pages are there.
+    fn go_back(&mut self) {
+        if !self.work.is_idle() {
+            return;
+        }
+        let Some(back) = self.back.take() else { return };
+        let own = Source::of(&back.page);
+        let Some(sheet) = self.state.sheets.iter().find(|sheet| sheet.source.is(&own)) else { return };
+        self.sheet = Some(sheet.id);
+        let size = self.state.place(sheet.id).and_then(|scan| self.state.reading.size(scan));
+        if let Some((at, size)) = back.at.zip(size) {
+            self.page.go_to(&self.state, sheet, page_work::place(at, size));
+        }
+    }
+
+    /// The numbers the font has for the examples, also on pages that were read together with these and are not open.
+    fn numbers(&self) -> Numbers {
+        let mut numbers = self.picks.numbers(&self.state);
+        let sheets = &self.state.sheets;
+        let together = |page: &&Kept| page.set.is_some() && sheets.iter().any(|sheet| sheet.set == page.set);
+        for page in self.kept.iter().filter(together) {
+            let source = Source::of(page);
+            if !sheets.iter().any(|sheet| sheet.source.is(&source)) {
+                numbers.elsewhere(&page.work);
+            }
+        }
+        numbers
+    }
+
+    /// Takes in what was chosen and set with a page the font keeps, which was just read.
+    fn bring(&mut self, sheet: u64, work: &PageWork) {
+        let Some(size) = self.state.place(sheet).and_then(|scan| self.state.reading.size(scan)) else { return };
+        self.picks = self.picks.with_page(sheet, size, work);
+        self.outlines.bring(work, sheet, size, self.state.sheets.len() == 1);
     }
 
     /// Takes in what the work beside the window has made.
@@ -114,12 +194,25 @@ impl TracePages {
             match done.result {
                 Ok((state, show)) => {
                     if state.version == self.state.version {
+                        // Nothing came of it, which is no step of Undo.
+                        if let Some(note) = done.note {
+                            self.fault = Some((done.group, note));
+                        }
                         continue;
                     }
-                    let first = self.past.last_group() != Some(done.group);
+                    let opened = self.opens.contains(&done.group);
+                    let first = if opened { self.state.sheets.is_empty() } else { self.past.last_group() != Some(done.group) };
                     // Of files added together, the ones that can be read leave the message about another.
                     self.fault.take_if(|(group, _)| *group != done.group);
-                    self.past.note(self.held(), done.group, done.job.is_heavy());
+                    if !opened {
+                        self.opens.clear();
+                    }
+                    if let Some(note) = done.note {
+                        self.fault = Some((done.group, note));
+                    }
+                    if !opened {
+                        self.past.note(self.held(), done.group, done.job.is_heavy());
+                    }
                     let kept = matches!(done.job, Job::Type(..));
                     if !kept {
                         self.page.forget();
@@ -129,6 +222,11 @@ impl TracePages {
                     let shows = first || !matches!(done.job, Job::Add(..));
                     if let Some(sheet) = show.filter(|_| shows && !kept) {
                         self.sheet = Some(sheet);
+                    }
+                    if let (Job::Add(source, _, bring), Some(sheet)) = (&done.job, show)
+                        && let Some(page) = bring.of(source).cloned()
+                    {
+                        self.bring(sheet, &page.work);
                     }
                 }
                 Err(why) if why.is_empty() => self.page.forget(),
@@ -141,6 +239,7 @@ impl TracePages {
         if self.sheet.is_none_or(|sheet| self.state.place(sheet).is_none()) {
             self.sheet = self.state.sheets.first().map(|sheet| sheet.id);
         }
+        self.go_back();
     }
 
     fn pick_scans(cx: &Cx<'_>) {
@@ -407,10 +506,13 @@ impl TracePages {
         self.drawn.drawings.go_on(ui, &self.state, &self.letters.rows, &self.outlines, height, &sight);
         if self.adds && self.work.is_idle() && self.drawn.drawings.is_ready(&self.state, &self.letters.rows, &self.outlines) {
             self.adds = false;
-            let params = add::params(&self.state, &self.drawn.drawings, &self.outlines, outlines::master(cx, &self.outlines), height);
+            let numbers = self.numbers();
+            let params = add::params(&self.state, &self.drawn.drawings, &self.outlines, &numbers, outlines::master(cx, &self.outlines), height);
             let (added, ctx) = (Rc::clone(&self.added), ui.ctx().clone());
             cx.work(move |session, _, stand| {
-                let result = add::run(session, &params).map(|names| {
+                let mut lost = None;
+                let result = add::run(session, &params).map(|(names, not_kept)| {
+                    lost = not_kept;
                     stand.picked = names.into_iter().collect();
                     stand.front = Front::Glyphs;
                     // A filter that hides them is let go of.
@@ -418,7 +520,7 @@ impl TracePages {
                 });
                 *added.borrow_mut() = Some(result);
                 ctx.request_repaint();
-                None
+                lost
             });
         }
     }
@@ -460,9 +562,10 @@ impl Part for TracePages {
             self.work.stop_all();
             *self = TracePages { font: doc.id, ..TracePages::default() };
         }
-        let mut files = files_in::take_scans(self.font);
-        files.extend(ui.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect::<Vec<_>>()));
-        self.add(ui, cx, files);
+        files_in::trace(cx, ui.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect()));
+        for asked in files_in::take_scans(self.font) {
+            self.add(ui, cx, asked);
+        }
         self.arrive(ui);
         self.paste(ui);
         if let Some((sheet, settings, since)) = self.wanted {
@@ -535,6 +638,7 @@ impl Part for TracePages {
                     self.past.note(self.held(), group, false);
                     self.picks = picks;
                     self.fault = None;
+                    self.opens.clear();
                 }
                 self.kinds(ui, Rect::from_min_size(right.min, vec2(RIGHT, size::control() + 2.0)));
                 ui.painter().hline(right.x_range(), right.top() + 41.0, look.rule());
@@ -546,6 +650,7 @@ impl Part for TracePages {
                     self.past.note(self.held(), group, false);
                     self.outlines = outlines;
                     self.fault = None;
+                    self.opens.clear();
                     ui.ctx().request_repaint();
                 }
             }
@@ -593,7 +698,7 @@ impl Part for TracePages {
     }
 
     fn asks_to_close(&self) -> Option<String> {
-        let has = !self.state.sheets.is_empty() || !self.work.is_idle() || !self.past.is_empty();
+        let has = self.opens.is_empty() && (!self.state.sheets.is_empty() || !self.work.is_idle() || !self.past.is_empty());
         has.then(|| "Close Trace Pages?".to_owned())
     }
 

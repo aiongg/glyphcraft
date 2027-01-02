@@ -625,7 +625,8 @@ pub fn open_source_reporting(
     newer: Option<&mut Option<u32>>,
 ) -> Result<(Font, Vec<String>)> {
     // Whatever stops a source from being read is an input error, whichever reader says it.
-    let (mut font, warnings) = read_source(path, face, native, metrics_from, newer).map_err(EngineError::reading)?;
+    let (mut font, mut warnings) = read_source(path, face, native, metrics_from, newer).map_err(EngineError::reading)?;
+    crate::kept_pages::read_in(&mut font, &mut warnings);
     font.crops_to_masks();
     Ok((font, warnings))
 }
@@ -1625,6 +1626,8 @@ pub fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: SaveForm
     let files_from = if format == SaveFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
     let converted = if format.is_ufo() { ufo_images_as_png(font, files_from) } else { None };
     let font: &Font = converted.as_ref().unwrap_or(font);
+    let (kept, left_out) = if format.is_native() { None } else { crate::kept_pages::for_file(&own, font) }.unzip();
+    let font: &Font = kept.as_ref().unwrap_or(font);
     let stated = if format.is_ufo() { crate::stated_placement::as_stated(font, data) } else { None };
     let font: &Font = stated.as_ref().unwrap_or(font);
     // A command that saves a document prepared it, and named this; one that converts files did not.
@@ -1648,6 +1651,7 @@ pub fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: SaveForm
     let mut losses = loss_report(font, format);
     losses.extend(changed);
     losses.extend(dropped.unwrap_or_default());
+    losses.extend(left_out.flatten());
     losses.extend(if format.is_native() { None } else { crate::scan_view::unfinished(font) });
     let ufo = || -> Result<BTreeMap<String, Vec<u8>>> {
         let mut files = glyphcraft_io_ufo::ufo::write(font)?;
@@ -1856,7 +1860,7 @@ impl PreparedSave {
     /// once they are written; and whether they are a native file.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn read_back(self, left: &LeftFiles) -> Result<(Font, bool)> {
-        let ((font, _), native) = match self.body {
+        let ((mut font, _), native) = match self.body {
             Body::Native(font) => (open_native(&glyphcraft_format::save(&font)?, None)?, true),
             Body::Folder(files) => (folder_font(&files, None)?, true),
             Body::File(bytes) => {
@@ -1882,6 +1886,7 @@ impl PreparedSave {
                 (designspace_font(&document, &ufos)?, false)
             }
         };
+        crate::kept_pages::read_in(&mut font, &mut Vec::new());
         Ok((font, native))
     }
 }
@@ -1967,16 +1972,26 @@ fn check_single_native(path: &Path) -> Result<()> {
 
 /// The files of kerning and feature code in the folder `path`: what is the font's there and what the user's.
 fn folder_texts(path: &Path) -> folder::Texts {
+    let names = |at: &str| -> Vec<String> {
+        let names = std::fs::read_dir(path.join(at)).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok());
+        names.map(|name| format!("{at}/{name}")).collect()
+    };
     // The names alone, of whatever kind: what is there is not to be written over, and no more is told of it.
-    crate::file_access::unguarded(|| {
+    let (main, there, works) = crate::file_access::unguarded(|| {
         let mut there: BTreeSet<String> = glyphcraft_format::output::held_under(path).into_keys().collect();
         there.retain(|file| file.split_once('/').is_some_and(|(at, _)| folder::TEXT_FOLDERS.contains(&at)));
         for at in folder::TEXT_FOLDERS {
-            let names = std::fs::read_dir(path.join(at)).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok());
-            there.extend(names.map(|name| format!("{at}/{name}")));
+            there.extend(names(at));
         }
-        folder::Texts::new(&read_file(&path.join(FOLDER_MAIN)).unwrap_or_default(), there)
-    })
+        (read_file(&path.join(FOLDER_MAIN)).unwrap_or_default(), there, names(folder::WORK_FOLDER))
+    });
+    // One that may not be read counts as one that can't be: it stays as it is.
+    let works = works.into_iter().filter(|name| folder::reads(name));
+    let mut works: UfoFiles = works.map(|name| (read_file(&path.join(&name)).unwrap_or_default(), name)).map(|(text, name)| (name, text)).collect();
+    works.extend(
+        glyphcraft_format::output::held_under(path).into_iter().filter(|(name, _)| name.starts_with(folder::WORK_FOLDER) && folder::reads(name)),
+    );
+    folder::Texts::new(&main, there).with_work(&main, &works)
 }
 
 /// What gives the native font at the folder `path` its files. The main file, which names others, goes last into a font and

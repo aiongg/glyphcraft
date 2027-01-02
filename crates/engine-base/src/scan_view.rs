@@ -10,14 +10,14 @@
 //!
 //! A scan counts its pixels from the top left, an image its own units from the bottom left: pixels, or points for a PDF.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use glyphcraft_color::{AssetError, AssetStore};
 use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, flatten};
 use glyphcraft_imagery::{Rgba8, to_png};
-use glyphcraft_model::{Adjustment, AdjustmentKind, Font, Image, Layer, LayerSide, Renamed, Transform, is_ufo_family};
+use glyphcraft_model::{Adjustment, AdjustmentKind, Font, Image, Layer, LayerSide, Renamed, ScanPage, Transform, is_ufo_family};
 use glyphcraft_scan::adjust::{Lies, MAX_PART, Part, Scan, Step, Straighten};
 
 pub use crate::cmd::image::PDF_PIXELS_PER_POINT;
@@ -333,6 +333,8 @@ pub struct Finished {
     earlier: BTreeSet<String>,
     /// The glyphs whose image the file shows as it was scanned: it cannot be read or drawn.
     as_scanned: BTreeSet<String>,
+    /// The images that show in the file what they show here: they only lie on a page whose work is kept.
+    alike: BTreeSet<Spot>,
 }
 
 /// The images of a file that holds neither masks nor adjustments: each that shows something its file and a crop do not is
@@ -376,6 +378,10 @@ pub fn finish(font: &mut Font, assets: &dyn AssetStore, told_from: Option<&Path>
         work::check()?;
         let Some(was) = before.glyph(&spot.0).and_then(|glyph| image_at(&glyph.layers, &spot)) else { continue };
         let mut now = plain(was);
+        let hidden = was.mask.as_ref().is_some_and(|mask| mask.outline().is_none());
+        if !hidden && !is_changed(&before, was) && before.scan_of(was).is_none_or(|page| page.adjustments.is_empty()) {
+            out.alike.insert(spot.clone());
+        }
         if is_changed(&before, was) {
             if (at_hand.0.as_str(), at_hand.1) != (file.as_str(), page) {
                 (at_hand, whole, lost) = ((file.clone(), page), Vec::new(), false);
@@ -458,7 +464,7 @@ fn earlier_picture(
 
 /// `image` as a file without masks and adjustments holds it.
 fn plain(image: &Image) -> Image {
-    Image { crop: image.stored_crop(), mask: None, page: None, scan: None, own: Vec::new(), pivot: None, ..image.clone() }
+    Image { crop: image.stored_crop(), mask: None, page: None, scan: None, own: Vec::new(), pivot: None, at: None, ..image.clone() }
 }
 
 fn image_at<'l>(layers: &'l [Layer], (_, id, side): &Spot) -> Option<&'l Image> {
@@ -527,7 +533,8 @@ impl Finished {
 
     fn told(&self) -> Told {
         let odd = |glyph: &str| self.earlier.contains(glyph) || self.as_scanned.contains(glyph);
-        let finished = self.was.iter().map(|((glyph, ..), _)| glyph).filter(|glyph| !odd(glyph)).cloned().collect();
+        let shown = self.was.iter().map(|(spot, _)| spot).filter(|spot| !self.alike.contains(*spot)).map(|(glyph, ..)| glyph);
+        let finished = shown.filter(|glyph| !odd(glyph)).cloned().collect();
         [finished, self.earlier.clone(), self.as_scanned.clone()]
     }
 
@@ -558,7 +565,7 @@ impl Finished {
     /// `before` is the font of the document, and `rebased` the same with the paths of its images told from the saved file.
     pub fn undone(&self, written: &Font, before: &Font, rebased: &Font) -> Font {
         let mut out = written.clone();
-        out.scans = Arc::clone(&before.scans);
+        out.scans = Arc::clone(&rebased.scans);
         for (spot, was) in &self.was {
             let Some(glyph) = before.glyph(&spot.0) else { continue };
             // The finished picture is no file of this font, unless it is one all the same.
@@ -592,6 +599,13 @@ impl Finished {
                 *slot = image;
             }
         }
+        // So are the scans of its pages that it holds itself.
+        let packed = |file: &String| file.starts_with(crate::links::PACKED);
+        let held = out.scans.iter().filter_map(|page| page.file.clone()).filter(packed).collect::<BTreeSet<_>>();
+        let held = held.into_iter().filter_map(|file| Some((before.files.0.get(&file).cloned()?, file)));
+        let held: HashMap<String, String> =
+            held.map(|(bytes, file)| (crate::links::hold(&mut out, &file, &bytes), file)).map(|(now, file)| (file, now)).collect();
+        crate::kept_pages::rewrite_files(&mut out, |file| held.get(file).cloned());
         out
     }
 }
@@ -638,8 +652,8 @@ impl Whole {
             return (!made.is_empty()).then(|| Whole::new(saved, Arc::clone(after), made, finished.drawn.clone(), finished.told()));
         };
         let mut whole = Font::clone(saved);
-        put_back(&mut whole, &earlier.made, &earlier.whole);
-        put_back(&mut whole, &made, after);
+        put_back(&mut whole, &earlier.made, &earlier.whole, true);
+        put_back(&mut whole, &made, after, true);
         let replaced: BTreeSet<&Spot> = finished.was.iter().map(|(spot, _)| spot).collect();
         made.extend(earlier.made.iter().filter(|(spot, _)| !replaced.contains(spot)).cloned());
         let drawn = earlier.drawn.iter().filter(|spot| !replaced.contains(spot)).chain(&finished.drawn).cloned().collect();
@@ -662,7 +676,7 @@ impl crate::DocState {
                     return Arc::clone(whole);
                 }
                 let mut whole = Font::clone(&self.saved);
-                put_back(&mut whole, &held.made, &held.whole);
+                put_back(&mut whole, &held.made, &held.whole, true);
                 let whole = Arc::new(whole);
                 *followed = Some((Arc::clone(&self.saved), Arc::clone(&whole)));
                 whole
@@ -692,24 +706,27 @@ impl crate::DocState {
     /// Gives the glyphs of `font` that came from the document's file the images they stand for, where they show finished pictures.
     pub fn without_finished(&self, font: &mut Font) {
         if let Some(held) = self.ext::<Whole>() {
-            put_back(font, &held.made, &held.whole);
+            put_back(font, &held.made, &held.whole, false);
         }
     }
 }
 
-/// Puts the images of `from` where `font` has those of `made`, with the files and the adjustments they need.
-fn put_back(font: &mut Font, made: &[(Spot, Image)], from: &Font) {
+/// Puts the images of `from` where `font` has those of `made`, with the files and the adjustments they need. A page both have is that
+/// of `from` with `theirs`, else that of `font`; the work on a page is that of `font` either way, which is the later one.
+fn put_back(font: &mut Font, made: &[(Spot, Image)], from: &Font, theirs: bool) {
+    let works = font.traced();
     // A file holds its numbers rounded.
     let near = |a: &Image, b: &Image| {
         let (a, b) = (a.transform.affine().as_coeffs(), b.transform.affine().as_coeffs());
         a.iter().zip(b).enumerate().all(|(at, (a, b))| (a - b).abs() <= if at < 4 { 1e-4 } else { 0.01 })
     };
-    let (mut pages, mut pictures) = (Vec::clone(&font.scans), BTreeSet::new());
+    let (mut pages, mut pictures, mut taken) = (Vec::clone(&font.scans), BTreeSet::new(), BTreeSet::new());
     for (spot, picture) in made {
         let Some(glyph) = from.glyph(&spot.0) else { continue };
         let Some(image) = image_at(&glyph.layers, spot) else { continue };
         let Some(there) = font.glyph(&spot.0) else { continue };
-        let now = image_at(&there.layers, spot).filter(|now| now.path == picture.path && now.mask.is_none() && now.scan.is_none());
+        let now = image_at(&there.layers, spot)
+            .filter(|now| now.path == picture.path && now.mask.is_none() && (now.scan.is_none() || now.scan == picture.scan));
         if !now.is_some_and(|now| near(now, picture)) {
             continue;
         }
@@ -720,8 +737,12 @@ fn put_back(font: &mut Font, made: &[(Spot, Image)], from: &Font) {
         {
             Arc::make_mut(&mut font.files).0.insert(key, Arc::clone(bytes));
         }
-        if let Some(page) = from.scan_of(image).filter(|page| pages.iter().all(|one| one.id != page.id)) {
-            pages.push(page.clone());
+        if let Some(page) = from.scan_of(image).filter(|page| taken.insert(page.id.clone())) {
+            match pages.iter_mut().find(|one| one.id == page.id) {
+                Some(own) if theirs => *own = page.clone(),
+                Some(_) => {}
+                None => pages.push(page.clone()),
+            }
         }
         if let Some(mut glyph) = font.glyphs.get_mut(&spot.0)
             && let Some(slot) = image_at_mut(&mut glyph.layers, spot)
@@ -729,8 +750,23 @@ fn put_back(font: &mut Font, made: &[(Spot, Image)], from: &Font) {
             *slot = image.clone();
         }
     }
-    if pages.len() != font.scans.len() {
+    if theirs {
+        let name = |page: &ScanPage| (page.file.clone(), page.page);
+        let resting: HashSet<_> = from.pages_at_rest().map(name).collect();
+        pages.retain(|page| !page.resting || !resting.contains(&name(page)));
+    }
+    if pages != *font.scans {
         font.scans = Arc::new(pages);
+    }
+    crate::kept_pages::bring_resting(font, from);
+    font.set_traced(&works);
+    font.drop_unused_scans();
+    if theirs {
+        let places: HashMap<&str, usize> = from.scans.iter().enumerate().map(|(at, page)| (page.id.as_str(), at)).collect();
+        let place = |page: &ScanPage| places.get(page.id.as_str()).copied().unwrap_or(usize::MAX);
+        if !font.scans.is_sorted_by_key(place) {
+            Arc::make_mut(&mut font.scans).sort_by_key(place);
+        }
     }
     // A picture several letters show stays while one of them still does.
     let named: BTreeSet<String> = made.iter().filter_map(|(spot, _)| held_file(font, font.glyph(&spot.0)?, spot)).collect();

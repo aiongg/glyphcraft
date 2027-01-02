@@ -260,6 +260,11 @@ fn review(_: &mut Session, _: &Value) -> Result<Value> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn doc_is_native(s: &Session, i: usize) -> bool {
+    s.documents().get(i).is_some_and(|doc| doc.file_format().is_native())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.reviewExternalChanges", v)?;
     let i = target(s, &p)?;
@@ -285,6 +290,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     // The file names its axes by its own numbers. In those of the document its places can be compared and taken.
     let states: Vec<&Font> = base.as_deref().into_iter().chain([&*saved, &*cur]).collect();
     let disk = doc.ids.of_document(&read, &states).into_owned();
+    let disk = disk.scans_apart(&cur, Some(base.as_deref().unwrap_or(&saved))).unwrap_or(disk);
     let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
     let base_read = base.as_deref().map(alike);
     let base_read = base_read.as_ref().unwrap_or(&saved_read);
@@ -333,6 +339,11 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
                 warnings.extend(references.finish(&mut next, &mut file)?);
                 theirs = Cow::Owned(file);
             }
+            let is_native = doc_is_native(s, i);
+            if !is_native {
+                // The file has neither masks nor adjustments, and finished pictures in their place.
+                next.scans = Arc::clone(&cur.scans);
+            }
             warnings.extend(crate::links::join_held(&mut next, [&cur, &theirs], &[]));
             warnings.extend(super::merged_layers::settle_places(&cur, &mut next));
             // The file does not say what another program renamed.
@@ -362,10 +373,14 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
                 glyphs: picks.glyphs.iter().filter(|(_, pick)| pick.whole || pick.attributes).map(|(name, _)| name.clone()).collect(),
                 lines: if picks.parts.contains("masters") { theirs.masters.iter().map(|master| master.id.clone()).collect() } else { HashSet::new() },
             };
-            if let Some(doc) = s.documents().get(i).filter(|doc| !doc.file_format().is_native()) {
-                // The file has neither masks nor adjustments, and finished pictures in their place.
-                next.scans = Arc::clone(&cur.scans);
+            if let Some(doc) = s.documents().get(i).filter(|_| !is_native) {
                 doc.without_finished(&mut next);
+            }
+            // What was done on the pages in Trace Pages is in every file.
+            if picks.parts.contains("other") {
+                let pages: Vec<_> = theirs.scans.iter().chain(cur.scans.iter()).cloned().collect();
+                next.take_scans(&pages);
+                warnings.extend(crate::kept_pages::merge_work(&mut next, &cur, &theirs, base.as_deref().unwrap_or(&saved)));
             }
             replace_font(s, i, "Accept External Changes", next, &source)?;
             let accepted = picks.count(&diff);

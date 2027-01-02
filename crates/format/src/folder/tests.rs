@@ -1,5 +1,6 @@
+use glyphcraft_model::page_work::{At, ChangeKind, Chosen, LetterChange, LineWork, OutlineNumbers, OwnOutline, Writing};
 use glyphcraft_model::plist::Dict;
-use glyphcraft_model::{KernContext, Layer, Snippet, UserData};
+use glyphcraft_model::{KernContext, Layer, Path, ScanPage, Shape, Snippet, UserData};
 
 use super::*;
 
@@ -37,7 +38,94 @@ fn full() -> Font {
     for path in ["images/a.png", "Images/A.png", "../out", "/root", "C:\\x", "nul.txt", "a/b", "a"] {
         Arc::make_mut(&mut font.files).0.insert(path.into(), Arc::from(path.as_bytes()));
     }
+    let page = |id: &str, file: &str, work: Option<PageWork>| ScanPage {
+        id: id.into(),
+        file: Some(file.into()),
+        set: work.is_some().then(|| "2027-01-01".into()),
+        resting: id == "page 1",
+        work: work.map(Arc::new),
+        ..ScanPage::default()
+    };
+    let plain = PageWork { script: "latin".into(), ..PageWork::default() };
+    font.scans = Arc::new(vec![page("Page 1", "a.png", Some(work())), page("page 1", "b.png", Some(plain)), page("plain", "c.png", None)]);
     font
+}
+
+/// A page with something in every part of its work.
+fn work() -> PageWork {
+    let line = |y: f64, typed: Option<&str>, read: Option<&str>| LineWork {
+        x: 0.25,
+        y,
+        typed: typed.map(Into::into),
+        read: read.map(Into::into),
+        joined: if typed.is_some() { vec![[1, 2], [4, 6]] } else { Vec::new() },
+    };
+    let change = |change, to: Option<(f64, f64)>, name: Option<&str>| LetterChange {
+        x: 0.5,
+        y: 0.123456,
+        change,
+        to_x: to.map(|to| to.0),
+        to_y: to.map(|to| to.1),
+        name: name.map(Into::into),
+    };
+    let mut work = PageWork {
+        kind: Writing::Handwriting,
+        script: "latin".into(),
+        angle: Some(-1.5),
+        invert: Some(true),
+        threshold: Some(0.4),
+        smallest_dot: Some(0.001),
+        lines: vec![line(0.1, Some("ein \"Wort\""), None), line(0.2, None, Some("noch ſo"))],
+        changes: vec![
+            change(ChangeKind::Split, Some((0.51, 0.13)), None),
+            change(ChangeKind::LeaveOut, None, None),
+            change(ChangeKind::Name, None, Some("germandbls")),
+        ],
+        letters: vec![Chosen { name: "a".into(), average: false, examples: vec![At { x: 0.1, y: 0.1 }, At { x: 0.3, y: 0.1 }], nth: vec![4, 2] }],
+        ..PageWork::default()
+    };
+    work.outlines.all = OutlineNumbers { tolerance: Some(8.0), ..OutlineNumbers::default() };
+    work.outlines.not_in_turn = true;
+    let nodes = [(0.0, 0.0), (100.0, 0.0), (50.0, 80.0)].map(|(x, y)| glyphcraft_model::Node::new(x, y, glyphcraft_model::NodeKind::Line));
+    let shapes = vec![Shape::Path(Path::new(true, nodes.to_vec()))];
+    work.outlines.own =
+        vec![OwnOutline { name: "a".into(), example: Some(At { x: 0.1, y: 0.1 }), shapes, x_height: Some(500.0), ..OwnOutline::default() }];
+    work
+}
+
+/// Red when damaged work on a page keeps a font from opening, is lost without a word, or takes other work with it.
+#[test]
+fn damaged_work_on_a_page_is_left_out_and_told() {
+    let font = full();
+    let files = write(&font, &Texts::default()).unwrap();
+    let mut single = Vec::new();
+    crate::write_to(&font, &mut single).unwrap();
+    assert_eq!(crate::load_reporting(&single).unwrap(), (font.clone(), Vec::new()));
+    let single: Value = serde_json::from_slice(&single).unwrap();
+    let path = files.keys().find(|path| path.starts_with(SCANS) && String::from_utf8_lossy(&files[*path]).contains("latin")).unwrap();
+    let good: Value = serde_json::from_slice(&files[path]).unwrap();
+
+    let mut without = font;
+    Arc::make_mut(&mut without.scans)[0].work = None;
+    let far = json!([{"x": 1e9, "y": 0.5, "typed": "a"}]);
+    let many = Value::Array(vec![json!({"x": 0.5, "y": 0.5}); glyphcraft_model::page_work::MAX_PAGE_ITEMS + 1]);
+    for (key, value) in
+        [("lines", json!("a")), ("lines", far), ("lines", many), ("kind", json!("film")), ("threshold", json!(-3)), ("outlines", json!([1]))]
+    {
+        let mut work = good.clone();
+        work[key] = value;
+        let mut files = files.clone();
+        files.insert(path.clone(), serde_json::to_vec(&work).unwrap());
+        let (back, warnings, _) = read(&files, false).unwrap();
+        assert!(back == without, "{key} in a folder");
+        assert!(warnings.iter().any(|warning| warning.contains("Trace Pages")), "{key}: {warnings:?}");
+
+        let mut file = single.clone();
+        file["font"]["scans"][0]["work"] = work;
+        let (back, warnings) = crate::load_reporting(&serde_json::to_vec(&file).unwrap()).unwrap();
+        assert!(back == without, "{key} in a single file");
+        assert!(warnings.iter().any(|warning| warning.contains("Trace Pages")), "{key}: {warnings:?}");
+    }
 }
 
 /// Red when a part of the font is written to no file, or read from none.
@@ -177,4 +265,49 @@ fn the_texts_of_the_main_file_are_read_whole() {
     let files = write(&font, &Texts::default()).unwrap();
     assert!(strings(&files[MAIN]).unwrap().unwrap().contains(&font.features.features[3].code));
     assert!(strings(&files["glyphs/n.json"]).is_none());
+}
+
+/// Red when earlier work on a page takes the place of later work, or a save deletes one of two files of a page.
+#[test]
+fn of_two_files_of_one_page_the_later_one_counts_and_both_stay() {
+    let files = write(&full(), &Texts::default()).unwrap();
+    let path = files.keys().find(|path| path.starts_with(SCANS)).unwrap().clone();
+    let later = path.replace(".json", ".2.json");
+    let mut both = files.clone();
+    let mut work: Value = serde_json::from_slice(&files[&path]).unwrap();
+    work["threshold"] = json!(0.25);
+    both.insert(later.clone(), json_text(&work).into_bytes());
+    let (font, warnings, _) = read(&both, false).unwrap();
+    let id = work[PAGE_KEY].as_str().unwrap();
+    let page = font.scans.iter().find(|page| page.id == id).unwrap();
+    assert_eq!(page.work.as_ref().unwrap().threshold, Some(0.25));
+    assert!(warnings.iter().any(|warning| warning.contains(&path)), "{warnings:?}");
+
+    let scans = both.iter().filter(|(path, _)| path.starts_with(SCANS)).map(|(path, bytes)| (path.clone(), bytes.clone())).collect();
+    let texts = Texts::default().with_work(&both[MAIN], &scans);
+    let saved = write(&font, &texts).unwrap();
+    assert!(!is_stale(&path, &texts) && !saved.contains_key(&path), "the earlier file stays as it is");
+    assert_eq!(saved.get(&later), both.get(&later));
+}
+
+/// Red when new work on a page goes to a file before one that stays: that one would take its place once somebody repaired it.
+#[test]
+fn new_work_goes_after_every_file_of_its_page_that_stays() {
+    let font = full();
+    let files = write(&font, &Texts::default()).unwrap();
+    let path = files.keys().find(|path| path.starts_with(SCANS)).unwrap().clone();
+    let good = files[&path].clone();
+    let other = String::from_utf8(good.clone()).unwrap().replace("\"lines\"", "\"lines\": 7, \"was\"").into_bytes();
+    // One with the marks of a merge has no page to be read, and the other has one with lines that are none.
+    for bad in [b"<<<<<<< ours\n{}".to_vec(), other] {
+        let (second, fifth) = (path.replace(".json", ".2.json"), path.replace(".json", ".5.json"));
+        let there: Files = [(path.clone(), good.clone()), (second.clone(), bad.clone()), (fifth.clone(), bad)].into();
+        let texts = Texts::default().with_work(&files[MAIN], &there);
+        let saved = write(&font, &texts).unwrap();
+        assert_eq!(saved.get(&path.replace(".json", ".6.json")), Some(&good));
+        assert!(!is_stale(&second, &texts) && !is_stale(&fifth, &texts) && is_stale(&path, &texts));
+        let mut after = saved.clone();
+        after.extend([(second, good.clone()), (fifth, good.clone())]);
+        assert!(read(&after, false).unwrap().0 == font, "a repaired file is the earlier work");
+    }
 }

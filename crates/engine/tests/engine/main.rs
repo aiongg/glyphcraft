@@ -381,6 +381,7 @@ mod text_session;
 mod text_shaped;
 mod thickness;
 mod traced;
+mod traced_sequences;
 mod transform;
 mod transform_align;
 mod transform_metrics;

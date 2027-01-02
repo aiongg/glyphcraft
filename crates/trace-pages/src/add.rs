@@ -3,6 +3,7 @@
 use glyphcraft_geom::BezPath;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Shape;
+use glyphcraft_kit::engine::page_work::{self, Numbers};
 use glyphcraft_kit::{Value, json, plain};
 use glyphcraft_scan::adjust::{Step, Straighten};
 use glyphcraft_scan::{Kind, drawn};
@@ -25,7 +26,8 @@ fn adjustment(step: &Step) -> Value {
     }
 }
 
-pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: Option<&str>, x_height: f64) -> Value {
+/// `numbers` are those the font has for the examples.
+pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, numbers: &Numbers, master: Option<&str>, x_height: f64) -> Value {
     let hand = state.reading.kind() == Kind::Handwriting;
     let joined = hand && drawn::joined(&state.reading);
     let rooms = drawings.rooms(state);
@@ -64,9 +66,14 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: O
         }
         all.push(one);
     }
+    let work = |scan: usize, sheet: &Sheet| {
+        let here = |name: &str| state.examples.get(name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
+        let outlines = outlines.kept(!hand, sheet.id, state.reading.size(scan)?, here);
+        page_work::of(&state.reading, scan, state.script, &sheet.sum, (drawings.choices().cloned(), numbers), outlines)
+    };
     let page = |(scan, sheet): (usize, &Sheet)| {
         let adjustments: Vec<Value> = state.reading.steps(scan).iter().map(adjustment).collect();
-        json!({ "file": sheet.source.file.to_string_lossy(), "page": sheet.source.index + 1, "sum": &*sheet.sum, "adjustments": adjustments })
+        json!({ "file": sheet.source.file.to_string_lossy(), "page": sheet.source.index + 1, "sum": &*sheet.sum, "adjustments": adjustments, "work": work(scan, sheet) })
     };
     let pages: Vec<Value> = state.sheets.iter().enumerate().map(page).collect();
     let mut params = json!({
@@ -83,9 +90,13 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, master: O
     params
 }
 
-/// What came of it: the glyphs to show, or why nothing was added.
-pub fn run(session: &mut Session, params: &Value) -> Result<Vec<String>, String> {
+/// What came of it: the glyphs to show and what is to be said of pages whose work the font cannot keep, or why nothing was added.
+pub fn run(session: &mut Session, params: &Value) -> Result<(Vec<String>, Option<String>), String> {
     let reply = session.execute(COMMAND, params).map_err(|e| plain(&e))?;
     let names = ["added", "replaced", "background"].into_iter().filter_map(|key| reply.get(key).and_then(Value::as_array)).flatten();
-    Ok(names.filter_map(|name| name.as_str().map(str::to_owned)).collect())
+    let lost = reply.get("workNotKept").and_then(Value::as_array).into_iter().flatten().find_map(|page| {
+        let file = std::path::Path::new(page.get("file")?.as_str()?).file_name()?.to_string_lossy().into_owned();
+        Some(format!("The work on {file} is not kept: {}", page.get("reason")?.as_str()?))
+    });
+    Ok((names.filter_map(|name| name.as_str().map(str::to_owned)).collect(), lost))
 }

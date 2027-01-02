@@ -210,8 +210,9 @@ fn repoint(s: &mut Session, label: &str, moves: &[Move]) -> Result<BTreeSet<Stri
         let mut lost = BTreeSet::new();
         for one in moves {
             lost.extend(links::repoint(font, &one.link, &one.path, &one.now, one.first.as_ref())?);
+            crate::kept_pages::follow_link(font, &one.link, &one.path);
         }
-        let left: Vec<String> = moves.iter().map(|one| one.link.path.clone()).collect();
+        let left: Vec<String> = moves.iter().flat_map(|one| one.link.records.iter().chain([&one.link.path])).cloned().collect();
         links::drop_unused(font, &left);
         Ok(lost)
     })
@@ -458,6 +459,7 @@ fn copy_all(s: &mut Session, p: &Params, place: &Place, links: Vec<Link>, asked:
             };
             // A file that had changed is taken in as it is now.
             lost.extend(links::repoint(font, &one.link, &path, &one.now, one.first.as_ref())?);
+            crate::kept_pages::follow_link(font, &one.link, &path);
             copied.push((one.link.id.clone(), one.link.name().to_owned(), path));
         }
         Ok((copied, lost))

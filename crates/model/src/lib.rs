@@ -54,6 +54,7 @@ pub mod nib;
 pub mod node_width;
 mod noun;
 mod order;
+pub mod page_work;
 pub mod paint;
 pub mod pair_kerning;
 pub mod param_names;
@@ -118,6 +119,7 @@ pub use order::{
     GLYPH_ORDER_PARAM, Placement, glyph_order, glyph_order_names, glyph_order_sections, insert_by_sort_key, insertion_index, is_section_header,
     keeps_alternates, place_by_sort_key, sort_key,
 };
+pub use page_work::{At, ChangeKind, Chosen, LetterChange, LineWork, OutlineNumbers, OutlineWork, OwnOutline, PageWork, Writing, share};
 pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow, add_range_stops, drop_range_stops};
 pub use per_axis::{Keyed, Missing, PerAxis};
 pub use props_cache::PropsCache;
@@ -128,7 +130,7 @@ pub use resolve::{
     blue_values, is_ufo_family, location_class, replaces_as_written, stated_class, strip_instance_info, user_class,
 };
 pub use review::Review;
-pub use scan::{Adjustment, AdjustmentKind, MAX_ADJUSTMENTS, MAX_SCANS, MOST_TILT, Mask, ScanPage};
+pub use scan::{Adjustment, AdjustmentKind, MAX_ADJUSTMENTS, MAX_SCANS, MOST_TILT, Mask, PageOf, ScanPage, Traced, plain_path, written_once};
 pub use shape_info::{
     Alignment, AnchorInfo, AnchorInfoBox, ComponentInfo, ComponentInfoBox, Dimension, NodeInfo, NodeInfoBox, Orientation, PathInfo, PathInfoBox,
     ShapeAttrs, SmartValue,

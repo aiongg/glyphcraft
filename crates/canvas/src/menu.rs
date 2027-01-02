@@ -6,14 +6,17 @@ use egui::{Context, PointerButton, Response, Ui};
 use glyphcraft_editing::marks::{ImageSizes, ps_marks, scene_image};
 use glyphcraft_editing::selection::selected_segments;
 use glyphcraft_editing::target::{self, EditTarget, SceneOptions};
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Point, Shape as _};
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::kept_pages;
+use glyphcraft_kit::engine::links::Linked;
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::shown_metrics::shown_metrics;
-use glyphcraft_kit::engine::model::{Font, LayerSide, Shape};
+use glyphcraft_kit::engine::model::{Font, Image, Layer, LayerSide, Shape};
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::context_menu;
+use glyphcraft_kit::state::PictureAt;
 use glyphcraft_kit::{Caret, Cx, Front, Place, Stand, Tool, Value, json, plain};
 use glyphcraft_tools::bbox::{knob_points, shown_box};
 use glyphcraft_tools::handles::{gradient_knobs, selected_paths};
@@ -301,6 +304,7 @@ fn under_pointer(
     } else {
         right.number = if picture.is_some() { PICTURE } else { "21.2.10" };
         right.line = height_at(font, &scene, stand, right, view, at).map(To::Height);
+        right.scan_behind = scan_behind(font, right, at);
         *selection = Selection::new();
     }
     let object = match (&hint, &hit) {
@@ -333,6 +337,27 @@ fn under_pointer(
     right.ask(session, &whole, object, focus.as_deref())?;
     // A locked picture lies behind the letters beside it, too.
     Ok(hit.is_some() || hint.is_some() || right.line.is_some() || picture == Some(false))
+}
+
+/// The scan behind the letter on whose page somebody worked in Trace Pages. Of several the one that shows at `at`, else the first.
+fn scan_behind(font: &Font, right: &Right, at: Point) -> Option<PictureAt> {
+    let layers = font.glyph(&right.glyph)?.layers.iter().filter(|layer| layer.info.visible);
+    let own = |layer: &Layer| layer.id == right.layer && right.side == LayerSide::Foreground;
+    let behind = layers.filter(|layer| layer.lies_behind(&right.master) || own(layer)).flat_map(|layer| {
+        let sides = [(LayerSide::Foreground, false), (LayerSide::Background, true)];
+        sides.into_iter().filter_map(move |(side, background)| Some((layer, layer.image_on(side)?, background)))
+    });
+    let scans: Vec<_> = behind.filter(|(_, image, _)| kept_pages::of_image(font, image).is_some()).collect();
+    let shows = |image: &Image| match image.shown_outline() {
+        Some(outline) => outline.contains(at),
+        None => Linked::of(image).and_then(|linked| linked.size).is_some_and(|(width, height)| {
+            let to_font = image.transform.affine();
+            let on = to_font.inverse() * at;
+            to_font.determinant().abs() > 1e-18 && (0.0..=width).contains(&on.x) && (0.0..=height).contains(&on.y)
+        }),
+    };
+    let (layer, _, background) = scans.iter().find(|(_, image, _)| shows(image)).or(scans.first())?;
+    Some(PictureAt { glyph: right.glyph.clone(), layer: layer.id.clone(), background: *background })
 }
 
 /// The height of the letter whose line lies at `at`.

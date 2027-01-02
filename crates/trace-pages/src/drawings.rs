@@ -198,7 +198,7 @@ impl Drawings {
             if taken.average {
                 own.push((Key { print, name: name.clone(), what: What::Average }, None));
             }
-            for at in row.order.iter().zip(&taken.cells).filter(|(_, taken)| **taken).map(|(at, _)| *at) {
+            for at in taken.glyphs.iter().copied() {
                 let Some(place) = places.get(at).copied() else { continue };
                 let (Some(sheet), Some(page), Some(letter)) = (state.sheets.get(place.0), state.reading.page(place.0), state.letter(place)) else {
                     continue;
@@ -395,6 +395,11 @@ impl Drawings {
     pub fn pictures(&self, drawing: &Drawing) -> Option<(u64, &Pictures)> {
         let (key, pictures) = self.by_name.get(&drawing.key.name)?.pictures.as_ref()?;
         Some((hash(|hasher| (key, drawing.nth).hash(hasher)), pictures.get(drawing.nth)?))
+    }
+
+    /// What is taken of each letter.
+    pub fn choices(&self) -> impl Iterator<Item = &Choice> {
+        self.by_name.values().map(|letter| &letter.choice)
     }
 
     /// The widths of the stems, as measured before one was given to them.
