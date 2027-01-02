@@ -32,9 +32,8 @@ use serde_json::{Map, Value};
 use super::add_traced::LIGATURES;
 use super::autotrace::{ID, TRACE_SMOOTHNESS, TRACE_THRESHOLD, to_path};
 use super::common::{grid, master_metrics};
-use super::trace_pages::{self, Earlier, Given, Hand, kept_numbers, numbers_of};
+use super::trace_pages::{self, Earlier, Given, Hand, ToRead, kept_numbers, numbers_of};
 use crate::Result;
-use crate::compare_fonts;
 use crate::kept_pages::{self, KeptPage};
 use crate::page_work;
 use crate::params::Params;
@@ -272,7 +271,7 @@ struct Seat {
 
 impl Seat {
     fn bounds(&self, place: &Place) -> Option<Rect> {
-        self.read.reading.lines(place.0).get(place.1)?.letters.get(place.2).map(|letter| letter.bounds)
+        self.read.reading.letter(*place).map(|letter| letter.bounds)
     }
 
     fn is_at(&self, place: &Place) -> bool {
@@ -628,39 +627,34 @@ impl Bench {
         drop(files);
         // Two books do not fit into memory side by side.
         *held = None;
-        let cancel: &dyn Fn() -> bool = &crate::work::cancelled;
         let mut reading = Reading::new(kind);
-        let script = page_work::script_of(&page.work.script).unwrap_or(glyphcraft_scan::scripts::Script::Latin);
-        // The names are kept, but which ink belongs to a letter is found with the fonts that are compared: the same as in Trace Pages.
-        let others = compare_fonts::on_computer(script, kind, cancel);
-        compare_fonts::hand_to(&mut reading, compare_fonts::of_font(source.font, master, script).iter().chain(others.iter()));
-        if let Some((x_height, capitals)) = compare_fonts::heights(source.font, master) {
+        if let Some((x_height, capitals)) = page_work::heights(source.font, master) {
             reading.for_font(x_height, capitals);
         }
-        let mut pages = Vec::with_capacity(all.len());
-        for (one, bytes) in all {
-            let ReadAs(KeptPage { file, page: number, work, .. }, _) = &one;
-            let lost = |why: String| Untraced::Unreadable(format!("{}: {why}", called(file)));
-            let decoded = super::image::decode_page(&bytes, *number, MAX_PIXELS).map_err(lost)?;
-            let picture = trace_pages::ink_of(&decoded.image).map_err(lost)?;
-            let size = (picture.width(), picture.height());
-            let (page, ink) = page_work::settings(work, size);
-            let scan = match reading.add_called(picture, None, page, ink, cancel) {
-                Ok(scan) => {
-                    reading.restore(scan, &page_work::before(work, size), cancel).map_err(|e| lost(e.to_string()))?;
-                    Some(scan)
-                }
-                Err(glyphcraft_scan::Error::NoText) => None,
-                Err(e) => return Err(lost(e.to_string())),
-            };
-            pages.push((one, scan, decoded.units_per_pixel));
+        let lost = |one: &ReadAs, why: String| Untraced::Unreadable(format!("{}: {why}", called(&one.0.file)));
+        let decoded = trace_pages::beside(all.len(), "Reading pages", |n, _| {
+            let (one, bytes) = all.get(n)?;
+            let decoded = super::image::decode_page(bytes, one.0.page, MAX_PIXELS);
+            Some(decoded.and_then(|decoded| Ok((trace_pages::ink_of(&decoded.image)?, decoded.units_per_pixel))))
+        });
+        let (mut units, mut unread) = (Vec::with_capacity(all.len()), Vec::with_capacity(all.len()));
+        for ((one, _), decoded) in all.iter().zip(decoded.map_err(unreadable)?) {
+            let decoded = decoded.flatten().unwrap_or_else(|| Err("it could not be read".to_owned()));
+            let (picture, unit) = decoded.map_err(|why| lost(one, why))?;
+            units.push(unit);
+            unread.push(ToRead { picture, called: None, work: Some(&*one.0.work), invert: None, text: None, lines: Vec::new() });
         }
-        // A page that was read later can have given the letters of an earlier one other names.
-        for (ReadAs(page, _), scan, _) in &pages {
-            if let Some((scan, size)) = scan.and_then(|scan| Some((scan, reading.size(scan)?))) {
-                reading.name_as(scan, &page_work::before(&page.work, size), cancel);
+        let read = trace_pages::read_beside(&reading, unread).map_err(unreadable)?;
+        let mut numbers = Vec::with_capacity(all.len());
+        for ((one, _), read) in all.iter().zip(read) {
+            let read = read.map_err(|e| lost(one, e.to_string()))?;
+            numbers.push(read.is_some().then(|| reading.scans()));
+            if let Some(read) = read {
+                reading.append(read).map_err(|e| lost(one, e.to_string()))?;
             }
         }
+        let pages: Vec<(ReadAs, Option<usize>, f64)> =
+            all.into_iter().zip(numbers).zip(units).map(|(((one, _), scan), unit)| (one, scan, unit)).collect();
         crate::work::check().map_err(unreadable)?;
         let works: Vec<Option<Arc<PageWork>>> =
             pages.iter().filter(|(_, scan, _)| scan.is_some()).map(|(one, ..)| Some(Arc::clone(&one.0.work))).collect();
@@ -917,7 +911,7 @@ pub(super) fn keep(font: &mut Font, all: &[Own]) {
             let list = &mut next.outlines.own;
             list.retain(|one| !is_of(one, &own.name, own.example));
             list.push(OwnOutline { name: own.name.clone(), example: own.example, numbers: Some(own.numbers), ..OwnOutline::default() });
-            trace_pages::in_order(list);
+            page_work::in_order(list);
             // What the font cannot hold stays out of it.
             if next.check().is_ok() {
                 (*work, changed) = (Arc::new(next), true);

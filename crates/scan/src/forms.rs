@@ -95,7 +95,7 @@ fn old_style(c: char, height: f64, depth: f64, sizes: &Sizes) -> Option<bool> {
     }
 }
 
-/// Every letter that has a name, with the name it goes by among the examples.
+/// Every letter that has a name, with the name it goes by among the examples; not those that touch and could not be cut apart.
 pub(crate) fn names(reading: &Reading) -> Vec<(Place, String)> {
     let mut out: Vec<(Place, String)> = Vec::new();
     let print = reading.kind() == Kind::Print;
@@ -104,9 +104,9 @@ pub(crate) fn names(reading: &Reading) -> Vec<(Place, String)> {
     for (scan, line, letters, x) in reading.rows() {
         let x = x / sizes.stretch(letters);
         let start = out.len();
-        // By the letter's number in the line: a line may have letters without a name.
+        // By the letter's number in the line: not every letter is an example.
         let mut index = vec![None; letters.len()];
-        for (k, l) in letters.iter().enumerate().filter(|(_, l)| !l.name.is_empty()) {
+        for (k, l) in letters.iter().enumerate().filter(|(_, l)| !l.is_open()) {
             if let Some(i) = index.get_mut(k) {
                 *i = Some(out.len());
             }

@@ -6,16 +6,13 @@ use std::sync::{Arc, Mutex};
 
 use egui::{ColorImage, Context, Ui, ViewportId};
 use glyphcraft_geom::Point;
-use glyphcraft_kit::engine::compare_fonts;
 use glyphcraft_kit::engine::guard::catch_panic_in;
 use glyphcraft_kit::engine::model::PageWork;
 use glyphcraft_kit::engine::page_work;
-use glyphcraft_scan::reading::{Before, DOUBTFUL, Letter, Line, Place, Reading, Repair};
-use glyphcraft_scan::scripts::Script;
+use glyphcraft_scan::reading::{DOUBTFUL, Letter, Line, Place, Reading, Repair};
 use glyphcraft_scan::{Error, Kind, Picture, ink, page};
 use glyphcraft_widgets::files_in::Kept;
 
-use crate::fonts::Fonts;
 use crate::read::{self, Source};
 use crate::window::glyph_data;
 
@@ -31,13 +28,12 @@ pub struct Sheet {
     pub sum: Arc<str>,
     /// The label the font has for the pages it was read with.
     pub set: Option<String>,
+    /// What the font had of the work on it then.
+    pub work: Option<Arc<PageWork>>,
     pub small: Arc<ColorImage>,
-    picture: Arc<Picture>,
     pub lines: Arc<Vec<Line>>,
     /// Changes when the straight page is made again.
     pub drawn: u64,
-    /// What was done on it before, until something else is done in the window: another page that is read can name its letters anew.
-    before: Option<Arc<Before>>,
 }
 
 /// What the font keeps of pages, for those that are read.
@@ -58,25 +54,15 @@ impl Bring {
 pub struct State {
     pub reading: Arc<Reading>,
     pub sheets: Vec<Sheet>,
-    pub script: Script,
     /// Every place of every name.
     pub examples: Arc<BTreeMap<String, Vec<Place>>>,
     /// Changes with each job.
     pub version: u64,
-    /// The reading has the fonts to compare with.
-    compared: bool,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State {
-            reading: Arc::new(Reading::new(Kind::Print)),
-            sheets: Vec::new(),
-            script: Script::Latin,
-            examples: Arc::default(),
-            version: 0,
-            compared: false,
-        }
+        State { reading: Arc::new(Reading::new(Kind::Print)), sheets: Vec::new(), examples: Arc::default(), version: 0 }
     }
 }
 
@@ -91,16 +77,12 @@ impl State {
 
     /// The line a point of the scan belongs to.
     pub fn line_at(&self, scan: usize, at: Point) -> Option<usize> {
-        let at = self.reading.page(scan)?.from_scan(at);
-        let lines = &self.sheets.get(scan)?.lines;
-        let far = |line: &Line| line.letters.iter().map(|letter| letter.anchor.distance_squared(at)).min_by(f64::total_cmp);
-        lines.iter().enumerate().filter_map(|(place, line)| Some((place, far(line)?))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(place, _)| place)
+        self.reading.line_at(scan, at)
     }
 
     /// A point of the scan that finds the line again.
     pub fn point_of(&self, scan: usize, line: usize) -> Option<Point> {
-        let letters = &self.sheets.get(scan)?.lines.get(line)?.letters;
-        Some(self.reading.page(scan)?.to_scan(letters.get(letters.len() / 2)?.anchor))
+        self.reading.middle(scan, line)
     }
 
     fn renew(&mut self) {
@@ -116,13 +98,15 @@ pub fn doubtful(doubt: f64) -> bool {
     doubt >= DOUBTFUL
 }
 
+/// The x-height and the height of the capitals of the master.
+pub type Heights = Option<(f64, f64)>;
+
 #[derive(Clone)]
 pub enum Job {
-    Add(Source, Fonts, Bring),
+    Add(Source, Heights, Bring),
     Remove(u64),
     Set(u64, page::Settings, ink::Settings),
     Kind(Kind),
-    Script(Script, Fonts),
     /// What the line at a point of the scan says.
     Type(u64, Point, Option<String>),
     Paste(u64, String),
@@ -132,13 +116,13 @@ pub enum Job {
 impl Job {
     /// The step holds new pictures of pages.
     pub fn is_heavy(&self) -> bool {
-        matches!(self, Job::Add(..) | Job::Remove(_) | Job::Set(..) | Job::Kind(_) | Job::Script(..))
+        matches!(self, Job::Add(..) | Job::Remove(_) | Job::Set(..) | Job::Kind(_))
     }
 
     fn sheet(&self) -> Option<u64> {
         match self {
             Job::Remove(id) | Job::Set(id, ..) | Job::Type(id, ..) | Job::Paste(id, _) | Job::Repair(id, _) => Some(*id),
-            Job::Add(..) | Job::Kind(_) | Job::Script(..) => None,
+            Job::Add(..) | Job::Kind(_) => None,
         }
     }
 }
@@ -199,7 +183,7 @@ impl Work {
         // Only the last of several values for one setting counts.
         self.waiting.retain(|asked| match (&asked.job, &job) {
             (Job::Set(one, ..), Job::Set(other, ..)) => one != other,
-            (Job::Kind(_), Job::Kind(_)) | (Job::Script(..), Job::Script(..)) => false,
+            (Job::Kind(_), Job::Kind(_)) => false,
             _ => true,
         });
         self.waiting.push_back(Asked { job, group });
@@ -227,7 +211,7 @@ impl Work {
         let Some(running) = &self.running else { return false };
         let of_it = match &running.asked.job {
             Job::Add(..) => false,
-            Job::Kind(_) | Job::Script(..) => true,
+            Job::Kind(_) => true,
             job => job.sheet() == Some(sheet),
         };
         let late = ui.input(|input| input.time) - running.since > SHORT;
@@ -247,10 +231,6 @@ impl Work {
 
     pub fn kind(&self) -> Option<Kind> {
         self.jobs().rev().find_map(|job| if let Job::Kind(kind) = job { Some(*kind) } else { None })
-    }
-
-    pub fn script(&self) -> Option<Script> {
-        self.jobs().rev().find_map(|job| if let Job::Script(script, _) = job { Some(*script) } else { None })
     }
 
     /// The texts typed on a page that are not in its lines yet.
@@ -353,15 +333,12 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
     state.version = version;
     let mut reading = Reading::clone(&state.reading);
     let (mut show, mut next, mut note) = (None, None, None);
-    if !matches!(job, Job::Add(..)) {
-        state.sheets.iter_mut().for_each(|sheet| sheet.before = None);
-    }
     let place = match job.sheet() {
         Some(id) => state.place(id).ok_or_else(gone)?,
         None => 0,
     };
     match job {
-        Job::Add(source, fonts, bring) => {
+        Job::Add(source, heights, bring) => {
             let named = |why: String| format!("{}: {why}", source.name());
             let Some(scanned) = read::read(source).map_err(named)? else {
                 if bring.only {
@@ -378,20 +355,16 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
             if work.and_then(|work| work.sum.as_deref()).is_some_and(|sum| *sum != *scanned.sum) {
                 note = Some(format!("{} has changed", source.name()));
             }
-            if let Some(work) = work.filter(|_| state.sheets.is_empty()) {
-                let (kind, script) = (page_work::kind_of(work), page_work::script_of(&work.script).unwrap_or(state.script));
-                if (kind, script) != (reading.kind(), state.script) {
-                    (reading, state.script, state.compared) = (Reading::new(kind), script, false);
+            if state.sheets.is_empty() {
+                reading = Reading::new(work.map_or(reading.kind(), |work| page_work::kind_of(work)));
+                if let Some((x_height, capitals)) = *heights {
+                    reading.for_font(x_height, capitals);
                 }
             }
-            if !state.compared {
-                fonts.hand_to(&mut reading, state.script);
-                state.compared = true;
-            }
             if scanned.more && !bring.only {
-                next = Some(Job::Add(Source { index: source.index + 1, ..source.clone() }, fonts.clone(), bring.clone()));
+                next = Some(Job::Add(Source { index: source.index + 1, ..source.clone() }, *heights, bring.clone()));
             }
-            let letter = glyph_data().filter(|_| source.index == 0).and_then(|data| compare_fonts::letter_of_file(data, &source.file));
+            let letter = glyph_data().filter(|_| source.index == 0).and_then(|data| page_work::letter_of_file(data, &source.file));
             // Read as the other kind, it would lose what was chosen and set on it.
             if work.is_some_and(|work| page_work::kind_of(work) != reading.kind()) {
                 state.version = as_before;
@@ -399,22 +372,16 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
             }
             let size = (scanned.picture.width(), scanned.picture.height());
             let (page, ink) = work.map(|work| page_work::settings(work, size)).unwrap_or_default();
-            let before = work.map(|work| Arc::new(page_work::before(work, size)));
             match reading.add_called(Picture::clone(&scanned.picture), letter.as_deref(), page, ink, stop) {
                 Ok(scan) => {
-                    if let Some(before) = &before {
-                        reading.restore(scan, before, stop).map_err(|e| named(e.to_string()))?;
-                        for (scan, sheet) in state.sheets.iter().enumerate() {
-                            if let Some(before) = &sheet.before {
-                                reading.name_as(scan, before, stop);
-                            }
-                        }
+                    if let Some(work) = work {
+                        reading.restore(scan, &page_work::before(work, size), stop).map_err(|e| named(e.to_string()))?;
                     }
                     let id = version;
-                    let (name, small, picture) = (source.name().into(), scanned.small, scanned.picture);
+                    let (name, small) = (source.name().into(), scanned.small);
                     let (source, unit, sum) = (Arc::new(source.clone()), scanned.unit, scanned.sum);
                     let set = kept.and_then(|page| page.set.clone());
-                    state.sheets.push(Sheet { id, name, source, unit, sum, set, small, picture, lines: Arc::default(), drawn: version, before });
+                    state.sheets.push(Sheet { id, name, source, unit, sum, set, work: work.cloned(), small, lines: Arc::default(), drawn: version });
                     show = Some(id);
                 }
                 // An empty page of a book.
@@ -435,27 +402,9 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
             show = Some(*id);
         }
         Job::Kind(kind) => reading.set_kind(*kind, stop).map_err(|e| words(&e))?,
-        Job::Script(script, fonts) => {
-            let mut other = Reading::new(reading.kind());
-            fonts.hand_to(&mut other, *script);
-            for (scan, sheet) in state.sheets.iter_mut().enumerate() {
-                let (page, ink) = reading.settings(scan).unwrap_or_default();
-                let called = reading.called(scan);
-                let now = other.add_called(Picture::clone(&sheet.picture), called, page, ink, stop).map_err(|e| words(&e))?;
-                for repair in reading.repairs(scan) {
-                    other.repair(now, repair.clone());
-                }
-                for (line, text) in sheet.lines.iter().enumerate() {
-                    if let Some(text) = &text.typed {
-                        other.type_line(now, line, Some(text));
-                    }
-                }
-            }
-            (reading, state.script, state.compared) = (other, *script, true);
-        }
         Job::Type(id, at, text) => {
             let line = state.line_at(place, *at).ok_or_else(gone)?;
-            reading.type_line(place, line, text.as_deref());
+            reading.type_line(place, line, text.as_deref(), stop).map_err(|e| words(&e))?;
             show = Some(*id);
         }
         Job::Paste(id, text) => {
@@ -463,7 +412,7 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
             show = Some(*id);
         }
         Job::Repair(id, repair) => {
-            if !reading.repair(place, repair.clone()) {
+            if !reading.repair(place, repair.clone(), stop).map_err(|e| words(&e))? {
                 return Err(String::new());
             }
             show = Some(*id);

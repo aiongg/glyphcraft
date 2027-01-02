@@ -97,6 +97,8 @@ fn messages_of_the_engine_show_in_the_test_language() {
         ("the guide would hold 40 markers; at most 32 are allowed", &["40", "32"]),
         ("the copied text holds glyph tags: they go to `glyphs`, so leave out `text`", &["text"]),
         ("there is no palette 4", &["4"]),
+        ("1 contextual rule", &["1"]),
+        ("2 contextual rules", &["2"]),
         ("the collection has no font number 2", &["2"]),
         ("component 3 is locked: unlock it first", &["3"]),
         ("a double quote is not closed", &[]),

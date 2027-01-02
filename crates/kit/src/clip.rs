@@ -44,39 +44,59 @@ pub fn not_for_fields(text: &str) -> bool {
     no_words(text).is_some() && (!matches!(glyphcraft_engine::cmd::flavour_of(text), "json" | "svg") || text.contains("glyphcraft"))
 }
 
-fn pairs_wait(at: ViewportId) -> Id {
-    Id::unique(("glyphcraft.pairs-wait", at))
+/// What a part of a window takes from the clipboard wherever the keys are, also out of a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Awaited {
+    KerningPairs,
+    /// Words in more than one line.
+    Lines,
 }
 
-fn pairs_kept(at: ViewportId) -> Id {
-    Id::unique(("glyphcraft.pairs-kept", at))
+impl Awaited {
+    const ALL: [Awaited; 2] = [Awaited::KerningPairs, Awaited::Lines];
+
+    fn fits(self, text: &str) -> bool {
+        match self {
+            Awaited::KerningPairs => glyphcraft_engine::cmd::flavour_of(text) == "kerningPairs",
+            Awaited::Lines => text.trim().lines().nth(1).is_some() && no_words(text).is_none(),
+        }
+    }
+
+    fn wait(self, at: ViewportId) -> Id {
+        Id::unique(("glyphcraft.paste-wait", self, at))
+    }
+
+    fn kept(self, at: ViewportId) -> Id {
+        Id::unique(("glyphcraft.paste-kept", self, at))
+    }
 }
 
-/// Says in each frame that a list of kerning pairs is shown in this window: pasted pairs are for it, wherever the keys are.
-pub fn await_pairs(ui: &Ui) {
+/// Says in each frame that a paste of this kind in this window is for the part that calls it.
+pub fn await_paste(ui: &Ui, what: Awaited) {
     let ctx = ui.ctx();
     let (at, now) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
-    ctx.data_mut(|data| data.insert_temp(pairs_wait(at), now));
+    ctx.data_mut(|data| data.insert_temp(what.wait(at), now));
 }
 
-/// Takes pasted kerning pairs out of the input of the window `at` when a list of pairs there waits for them.
-pub fn keep_pairs(ctx: &Context, at: ViewportId, events: &mut Vec<Event>) {
+/// Takes the pastes that a part of the window `at` waits for out of its input, before a field gets them.
+pub fn keep_awaited(ctx: &Context, at: ViewportId, events: &mut Vec<Event>) {
     let now = ctx.cumulative_pass_nr_for(at);
-    if ctx.data(|data| data.get_temp::<u64>(pairs_wait(at))).is_none_or(|said| said.saturating_add(1) < now) {
-        return;
-    }
-    let pairs = |event: &mut Event| matches!(event, Event::Paste(text) if glyphcraft_engine::cmd::flavour_of(text) == "kerningPairs");
-    let taken: Vec<String> =
-        events.extract_if(.., pairs).filter_map(|event| if let Event::Paste(text) = event { Some(text) } else { None }).collect();
-    if let Some(text) = taken.into_iter().next_back() {
-        ctx.data_mut(|data| data.insert_temp(pairs_kept(at), text));
+    for what in Awaited::ALL {
+        if ctx.data(|data| data.get_temp::<u64>(what.wait(at))).is_none_or(|said| said.saturating_add(1) < now) {
+            continue;
+        }
+        let taken = events.extract_if(.., |event| matches!(event, Event::Paste(text) if what.fits(text)));
+        if let Some(Event::Paste(text)) = taken.last() {
+            ctx.data_mut(|data| data.insert_temp(what.kept(at), (now, text)));
+        }
     }
 }
 
-/// The pasted pairs that [`keep_pairs`] put by for this window.
-pub fn take_pairs(ui: &Ui) -> Option<String> {
-    let id = pairs_kept(ui.ctx().viewport_id());
-    ui.ctx().data_mut(|data| data.remove_temp::<String>(id))
+/// The paste that [`keep_awaited`] put by for this window, in this pass or the one before: one that nobody took then is no paste any more.
+pub fn take_awaited(ui: &Ui, what: Awaited) -> Option<String> {
+    let id = what.kept(ui.ctx().viewport_id());
+    let now = ui.ctx().cumulative_pass_nr();
+    ui.ctx().data_mut(|data| data.remove_temp::<(u64, String)>(id)).filter(|(pass, _)| pass.saturating_add(1) >= now).map(|(_, text)| text)
 }
 
 #[cfg(test)]

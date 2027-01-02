@@ -32,6 +32,7 @@ const NOT_PATHS: &[(&str, &[&str], &str)] = &[
     ("font.features.setRule", &["input"], "the glyphs a rule replaces"),
     ("glyph.addTraced", &["outline", "mask"], "the drawing itself and the area around it, as SVG path data"),
     ("glyph.addTraced", &["pages", "file"], "a `pages` item holds `file`: declared as `pages[].file`"),
+    ("file.tracePages", &["file"], "inside a `lines` item: a number, which of `files` it is"),
     ("path.nameContour", &["path"], "an outline path's index"),
     ("hint.tt.renderPreview", &["output"], "'outline' or 'bitmap'"),
     ("tables.show", &["path"], "a record path inside a table"),

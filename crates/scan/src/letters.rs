@@ -57,7 +57,7 @@ const CAPITAL: f64 = 1.45;
 const MOST_PIECES: usize = 600;
 
 /// Ink pixels within a rectangle of the work page.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Bits {
     pub x: usize,
     pub y: usize,
@@ -101,18 +101,18 @@ impl Bits {
         Bits::joined(parts.iter().map(|p| Bits::of(ink, p)).collect::<Vec<_>>().iter())
     }
 
-    fn joined<'a>(all: impl Iterator<Item = &'a Bits>) -> Option<Bits> {
+    pub fn joined<'a>(all: impl Iterator<Item = &'a Bits>) -> Option<Bits> {
         Bits::from_pixels(&all.flat_map(Bits::pixels).collect::<Vec<_>>())
     }
 
     /// The part for which `keep` holds, and the rest.
-    fn parted(&self, keep: impl Fn(usize, usize) -> bool) -> (Option<Bits>, Option<Bits>) {
+    pub fn parted(&self, keep: impl Fn(usize, usize) -> bool) -> (Option<Bits>, Option<Bits>) {
         let (kept, rest): (Vec<_>, Vec<_>) = self.pixels().partition(|&(x, y)| keep(x, y));
         (Bits::from_pixels(&kept), Bits::from_pixels(&rest))
     }
 
     /// Ink per column.
-    fn columns(&self) -> Vec<f64> {
+    pub fn columns(&self) -> Vec<f64> {
         let mut out = vec![0.0; self.w];
         for (x, _) in self.pixels() {
             if let Some(c) = out.get_mut(x - self.x) {
@@ -135,7 +135,7 @@ impl Bits {
 }
 
 /// The smallest piece that names are given to, alone or joined with its neighbours.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Atom {
     pub bits: Bits,
     /// The middle of the stroke that was cut to part this piece from the one on its left.
@@ -154,6 +154,18 @@ pub(crate) struct Atom {
 impl Atom {
     fn found(bits: Bits, cut: Option<(f64, f64)>) -> Atom {
         Atom { bits, cut, whole: false, name: None, marked: false, foot: None }
+    }
+
+    /// Cut at the column `x`, as if the cut had been found with the line.
+    pub fn parted(&self, x: usize) -> Option<[Atom; 2]> {
+        let (left, right) = self.bits.parted(|at, _| at < x);
+        Some([Atom::found(left?, self.cut), Atom::found(right?, Some(stroke_middle(&self.bits, x)))])
+    }
+
+    /// Cut at the column `x`, where both parts are what the piece was: a letter that the person made stays two such.
+    pub fn cut_at(&self, x: usize) -> Option<[Atom; 2]> {
+        let halves = self.parted(x)?;
+        Some(if self.whole { halves.map(|half| Atom { bits: half.bits, cut: half.cut, ..self.clone() }) } else { halves })
     }
 
     /// A letter made by the person.
@@ -375,6 +387,7 @@ impl Row {
     pub fn alone(base: Baseline, x_height: f64, letter: Atom) -> Row {
         let mut row = Row::empty(base, x_height, false);
         row.insert(letter);
+        row.look_again();
         row
     }
 
@@ -384,9 +397,17 @@ impl Row {
         Some((x0 as f64, self.atoms.iter().map(|a| a.bits.right()).fold(0.0, f64::max)))
     }
 
-    /// How far `x` is outside the ink of the line, in pixels.
-    pub fn beside(&self, x: f64) -> f64 {
-        self.extent().map_or(0.0, |(x0, x1)| (x0 - x).max(x - x1).max(0.0))
+    /// The widths of the words from left to right, in x-heights: groups of ink between gaps wider than `gap`.
+    pub fn words(&self, gap: f64) -> Vec<f64> {
+        let mut ends: Vec<(f64, f64)> = Vec::new();
+        for (atom, before) in self.atoms.iter().zip(&self.gaps) {
+            let (x0, x1) = (atom.bits.x as f64, atom.bits.right());
+            match ends.last_mut().filter(|_| *before <= gap) {
+                Some(word) => *word = (word.0.min(x0), word.1.max(x1)),
+                None => ends.push((x0, x1)),
+            }
+        }
+        ends.into_iter().map(|(x0, x1)| ((x1 - x0) / self.x_height).max(0.0)).collect()
     }
 
     /// The gap between two letters in x-heights as the eye sees it: from side to side over the
@@ -409,8 +430,9 @@ impl Row {
         (to - from + open / count) / self.x_height
     }
 
-    /// The candidates of the pieces as they are now.
-    fn look_again(&mut self) {
+    /// The candidates of the pieces as they are now: after [`Row::join`], [`Row::insert`], [`Row::remove`], [`Row::split`], [`Row::drag`]
+    /// and [`Row::holding`], once for all of them.
+    pub fn look_again(&mut self) {
         let most = if self.joined { JOIN_WRITING } else { JOIN_PRINT };
         let cut_cost = if self.joined { CUT_WRITING } else { CUT_PRINT };
         let xh = self.x_height;
@@ -472,7 +494,6 @@ impl Row {
     fn replace(&mut self, first: usize, last: usize, with: Vec<Atom>) {
         if first <= last && last < self.atoms.len() {
             self.atoms.splice(first..=last, with);
-            self.look_again();
         }
     }
 
@@ -495,16 +516,36 @@ impl Row {
         let place = |b: &Bits| b.x as f64 + 0.5 * (b.w as f64).min(self.x_height);
         let at = self.atoms.partition_point(|a| place(&a.bits) <= place(&atom.bits));
         self.atoms.insert(at, atom);
-        self.look_again();
     }
 
     pub fn remove(&mut self, first: usize, last: usize) {
         self.replace(first, last, Vec::new());
     }
 
-    /// Two letters of the pieces, parted at `x` or at the thinnest place near the middle.
-    pub fn split(&mut self, first: usize, last: usize, x: Option<f64>) {
-        let Some(bits) = self.union(first, last) else { return };
+    /// The same line with other pieces.
+    pub fn with(&self, atoms: Vec<Atom>) -> Row {
+        let mut row = self.holding(atoms);
+        row.look_again();
+        row
+    }
+
+    /// As [`Row::with`], not looked at yet.
+    pub fn holding(&self, atoms: Vec<Atom>) -> Row {
+        Row { atoms, ..Row::empty(self.base, self.x_height, self.joined) }
+    }
+
+    /// How ink of this line looks as a letter.
+    pub fn seen(&self, bits: &Bits) -> Candidate {
+        let (x0, x1) = (bits.x as f64, bits.right());
+        let middle = (x0 + x1) / 2.0;
+        let look = look(bits.pixels(), middle, self.base.at(middle), self.x_height);
+        Candidate { first: 0, last: 0, look, width: (x1 - x0) / self.x_height, x0, x1, cost: 0.0 }
+    }
+
+    /// Two letters of the pieces, parted at `x` or at the thinnest place near the middle. Returns the column; `None` if there is no ink on
+    /// one side of it.
+    pub fn split(&mut self, first: usize, last: usize, x: Option<f64>) -> Option<usize> {
+        let bits = self.union(first, last)?;
         let columns = bits.columns();
         let thinnest = || {
             let n = columns.len() as f64;
@@ -514,13 +555,13 @@ impl Row {
         };
         let at = x.map_or_else(thinnest, |x| x.max(0.0) as usize);
         let cut = self.atoms.get(first).and_then(|a| a.cut);
-        if let (Some(left), Some(right)) = bits.parted(|x, _| x < at) {
-            let touched = columns.get(at.saturating_sub(bits.x)).is_some_and(|c| *c > 0.0);
-            let between = touched.then(|| stroke_middle(&bits, at));
-            let whole = |bits, cut| self.changed(first, bits, cut, None);
-            let halves = vec![whole(left, cut), whole(right, between)];
-            self.replace(first, last, halves);
-        }
+        let (Some(left), Some(right)) = bits.parted(|x, _| x < at) else { return None };
+        let touched = columns.get(at.saturating_sub(bits.x)).is_some_and(|c| *c > 0.0);
+        let between = touched.then(|| stroke_middle(&bits, at));
+        let whole = |bits, cut| self.changed(first, bits, cut, None);
+        let halves = vec![whole(left, cut), whole(right, between)];
+        self.replace(first, last, halves);
+        Some(at)
     }
 
     /// The box of the pieces with one side moved to `to`: ink goes to the neighbour or comes from it.

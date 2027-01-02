@@ -9,7 +9,7 @@
 pub use glyphcraft_engine_audit::audit_grade;
 pub mod cmd;
 pub use glyphcraft_engine_drawing::cmd::traced_letter;
-pub use glyphcraft_engine_drawing::{compare_fonts, page_work};
+pub use glyphcraft_engine_drawing::page_work;
 pub use glyphcraft_engine_glyphs::color_drawing;
 pub mod crash_reports;
 pub mod dialog;

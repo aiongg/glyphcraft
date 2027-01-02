@@ -63,7 +63,7 @@
 "1.5.1" = { engine = "complete", window = "complete" }
 "1.5.2" = { engine = "complete", window = "mostly", missing = "The outline over the picture while there are several steps" }
 "1.5.3" = { engine = "complete", window = "complete" }
-"1.5.4" = { engine = "mostly", window = "mostly", missing = "Joined letters are cut wrongly where a stroke lies over its neighbor; one script for all pages; on a page with both dark and light letters one kind is read at a time" }
+"1.5.4" = { engine = "mostly", window = "mostly", missing = "Joined letters are cut wrongly where a stroke lies over its neighbor; on a page with both dark and light letters one kind is read at a time" }
 "1.5.5" = { engine = "complete", window = "complete" }
 "1.5.6" = { engine = "mostly", window = "complete" }
 "1.5.7" = { engine = "complete", window = "mostly", missing = "A turned or mirrored picture stands there as it is in its file; SVG files are listed and not drawn" }

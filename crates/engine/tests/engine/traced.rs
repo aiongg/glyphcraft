@@ -381,11 +381,7 @@ fn a_letter_traced_again_with_nothing_changed_is_the_same() {
         std::fs::create_dir_all(&dir).unwrap();
         let file = printed(&dir, 235);
         let mut s = Session::with_document();
-        run(
-            &mut s,
-            "file.tracePages",
-            json!({"files": [&file], "kind": kind, "computerFonts": false, "text": "hund nud hun\nnudn hud dun", "drawings": 3}),
-        );
+        run(&mut s, "file.tracePages", json!({"files": [&file], "kind": kind, "text": "hund nud hun\nnudn hud dun", "drawings": 3}));
         let was = outlines(&s);
         assert!(was.len() >= 4, "{kind}: {was:?}");
         let glyphs: Vec<&String> = was.iter().map(|(name, _)| name).collect();
@@ -532,17 +528,23 @@ fn finished_pictures_stay_as_they_are_and_take_an_adjustment_once() {
 
 /// Two lines of letters of straight strokes, as a printed page.
 fn printed(dir: &std::path::Path, paper: u8) -> std::path::PathBuf {
+    printed_lines(dir, paper, ["hund nud hun", "nudn hud dun"])
+}
+
+fn printed_lines(dir: &std::path::Path, paper: u8, lines: [&str; 2]) -> std::path::PathBuf {
     let strokes = |c: char| -> Vec<[f64; 4]> {
         match c {
             'n' => vec![[0.0, 0.0, 1.0, 4.0], [3.0, 0.0, 4.0, 4.0], [0.0, 3.0, 4.0, 4.0]],
             'u' => vec![[0.0, 0.0, 1.0, 4.0], [3.0, 0.0, 4.0, 4.0], [0.0, 0.0, 4.0, 1.0]],
             'h' => vec![[0.0, 0.0, 1.0, 7.0], [3.0, 0.0, 4.0, 4.0], [0.0, 3.0, 4.0, 4.0]],
             'd' => vec![[3.0, 0.0, 4.0, 7.0], [0.0, 0.0, 1.0, 4.0], [0.0, 0.0, 4.0, 1.0], [0.0, 3.0, 4.0, 4.0]],
+            'É' => vec![[0.0, 0.0, 1.0, 7.0], [0.0, 0.0, 4.0, 1.0], [0.0, 3.0, 3.0, 4.0], [0.0, 6.0, 4.0, 7.0], [1.5, 7.8, 2.8, 9.0]],
+            '\'' => vec![[0.0, 5.0, 1.2, 7.0]],
             _ => Vec::new(),
         }
     };
     let mut boxes = Vec::new();
-    for (row, line) in ["hund nud hun", "nudn hud dun"].iter().enumerate() {
+    for (row, line) in lines.iter().enumerate() {
         let (mut x, base) = (60.0, 110.0 + 100.0 * row as f64);
         for c in line.chars() {
             let own = strokes(c);
@@ -569,7 +571,7 @@ fn tracing_a_page_again_starts_from_what_was_done_on_it() {
     let file = printed(&dir, 235);
     let mut s = Session::with_document();
     let trace = |s: &mut Session, more: Value| {
-        let mut params = json!({"files": [&file], "computerFonts": false});
+        let mut params = json!({"files": [&file]});
         params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         run(s, "file.tracePages", params)
     };
@@ -595,6 +597,51 @@ fn tracing_a_page_again_starts_from_what_was_done_on_it() {
     assert!(fresh["outlines"].get("all").is_none_or(|all| all.get("corners").is_none()) && fresh["outlines"].get("own").is_none(), "{fresh}");
 }
 
+/// If this breaks, the next Add on a page from before deletes what was chosen and drawn for the letters of a line that had no text, or an
+/// agent can't give that line its text without typing the whole page.
+#[test]
+fn what_was_done_in_a_line_without_text_stays_until_the_line_gets_one() {
+    let dir = temp_dir("traced-work").join("line-without-text");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // High letters, too: their middles are far above the baseline.
+    let (first, second) = ("hund nud hun", "Énd' hud Éu'");
+    let file = printed_lines(&dir, 235, [first, second]);
+    let mut s = Session::with_document();
+    let e = s.execute("file.tracePages", &json!({"files": [&file]})).unwrap_err().to_string();
+    assert!(e.contains("no line of the pages has a text") && e.contains("\"line\":2"), "{e}");
+    run(&mut s, "file.tracePages", json!({"files": [&file], "text": format!("{first}\n{second}"), "drawings": 5}));
+    let was = traced_page(&mut s, "n")["work"].clone();
+    // As an earlier version left it: the second line has no text, and a letter in it has an outline of its own.
+    let in_second = |at: &&Value| at["y"].as_f64().unwrap() > 0.55;
+    let letters = was["letters"].as_array().unwrap();
+    let places = letters.iter().flat_map(|one| one["examples"].as_array().unwrap().iter().filter(in_second).map(|at| (one["name"].clone(), at)));
+    let (name, at) = places.min_by(|a, b| a.1["y"].as_f64().unwrap().total_cmp(&b.1["y"].as_f64().unwrap())).unwrap();
+    assert!(!name.as_str().unwrap().contains(char::is_alphabetic), "the quote is the highest: {name}");
+    assert!(letters.iter().any(|one| one["name"] == "É" && one["examples"].as_array().unwrap().iter().any(|at| in_second(&at))), "{was}");
+    let mut old = was.clone();
+    old["lines"].as_array_mut().unwrap().truncate(1);
+    old["script"] = json!("latin");
+    old["outlines"]["own"] = json!([{"name": name, "example": at, "numbers": {"offset": 5.0}}]);
+    let drawing = json!({"name": "z", "outline": "M0 0L90 0L90 90Z"});
+    run(&mut s, "glyph.addTraced", json!({"drawings": [drawing], "pages": [{"file": &file, "page": 1, "work": &old}]}));
+    assert_eq!(traced_page(&mut s, "n")["work"], old);
+
+    let reply = run(&mut s, "file.tracePages", json!({"files": [&file]}));
+    assert_eq!(reply["pages"][0]["untyped"][0]["line"], 2, "{reply}");
+    let now = traced_page(&mut s, "n")["work"].clone();
+    assert_eq!((&now["letters"], &now["outlines"]["own"]), (&old["letters"], &old["outlines"]["own"]));
+
+    let before = s.font().unwrap().clone();
+    assert!(s.execute("file.tracePages", &json!({"files": [&file], "lines": [{"line": 3, "text": "nud"}]})).is_err());
+    assert_eq!(s.font().unwrap(), &before);
+    let reply = run(&mut s, "file.tracePages", json!({"files": [&file], "lines": [{"line": 2, "text": second}]}));
+    assert!(reply["pages"][0].get("untyped").is_none(), "{reply}");
+    let now = traced_page(&mut s, "n")["work"].clone();
+    assert_eq!((&now["letters"], &now["outlines"]["own"]), (&was["letters"], &old["outlines"]["own"]));
+    assert_eq!([0, 1].map(|line| &now["lines"][line]["typed"]), [first, second]);
+}
+
 /// If this breaks, tracing two pages again puts the alternates of a letter in the place of one another.
 #[test]
 fn examples_from_two_pages_keep_their_order_whichever_page_comes_first() {
@@ -606,7 +653,7 @@ fn examples_from_two_pages_keep_their_order_whichever_page_comes_first() {
     });
     let mut s = Session::with_document();
     let text = "hund nud hun\nnudn hud dun";
-    run(&mut s, "file.tracePages", json!({"files": files, "computerFonts": false, "text": [text, text], "drawings": 5}));
+    run(&mut s, "file.tracePages", json!({"files": files, "text": [text, text], "drawings": 5}));
     let works = |s: &Session| {
         let mut all: Vec<_> = s.font().unwrap().scans.iter().map(|page| (page.file.clone(), page.work.clone().unwrap())).collect();
         all.sort_by(|a, b| a.0.cmp(&b.0));
@@ -616,7 +663,7 @@ fn examples_from_two_pages_keep_their_order_whichever_page_comes_first() {
     assert_eq!(was.len(), 2);
     assert!(was.iter().any(|(_, work)| work.letters.iter().any(|one| !one.nth.is_empty())), "{was:?}");
     let [first, second] = files;
-    run(&mut s, "file.tracePages", json!({"files": [second, first], "computerFonts": false, "existing": "replace"}));
+    run(&mut s, "file.tracePages", json!({"files": [second, first], "existing": "replace"}));
     assert_eq!(works(&s), was);
 }
 
@@ -839,9 +886,9 @@ fn a_page_is_not_read_as_the_other_kind() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = printed(&dir, 235);
     let mut s = Session::with_document();
-    run(&mut s, "file.tracePages", json!({"files": [file], "computerFonts": false, "text": "hund nud hun\nnudn hud dun"}));
+    run(&mut s, "file.tracePages", json!({"files": [file], "text": "hund nud hun\nnudn hud dun"}));
     let before = s.font().unwrap().clone();
-    let e = s.execute("file.tracePages", &json!({"files": [file], "computerFonts": false, "kind": "handwriting"})).unwrap_err();
+    let e = s.execute("file.tracePages", &json!({"files": [file], "kind": "handwriting"})).unwrap_err();
     assert!(e.to_string().contains("printed.png was read as print: read it by itself"), "{e}");
     assert_eq!(s.font().unwrap(), &before);
 }
@@ -858,11 +905,11 @@ fn one_of_two_pages_keeps_the_numbers_of_its_examples() {
     });
     let mut s = Session::with_document();
     let text = "hund nud hun\nnudn hud dun";
-    run(&mut s, "file.tracePages", json!({"files": files, "computerFonts": false, "text": [text, text], "drawings": 5}));
+    run(&mut s, "file.tracePages", json!({"files": files, "text": [text, text], "drawings": 5}));
     for (own, file) in files.iter().zip(["first/printed.png", "second/printed.png"]) {
         let was = kept(&s, file).unwrap();
         assert!(was["letters"].as_array().unwrap().iter().any(|one| one.get("nth").is_some()), "{was}");
-        run(&mut s, "file.tracePages", json!({"files": [own], "computerFonts": false, "existing": "replace"}));
+        run(&mut s, "file.tracePages", json!({"files": [own], "existing": "replace"}));
         assert_eq!(kept(&s, file).unwrap()["letters"], was["letters"], "{file}");
     }
 }

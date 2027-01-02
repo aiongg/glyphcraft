@@ -14,6 +14,7 @@ use glyphcraft_geom::{Affine, BezPath, Point, Vec2};
 use crate::average::{self, Example, MAX_PRINTS};
 use crate::outline::Scale;
 use crate::reading::{Behind, Cut, DOUBTFUL, Letter, Place, Reading, TYPE_PER_X};
+use crate::threads::beside;
 use crate::{Error, Kind, Picture, progress, tidy};
 
 /// Examples are cut out at this x-height in pixels at least, and at most.
@@ -142,6 +143,12 @@ fn size(reading: &Reading) -> f64 {
     reading.x_height().clamp(LEAST_X, MOST_X)
 }
 
+/// The letters at `places`, cut out of their pages; without those that are on none.
+fn cut_out(reading: &Reading, places: &[Place]) -> Vec<(Place, Cut)> {
+    let x = size(reading);
+    beside(places.len(), |n| places.get(n).and_then(|place| Some((*place, reading.cut(*place, x).ok()?)))).into_iter().flatten().collect()
+}
+
 /// The examples an average is made of: the surest first, those cut from a neighbour last.
 pub fn prints(reading: &Reading, name: &str) -> Vec<Place> {
     let letters: BTreeMap<(usize, usize), &[Letter]> = reading.rows().map(|(s, l, letters, _)| ((s, l), letters)).collect();
@@ -162,8 +169,9 @@ pub fn prints(reading: &Reading, name: &str) -> Vec<Place> {
 /// The prints of a letter that can stand beside its average: nearest to it first, without broken, doubtful and cut ones,
 /// `most` at the most.
 pub fn best_prints(reading: &Reading, name: &str, most: usize, cancel: &dyn Fn() -> bool) -> Result<Vec<Place>, Error> {
-    let cuts: Vec<(Place, Cut)> =
-        prints(reading, name).into_iter().take(MOST_RANKED).filter_map(|place| Some((place, reading.cut(place, size(reading)).ok()?))).collect();
+    let mut places = prints(reading, name);
+    places.truncate(MOST_RANKED);
+    let cuts = cut_out(reading, &places);
     // The average of one print is that print.
     if most == 0 || cuts.len() < 2 {
         return Ok(Vec::new());
@@ -253,8 +261,7 @@ pub fn draw(reading: &Reading, choice: &Choice, pen: Option<f64>, tidied: &[f64]
     let mut out = Vec::new();
     let print = reading.kind() == Kind::Print;
     if choice.average && print {
-        let (places, cuts): (Vec<Place>, Vec<Cut>) =
-            prints(reading, &choice.name).into_iter().filter_map(|place| Some((place, reading.cut(place, x).ok()?))).unzip();
+        let (places, cuts): (Vec<Place>, Vec<Cut>) = cut_out(reading, &prints(reading, &choice.name)).into_iter().unzip();
         let examples: Vec<Example<'_>> = cuts.iter().map(example).collect();
         let type_px = cuts.first().map_or(1.0, |cut| cut.type_px);
         let average = progress::part(0.0, 0.8, || average::average(&examples, type_px, cancel))?;

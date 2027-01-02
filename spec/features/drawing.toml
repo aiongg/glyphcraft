@@ -679,8 +679,8 @@ how = "*File › Import › Trace Pages…*, or drop scans on the Glyphs view"
 when = "v1"
 ref = "ours"
 details = [
-  "Each page is straightened. Each letter gets a box and a name; doubtful ones are orange.",
-  "Click a line to type what it says, or *Paste Text* for all lines of the page.",
+  "Each page is straightened and its lines are found. Type each line in the field below it, or *Paste Text* for the whole page, with or without line breaks.",
+  "Each letter of a typed line gets a box and a name. Orange: letters that could not be cut apart, ink left over, a character without ink.",
   "Drag a side of a wrong box, or right-click it: *Split*, *Join with Next*, *Not a Letter*. Drag a box around ink without one.",
   "Print: the average of all examples of a letter. Handwriting: as many examples as you take.",
   "*Outlines*: each line of the page above the same line in the traced letters, word above word.",
@@ -695,7 +695,7 @@ details = [
   "`fi`, `ct` become ligatures. Small capitals and old-style figures get glyphs of their own.",
   "Joined handwriting gets `entry` and `exit`, so that the letters join again.",
   "Handwriting: the drawings of a letter can take turns (7.1.6).",
-  "Latin, Greek, Cyrillic and Hebrew.",
+  "Any script that can be typed, also from right to left.",
   "PNG, JPEG, TIFF, PSD, and all pages of a PDF.",
 ]
 

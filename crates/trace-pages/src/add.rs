@@ -26,7 +26,7 @@ fn adjustment(step: &Step) -> Value {
     }
 }
 
-/// `numbers` are those the font has for the examples.
+/// `numbers` has what the font has for the letters.
 pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, numbers: &Numbers, master: Option<&str>, x_height: f64) -> Value {
     let hand = state.reading.kind() == Kind::Handwriting;
     let joined = hand && drawn::joined(&state.reading);
@@ -69,7 +69,7 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, numbers: 
     let work = |scan: usize, sheet: &Sheet| {
         let here = |name: &str| state.examples.get(name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
         let outlines = outlines.kept(!hand, sheet.id, state.reading.size(scan)?, here);
-        page_work::of(&state.reading, scan, state.script, &sheet.sum, (drawings.choices().cloned(), numbers), outlines)
+        page_work::of(&state.reading, scan, &sheet.sum, (drawings.choices().cloned(), numbers), outlines)
     };
     let page = |(scan, sheet): (usize, &Sheet)| {
         let adjustments: Vec<Value> = state.reading.steps(scan).iter().map(adjustment).collect();

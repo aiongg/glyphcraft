@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::{Align2, DragAndDrop, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
-use glyphcraft_kit::clip::{await_pairs, take_pairs};
+use glyphcraft_kit::clip::{Awaited, await_paste, take_awaited};
 use glyphcraft_kit::controls::no_cut;
 use glyphcraft_kit::controls::{ask_paste, fresh, icon_button, list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::model::Font;
@@ -705,8 +705,8 @@ impl Pairs {
     fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, keys: Id) {
         // Pasted pairs have one place they fit, so the list takes them also when it was only just opened.
         if fresh(ui) && ui.is_enabled() {
-            await_pairs(ui);
-            if let Some(text) = take_pairs(ui)
+            await_paste(ui, Awaited::KerningPairs);
+            if let Some(text) = take_awaited(ui, Awaited::KerningPairs)
                 && let Some(master) = cx.master()
             {
                 kern_pairs::paste(cx, master, text);

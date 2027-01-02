@@ -9,6 +9,7 @@ use glyphcraft_geom::{Point, Vec2};
 
 pub use crate::Kind;
 use crate::raster::{Field, parts, product};
+use crate::threads::{beside, each_band};
 use crate::{Error, Picture, progress};
 
 /// Most pictures averaged or ordered at once.
@@ -112,14 +113,14 @@ fn canvas(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) -> Resu
     let zoom = (WORK_TYPE_PX / type_px).ceil().clamp(1.0, MOST_ZOOM).min((MOST_CANVAS / (2.0 * side * (top + bottom))).sqrt());
     let (w, h) = ((2.0 * side * zoom).round() as usize, ((top + bottom) * zoom).round() as usize);
     let anchor = Point::new(side * zoom, bottom * zoom);
-    let mut pictures = Vec::with_capacity(examples.len());
-    for e in examples {
-        if cancel() {
-            return Err(Error::Cancelled);
-        }
+    if cancel() {
+        return Err(Error::Cancelled);
+    }
+    let pictures = beside(examples.len(), |n| {
+        let mut out = Field::new(w, h, 0.0);
+        let Some(e) = examples.get(n) else { return out };
         let source = Field::of(e.picture);
         let level = ink_level(&source, 0.25, 0.3);
-        let mut out = Field::new(w, h, 0.0);
         let height = f64::from(e.picture.height());
         // Where the picture's left and top pixel centres land on the canvas.
         let left = anchor.x - e.anchor.x * zoom;
@@ -131,8 +132,8 @@ fn canvas(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) -> Resu
                 out.set(x, y, (v / level).clamp(0.0, 1.1));
             }
         }
-        pictures.push(out);
-    }
+        out
+    });
     Ok(Canvas { pictures, zoom, anchor, type_px: type_px * zoom })
 }
 
@@ -203,15 +204,16 @@ fn best_slide(picture: &Field, reference: &Field, most: (isize, isize), near: Op
 
 /// Pixel by pixel: the median, or the mean without the largest and smallest.
 fn combine(pictures: &[&Field], median: bool) -> Vec<f32> {
-    let n = pictures.first().map_or(0, |p| p.v.len());
-    let mut values = Vec::with_capacity(pictures.len());
-    (0..n)
-        .map(|i| {
+    const BAND: usize = 1 << 12;
+    let mut out = vec![0.0; pictures.first().map_or(0, |p| p.v.len())];
+    each_band(&mut out, BAND, 2 * pictures.len(), |n, band| {
+        let mut values = Vec::with_capacity(pictures.len());
+        for (i, out) in (n * BAND..).zip(band) {
             values.clear();
             values.extend(pictures.iter().map(|p| p.v.get(i).copied().unwrap_or(0.0)));
             // Most of the canvas is paper.
             if values.iter().all(|v| *v < NO_INK) {
-                return 0.0;
+                continue;
             }
             values.sort_by(f32::total_cmp);
             let count = values.len();
@@ -223,9 +225,10 @@ fn combine(pictures: &[&Field], median: bool) -> Vec<f32> {
                 0
             };
             let kept = values.get(cut..count - cut).unwrap_or(&values);
-            kept.iter().sum::<f32>() / kept.len().max(1) as f32
-        })
-        .collect()
+            *out = kept.iter().sum::<f32>() / kept.len().max(1) as f32;
+        }
+    });
+    out
 }
 
 fn median_of(mut v: Vec<f64>) -> f64 {
@@ -239,35 +242,39 @@ fn median_of(mut v: Vec<f64>) -> f64 {
 
 /// One picture from several of the same letter; `type_px` is the type height in their pixels.
 pub fn average(examples: &[Example], type_px: f64, cancel: &dyn Fn() -> bool) -> Result<Average, Error> {
-    let canvas = canvas(examples, type_px, cancel)?;
+    averaged(&canvas(examples, type_px, cancel)?, cancel)
+}
+
+fn averaged(canvas: &Canvas, cancel: &dyn Fn() -> bool) -> Result<Average, Error> {
     let pictures = &canvas.pictures;
     let (w, h) = pictures.first().map_or((1, 1), |p| (p.w, p.h));
     let most = ((SLIDE_X * canvas.type_px) as isize, (SLIDE_Y * canvas.type_px) as isize);
     let sigma = 0.5 * canvas.zoom;
-    let soft: Vec<Field> = pictures.iter().map(|p| p.blurred(sigma)).collect();
-    let mut slid: Vec<Field> = pictures.iter().map(|p| Field { w, h, v: p.v.clone() }).collect();
+    let soft: Vec<Field> = beside(pictures.len(), |i| pictures.get(i).map_or_else(|| Field::new(w, h, 0.0), |p| p.blurred(sigma)));
     let mut reference = Field { w, h, v: combine(&pictures.iter().collect::<Vec<_>>(), true) };
     let mut used = vec![true; pictures.len()];
     let mut scores = vec![1.0; pictures.len()];
     let mut places: Vec<Option<Vec2>> = vec![None; pictures.len()];
     for round in 0..ROUNDS {
         let target = reference.blurred(sigma);
-        let mut moved = 0.0f64;
-        for (i, (((picture, soft), out), place)) in pictures.iter().zip(&soft).zip(&mut slid).zip(&mut places).enumerate() {
-            if cancel() {
-                return Err(Error::Cancelled);
-            }
-            progress::of(round * pictures.len() + i, ROUNDS * pictures.len());
-            let by = best_slide(soft, &target, most, *place);
-            moved = moved.max(place.map_or(f64::MAX, |p| (p - by).hypot()));
-            *place = Some(by);
-            *out = picture.slid(by.x, by.y);
+        if cancel() {
+            return Err(Error::Cancelled);
         }
-        scores = slid.iter().map(|p| likeness(&p.v, &reference.v)).collect();
+        progress::of(round, ROUNDS);
+        let laid: Vec<(Vec2, Field, f64)> = beside(pictures.len(), |i| {
+            let (Some(picture), Some(soft)) = (pictures.get(i), soft.get(i)) else { return (Vec2::ZERO, Field::new(w, h, 0.0), 0.0) };
+            let by = best_slide(soft, &target, most, places.get(i).copied().flatten());
+            let slid = picture.slid(by.x, by.y);
+            let score = likeness(&slid.v, &reference.v);
+            (by, slid, score)
+        });
+        let moved = laid.iter().zip(&places).map(|((by, ..), place)| place.map_or(f64::MAX, |p| (p - *by).hypot())).fold(0.0, f64::max);
+        places = laid.iter().map(|(by, ..)| Some(*by)).collect();
+        scores = laid.iter().map(|(.., score)| *score).collect();
         let middle = median_of(scores.clone());
         let spread = median_of(scores.iter().map(|s| (s - middle).abs()).collect());
         used = scores.iter().map(|&s| s >= middle - AGREE * spread - 0.01).collect();
-        let kept: Vec<&Field> = slid.iter().zip(&used).filter(|(_, u)| **u).map(|(p, _)| p).collect();
+        let kept: Vec<&Field> = laid.iter().zip(&used).filter(|(_, u)| **u).map(|((_, p, _), _)| p).collect();
         reference.v = combine(&kept, false);
         if moved < STILL {
             break;
@@ -304,8 +311,8 @@ pub fn order(examples: &[Example], type_px: f64, kind: Kind, cancel: &dyn Fn() -
 pub fn ranked(examples: &[Example], type_px: f64, kind: Kind, cancel: &dyn Fn() -> bool) -> Result<Ranked, Error> {
     let mut all: Vec<usize> = (0..examples.len()).collect();
     if kind == Kind::Print {
-        let made = average(examples, type_px, cancel)?;
         let canvas = canvas(examples, type_px, cancel)?;
+        let made = averaged(&canvas, cancel)?;
         let built = |p: &Field| {
             let look = Look::of(p, &canvas, false);
             (look.parts, look.holes)

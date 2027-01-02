@@ -8,7 +8,6 @@ use glyphcraft_kit::controls::{Face, words_as_in, words_in};
 use glyphcraft_kit::{Look, gap, size, unsorted};
 use glyphcraft_scan::Picture;
 use glyphcraft_scan::reading::Place;
-use glyphcraft_scan::scripts::Script;
 
 use glyphcraft_widgets::blocks::turning;
 
@@ -54,6 +53,21 @@ impl Default for Letters {
     }
 }
 
+/// The order of the rows within their class: that of each alphabet, its letters with accents after the plain ones.
+const ALPHABETS: [&str; 4] = [
+    "a b c d e f g h i j k l m n o p q r s t u v w x y z \
+     A B C D E F G H I J K L M N O P Q R S T U V W X Y Z \
+     fi fl ff ffi ffl ſ ß æ œ ä ö ü é è ê à â ç ñ Ä Ö Ü É Æ $ £ %",
+    "α β γ δ ε ζ η θ ι κ λ μ ν ξ ο π ρ σ ς τ υ φ χ ψ ω \
+     Α Β Γ Δ Ε Ζ Η Θ Ι Κ Λ Μ Ν Ξ Ο Π Ρ Σ Τ Υ Φ Χ Ψ Ω \
+     ά έ ή ί ό ύ ώ ϊ ϋ ἀ ἁ ἄ ἅ ἐ ἑ ἔ ἕ ἠ ἡ ἤ ἥ ἰ ἱ ἴ ἵ ὀ ὁ ὄ ὅ ὐ ὑ ὔ ὕ ὠ ὡ ὤ ὥ \
+     ὰ ὲ ὴ ὶ ὸ ὺ ὼ ᾶ ῆ ῖ ῦ ῶ ᾳ ῃ ῳ ᾷ ῇ ῷ ἦ ἧ ἶ ἷ ὖ ὗ ὦ ὧ ῥ ·",
+    "а б в г д е ё ж з и й к л м н о п р с т у ф х ц ч ш щ ъ ы ь э ю я і ї є ґ ў ѣ \
+     А Б В Г Д Е Ё Ж З И Й К Л М Н О П Р С Т У Ф Х Ц Ч Ш Щ Ъ Ы Ь Э Ю Я І Ї Є №",
+    "א ב ג ד ה ו ז ח ט י כ ך ל מ ם נ ן ס ע פ ף צ ץ ק ר ש ת ־ ׳ ״",
+];
+const FIGURES_AND_MARKS: &str = "0 1 2 3 4 5 6 7 8 9 . , ; : ! ? - – — ( ) [ ] & * § † ’ ‘ “ ” „ « » /";
+
 /// Small letters, capitals, figures, ligatures, and the rest.
 fn class(name: &str) -> u8 {
     let mut chars = name.chars();
@@ -66,17 +80,31 @@ fn class(name: &str) -> u8 {
     }
 }
 
-/// A letter every text of the script has, without accents.
-fn is_plain(script: Script, name: &str) -> bool {
+/// The alphabet, by its place in [`ALPHABETS`], that a letter without accents is of.
+fn alphabet_of(name: &str) -> Option<usize> {
     let mut chars = name.chars();
-    let (Some(one), None) = (chars.next(), chars.next()) else { return false };
-    let own = match script {
-        Script::Latin => one.is_ascii_alphabetic(),
-        Script::Greek => matches!(one, 'α'..='ω' | 'Α'..='Ω'),
-        Script::Cyrillic => matches!(one, 'а'..='я' | 'А'..='Я'),
-        Script::Hebrew => matches!(one, 'א'..='ת'),
-    };
-    own || one.is_ascii_digit()
+    let (Some(one), None) = (chars.next(), chars.next()) else { return None };
+    match one {
+        'a'..='z' | 'A'..='Z' => Some(0),
+        'α'..='ω' | 'Α'..='Ω' => Some(1),
+        'а'..='я' | 'А'..='Я' => Some(2),
+        'א'..='ת' => Some(3),
+        _ => None,
+    }
+}
+
+/// The plain letters of the alphabet most of `names` are of, and the figures; none while no alphabet is known.
+fn usual<'a>(names: impl Iterator<Item = &'a String>) -> Vec<&'static str> {
+    let mut counts = [0usize; ALPHABETS.len()];
+    for own in names.filter_map(|name| alphabet_of(name)) {
+        if let Some(count) = counts.get_mut(own) {
+            *count += 1;
+        }
+    }
+    let most = counts.iter().enumerate().rev().filter(|(_, count)| **count > 0).max_by_key(|(_, count)| **count).map(|(own, _)| own);
+    let Some((most, all)) = most.and_then(|own| Some((own, ALPHABETS.get(own)?))) else { return Vec::new() };
+    let figures = FIGURES_AND_MARKS.split_whitespace().filter(|name| name.bytes().all(|byte| byte.is_ascii_digit()));
+    all.split_whitespace().filter(|name| alphabet_of(name) == Some(most)).chain(figures).collect()
 }
 
 impl Letters {
@@ -85,15 +113,15 @@ impl Letters {
             return;
         }
         self.version = Some(state.version);
-        let script: Vec<&'static str> = state.script.letters().collect();
-        let place = |name: &str| script.iter().position(|own| *own == name).unwrap_or(usize::MAX);
+        let order: Vec<&str> = ALPHABETS.iter().chain([&FIGURES_AND_MARKS]).flat_map(|all| all.split_whitespace()).collect();
+        let place = |name: &str| order.iter().position(|own| *own == name).unwrap_or(usize::MAX);
         let mut names: Vec<(u8, usize, &String)> = state.examples.keys().map(|name| (class(name), place(name), name)).collect();
         names.sort_by(|one, other| match (one.0, one.1).cmp(&(other.0, other.1)) {
             Ordering::Equal => one.2.cmp(other.2),
             order => order,
         });
         self.names = names.into_iter().map(|(_, _, name)| name.clone()).collect();
-        self.absent = script.into_iter().filter(|name| is_plain(state.script, name) && !state.examples.contains_key(*name)).collect();
+        self.absent = usual(state.examples.keys()).into_iter().filter(|name| !state.examples.contains_key(*name)).collect();
         self.absent.sort_by_key(|name| class(name));
     }
 

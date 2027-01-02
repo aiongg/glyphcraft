@@ -1,12 +1,14 @@
-//! Several pages read together: the letters found and named, what the person typed and repaired,
-//! and what the app learned from it. A change recalculates only what depends on it:
+//! Several pages read together: the lines found, what the person typed for them and repaired, and the letters that come of it.
 //!
-//! | Changed | Recalculated |
-//! |---|---|
-//! | angle, tilt | the page and everything after it; typed lines and repairs are kept |
-//! | threshold, smallest dot | the ink and everything after it; the same |
-//! | a typed line | that line; names learned from it on the lines that are not typed |
-//! | a repaired letter | its line |
+//! The letters of a page go by three things alone: the scan with its settings, the text, and the repairs in the order they were
+//! made. After every change the page is laid anew from them, so that a page that is opened again has the same letters:
+//!
+//! 1. the repairs are made one after the other on the ink, each on the pieces it was made on first ([`On`]), whatever the text says;
+//! 2. the text is laid over what that left, and the shapes of the letters are learned from it.
+//!
+//! A piece that a repair made is never cut or joined with others but by another repair.
+//!
+//! A line without text has no letters, but those that the person boxed or named. Pages do not learn from each other.
 //!
 //! A clone is cheap: a window keeps old ones for Undo.
 
@@ -21,25 +23,26 @@ use crate::ink::{self, Ink, TALLEST};
 pub use crate::letters::Side;
 use crate::letters::{Atom, Bits, Candidate, Row, stroke};
 use crate::lines::{Baseline, lines};
-use crate::names::{self, Alone, Known, Laid, Model, Named, Names, Runs, Sample, Shape, Slot};
+use crate::names::{self, LEAST_PART, Laid, Model, Models, Named, Names, Runs, Sample, Slot, Text, Touching};
 use crate::page::{self, Page};
+use crate::pieces::{Area, MOST_OF_A_PART, fit, gathered};
 use crate::raster::{Field, distances, each_part};
-use crate::{Error, Kind, Picture, outline, progress};
+use crate::threads::beside;
+use crate::{Error, Kind, Picture, alone, outline, progress};
 
-/// From this doubt on a letter is shown as doubtful.
+/// From this doubt on the place of a letter is doubtful: such prints are taken last.
 pub const DOUBTFUL: f64 = 0.5;
 /// Most pages of a reading.
 pub const MOST_SCANS: usize = 200;
-/// Most letters of fonts to compare with.
-const MOST_SHAPES: usize = 20_000;
 /// The height of the capitals, in x-heights, that sizes for the outline go by.
 pub const TYPE_PER_X: f64 = 1.5;
 /// A letter more doubtful than this teaches nothing.
 const TEACHES: f64 = 0.9;
-/// Rounds in which pasted text is laid over the page and its shapes learned.
+/// Rounds in which text is laid over a page and its shapes learned. In the last ones letters that touch are cut apart.
 const ROUNDS: usize = 6;
-/// Up to this many typed lines a new one lays the others again too.
-const FEW_LINES: usize = 4;
+const CUTTING: usize = 2;
+/// A piece of ink smaller than this, in x-heights, is no letter that was forgotten.
+const SPECK: f64 = 0.3;
 /// Paper kept around a letter, and how far its soft edge reaches, in x-heights.
 const MARGIN: f64 = 0.2;
 const SOFT: f64 = 0.1;
@@ -47,8 +50,15 @@ const SOFT: f64 = 0.1;
 /// How far the line around a letter may stray from where its area ends, in x-heights: larger gives fewer nodes.
 const ROUGH: f64 = 0.03;
 
-/// A box drawn by the person takes a connected part of the ink whole from this share of it on.
-const MOST_OF_A_PART: f64 = 0.7;
+/// Most pieces of a letter that a repair keeps. Of a letter in more pieces it keeps one box around all.
+pub const MOST_PIECES: usize = 64;
+/// Most repairs of a page that do not have the ink they were made on: each costs as much as a page.
+pub const MOST_WITHOUT_INK: usize = 2_000;
+/// Most repairs of a page.
+pub const MOST_REPAIRS: usize = 10_000;
+/// A font keeps the places of repairs as this part of the scan, and no place farther outside of it than its own size. A repair is made
+/// on the places as they are kept, so that the page is the same when it is opened again.
+const STEPS: f64 = 1e6;
 /// Farther than this, in x-heights, from the ends or the middle of a line a box is not of it.
 const BESIDE_LINE: f64 = 3.0;
 const OFF_LINE: f64 = 1.3;
@@ -56,10 +66,12 @@ const OFF_LINE: f64 = 1.3;
 /// A letter found on a page. Places are pixels of the straight page, from the top left, y down.
 #[derive(Clone, Debug)]
 pub struct Letter {
-    /// The character, or the characters of a ligature; empty when nothing is like it.
+    /// The character, or the characters of a ligature; empty for a box without a name.
     pub name: String,
-    /// From 0 to 1; see [`DOUBTFUL`].
+    /// How doubtful its place is, from 0 to 1; see [`DOUBTFUL`].
     pub doubt: f64,
+    /// Several letters that touch and could not be cut apart. They are no example of anything.
+    pub stuck: bool,
     pub bounds: Rect,
     /// The middle of its width on the baseline.
     pub anchor: Point,
@@ -68,6 +80,13 @@ pub struct Letter {
     pub right_cut: Option<Point>,
     /// A space on its left.
     pub space: bool,
+}
+
+impl Letter {
+    /// Whether the person has to look at it: it has no name, or it is several letters.
+    pub fn is_open(&self) -> bool {
+        self.stuck || self.name.is_empty()
+    }
 }
 
 /// A line of text, letters from left to right. Lines stand in the order of reading: one column of
@@ -79,13 +98,19 @@ pub struct Line {
     pub typed: Option<String>,
     /// Typed characters for which no ink was found.
     pub missing: Vec<String>,
+    /// Ink of a typed line that belongs to no letter, without specks.
+    pub left: Arc<Vec<Rect>>,
+    /// Around all of its ink, in pixels of the page; empty for a line whose ink was all taken out.
+    pub bounds: Rect,
+    /// The height of its baseline in the middle, in pixels of the page.
+    pub base: f64,
     /// In pixels of the page.
     pub x_height: f64,
     /// The letters in the order of reading, with spaces.
     pub text: String,
-    /// The letters of more than one character, such as ligatures: the first character and how many, among those of the text from
-    /// left to right, without spaces.
-    pub joined: Vec<(usize, usize)>,
+    /// The letters of more than one character, where they are known from before and not found anew: the first character and how
+    /// many, among those of the text from left to right, without spaces.
+    pub joined: Option<Vec<(usize, usize)>>,
 }
 
 /// What the text of a line has for a letter without a name.
@@ -93,12 +118,32 @@ pub const UNKNOWN: &str = "\u{fffd}";
 /// How far, in x-heights, a line may run from the place it is looked for at.
 const SAME_LINE: f64 = 0.8;
 
+const TOO_MANY: Error = Error::BadSetting("the page has more than 10000 corrections");
+
 /// A repair by the person. Places are pixels of the scan, so that it outlives a new angle.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Repair {
     /// A place in the letter. For [`Change::Add`] a corner of the box.
     pub at: Point,
     pub change: Change,
+    /// The ink it was made on; `None` before [`Reading::repair`] has found it, and for one from before that was kept.
+    pub on: Option<On>,
+}
+
+impl Repair {
+    pub fn new(at: Point, change: Change) -> Repair {
+        Repair { at, change, on: None }
+    }
+}
+
+/// The ink a repair is made on: a box around each piece, in pixels of the scan. The sides lie along those of the straight page, the middle
+/// is where the scan has it. A later repair goes by the pieces as the ones before it left them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct On {
+    /// The pieces of the letter. For [`Change::Add`] those in the box that belonged to no letter; other ink there is free and has none.
+    pub own: Vec<Rect>,
+    /// Those of the next letter for [`Change::JoinNext`], and the piece beside a side that is moved.
+    pub beside: Vec<Rect>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -119,24 +164,19 @@ pub enum Change {
 /// What was done with a page before, for [`Reading::restore`]. Places are pixels of the scan.
 #[derive(Clone, Debug, Default)]
 pub struct Before {
-    /// What was typed for lines.
-    pub typed: Vec<Said>,
-    /// What the lines that are not typed were read as.
-    pub read: Vec<Said>,
+    pub said: Vec<Said>,
     /// In the order they were made.
     pub repairs: Vec<Repair>,
-    /// A place in a letter, and the name it had.
-    pub names: Vec<(Point, String)>,
 }
 
-/// A line of [`Before`].
+/// What a line says.
 #[derive(Clone, Debug)]
 pub struct Said {
     /// A place in it, as [`Reading::middle`] gives it.
     pub at: Point,
     pub text: String,
     /// As [`Line::joined`].
-    pub joined: Vec<(usize, usize)>,
+    pub joined: Option<Vec<(usize, usize)>>,
 }
 
 /// One letter cut out of its page.
@@ -179,68 +219,162 @@ impl Behind {
 /// Where a letter stands: page, line, letter from the left.
 pub type Place = (usize, usize, usize);
 
+/// What the person typed for a line.
+#[derive(Clone)]
+struct Typed {
+    /// A place on the baseline of the line, in pixels of the scan.
+    at: Point,
+    text: String,
+    /// Which characters are one letter, where that is known from before.
+    held: Option<Runs>,
+}
+
 #[derive(Clone)]
 struct Lined {
+    /// The ink, with what the person changed.
     row: Arc<Row>,
-    /// For each candidate the likeliest names by the fonts.
-    fonts: Arc<Vec<Vec<(u32, f64)>>>,
-    /// For each learned name the cost of each candidate.
-    learned: BTreeMap<u32, Arc<Vec<f64>>>,
-    typed: Option<String>,
-    /// Which characters of `typed` are one letter, where that is known from before.
-    runs: Option<Runs>,
-    named: Vec<Named>,
-    missing: Vec<String>,
+    /// The same as the text was laid over it: cut where letters touch, and of the size that goes with a letter alone.
+    laid: Arc<Row>,
+    /// For each piece of `laid` the one of `row` that it is, or is a part of.
+    from: Arc<Vec<usize>>,
+    /// The number of what was typed for it, in [`Scan::typed`].
+    typed: Option<usize>,
+    named: Arc<Vec<Named>>,
+    missing: Arc<Vec<String>>,
     letters: Arc<Vec<Letter>>,
+    left: Arc<Vec<Rect>>,
     /// The gap, in x-heights, from which on there is a space.
     word_gap: f64,
     /// The place of its block of text in the order of reading, to the right and to the left.
     block: [usize; 2],
+    /// The first and the last column of its ink as it was found: its text goes by them, whatever repairs leave of the ink.
+    reach: Option<(f64, f64)>,
+    /// It is there through a repair alone.
+    added: bool,
+    /// A repair changed its ink, and it was not looked at again yet.
+    touched: bool,
     /// One letter that belongs to no line of text: its size goes by its name.
     alone: bool,
 }
 
 impl Lined {
-    fn new(row: Row, word_gap: f64, block: [usize; 2]) -> Self {
+    fn new(row: Row, word_gap: f64, block: [usize; 2], alone: bool) -> Self {
+        let row = Arc::new(row);
         Lined {
-            row: Arc::new(row),
-            fonts: Arc::default(),
-            learned: BTreeMap::new(),
+            reach: row.extent(),
+            added: false,
+            touched: false,
+            from: Arc::new((0..row.atoms.len()).collect()),
+            laid: Arc::clone(&row),
+            row,
             typed: None,
-            runs: None,
-            named: Vec::new(),
-            missing: Vec::new(),
+            named: Arc::default(),
+            missing: Arc::default(),
             letters: Arc::default(),
+            left: Arc::default(),
             word_gap,
             block,
-            alone: false,
+            alone,
         }
     }
 
     /// How far a place is from the middle of the small letters, in pixels; beside its ends counts, too.
     fn away(&self, x: f64, y: f64) -> f64 {
-        (self.row.base.at(x) - 0.5 * self.row.x_height - y).abs().hypot(self.row.beside(x))
+        (self.row.base.at(x) - 0.5 * self.row.x_height - y).abs().hypot(self.beside(x))
     }
 
-    fn joined(&self) -> Vec<(usize, usize)> {
-        let mut next = 0;
-        let read = self.letters.iter().map(|letter| {
-            let (at, count) = (next, names::typed(&letter.name).len().max(1));
-            next += count;
-            (at, count)
-        });
-        let all: Vec<_> = if self.typed.is_some() { self.named.iter().filter_map(|n| n.chars).collect() } else { read.collect() };
-        all.into_iter().filter(|(_, count)| *count > 1).collect()
+    /// How far the place on a baseline that a text is kept by is from this line, in pixels.
+    fn from_text(&self, (x, y): (f64, f64)) -> f64 {
+        let beside = self.reach.map_or(0.0, |(x0, x1)| (x0 - x).max(x - x1).max(0.0));
+        (self.row.base.at(x) - y).abs().hypot(beside)
     }
 
-    /// The characters of these letters, and those without ink, can be other letters now.
-    fn open(&mut self, letters: &[usize]) {
-        let (Some(runs), Some(text)) = (&mut self.runs, &self.typed) else { return };
-        let of = |n: &Named| n.chars.map_or(0..0, |(at, count)| at..at + count);
-        let taken: BTreeSet<usize> = self.named.iter().flat_map(of).collect();
-        runs.open((0..names::typed(text).len()).filter(|i| !taken.contains(i)));
-        runs.open(letters.iter().filter_map(|k| self.named.get(*k)).flat_map(of));
+    /// The first and the last column of its ink.
+    fn extent(&self) -> Option<(f64, f64)> {
+        self.row.extent().or(self.reach)
     }
+
+    /// How far `x` is outside its ink, in pixels.
+    fn beside(&self, x: f64) -> f64 {
+        self.extent().map_or(0.0, |(x0, x1)| (x0 - x).max(x - x1).max(0.0))
+    }
+
+    /// A rest of ink narrower than this many pixels is not cut from a letter.
+    fn least(&self) -> usize {
+        (LEAST_PART * self.row.x_height).ceil().max(1.0) as usize
+    }
+
+    /// The pieces of a letter, in `laid`.
+    fn pieces(&self, letter: usize) -> Option<(usize, usize)> {
+        self.named.get(letter).and_then(|n| self.laid.candidates.get(n.candidate)).map(|c| (c.first, c.last))
+    }
+
+    /// Lays its text over it. `cutting`: letters that touch are cut apart.
+    fn lay(&self, text: &Text, names: &Names, models: &Models, capitals: f64, (early, cutting): (bool, bool)) -> Lined {
+        let mut row = Arc::clone(&self.row);
+        if let Some(sized) = self.sized(Some(text.name()).filter(|name| !name.is_empty()), names, capitals) {
+            row = Arc::new(sized);
+        }
+        let mut from: Vec<usize> = (0..row.atoms.len()).collect();
+        let mut laid = names::lay(&row, text, models, early);
+        // Three letters in one piece need two cuts.
+        for _ in 0..if cutting { 2 } else { 0 } {
+            let found = |&(atom, first, count): &names::Stuck| Some((atom, names::parting(&row, atom, text, (first, count), models)?));
+            let cuts: BTreeMap<usize, usize> = laid.stuck.iter().filter_map(found).collect();
+            if cuts.is_empty() {
+                break;
+            }
+            let (mut atoms, mut parts) = (Vec::with_capacity(row.atoms.len() + cuts.len()), Vec::new());
+            for ((i, atom), own) in row.atoms.iter().enumerate().zip(&from) {
+                match cuts.get(&i).and_then(|x| atom.parted(*x)) {
+                    Some(halves) => {
+                        atoms.extend(halves);
+                        parts.extend([*own, *own]);
+                    }
+                    None => {
+                        atoms.push(atom.clone());
+                        parts.push(*own);
+                    }
+                }
+            }
+            (row, from) = (Arc::new(row.with(atoms)), parts);
+            laid = names::lay(&row, text, models, early);
+        }
+        let Laid { letters, missing, .. } = laid;
+        Lined { laid: row, from: Arc::new(from), named: Arc::new(letters), missing: Arc::new(missing), ..self.clone() }
+    }
+
+    /// The row of a letter that stands alone, with the size that goes with its name.
+    fn sized(&self, name: Option<String>, names: &Names, capitals: f64) -> Option<Row> {
+        let [atom] = self.row.atoms.as_slice() else { return None };
+        if !self.alone {
+            return None;
+        }
+        let name = atom.name.map(|n| names.text(n).to_string()).or(name);
+        let (x_height, base) = alone::size(&atom.bits, name.as_deref(), capitals);
+        Some(Row::alone(Baseline::level(base), x_height, atom.clone()))
+    }
+}
+
+/// How text is laid.
+#[derive(Clone, Copy)]
+struct Way {
+    /// Letters known from before are those that were there after the repairs, not before them.
+    held: bool,
+    /// Letters that touch are cut apart.
+    cutting: bool,
+}
+
+const AS_SHOWN: Way = Way { held: true, cutting: true };
+/// As it was when a repair kept no more than a place in its letter.
+const FROM_BEFORE: Way = Way { held: false, cutting: false };
+
+/// What a scan is read for.
+#[derive(Clone, Copy)]
+struct Purpose {
+    kind: Kind,
+    /// The height of the capitals of the font the letters are for, in x-heights.
+    capitals: f64,
 }
 
 #[derive(Clone)]
@@ -250,14 +384,17 @@ struct Scan {
     ink_settings: ink::Settings,
     page: Arc<Page>,
     ink: Arc<Ink>,
-    fonts: Vec<u16>,
-    /// How little the page is like the nearest of them.
-    unlike: f64,
-    /// What the file is called after, if that is a letter: the name of the only letter on the page.
-    called: Option<u32>,
+    /// What the file is called after, if that is a letter.
+    called: Option<String>,
+    names: Names,
+    /// The lines as the ink has them.
+    found: Arc<Vec<Lined>>,
+    typed: Vec<Typed>,
+    repairs: Vec<Repair>,
+    /// The lines after the repairs, without their text.
+    made: Arc<Vec<Lined>>,
     /// Lines in the order of reading.
     lines: Vec<Lined>,
-    repairs: Vec<Repair>,
 }
 
 impl Scan {
@@ -273,740 +410,471 @@ impl Scan {
     fn boxes(&self) -> impl Iterator<Item = (usize, usize, Rect)> + '_ {
         self.lines.iter().enumerate().flat_map(|(i, l)| {
             l.named.iter().enumerate().filter_map(move |(k, n)| {
-                let c = l.row.candidates.get(n.candidate)?;
+                let c = l.laid.candidates.get(n.candidate)?;
                 let of = |b: &Bits| Rect::new(b.x as f64, b.y as f64, b.right(), (b.y + b.h) as f64);
-                Some((i, k, l.row.atoms.get(c.first..=c.last)?.iter().map(|a| of(&a.bits)).reduce(|a, b| a.union(b))?))
+                Some((i, k, l.laid.atoms.get(c.first..=c.last)?.iter().map(|a| of(&a.bits)).reduce(|a, b| a.union(b))?))
             })
         })
     }
-}
-
-/// Of a page to read: its settings, and the letter the file is called after.
-struct Wanted {
-    page: page::Settings,
-    ink: ink::Settings,
-    called: Option<u32>,
-}
-
-#[derive(Clone)]
-pub struct Reading {
-    kind: Kind,
-    /// The height of the capitals of the font the letters are for, in x-heights.
-    capitals: f64,
-    names: Names,
-    shapes: Arc<Vec<Shape>>,
-    models: BTreeMap<u32, Model>,
-    scans: Vec<Scan>,
-}
-
-impl Default for Reading {
-    fn default() -> Self {
-        Reading::new(Kind::default())
-    }
-}
-
-impl Reading {
-    pub fn new(kind: Kind) -> Self {
-        Reading {
-            kind,
-            capitals: crate::forms::USUAL_CAPITALS,
-            names: Names::default(),
-            shapes: Arc::default(),
-            models: BTreeMap::new(),
-            scans: Vec::new(),
-        }
-    }
-
-    /// The x-height and the height of the capitals of the font the letters are for: letters that stand alone on a page get
-    /// their size by them. Set before the first page.
-    pub fn for_font(&mut self, x_height: f64, capitals: f64) {
-        let ratio = capitals / x_height;
-        if x_height > 0.0 && (1.0..4.0).contains(&ratio) {
-            self.capitals = ratio;
-        }
-    }
-
-    pub fn kind(&self) -> Kind {
-        self.kind
-    }
-
-    /// Letters of a font to compare the pages with, each with the characters it stands for, or as [`crate::forms`] names a
-    /// small capital and an old-style figure.
-    /// `x_height` is the height of [`crate::scripts::Script::measure`] in the units of the paths.
-    /// Fonts are added before the first page. Returns how many letters were taken.
-    pub fn compare_with<'a>(&mut self, font: u16, x_height: f64, letters: impl IntoIterator<Item = (&'a str, Vec<BezPath>)>) -> usize {
-        let shapes = Arc::make_mut(&mut self.shapes);
-        let before = shapes.len();
-        for (name, paths) in letters {
-            if shapes.len() >= MOST_SHAPES {
-                break;
-            }
-            let (text, form) = crate::forms::parted(name);
-            let name = names::plain(text);
-            if form == crate::forms::SMALL_CAPITAL {
-                if let Some((look, width)) = names::drawn(&paths, x_height) {
-                    let name = names::small_capital(&name);
-                    shapes.push(Shape { name: self.names.number(&name), font, look, width, reach: names::reach(&paths, x_height), made: false });
-                }
-                continue;
-            }
-            let small = if form.is_empty() { names::small_forms(&name, &paths, x_height) } else { Vec::new() };
-            for (i, (name, paths)) in std::iter::once((name, paths)).chain(small).enumerate() {
-                if let Some((look, width)) = names::drawn(&paths, x_height) {
-                    shapes.push(Shape { name: self.names.number(&name), font, look, width, reach: names::reach(&paths, x_height), made: i > 0 });
-                }
-            }
-        }
-        shapes.len() - before
-    }
-
-    pub fn scans(&self) -> usize {
-        self.scans.len()
-    }
-
-    pub fn page(&self, scan: usize) -> Option<&Page> {
-        self.scans.get(scan).map(|s| &*s.page)
-    }
-
-    /// Threshold, smallest dot and size of the type as they were found or set.
-    pub fn ink(&self, scan: usize) -> Option<&Ink> {
-        self.scans.get(scan).map(|s| &*s.ink)
-    }
-
-    pub fn settings(&self, scan: usize) -> Option<(page::Settings, ink::Settings)> {
-        self.scans.get(scan).map(|s| (s.page_settings, s.ink_settings))
-    }
-
-    /// The settings of a page that somebody made: light on dark is none when it is as it was found.
-    pub fn set_by_hand(&self, scan: usize) -> Option<(page::Settings, ink::Settings)> {
-        let s = self.scans.get(scan)?;
-        let invert = s.page_settings.invert.filter(|on| *on != page::is_light_on_dark(&s.picture));
-        Some((page::Settings { invert, ..s.page_settings }, s.ink_settings))
-    }
-
-    /// The letter a file is called after, as given to [`Reading::add_called`].
-    pub fn called(&self, scan: usize) -> Option<&str> {
-        Some(self.names.text(self.scans.get(scan)?.called?))
-    }
-
-    pub fn repairs(&self, scan: usize) -> &[Repair] {
-        self.scans.get(scan).map_or(&[], |s| &s.repairs)
-    }
-
-    /// Reads a page and returns its number.
-    pub fn add(&mut self, picture: Picture, page: page::Settings, ink: ink::Settings, cancel: &dyn Fn() -> bool) -> Result<usize, Error> {
-        self.add_called(picture, None, page, ink, cancel)
-    }
-
-    /// As [`Reading::add`], for a file called after a letter: the only letter on the page has that name.
-    pub fn add_called(
-        &mut self,
-        picture: Picture,
-        called: Option<&str>,
-        page: page::Settings,
-        ink: ink::Settings,
-        cancel: &dyn Fn() -> bool,
-    ) -> Result<usize, Error> {
-        if self.scans.len() >= MOST_SCANS {
-            return Err(Error::BadSetting("at most 200 pages are read together"));
-        }
-        let (picture, called) = (Arc::new(picture), called.and_then(|name| self.names.given(name)));
-        let read = |page: page::Settings| {
-            let straight = Arc::new(progress::part(0.0, 0.3, || page::page(&picture, &page, cancel))?);
-            progress::part(0.3, 0.95, || self.read(Arc::clone(&picture), Wanted { page, ink, called }, straight, cancel))
-        };
-        let invert = page.invert.unwrap_or_else(|| page::is_light_on_dark(&picture));
-        let scan = read(page::Settings { invert: Some(invert), ..page })?;
-        self.scans.push(scan);
-        let n = self.scans.len() - 1;
-        self.name_again(n, None);
-        Ok(n)
-    }
-
-    pub fn remove(&mut self, scan: usize) {
-        if scan < self.scans.len() {
-            self.scans.remove(scan);
-            self.learn_all(1);
-            self.name_all_again();
-        }
-    }
-
-    /// Sets what a page is read with. On an error nothing changes.
-    pub fn set(&mut self, scan: usize, page: page::Settings, ink: ink::Settings, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
-        let Some(old) = self.scans.get(scan) else { return Ok(()) };
-        if (old.page_settings, old.ink_settings) == (page, ink) {
-            return Ok(());
-        }
-        // The angle of a page of single letters wasn't looked for.
-        let straight = if old.page_settings == page && !old.ink.alone {
-            old.page.clone()
-        } else {
-            Arc::new(progress::part(0.0, 0.3, || page::page(&old.picture, &page, cancel))?)
-        };
-        let mut next = self.clone();
-        progress::part(0.3, 1.0, || next.read_again(scan, page, ink, straight, cancel))?;
-        *self = next;
-        Ok(())
-    }
-
-    /// Print or handwriting, for all pages. On an error nothing changes.
-    pub fn set_kind(&mut self, kind: Kind, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
-        if kind == self.kind {
-            return Ok(());
-        }
-        let mut next = self.clone();
-        next.kind = kind;
-        for i in 0..next.scans.len() {
-            let Some(s) = next.scans.get(i) else { break };
-            let (page, ink, straight) = (s.page_settings, s.ink_settings, s.page.clone());
-            let all = next.scans.len() as f64;
-            progress::part(i as f64 / all, (i + 1) as f64 / all, || next.read_again(i, page, ink, straight, cancel))?;
-        }
-        *self = next;
-        Ok(())
-    }
-
-    fn read_again(
-        &mut self,
-        scan: usize,
-        page: page::Settings,
-        ink: ink::Settings,
-        straight: Arc<Page>,
-        cancel: &dyn Fn() -> bool,
-    ) -> Result<(), Error> {
-        let Some(old) = self.scans.get(scan) else { return Ok(()) };
-        let mut next = self.read(old.picture.clone(), Wanted { page, ink, called: old.called }, straight, cancel)?;
-        // Typed lines go to the line that now runs through their middle.
-        let mut runs = Vec::new();
-        for line in &old.lines {
-            let Some(text) = &line.typed else { continue };
-            let Some(middle) = line.letters.get(line.letters.len() / 2) else { continue };
-            let at = old.page.to_scan(middle.anchor);
-            runs.extend(line.runs.clone().map(|runs| (at, runs)));
-            let (x, y) = next.ink.from_page(next.page.from_scan(at));
-            let away = |l: &Lined| l.away(x, y - 0.5 * l.row.x_height);
-            let near = next.lines.iter_mut().min_by(|a, b| away(a).total_cmp(&away(b)));
-            if let Some(l) = near.filter(|l| away(l) < SAME_LINE * l.row.x_height && l.typed.is_none()) {
-                l.typed = Some(text.clone());
-            }
-        }
-        let typed = next.lines.iter().filter_map(|l| l.typed.as_deref());
-        if let Some(leftward) = most_leftward(typed) {
-            next.order(leftward);
-        }
-        let repairs = old.repairs.clone();
-        if let Some(s) = self.scans.get_mut(scan) {
-            *s = next;
-        }
-        self.name_again(scan, None);
-        // A repair needs the letters of its line.
-        for at in self.typed_lines().into_iter().filter(|t| t.0 == scan) {
-            self.lay(at, false);
-        }
-        for r in repairs {
-            // One that finds no ink now is kept for the next change of the settings.
-            if !self.repair(scan, r.clone())
-                && let Some(s) = self.scans.get_mut(scan)
-            {
-                s.repairs.push(r);
-            }
-        }
-        for (at, runs) in runs {
-            self.hold(scan, at, runs);
-        }
-        self.lay_typed(&self.typed_lines(), 3, cancel)?;
-        self.name_all_again();
-        Ok(())
-    }
-
-    /// The place by which a line of `scan` is found again: its middle letter on the baseline, in pixels of the scan.
-    pub fn middle(&self, scan: usize, line: usize) -> Option<Point> {
-        let s = self.scans.get(scan)?;
-        let letters = &s.lines.get(line)?.letters;
-        Some(s.page.to_scan(letters.get(letters.len() / 2)?.anchor))
-    }
-
-    /// Does again what was done with a page that was just added. Lines that were not typed get the names they had, which can be others
-    /// than they are read as now: the fonts to compare with and the other pages are not the same. On an error nothing changes.
-    pub fn restore(&mut self, scan: usize, before: &Before, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
-        let mut next = self.clone();
-        let mut left = next.typed_at(scan, &before.typed);
-        if let Some(s) = next.scans.get_mut(scan) {
-            let typed = s.lines.iter().filter_map(|l| l.typed.as_deref());
-            if let Some(leftward) = most_leftward(typed) {
-                s.order(leftward);
-            }
-        }
-        let here = |next: &Reading| next.typed_lines().into_iter().filter(|t| t.0 == scan).collect::<Vec<_>>();
-        // A repair needs the letters of its line.
-        for at in here(&next) {
-            next.lay(at, false);
-        }
-        for (at, repair) in before.repairs.iter().enumerate() {
-            if cancel() {
-                return Err(Error::Cancelled);
-            }
-            progress::of(at, before.repairs.len());
-            if !next.repair(scan, repair.clone())
-                && let Some(s) = next.scans.get_mut(scan)
-            {
-                s.repairs.push(repair.clone());
-            }
-            // The line of a letter that was added is there only now.
-            if matches!(repair.change, Change::Add(..)) && !left.is_empty() {
-                left = next.typed_at(scan, &left);
-            }
-        }
-        for said in &before.typed {
-            next.hold(scan, said.at, Runs::new(&said.joined));
-        }
-        next.lay_typed(&here(&next), 3, cancel)?;
-        next.name_all_again();
-        next.name_as(scan, before, cancel);
-        if cancel() {
-            return Err(Error::Cancelled);
-        }
-        *self = next;
-        Ok(())
-    }
-
-    /// Gives the letters of a page the names they had, where nothing was typed. Another page that is read later can name them anew, so
-    /// it is done again after that.
-    pub fn name_as(&mut self, scan: usize, before: &Before, cancel: &dyn Fn() -> bool) {
-        self.read_as(scan, &before.read, cancel);
-        let mut named = false;
-        for (at, name) in &before.names {
-            if cancel() {
-                return;
-            }
-            let Some(s) = self.scans.get(scan) else { continue };
-            let on_page = s.page.from_scan(*at);
-            let found = s.lines.iter().flat_map(|l| l.letters.iter()).find(|letter| letter.bounds.contains(on_page));
-            if found.is_some_and(|letter| letter.name != *name) {
-                named |= self.repair(scan, Repair { at: *at, change: Change::Name(name.clone()) });
-            }
-        }
-        // A letter with a name teaches, and the lines were read again with that.
-        if named {
-            self.read_as(scan, &before.read, cancel);
-        }
-    }
-
-    fn read_as(&mut self, scan: usize, read: &[Said], cancel: &dyn Fn() -> bool) {
-        for Said { at, text, joined } in read {
-            if cancel() {
-                return;
-            }
-            let Some(line) = self.line_at(scan, *at) else { continue };
-            let Some(l) = self.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line)) else { continue };
-            if l.typed.is_some() || text.contains(UNKNOWN) || (text_of(&l.letters) == *text && l.joined() == *joined) {
-                continue;
-            }
-            let was = l.clone();
-            (l.typed, l.runs) = (Some(text.clone()), Some(Runs::new(joined)));
-            self.lay((scan, line), false);
-            if let Some(l) = self.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line)) {
-                if l.missing.is_empty() { (l.typed, l.runs) = (None, None) } else { *l = was }
-            }
-        }
-    }
-
-    /// The typed line at a place keeps these letters of more than one character. Not before its repairs are made: one that joins
-    /// two letters needs them apart.
-    fn hold(&mut self, scan: usize, at: Point, runs: Runs) {
-        let line = self.line_at(scan, at);
-        if let Some(l) = line.and_then(|line| self.scans.get_mut(scan)?.lines.get_mut(line)).filter(|l| l.typed.is_some()) {
-            l.runs = Some(runs);
-        }
-    }
 
     /// The line that runs through a place of the scan, which is on its baseline.
-    fn line_at(&self, scan: usize, at: Point) -> Option<usize> {
-        let s = self.scans.get(scan)?;
-        let (x, y) = s.ink.from_page(s.page.from_scan(at));
-        let away = |l: &Lined| l.away(x, y - 0.5 * l.row.x_height);
-        let (line, near) = s.lines.iter().enumerate().min_by(|a, b| away(a.1).total_cmp(&away(b.1)))?;
-        (away(near) < SAME_LINE * near.row.x_height).then_some(line)
+    fn line_at(&self, at: Point) -> Option<usize> {
+        let at = self.ink.from_page(self.page.from_scan(at));
+        let (line, near) = self.lines.iter().enumerate().min_by(|a, b| a.1.from_text(at).total_cmp(&b.1.from_text(at)))?;
+        (near.from_text(at) < SAME_LINE * near.row.x_height).then_some(line)
     }
 
-    /// Gives lines what was typed for them, and returns what found no line.
-    fn typed_at(&mut self, scan: usize, typed: &[Said]) -> Vec<Said> {
-        let mut left = Vec::new();
-        for said in typed {
-            let line = self.line_at(scan, said.at);
-            match line.and_then(|line| self.scans.get_mut(scan)?.lines.get_mut(line)).filter(|l| l.typed.is_none()) {
-                Some(l) => l.typed = Some(said.text.chars().take(4 * names::MOST_TYPED).collect()),
-                None => left.push(said.clone()),
-            }
+    /// The place by which a line is found again: the middle of its ink as it was found, on the baseline, in pixels of the scan.
+    fn middle(&self, line: usize) -> Option<Point> {
+        let l = self.lines.get(line)?;
+        if let Some(typed) = l.typed.and_then(|n| self.typed.get(n)) {
+            return Some(typed.at);
         }
-        left
+        let (x0, x1) = l.reach?;
+        let x = (x0 + x1) / 2.0;
+        Some(self.page.to_scan(self.ink.to_page(x, l.row.base.at(x))))
     }
 
-    fn read(&self, picture: Arc<Picture>, wanted: Wanted, mut page: Arc<Page>, cancel: &dyn Fn() -> bool) -> Result<Scan, Error> {
-        let Wanted { page: page_settings, ink: ink_settings, called } = wanted;
-        let mut ink = progress::part(0.0, 0.3, || ink::ink(&page, self.kind, &ink_settings, cancel))?;
-        let angle = page_settings.angle.unwrap_or(0.0);
-        if ink.alone && ((page.angle - angle).abs() > 1e-6 || page.tilt != (0.0, 0.0)) {
-            // Only lines of text show how far a page is turned and tilted: the slant of a letter is its own, and so are the
-            // sides of an A.
-            page = Arc::new(page::page(&picture, &page::Settings { angle: Some(angle), keep_tilt: true, ..page_settings }, cancel)?);
-            ink = ink::ink(&page, self.kind, &ink_settings, cancel)?;
-        }
-        let stroke = stroke(&ink);
-        let (mut rows, mut order) = (Vec::new(), Vec::new());
-        if ink.alone {
-            (rows, order) = self.letters_alone(&ink, called);
-        }
-        for line in if ink.alone { Vec::new() } else { lines(&ink, self.kind == Kind::Handwriting) } {
-            if cancel() {
-                return Err(Error::Cancelled);
-            }
-            let row = Row::new(&ink, &line, stroke, self.kind == Kind::Handwriting);
-            if !row.atoms.is_empty() {
-                rows.push(row);
-                order.push(line.block);
-            }
-        }
-        if rows.is_empty() {
-            return Err(Error::NoText);
-        }
-        let all: Vec<&Row> = rows.iter().collect();
-        let (fonts, unlike) = names::nearest_fonts(&all, &self.shapes);
-        let word_gaps = names::word_gaps(&all);
-        let shapes: Vec<&Shape> = self.shapes.iter().filter(|s| fonts.contains(&s.font)).collect();
-        let mut lines = Vec::with_capacity(rows.len());
-        let all = rows.len();
-        for ((row, word_gap), block) in rows.into_iter().zip(word_gaps).zip(order) {
-            progress::at(0.4 + 0.6 * lines.len() as f64 / all as f64);
-            if cancel() {
-                return Err(Error::Cancelled);
-            }
-            let fonts = Arc::new(names::by_fonts(&row, &shapes, &self.names, unlike));
-            let learned = self.models.iter().map(|(&n, m)| (n, Arc::new(m.costs(&row)))).collect();
-            lines.push(Lined { fonts, learned, alone: ink.alone, ..Lined::new(row, word_gap, block) });
-        }
-        let leftward = names::runs_leftward(lines.iter().map(|l| (&*l.row, l.fonts.as_slice())), &self.names);
-        let mut scan = Scan { picture, page_settings, ink_settings, page, ink: Arc::new(ink), fonts, unlike, called, lines, repairs: Vec::new() };
-        scan.order(leftward);
-        Ok(scan)
+    fn text_of(&self, line: usize) -> Option<&Typed> {
+        self.typed.get(self.lines.get(line)?.typed?)
     }
 
-    /// The letters of a page without a line of text, each a row of its own, with their places in the order of reading.
-    fn letters_alone(&self, ink: &Ink, called: Option<u32>) -> (Vec<Row>, Vec<[usize; 2]>) {
-        let mut all: Vec<Bits> = ink::alone(ink).iter().filter_map(|parts| Bits::of_all(ink, parts)).collect();
-        let name = called.filter(|_| all.len() == 1);
-        // Side by side when the middle of one is within the height of the other.
-        all.sort_by_key(|b| b.y + b.h / 2);
-        let mut bands: Vec<Vec<Bits>> = Vec::new();
-        for b in all {
-            let middle = b.y + b.h / 2;
-            match bands.last_mut().filter(|band| band.first().is_some_and(|f| (f.y..f.y + f.h).contains(&middle))) {
-                Some(band) => band.push(b),
-                None => bands.push(vec![b]),
-            }
-        }
-        let sizes = Alone { shapes: &self.shapes, names: &self.names, capitals: self.capitals };
-        let (mut rows, mut order) = (Vec::new(), Vec::new());
-        for mut band in bands {
-            band.sort_by_key(|b| b.x);
-            let (from, count) = (rows.len(), band.len());
-            for (i, bits) in band.into_iter().enumerate() {
-                rows.push(alone(&sizes, bits, name, name.is_some()));
-                order.push([from + i, from + count - 1 - i]);
-            }
-        }
-        (rows, order)
+    /// Gives lines what was typed for them, as far as they are there: the nearest to each other first, whenever they were typed. Lines that
+    /// are there through a repair alone come after the others.
+    fn give_texts(&mut self) {
+        self.give_texts_to(false);
+        self.give_texts_to(true);
     }
 
-    /// The row of a letter that stands alone, with the size that goes with its name.
-    fn sized_again(&self, row: &Row, name: Option<u32>) -> Option<Row> {
-        sized(&Alone { shapes: &self.shapes, names: &self.names, capitals: self.capitals }, row, name)
-    }
-
-    /// Names the lines of a page that are not typed, or one of them.
-    fn name_again(&mut self, scan: usize, only: Option<usize>) {
-        let Some(s) = self.scans.get_mut(scan) else { return };
-        for (_, l) in s.lines.iter_mut().enumerate().filter(|(i, l)| l.typed.is_none() && only.is_none_or(|o| o == *i)) {
-            let learned: BTreeMap<u32, Vec<f64>> = l.learned.iter().map(|(&n, v)| (n, v.to_vec())).collect();
-            l.named = names::suggest(&l.row, &mut self.names, &l.fonts, &learned, l.word_gap, s.unlike);
-            l.missing.clear();
-            // Its size was a guess until now.
-            if l.alone
-                && let [named] = l.named.as_slice()
-                && named.name != u32::MAX
-                && let Some(row) = sized(&Alone { shapes: &self.shapes, names: &self.names, capitals: self.capitals }, &l.row, Some(named.name))
-            {
-                l.row = Arc::new(row);
-            }
-            l.letters = Arc::new(letters(&s.ink, &s.page.ink, l, &self.names));
-        }
-    }
-
-    fn name_all_again(&mut self) {
-        for i in 0..self.scans.len() {
-            self.name_again(i, None);
-        }
-    }
-
-    fn typed_lines(&self) -> Vec<(usize, usize)> {
-        let typed = |(i, s): (usize, &Scan)| s.lines.iter().enumerate().filter(|(_, l)| l.typed.is_some()).map(|(k, _)| (i, k)).collect::<Vec<_>>();
-        self.scans.iter().enumerate().flat_map(typed).collect()
-    }
-
-    /// The samples of the names asked for, or of all.
-    fn samples(&self, wanted: Option<&BTreeSet<u32>>) -> BTreeMap<u32, Vec<Sample>> {
-        let mut out: BTreeMap<u32, Vec<Sample>> = BTreeMap::new();
-        for l in self.scans.iter().flat_map(|s| &s.lines) {
-            for n in &l.named {
-                if n.doubt > TEACHES || n.name == u32::MAX || wanted.is_some_and(|w| !w.contains(&n.name)) {
-                    continue;
-                }
-                let Some(c) = l.row.candidates.get(n.candidate) else { continue };
-                let pinned = l.row.atoms.get(c.first).is_some_and(|a| a.name.is_some());
-                if l.typed.is_some() || pinned {
-                    let sample = Sample { name: n.name, look: c.look.clone(), width: c.width, one_piece: c.first == c.last };
-                    out.entry(n.name).or_default().push(sample);
+    fn give_texts_to(&mut self, added: bool) {
+        let given: BTreeSet<usize> = self.lines.iter().filter_map(|l| l.typed).collect();
+        let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+        for (n, typed) in self.typed.iter().enumerate().filter(|(n, _)| !given.contains(n)) {
+            let at = self.ink.from_page(self.page.from_scan(typed.at));
+            for (line, l) in self.lines.iter().enumerate().filter(|(_, l)| l.typed.is_none() && l.added == added) {
+                let away = l.from_text(at);
+                if away < SAME_LINE * l.row.x_height {
+                    pairs.push((away, line, n));
                 }
             }
         }
-        out
-    }
-
-    /// Learns the names again whose samples changed. `least`: samples a name needs. `use_now`: for
-    /// the lines that are not typed, too.
-    fn learn(&mut self, changed: &BTreeSet<u32>, least: usize, use_now: bool) {
-        let mut samples = self.samples(Some(changed));
-        for &n in changed {
-            let own = samples.remove(&n).unwrap_or_default();
-            let several = self.names.text(n).chars().filter(|c| c.is_alphabetic()).count() > 1;
-            // One wrong place would otherwise teach two letters as a ligature.
-            let enough = own.len() >= least.max(1) && (!several || own.len() >= 2 || own.iter().all(|s| s.one_piece));
-            let model = if enough { Model::of(&own.iter().filter(|s| s.name == n).collect::<Vec<_>>()) } else { None };
-            for l in self.scans.iter_mut().flat_map(|s| &mut s.lines).filter(|l| use_now && l.typed.is_none()) {
-                match &model {
-                    Some(m) => l.learned.insert(n, Arc::new(m.costs(&l.row))),
-                    None => l.learned.remove(&n),
-                };
+        let place = |n: usize| self.typed.get(n).map_or((0.0, 0.0), |typed| (typed.at.y, typed.at.x));
+        pairs.sort_by(|a, b| {
+            let (p, q) = (place(a.2), place(b.2));
+            a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(p.0.total_cmp(&q.0)).then(p.1.total_cmp(&q.1))
+        });
+        let mut given = BTreeSet::new();
+        for (_, line, n) in pairs {
+            if let Some(l) = self.lines.get_mut(line).filter(|l| l.typed.is_none() && !given.contains(&n)) {
+                l.typed = Some(n);
+                given.insert(n);
             }
-            match model {
-                Some(m) => self.models.insert(n, m),
-                None => self.models.remove(&n),
-            };
         }
     }
 
-    fn learn_all(&mut self, least: usize) {
-        let mut all: BTreeSet<u32> = self.models.keys().copied().collect();
-        all.extend(self.samples(None).into_keys());
-        self.learn(&all, least, true);
+    /// The lines after the repairs, with their text, in the order of reading.
+    fn begin(&mut self) {
+        self.lines = (*self.made).clone();
+        self.give_texts();
+        self.in_order();
     }
 
-    /// Lays one typed line over its pieces.
-    fn lay(&mut self, (scan, line): (usize, usize), early: bool) {
-        let alone = self.scans.get(scan).and_then(|s| s.lines.get(line)).filter(|l| l.alone);
-        if let Some((row, text)) = alone.and_then(|l| Some((Arc::clone(&l.row), l.typed.clone()?)))
-            && let [one] = names::typed(&text).as_slice()
-            && let Some(name) = self.names.given(&one.text)
-            && let Some(row) = self.sized_again(&row, Some(name))
-            && let Some(l) = self.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line))
-        {
-            l.row = Arc::new(row);
+    fn in_order(&mut self) {
+        let texts = self.lines.iter().filter_map(|l| self.typed.get(l.typed?)).map(|typed| typed.text.as_str());
+        self.order(most_leftward(texts));
+    }
+
+    /// Everything that depends on the text.
+    fn lay_anew(&mut self, purpose: Purpose, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
+        self.begin();
+        self.lay_all(purpose, AS_SHOWN, cancel).map(|_| ())
+    }
+
+    /// Everything that depends on the repairs and the text.
+    fn make_anew(&mut self, purpose: Purpose, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
+        if self.repairs.len() > MOST_REPAIRS {
+            return Err(TOO_MANY);
         }
-        let Some(s) = self.scans.get_mut(scan) else { return };
-        let Some(l) = s.lines.get_mut(line) else { return };
-        let Some(text) = &l.typed else { return };
-        let fonts: Vec<&Shape> = self.shapes.iter().filter(|x| s.fonts.contains(&x.font)).collect();
-        let known = Known { fonts: &fonts, learned: &self.models };
-        let Laid { letters: named, missing, .. } =
-            names::lay(&l.row, &names::typed(text), l.runs.as_ref(), &mut self.names, &known, !s.ink.joined, early);
-        (l.named, l.missing) = (named, missing);
-        l.letters = Arc::new(letters(&s.ink, &s.page.ink, l, &self.names));
-    }
-
-    /// Lays typed lines again and again, learning their shapes in between.
-    fn lay_typed(&mut self, which: &[(usize, usize)], rounds: usize, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
-        let mut all = BTreeSet::new();
-        for round in 0..rounds {
-            progress::of(round, rounds);
+        progress::part(0.0, 0.5, || self.aim_all(purpose, cancel))?;
+        self.lines = (*self.found).clone();
+        let mut repairs = std::mem::take(&mut self.repairs);
+        for repair in &mut repairs {
             if cancel() {
                 return Err(Error::Cancelled);
             }
-            let mut changed = self.names_of(which);
-            for &at in which {
-                self.lay(at, 2 * round < rounds);
-            }
-            changed.extend(self.names_of(which));
-            // Names seen once are learned at the end: before, a wrong place would hold itself.
-            all.extend(&changed);
-            self.learn(&changed, 2, false);
+            self.make(repair, purpose.capitals);
         }
-        self.learn(&all, 1, true);
+        self.repairs = repairs;
+        self.look_again();
+        self.made = Arc::new(self.lines.clone());
+        progress::part(0.5, 1.0, || self.lay_anew(purpose, cancel))
+    }
+
+    /// Finds the ink of repairs from before, which have a place in their letter only: the text is laid and the shapes are learned after
+    /// each of them, as it was then.
+    fn aim_all(&mut self, purpose: Purpose, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
+        match self.repairs.iter().filter(|repair| repair.on.is_none()).count() {
+            0 => return Ok(()),
+            1..=MOST_WITHOUT_INK => {}
+            _ => return Err(Error::BadSetting("the page has more than 2000 corrections that do not say which ink they belong to")),
+        }
+        self.lines = (*self.found).clone();
+        self.give_texts();
+        self.in_order();
+        let mut models = self.lay_all(purpose, FROM_BEFORE, cancel)?;
+        let mut repairs = std::mem::take(&mut self.repairs);
+        for repair in &mut repairs {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            if repair.on.is_none() {
+                // Without its letter it changes nothing, and it stays as it is.
+                *repair = self.aimed(repair).map_or_else(|| Repair { on: Some(On::default()), ..repair.clone() }, |aimed| aimed.0);
+            }
+            if !self.make(repair, purpose.capitals) {
+                continue;
+            }
+            let touched = self.look_again();
+            self.give_texts();
+            let touching = self.touching(purpose);
+            for line in touched {
+                let text = self.spelled(line, FROM_BEFORE.held, touching).unwrap_or_else(|| Text::new("", None, touching, &mut self.names));
+                if let Some(l) = self.lines.get_mut(line) {
+                    *l = l.lay(&text, &self.names, &models, purpose.capitals, (false, FROM_BEFORE.cutting));
+                }
+                self.show(line);
+            }
+            models = self.learned(1);
+        }
+        self.repairs = repairs;
         Ok(())
     }
 
-    fn names_of(&self, which: &[(usize, usize)]) -> BTreeSet<u32> {
-        which
-            .iter()
-            .filter_map(|&(s, l)| self.scans.get(s)?.lines.get(l))
-            .flat_map(|l| l.named.iter().map(|n| n.name))
-            .filter(|&n| n != u32::MAX)
-            .collect()
+    /// Makes one more repair, of the letter that the lines show at its place. Returns whether there was something to change.
+    fn repair(&mut self, repair: &Repair, purpose: Purpose, cancel: &dyn Fn() -> bool) -> Result<bool, Error> {
+        if self.repairs.len() >= MOST_REPAIRS {
+            return Err(TOO_MANY);
+        }
+        let Some((mut repair, letters)) = self.aimed(repair) else { return Ok(false) };
+        let shown = std::mem::replace(&mut self.lines, (*self.made).clone());
+        if !self.make(&mut repair, purpose.capitals) {
+            return Ok(false);
+        }
+        self.repairs.push(repair);
+        let touched = self.look_again();
+        self.made = Arc::new(self.lines.clone());
+        self.give_texts();
+        // Characters that were known to be one letter can be others now, and those without ink can be somewhere.
+        for n in touched.iter().filter_map(|line| self.lines.get(*line)?.typed) {
+            let Some(l) = shown.iter().find(|l| l.typed == Some(n)) else { continue };
+            let Some(typed) = self.typed.get_mut(n) else { continue };
+            let Some(held) = &mut typed.held else { continue };
+            let of = |n: &Named| n.chars.map_or(0..0, |(at, count)| at..at + count);
+            let taken: BTreeSet<usize> = l.named.iter().flat_map(of).collect();
+            held.open((0..names::typed(&typed.text).len()).filter(|i| !taken.contains(i)));
+            held.open(letters.iter().filter_map(|k| l.named.get(*k)).flat_map(of));
+        }
+        self.in_order();
+        self.lay_all(purpose, AS_SHOWN, cancel)?;
+        Ok(true)
     }
 
-    /// What a line says; `None` or an empty text takes it back. The other lines on all pages are
-    /// named again with what was learned.
-    pub fn type_line(&mut self, scan: usize, line: usize, text: Option<&str>) {
-        let before = self.names_of(&[(scan, line)]);
-        let Some(l) = self.scans.get_mut(scan).and_then(|s| s.lines.get_mut(line)) else { return };
-        l.typed = text.map(str::trim).filter(|t| !t.is_empty()).map(|t| t.chars().take(4 * names::MOST_TYPED).collect());
-        l.runs = None;
-        if l.typed.is_none() {
-            // Costs of learned names are not kept up to date for typed lines.
-            l.learned = self.models.iter().map(|(&n, m)| (n, Arc::new(m.costs(&l.row)))).collect();
-            l.named.clear();
-            self.learn(&before, 1, true);
-        } else {
-            let typed = self.typed_lines();
-            if typed.len() <= FEW_LINES {
-                let _ = self.lay_typed(&typed, 4, &|| false);
-            } else {
-                let _ = self.lay_typed(&[(scan, line)], 2, &|| false);
+    fn touching(&self, purpose: Purpose) -> Touching {
+        match purpose.kind {
+            _ if self.ink.joined => Touching::Never,
+            Kind::Print => Touching::Cut,
+            Kind::Handwriting => Touching::Ligature,
+        }
+    }
+
+    /// The text of a line with the letters its characters can be.
+    fn spelled(&mut self, line: usize, held: bool, touching: Touching) -> Option<Text> {
+        let typed = self.lines.get(line).and_then(|l| self.typed.get(l.typed?))?;
+        let runs = typed.held.as_ref().map(|runs| if held { runs.clone() } else { runs.before_repairs(&typed.text) });
+        Some(Text::new(&typed.text, runs.as_ref(), touching, &mut self.names))
+    }
+
+    /// Lays all text over its lines again and again, learning the shapes in between. Returns what was learned.
+    fn lay_all(&mut self, purpose: Purpose, way: Way, cancel: &dyn Fn() -> bool) -> Result<Models, Error> {
+        let touching = self.touching(purpose);
+        let texts: Vec<Option<Text>> = (0..self.lines.len()).map(|line| self.spelled(line, way.held, touching)).collect();
+        let empty = Text::new("", None, touching, &mut self.names);
+        let mut models = Models::new();
+        for (l, _) in self.lines.iter_mut().zip(&texts).filter(|(_, text)| text.is_none()) {
+            *l = l.lay(&empty, &self.names, &models, purpose.capitals, (false, false));
+        }
+        let which: Vec<(usize, &Text)> = texts.iter().enumerate().filter_map(|(i, text)| Some((i, text.as_ref()?))).collect();
+        for round in 0..if which.is_empty() { 0 } else { ROUNDS } {
+            progress::of(round, ROUNDS);
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            let how = (2 * round < ROUNDS, way.cutting && round + CUTTING >= ROUNDS);
+            let laid = beside(which.len(), |k| {
+                let (line, text) = which.get(k)?;
+                Some((*line, self.lines.get(*line)?.lay(text, &self.names, &models, purpose.capitals, how)))
+            });
+            for (line, laid) in laid.into_iter().flatten() {
+                if let Some(l) = self.lines.get_mut(line) {
+                    *l = laid;
+                }
+            }
+            // Names seen once are learned late: before, a wrong place would hold itself.
+            models = self.learned(if round + CUTTING + 1 >= ROUNDS { 1 } else { 2 });
+        }
+        for line in 0..self.lines.len() {
+            self.show(line);
+        }
+        Ok(models)
+    }
+
+    /// The shapes of the names that have at least `least` samples.
+    fn learned(&self, least: usize) -> Models {
+        let mut samples: BTreeMap<u32, Vec<Sample>> = BTreeMap::new();
+        for l in &self.lines {
+            for n in l.named.iter().filter(|n| !n.stuck && n.doubt <= TEACHES && n.name != u32::MAX) {
+                let Some(c) = l.laid.candidates.get(n.candidate) else { continue };
+                samples.entry(n.name).or_default().push(Sample { look: &c.look, width: c.width, one_piece: c.first == c.last });
             }
         }
-        self.name_all_again();
+        let model = |(n, own): (u32, Vec<Sample>)| {
+            let several = self.names.text(n).chars().filter(|c| c.is_alphabetic()).count() > 1;
+            // One wrong place would otherwise teach two letters as a ligature.
+            let enough = own.len() >= least && (!several || own.len() >= 2 || own.iter().all(|s| s.one_piece));
+            Some((n, Model::of(&own.iter().filter(|_| enough).collect::<Vec<_>>())?))
+        };
+        samples.into_iter().filter_map(model).collect()
     }
 
-    /// Text for a whole page: with the page's line breaks, or running text, which is broken where
-    /// it fits. Lines typed before are typed over. Returns how many lines got text.
-    pub fn paste(&mut self, scan: usize, text: &str, cancel: &dyn Fn() -> bool) -> Result<usize, Error> {
-        let mut next = self.clone();
-        let Some(s) = next.scans.get_mut(scan) else { return Ok(0) };
-        s.order(names::reads_leftward(text));
-        let width = |l: &Lined| {
-            let (x0, x1) = l.row.extent().unwrap_or_default();
-            (x1 - x0) / l.row.x_height
-        };
-        let sure = |l: &Lined| l.named.iter().map(|n| 1.0 - n.doubt).sum::<f64>() / l.named.len().max(1) as f64;
-        let slots: Vec<Slot> = s.lines.iter().map(|l| Slot { width: width(l), text: text_of(&l.letters), sure: sure(l) }).collect();
-        let text: String = text.chars().take(1 << 18).collect();
-        let shares = names::share_out(&text, &slots);
-        for (l, share) in s.lines.iter_mut().zip(shares) {
-            (l.typed, l.runs) = (share, None);
+    /// What others see of a line after it was laid.
+    fn show(&mut self, line: usize) {
+        let Some(l) = self.lines.get(line) else { return };
+        let letters = letters(&self.ink, &self.page.ink, l, &self.names);
+        let left = if l.typed.is_some() { left_over(&self.ink, l) } else { Vec::new() };
+        if let Some(l) = self.lines.get_mut(line) {
+            (l.letters, l.left) = (Arc::new(letters), Arc::new(left));
         }
-        let here: Vec<(usize, usize)> = next.typed_lines().into_iter().filter(|t| t.0 == scan).collect();
-        next.lay_typed(&here, ROUNDS, cancel)?;
-        next.learn_all(1);
-        next.name_all_again();
-        *self = next;
-        Ok(here.len())
     }
 
-    /// Changes one letter or adds one. Returns whether there was something to change.
-    pub fn repair(&mut self, scan: usize, repair: Repair) -> bool {
-        let (rows, letters) = match &repair.change {
-            Change::Add(to, name) => (self.with_letter(scan, repair.at, *to, name.as_deref()), Vec::new()),
-            _ => self.repaired(scan, &repair).map(|(line, row, letters)| (vec![(line, row)], letters)).unwrap_or_default(),
-        };
-        if rows.is_empty() {
-            return false;
+    /// Looks at the lines again that repairs changed. Returns them.
+    fn look_again(&mut self) -> Vec<usize> {
+        let touched: Vec<usize> = self.lines.iter().enumerate().filter(|(_, l)| l.touched).map(|(i, _)| i).collect();
+        let rows = beside(touched.len(), |k| {
+            let mut row = (*self.lines.get(*touched.get(k)?)?.row).clone();
+            row.look_again();
+            Some(Arc::new(row))
+        });
+        for (line, row) in touched.iter().zip(rows) {
+            if let (Some(l), Some(row)) = (self.lines.get_mut(*line), row) {
+                (l.laid, l.from) = (Arc::clone(&row), Arc::new((0..row.atoms.len()).collect()));
+                (l.row, l.touched) = (row, false);
+            }
         }
-        let which: Vec<(usize, usize)> = rows.iter().map(|r| (scan, r.0)).collect();
-        let mut changed = self.names_of(&which);
-        let mut typed = false;
+        touched
+    }
+
+    /// The box around a piece as a repair keeps it.
+    fn box_of(&self, area: Area) -> Rect {
+        let (w, h) = ((area.x1 - area.x0) as f64, area.y1 - area.y0);
+        // The middle of a row of pixels: where rows are slid, each has a place of its own.
+        let middle = self.ink.to_page(area.x0 as f64 + w / 2.0, (area.y0 + h / 2) as f64 + 0.5);
+        Rect::from_center_size(self.page.to_scan(middle), (w / self.ink.scale, h as f64 / self.ink.scale))
+    }
+
+    /// [`Scan::box_of`] back.
+    fn area(&self, of: &Rect) -> Area {
+        let (x, y) = self.ink.from_page(self.page.from_scan(of.center()));
+        let long = |side: f64| (side * self.ink.scale).round().max(1.0);
+        let (w, h) = (long(of.width()), long(of.height()));
+        let (x0, y0) = ((x - w / 2.0).round(), y.floor() - (h / 2.0).floor());
+        // What is no number becomes 0.
+        Area { x0: x0 as usize, y0: y0 as usize, x1: (x0 + w) as usize, y1: (y0 + h) as usize }
+    }
+
+    /// The line that has the ink in a box.
+    fn line_of(&self, area: Area) -> Option<usize> {
+        let fits = self.lines.iter().enumerate().filter_map(|(i, l)| Some((i, fit(&l.row.atoms, area, l.least())?)));
+        fits.min_by(|a, b| b.1.total_cmp(&a.1)).map(|(i, _)| i)
+    }
+
+    /// Makes a repair on the ink it has. Returns whether there was something to change; if not, nothing is changed. A letter that is split
+    /// at the thinnest place is so at the same one ever after.
+    fn make(&mut self, repair: &mut Repair, capitals: f64) -> bool {
+        let Some(on) = &repair.on else { return false };
+        let [own, next] = [&on.own, &on.beside].map(|boxes| boxes.iter().map(|b| self.area(b)).collect::<Vec<Area>>());
+        let rows = match &repair.change {
+            Change::Add(to, name) => self.with_letter(repair.at, *to, name.as_deref(), &own, capitals),
+            change => match self.changed_row(change, &own, &next) {
+                Some((line, row, cut)) => {
+                    if let (Change::Split(None), Some(place)) = (change, cut) {
+                        repair.change = Change::Split(Some(place));
+                    }
+                    vec![(line, row)]
+                }
+                None => Vec::new(),
+            },
+        };
+        let changes = !rows.is_empty();
+        let mut gone = None;
         for (line, row) in rows {
-            let Some(s) = self.scans.get_mut(scan) else { return false };
-            let fonts: Vec<&Shape> = self.shapes.iter().filter(|x| s.fonts.contains(&x.font)).collect();
-            let Some(l) = s.lines.get_mut(line) else { continue };
-            l.fonts = Arc::new(names::by_fonts(&row, &fonts, &self.names, s.unlike));
-            l.learned = self.models.iter().map(|(&n, m)| (n, Arc::new(m.costs(&row)))).collect();
-            l.row = Arc::new(row);
-            l.open(&letters);
-            l.named.clear();
-            if l.typed.is_some() {
-                typed = true;
-                self.lay((scan, line), false);
-            } else {
-                self.name_again(scan, Some(line));
+            let Some(l) = self.lines.get_mut(line) else { continue };
+            // A letter alone that is none any more is no line either.
+            if l.alone && row.atoms.is_empty() {
+                gone = Some(line);
             }
+            (l.row, l.touched) = (Arc::new(row), true);
         }
-        if let Some(s) = self.scans.get_mut(scan) {
-            s.repairs.push(repair);
+        if let Some(line) = gone {
+            self.lines.remove(line);
         }
-        changed.extend(self.names_of(&which));
-        // Only typed lines and named letters teach.
-        if typed || self.samples(None).keys().any(|n| changed.contains(n)) {
-            self.learn(&changed, 1, true);
-            self.name_all_again();
-        }
-        true
+        changes
     }
 
-    /// The line of the letter at a place, with the change made, and which of its letters were changed.
-    fn repaired(&mut self, scan: usize, repair: &Repair) -> Option<(usize, Row, Vec<usize>)> {
-        let s = self.scans.get(scan)?;
-        let place = |p: Point| s.ink.from_page(s.page.from_scan(p));
-        let (x, y) = place(repair.at);
-        // The letter whose box is around the place, by the box whose middle is nearest.
-        let inner = |b: &Rect| ((b.center().x - x).abs() / b.width()).max((b.center().y - y).abs() / b.height());
-        let around = s.boxes().filter(|b| b.2.contains(Point::new(x, y))).min_by(|a, b| inner(&a.2).total_cmp(&inner(&b.2)));
-        let (line, k) = around.map(|b| (b.0, b.1)).or_else(|| {
-            let spans = |l: &Lined| l.row.atoms.iter().any(|a| (a.bits.y as f64..=(a.bits.y + a.bits.h) as f64).contains(&y));
-            let near = s.lines.iter().enumerate().filter(|(_, l)| spans(l)).min_by(|a, b| a.1.away(x, y).total_cmp(&b.1.away(x, y)))?;
-            let off = |b: &Rect| (b.x0 - x).max(x - b.x1).max(0.0) + 1e-3 * (b.center().x - x).abs();
-            let best = s.boxes().filter(|b| b.0 == near.0).min_by(|a, b| off(&a.2).total_cmp(&off(&b.2)))?;
-            (off(&best.2) < near.1.row.x_height).then_some((best.0, best.1))
-        })?;
-        let l = s.lines.get(line)?;
-        let pieces = |i: usize| l.named.get(i).and_then(|n| l.row.candidates.get(n.candidate)).map(|c| (c.first, c.last));
-        let (first, last) = pieces(k)?;
-        let mut row = (*l.row).clone();
-        let mut letters = vec![k];
-        match &repair.change {
-            Change::Split(at) => row.split(first, last, at.map(|p| place(p).0)),
-            Change::JoinNext => {
-                let leftward = names::reads_leftward(&text_of(&l.letters));
-                let next = if leftward { k.checked_sub(1)? } else { k + 1 };
-                let (f, t) = pieces(next)?;
-                letters.push(next);
-                row.join(first.min(f), last.max(t), None);
+    /// The line with the ink in these boxes, as the change leaves it, and the place where a letter was split.
+    fn changed_row(&mut self, change: &Change, own: &[Area], next: &[Area]) -> Option<(usize, Row, Option<Point>)> {
+        let line = own.iter().chain(next).find_map(|area| self.line_of(*area))?;
+        let both: Vec<Area> = own.iter().chain(next).copied().collect();
+        let groups = if *change == Change::JoinNext { [both.as_slice(), &[]] } else { [own, next] };
+        let given = if let Change::Name(name) = change { self.names.given(name) } else { None };
+        let l = self.lines.get(line)?;
+        let (atoms, [place, _]) = gathered(&l.row.atoms, groups, l.least());
+        let (i, mut row, mut cut) = (place?, l.row.holding(atoms), None);
+        let at = |p: Point| self.ink.from_page(self.page.from_scan(p));
+        match change {
+            Change::Split(x) => {
+                let middle = row.atoms.get(i).map(|a| (a.bits.y + a.bits.h / 2) as f64 + 0.5)?;
+                let x = row.split(i, i, x.map(|p| at(p).0))?;
+                cut = Some(self.page.to_scan(self.ink.to_page(x as f64 + 0.5, middle)));
             }
-            Change::NotALetter => row.remove(first, last),
+            Change::JoinNext => row.join(i, i, None),
+            Change::NotALetter => row.remove(i, i),
             Change::Drag(side, to) => {
-                let to = place(*to);
-                row.drag(first, last, *side, if matches!(side, Side::Left | Side::Right) { to.0 } else { to.1 });
+                let to = at(*to);
+                row.drag(i, i, *side, if matches!(side, Side::Left | Side::Right) { to.0 } else { to.1 });
             }
-            Change::Name(name) => {
-                let number = self.names.given(name);
-                row.join(first, last, number);
-            }
+            Change::Name(_) => row.join(i, i, given),
             Change::Add(..) => return None,
         }
-        if l.alone
-            && let Some(sized) = self.sized_again(&row, None)
-        {
-            row = sized;
-        }
-        Some((line, row, letters))
+        (row.atoms != l.row.atoms).then_some((line, row, cut))
     }
 
-    /// The lines that change when the ink in a box that belongs to no letter becomes one. A box far
-    /// from all lines begins a new one. Empty if there is no such ink.
-    fn with_letter(&mut self, scan: usize, from: Point, to: Point, name: Option<&str>) -> Vec<(usize, Row)> {
-        let name = name.and_then(|n| self.names.given(n));
-        let Some(s) = self.scans.get_mut(scan) else { return Vec::new() };
-        // The only letter of a file called after one, as when the page is read.
-        let name = name.or(s.called.filter(|_| s.ink.alone && s.lines.iter().all(|l| l.named.is_empty())));
-        let on_page = |p: Point| s.page.from_scan(p);
-        let area = Rect::from_points(on_page(from), on_page(to));
-        let Some((bits, loose)) = free_ink(s, area) else { return Vec::new() };
-        // Pieces that were left over are part of the new letter now.
-        let mut rows: BTreeMap<usize, Row> = BTreeMap::new();
-        for &(line, atom) in loose.iter().rev() {
-            let Some(l) = s.lines.get(line) else { continue };
-            rows.entry(line).or_insert_with(|| (*l.row).clone()).remove(atom, atom);
+    /// A repair with the ink of the letter that the lines show at its place, and which letters of their line it is made on; `None` if
+    /// there is no letter.
+    fn aimed(&self, repair: &Repair) -> Option<(Repair, Vec<usize>)> {
+        if let Change::Add(to, _) = &repair.change {
+            let on = On { own: self.loose_in(self.box_on_page(repair.at, *to)), beside: Vec::new() };
+            return Some((self.as_kept(Repair { on: Some(on), ..repair.clone() }), Vec::new()));
         }
+        let (x, y) = self.ink.from_page(self.page.from_scan(repair.at));
+        // The letter whose box is around the place, by the box whose middle is nearest.
+        let inner = |b: &Rect| ((b.center().x - x).abs() / b.width()).max((b.center().y - y).abs() / b.height());
+        let around = self.boxes().filter(|b| b.2.contains(Point::new(x, y))).min_by(|a, b| inner(&a.2).total_cmp(&inner(&b.2)));
+        let (line, k) = around.map(|b| (b.0, b.1)).or_else(|| {
+            let spans = |l: &Lined| l.row.atoms.iter().any(|a| (a.bits.y as f64..=(a.bits.y + a.bits.h) as f64).contains(&y));
+            let near = self.lines.iter().enumerate().filter(|(_, l)| spans(l)).min_by(|a, b| a.1.away(x, y).total_cmp(&b.1.away(x, y)))?;
+            let off = |b: &Rect| (b.x0 - x).max(x - b.x1).max(0.0) + 1e-3 * (b.center().x - x).abs();
+            let best = self.boxes().filter(|b| b.0 == near.0).min_by(|a, b| off(&a.2).total_cmp(&off(&b.2)))?;
+            (off(&best.2) < near.1.row.x_height).then_some((best.0, best.1))
+        })?;
+        let l = self.lines.get(line)?;
+        let (first, last) = l.pieces(k)?;
+        let areas = |pieces: &mut dyn Iterator<Item = usize>| -> Vec<Area> {
+            pieces.filter_map(|i| l.laid.atoms.get(i)).map(|a| Area::of(&a.bits)).collect()
+        };
+        let own = areas(&mut (first..=last));
+        let mut letters = vec![k];
+        let next = match repair.change {
+            Change::JoinNext => {
+                let text = l.typed.and_then(|n| self.typed.get(n)).map_or_else(|| text_of(&l.letters), |typed| typed.text.clone());
+                let next = if names::reads_leftward(&text) { k.checked_sub(1)? } else { k + 1 };
+                letters.push(next);
+                let (from, to) = l.pieces(next)?;
+                // With what lies between them.
+                areas(&mut (from.min(first)..=to.max(last)).filter(|i| !(first..=last).contains(i)))
+            }
+            Change::Drag(Side::Left, _) => areas(&mut first.checked_sub(1).into_iter()),
+            Change::Drag(Side::Right, _) => areas(&mut (last + 1..last + 2)),
+            _ => Vec::new(),
+        };
+        let all = own.iter().copied().reduce(Area::with)?;
+        let boxes = |areas: Vec<Area>| -> Vec<Rect> {
+            if areas.len() <= MOST_PIECES {
+                areas.into_iter().map(|area| self.box_of(area)).collect()
+            } else {
+                areas.into_iter().reduce(Area::with).map(|area| self.box_of(area)).into_iter().collect()
+            }
+        };
+        let on = On { own: boxes(own), beside: boxes(next) };
+        Some((self.as_kept(Repair { at: self.box_of(all).center(), change: repair.change.clone(), on: Some(on) }), letters))
+    }
+
+    /// A repair with its places as the font will have them.
+    fn as_kept(&self, repair: Repair) -> Repair {
+        let (w, h) = (f64::from(self.picture.width), f64::from(self.picture.height));
+        let step = |v: f64, size: f64| (v / size * STEPS).round() / STEPS;
+        let place = |p: Point| Point::new(step(p.x, w).clamp(-1.0, 2.0) * w, step(p.y, h).clamp(-1.0, 2.0) * h);
+        let boxes = |boxes: Vec<Rect>| -> Vec<Rect> {
+            let long = |side: f64, size: f64| step(side, size).max(1.0 / STEPS) * size;
+            boxes.into_iter().map(|b| Rect::from_center_size(place(b.center()), (long(b.width(), w), long(b.height(), h)))).collect()
+        };
+        let change = match repair.change {
+            Change::Split(to) => Change::Split(to.map(place)),
+            Change::Drag(side, to) => Change::Drag(side, place(to)),
+            Change::Add(to, name) => Change::Add(place(to), name),
+            other => other,
+        };
+        let on = repair.on.map(|on| On { own: boxes(on.own), beside: boxes(on.beside) });
+        Repair { at: place(repair.at), change, on }
+    }
+
+    /// A box drawn on the scan, on the page.
+    fn box_on_page(&self, from: Point, to: Point) -> Rect {
+        Rect::from_points(self.page.from_scan(from), self.page.from_scan(to))
+    }
+
+    /// The pieces that lie mostly in a box of the page and belong to no letter, the largest ones first.
+    fn loose_in(&self, area: Rect) -> Vec<Rect> {
+        let inside = |(x, y): (usize, usize)| area.contains(self.ink.to_page(x as f64 + 0.5, y as f64 + 0.5));
+        let mut loose: Vec<Area> = Vec::new();
+        for l in &self.lines {
+            let named: BTreeSet<usize> = (0..l.named.len()).filter_map(|k| l.pieces(k)).flat_map(|(first, last)| first..=last).collect();
+            for (_, a) in l.laid.atoms.iter().enumerate().filter(|(k, _)| !named.contains(k)) {
+                let (mut own, mut all) = (0usize, 0usize);
+                a.bits.pixels().for_each(|at| (own, all) = (own + usize::from(inside(at)), all + 1));
+                if own as f64 > MOST_OF_A_PART * all as f64 {
+                    loose.push(Area::of(&a.bits));
+                }
+            }
+        }
+        loose.sort_by_key(|a| std::cmp::Reverse((a.x1 - a.x0) * (a.y1 - a.y0)));
+        loose.truncate(MOST_PIECES);
+        loose.into_iter().map(|area| self.box_of(area)).collect()
+    }
+
+    /// The lines that change when the ink in a box that belongs to no letter becomes one, with the pieces `own` that were left over. A box
+    /// far from all lines begins a new one. Empty if there is no such ink.
+    fn with_letter(&mut self, from: Point, to: Point, name: Option<&str>, own: &[Area], capitals: f64) -> Vec<(usize, Row)> {
+        let name = name.and_then(|n| self.names.given(n));
+        let s = self;
+        // Pieces that were left over are part of the new letter now.
+        let mut of_line: BTreeMap<usize, Vec<Area>> = BTreeMap::new();
+        for &area in own {
+            if let Some(line) = s.line_of(area) {
+                of_line.entry(line).or_default().push(area);
+            }
+        }
+        let mut rows: BTreeMap<usize, Row> = BTreeMap::new();
+        for (line, areas) in of_line {
+            let Some(l) = s.lines.get(line) else { continue };
+            let (mut atoms, [place]) = gathered(&l.row.atoms, [&areas], l.least());
+            if let Some(i) = place.filter(|i| *i < atoms.len()) {
+                atoms.remove(i);
+                rows.insert(line, l.row.holding(atoms));
+            }
+        }
+        let Some(bits) = free_ink(s, s.box_on_page(from, to), &rows) else { return Vec::new() };
         let (x, top, foot) = (bits.x as f64 + bits.w as f64 / 2.0, bits.y as f64, (bits.y + bits.h) as f64);
-        let near = |l: &Lined| l.row.beside(bits.x as f64).min(l.row.beside(bits.right())).min(l.row.beside(x));
+        let near = |l: &Lined| l.beside(bits.x as f64).min(l.beside(bits.right())).min(l.beside(x));
         let covers = |l: &Lined| {
             let (middle, half) = (l.row.base.at(x) - 0.5 * l.row.x_height, 0.5 * l.row.x_height);
             foot.min(middle + half) - top.max(middle - half) > half
@@ -1044,10 +912,11 @@ impl Reading {
             let at = at.or_else(|| s.lines.iter().rposition(|l| l.block == block).map(|i| i + 1)).unwrap_or(0);
             let (mut x_height, mut base) = (s.ink.x_height, foot);
             if alone_here {
-                (x_height, base) = Alone { shapes: &self.shapes, names: &self.names, capitals: self.capitals }.size(&bits, name);
+                (x_height, base) = alone::size(&bits, name.map(|n| s.names.text(n)), capitals);
             }
             let row = Row::empty(Baseline::level(base), x_height, s.ink.joined && !alone_here);
-            s.lines.insert(at, Lined { alone: alone_here, ..Lined::new(row, word_gap, block) });
+            let reach = Some((bits.x as f64, bits.right()));
+            s.lines.insert(at, Lined { reach, added: true, ..Lined::new(row, word_gap, block, alone_here) });
             rows = std::mem::take(&mut rows).into_iter().map(|(i, r)| (if i >= at { i + 1 } else { i }, r)).collect();
             at
         });
@@ -1057,20 +926,273 @@ impl Reading {
         }
         rows.into_iter().collect()
     }
+}
+
+#[derive(Clone)]
+pub struct Reading {
+    purpose: Purpose,
+    scans: Vec<Arc<Scan>>,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        Reading::new(Kind::default())
+    }
+}
+
+impl Reading {
+    pub fn new(kind: Kind) -> Self {
+        Reading { purpose: Purpose { kind, capitals: crate::forms::USUAL_CAPITALS }, scans: Vec::new() }
+    }
+
+    /// The x-height and the height of the capitals of the font the letters are for: letters that stand alone on a page get
+    /// their size by them. Set before the first page.
+    pub fn for_font(&mut self, x_height: f64, capitals: f64) {
+        let ratio = capitals / x_height;
+        if x_height > 0.0 && (1.0..4.0).contains(&ratio) {
+            self.purpose.capitals = ratio;
+        }
+    }
+
+    pub fn kind(&self) -> Kind {
+        self.purpose.kind
+    }
+
+    /// Takes over the pages of another reading of the same kind and for the same font, after its own: pages can be read side by side.
+    pub fn append(&mut self, other: Reading) -> Result<(), Error> {
+        if other.purpose.kind != self.purpose.kind {
+            return Err(Error::BadSetting("pages of print and of handwriting are not read together"));
+        }
+        if self.scans.len() + other.scans.len() > MOST_SCANS {
+            return Err(Error::BadSetting("at most 200 pages are read together"));
+        }
+        self.scans.extend(other.scans);
+        Ok(())
+    }
+
+    pub fn scans(&self) -> usize {
+        self.scans.len()
+    }
+
+    pub fn page(&self, scan: usize) -> Option<&Page> {
+        self.scans.get(scan).map(|s| &*s.page)
+    }
+
+    /// Threshold, smallest dot and size of the type as they were found or set.
+    pub fn ink(&self, scan: usize) -> Option<&Ink> {
+        self.scans.get(scan).map(|s| &*s.ink)
+    }
+
+    pub fn settings(&self, scan: usize) -> Option<(page::Settings, ink::Settings)> {
+        self.scans.get(scan).map(|s| (s.page_settings, s.ink_settings))
+    }
+
+    /// The settings of a page that somebody made: light on dark is none when it is as it was found.
+    pub fn set_by_hand(&self, scan: usize) -> Option<(page::Settings, ink::Settings)> {
+        let s = self.scans.get(scan)?;
+        let invert = s.page_settings.invert.filter(|on| *on != page::is_light_on_dark(&s.picture));
+        Some((page::Settings { invert, ..s.page_settings }, s.ink_settings))
+    }
+
+    /// The letter a file is called after, as given to [`Reading::add_called`].
+    pub fn called(&self, scan: usize) -> Option<&str> {
+        self.scans.get(scan)?.called.as_deref()
+    }
+
+    pub fn repairs(&self, scan: usize) -> &[Repair] {
+        self.scans.get(scan).map_or(&[], |s| &s.repairs)
+    }
+
+    /// Reads a page and returns its number.
+    pub fn add(&mut self, picture: Picture, page: page::Settings, ink: ink::Settings, cancel: &dyn Fn() -> bool) -> Result<usize, Error> {
+        self.add_called(picture, None, page, ink, cancel)
+    }
+
+    /// As [`Reading::add`], for a file called after a letter: the only letter on the page has that name.
+    pub fn add_called(
+        &mut self,
+        picture: Picture,
+        called: Option<&str>,
+        page: page::Settings,
+        ink: ink::Settings,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<usize, Error> {
+        if self.scans.len() >= MOST_SCANS {
+            return Err(Error::BadSetting("at most 200 pages are read together"));
+        }
+        let picture = Arc::new(picture);
+        let page = page::Settings { invert: Some(page.invert.unwrap_or_else(|| page::is_light_on_dark(&picture))), ..page };
+        let straight = Arc::new(progress::part(0.0, 0.3, || page::page(&picture, &page, cancel))?);
+        let mut scan = progress::part(0.3, 0.8, || read(picture, (page, ink), straight, self.purpose, cancel))?;
+        scan.called = called.map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
+        scan.begin();
+        if let (Some(name), [line], Some(at)) = (&scan.called, scan.lines.as_slice(), scan.middle(0))
+            && line.alone
+        {
+            scan.typed.push(Typed { at, text: name.clone(), held: None });
+        }
+        progress::part(0.8, 1.0, || scan.lay_anew(self.purpose, cancel))?;
+        self.scans.push(Arc::new(scan));
+        Ok(self.scans.len() - 1)
+    }
+
+    pub fn remove(&mut self, scan: usize) {
+        if scan < self.scans.len() {
+            self.scans.remove(scan);
+        }
+    }
+
+    /// Changes a page. On an error nothing changes.
+    fn change<T>(&mut self, scan: usize, none: T, change: impl FnOnce(&mut Scan, Purpose) -> Result<T, Error>) -> Result<T, Error> {
+        let Some(s) = self.scans.get_mut(scan) else { return Ok(none) };
+        let mut next = (**s).clone();
+        let out = change(&mut next, self.purpose)?;
+        *s = Arc::new(next);
+        Ok(out)
+    }
+
+    /// Sets what a page is read with. On an error nothing changes.
+    pub fn set(&mut self, scan: usize, page: page::Settings, ink: ink::Settings, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
+        self.change(scan, (), |s, purpose| {
+            if (s.page_settings, s.ink_settings) == (page, ink) {
+                return Ok(());
+            }
+            // The angle of a page of single letters wasn't looked for.
+            let straight = if s.page_settings == page && !s.ink.alone {
+                s.page.clone()
+            } else {
+                Arc::new(progress::part(0.0, 0.3, || page::page(&s.picture, &page, cancel))?)
+            };
+            progress::part(0.3, 1.0, || s.read_again((page, ink), straight, purpose, cancel))
+        })
+    }
+
+    /// Print or handwriting, for all pages. On an error nothing changes.
+    pub fn set_kind(&mut self, kind: Kind, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
+        if kind == self.purpose.kind {
+            return Ok(());
+        }
+        let mut next = self.clone();
+        next.purpose.kind = kind;
+        let all = next.scans.len() as f64;
+        for i in 0..next.scans.len() {
+            let again = |s: &mut Scan, purpose: Purpose| s.read_again((s.page_settings, s.ink_settings), s.page.clone(), purpose, cancel);
+            progress::part(i as f64 / all, (i + 1) as f64 / all, || next.change(i, (), again))?;
+        }
+        *self = next;
+        Ok(())
+    }
+
+    /// The place by which a line of `scan` is found again, on its baseline, in pixels of the scan.
+    pub fn middle(&self, scan: usize, line: usize) -> Option<Point> {
+        self.scans.get(scan)?.middle(line)
+    }
+
+    /// The line at a place, as [`Reading::middle`] gives it.
+    pub fn line_at(&self, scan: usize, at: Point) -> Option<usize> {
+        self.scans.get(scan)?.line_at(at)
+    }
+
+    /// Does again what was done with a page that was just added. On an error nothing changes.
+    pub fn restore(&mut self, scan: usize, before: &Before, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
+        self.change(scan, (), |s, purpose| {
+            let typed = |said: &Said| {
+                let text = said_text(&said.text)?;
+                Some(Typed { at: said.at, text, held: said.joined.as_deref().map(Runs::new) })
+            };
+            s.typed = before.said.iter().filter_map(typed).collect();
+            s.repairs.clone_from(&before.repairs);
+            s.make_anew(purpose, cancel)
+        })
+    }
+
+    /// What a line says; `None` or an empty text takes it back. Returns the number of the line then, which can be another one: the
+    /// order of columns goes by the direction of the text.
+    pub fn type_line(&mut self, scan: usize, line: usize, text: Option<&str>, cancel: &dyn Fn() -> bool) -> Result<usize, Error> {
+        self.change(scan, line, |s, purpose| {
+            let Some(at) = s.middle(line) else { return Ok(line) };
+            s.say(vec![(line, text.and_then(said_text))]);
+            s.lay_anew(purpose, cancel)?;
+            Ok(s.line_at(at).unwrap_or(line))
+        })
+    }
+
+    /// Text for a whole page: with the page's line breaks, or running text, which is broken where it fits. Lines typed before are typed
+    /// over; a line that gets nothing keeps what it says. Returns how many lines got text.
+    pub fn paste(&mut self, scan: usize, text: &str, cancel: &dyn Fn() -> bool) -> Result<usize, Error> {
+        self.tell(scan, Some(text), &[], cancel)
+    }
+
+    /// As [`Reading::paste`], and after it the text of single lines, by their numbers in [`Reading::lines`] as they are now; an empty one
+    /// takes it back. An error for a number that no line has.
+    pub fn tell(&mut self, scan: usize, text: Option<&str>, lines: &[(usize, &str)], cancel: &dyn Fn() -> bool) -> Result<usize, Error> {
+        self.change(scan, 0, |s, purpose| {
+            // A later one for the same line counts.
+            let mut told: BTreeMap<usize, Option<String>> = BTreeMap::new();
+            for &(line, text) in lines {
+                if line >= s.lines.len() {
+                    return Err(Error::BadSetting("`lines` has a number that no line of the page has"));
+                }
+                told.insert(line, said_text(text));
+            }
+            if let Some(text) = text {
+                for (line, share) in s.shared(text, cancel)? {
+                    told.entry(line).or_insert(Some(share));
+                }
+            }
+            let count = told.values().flatten().count();
+            s.say(told);
+            s.lay_anew(purpose, cancel)?;
+            Ok(count)
+        })
+    }
+
+    /// Changes one letter or adds one. Returns whether there was something to change.
+    pub fn repair(&mut self, scan: usize, repair: Repair, cancel: &dyn Fn() -> bool) -> Result<bool, Error> {
+        let Some(s) = self.scans.get_mut(scan) else { return Ok(false) };
+        let mut next = (**s).clone();
+        let done = next.repair(&repair, self.purpose, cancel)?;
+        if done {
+            *s = Arc::new(next);
+        }
+        Ok(done)
+    }
+
+    /// What was typed for lines that are not there with the settings of the page. It is kept for when they are.
+    pub fn unplaced(&self, scan: usize) -> Vec<Said> {
+        let Some(s) = self.scans.get(scan) else { return Vec::new() };
+        let given: BTreeSet<usize> = s.lines.iter().filter_map(|l| l.typed).collect();
+        let said = |t: &Typed| Said { at: t.at, text: t.text.clone(), joined: t.held.as_ref().map(Runs::list) };
+        s.typed.iter().enumerate().filter(|(n, _)| !given.contains(n)).map(|(_, t)| said(t)).collect()
+    }
 
     pub fn lines(&self, scan: usize) -> Vec<Line> {
         let Some(s) = self.scans.get(scan) else { return Vec::new() };
         s.lines
             .iter()
-            .map(|l| Line {
-                letters: l.letters.clone(),
-                typed: l.typed.clone(),
-                missing: l.missing.clone(),
-                x_height: l.row.x_height / s.ink.scale,
-                text: text_of(&l.letters),
-                joined: l.joined(),
+            .enumerate()
+            .map(|(n, l)| {
+                let typed = s.text_of(n);
+                Line {
+                    letters: l.letters.clone(),
+                    typed: typed.map(|typed| typed.text.clone()),
+                    missing: (*l.missing).clone(),
+                    left: l.left.clone(),
+                    bounds: l.row.atoms.iter().map(|a| around(&s.ink, &a.bits)).reduce(|a, b| a.union(b)).unwrap_or_default(),
+                    base: l.extent().map_or(0.0, |(x0, x1)| s.ink.to_page((x0 + x1) / 2.0, l.row.base.at((x0 + x1) / 2.0)).y),
+                    x_height: l.laid.x_height / s.ink.scale,
+                    text: text_of(&l.letters),
+                    joined: typed
+                        .and_then(|typed| typed.held.as_ref())
+                        .map(|_| l.named.iter().filter(|n| !n.stuck).filter_map(|n| n.chars).filter(|(_, count)| *count > 1).collect()),
+                }
             })
             .collect()
+    }
+
+    /// One letter of [`Reading::lines`].
+    pub fn letter(&self, (scan, line, letter): Place) -> Option<&Letter> {
+        self.scans.get(scan)?.lines.get(line)?.letters.get(letter)
     }
 
     /// Every place of every name, in the order of the pages. What has the same name but another drawing is named apart, as
@@ -1087,15 +1209,15 @@ impl Reading {
     pub(crate) fn rows(&self) -> impl Iterator<Item = (usize, usize, &[Letter], f64)> {
         let of = |(s, scan)| -> Vec<(usize, usize, &[Letter], f64)> {
             let scan: &Scan = scan;
-            scan.lines.iter().enumerate().map(|(l, line)| (s, l, line.letters.as_slice(), line.row.x_height / scan.ink.scale)).collect()
+            scan.lines.iter().enumerate().map(|(l, line)| (s, l, line.letters.as_slice(), line.laid.x_height / scan.ink.scale)).collect()
         };
-        self.scans.iter().enumerate().flat_map(of)
+        self.scans.iter().map(|s| &**s).enumerate().flat_map(of)
     }
 
     /// The x-height, in pixels, that most letters have: examples of all pages are brought to it.
     pub fn x_height(&self) -> f64 {
         let mut all: Vec<f64> =
-            self.scans.iter().flat_map(|s| s.lines.iter().flat_map(|l| std::iter::repeat_n(l.row.x_height / s.ink.scale, l.named.len()))).collect();
+            self.scans.iter().flat_map(|s| s.lines.iter().flat_map(|l| std::iter::repeat_n(l.laid.x_height / s.ink.scale, l.named.len()))).collect();
         all.sort_by(f64::total_cmp);
         all.get(all.len() / 2).copied().unwrap_or(1.0)
     }
@@ -1129,9 +1251,9 @@ impl Reading {
         let s = self.scans.get(scan).ok_or(Error::Empty)?;
         let l = s.lines.get(line).ok_or(Error::Empty)?;
         let seen = l.letters.get(letter).ok_or(Error::Empty)?;
-        let c = l.named.get(letter).and_then(|named| l.row.candidates.get(named.candidate)).ok_or(Error::Empty)?;
+        let c = l.named.get(letter).and_then(|named| l.laid.candidates.get(named.candidate)).ok_or(Error::Empty)?;
         let region = Region::of(s, l, c);
-        let mask = match region.outline(l.row.x_height, cancel) {
+        let mask = match region.outline(l.laid.x_height, cancel) {
             Err(Error::Cancelled) => return Err(Error::Cancelled),
             Ok(mask) if !mask.elements().is_empty() => {
                 // The rows of joined writing are slid on the work page.
@@ -1140,7 +1262,7 @@ impl Reading {
                 Affine::new([by, 0.0, -lean * by, by, 0.0, 0.0]) * on_work * mask
             }
             // Without a mask the whole page would show.
-            _ => seen.bounds.inflate(SOFT * l.row.x_height / s.ink.scale, SOFT * l.row.x_height / s.ink.scale).to_path(0.1),
+            _ => seen.bounds.inflate(SOFT * l.laid.x_height / s.ink.scale, SOFT * l.laid.x_height / s.ink.scale).to_path(0.1),
         };
         let pivot = s.page.to_scan(seen.bounds.center());
         Ok(Behind { scan, pivot, place: cut.from_page * adjust::from_page(&s.page, pivot).inverse(), mask: cut.from_page * mask })
@@ -1152,9 +1274,9 @@ impl Reading {
         let l = s.lines.get(line).ok_or(Error::Empty)?;
         let named = l.named.get(letter).ok_or(Error::Empty)?;
         let seen = l.letters.get(letter).ok_or(Error::Empty)?;
-        let c = l.row.candidates.get(named.candidate).ok_or(Error::Empty)?;
+        let c = l.laid.candidates.get(named.candidate).ok_or(Error::Empty)?;
         // A line of capitals alone was measured by them.
-        let own_x = l.row.x_height / s.ink.scale / crate::forms::Sizes::of(self).stretch(&l.letters);
+        let own_x = l.laid.x_height / s.ink.scale / crate::forms::Sizes::of(self).stretch(&l.letters);
         if !(x_height.is_finite() && (2.0..=4000.0).contains(&x_height)) {
             return Err(Error::BadSetting("the x-height in pixels must be from 2 to 4000"));
         }
@@ -1207,6 +1329,164 @@ impl Reading {
     }
 }
 
+impl Scan {
+    /// Types over lines, or takes back what they say.
+    fn say(&mut self, lines: impl IntoIterator<Item = (usize, Option<String>)>) {
+        let (mut which, mut new) = (BTreeSet::new(), Vec::new());
+        for (line, text) in lines {
+            let Some(at) = self.middle(line) else { continue };
+            which.insert(line);
+            new.extend(text.map(|text| Typed { at, text, held: None }));
+        }
+        // A text that was for such a line with other settings of the page goes, too.
+        let given: BTreeMap<usize, usize> = self.lines.iter().enumerate().filter_map(|(line, l)| Some((l.typed?, line))).collect();
+        let of = |(n, typed): (usize, &Typed)| given.get(&n).copied().or_else(|| self.line_at(typed.at));
+        let keeps: Vec<bool> = self.typed.iter().enumerate().map(|typed| of(typed).is_none_or(|line| !which.contains(&line))).collect();
+        let mut keeps = keeps.into_iter();
+        self.typed.retain(|_| keeps.next().unwrap_or(true));
+        self.typed.extend(new);
+    }
+
+    /// The text of a page shared out among its lines; those that get none are left out.
+    fn shared(&self, text: &str, cancel: &dyn Fn() -> bool) -> Result<Vec<(usize, String)>, Error> {
+        let text: String = text.chars().take(1 << 18).collect();
+        let leftward = names::reads_leftward(&text);
+        let mut order: Vec<usize> = (0..self.lines.len()).collect();
+        order.sort_by_key(|i| self.lines.get(*i).map_or(0, |l| l.block[usize::from(leftward)]));
+        let slot = |l: &Lined| {
+            let (x0, x1) = l.row.extent().unwrap_or_default();
+            let mut words = l.row.words(l.word_gap);
+            if leftward {
+                words.reverse();
+            }
+            Slot { width: (x1 - x0) / l.row.x_height, words }
+        };
+        let shares = if self.ink.alone {
+            names::share_out_alone(&text, order.len())
+        } else {
+            names::share_out(&text, &order.iter().filter_map(|i| self.lines.get(*i)).map(slot).collect::<Vec<_>>(), cancel)?
+        };
+        Ok(order.into_iter().zip(shares).filter_map(|(line, share)| Some((line, said_text(&share?)?))).collect())
+    }
+
+    fn read_again(
+        &mut self,
+        settings: (page::Settings, ink::Settings),
+        straight: Arc<Page>,
+        purpose: Purpose,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<(), Error> {
+        let next = progress::part(0.0, 0.7, || read(self.picture.clone(), settings, straight, purpose, cancel))?;
+        *self = Scan { called: self.called.take(), typed: std::mem::take(&mut self.typed), repairs: std::mem::take(&mut self.repairs), ..next };
+        progress::part(0.7, 1.0, || self.make_anew(purpose, cancel))
+    }
+}
+
+/// Finds the lines of a page.
+fn read(
+    picture: Arc<Picture>,
+    (page_settings, ink_settings): (page::Settings, ink::Settings),
+    mut page: Arc<Page>,
+    Purpose { kind, .. }: Purpose,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Scan, Error> {
+    let mut ink = progress::part(0.0, 0.3, || ink::ink(&page, kind, &ink_settings, cancel))?;
+    let angle = page_settings.angle.unwrap_or(0.0);
+    if ink.alone && ((page.angle - angle).abs() > 1e-6 || page.tilt != (0.0, 0.0)) {
+        // Only lines of text show how far a page is turned and tilted: the slant of a letter is its own, and so are the
+        // sides of an A.
+        page = Arc::new(page::page(&picture, &page::Settings { angle: Some(angle), keep_tilt: true, ..page_settings }, cancel)?);
+        ink = ink::ink(&page, kind, &ink_settings, cancel)?;
+    }
+    let stroke = stroke(&ink);
+    let (mut rows, mut order) = (Vec::new(), Vec::new());
+    if ink.alone {
+        (rows, order) = letters_alone(&ink);
+    }
+    for line in if ink.alone { Vec::new() } else { lines(&ink, kind == Kind::Handwriting) } {
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
+        let row = Row::new(&ink, &line, stroke, kind == Kind::Handwriting);
+        if !row.atoms.is_empty() {
+            rows.push(row);
+            order.push(line.block);
+        }
+    }
+    if rows.is_empty() {
+        return Err(Error::NoText);
+    }
+    let gaps = names::word_gaps(&rows.iter().collect::<Vec<_>>());
+    let found = Arc::new(rows.into_iter().zip(gaps).zip(order).map(|((row, gap), block)| Lined::new(row, gap, block, ink.alone)).collect());
+    Ok(Scan {
+        picture,
+        page_settings,
+        ink_settings,
+        page,
+        ink: Arc::new(ink),
+        called: None,
+        names: Names::default(),
+        made: Arc::clone(&found),
+        found,
+        typed: Vec::new(),
+        repairs: Vec::new(),
+        lines: Vec::new(),
+    })
+}
+
+/// The letters of a page without a line of text, each a row of its own, with their places in the order of reading. Each is as high as
+/// an x until it has a name.
+fn letters_alone(ink: &Ink) -> (Vec<Row>, Vec<[usize; 2]>) {
+    let mut all: Vec<Bits> = ink::alone(ink).iter().filter_map(|parts| Bits::of_all(ink, parts)).collect();
+    // Side by side when the middle of one is within the height of the other.
+    all.sort_by_key(|b| b.y + b.h / 2);
+    let mut bands: Vec<Vec<Bits>> = Vec::new();
+    for b in all {
+        let middle = b.y + b.h / 2;
+        match bands.last_mut().filter(|band| band.first().is_some_and(|f| (f.y..f.y + f.h).contains(&middle))) {
+            Some(band) => band.push(b),
+            None => bands.push(vec![b]),
+        }
+    }
+    let (mut rows, mut order) = (Vec::new(), Vec::new());
+    for mut band in bands {
+        band.sort_by_key(|b| b.x);
+        let (from, count) = (rows.len(), band.len());
+        for (i, bits) in band.into_iter().enumerate() {
+            let (x_height, base) = alone::size(&bits, None, crate::forms::USUAL_CAPITALS);
+            rows.push(Row::alone(Baseline::level(base), x_height, Atom::made(bits, None, None)));
+            order.push([from + i, from + count - 1 - i]);
+        }
+    }
+    (rows, order)
+}
+
+/// What is kept of a text that was typed for a line; `None` without a character.
+fn said_text(text: &str) -> Option<String> {
+    Some(text.trim()).filter(|text| !text.is_empty()).map(|text| text.chars().take(4 * names::MOST_TYPED).collect())
+}
+
+/// The box around ink, in pixels of the page.
+fn around(ink: &Ink, b: &Bits) -> Rect {
+    // Rows may be slid against each other: the ends of each row count.
+    let mut bounds: Option<Rect> = None;
+    for (y, line) in b.v.chunks(b.w.max(1)).enumerate() {
+        let (Some(from), Some(to)) = (line.iter().position(|v| *v), line.iter().rposition(|v| *v)) else { continue };
+        let y = (b.y + y) as f64;
+        let (p, q) = (ink.to_page((b.x + from) as f64, y), ink.to_page((b.x + to + 1) as f64, y));
+        let row = Rect::new(p.x, p.y, q.x, p.y + 1.0 / ink.scale);
+        bounds = Some(bounds.map_or(row, |b| b.union(row)));
+    }
+    bounds.unwrap_or_default()
+}
+
+/// The ink of a line that belongs to no letter, without specks.
+fn left_over(ink: &Ink, l: &Lined) -> Vec<Rect> {
+    let taken: BTreeSet<usize> = (0..l.named.len()).filter_map(|k| l.pieces(k)).flat_map(|(first, last)| first..=last).collect();
+    let large = |a: &Atom| a.bits.w.max(a.bits.h) as f64 > SPECK * l.laid.x_height;
+    l.laid.atoms.iter().enumerate().filter(|(i, a)| !taken.contains(i) && large(a)).map(|(_, a)| around(ink, &a.bits)).collect()
+}
+
 /// What belongs to a letter, on the work page: all that is nearer to its ink than to that of its neighbors, within reach.
 struct Region {
     /// The top left of the area in which it lies.
@@ -1220,8 +1500,8 @@ struct Region {
 impl Region {
     fn of(s: &Scan, l: &Lined, c: &Candidate) -> Region {
         // The ink of the letter and of all others around it.
-        let atoms = l.row.atoms.get(c.first..=c.last).unwrap_or_default();
-        let reach = SOFT * l.row.x_height;
+        let atoms = l.laid.atoms.get(c.first..=c.last).unwrap_or_default();
+        let reach = SOFT * l.laid.x_height;
         let pad = reach.ceil() as usize + 2;
         let x0 = atoms.iter().map(|a| a.bits.x).min().unwrap_or(0).saturating_sub(pad);
         let y0 = atoms.iter().map(|a| a.bits.y).min().unwrap_or(0).saturating_sub(pad);
@@ -1282,64 +1562,57 @@ impl Region {
     }
 }
 
-/// The row of a letter that stands alone, with the size of the letter `name`, or of its own name.
-fn sized(sizes: &Alone, row: &Row, name: Option<u32>) -> Option<Row> {
-    let [atom] = row.atoms.as_slice() else { return None };
-    let (x_height, base) = sizes.size(&atom.bits, name.or(atom.name));
-    Some(Row::alone(Baseline::level(base), x_height, atom.clone()))
-}
-
-fn alone(sizes: &Alone, bits: Bits, name: Option<u32>, marked: bool) -> Row {
-    let (x_height, base) = sizes.size(&bits, name);
-    Row::alone(Baseline::level(base), x_height, Atom { marked, ..Atom::made(bits, None, name) })
-}
-
-/// The ink in a box, given in pixels of the page, that belongs to no letter, and the pieces of
-/// lines that it takes with it. Parts of the ink that lie mostly in the box come whole.
-fn free_ink(s: &Scan, area: Rect) -> Option<(Bits, Vec<(usize, usize)>)> {
+/// The ink in a box, given in pixels of the page, that no line has; `rows` go before the lines with their numbers. Parts of the ink that
+/// lie mostly in the box come whole.
+fn free_ink(s: &Scan, area: Rect, rows: &BTreeMap<usize, Row>) -> Option<Bits> {
     let (ink, wide) = (&s.ink, s.ink.w.max(1));
     let inside = |x: usize, y: usize| area.contains(ink.to_page(x as f64 + 0.5, y as f64 + 0.5));
-    // Ink of letters, and the pieces without a name that lie mostly in the box.
-    let mut taken = vec![false; ink.labels.len()];
-    let mut loose = Vec::new();
+    let label = |x: usize, y: usize| ink.labels.get(y * wide + x).copied().unwrap_or(0);
+    let clear = |from: f64, to: f64, most: usize| (from.floor() - 1.0).max(0.0) as usize..((to.ceil() + 2.0).max(0.0) as usize).min(most);
+    // The parts of the ink in the box, and the area that has all of their ink.
+    let mut parts: BTreeSet<u32> = BTreeSet::new();
+    for y in clear(area.y0 * ink.scale, area.y1 * ink.scale, ink.h) {
+        let [from, to] = [area.x0, area.x1].map(|x| ink.from_page(Point::new(x, (y as f64 + 0.5) / ink.scale)).0);
+        parts.extend(clear(from, to, ink.w).filter(|x| inside(*x, y)).map(|x| label(x, y)).filter(|l| *l > 0));
+    }
+    let spans = ink.spans();
+    let own = parts.iter().filter_map(|l| spans.get(*l as usize - 1)).map(|s| Area { x0: s[0], y0: s[2], x1: s[1] + 1, y1: s[3] + 1 });
+    let all = own.reduce(Area::with)?;
+    let (w, h) = (all.x1 - all.x0, all.y1 - all.y0);
+    let mut taken = vec![false; w * h];
     for (i, l) in s.lines.iter().enumerate() {
-        let named: BTreeSet<usize> = l.named.iter().filter_map(|n| l.row.candidates.get(n.candidate)).flat_map(|c| c.first..=c.last).collect();
-        for (k, a) in l.row.atoms.iter().enumerate() {
-            let count = a.bits.pixels().filter(|&(x, y)| inside(x, y)).count();
-            if !named.contains(&k) && count as f64 > MOST_OF_A_PART * a.bits.pixels().count() as f64 {
-                loose.push((i, k));
-                continue;
-            }
-            for (x, y) in a.bits.pixels() {
-                if let Some(t) = taken.get_mut(y * wide + x) {
+        for a in rows.get(&i).unwrap_or(&l.row).atoms.iter().filter(|a| {
+            let b = &a.bits;
+            b.x < all.x1 && b.y < all.y1 && b.x + b.w > all.x0 && b.y + b.h > all.y0
+        }) {
+            for (x, y) in a.bits.pixels().filter(|(x, y)| (all.x0..all.x1).contains(x) && (all.y0..all.y1).contains(y)) {
+                if let Some(t) = taken.get_mut((y - all.y0) * w + x - all.x0) {
                     *t = true;
                 }
             }
         }
     }
+    let places = taken.iter().enumerate().filter(|(_, t)| !**t).map(|(i, _)| (all.x0 + i % w, all.y0 + i / w));
+    let free: Vec<(u32, usize, usize)> = places.map(|(x, y)| (label(x, y), x, y)).filter(|(l, ..)| parts.contains(l)).collect();
     // For each part of the ink its free pixels, in the box and in all.
-    let free = || ink.labels.iter().zip(&taken).enumerate().filter(|(_, (l, t))| **l > 0 && !**t).map(|(i, (l, _))| (*l, i % wide, i / wide));
     let mut counts: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
-    for (l, ..) in free().filter(|&(_, x, y)| inside(x, y)) {
-        counts.entry(l).or_default().0 += 1;
-    }
-    for (l, ..) in free() {
-        if let Some(c) = counts.get_mut(&l) {
-            c.1 += 1;
-        }
+    for &(l, x, y) in &free {
+        let c = counts.entry(l).or_default();
+        *c = (c.0 + usize::from(inside(x, y)), c.1 + 1);
     }
     let dot = (ink.smallest_dot * ink.scale).powi(2) * std::f64::consts::FRAC_PI_4;
-    let largest = counts.values().map(|c| c.0).max()?;
-    counts.retain(|_, c| c.0 as f64 >= dot || c.0 == largest);
+    let largest = counts.values().map(|c| c.0).max().filter(|most| *most > 0)?;
+    counts.retain(|_, c| c.0 > 0 && (c.0 as f64 >= dot || c.0 == largest));
     let whole = |l: u32| counts.get(&l).map(|c| c.0 as f64 > MOST_OF_A_PART * c.1 as f64);
-    let pixels: Vec<(usize, usize)> = free().filter(|&(l, x, y)| whole(l).is_some_and(|w| w || inside(x, y))).map(|(_, x, y)| (x, y)).collect();
-    Some((Bits::from_pixels(&pixels)?, loose))
+    let pixels: Vec<(usize, usize)> =
+        free.iter().filter(|&&(l, x, y)| whole(l).is_some_and(|w| w || inside(x, y))).map(|&(_, x, y)| (x, y)).collect();
+    Bits::from_pixels(&pixels)
 }
 
-/// Whether most of some texts run to the left; `None` without a letter.
-fn most_leftward<'a>(texts: impl Iterator<Item = &'a str>) -> Option<bool> {
+/// Whether most of some texts run to the left.
+fn most_leftward<'a>(texts: impl Iterator<Item = &'a str>) -> bool {
     let votes: Vec<bool> = texts.filter(|t| t.chars().any(char::is_alphabetic)).map(names::reads_leftward).collect();
-    (!votes.is_empty()).then(|| 2 * votes.iter().filter(|v| **v).count() > votes.len())
+    2 * votes.iter().filter(|v| **v).count() > votes.len()
 }
 
 /// `bounds`, measured in the ink of a small picture, on the page itself: a letter that stands alone is many times larger there.
@@ -1362,7 +1635,7 @@ fn measured(ink: &Ink, page: &Picture, bounds: Rect) -> Rect {
 
 /// The letters of a line as others see them.
 fn letters(ink: &Ink, page: &Picture, l: &Lined, names: &Names) -> Vec<Letter> {
-    let row = &l.row;
+    let row = &l.laid;
     // The pieces of the last two letters: the one before may reach over the last.
     let mut before: [&[Atom]; 2] = [&[], &[]];
     l.named
@@ -1370,18 +1643,7 @@ fn letters(ink: &Ink, page: &Picture, l: &Lined, names: &Names) -> Vec<Letter> {
         .filter_map(|n| {
             let c = row.candidates.get(n.candidate)?;
             let atoms = row.atoms.get(c.first..=c.last)?;
-            let mut bounds: Option<Rect> = None;
-            for a in atoms {
-                let b = &a.bits;
-                // Rows may be slid against each other: the ends of each row count.
-                for (y, line) in b.v.chunks(b.w.max(1)).enumerate() {
-                    let (Some(from), Some(to)) = (line.iter().position(|v| *v), line.iter().rposition(|v| *v)) else { continue };
-                    let y = (b.y + y) as f64;
-                    let (p, q) = (ink.to_page((b.x + from) as f64, y), ink.to_page((b.x + to + 1) as f64, y));
-                    let r = Rect::new(p.x, p.y, q.x, p.y + 1.0 / ink.scale);
-                    bounds = Some(bounds.map_or(r, |b| b.union(r)));
-                }
-            }
+            let bounds = atoms.iter().map(|a| around(ink, &a.bits)).reduce(|a, b| a.union(b));
             let bounds = if l.alone { measured(ink, page, bounds?) } else { bounds? };
             let foot = atoms.first().and_then(|a| a.foot).unwrap_or_else(|| row.base.at((c.x0 + c.x1) / 2.0));
             let base = ink.to_page(0.0, foot).y;
@@ -1393,6 +1655,7 @@ fn letters(ink: &Ink, page: &Picture, l: &Lined, names: &Names) -> Vec<Letter> {
             Some(Letter {
                 name: if n.name == u32::MAX { String::new() } else { names.text(n.name).to_string() },
                 doubt: n.doubt,
+                stuck: n.stuck,
                 bounds,
                 anchor: Point::new((bounds.x0 + bounds.x1) / 2.0, base),
                 left_cut: cut(c.first),
@@ -1448,18 +1711,23 @@ mod tests {
     const LINES: [&str; 6] =
         ["ould no nun pod", "zoo colon hold un", "pond lunch cold", "no hound could plunch", "cloud zolph undu", "hold on no cold pool"];
 
-    /// The lines turned by 1.5 degrees, on paper that darkens to one side.
     fn page() -> Picture {
+        page_with(&[])
+    }
+
+    /// The lines turned by 1.5 degrees, on paper that darkens to one side. The letters `touching`, by line and character, touch the next.
+    fn page_with(touching: &[(usize, usize)]) -> Picture {
         const UNIT: f64 = 7.0;
         let (w, h) = (900usize, 640usize);
         let mut boxes = Vec::new();
         for (row, line) in LINES.iter().enumerate() {
             let (mut x, base) = (60.0, 100.0 + 90.0 * row as f64);
-            for c in line.chars() {
+            for (k, c) in line.chars().enumerate() {
                 let own = strokes(c);
                 let wide = own.iter().map(|b| b.2).fold(0.0, f64::max);
                 boxes.extend(own.into_iter().map(|b| (x + b.0 * UNIT, base - b.3 * UNIT, x + b.2 * UNIT, base - b.1 * UNIT)));
-                x += if wide == 0.0 { 3.0 * UNIT } else { (wide + 1.0) * UNIT };
+                let gap = if touching.contains(&(row, k)) { 0.0 } else { 1.0 };
+                x += if wide == 0.0 { 3.0 * UNIT } else { (wide + gap) * UNIT };
             }
         }
         let (sin, cos) = 1.5f64.to_radians().sin_cos();
@@ -1472,14 +1740,52 @@ mod tests {
         Picture::new(w as u32, h as u32, ink.collect()).unwrap()
     }
 
-    fn with_letters() -> Reading {
+    fn read(picture: Picture) -> Reading {
         let mut r = Reading::new(Kind::Print);
-        let letters = ["n", "u", "o", "c", "z", "h", "d", "l", "p"].map(|name| {
-            let own = strokes(name.chars().next().unwrap());
-            (name, own.into_iter().map(|b| glyphcraft_geom::Shape::to_path(&Rect::new(b.0, b.1, b.2, b.3), 0.1)).collect())
-        });
-        assert_eq!(r.compare_with(0, 4.0, letters), 9);
+        r.add(picture, Default::default(), Default::default(), GO_ON).unwrap();
         r
+    }
+
+    fn texts(r: &Reading) -> Vec<String> {
+        r.lines(0).iter().map(|l| l.text.clone()).collect()
+    }
+
+    fn names(r: &Reading, line: usize) -> Vec<String> {
+        r.lines(0)[line].letters.iter().map(|l| l.name.clone()).collect()
+    }
+
+    /// Every letter with its box.
+    fn letters_of(r: &Reading) -> Vec<(String, Rect, bool)> {
+        r.lines(0).iter().flat_map(|l| l.letters.iter().map(|l| (l.name.clone(), l.bounds, l.stuck)).collect::<Vec<_>>()).collect()
+    }
+
+    /// The place of a letter in the scan.
+    fn place(r: &Reading, line: usize, name: &str) -> Point {
+        let at = r.lines(0)[line].letters.iter().find(|l| l.name == name).unwrap().bounds.center();
+        r.page(0).unwrap().to_scan(at)
+    }
+
+    /// The page opened again with what was done on it.
+    fn again(r: &Reading, picture: Picture) -> Reading {
+        let mut out = Reading::new(r.kind());
+        let (page, ink) = r.settings(0).unwrap();
+        out.add(picture, page, ink, GO_ON).unwrap();
+        let said = |(k, line): (usize, &Line)| Some(Said { at: r.middle(0, k)?, text: line.typed.clone()?, joined: line.joined.clone() });
+        let said = r.lines(0).iter().enumerate().filter_map(said).collect();
+        out.restore(0, &Before { said, repairs: r.repairs(0).to_vec() }, GO_ON).unwrap();
+        out
+    }
+
+    /// If this breaks, text pasted without line breaks gives letters the names of letters in other lines.
+    #[test]
+    fn running_text_finds_its_lines() {
+        let typed = |r: &Reading| r.lines(0).iter().map(|l| l.typed.clone().unwrap_or_default()).collect::<Vec<_>>();
+        let text = LINES.join(" ");
+        for text in [text.clone(), format!("{text} and what the book says on the next pages of it")] {
+            let mut r = read(page());
+            r.paste(0, &text, GO_ON).unwrap();
+            assert_eq!(typed(&r), LINES, "{text}");
+        }
     }
 
     /// If this breaks, the scan behind a letter lies beside its outline, or shows a piece of the next letter.
@@ -1489,9 +1795,9 @@ mod tests {
         let pixels = picture.ink.iter().flat_map(|ink| [255 - ink, 255 - ink, 255 - ink, 255]).collect();
         let scan = adjust::Scan::new(picture.width, picture.height, pixels).unwrap();
         for kind in [Kind::Print, Kind::Handwriting] {
-            let mut r = with_letters();
-            r.kind = kind;
+            let mut r = Reading::new(kind);
             r.add(picture.clone(), Default::default(), Default::default(), GO_ON).unwrap();
+            r.paste(0, &LINES.join("\n"), GO_ON).unwrap();
             let print = kind == Kind::Print;
             for name in ["n", "d", "p"] {
                 let examples = if print { Vec::new() } else { r.examples()[name][..1].to_vec() };
@@ -1518,58 +1824,40 @@ mod tests {
         }
     }
 
+    /// If this breaks, a page that is opened again offers other glyphs than those that were added from it, or what somebody did on it is lost.
     #[test]
-    fn a_known_page_is_read_and_changes_keep_what_was_typed() {
-        let mut r = with_letters();
-        r.add(page(), Default::default(), Default::default(), GO_ON).unwrap();
-        let text = |r: &Reading| r.lines(0).iter().map(|l| l.text.clone()).collect::<Vec<_>>();
-        assert_eq!(text(&r), LINES);
-
-        // A typed line wins over what was read, and its neighbours stay.
-        r.type_line(0, 1, Some("zoo colon hold nn"));
-        assert_eq!(r.lines(0)[1].text, "zoo colon hold nn");
-        assert_eq!(r.lines(0)[2].text, LINES[2]);
-        // A letter named by hand stays named after a new angle and a new threshold.
-        let at = r.page(0).unwrap().to_scan(r.lines(0)[4].letters[0].bounds.center());
-        assert!(r.repair(0, Repair { at, change: Change::Name("K".into()) }));
-        // Ink without a letter gets one by a box, in a typed line and in another.
-        let mut added = Vec::new();
-        for (line, name) in [(1, None), (3, Some("Q".to_string()))] {
-            let b = r.lines(0)[line].letters[0].bounds.inset(4.0);
-            let [from, to] = [b.origin(), Point::new(b.x1, b.y1)].map(|p| r.page(0).unwrap().to_scan(p));
-            assert!(!r.repair(0, Repair { at: from, change: Change::Add(to, name.clone()) }), "it has a letter");
-            let at = r.page(0).unwrap().to_scan(b.center());
-            assert!(r.repair(0, Repair { at, change: Change::NotALetter }));
-            assert!(r.repair(0, Repair { at: from, change: Change::Add(to, name) }));
-            added.push(r.lines(0)[line].letters.len());
+    fn a_page_goes_by_its_text_and_its_repairs_alone() {
+        let mut r = read(page());
+        assert!(letters_of(&r).is_empty() && r.lines(0).len() == LINES.len(), "a line without text has no letters");
+        for k in [4, 1, 0, 3, 2] {
+            assert_eq!(r.type_line(0, k, Some(LINES[k]), GO_ON), Ok(k));
         }
-        assert_eq!(r.lines(0)[1].text, "zoo colon hold nn");
-        let (page, ink) = r.settings(0).unwrap();
+        assert_eq!(texts(&r)[..5], LINES[..5]);
+        assert!(r.lines(0)[5].letters.is_empty());
+        let mut pasted = read(page());
+        pasted.paste(0, &LINES[..5].join("\n"), GO_ON).unwrap();
+        assert_eq!(letters_of(&pasted), letters_of(&r), "the order of typing says nothing");
+
+        // A letter named by hand stays named after a new text, angle and threshold.
+        let at = place(&r, 4, "c");
+        assert_eq!(r.repair(0, Repair::new(at, Change::Name("K".into())), GO_ON), Ok(true));
+        // Ink without a letter gets one by a box, in a typed line and in one that is not.
+        let b = r.lines(0)[1].letters[0].bounds.inset(4.0);
+        let [from, to] = [b.origin(), Point::new(b.x1, b.y1)].map(|p| r.page(0).unwrap().to_scan(p));
+        assert_eq!(r.repair(0, Repair::new(from, Change::Add(to, None)), GO_ON), Ok(false), "it has a letter");
+        let at = place(&r, 1, "z");
+        for change in [Change::NotALetter, Change::Add(to, Some("Q".into()))] {
+            let at = if change == Change::NotALetter { at } else { from };
+            assert_eq!(r.repair(0, Repair::new(at, change), GO_ON), Ok(true));
+        }
+        r.type_line(0, 4, Some("cloud zolph undd"), GO_ON).unwrap();
+        let (page_was, ink) = r.settings(0).unwrap();
         let angle = r.page(0).unwrap().angle - 0.3;
-        r.set(0, page::Settings { angle: Some(angle), ..page }, ink::Settings { threshold: Some(0.5), ..ink }, GO_ON).unwrap();
-        assert_eq!(r.lines(0)[1].typed.as_deref(), Some("zoo colon hold nn"));
-        assert!(r.lines(0)[4].text.starts_with('K'), "{}", r.lines(0)[4].text);
-        assert!(r.lines(0)[3].text.starts_with("Qo hound"), "{}", r.lines(0)[3].text);
-        assert_eq!([1, 3].map(|l| r.lines(0)[l].letters.len()).to_vec(), added);
-        assert_eq!(r.repairs(0).len(), 5);
-
-        // The page read anew, with another letter in the font to compare with, is as it was left.
-        let mut again = with_letters();
-        let other = strokes('u').into_iter().map(|b| glyphcraft_geom::Shape::to_path(&Rect::new(b.0, b.1, b.2, b.3), 0.1)).collect();
-        again.compare_with(1, 4.0, [("v", other)]);
-        let (page_settings, ink_settings) = r.settings(0).unwrap();
-        again.add(self::page(), page_settings, ink_settings, GO_ON).unwrap();
-        let mut before = Before { repairs: r.repairs(0).to_vec(), ..Before::default() };
-        for (k, line) in r.lines(0).iter().enumerate() {
-            let said = Said { at: r.middle(0, k).unwrap(), text: line.typed.clone().unwrap_or(line.text.clone()), joined: line.joined.clone() };
-            if line.typed.is_some() { before.typed.push(said) } else { before.read.push(said) }
-        }
-        again.restore(0, &before, GO_ON).unwrap();
-        assert_eq!(text(&again), text(&r));
-        assert_eq!(again.repairs(0), r.repairs(0));
-        let boxes = |r: &Reading| r.lines(0).iter().flat_map(|l| l.letters.iter().map(|l| l.bounds).collect::<Vec<_>>()).collect::<Vec<_>>();
-        assert_eq!(boxes(&again), boxes(&r));
-        assert_eq!(again.lines(0)[1].typed, r.lines(0)[1].typed);
+        r.set(0, page::Settings { angle: Some(angle), ..page_was }, ink::Settings { threshold: Some(0.5), ..ink }, GO_ON).unwrap();
+        assert_eq!(r.lines(0)[1].typed.as_deref(), Some(LINES[1]));
+        assert_eq!([&texts(&r)[1], &texts(&r)[4]], ["Qoo colon hold un", "Kloud zolph undd"]);
+        assert_eq!(r.repairs(0).len(), 3);
+        assert_eq!(letters_of(&again(&r, page())), letters_of(&r));
 
         // Running text finds its lines, and the pieces cut out are the letters.
         r.paste(0, &LINES.join(" "), GO_ON).unwrap();
@@ -1578,54 +1866,187 @@ mod tests {
         assert!((cut.anchor.y - 0.75 * 40.0).abs() < 14.0 && (cut.type_px - 60.0).abs() < 4.0, "{:?} {}", cut.anchor, cut.type_px);
     }
 
-    /// If this breaks, a page that is opened again offers other glyphs than those that were added from it.
+    /// If this breaks, two letters become one glyph, or a glyph is half a letter.
     #[test]
-    fn letters_in_one_box_are_one_letter_again() {
-        let mut r = with_letters();
-        r.add(page(), Default::default(), Default::default(), GO_ON).unwrap();
-        let said = |r: &Reading, k: usize, joined| Said { at: r.middle(0, k).unwrap(), text: LINES[k].into(), joined };
-        let joined = |r: &Reading, k: usize| r.lines(0)[k].joined.clone();
-        let boxes = |r: &Reading| [0, 1].map(|k| r.lines(0)[k].letters.iter().map(|l| l.bounds).collect::<Vec<_>>());
-        assert_eq!([joined(&r, 0), joined(&r, 1)], [vec![], vec![]]);
-        // `no` in a line that was read, `co` in one that was typed. No font has them.
-        let before = Before { typed: vec![said(&r, 1, vec![(3, 2)])], read: vec![said(&r, 0, vec![(4, 2)])], ..Before::default() };
-        let apart = boxes(&r).map(|line| line.len());
-        r.restore(0, &before, GO_ON).unwrap();
-        assert_eq!([joined(&r, 0), joined(&r, 1)], [vec![(4, 2)], vec![(3, 2)]]);
-        assert_eq!([&r.lines(0)[0].letters[4].name, &r.lines(0)[1].letters[3].name], ["no", "co"]);
-        assert_eq!([0, 1].map(|k| r.lines(0)[k].text.clone()), [LINES[0], LINES[1]]);
-        assert_eq!(boxes(&r).map(|line| line.len() + 1), apart);
+    fn letters_that_touch_are_cut_or_shown() {
+        // `un`, `lu` and `ch`: a ligature.
+        let picture = || page_with(&[(0, 9), (3, 16), (3, 19)]);
+        let mut r = read(picture());
+        r.paste(0, &LINES.join("\n"), GO_ON).unwrap();
+        assert_eq!(texts(&r), LINES);
+        assert_eq!(names(&r, 0).concat(), "ouldnonunpod");
+        assert!(names(&r, 3).contains(&"ch".to_string()), "{:?}", names(&r, 3));
+        assert!(r.lines(0).iter().all(|l| l.left.is_empty() && l.missing.is_empty() && l.letters.iter().all(|l| !l.is_open())));
+        assert_eq!(letters_of(&again(&r, picture())), letters_of(&r));
 
-        // In a font that has one of them the letters that were apart stay so.
-        let mut again = with_letters();
-        let no = strokes('n').into_iter().chain(strokes('o').into_iter().map(|b| (b.0 + 5.0, b.1, b.2 + 5.0, b.3)));
-        let no = no.map(|b| glyphcraft_geom::Shape::to_path(&Rect::new(b.0, b.1, b.2, b.3), 0.1)).collect();
-        again.compare_with(1, 4.0, [("no", no)]);
-        again.add(page(), Default::default(), Default::default(), GO_ON).unwrap();
-        let apart = Before { typed: vec![said(&r, 1, vec![(3, 2)])], read: vec![said(&r, 0, vec![])], ..Before::default() };
-        again.restore(0, &apart, GO_ON).unwrap();
-        assert_eq!([joined(&again, 0), joined(&again, 1)], [vec![], vec![(3, 2)]]);
+        // Joined by hand they stay one letter, and so after the page is opened again.
+        let at = place(&r, 0, "u");
+        assert_eq!(r.repair(0, Repair::new(at, Change::JoinNext), GO_ON), Ok(true));
+        assert!(names(&r, 0).contains(&"ul".to_string()), "{:?}", names(&r, 0));
+        assert_eq!(letters_of(&again(&r, picture())), letters_of(&r));
+        assert_eq!(r.repair(0, Repair::new(place(&r, 0, "ul"), Change::Split(None)), GO_ON), Ok(true));
+        assert_eq!(names(&r, 0).concat(), "ouldnonunpod");
 
-        // A new angle and a change of another letter leave it; a change of its own letters does not hold them.
-        let (page, ink) = r.settings(0).unwrap();
-        r.set(0, page::Settings { angle: Some(r.page(0).unwrap().angle - 0.3), ..page }, ink, GO_ON).unwrap();
-        assert_eq!(joined(&r, 1), [(3, 2)]);
-        let repair = |r: &mut Reading, name: &str, change: Change| {
-            let at = r.lines(0)[1].letters.iter().find(|l| l.name == name).unwrap().bounds.center();
-            let at = r.page(0).unwrap().to_scan(at);
-            assert!(r.repair(0, Repair { at, change }));
-        };
-        repair(&mut r, "z", Change::NotALetter);
-        assert_eq!(joined(&r, 1), [(3, 2)]);
-        repair(&mut r, "h", Change::JoinNext);
-        assert_eq!(joined(&r, 1), [(3, 2), (8, 2)]);
-        repair(&mut r, "co", Change::Split(None));
-        assert_eq!(joined(&r, 1), [(8, 2)]);
+        // Where no cut gives both letters, both stay together, and nothing takes them for an example.
+        let mut r = read(page_with(&[(4, 0)]));
+        r.paste(0, &LINES.join("\n"), GO_ON).unwrap();
+        assert_eq!(names(&r, 4).concat(), "cloudzolphundu");
+        r.type_line(0, 4, Some("nnoud zolph undu"), GO_ON).unwrap();
+        assert!(r.lines(0)[4].letters.iter().any(|l| l.stuck && l.name == "nn"), "{:?}", names(&r, 4));
+        assert!(r.examples().keys().all(|name| !name.contains("nn")));
     }
 
-    /// A dot is like every letter at its own size.
+    /// Names and boxes of the letters of a line that lie in a part of it, the boxes in whole pixels.
+    fn letters_in(r: &Reading, line: usize, (from, to): (f64, f64)) -> Vec<(String, [f64; 4])> {
+        let inside = |l: &&Letter| (from..to).contains(&l.bounds.center().x);
+        let all = &r.lines(0)[line].letters;
+        all.iter().filter(inside).map(|l| (l.name.clone(), [l.bounds.x0, l.bounds.y0, l.bounds.x1, l.bounds.y1].map(f64::round))).collect()
+    }
+
+    /// If this breaks, a correction by hand changes another letter as soon as another line is typed, or when the page is opened again.
     #[test]
-    fn a_letter_alone_boxed_by_hand_is_the_same_letter_again() {
+    fn a_repair_stays_on_its_ink() {
+        // `zo` touches, and no other line shows a z until the fifth is typed: the first repair is made on both in one piece.
+        let picture = || page_with(&[(1, 0), (3, 16)]);
+        let mut typed = read(picture());
+        typed.type_line(0, 1, Some(LINES[1]), GO_ON).unwrap();
+        assert!(typed.lines(0)[1].letters[0].stuck, "{:?}", names(&typed, 1));
+        let [first, second] = [0, 1].map(|k| typed.lines(0)[1].letters[k].bounds);
+        let middle = first.center().y;
+        let scan = |x: f64, y: f64| typed.page(0).unwrap().to_scan(Point::new(x, y));
+        let side = |x: f64| scan(x, middle);
+        let (left, right, pair, next) = (side(first.x0 + 2.0), side(first.x1 - 2.0), side(first.center().x), side(second.center().x));
+        let between = Change::Split(Some(side(first.x0 + 3.5 * 7.0)));
+        let table = [
+            ("split", vec![(pair, between.clone())]),
+            ("split at the thinnest place", vec![(pair, Change::Split(None))]),
+            ("join", vec![(pair, Change::JoinNext)]),
+            ("no letter", vec![(pair, Change::NotALetter)]),
+            ("name", vec![(pair, Change::Name("Zo".into()))]),
+            ("right side", vec![(pair, Change::Drag(Side::Right, side(first.x1 - 10.0)))]),
+            ("left side", vec![(next, Change::Drag(Side::Left, side(first.x1 - 10.0)))]),
+            ("top", vec![(pair, Change::Drag(Side::Top, scan(first.x0, first.y0 + 5.0)))]),
+            ("split, then a half joined with its neighbour", vec![(pair, between.clone()), (right, Change::JoinNext)]),
+            ("joined, then split", vec![(pair, Change::JoinNext), (pair, between.clone())]),
+            ("split, then named", vec![(pair, between), (left, Change::Name("Z".into())), (right, Change::Name("Q".into()))]),
+        ];
+        let part = (first.x0 - 3.0, second.x1 + 3.0);
+        for (what, repairs) in table {
+            let mut r = typed.clone();
+            for (at, change) in repairs {
+                assert_eq!(r.repair(0, Repair::new(at, change), GO_ON), Ok(true), "{what}");
+            }
+            let boxes = |r: &Reading| letters_in(r, 1, part).into_iter().map(|l| l.1).collect::<Vec<_>>();
+            let made = boxes(&r);
+            assert_ne!(letters_in(&r, 1, part), letters_in(&typed, 1, part), "{what}");
+            r.type_line(0, 4, Some(LINES[4]), GO_ON).unwrap();
+            assert_eq!(boxes(&r), made, "{what}, then another line typed");
+            r.paste(0, &LINES.join("\n"), GO_ON).unwrap();
+            assert_eq!(boxes(&r), made, "{what}, pasted over");
+            assert_eq!(letters_of(&again(&r, picture())), letters_of(&r), "{what}, opened again");
+            // Another threshold changes the ink a little.
+            let (page, ink) = r.settings(0).unwrap();
+            r.set(0, page, ink::Settings { threshold: Some(0.42), ..ink }, GO_ON).unwrap();
+            assert_eq!(boxes(&r).len(), made.len(), "{what}, another threshold");
+        }
+    }
+
+    /// If this breaks, a page that was repaired with an earlier version has other glyphs when it is opened.
+    #[test]
+    fn repairs_without_their_ink_find_it() {
+        // `ch` was known as a ligature and split by hand, `un` was joined, and the z was no letter.
+        let picture = || page_with(&[(3, 19)]);
+        let mut r = read(picture());
+        let said = |r: &Reading, k: usize, joined| Said { at: r.middle(0, k).unwrap(), text: LINES[k].into(), joined: Some(joined) };
+        let said = vec![said(&r, 1, vec![]), said(&r, 3, vec![(4, 2)])];
+        r.paste(0, &LINES.join("\n"), GO_ON).unwrap();
+        let repairs = [(3, "ch", Change::Split(None)), (3, "u", Change::JoinNext), (1, "z", Change::NotALetter)];
+        let repairs: Vec<Repair> = repairs.into_iter().map(|(line, name, change)| Repair::new(place(&r, line, name), change)).collect();
+        let mut old = read(picture());
+        old.restore(0, &Before { said: said.clone(), repairs }, GO_ON).unwrap();
+        assert_eq!([names(&old, 3).join(" "), names(&old, 1).concat()], ["n o h o un d c o u l d p l u n c h", "oocolonholdun"]);
+        // They have their ink now, and the page is the same from it.
+        assert!(old.repairs(0).iter().all(|repair| repair.on.as_ref().is_some_and(|on| !on.own.is_empty())));
+        let held = letters_of(&old);
+        assert_eq!(letters_of(&again(&old, picture())), held);
+        // One whose letter is not there changes nothing and stays.
+        let on = Some(On { own: vec![Rect::new(2.0, 2.0, 9.0, 9.0)], beside: Vec::new() });
+        let nowhere = Repair { on, ..Repair::new(Point::new(5.0, 5.0), Change::NotALetter) };
+        let repairs = old.repairs(0).iter().cloned().chain([nowhere]).collect();
+        old.restore(0, &Before { said, repairs }, GO_ON).unwrap();
+        assert_eq!((old.repairs(0).len(), letters_of(&old)), (4, held));
+    }
+
+    /// If this breaks, a line loses its text, and its letters their names, when what stands beside them is marked as no letter.
+    #[test]
+    fn no_repair_takes_the_text_off_a_line() {
+        let mut r = read(page());
+        r.type_line(0, 1, Some(LINES[1]), GO_ON).unwrap();
+        let bounds = r.lines(0)[1].bounds;
+        for right in [true, false] {
+            let on_side = |l: &&Letter| (l.bounds.center().x > bounds.center().x) == right;
+            let next = |r: &Reading| r.lines(0)[1].letters.iter().find(on_side).map(|l| l.bounds.center());
+            while let Some(at) = next(&r) {
+                let at = r.page(0).unwrap().to_scan(at);
+                assert_eq!(r.repair(0, Repair::new(at, Change::NotALetter), GO_ON), Ok(true));
+                assert_eq!(r.lines(0)[1].typed.as_deref(), Some(LINES[1]));
+            }
+            let opened = again(&r, page());
+            assert_eq!(opened.lines(0)[1].typed.as_deref(), Some(LINES[1]));
+            assert_eq!(letters_of(&opened), letters_of(&r));
+        }
+        assert!(r.lines(0)[1].letters.is_empty());
+    }
+
+    /// If this breaks, the text given for a few lines takes the text of all others away.
+    #[test]
+    fn a_line_without_new_text_keeps_its_own() {
+        let typed = |r: &Reading| r.lines(0).iter().map(|l| l.typed.clone().unwrap_or_default()).collect::<Vec<_>>();
+        let mut r = read(page());
+        r.paste(0, &LINES[..5].join("\n"), GO_ON).unwrap();
+        assert_eq!(r.tell(0, None, &[(5, LINES[5]), (0, "ould no nun pop"), (1, "")], GO_ON), Ok(2));
+        assert_eq!(typed(&r), ["ould no nun pop", "", LINES[2], LINES[3], LINES[4], LINES[5]]);
+        // Two lines pasted find theirs; the others stay.
+        r.paste(0, &[LINES[2], LINES[3]].join("\n"), GO_ON).unwrap();
+        assert_eq!(typed(&r), ["ould no nun pop", "", LINES[2], LINES[3], LINES[4], LINES[5]]);
+        let before = letters_of(&r);
+        assert!(r.tell(0, Some("no"), &[(6, "no")], GO_ON).is_err());
+        assert_eq!(letters_of(&r), before);
+    }
+
+    /// If this breaks, a page from before has other glyphs when it is opened.
+    #[test]
+    fn letters_known_from_before_are_held() {
+        let mut r = read(page());
+        let said = |r: &Reading, k: usize, joined| Said { at: r.middle(0, k).unwrap(), text: LINES[k].into(), joined };
+        let joined = |r: &Reading, k: usize| r.lines(0)[k].joined.clone();
+        // `no` and `co` were one letter each; `ch` was two.
+        let said = [(0, vec![(4, 2)]), (1, vec![(3, 2)]), (2, vec![])].map(|(k, joined)| said(&r, k, Some(joined)));
+        r.restore(0, &Before { said: said.to_vec(), repairs: Vec::new() }, GO_ON).unwrap();
+        assert_eq!([0, 1, 2, 3].map(|k| joined(&r, k)), [Some(vec![(4, 2)]), Some(vec![(3, 2)]), Some(vec![]), None]);
+        assert_eq!([&names(&r, 0)[4], &names(&r, 1)[3]], ["no", "co"]);
+        assert_eq!(texts(&r)[..3], LINES[..3]);
+
+        // A new angle and a change of another letter leave them; a change of its own letters does not hold them.
+        let (page, ink) = r.settings(0).unwrap();
+        r.set(0, page::Settings { angle: Some(r.page(0).unwrap().angle - 0.3), ..page }, ink, GO_ON).unwrap();
+        for (name, change, left) in
+            [("z", Change::NotALetter, vec![(3, 2)]), ("h", Change::JoinNext, vec![(3, 2), (8, 2)]), ("co", Change::Split(None), vec![(8, 2)])]
+        {
+            let at = place(&r, 1, name);
+            assert_eq!(r.repair(0, Repair::new(at, change), GO_ON), Ok(true));
+            assert_eq!(joined(&r, 1), Some(left), "after {name}");
+        }
+        let held = letters_of(&r);
+        assert_eq!(letters_of(&again(&r, self::page())), held);
+        // A line that is typed anew is found anew.
+        r.type_line(0, 0, Some(LINES[0]), GO_ON).unwrap();
+        assert_eq!(joined(&r, 0), None);
+    }
+
+    /// A letter on a page of its own has the size that goes with its name.
+    #[test]
+    fn a_letter_alone_is_the_same_letter_again() {
         const UNIT: f64 = 50.0;
         let boxes = strokes('h');
         let ink = (0..600 * 600).map(|i| {
@@ -1633,20 +2054,24 @@ mod tests {
             if boxes.iter().any(|b| (b.0..b.2).contains(&x) && (b.1..b.3).contains(&y)) { 230 } else { 20 }
         });
         let picture = Picture::new(600, 600, ink.collect()).unwrap();
-        for called in [Some("h"), None] {
-            let mut r = with_letters();
-            let dot = glyphcraft_geom::Shape::to_path(&Rect::new(0.0, 0.0, 1.0, 1.0), 0.1);
-            assert_eq!(r.compare_with(0, 4.0, [("period", vec![dot])]), 1);
-            r.add_called(picture.clone(), called, Default::default(), Default::default(), GO_ON).unwrap();
-            let now = |r: &Reading| r.lines(0).iter().map(|l| (l.text.clone(), l.x_height.round())).collect::<Vec<_>>();
-            let first = now(&r);
-            assert!(matches!(&first[..], [(name, size)] if name == "h" && (size - 200.0).abs() < 10.0), "{first:?}");
-            let b = r.lines(0)[0].letters[0].bounds;
-            let [from, at, to] = [b.origin(), b.center(), Point::new(b.x1, b.y1)].map(|p| r.page(0).unwrap().to_scan(p));
-            assert!(r.repair(0, Repair { at, change: Change::NotALetter }));
-            assert!(r.repair(0, Repair { at: from, change: Change::Add(to, None) }));
-            assert_eq!(now(&r).into_iter().filter(|l| !l.0.is_empty()).collect::<Vec<_>>(), first);
-        }
+        let now = |r: &Reading| r.lines(0).iter().map(|l| (l.text.clone(), l.typed.clone(), l.x_height.round())).collect::<Vec<_>>();
+        let mut typed = read(picture.clone());
+        assert_eq!(typed.lines(0)[0].letters.len(), 0);
+        typed.type_line(0, 0, Some("h"), GO_ON).unwrap();
+        let mut r = Reading::new(Kind::Print);
+        r.add_called(picture.clone(), Some("h"), Default::default(), Default::default(), GO_ON).unwrap();
+        let first = now(&r);
+        assert_eq!(now(&typed), first);
+        assert!(matches!(&first[..], [(name, Some(_), size)] if name == "h" && (200.0..280.0).contains(size)), "{first:?}");
+        let b = r.lines(0)[0].letters[0].bounds;
+        let [from, at, to] = [b.origin(), b.center(), Point::new(b.x1, b.y1)].map(|p| r.page(0).unwrap().to_scan(p));
+        assert_eq!(r.repair(0, Repair::new(at, Change::NotALetter), GO_ON), Ok(true));
+        assert_eq!(r.repair(0, Repair::new(from, Change::Add(to, Some("h".into()))), GO_ON), Ok(true));
+        let size = |r: &Reading| r.lines(0).iter().filter(|l| l.text == "h").map(|l| l.x_height.round()).collect::<Vec<_>>();
+        assert_eq!(size(&r), [first[0].2]);
+        // The name of its file can be typed over.
+        typed.type_line(0, 0, Some("l"), GO_ON).unwrap();
+        assert_eq!(texts(&typed), ["l"]);
     }
 
     #[test]
@@ -1657,16 +2082,16 @@ mod tests {
         let pages: [(u32, u32, Ink); 6] =
             [(1, 1, &|_| 255), (3000, 1, &noise), (1, 3000, &noise), (600, 600, &|_| 0), (600, 600, &|_| 255), (600, 600, &noise)];
         for (w, h, ink) in pages {
-            let mut r = with_letters();
+            let mut r = Reading::new(Kind::Print);
             let picture = Picture::new(w, h, (0..w * h).map(ink).collect()).unwrap();
             let done = r.add(picture, Default::default(), Default::default(), GO_ON);
             assert!(done.is_ok() == (r.scans() == 1), "{w} x {h}");
             // Nothing here may panic, with or without a page.
-            r.type_line(0, 0, Some("no line is here"));
-            r.repair(0, Repair { at: Point::new(f64::NAN, -1e9), change: Change::Split(None) });
+            r.type_line(0, 0, Some("no line is here"), GO_ON).unwrap();
+            r.repair(0, Repair::new(Point::new(f64::NAN, -1e9), Change::Split(None)), GO_ON).unwrap();
             assert!(r.cut((0, 9, 9), 30.0).is_err());
         }
-        let mut r = with_letters();
+        let mut r = Reading::new(Kind::Print);
         let odd = page::Settings { angle: Some(f64::NAN), ..Default::default() };
         assert!(r.add(page(), odd, Default::default(), GO_ON).is_err());
         assert_eq!(r.add(page(), Default::default(), Default::default(), &|| true), Err(Error::Cancelled));

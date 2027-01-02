@@ -549,14 +549,10 @@ mod tests {
     fn each_letter_keeps_its_page_when_another_is_removed_and_comes_back() {
         let go_on = || false;
         let mut all = Reading::new(Kind::Print);
-        let letters = ['n', 'o', 'h', 'd', 'p'].map(|c| {
-            let paths = strokes(c).iter().map(|b| glyphcraft_geom::Shape::to_path(&glyphcraft_geom::Rect::new(b[0], b[1], b[2], b[3]), 0.1));
-            (c.to_string(), paths.collect::<Vec<_>>())
-        });
-        all.compare_with(0, 4.0, letters.iter().map(|(name, paths)| (name.as_str(), paths.clone())));
         // Each page has one letter that the others lack.
         for text in ["no hon noh", "no don nod", "no pon nop"] {
-            all.add(page(text), Default::default(), Default::default(), &go_on).unwrap();
+            let at = all.add(page(text), Default::default(), Default::default(), &go_on).unwrap();
+            all.paste(at, &[text; 4].join("\n"), &go_on).unwrap();
         }
         let ids = vec![7, 8, 9];
         let (mut less, mut ids_left) = (all.clone(), ids.clone());

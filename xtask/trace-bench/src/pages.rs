@@ -2,12 +2,12 @@
 //! known, read by `glyphcraft_scan::reading` and compared; and scans from a folder with the text
 //! typed by a person beside them.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glyphcraft_geom::{Point, Rect, Shape};
-use glyphcraft_scan::reading::{Change, DOUBTFUL, Reading, Repair};
-use glyphcraft_scan::scripts::Script;
+use glyphcraft_scan::reading::{Before, Change, DOUBTFUL, Letter, Line, Reading, Repair, Said};
 use glyphcraft_scan::{Kind, Picture};
 use image::{Rgb, RgbImage};
 
@@ -85,7 +85,8 @@ pub struct Set {
     pub text: &'static str,
     /// Lines on the page; the text begins again where it is shorter.
     pub lines: usize,
-    pub script: Script,
+    /// Lines and columns run from right to left.
+    pub leftward: bool,
     /// The x-height in pixels.
     pub x: f64,
     /// Degrees the page lies turned.
@@ -106,7 +107,7 @@ pub const PLAIN: Set = Set {
     font: FONTS[0],
     text: TEXT,
     lines: 22,
-    script: Script::Latin,
+    leftward: false,
     x: 30.0,
     turned: 0.7,
     tilt: (0.0, 0.0),
@@ -126,7 +127,7 @@ pub const SETS: [Set; 10] = [
     Set { name: "photo", font: "caladea/Caladea-Regular.ttf", turned: 2.0, tilt: (14.0, 18.0), shade: 0.45, ..PLAIN },
     Set { name: "photo, steep", font: "liberation-serif/LiberationSerif-Regular.ttf", turned: -4.0, tilt: (-24.0, 28.0), shade: 0.5, ..PLAIN },
     Set { name: "by hand", font: "lxgw-wenkai-lite/LXGWWenKaiLite-Regular.ttf", turned: 0.4, by_hand: true, ..PLAIN },
-    Set { name: "right to left", font: "noto-sans-hebrew/NotoSansHebrew-Regular.ttf", text: HEBREW, lines: 10, script: Script::Hebrew, ..PLAIN },
+    Set { name: "right to left", font: "noto-sans-hebrew/NotoSansHebrew-Regular.ttf", text: HEBREW, lines: 10, leftward: true, ..PLAIN },
     Set { name: "two columns", font: "liberation-serif/LiberationSerif-Regular.ttf", x: 20.0, columns: 2, ..PLAIN },
     Set {
         name: "headline",
@@ -151,7 +152,7 @@ pub const SETS: [Set; 10] = [
         font: "noto-sans-hebrew/NotoSansHebrew-Regular.ttf",
         text: HEBREW,
         lines: 20,
-        script: Script::Hebrew,
+        leftward: true,
         x: 20.0,
         columns: 2,
         headline: Some("הדפוס הישן בקצה הרחוב"),
@@ -176,11 +177,11 @@ fn right_to_left(c: char) -> bool {
 
 pub fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
     let face = Face::open(&fonts.join(s.font))?;
-    let measure = face.letter(s.script.measure(), 1.0).ok_or("no letter to measure")?.0;
+    let measure = face.letter(if s.leftward { 'ה' } else { 'x' }, 1.0).ok_or("no letter to measure")?.0;
     let x_units = measure.iter().map(|p| p.bounding_box().y1).fold(0.0, f64::max);
     let scale = s.x / x_units;
     let mut r = Random(s.name.bytes().map(u64::from).sum::<u64>() * 31 + 5);
-    let leading = 2.35 * s.x * if s.script == Script::Hebrew { 0.8 } else { 1.0 };
+    let leading = 2.35 * s.x * if s.leftward { 0.8 } else { 1.0 };
     let space = 0.55 * s.x;
     // Letters with their place on the flat page, x from the left margin.
     let mut placed: Vec<Vec<(String, Vec<Vec<Point>>, bool)>> = Vec::new();
@@ -240,7 +241,7 @@ pub fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
         }
         placed.push(out);
     }
-    let leftward = s.script == Script::Hebrew;
+    let leftward = s.leftward;
     let margin = 3.0 * s.x;
     let across = widest * columns as f64 + GUTTER * s.x * (columns - 1) as f64;
     let (w, h) = (across + 2.0 * margin, (rows as f64 + 1.0 + 1.6 * head) * leading + 2.0 * margin);
@@ -320,41 +321,10 @@ pub fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
     Ok(Page { picture: Picture::new(wu as u32, hu as u32, picture).map_err(|e| e.to_string())?, lines })
 }
 
-/// A reading with the letters of the fonts, without the family of `own`.
-pub fn reading(kind: Kind, script: Script, own: Option<&str>, fonts: &Path) -> Reading {
-    let mut out = Reading::new(kind);
-    let family = own.and_then(|f| f.split('/').next());
-    let mut n = 0;
-    for font in FONTS.iter().filter(|f| script == Script::Hebrew || f.split('/').next() != family) {
-        let Ok(face) = Face::open(&fonts.join(font)) else { continue };
-        let Some((measure, _)) = face.letter(script.measure(), 1.0) else { continue };
-        let x = measure.iter().map(|p| p.bounding_box().y1).fold(0.0, f64::max);
-        let letters = script.letters().filter_map(|name| {
-            let mut all = name.chars();
-            let one = all.next().filter(|_| all.next().is_none());
-            let c = one.or_else(|| LIGATURES.iter().find(|l| l.0 == name).map(|l| l.1))?;
-            Some((name, face.letter(c, 1.0)?.0))
-        });
-        out.compare_with(n, x, letters.collect::<Vec<_>>());
-        n += 1;
-    }
-    out
-}
-
-/// What was found, beside the truth.
-#[derive(Clone, Copy, Default)]
-pub struct Score {
-    letters: usize,
-    found: usize,
-    right: usize,
-    /// Wrong letters that are shown as doubtful, and right ones that are.
-    warned: usize,
-    alarms: usize,
-    /// Words that begin inside a line; spaces that were not found, and those inside a word.
-    words: usize,
-    lost: usize,
-    false_spaces: usize,
-}
+/// A box is right when none of its sides is off by more than this, in x-heights.
+const OFF: f64 = 0.2;
+/// Letters with a wrong name or box that are listed of one run.
+const MOST_SHOWN: usize = 40;
 
 impl Set {
     pub fn text(&self) -> String {
@@ -362,22 +332,60 @@ impl Set {
     }
 }
 
+/// What was found, beside the truth.
+#[derive(Clone, Copy, Default)]
+pub struct Score {
+    letters: usize,
+    /// The right name, and with it the right box.
+    named: usize,
+    right: usize,
+    /// Letters without the right name and box that the person is shown, by [`Letter::is_open`] or ink left over, and right ones that are.
+    shown: usize,
+    alarms: usize,
+    /// The same by the doubt of their place.
+    doubted: usize,
+    false_doubts: usize,
+    /// Words that begin inside a line; spaces that were not found, and those inside a word.
+    words: usize,
+    lost: usize,
+    false_spaces: usize,
+}
+
 impl Score {
     pub fn short(&self) -> String {
         let share = |n: usize| 100.0 * n as f64 / self.letters.max(1) as f64;
-        let wrong = self.found - self.right;
-        // Of the places between two letters, those with and without a space as they should be.
-        let spaces = 100.0 - share(self.lost + self.false_spaces);
+        let wrong = self.letters - self.right;
         format!(
-            "found {:.1} right {:.1} (doubtful: {} of {wrong} wrong, {} right) spaces {spaces:.1} ({} of {} lost, {} false)",
-            share(self.found),
+            "named {:.1} right {:.1} ({} of {wrong} wrong are shown, {} right ones; doubt: {} and {}) spaces {} of {} lost, {} false",
+            share(self.named),
             share(self.right),
-            self.warned,
+            self.shown,
             self.alarms,
+            self.doubted,
+            self.false_doubts,
             self.lost,
             self.words,
             self.false_spaces
         )
+    }
+
+    fn and(self, o: Score) -> Score {
+        Score {
+            letters: self.letters + o.letters,
+            named: self.named + o.named,
+            right: self.right + o.right,
+            shown: self.shown + o.shown,
+            alarms: self.alarms + o.alarms,
+            doubted: self.doubted + o.doubted,
+            false_doubts: self.false_doubts + o.false_doubts,
+            words: self.words + o.words,
+            lost: self.lost + o.lost,
+            false_spaces: self.false_spaces + o.false_spaces,
+        }
+    }
+
+    fn share(&self) -> f64 {
+        100.0 * self.right as f64 / self.letters.max(1) as f64
     }
 }
 
@@ -387,40 +395,57 @@ fn overlap(a: Rect, b: Rect) -> f64 {
     both / (a.area() + b.area() - both).max(1e-9)
 }
 
-/// Letters of the first page against boxes in its scan, without the first `skip` lines.
-pub fn score(reading: &Reading, truth: &[Vec<Known>], skip: usize) -> Score {
-    score_of(reading, 0, truth, skip)
+/// A box of the page in its scan.
+fn in_scan(reading: &Reading, scan: usize, b: Rect) -> Rect {
+    let Some(page) = reading.page(scan) else { return b };
+    let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)].map(|c| page.to_scan(c.into()));
+    corners.iter().fold(Rect::from_points(corners[0], corners[0]), |r, p| r.union_pt(*p))
 }
 
-pub fn score_of(reading: &Reading, scan: usize, truth: &[Vec<Known>], skip: usize) -> Score {
+pub fn score(reading: &Reading, truth: &[Vec<Known>], lines: Range<usize>) -> Score {
+    score_of(reading, 0, truth, lines, None)
+}
+
+/// Letters of a page against boxes in its scan, in some of the lines. `told`: the wrong ones are listed under this title.
+pub fn score_of(reading: &Reading, scan: usize, truth: &[Vec<Known>], lines: Range<usize>, told: Option<&str>) -> Score {
     let mut out = Score::default();
-    let Some(page) = reading.page(scan) else { return out };
-    let mut seen: Vec<(Rect, String, f64, bool)> = Vec::new();
-    for l in reading.lines(scan) {
-        for x in l.letters.iter() {
-            let b = x.bounds;
-            let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)].map(|c| page.to_scan(c.into()));
-            let r = corners.iter().fold(Rect::from_points(corners[0], corners[0]), |r, p| r.union_pt(*p));
-            seen.push((r, x.name.clone(), x.doubt, x.space));
-        }
-    }
-    for (name, place, space) in truth.iter().skip(skip).flatten() {
-        out.letters += 1;
-        out.words += usize::from(*space);
-        let best = seen.iter().map(|s| (overlap(s.0, *place), s)).max_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((share, s)) = best
-            && share > 0.5
-        {
-            out.found += 1;
-            out.lost += usize::from(*space && !s.3);
-            out.false_spaces += usize::from(!*space && s.3);
-            let right = s.1 == *name;
+    let own = reading.lines(scan);
+    let x = reading.x_height();
+    let seen: Vec<(Rect, &Letter)> = own.iter().flat_map(|l| l.letters.iter()).map(|l| (in_scan(reading, scan, l.bounds), l)).collect();
+    let left: Vec<Rect> = own.iter().flat_map(|l| l.left.iter()).map(|b| in_scan(reading, scan, *b)).collect();
+    let mut listed = 0;
+    for (line, letters) in truth.iter().enumerate().filter(|(i, _)| lines.contains(i)) {
+        for (k, (name, place, space)) in letters.iter().enumerate() {
+            out.letters += 1;
+            out.words += usize::from(*space);
+            let best = seen.iter().map(|s| (overlap(s.0, *place), s)).filter(|b| b.0 > 0.0).max_by(|a, b| a.0.total_cmp(&b.0));
+            let named = best.is_some_and(|(share, (_, l))| share > 0.5 && l.name == *name);
+            let sides = |b: Rect| [b.x0 - place.x0, b.y0 - place.y0, b.x1 - place.x1, b.y1 - place.y1].map(|v| v / x);
+            let right = named && best.is_some_and(|(_, (b, _))| sides(*b).iter().all(|v| v.abs() <= OFF));
+            let over = left.iter().any(|b| overlap(*b, *place) > 0.3);
+            let open = over || best.is_none_or(|(_, (_, l))| l.is_open());
+            let doubt = open || best.is_none_or(|(_, (_, l))| l.doubt >= DOUBTFUL);
+            out.named += usize::from(named);
             out.right += usize::from(right);
-            if !right && std::env::var_os("TRACE_BENCH_TEXT").is_some() {
-                eprint!(" {name}>{}", s.1);
+            out.shown += usize::from(!right && open);
+            out.alarms += usize::from(right && open);
+            out.doubted += usize::from(!right && doubt);
+            out.false_doubts += usize::from(right && doubt);
+            if let Some((_, (_, l))) = best.filter(|b| b.0 > 0.5) {
+                out.lost += usize::from(*space && !l.space);
+                out.false_spaces += usize::from(!*space && l.space);
             }
-            out.warned += usize::from(!right && s.2 >= DOUBTFUL);
-            out.alarms += usize::from(right && s.2 >= DOUBTFUL);
+            if let Some(title) = told.filter(|_| !right && listed < MOST_SHOWN) {
+                listed += 1;
+                let text: String = letters.iter().enumerate().map(|(i, l)| if i == k { format!("[{}]", l.0) } else { l.0.clone() }).collect();
+                let found = best.map_or_else(
+                    || "nothing".to_string(),
+                    |(_, (b, l))| {
+                        format!("{}{} off {}", l.name, if l.is_open() { " (shown)" } else { "" }, sides(*b).map(|v| format!("{v:+.2}")).join(" "))
+                    },
+                );
+                println!("    wrong\t{title}\tline {}\t{text}\t{found}", line + 1);
+            }
         }
     }
     out
@@ -453,7 +478,7 @@ fn picture(reading: &Reading, truth: &[Vec<Known>], fonts: &Path) -> Option<RgbI
             let middle = page.to_scan(b.center());
             let true_name = truth.iter().flatten().find(|t| t.1.contains(middle)).map(|t| t.0.as_str());
             let wrong = !truth.is_empty() && true_name != Some(l.name.as_str());
-            let color = if l.doubt >= DOUBTFUL { [225, 130, 0] } else { [110, 150, 215] };
+            let color = if l.is_open() { [225, 130, 0] } else { [110, 150, 215] };
             let (x0, y0, x1, y1) = ((b.x0 * zoom) as i64 - 1, (b.y0 * zoom) as i64 - 1, (b.x1 * zoom) as i64 + 1, (b.y1 * zoom) as i64 + 1);
             for x in x0..=x1 {
                 put(x, y0, color, 0.9);
@@ -480,48 +505,105 @@ fn picture(reading: &Reading, truth: &[Vec<Known>], fonts: &Path) -> Option<RgbI
     Some(out)
 }
 
-/// The three ways of naming a page: nothing typed, the first lines typed, all pasted.
-fn measure(name: &str, mut reading: Reading, text: &str, truth: Option<&[Vec<Known>]>, out: &Path, fonts: &Path, note: &str) -> Result<(), String> {
+/// By turns a letter too many, one too few and a wrong one, at places spread over the lines.
+fn odd(lines: &[&str]) -> String {
+    let change = |(k, line): (usize, &&str)| {
+        let mut all: Vec<char> = line.chars().collect();
+        let places: Vec<usize> = (0..all.len()).filter(|i| all[*i].is_alphabetic()).collect();
+        let Some(&at) = places.get((k * 7 + 3) % places.len().max(1)) else { return line.to_string() };
+        let other = ['e', 'i', 'n', 'r', 'l'][k % 5];
+        match k % 3 {
+            0 => all.insert(at, other),
+            1 => drop(all.remove(at)),
+            _ => all[at] = if all[at] == other { 'o' } else { other },
+        }
+        all.into_iter().collect()
+    };
+    lines.iter().enumerate().map(change).collect::<Vec<_>>().join("\n")
+}
+
+/// The same letters in the same places.
+fn is_same(a: &[Line], b: &[Line]) -> bool {
+    let of = |lines: &[Line]| -> Vec<(String, [f64; 4], bool, bool)> {
+        lines
+            .iter()
+            .flat_map(|l| l.letters.iter())
+            .map(|l| (l.name.clone(), [l.bounds.x0, l.bounds.y0, l.bounds.x1, l.bounds.y1], l.space, l.stuck))
+            .collect()
+    };
+    of(a) == of(b)
+}
+
+/// The page with some of its lines typed.
+fn with_lines(fresh: &Reading, lines: &[&str], which: Range<usize>) -> Result<Reading, String> {
+    let mut out = fresh.clone();
+    let said = which.filter_map(|k| Some(Said { at: fresh.middle(0, k)?, text: lines.get(k)?.to_string(), joined: None }));
+    out.restore(0, &Before { said: said.collect(), repairs: Vec::new() }, &|| false).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// A page with its text given in several ways.
+fn measure(name: &str, fresh: Reading, text: &str, truth: Option<&[Vec<Known>]>, out: &Path, fonts: &Path, note: &str) -> Result<(), String> {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let mut pasted = reading.clone();
-    let begun = Instant::now();
-    let taken = pasted.paste(0, text, &|| false).map_err(|e| e.to_string())?;
-    let paste = begun.elapsed().as_secs_f64();
+    let paste = |text: &str| -> Result<(Reading, usize, f64), String> {
+        let mut next = fresh.clone();
+        let begun = Instant::now();
+        let taken = next.paste(0, text, &|| false).map_err(|e| e.to_string())?;
+        Ok((next, taken, begun.elapsed().as_secs_f64()))
+    };
+    let (all, taken, took) = paste(text)?;
     // Without known places the pasted text gives them.
     let own: Vec<Vec<Known>> = match truth {
         Some(t) => t.to_vec(),
-        None => {
-            let page = pasted.page(0).ok_or("no page")?;
-            let to_scan = |b: Rect| Rect::from_points(page.to_scan(b.origin()), page.to_scan(Point::new(b.x1, b.y1)));
-            pasted.lines(0).iter().map(|l| l.letters.iter().map(|x| (x.name.clone(), to_scan(x.bounds), x.space)).collect()).collect()
-        }
+        None => all.lines(0).iter().map(|l| l.letters.iter().map(|x| (x.name.clone(), in_scan(&all, 0, x.bounds), x.space)).collect()).collect(),
     };
+    let whole = 0..own.len();
     let file = name.replace([' ', ','], "-");
-    let save = |r: &Reading, kind: &str| match picture(r, &own, fonts) {
-        Some(p) => p.save(out.join(format!("page-{file}-{kind}.png"))).map_err(|e| e.to_string()),
-        None => Ok(()),
-    };
-    let alone = score(&reading, &own, 0);
-    save(&reading, "alone")?;
-    let mut slowest = 0.0f64;
-    for (k, line) in lines.iter().enumerate().take(6) {
-        let begun = Instant::now();
-        reading.type_line(0, k, Some(line));
-        slowest = slowest.max(begun.elapsed().as_secs_f64());
+    let missing: usize = all.lines(0).iter().map(|l| l.missing.len()).sum();
+    let left: usize = all.lines(0).iter().map(|l| l.left.len()).sum();
+    println!("page {name}: {} letters, {} lines of {}{note}", own.iter().map(Vec::len).sum::<usize>(), fresh.lines(0).len(), lines.len());
+    println!(
+        "    all typed:    {}   {taken} lines, {missing} characters without ink, {left} pieces of ink left over, {took:.2} s",
+        score_of(&all, 0, &own, whole.clone(), Some(name)).short()
+    );
+    if let Some(p) = picture(&all, &own, fonts) {
+        p.save(out.join(format!("page-{file}.png"))).map_err(|e| e.to_string())?;
     }
-    let few = score(&reading, &own, 6);
-    save(&reading, "six")?;
-    let all = score(&pasted, &own, 0);
-    save(&pasted, "all")?;
-    let missing: usize = pasted.lines(0).iter().map(|l| l.missing.len()).sum();
-    println!("page {name}: {} letters, {} lines of {}{note}", own.iter().map(Vec::len).sum::<usize>(), reading.lines(0).len(), lines.len());
-    println!("    alone:     {}", alone.short());
-    println!("    six typed: {}   slowest line {:.0} ms", few.short(), slowest * 1000.0);
-    println!("    all typed: {}   {taken} lines, {missing} characters without ink, {:.1} s", all.short(), paste);
-    if std::env::var_os("TRACE_BENCH_TEXT").is_some() {
-        for l in reading.lines(0) {
-            println!("    | {}", l.text);
+    println!("    with mistakes: {}", score(&paste(&odd(&lines))?.0, &own, whole.clone()).short());
+    let (running, _, _) = paste(&lines.join(" "))?;
+    let typed = running.lines(0);
+    let places = lines.iter().zip(&typed).filter(|(line, l)| l.typed.as_deref() == Some(**line)).count();
+    println!("    running text: {}   {places} of {} lines broken as on the page", score(&running, &own, whole.clone()).short(), lines.len());
+    if fresh.lines(0).len() != lines.len() || own.len() != lines.len() {
+        return Ok(());
+    }
+    // A text with line breaks that lacks some lines of the page.
+    let middle = lines.len() / 2;
+    let parts: [(&str, Vec<usize>); 4] = [
+        ("without two lines", (0..lines.len()).filter(|i| *i != lines.len() / 5 && *i != lines.len() * 3 / 5).collect()),
+        ("the first three", (0..lines.len().min(3)).collect()),
+        ("five of the middle", (middle..(middle + 5).min(lines.len())).collect()),
+        ("the last two", (lines.len().saturating_sub(2)..lines.len()).collect()),
+    ];
+    for (title, part) in parts {
+        let text: Vec<&str> = part.iter().filter_map(|i| lines.get(*i).copied()).collect();
+        let typed = paste(&text.join("\n"))?.0.lines(0);
+        let right = part.iter().filter(|i| typed.get(**i).and_then(|l| l.typed.as_deref()) == lines.get(**i).copied()).count();
+        println!("    {title}: {right} of {} lines where they are on the page", part.len());
+    }
+    let again = with_lines(&fresh, &lines, whole.clone())?;
+    println!("    opened again: {}", if is_same(&all.lines(0), &again.lines(0)) { "the same" } else { "NOT THE SAME" });
+    // Short pages: each by itself, or two together.
+    for n in [1, 2, 3] {
+        let (mut alone, mut both) = (Score::default(), Score::default());
+        let pairs = lines.len() / (2 * n);
+        for k in (0..pairs).step_by(pairs.div_ceil(6).max(1)).map(|k| 2 * n * k) {
+            for part in [k..k + n, k + n..k + 2 * n] {
+                alone = alone.and(score(&with_lines(&fresh, &lines, part.clone())?, &own, part));
+            }
+            both = both.and(score(&with_lines(&fresh, &lines, k..k + 2 * n)?, &own, k..k + 2 * n));
         }
+        println!("    {n} lines by themselves: {:.1}, two such pages together: {:.1}   ({} letters)", alone.share(), both.share(), both.letters);
     }
     Ok(())
 }
@@ -529,8 +611,7 @@ fn measure(name: &str, mut reading: Reading, text: &str, truth: Option<&[Vec<Kno
 pub fn page(i: usize, out: &Path, fonts: &Path) -> Result<(), String> {
     let s = SETS.get(i).ok_or("no such page")?;
     let page = set(s, fonts)?;
-    let kind = if s.by_hand { Kind::Handwriting } else { Kind::Print };
-    let mut reading = reading(kind, s.script, Some(s.font), fonts);
+    let mut reading = Reading::new(if s.by_hand { Kind::Handwriting } else { Kind::Print });
     let begun = Instant::now();
     reading.add(page.picture, Default::default(), Default::default(), &|| false).map_err(|e| e.to_string())?;
     let note = note(&reading, begun);
@@ -550,16 +631,14 @@ fn note(reading: &Reading, begun: Instant) -> String {
     )
 }
 
-/// A scan with its text in a file of the same name; `hand` or `greek` in the name of the file says
-/// what it is. Also its name and what the reading says of the page.
-pub fn open(path: &Path, fonts: &Path) -> Result<(String, Reading, String, String), String> {
+/// A scan with its text in a file of the same name; one whose name begins with `hand` is handwriting. Also its name and what the
+/// reading says of the page.
+pub fn open(path: &Path) -> Result<(String, Reading, String, String), String> {
     let gray = image::open(path).map_err(|e| e.to_string())?.to_luma8();
     let picture = Picture::new(gray.width(), gray.height(), gray.as_raw().iter().map(|v| 255 - v).collect()).map_err(|e| e.to_string())?;
     let name = path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     let text = std::fs::read_to_string(path.with_extension("txt")).unwrap_or_default();
-    let kind = if name.starts_with("hand") { Kind::Handwriting } else { Kind::Print };
-    let script = if name.contains("greek") { Script::Greek } else { Script::Latin };
-    let mut reading = reading(kind, script, None, fonts);
+    let mut reading = Reading::new(if name.starts_with("hand") { Kind::Handwriting } else { Kind::Print });
     let begun = Instant::now();
     reading.add(picture, Default::default(), Default::default(), &|| false).map_err(|e| format!("{name}: {e}"))?;
     let note = note(&reading, begun);
@@ -569,15 +648,28 @@ pub fn open(path: &Path, fonts: &Path) -> Result<(String, Reading, String, Strin
         let place = |i: usize| words.get(i).and_then(|w| w.parse::<f64>().ok()).unwrap_or(f64::NAN);
         let change = Change::Add(Point::new(place(2), place(3)), words.get(4).map(ToString::to_string));
         let begun = Instant::now();
-        let done = reading.repair(0, Repair { at: Point::new(place(0), place(1)), change });
-        println!("box of {name} {line}: {done}, {:.0} ms", begun.elapsed().as_secs_f64() * 1000.0);
+        let done = reading.repair(0, Repair::new(Point::new(place(0), place(1)), change), &|| false);
+        println!("box of {name} {line}: {done:?}, {:.0} ms", begun.elapsed().as_secs_f64() * 1000.0);
     }
     Ok((name, reading, text, note))
 }
 
+/// The letters of a scan as a person checked them: line, left, top, right, bottom, 1 after a space, name.
+fn checked(path: &Path) -> Option<Vec<Vec<Known>>> {
+    let text = std::fs::read_to_string(path.with_extension("letters")).ok()?;
+    let mut out: Vec<Vec<Known>> = Vec::new();
+    for part in text.lines().map(|l| l.split('\t').collect::<Vec<_>>()) {
+        let number = |i: usize| part.get(i).and_then(|v| v.parse::<f64>().ok());
+        let line = number(0)? as usize;
+        out.resize(out.len().max(line + 1), Vec::new());
+        out.get_mut(line)?.push((part.get(6)?.to_string(), Rect::new(number(1)?, number(2)?, number(3)?, number(4)?), number(5)? > 0.0));
+    }
+    Some(out)
+}
+
 pub fn scan(path: &Path, out: &Path, fonts: &Path) -> Result<(), String> {
-    let (name, reading, text, note) = open(path, fonts)?;
-    measure(&name, reading, &text, None, out, fonts, &note)
+    let (name, reading, text, note) = open(path)?;
+    measure(&name, reading, &text, checked(path).as_deref(), out, fonts, &note)
 }
 
 pub fn scans(folder: Option<&Path>) -> Vec<PathBuf> {

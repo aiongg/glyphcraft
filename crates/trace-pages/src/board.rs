@@ -217,7 +217,9 @@ impl Board {
             let Some(page) = state.reading.page(scan) else { continue };
             let (all, x_height) = parts(sheet, (page.ink.width(), page.ink.height()), ASIDE);
             least = least.min(x_height);
-            for (line, part) in all {
+            // A line without text gives no letters.
+            let has_letters = |line: usize| sheet.lines.get(line).is_some_and(|line| !line.letters.is_empty());
+            for (line, part) in all.into_iter().filter(|(line, _)| has_letters(*line)) {
                 let high = f64::from(part.bottom - part.top);
                 let (own, traced) = (top + APART * x_height, top + APART * x_height + if originals { high } else { 0.0 });
                 let end = traced + high + APART * x_height;
@@ -231,7 +233,7 @@ impl Board {
             if let Some(line) = before.and_then(|own| self.lines.iter().find(|line| (line.sheet, line.line) == own)) {
                 camera.y = line.top;
             }
-        } else if least < f64::MAX {
+        } else if !self.lines.is_empty() {
             let scale = (X_HEIGHT / least.max(1.0)).max(f64::from(room.width()) / self.wide).clamp(LEAST, MOST);
             self.camera = Some(Camera { x: 0.0, y: 0.0, scale });
         }

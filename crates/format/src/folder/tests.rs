@@ -1,4 +1,4 @@
-use glyphcraft_model::page_work::{At, ChangeKind, Chosen, LetterChange, LineWork, OutlineNumbers, OwnOutline, Writing};
+use glyphcraft_model::page_work::{At, ChangeKind, Chosen, LetterChange, LineWork, OutlineNumbers, OwnOutline, Pieces, Writing};
 use glyphcraft_model::plist::Dict;
 use glyphcraft_model::{KernContext, Layer, Path, ScanPage, Shape, Snippet, UserData};
 
@@ -46,7 +46,7 @@ fn full() -> Font {
         work: work.map(Arc::new),
         ..ScanPage::default()
     };
-    let plain = PageWork { script: "latin".into(), ..PageWork::default() };
+    let plain = PageWork { angle: Some(2.0), ..PageWork::default() };
     font.scans = Arc::new(vec![page("Page 1", "a.png", Some(work())), page("page 1", "b.png", Some(plain)), page("plain", "c.png", None)]);
     font
 }
@@ -58,7 +58,7 @@ fn work() -> PageWork {
         y,
         typed: typed.map(Into::into),
         read: read.map(Into::into),
-        joined: if typed.is_some() { vec![[1, 2], [4, 6]] } else { Vec::new() },
+        joined: typed.map(|_| vec![[1, 2], [4, 6]]),
     };
     let change = |change, to: Option<(f64, f64)>, name: Option<&str>| LetterChange {
         x: 0.5,
@@ -67,10 +67,13 @@ fn work() -> PageWork {
         to_x: to.map(|to| to.0),
         to_y: to.map(|to| to.1),
         name: name.map(Into::into),
+        ink: None,
     };
+    let ink = |own: &[[f64; 4]], beside: &[[f64; 4]]| Some(Pieces { own: own.to_vec(), beside: beside.to_vec() });
+    let (one, other) = ([0.5, 0.123456, 0.01, 0.000001], [0.52, 0.12, 0.02, 0.03]);
     let mut work = PageWork {
         kind: Writing::Handwriting,
-        script: "latin".into(),
+        script: Some("latin".into()),
         angle: Some(-1.5),
         invert: Some(true),
         threshold: Some(0.4),
@@ -78,8 +81,9 @@ fn work() -> PageWork {
         lines: vec![line(0.1, Some("ein \"Wort\""), None), line(0.2, None, Some("noch ſo"))],
         changes: vec![
             change(ChangeKind::Split, Some((0.51, 0.13)), None),
-            change(ChangeKind::LeaveOut, None, None),
-            change(ChangeKind::Name, None, Some("germandbls")),
+            LetterChange { ink: ink(&[], &[]), ..change(ChangeKind::LeaveOut, None, None) },
+            LetterChange { ink: ink(&[one, other], &[]), ..change(ChangeKind::Name, None, Some("germandbls")) },
+            LetterChange { ink: ink(&[one], &[other, one]), ..change(ChangeKind::JoinNext, None, None) },
         ],
         letters: vec![Chosen { name: "a".into(), average: false, examples: vec![At { x: 0.1, y: 0.1 }, At { x: 0.3, y: 0.1 }], nth: vec![4, 2] }],
         ..PageWork::default()
@@ -109,9 +113,12 @@ fn damaged_work_on_a_page_is_left_out_and_told() {
     Arc::make_mut(&mut without.scans)[0].work = None;
     let far = json!([{"x": 1e9, "y": 0.5, "typed": "a"}]);
     let many = Value::Array(vec![json!({"x": 0.5, "y": 0.5}); glyphcraft_model::page_work::MAX_PAGE_ITEMS + 1]);
-    for (key, value) in
-        [("lines", json!("a")), ("lines", far), ("lines", many), ("kind", json!("film")), ("threshold", json!(-3)), ("outlines", json!([1]))]
-    {
+    let parts = [("lines", json!("a")), ("lines", far), ("lines", many), ("kind", json!("film")), ("threshold", json!(-3)), ("outlines", json!([1]))];
+    // Ink of a repair: no numbers, too few of them, none, beside the page, without a size, too many boxes.
+    let many = vec!["0.5 0.5 0.1 0.1"; glyphcraft_model::page_work::MAX_PIECES + 1].join(", ");
+    let inks = ["a b c d", "0.5 0.5 0.1", "NaN 0.5 0.1 0.1", "9 0.5 0.1 0.1", "0.5 0.5 0 0.1", "0.5 0.5 0.1 0.1 |,", &many];
+    let inks = inks.map(|ink| ("changes", json!([{"x": 0.5, "y": 0.5, "change": "split", "ink": ink}])));
+    for (key, value) in parts.into_iter().chain(inks) {
         let mut work = good.clone();
         work[key] = value;
         let mut files = files.clone();

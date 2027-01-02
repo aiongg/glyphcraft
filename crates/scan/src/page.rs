@@ -9,6 +9,7 @@ use glyphcraft_geom::{Point, Vec2};
 
 use crate::adjust::Straighten;
 use crate::raster::{Field, cubic, each_part, extreme, filled, two_groups};
+use crate::threads::{beside, each_band};
 use crate::{Error, MAX_PIXELS, Picture};
 
 /// The shorter side, in pixels, of the small picture in which the paper is estimated.
@@ -35,6 +36,8 @@ const ANGLE_POINTS: usize = 40_000;
 const STROKE_POINTS: usize = 200_000;
 /// The widest angle, in degrees, found without help.
 const MOST_ANGLE: f64 = 15.0;
+/// Rows of the page that are drawn between two looks whether it is still wanted.
+const ROWS: usize = 512;
 /// The strongest tilt that is laid flat: 0.3 is a far edge at about half the size of the near one.
 pub(crate) const MOST_TILT: f64 = 0.36;
 /// The tilt is used only if the rows stand out better by this share: larger keeps more pages as
@@ -311,6 +314,15 @@ fn strokes_stand_out(places: &[(f64, f64, f64)], angle: f64, across: f64, down: 
     bins.iter().zip(bins.iter().skip(2)).map(|(a, b)| (a - b) * (a - b)).sum()
 }
 
+/// What `score` gives for each of `all` with each of `each`, one row after the other.
+fn tried(all: &[f64], each: &[f64], score: impl Fn(f64, f64, &mut Vec<f64>) -> f64 + Sync) -> Vec<f64> {
+    let row = |n: usize| -> Vec<f64> {
+        let (Some(one), mut bins) = (all.get(n), Vec::new()) else { return Vec::new() };
+        each.iter().map(|other| score(*one, *other, &mut bins)).collect()
+    };
+    beside(all.len(), row).concat()
+}
+
 /// The best of `from`, `from ± step` …, then around it with half the step, `halvings` times.
 fn seek(best: &mut f64, value: &mut f64, mut step: f64, least_step: f64, limit: f64, score: &mut dyn FnMut(f64) -> f64) {
     while step >= least_step {
@@ -350,15 +362,14 @@ fn straighten(all: &[(f64, f64, f64)], settings: &Settings, cancel: &dyn Fn() ->
     let mut flat = rows_stand_out(places, angle, 0.0, &mut bins);
     if !fixed {
         let steps = (limit / 0.25f64.to_radians()) as i32;
-        for k in -steps..=steps {
-            let a = f64::from(k) * 0.25f64.to_radians();
-            let s = rows_stand_out(places, a, 0.0, &mut bins);
+        let angles: Vec<f64> = (-steps..=steps).map(|k| f64::from(k) * 0.25f64.to_radians()).collect();
+        for (s, a) in tried(&angles, &[0.0], |a, across, bins| rows_stand_out(places, a, across, bins)).into_iter().zip(&angles) {
             if s > flat {
-                (flat, angle) = (s, a);
+                (flat, angle) = (s, *a);
             }
-            if cancel() {
-                return Err(Error::Cancelled);
-            }
+        }
+        if cancel() {
+            return Err(Error::Cancelled);
         }
         seek(&mut flat, &mut angle, 0.1f64.to_radians(), 0.01f64.to_radians(), limit, &mut |a| rows_stand_out(places, a, 0.0, &mut bins));
     }
@@ -369,17 +380,15 @@ fn straighten(all: &[(f64, f64, f64)], settings: &Settings, cancel: &dyn Fn() ->
     let few: Vec<(f64, f64, f64)> = thin(places, ANGLE_POINTS / 3);
     let mut best = (rows_stand_out(&few, angle, 0.0, &mut bins), angle, 0.0);
     let angles: Vec<f64> = if fixed { vec![angle] } else { (-30..=30).map(|k| f64::from(k) * 0.5f64.to_radians()).collect() };
-    for &a in &angles {
-        if cancel() {
-            return Err(Error::Cancelled);
+    let tilts: Vec<f64> = (-14..=14).map(|k| f64::from(k) * 0.025).collect();
+    let pairs = angles.iter().flat_map(|a| tilts.iter().map(move |t| (*a, *t)));
+    for (s, (a, t)) in tried(&angles, &tilts, |a, t, bins| rows_stand_out(&few, a, t, bins)).into_iter().zip(pairs) {
+        if s > best.0 {
+            best = (s, a, t);
         }
-        for k in -14..=14 {
-            let t = f64::from(k) * 0.025;
-            let s = rows_stand_out(&few, a, t, &mut bins);
-            if s > best.0 {
-                best = (s, a, t);
-            }
-        }
+    }
+    if cancel() {
+        return Err(Error::Cancelled);
     }
     let (mut a, mut across) = (best.1, best.2);
     let mut score = rows_stand_out(places, a, across, &mut bins);
@@ -396,19 +405,18 @@ fn straighten(all: &[(f64, f64, f64)], settings: &Settings, cancel: &dyn Fn() ->
     // Strokes that lean together toward the top or the bottom. All of them may lean alike too:
     // that is an italic, unless the photo explains it.
     let rough = thin(all, STROKE_POINTS / 3);
-    let mut look = |down: f64, lean: f64| strokes_stand_out(&rough, angle, tilt.x, down, lean, &mut bins);
-    let (mut best, mut down, mut lean) = (look(0.0, 0.0), 0.0, 0.0);
-    for l in -10..=10 {
-        if cancel() {
-            return Err(Error::Cancelled);
+    let look = |lean: f64, down: f64, bins: &mut Vec<f64>| strokes_stand_out(&rough, angle, tilt.x, down, lean, bins);
+    let (mut best, mut down, mut lean) = (look(0.0, 0.0, &mut bins), 0.0, 0.0);
+    let steps = |most: i32| -> Vec<f64> { (-most..=most).map(|k| f64::from(k) * 0.04).collect() };
+    let (leans, downs) = (steps(10), steps(9));
+    let pairs = leans.iter().flat_map(|l| downs.iter().map(move |t| (*l, *t)));
+    for (s, (l, t)) in tried(&leans, &downs, look).into_iter().zip(pairs) {
+        if s > best {
+            (best, down, lean) = (s, t, l);
         }
-        for k in -9..=9 {
-            let (t, l) = (f64::from(k) * 0.04, f64::from(l) * 0.04);
-            let s = look(t, l);
-            if s > best {
-                (best, down, lean) = (s, t, l);
-            }
-        }
+    }
+    if cancel() {
+        return Err(Error::Cancelled);
     }
     let mut look = |down: f64, lean: f64| strokes_stand_out(all, angle, tilt.x, down, lean, &mut bins);
     best = look(down, lean);
@@ -512,26 +520,29 @@ pub fn page(scan: &Picture, settings: &Settings, cancel: &dyn Fn() -> bool) -> R
     let shrink = (2.2 * size.x * size.y / (w * h)).min(MAX_PIXELS as f64 / (w * h)).sqrt().min(1.0);
     let (w, h) = ((w * shrink).floor().max(1.0), (h * shrink).floor().max(1.0));
     map.middle_on_page = Vec2::new(w, h) / 2.0 - (least.midpoint(most)).to_vec2();
-    let mut ink = Vec::with_capacity((w * h) as usize);
+    let (w, h) = (w as usize, h as usize);
+    let mut ink = vec![0u8; w * h];
     let still = angle == 0.0 && tilt == Vec2::ZERO;
-    for y in 0..h as u32 {
-        if y % 64 == 0 && cancel() {
+    for (n, rows) in ink.chunks_mut(ROWS * w).enumerate() {
+        if cancel() {
             return Err(Error::Cancelled);
         }
-        for x in 0..w as u32 {
-            let p = map.to_scan(Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5)) - Vec2::new(0.5, 0.5);
-            let value = if still {
-                f32::from(scan.ink.get(y as usize * scan.width as usize + x as usize).copied().unwrap_or(0)) / 255.0
-            } else if p.x < -0.5 || p.y < -0.5 || p.x > size.x - 0.5 || p.y > size.y - 0.5 {
-                ink.push(0);
-                continue;
-            } else {
-                cubic(scan, p.x.clamp(1.0, (size.x - 2.0).max(1.0)), p.y.clamp(1.0, (size.y - 2.0).max(1.0)))
-            };
-            let on_paper = |v: f64, n: usize| ((v + 0.5) * paper_scale - 0.5).clamp(0.0, n as f64 - 1.0);
-            let level = paper.sample(on_paper(p.x, paper.w), on_paper(p.y, paper.h));
-            ink.push((darkness(value, level) * 255.0).round() as u8);
-        }
+        each_band(rows, w, if still { 16 } else { 64 }, |y, row| {
+            let y = n * ROWS + y;
+            for (x, ink) in row.iter_mut().enumerate() {
+                let p = map.to_scan(Point::new(x as f64 + 0.5, y as f64 + 0.5)) - Vec2::new(0.5, 0.5);
+                let value = if still {
+                    f32::from(scan.ink.get(y * scan.width as usize + x).copied().unwrap_or(0)) / 255.0
+                } else if p.x < -0.5 || p.y < -0.5 || p.x > size.x - 0.5 || p.y > size.y - 0.5 {
+                    continue;
+                } else {
+                    cubic(scan, p.x.clamp(1.0, (size.x - 2.0).max(1.0)), p.y.clamp(1.0, (size.y - 2.0).max(1.0)))
+                };
+                let on_paper = |v: f64, n: usize| ((v + 0.5) * paper_scale - 0.5).clamp(0.0, n as f64 - 1.0);
+                let level = paper.sample(on_paper(p.x, paper.w), on_paper(p.y, paper.h));
+                *ink = (darkness(value, level) * 255.0).round() as u8;
+            }
+        });
     }
     Ok(Page { ink: Picture::new(w as u32, h as u32, ink)?, angle: angle.to_degrees(), tilt: (tilt.x, tilt.y), map })
 }
