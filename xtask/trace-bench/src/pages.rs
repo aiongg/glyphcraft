@@ -43,6 +43,17 @@ const FONTS: [&str; 26] = [
     "noto-sans-hebrew/NotoSansHebrew-Regular.ttf",
 ];
 
+/// Those that a release of the app embeds.
+const RELEASE: [&str; 2] = ["source-sans-3/SourceSans3-Regular.ttf", "source-sans-3/SourceSans3-Semibold.ttf"];
+
+/// The fonts a page is compared with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Faces {
+    Bench,
+    Release,
+    None,
+}
+
 /// Written for this bench.
 const TEXT: &str = "The printer lifts the last sheet from the press\n\
     and holds it to the window. Every letter stands\n\
@@ -322,10 +333,19 @@ pub fn set(s: &Set, fonts: &Path) -> Result<Page, String> {
 
 /// A reading with the letters of the fonts, without the family of `own`.
 pub fn reading(kind: Kind, script: Script, own: Option<&str>, fonts: &Path) -> Reading {
+    compared(Faces::Bench, kind, script, own, fonts)
+}
+
+pub fn compared(faces: Faces, kind: Kind, script: Script, own: Option<&str>, fonts: &Path) -> Reading {
+    let faces: &[&str] = match faces {
+        Faces::Bench => &FONTS,
+        Faces::Release => &RELEASE,
+        Faces::None => &[],
+    };
     let mut out = Reading::new(kind);
     let family = own.and_then(|f| f.split('/').next());
     let mut n = 0;
-    for font in FONTS.iter().filter(|f| script == Script::Hebrew || f.split('/').next() != family) {
+    for font in faces.iter().filter(|f| script == Script::Hebrew || f.split('/').next() != family) {
         let Ok(face) = Face::open(&fonts.join(font)) else { continue };
         let Some((measure, _)) = face.letter(script.measure(), 1.0) else { continue };
         let x = measure.iter().map(|p| p.bounding_box().y1).fold(0.0, f64::max);
@@ -381,7 +401,7 @@ impl Score {
     }
 }
 
-fn overlap(a: Rect, b: Rect) -> f64 {
+pub fn overlap(a: Rect, b: Rect) -> f64 {
     let both = a.intersect(b);
     let both = both.width().max(0.0) * both.height().max(0.0);
     both / (a.area() + b.area() - both).max(1e-9)
@@ -550,15 +570,21 @@ fn note(reading: &Reading, begun: Instant) -> String {
     )
 }
 
-/// A scan with its text in a file of the same name; `hand` or `greek` in the name of the file says
-/// what it is. Also its name and what the reading says of the page.
-pub fn open(path: &Path, fonts: &Path) -> Result<(String, Reading, String, String), String> {
+/// A scan, what it is, and its text.
+pub fn scanned(path: &Path) -> Result<(String, Kind, Script, Picture, String), String> {
     let gray = image::open(path).map_err(|e| e.to_string())?.to_luma8();
     let picture = Picture::new(gray.width(), gray.height(), gray.as_raw().iter().map(|v| 255 - v).collect()).map_err(|e| e.to_string())?;
     let name = path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     let text = std::fs::read_to_string(path.with_extension("txt")).unwrap_or_default();
     let kind = if name.starts_with("hand") { Kind::Handwriting } else { Kind::Print };
     let script = if name.contains("greek") { Script::Greek } else { Script::Latin };
+    Ok((name, kind, script, picture, text))
+}
+
+/// A scan with its text in a file of the same name; `hand` or `greek` in the name of the file says
+/// what it is. Also its name and what the reading says of the page.
+pub fn open(path: &Path, fonts: &Path) -> Result<(String, Reading, String, String), String> {
+    let (name, kind, script, picture, text) = scanned(path)?;
     let mut reading = reading(kind, script, None, fonts);
     let begun = Instant::now();
     reading.add(picture, Default::default(), Default::default(), &|| false).map_err(|e| format!("{name}: {e}"))?;

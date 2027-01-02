@@ -1,4 +1,4 @@
-//! `cargo xtask trace-bench [--out DIR] [--folder DIR] [--pages DIR] [--fonts DIR] [--only letters|pages|changes]`
+//! `cargo xtask trace-bench [--out DIR] [--folder DIR] [--pages DIR] [--fonts DIR] [--only letters|pages|changes|boxes]`
 //!
 //! Letters drawn from the craft fonts, clean and as an old rough print (blur, spread, tilt,
 //! grain, stains and specks from a fixed seed), traced by the tracer of Filter > Trace Image and
@@ -15,8 +15,11 @@
 //! Then what a person changes on a page (see [`changes`]), each with its time, and the outlines of
 //! letters cut out of the scans of `--pages`, `letters-NAME.png`.
 //!
+//! Only when asked for (see [`boxes`]): names and boxes of every page, compared with all fonts, with those of a release and with none.
+//!
 //! Distances and widths are units of a letter whose capitals are 700 high.
 
+mod boxes;
 mod changes;
 mod draw;
 mod measure;
@@ -106,6 +109,8 @@ struct Args {
     page_scan: Option<PathBuf>,
     /// `page` for the changes on a page, `damaged` for pages without letters, or a scan whose letters are traced.
     changes: Option<PathBuf>,
+    /// The number of a drawn page, or a scan.
+    boxes: Option<String>,
 }
 
 fn args() -> Result<Args, String> {
@@ -120,6 +125,7 @@ fn args() -> Result<Args, String> {
         page: None,
         page_scan: None,
         changes: None,
+        boxes: None,
     };
     let mut rest = std::env::args().skip(1);
     while let Some(flag) = rest.next() {
@@ -134,6 +140,7 @@ fn args() -> Result<Args, String> {
             "--page" => a.page = Some(value.parse().map_err(|_| "--page needs a number")?),
             "--page-scan" => a.page_scan = Some(value.into()),
             "--changes" => a.changes = Some(value.into()),
+            "--boxes" => a.boxes = Some(value),
             "--scan" => a.scan = Some(value.into()),
             _ => return Err(format!("unknown option {flag}")),
         }
@@ -294,6 +301,12 @@ fn run() -> Result<(), String> {
     if let Some(path) = &a.page_scan {
         return pages::scan(path, &a.out, &fonts);
     }
+    if let Some(what) = &a.boxes {
+        return match what.parse() {
+            Ok(i) => boxes::page(i, &a.out, &fonts),
+            Err(_) => boxes::scan(Path::new(what), &a.out, &fonts),
+        };
+    }
     if let Some(what) = &a.changes {
         return match what.to_str() {
             Some("page") => changes::changes(&fonts),
@@ -308,6 +321,10 @@ fn run() -> Result<(), String> {
     }
     if only("changes") {
         change_pages(&a)?;
+    }
+    if a.only.as_deref() == Some("boxes") {
+        let scans = pages::scans(a.pages.as_deref()).into_iter().map(|p| p.display().to_string());
+        at_once(&a, (0..pages::SETS.len()).map(|i| i.to_string()).chain(scans).map(|what| ("--boxes", what)).collect())?;
     }
     if !only("letters") {
         return Ok(());
