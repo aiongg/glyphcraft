@@ -134,6 +134,31 @@ fn kerning_changed_in_an_open_glyph_is_its_step() {
     assert_eq!((font(&s)["kerning"].clone(), width(&s, "o")), (kerned, 320.0));
 }
 
+/// A kerning value taken back in its letter is taken back for the font: the Glyphs view comes to the step before it, and Redo
+/// brings it back from both places.
+#[test]
+fn kerning_taken_back_in_its_letter_is_no_step_of_the_font_any_more() {
+    let mut s = session();
+    let o = width(&s, "o");
+    let none = font(&s)["kerning"].clone();
+    s.work_in(Some("o"));
+    set_width(&mut s, "o", 320.0);
+    s.work_in(Some("n"));
+    run(&mut s, "kerning.pastePairs", json!({"pairs": [{"left": "n", "right": "o", "value": -10}]}));
+    let kerned = font(&s)["kerning"].clone();
+    let now = |s: &Session| (font(s)["kerning"].clone(), width(s, "o"));
+    for again in [json!({"glyph": "n"}), json!({})] {
+        run(&mut s, "edit.undo", json!({"glyph": "n"}));
+        assert_eq!(now(&s), (none.clone(), 320.0));
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(now(&s), (none.clone(), o));
+        run(&mut s, "edit.redo", json!({}));
+        assert_eq!(now(&s), (none.clone(), 320.0));
+        run(&mut s, "edit.redo", again);
+        assert_eq!(now(&s), (kerned.clone(), 320.0));
+    }
+}
+
 #[test]
 fn a_renamed_glyph_keeps_its_steps_and_a_font_wide_change_stands_in_the_way() {
     let mut s = session();
@@ -484,6 +509,12 @@ fn a_step_on_a_component_taken_back_there_is_not_offered_in_the_letter_again() {
     assert_eq!(run(&mut s, "edit.history", of.clone())["canRedo"], false);
     assert!(s.execute("edit.redo", &of).is_err());
 
+    // The name says what goes: the part that is taken back already is not in it.
+    let mut s = composites();
+    note(&mut s, Some("nacute"), &["n", "mark"], "1");
+    run(&mut s, "edit.undo", json!({"glyph": "mark"}));
+    assert!(offered(&mut s));
+
     let mut s = composites();
     note(&mut s, Some("nacute"), &["n"], "1");
     s.edit("Empty", |f| {
@@ -497,59 +528,285 @@ fn a_step_on_a_component_taken_back_there_is_not_offered_in_the_letter_again() {
     assert!(notes(&s).is_empty());
 }
 
-/// Changes of `n` from itself and from `nacute`, with Undo and Redo in both in a mixed order: `nacute` takes back what was done to
-/// `n` from there and nothing else, and what is left of a step for `n` is still there for the whole font.
+/// Each glyph with a note, and the note.
+fn left(s: &Session) -> Vec<String> {
+    notes(s).into_iter().map(|(glyph, note)| format!("{glyph} {note}")).collect()
+}
+
+/// What is left of a step for some of its glyphs is taken back and done again there, and nothing else goes with it.
 #[test]
-fn undo_in_a_letter_never_takes_later_work_on_its_component() {
+fn undo_for_all_after_a_letter_brought_back_its_part_takes_the_newest_step_alone() {
     let mut s = composites();
-    let value = |s: &Session| s.font().unwrap().glyph("n").unwrap().info.note.clone();
-    // The notes `n` had, and the letter each was made in.
-    let mut had: Vec<(String, &str)> = vec![(String::new(), "")];
-    let mut seed = 5u64;
-    for turn in 0..300 {
-        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-        let (before, text) = (value(&s), turn.to_string());
-        let change: Option<(&str, &[&str])> = match (seed >> 33) % 7 {
-            0 => Some(("n", &["n"])),
-            1 => Some(("nacute", &["n"])),
-            2 => Some(("nacute", &["n", "nacute"])),
-            3 => Some(("nacute", &["n", "mark"])),
-            4 => {
-                let _ = s.execute("edit.undo", &json!({"glyph": "n"}));
-                if value(&s) != before {
-                    had.pop();
-                    assert_eq!(value(&s), had.last().unwrap().0, "turn {turn}");
-                }
-                None
-            }
-            5 => {
-                if s.execute("edit.undo", &json!({"glyph": "nacute"})).is_ok() && value(&s) != before {
-                    assert_eq!(had.pop().unwrap().1, "nacute", "turn {turn}");
-                    assert_eq!(value(&s), had.last().unwrap().0, "turn {turn}");
-                }
-                None
-            }
-            _ => {
-                let all = font(&s);
-                if s.execute("edit.undo", &json!({"glyph": "nacute"})).is_ok() {
-                    run(&mut s, "edit.redo", json!({"glyph": "nacute"}));
-                    assert_eq!(font(&s), all, "turn {turn}");
-                }
-                None
-            }
-        };
-        if let Some((open, glyphs)) = change {
-            note(&mut s, Some(open), glyphs, &text);
-            had.push((text, open));
+    note(&mut s, Some("nacute"), &["nacute", "n"], "filter");
+    run(&mut s, "edit.undo", json!({"glyph": "nacute"}));
+    note(&mut s, Some("n"), &["n"], "later");
+    run(&mut s, "edit.redo", json!({"glyph": "nacute"}));
+    assert_eq!(left(&s), ["n later", "nacute filter"]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(left(&s), ["nacute filter"]);
+}
+
+/// The same with the step of another letter: what the component brought back stays.
+#[test]
+fn undo_for_all_of_another_letter_leaves_what_a_component_brought_back() {
+    let mut s = composites();
+    note(&mut s, Some("nacute"), &["nacute", "n"], "filter");
+    note(&mut s, Some("o"), &["o"], "later");
+    run(&mut s, "edit.undo", json!({"glyph": "nacute"}));
+    run(&mut s, "edit.redo", json!({"glyph": "n"}));
+    assert_eq!(left(&s), ["n filter", "o later"]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(left(&s), ["n filter"]);
+}
+
+/// Older work on a component that was taken back since stays away when the letter does its own step again.
+#[test]
+fn redo_in_a_letter_waits_for_older_work_on_its_component() {
+    let mut s = composites();
+    let (letter, part) = (json!({"glyph": "nacute"}), json!({"glyph": "n"}));
+    note(&mut s, Some("n"), &["n"], "older");
+    note(&mut s, Some("nacute"), &["n"], "filter");
+    run(&mut s, "edit.undo", letter.clone());
+    run(&mut s, "edit.undo", part.clone());
+    assert!(s.execute("edit.redo", &letter).is_err());
+    assert_eq!(notes(&s), []);
+    let asked = run(&mut s, "edit.history", letter.clone());
+    assert_eq!((&asked["canRedo"], &asked["redo"]), (&json!(false), &json!([])));
+    run(&mut s, "edit.redo", part);
+    assert_eq!(notes(&s), [("n".to_string(), "older".to_string())]);
+    run(&mut s, "edit.redo", letter);
+    assert_eq!(notes(&s), [("n".to_string(), "filter".to_string())]);
+}
+
+/// The letters of the mixed test, and the font's own note as one more place a step can change.
+const LETTERS: [&str; 5] = ["n", "mark", "o", "nacute", "ngrave"];
+const FONT: usize = LETTERS.len();
+
+/// A step: where it changed a note, the letter it was made in, and for the font's note the step that stood there before.
+#[derive(Clone)]
+struct Made {
+    places: Vec<usize>,
+    open: Option<usize>,
+    over: Option<usize>,
+}
+
+/// What Undo and Redo should do, told without the engine's history: each place has its steps in one order.
+#[derive(Clone, Default)]
+struct Model {
+    made: Vec<Made>,
+    standing: [Vec<usize>; FONT + 1],
+    away: [Vec<usize>; FONT + 1],
+    /// For each letter and for Font Info what its Redo brings back, and last the same for the Glyphs view.
+    redo: [Vec<(usize, Vec<usize>)>; FONT + 2],
+}
+
+const ALL: usize = FONT + 1;
+
+impl Model {
+    /// What of the step `view` has, and whether it changed the letter itself.
+    fn parts(&self, view: usize, step: usize) -> (Vec<usize>, bool) {
+        let Made { places, open, .. } = &self.made[step];
+        let here = if view == FONT { open.is_none() } else { *open == Some(view) };
+        if places.as_slice() == [FONT] {
+            return (if here { vec![FONT] } else { Vec::new() }, false);
+        }
+        if view == FONT {
+            return (Vec::new(), false);
+        }
+        let made_of = |place: &usize| *place == view || (view >= 3 && *place < 2);
+        let itself = places.contains(&view);
+        match itself {
+            _ if here && places.iter().all(made_of) => (places.clone(), itself),
+            true => (vec![view], true),
+            false => (Vec::new(), false),
         }
     }
 
-    let mut s = composites();
-    note(&mut s, Some("nacute"), &["nacute", "n"], "1");
-    note(&mut s, Some("n"), &["n"], "2");
-    run(&mut s, "edit.undo", json!({"glyph": "nacute"}));
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(value(&s), "1");
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(value(&s), "");
+    fn make(&mut self, places: &[usize], open: Option<usize>) {
+        let step = self.made.len();
+        let over = self.standing[FONT].last().copied();
+        self.made.push(Made { places: places.to_vec(), open, over });
+        for place in places {
+            self.standing[*place].push(step);
+            self.away[*place].clear();
+        }
+        self.redo[ALL].clear();
+        for view in 0..=FONT {
+            let mut redo = std::mem::take(&mut self.redo[view]);
+            if !self.parts(view, step).0.is_empty() {
+                redo.clear();
+            }
+            redo.retain_mut(|(other, parts)| {
+                if parts.iter().any(|part| *part != view && *part != FONT && places.contains(part)) {
+                    let itself = self.parts(view, *other).1;
+                    parts.retain(|part| itself && *part == view);
+                }
+                !parts.is_empty()
+            });
+            self.redo[view] = redo;
+        }
+    }
+
+    /// The step that comes next in `view`, where it would change something, and whether it can.
+    fn next(&self, view: usize, redoing: bool) -> Option<(usize, Vec<usize>, bool)> {
+        let (step, mut parts) = if redoing {
+            self.redo[view].last().cloned()?
+        } else {
+            (0..self.made.len()).rev().find_map(|step| {
+                let (mut parts, itself) = if view == ALL { (self.made[step].places.clone(), false) } else { self.parts(view, step) };
+                if itself && !self.standing[view].contains(&step) {
+                    return None;
+                }
+                parts.retain(|part| self.standing[*part].contains(&step));
+                (!parts.is_empty()).then_some((step, parts))
+            })?
+        };
+        let free = |place: &usize| match (*place == FONT, redoing) {
+            (true, true) => self.standing[FONT].last().copied() == self.made[step].over,
+            (_, false) => self.standing[*place].last() == Some(&step),
+            (false, true) => self.away[*place].last() == Some(&step),
+        };
+        let mut can = parts.iter().all(free);
+        if !can && parts.contains(&view) && view < FONT {
+            parts = vec![view];
+            can = free(&view);
+        }
+        Some((step, parts, can))
+    }
+
+    fn apply(&mut self, step: usize, parts: &[usize], redoing: bool) {
+        for place in parts {
+            let (from, to) = if redoing { (&mut self.away, &mut self.standing) } else { (&mut self.standing, &mut self.away) };
+            from[*place].retain(|one| *one != step);
+            to[*place].push(step);
+        }
+        for view in 0..=ALL {
+            let (has, itself) = if view == ALL { (self.made[step].places.clone(), false) } else { self.parts(view, step) };
+            let counts = |parts: &[usize]| if itself { parts.contains(&view) } else { !parts.is_empty() };
+            if redoing {
+                self.redo[view].retain_mut(|(other, left)| {
+                    if *other == step {
+                        left.retain(|part| !parts.contains(part));
+                    }
+                    *other != step || counts(left)
+                });
+            } else {
+                let taken: Vec<usize> = has.iter().filter(|part| parts.contains(part)).copied().collect();
+                if counts(&taken) {
+                    self.redo[view].push((step, taken));
+                }
+            }
+        }
+    }
+
+    /// How many steps of `view` stand.
+    fn stand(&self, view: usize) -> usize {
+        let stands = |step: &usize| {
+            let (parts, itself) = self.parts(view, *step);
+            let stands = |part: &usize| self.standing[*part].contains(step);
+            if itself { stands(&view) } else { parts.iter().any(stands) }
+        };
+        (0..self.made.len()).filter(stands).count()
+    }
+
+    fn notes(&self) -> Vec<String> {
+        self.standing.iter().map(|steps| steps.last().map_or_else(String::new, |step| format!("step {step}"))).collect()
+    }
+}
+
+/// Steps on one or several letters and on the font, made in any letter or in none, with Undo and Redo in every letter, in Font
+/// Info and in the Glyphs view in a mixed order: every glyph is always as the steps that should stand leave it, and what
+/// `edit.history` says can be done is what is done.
+#[test]
+fn undo_and_redo_from_everywhere_keep_one_order_of_steps_per_glyph() {
+    const STEPS: [&[usize]; 9] = [&[0], &[0], &[0, 3], &[0, 1], &[0, 1, 4], &[1], &[2, 0], &[3], &[FONT]];
+    const TURNS: usize = 80;
+    let start = || {
+        let mut s = composites();
+        run(&mut s, "glyph.newGlyph", json!({"name": "ngrave"}));
+        for part in ["n", "mark"] {
+            run(&mut s, "glyph.addComponent", json!({"glyph": "ngrave", "component": part}));
+        }
+        run(&mut s, "edit.clearHistory", json!({}));
+        s
+    };
+    let ask = |view: usize| match view {
+        ALL => json!({}),
+        FONT => json!({"scope": "font"}),
+        letter => json!({"glyph": LETTERS[letter]}),
+    };
+    let has = |s: &Session| {
+        let font = s.font().unwrap();
+        let mut notes: Vec<String> = LETTERS.iter().map(|name| font.glyph(name).unwrap().info.note.clone()).collect();
+        notes.push(font.note.clone());
+        notes
+    };
+    let (mut done, mut refused) = ([0; 2], [0; 2]);
+    for seed in 1..=16u64 {
+        let mut random = seed;
+        let mut pick = |n: usize| {
+            random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (random >> 33) as usize % n
+        };
+        let mut s = start();
+        let mut model = Model::default();
+        // The model before each step, by the number the history has for it.
+        let mut before: std::collections::HashMap<u64, Model> = std::collections::HashMap::new();
+        let mut told = Vec::new();
+        for _ in 0..TURNS {
+            let what = pick(8);
+            let at = |told: &[String]| format!("seed {seed}: {}", told.join("; "));
+            if what < 3 {
+                let open = [None, Some(0), Some(1), Some(3), Some(3), Some(4)][pick(6)];
+                let places = STEPS[pick(STEPS.len())];
+                // A new step drops what is on the redo list, which begins with a step of its own.
+                if let Some(next) = s.doc().unwrap().history.redo.last() {
+                    let made = model.made.len();
+                    model = before[&next.step].clone();
+                    assert!(model.made.len() < made, "{}", at(&told));
+                }
+                let was = model.clone();
+                let text = format!("step {}", model.made.len());
+                s.work_in(open.map(|open| LETTERS[open]));
+                s.edit("Note", |f| {
+                    for place in places {
+                        match LETTERS.get(*place) {
+                            Some(name) => f.glyph_mut(name)?.info.note = text.as_str().into(),
+                            None => f.note = text.as_str().into(),
+                        }
+                    }
+                    Ok(())
+                })
+                .unwrap();
+                before.insert(s.doc().unwrap().history.undo.last().unwrap().step, was);
+                model.make(places, open);
+                told.push(format!("step {} on {places:?} in {open:?}", model.made.len() - 1));
+            } else {
+                let redoing = what > 5;
+                let view = pick(ALL + 2).min(ALL);
+                let next = model.next(view, redoing);
+                let can = next.as_ref().is_some_and(|next| next.2);
+                let worked = s.execute(if redoing { "edit.redo" } else { "edit.undo" }, &ask(view));
+                told.push(format!("{} in {view}: {next:?}", if redoing { "redo" } else { "undo" }));
+                assert_eq!(worked.is_ok(), can, "{}, {worked:?}", at(&told));
+                if let Some((step, parts, true)) = next {
+                    model.apply(step, &parts, redoing);
+                }
+                if can { done[usize::from(redoing)] += 1 } else { refused[usize::from(redoing)] += 1 }
+            }
+            assert_eq!(has(&s), model.notes(), "{}", at(&told));
+            for view in 0..=FONT {
+                let asked = run(&mut s, "edit.history", ask(view));
+                let can = |redoing| model.next(view, redoing).is_some_and(|next| next.2);
+                assert_eq!((&asked["canUndo"], &asked["canRedo"]), (&json!(can(false)), &json!(can(true))), "{}, asked in {view}", at(&told));
+                // One row for what one Undo took, and none while the next one is blocked.
+                let rows = if can(true) { model.redo[view].len() } else { 0 };
+                assert_eq!(asked["redo"].as_array().unwrap().len(), rows, "{}, asked in {view}", at(&told));
+                let stand = asked["steps"].as_array().unwrap().iter().filter(|step| step["takenBack"] == false).count();
+                assert_eq!(stand, model.stand(view), "{}, asked in {view}", at(&told));
+            }
+        }
+    }
+    // The order is mixed enough to come by all four.
+    assert!(done.iter().chain(&refused).all(|count| *count > 20), "{done:?} {refused:?}");
 }

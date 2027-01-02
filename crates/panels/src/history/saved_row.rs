@@ -27,11 +27,6 @@ impl Listed<'_> {
     /// the saved one must be those of a row and all below it.
     pub fn saved(&self, doc: &DocState) -> Option<usize> {
         let undo = &doc.history.undo;
-        // A step of which one glyph alone was taken back stands in part: no row is that.
-        let several = |step: &u64| self.own.get(step).is_some_and(|within| within.len() > 1);
-        if undo.iter().filter_map(|entry| entry.takes_back.as_ref()).any(|taken| taken.glyph.is_some() && several(&taken.step)) {
-            return None;
-        }
         // The letter's name before each entry of the undo list.
         let mut name = self.letter.to_owned();
         let mut names: Vec<String> = Vec::with_capacity(undo.len());
@@ -44,7 +39,7 @@ impl Listed<'_> {
         names.reverse();
 
         let is_saved = |font: &Arc<Font>| Arc::ptr_eq(font, &doc.saved);
-        let mut stand = BTreeSet::new();
+        let mut stand = Stand::default();
         let mut saved = None;
         for (entry, name) in undo.iter().zip(&names) {
             if is_saved(&entry.font) {
@@ -53,7 +48,7 @@ impl Listed<'_> {
             self.follow(&mut stand, entry, name, self.own.contains_key(&entry.step));
         }
         let now: BTreeSet<u64> = self.rows.iter().take(self.done).copied().collect();
-        if stand != now {
+        if stand.steps != now || stand.partly() {
             return None;
         }
         if is_saved(&doc.font) {
@@ -68,7 +63,8 @@ impl Listed<'_> {
                 saved = Some(stand.clone());
             }
         }
-        let saved = saved?;
+        // No row is a step that stands in some of its glyphs only.
+        let saved = saved.filter(|saved| !saved.partly())?.steps;
         let mut below = BTreeSet::new();
         if saved.is_empty() {
             return Some(0);
@@ -83,10 +79,10 @@ impl Listed<'_> {
     }
 
     /// Goes one entry on: a step of the letter is made, taken back or done again.
-    fn follow(&self, stand: &mut BTreeSet<u64>, entry: &HistoryEntry, name: &str, own: bool) {
+    fn follow(&self, stand: &mut Stand, entry: &HistoryEntry, name: &str, own: bool) {
         let Some(taken) = &entry.takes_back else {
             if own {
-                stand.insert(entry.step);
+                stand.steps.insert(entry.step);
             }
             return;
         };
@@ -95,10 +91,42 @@ impl Listed<'_> {
         if !about {
             return;
         }
-        if !taken.redo {
-            stand.remove(&taken.step);
-        } else if self.own.contains_key(&taken.step) || self.rows.contains(&taken.step) {
-            stand.insert(taken.step);
+        // One that changed several glyphs the letter is made of goes with the last of them and is there again with the first.
+        if within.len() > 1 {
+            let away = stand.away.entry(taken.step).or_default();
+            let meant = within.iter().filter(|one| taken.glyph.as_deref().is_none_or(|glyph| glyph == **one));
+            for one in meant {
+                if taken.redo {
+                    away.remove(*one);
+                } else {
+                    away.insert((*one).to_owned());
+                }
+            }
+            if away.len() < within.len() {
+                stand.steps.insert(taken.step);
+            } else {
+                stand.steps.remove(&taken.step);
+            }
+            return;
         }
+        if !taken.redo {
+            stand.steps.remove(&taken.step);
+        } else if self.own.contains_key(&taken.step) || self.rows.contains(&taken.step) {
+            stand.steps.insert(taken.step);
+        }
+    }
+}
+
+/// What stands of the letter's steps at one place of the history.
+#[derive(Clone, Default)]
+struct Stand {
+    steps: BTreeSet<u64>,
+    /// The glyphs in which a step that changed several is taken back.
+    away: HashMap<u64, BTreeSet<String>>,
+}
+
+impl Stand {
+    fn partly(&self) -> bool {
+        self.away.iter().any(|(step, away)| !away.is_empty() && self.steps.contains(step))
     }
 }

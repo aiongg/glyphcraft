@@ -242,9 +242,14 @@ Undo in a letter and in Font Info is a view of that one history (`crates/engine/
   changed as well;
 - font-wide steps made while it was open, such as a kerning value.
 
-Undo in a letter never takes later work on another glyph with it. Where a glyph it is made of was changed since, the letter takes
-back its own part alone; a step without such a part is refused, and is taken back in that glyph. A later change of the glyph ends
-the letter's Redo of it. `Session::work_in` says which letter is open; commands of an agent have none, so their steps belong to the
+The steps that changed a glyph stand in one order, wherever they are taken back. Undo takes a step back in a glyph only when it is
+the newest that stands there, and Redo brings back only the one taken back there last. So Undo in a letter never takes later work
+on another glyph with it, and Redo never brings older work back. Where a glyph the letter is made of has another step in the way,
+the letter takes back or brings back its own part alone; a step without such a part is refused, and goes in that glyph. A later
+change of the glyph ends the letter's Redo of it. In the Glyphs view one Undo takes what stands of the newest step in all its
+glyphs, and one Redo brings back what one Undo took. A font-wide step is no step of a glyph it didn't redraw: it is in nobody's way.
+
+`Session::work_in` says which letter is open; commands of an agent have none, so their steps belong to the
 glyphs they changed.
 
 ## Compiling (L3)
