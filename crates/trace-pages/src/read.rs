@@ -9,6 +9,7 @@ use glyphcraft_io_pdf::{PdfError, looks_like_pdf, render_pdf_page};
 use glyphcraft_kit::engine::assets::normalize;
 use glyphcraft_kit::engine::links::sum_of;
 use glyphcraft_kit::engine::scan_view::PDF_PIXELS_PER_POINT;
+use glyphcraft_kit::{Label, fill, own};
 use glyphcraft_scan::Picture;
 use glyphcraft_widgets::files_in::Kept;
 
@@ -36,9 +37,14 @@ impl Source {
         self.index == other.index && (self.file == other.file || whole(&self.file).is_some_and(|file| Some(file) == whole(&other.file)))
     }
 
+    /// In English, for the messages that are kept.
     pub fn name(&self) -> String {
+        self.label().english().to_owned()
+    }
+
+    pub fn label(&self) -> Label<'static> {
         let name = self.file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        if self.index == 0 { name } else { format!("{name}, page {}", self.index + 1) }
+        if self.index == 0 { own(name) } else { fill!("{name}, page {number}", name, number = self.index + 1) }
     }
 }
 

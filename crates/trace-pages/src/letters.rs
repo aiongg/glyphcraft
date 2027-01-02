@@ -2,10 +2,13 @@
 
 use std::cmp::Ordering;
 
-use egui::{Align2, Color32, ColorImage, CursorIcon, FontId, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{
+    Align, Align2, Color32, ColorImage, CursorIcon, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2,
+    vec2,
+};
 use glyphcraft_geom::Point;
-use glyphcraft_kit::controls::{Face, words_as_in, words_in};
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::controls::{Face, longer, words_as_in, words_in};
+use glyphcraft_kit::{Look, Way, gap, own, size};
 use glyphcraft_scan::Picture;
 use glyphcraft_scan::reading::Place;
 
@@ -32,6 +35,9 @@ const TOGETHER: usize = 8;
 const IN_A_FRAME: usize = 3;
 const ABSENT: f32 = 44.0;
 const ABSENT_LINE: f32 = 26.0;
+/// The words before the letters that are not there, and where these start after the English ones.
+const NOT_THERE: &str = "Not on the page";
+const ABSENT_AT: f32 = 124.0;
 /// How high the picture of the place on the page is.
 pub const PLACE: f32 = 95.0;
 
@@ -131,7 +137,8 @@ impl Letters {
         let look = Look::of(ui);
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("letters"));
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
-        let absent = self.absent_height(rect.width());
+        let start = ABSENT_AT + longer(ui, &[NOT_THERE.into()]);
+        let absent = self.absent_height(start, rect.width());
         let high = ROW * self.names.len() as f32 + absent;
         let mut turned = None;
         ScrollArea::vertical().id_salt("letters").auto_shrink(false).show_viewport(&mut child, |ui, view| {
@@ -153,40 +160,54 @@ impl Letters {
             if room == 0 {
                 ui.ctx().request_repaint();
             }
-            self.show_absent(ui, pos2(rect.left(), top + ROW * self.names.len() as f32), rect.width());
+            self.show_absent(ui, pos2(rect.left(), top + ROW * self.names.len() as f32), start, rect.width());
         });
         turned
     }
 
     /// One row. Gives the cell that was clicked: `Some(None)` is the average.
     fn one(&mut self, ui: &mut Ui, place: Rect, state: &State, name: &str, room: &mut usize) -> Option<Option<usize>> {
-        let look = Look::of(ui);
+        let (look, way) = (Look::of(ui), Way::of(place));
         let count = state.examples.get(name).map_or(0, Vec::len);
         let left = place.left() + gap::l() - 2.0;
         let letter = Rect::from_min_size(pos2(left, place.top() + 20.0), vec2(CELLS - gap::l(), 22.0));
-        words_in(ui, letter, unsorted(name), FontId::proportional(18.0), look.text, Align2::LEFT_CENTER);
+        words_in(ui, way.rect(letter), own(name), FontId::proportional(18.0), look.text, Align2::LEFT_CENTER);
         let below = Rect::from_min_size(pos2(left, letter.bottom()), vec2(CELLS - gap::l(), 16.0));
-        words_in(ui, below, unsorted(&count.to_string()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, way.rect(below), own(count.to_string()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         let Some(row) = self.rows.row(name).map(std::sync::Arc::clone) else {
-            turning(ui, pos2(place.left() + CELLS + CELL / 2.0, place.center().y));
+            turning(ui, way.pos(pos2(place.left() + CELLS + CELL / 2.0, place.center().y)));
             return None;
         };
         let taken = self.rows.taken(name).cloned().unwrap_or_default();
         let several = taken.count() > 1;
         let start = if row.average.is_some() { STEP + APART } else { 0.0 };
         let wide = start + STEP * row.order.len() as f32 + gap::s();
-        let room_for_cells = place.with_min_x(place.left() + CELLS);
+        let room_for_cells = way.rect(place.with_min_x(place.left() + CELLS));
+        let all = wide.max(room_for_cells.width());
         let mut clicked = None;
-        ui.scope_builder(UiBuilder::new().max_rect(room_for_cells).id_salt(("cells", name)), |ui| {
-            ScrollArea::horizontal().id_salt(name).auto_shrink(false).show_viewport(ui, |ui, view| {
+        // What is wider than the room grows to the right, where the scroll area counts it; the cells turn by themselves.
+        let across = Layout::top_down(Align::Min);
+        ui.scope_builder(UiBuilder::new().max_rect(room_for_cells).id_salt(("cells", name)).layout(across), |ui| {
+            // How far the area scrolls when the window reads from the right, where the first cell stands at the end of the way, and
+            // how far it is scrolled from the first cell on.
+            let way_back = way.turns().then(|| all - room_for_cells.width());
+            let key = ui.scope_id().with("scrolled");
+            let (before, far) = ui.data(|data| data.get_temp::<(Option<f32>, f32)>(key)).unwrap_or_default();
+            let mut cells = ScrollArea::horizontal().id_salt(name).auto_shrink(false);
+            if way_back != before {
+                cells = cells.horizontal_scroll_offset(way_back.map_or(far, |most| (most - far).max(0.0)));
+            }
+            let output = cells.show_viewport(ui, |ui, view| {
                 ui.set_width(wide);
                 ui.set_height(ROW - 1.0);
                 let origin = pos2(ui.max_rect().left(), place.top() + 9.0);
-                let area = Rect::from_min_size(origin, vec2(wide, CELL));
+                let way = Way::of(Rect::from_min_size(origin, vec2(all, CELL)));
+                let view = Way::of(Rect::from_x_y_ranges(0.0..=all, view.y_range())).rect(view);
+                let area = way.rect(Rect::from_min_size(origin, vec2(wide, CELL)));
                 let whole = ui.interact(area.intersect(ui.clip_rect()), ui.scope_id().with("row"), Sense::click());
                 whole.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, format!("{name}: {count}")));
                 let under = whole.hover_pos().and_then(|at| {
-                    let x = at.x - origin.x;
+                    let x = way.x(at.x) - origin.x;
                     if row.average.is_some() && x < CELL {
                         return Some(None);
                     }
@@ -206,7 +227,7 @@ impl Letters {
                 }
                 let mut number = 0;
                 let mut cell = |ui: &Ui, left: f32, is_under: bool, is_taken: bool| {
-                    let rect = Rect::from_min_size(pos2(origin.x + left, origin.y), vec2(CELL, CELL));
+                    let rect = way.rect(Rect::from_min_size(pos2(origin.x + left, origin.y), vec2(CELL, CELL)));
                     number += usize::from(is_taken);
                     if !ui.is_rect_visible(rect) {
                         return rect;
@@ -217,8 +238,8 @@ impl Letters {
                         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
                     }
                     if is_taken && several {
-                        let corner = Rect::from_min_max(rect.min, pos2(rect.right() - 5.0, rect.top() + 18.0));
-                        words_as_in(ui, corner, unsorted(&number.to_string()), Face::Bold, 10.0, look.hold, Align2::RIGHT_CENTER);
+                        let corner = Way::of(rect).rect(Rect::from_min_max(rect.min, pos2(rect.right() - 5.0, rect.top() + 18.0)));
+                        words_as_in(ui, corner, own(number.to_string()), Face::Bold, 10.0, look.hold, Align2::RIGHT_CENTER);
                     }
                     rect
                 };
@@ -242,6 +263,8 @@ impl Letters {
                     ui.painter().image(texture, rect, Rect::from_min_max(pos2(from, 0.0), pos2(from + share, 1.0)), tint);
                 }
             });
+            let side = output.state.clamped_offset().x;
+            ui.data_mut(|data| data.insert_temp(key, (way_back, way_back.map_or(side, |most| most - side))));
         });
         clicked
     }
@@ -272,12 +295,12 @@ impl Letters {
         Some(self.cells.get(ui, &key, make).id())
     }
 
-    fn absent_places(&self, width: f32) -> (Vec<(f32, f32)>, f32) {
-        let (mut x, mut y) = (124.0, 0.0);
+    fn absent_places(&self, start: f32, width: f32) -> (Vec<(f32, f32)>, f32) {
+        let (mut x, mut y) = (start, 0.0);
         let mut places = Vec::with_capacity(self.absent.len());
         for _ in &self.absent {
             if x + 22.0 > width - gap::l() {
-                (x, y) = (124.0, y + ABSENT_LINE);
+                (x, y) = (start, y + ABSENT_LINE);
             }
             places.push((x, y));
             x += 23.0;
@@ -285,22 +308,22 @@ impl Letters {
         (places, y)
     }
 
-    fn absent_height(&self, width: f32) -> f32 {
-        if self.absent.is_empty() { 0.0 } else { ABSENT + self.absent_places(width).1 }
+    fn absent_height(&self, start: f32, width: f32) -> f32 {
+        if self.absent.is_empty() { 0.0 } else { ABSENT + self.absent_places(start, width).1 }
     }
 
-    fn show_absent(&self, ui: &Ui, at: egui::Pos2, width: f32) {
+    fn show_absent(&self, ui: &Ui, at: egui::Pos2, start: f32, width: f32) {
         if self.absent.is_empty() {
             return;
         }
-        let look = Look::of(ui);
-        let words = Rect::from_min_size(at + vec2(gap::l() - 2.0, 0.0), vec2(110.0, ABSENT));
-        words_in(ui, words, "Not on the page", FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
-        for (name, (x, y)) in self.absent.iter().zip(self.absent_places(width).0) {
+        let (look, way) = (Look::of(ui), Way::of(Rect::from_min_size(at, vec2(width, ABSENT))));
+        let words = Rect::from_min_size(at + vec2(gap::l() - 2.0, 0.0), vec2(start - 14.0, ABSENT));
+        words_in(ui, way.rect(words), NOT_THERE, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+        for (name, (x, y)) in self.absent.iter().zip(self.absent_places(start, width).0) {
             let middle = at + vec2(x + 8.0, y + ABSENT / 2.0);
-            ui.painter().text(middle, Align2::CENTER_CENTER, *name, FontId::proportional(16.0), look.quiet.gamma_multiply(0.7));
+            ui.painter().text(way.pos(middle), Align2::CENTER_CENTER, *name, FontId::proportional(16.0), look.quiet.gamma_multiply(0.7));
         }
-        ui.painter().hline(at.x..=at.x + width, at.y + self.absent_height(width) - 0.5, look.rule());
+        ui.painter().hline(at.x..=at.x + width, at.y + self.absent_height(start, width) - 0.5, look.rule());
     }
 
     /// The example under the pointer in its place on the page, the ink around it pale.

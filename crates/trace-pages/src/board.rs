@@ -13,7 +13,7 @@ use glyphcraft_geom::Affine;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::model::Shape;
 use glyphcraft_kit::letters::flatten;
-use glyphcraft_kit::{Look, Tool, Value, json};
+use glyphcraft_kit::{Look, Tool, Value, Way, json, t};
 use glyphcraft_scan::reading::Place;
 
 use crate::drawings::{Drawing, Drawings};
@@ -323,7 +323,7 @@ impl Board {
         child.set_clip_rect(room.intersect(ui.clip_rect()));
         let ui = &mut child;
         let own = ui.interact(room, ui.scope_id().with("board"), Sense::click_and_drag());
-        own.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, "Outlines"));
+        own.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, t("Outlines")));
         let Some(mut camera) = self.camera else { return Done::default() };
         self.pans = lone::pans(ui, &own, self.tool, self.pans);
         camera = self.held_in(self.moved(ui, &own, camera, room), room);
@@ -588,23 +588,27 @@ impl Board {
     }
 }
 
-/// The frame of the canvas with its tools at the left and its foot.
+/// The frame of the canvas with its tools at the start and its foot.
 pub fn frame(ui: &Ui, rect: Rect, rail: Rect, foot: Rect, look: &Look) {
+    let way = Way::of(rect);
+    let end = way.rect(rail).right();
+    let paper = Rect::from_min_max(pos2(end, rect.top() + 1.0), pos2(rect.right() - 1.0, foot.top()));
     ui.painter().rect(rect, glyphcraft_kit::size::RADIUS, look.pane, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-    ui.painter().rect_filled(Rect::from_min_max(pos2(rail.right(), rect.top() + 1.0), pos2(rect.right() - 1.0, foot.top())), 0.0, look.paper);
-    ui.painter().vline(rail.right(), rail.y_range(), Stroke::new(1.0, look.edge));
+    ui.painter().rect_filled(way.rect(paper), 0.0, look.paper);
+    ui.painter().vline(way.x(end), rail.y_range(), Stroke::new(1.0, look.edge));
     ui.painter().hline(foot.x_range(), foot.top(), Stroke::new(1.0, look.edge));
 }
 
-/// The round corner at the top right, over the lines that run through it.
+/// The round corner at the top, away from the tools, over the lines that run through it.
 pub fn corner(ui: &Ui, rect: Rect, look: &Look) {
     let round = glyphcraft_kit::size::RADIUS;
+    let way = Way::of(rect);
     let middle = rect.right_top() + vec2(-round, round);
     let arc = (0..=8_u8).map(|step| {
         let turn = std::f32::consts::FRAC_PI_2 * f32::from(step) / 8.0;
-        middle + round * vec2(turn.sin(), -turn.cos())
+        way.pos(middle + round * vec2(turn.sin(), -turn.cos()))
     });
-    let outside = std::iter::once(rect.right_top()).chain(arc).collect();
+    let outside = std::iter::once(way.pos(rect.right_top())).chain(arc).collect();
     ui.painter().add(egui::Shape::convex_polygon(outside, look.pane, Stroke::NONE));
     ui.painter().rect_stroke(rect, round, Stroke::new(1.0, look.edge), StrokeKind::Inside);
 }

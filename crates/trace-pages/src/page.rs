@@ -3,9 +3,9 @@
 
 use egui::{Align, Align2, CursorIcon, FontId, Key, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 use glyphcraft_geom::Point;
-use glyphcraft_kit::controls::{Face, Typed, field_in_place, field_in_place_or, font_as};
+use glyphcraft_kit::controls::{Face, Typed, field_in_place, field_in_place_or, font_as, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Look, size, unsorted};
+use glyphcraft_kit::{Look, Way, fill, own, size, t};
 use glyphcraft_scan::reading::{Change, Letter, Line, Repair, Side};
 
 use crate::pictures::{Kept, Part, part};
@@ -26,7 +26,6 @@ const SHORT: f32 = 90.0;
 const ONE: f32 = 30.0;
 /// The field for the name of one letter.
 const NAME: f32 = 64.0;
-const HINT: &str = "Type this line";
 /// How near to a side of a box the pointer takes it.
 const NEAR: f32 = 4.0;
 
@@ -413,7 +412,7 @@ impl Page {
                         Some(Some(text)) => written(ui, *strip, line, text),
                         Some(None) => empty(ui, *strip, line, ""),
                         None if line.typed.is_some() => names(ui, *strip, line, doubt),
-                        None => empty(ui, *strip, line, if first == Some(at) { HINT } else { "" }),
+                        None => empty(ui, *strip, line, if first == Some(at) { t("Type this line") } else { "" }),
                     }
                 }
                 self.name_in(ui, *strip, sheet, &|at| page.to_scan(at), work);
@@ -479,7 +478,10 @@ impl Page {
         let own = ui.interact(strip.rect.with_max_y(strip.rect.bottom() + NAMES), id, Sense::click_and_drag());
         own.widget_info(|| {
             let line = strip.line.and_then(|at| Some((at, page.lines.get(at)?)));
-            let label = line.map_or_else(|| "Whole Page".to_owned(), |(at, line)| format!("Line {}: {}", at + 1, line.text));
+            let label = match line {
+                Some((at, line)) => fill!("Line {value}: {text}", value = at + 1, text = line.text).shown().to_owned(),
+                None => t("Whole Page").to_owned(),
+            };
             WidgetInfo::labeled(egui::Role::Button, true, label)
         });
         let in_strip = |at: &Pos2| strip.rect.expand(NEAR).contains(*at);
@@ -574,7 +576,7 @@ impl Page {
                     ("Join with Next", at + 1 < line.letters.len(), Change::JoinNext),
                     ("Not a Letter", true, Change::NotALetter),
                 ] {
-                    if menu_row(ui, unsorted(label), enabled) {
+                    if menu_row(ui, label, enabled) {
                         asked = Some(change);
                     }
                 }
@@ -632,8 +634,8 @@ impl Page {
             self.field = None;
             return;
         };
-        let hint = if alone { "" } else { HINT };
-        let Some(typed) = field_in_place_or(ui, place, glyphcraft_kit::fill!("Line {value}", value = field.line + 1), hint, &mut field.words) else {
+        let hint = if alone { "" } else { t("Type this line") };
+        let Some(typed) = field_in_place_or(ui, place, fill!("Line {value}", value = field.line + 1), own(hint), &mut field.words) else {
             return;
         };
         let (at, text) = (field.line, field.words.trim());
@@ -658,15 +660,16 @@ impl Page {
 }
 
 /// The field of a line without text, and the names that letters of it were given by hand.
-fn empty(ui: &Ui, strip: Strip, line: &Line, hint: &str) {
+fn empty(ui: &Ui, strip: Strip, line: &Line, hint: &'static str) {
     let look = Look::of(ui);
     let Some(place) = strip.field(line) else { return };
     ui.painter().rect(place, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     if !line.letters.is_empty() {
         names(ui, strip, line, None);
     } else if !hint.is_empty() {
-        let small = FontId::proportional(size::SMALL);
-        ui.painter().text(pos2(place.left() + 6.0, place.center().y), Align2::LEFT_CENTER, hint, small, look.quiet);
+        // The field that opens here writes the same words, at the side the window reads from.
+        let words = Way::of(place).rect(place.with_min_x(place.left() + 6.0));
+        words_in(ui, words, own(hint), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
     }
 }
 

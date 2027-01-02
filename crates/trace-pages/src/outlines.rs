@@ -2,9 +2,9 @@
 
 use egui::{Align, Align2, FontId, Key as Press, Layout, Rect, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_canvas::lone::{LEAST, MOST};
-use glyphcraft_kit::controls::{button_if, check, icon_button, pick, words_in};
+use glyphcraft_kit::controls::{button_if, caption, check, icon_button, longer, pick, words_in};
 use glyphcraft_kit::engine::model::metric;
-use glyphcraft_kit::{Cx, Look, Tool, all_unsorted, gap, icons, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Tool, Way, fill, gap, icons, own, size, t, told_as, way};
 use glyphcraft_scan::Kind;
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::traced_numbers::{CORNERS, FIELD, LEVEL, OFFSET, Shared, Shows, TIDY, TOLERANCE, UPRIGHT};
@@ -25,12 +25,12 @@ const USUAL: f64 = 500.0;
 const TOGETHER: f64 = 1.0;
 
 const TOOLS: [(Tool, &str, &str, Press); 6] = [
-    (Tool::Select, "tool-selection", "Select (V)", Press::V),
-    (Tool::Pen, "tool-pen", "Pen (P)", Press::P),
-    (Tool::Knife, "tool-knife", "Knife (E)", Press::E),
-    (Tool::Measure, "tool-measure", "Measure (L)", Press::L),
-    (Tool::Hand, "tool-hand", "Hand (H)", Press::H),
-    (Tool::Zoom, "tool-zoom", "Zoom (Z)", Press::Z),
+    (Tool::Select, "tool-selection", "Select", Press::V),
+    (Tool::Pen, "tool-pen", "Pen", Press::P),
+    (Tool::Knife, "tool-knife", "Knife", Press::E),
+    (Tool::Measure, "tool-measure", "Measure", Press::L),
+    (Tool::Hand, "tool-hand", "Hand", Press::H),
+    (Tool::Zoom, "tool-zoom", "Zoom", Press::Z),
 ];
 
 /// What the last step was made with: a field, the selection, and when.
@@ -76,8 +76,9 @@ impl Part {
         let look = Look::of(ui);
         let height = x_height(cx, outlines);
         let foot = rect.with_min_y(rect.bottom() - size::row(FOOT));
-        let rail = Rect::from_min_max(rect.min, pos2(rect.left() + RAIL, foot.top()));
-        let room = Rect::from_min_max(pos2(rail.right() + 1.0, rect.top() + 1.0), pos2(rect.right() - 1.0, foot.top() - 1.0));
+        let (way, end) = (Way::of(rect), rect.left() + RAIL);
+        let rail = way.rect(Rect::from_min_max(rect.min, pos2(end, foot.top())));
+        let room = way.rect(Rect::from_min_max(pos2(end + 1.0, rect.top() + 1.0), pos2(rect.right() - 1.0, foot.top() - 1.0)));
         frame(ui, rect, rail, foot, &look);
         self.tools(ui, rail, &look);
         let mut next = outlines.clone();
@@ -104,12 +105,13 @@ impl Part {
     }
 
     fn tools(&mut self, ui: &mut Ui, rail: Rect, look: &Look) {
-        let types = ui.ctx().egui_wants_keyboard_input();
+        let (types, way) = (ui.ctx().egui_wants_keyboard_input(), Way::of(rail));
         for (at, (tool, icon, name, key)) in TOOLS.into_iter().enumerate() {
-            let place = Rect::from_min_size(pos2(rail.left() + 3.0, rail.top() + 6.0 + TOOL * at as f32), vec2(26.0, 26.0));
+            let place = way.rect(Rect::from_min_size(pos2(rail.left() + 3.0, rail.top() + 6.0 + TOOL * at as f32), vec2(26.0, 26.0)));
+            let tip = format!("{} ({})", t(name), key.name());
             let own = ui.interact(place, ui.scope_id().with(("tool", icon)), Sense::click());
             let on = self.board.tool == tool;
-            own.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, name));
+            own.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, tip.as_str()));
             if on {
                 ui.painter().rect_filled(place, size::RADIUS, look.fill);
             } else if own.hovered() {
@@ -117,32 +119,33 @@ impl Part {
             }
             icons::paint(ui.painter(), place.center(), icon, size::ICON, if on { look.on_hold } else { look.icon });
             let pressed = !types && !self.board.is_busy() && ui.input(|input| input.modifiers.is_none() && input.key_pressed(key));
-            if own.on_hover_text(name).clicked() || pressed {
+            if own.on_hover_text(tip.as_str()).clicked() || pressed {
                 self.board.tool = tool;
             }
         }
     }
 
     fn foot(&mut self, ui: &mut Ui, foot: Rect, room: Rect, state: &State, look: &Look) {
-        let inner = foot.shrink2(vec2(gap::s(), 0.0));
-        ui.scope_builder(UiBuilder::new().max_rect(inner).id_salt("board.foot").layout(Layout::left_to_right(Align::Center)), |ui| {
+        let (inner, way) = (foot.shrink2(vec2(gap::s(), 0.0)), Way::of(foot));
+        ui.scope_builder(UiBuilder::new().max_rect(inner).id_salt("board.foot").layout(way::from_start(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = gap::s();
             let all = self.drawings.list.len();
             if button_if(ui, "Select All", all > 0) {
                 self.board.select_all(true);
             }
-            let words = format!("{} of {all}", self.board.selected(&self.drawings).len());
-            let from = ui.cursor().left();
-            let place = Rect::from_min_max(pos2(from, foot.top()), pos2(from + 80.0, foot.bottom()));
-            words_in(ui, place, unsorted(&words), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+            let words = fill!("{number} of {of}", number = self.board.selected(&self.drawings).len(), of = all);
+            let from = way.rect(ui.available_rect_before_wrap()).left();
+            let wide = 80.0 + longer(ui, std::slice::from_ref(&words));
+            let place = Rect::from_min_max(pos2(from, foot.top()), pos2(from + wide, foot.bottom()));
+            words_in(ui, way.rect(place), &words, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
             if let Some(said) = &self.said {
-                let place = Rect::from_min_max(pos2(from + 88.0, foot.top()), pos2(inner.right() - 160.0, foot.bottom()));
-                words_in(ui, place, unsorted(said), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+                let place = Rect::from_min_max(pos2(from + (wide + 8.0), foot.top()), pos2(inner.right() - 160.0, foot.bottom()));
+                words_in(ui, way.rect(place), told_as(said), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
             }
         });
-        ui.scope_builder(UiBuilder::new().max_rect(inner).id_salt("board.zoom").layout(Layout::right_to_left(Align::Center)), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(inner).id_salt("board.zoom").layout(way::from_end(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = gap::xs();
-            glyphcraft_kit::controls::caption(ui, "%");
+            caption(ui, own("%"));
             let sign = ui.min_rect();
             let zoom = Num::new("Zoom", self.board.percent()).decimals(0).held(sign).between(LEAST * 100.0, MOST * 100.0).grows();
             if let Some(percent) = zoom.show(ui, 68.0).filter(|percent| *percent > 0.0) {
@@ -159,10 +162,12 @@ impl Part {
 
     /// The numbers and what else is set. Gives the name of what was changed.
     fn numbers(&mut self, ui: &mut Ui, cx: &Cx<'_>, right: Rect, next: &mut Outlines, print: bool, height: f64) -> Option<&'static str> {
-        let look = Look::of(ui);
+        let (look, way) = (Look::of(ui), Way::of(right));
         let words = FontId::proportional(size::WORDS);
         let row = |at: f32| Rect::from_min_size(right.min + vec2(0.0, at), vec2(right.width(), size::control() + 2.0));
-        let field = |at: f32| row(at).with_min_x(right.right() - FIELD);
+        // A field that is so wide at the end of a row, and the name before it.
+        let field = |at: f32, wide: f32| way.rect(row(at).with_min_x(right.right() - wide));
+        let before = |at: f32, wide: f32| way.rect(row(at).with_max_x(right.right() - wide - gap::xs()));
         let selected = self.board.selected(&self.drawings);
         let every: Vec<Key> =
             if selected.is_empty() { self.drawings.list.iter().map(|drawing| drawing.key.clone()).collect() } else { selected.clone() };
@@ -191,8 +196,8 @@ impl Part {
         let whose = format!("{:?}", selected.iter().take(40).collect::<Vec<_>>());
         for (what, number, now) in rows {
             let ink = if enabled { look.text } else { look.quiet.gamma_multiply(0.6) };
-            words_in(ui, row(top), unsorted(number.label), words.clone(), ink, Align2::LEFT_CENTER);
-            let place = UiBuilder::new().max_rect(field(top)).id_salt(number.name).layout(Layout::left_to_right(Align::Center));
+            words_in(ui, before(top, FIELD), number.label, words.clone(), ink, Align2::LEFT_CENTER);
+            let place = UiBuilder::new().max_rect(field(top, FIELD)).id_salt(number.name).layout(way::from_start(Align::Center));
             ui.scope_builder(place, |ui| {
                 if let Some(value) = number.show(ui, now, &Shows { enabled, live: false, of: &whose, width: FIELD, cursor: None }) {
                     given = Some((what, number.name, value));
@@ -220,8 +225,8 @@ impl Part {
         let rule = |ui: &Ui, top: f32| ui.painter().hline(right.x_range(), right.top() + top, look.rule());
         rule(ui, top + 4.0);
         top += 17.0;
-        words_in(ui, row(top), "x-Height", words.clone(), look.text, Align2::LEFT_CENTER);
-        ui.scope_builder(UiBuilder::new().max_rect(field(top)).id_salt("x-height").layout(Layout::left_to_right(Align::Center)), |ui| {
+        words_in(ui, before(top, FIELD), "x-Height", words.clone(), look.text, Align2::LEFT_CENTER);
+        ui.scope_builder(UiBuilder::new().max_rect(field(top, FIELD)).id_salt("x-height").layout(way::from_start(Align::Center)), |ui| {
             let num = Num::maybe("x-Height", Some(height)).icon("x-height").decimals(1).between(10.0, 4000.0);
             if let Some(value) = num.entered(ui, FIELD) {
                 next.x_height = value.map(|value| value.clamp(10.0, 4000.0));
@@ -229,11 +234,9 @@ impl Part {
             }
         });
         top += size::row(ROW) + 3.0;
-        let ticked = |ui: &mut Ui, top: f32, label: &str, on: bool| {
-            ui.scope_builder(UiBuilder::new().max_rect(row(top)).id_salt(label).layout(Layout::left_to_right(Align::Center)), |ui| {
-                check(ui, unsorted(label), on)
-            })
-            .inner
+        let ticked = |ui: &mut Ui, top: f32, label: &'static str, on: bool| {
+            ui.scope_builder(UiBuilder::new().max_rect(row(top)).id_salt(label).layout(way::from_start(Align::Center)), |ui| check(ui, label, on))
+                .inner
         };
         if !print {
             if let Some(on) = ticked(ui, top, "Alternates in turn", next.in_turn) {
@@ -251,21 +254,21 @@ impl Part {
         rule(ui, top);
         top += 13.0;
         let masters = cx.font().map(|font| font.masters.as_slice()).unwrap_or_default();
-        words_in(ui, row(top), "Master", words.clone(), look.text, Align2::LEFT_CENTER);
-        let names: Vec<String> = masters.iter().map(|master| master.name.clone()).collect();
+        words_in(ui, before(top, 118.0), "Master", words.clone(), look.text, Align2::LEFT_CENTER);
+        let names: Vec<Label<'_>> = masters.iter().map(|master| own(&master.name)).collect();
         let now = master(cx, next).and_then(|own| masters.iter().position(|master| master.id == own)).unwrap_or(0);
-        ui.scope_builder(UiBuilder::new().max_rect(row(top).with_min_x(right.right() - 118.0)).id_salt("master"), |ui| {
-            if let Some(master) = pick(ui, "Master", now, &all_unsorted(&names), 118.0).and_then(|at| masters.get(at)) {
+        ui.scope_builder(UiBuilder::new().max_rect(field(top, 118.0)).id_salt("master"), |ui| {
+            if let Some(master) = pick(ui, "Master", now, &names, 118.0).and_then(|at| masters.get(at)) {
                 next.master = Some(master.id.clone());
                 changed = Some("Master");
             }
         });
         top += size::row(ROW) + 6.0;
-        words_in(ui, row(top), "Existing glyphs", words, look.text, Align2::LEFT_CENTER);
-        let names = Existing::ALL.map(|(_, name, _)| name.to_owned());
+        words_in(ui, before(top, 102.0), "Existing glyphs", words, look.text, Align2::LEFT_CENTER);
+        let names = Existing::ALL.map(|(_, name, _)| name);
         let now = Existing::ALL.iter().position(|(own, ..)| *own == next.existing).unwrap_or(0);
-        ui.scope_builder(UiBuilder::new().max_rect(row(top).with_min_x(right.right() - 102.0)).id_salt("existing"), |ui| {
-            if let Some((existing, ..)) = pick(ui, "Existing glyphs", now, &all_unsorted(&names), 102.0).and_then(|at| Existing::ALL.get(at)) {
+        ui.scope_builder(UiBuilder::new().max_rect(field(top, 102.0)).id_salt("existing"), |ui| {
+            if let Some((existing, ..)) = pick(ui, "Existing glyphs", now, &names, 102.0).and_then(|at| Existing::ALL.get(at)) {
                 next.existing = *existing;
                 changed = Some("Existing glyphs");
             }

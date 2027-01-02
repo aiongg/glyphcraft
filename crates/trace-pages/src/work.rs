@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::{ColorImage, Context, Ui, ViewportId};
 use glyphcraft_geom::Point;
+use glyphcraft_kit::Label;
 use glyphcraft_kit::engine::guard::catch_panic_in;
 use glyphcraft_kit::engine::model::PageWork;
 use glyphcraft_kit::engine::page_work;
@@ -20,7 +21,6 @@ use crate::window::glyph_data;
 #[derive(Clone)]
 pub struct Sheet {
     pub id: u64,
-    pub name: Arc<str>,
     pub source: Arc<Source>,
     /// The size of a pixel of the page in the units of its file.
     pub unit: f64,
@@ -198,8 +198,8 @@ impl Work {
     }
 
     /// The files that are still to be read.
-    pub fn to_come(&self) -> Vec<String> {
-        self.jobs().filter_map(|job| if let Job::Add(source, ..) = job { Some(source.name()) } else { None }).collect()
+    pub fn to_come(&self) -> Vec<Label<'static>> {
+        self.jobs().filter_map(|job| if let Job::Add(source, ..) = job { Some(source.label()) } else { None }).collect()
     }
 
     pub fn adds(&self) -> bool {
@@ -378,10 +378,10 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
                         reading.restore(scan, &page_work::before(work, size), stop).map_err(|e| named(e.to_string()))?;
                     }
                     let id = version;
-                    let (name, small) = (source.name().into(), scanned.small);
-                    let (source, unit, sum) = (Arc::new(source.clone()), scanned.unit, scanned.sum);
+                    let (small, unit, sum) = (scanned.small, scanned.unit, scanned.sum);
+                    let source = Arc::new(source.clone());
                     let set = kept.and_then(|page| page.set.clone());
-                    state.sheets.push(Sheet { id, name, source, unit, sum, set, work: work.cloned(), small, lines: Arc::default(), drawn: version });
+                    state.sheets.push(Sheet { id, source, unit, sum, set, work: work.cloned(), small, lines: Arc::default(), drawn: version });
                     show = Some(id);
                 }
                 // An empty page of a book.

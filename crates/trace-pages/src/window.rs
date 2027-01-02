@@ -9,12 +9,12 @@ use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Align2, Event, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::clip::{Awaited, await_paste, take_awaited};
-use glyphcraft_kit::controls::{ask_paste, button, check, clip_free, fresh, icon_button, words_in};
+use glyphcraft_kit::controls::{ask_paste, button, check, clip_free, fresh, icon_button, longer, words_in};
 use glyphcraft_kit::engine::cmd::add_traced::glyph_of;
 use glyphcraft_kit::engine::model::PageWork;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::page_work::{self, Numbers};
-use glyphcraft_kit::{Cx, FilePick, Front, Label, Look, Part, gap, icons, size, t, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Front, Label, Look, Part, Way, count, fill, gap, icons, size, t, told_as, way};
 use glyphcraft_scan::Kind;
 use glyphcraft_widgets::blocks::{Tabs, turning};
 use glyphcraft_widgets::fields::Num;
@@ -39,6 +39,8 @@ const FOOT: f32 = 54.0;
 const LIST: f32 = 104.0;
 const RIGHT: f32 = 216.0;
 const APART: f32 = 16.0;
+/// The field of a number in the settings.
+const NUMBER: f32 = 112.0;
 /// From one row of the settings to the next.
 const ROW: f32 = 39.0;
 /// How long a number stands still before the page is read with it, in seconds.
@@ -96,7 +98,7 @@ pub struct TracePages {
 type Counted = (u64, u64, u64, Option<String>, Existing);
 
 fn at(ui: &mut Ui, rect: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
-    ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)), add);
+    ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt(name).layout(way::from_start(Align::Center)), add);
 }
 
 impl TracePages {
@@ -267,7 +269,8 @@ impl TracePages {
                 let high = (wide * h as f32 / w.max(1) as f32).clamp(24.0, 1.6 * wide);
                 let (place, own) = ui.allocate_exact_size(vec2(LIST, high + 4.0), Sense::click());
                 let place = Rect::from_center_size(place.center(), vec2(wide, high));
-                own.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, Some(sheet.id) == self.sheet, &*sheet.name));
+                let name = sheet.source.label();
+                own.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, Some(sheet.id) == self.sheet, name.shown()));
                 if ui.is_rect_visible(place) {
                     let texture = match self.small.iter().find(|(id, _)| *id == sheet.id) {
                         Some((_, texture)) => texture.clone(),
@@ -286,19 +289,19 @@ impl TracePages {
                         turning(ui, place.center());
                     }
                 }
-                if own.on_hover_text(&*sheet.name).clicked() {
+                if own.on_hover_text(name.shown()).clicked() {
                     self.sheet = Some(sheet.id);
                 }
             }
             for (at, name) in to_come.iter().enumerate() {
                 let (place, own) = ui.allocate_exact_size(vec2(LIST, 1.3 * wide), Sense::hover());
                 let place = Rect::from_center_size(place.center(), vec2(wide, 1.3 * wide - 4.0));
-                own.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, name.as_str()));
+                own.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, name.shown()));
                 ui.painter().rect(place, 4.0, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Outside);
                 if at == 0 && reads {
                     turning(ui, place.center());
                 }
-                own.on_hover_text(name.as_str());
+                own.on_hover_text(name.shown());
             }
             let (row, _) = ui.allocate_exact_size(vec2(LIST, size::control()), Sense::hover());
             let middle = Rect::from_center_size(row.center(), vec2(2.0 * size::control() + gap::xs(), size::control()));
@@ -326,11 +329,14 @@ impl TracePages {
     }
 
     fn settings(&mut self, ui: &mut Ui, rect: Rect, sheet: &Sheet) {
-        let look = Look::of(ui);
+        let (look, way) = (Look::of(ui), Way::of(rect));
         let words = FontId::proportional(size::WORDS);
         let row = |at: f32| Rect::from_min_size(rect.min + vec2(0.0, at), vec2(rect.width(), size::control() + 2.0));
-        let label = |ui: &Ui, row: Rect, name: &str| words_in(ui, row, unsorted(name), words.clone(), look.text, Align2::LEFT_CENTER);
-        let value = |ui: &Ui, row: Rect, value: &str, colour| words_in(ui, row, unsorted(value), words.clone(), colour, Align2::RIGHT_CENTER);
+        // The field of a number in its row, and the name before it.
+        let field = |row: Rect| way.rect(row.with_min_x(rect.right() - NUMBER));
+        let named = |row: Rect| way.rect(row.with_max_x(rect.right() - NUMBER - gap::xs()));
+        let label = |ui: &Ui, row: Rect, name: &'static str| words_in(ui, row, name, words.clone(), look.text, Align2::LEFT_CENTER);
+        let value = |ui: &Ui, row: Rect, value: Label<'_>, colour| words_in(ui, row, value, words.clone(), colour, Align2::RIGHT_CENTER);
         self.kinds(ui, row(0.0));
 
         let mut top = 2.0;
@@ -344,11 +350,11 @@ impl TracePages {
         let threshold = 100.0 * now.1.threshold.or(ink.map(|ink| ink.threshold)).unwrap_or(0.5);
         let dot = now.1.smallest_dot.or(ink.map(|ink| ink.smallest_dot)).unwrap_or(0.0);
         let of = sheet.id.to_string();
-        let number = |ui: &mut Ui, top: &mut f32, name: &str, num: Num<'_>| {
+        let number = |ui: &mut Ui, top: &mut f32, name: &'static str, num: Num<'_>| {
             *top += size::row(ROW);
-            label(ui, row(*top), name);
+            label(ui, named(row(*top)), name);
             let mut entered = None;
-            at(ui, row(*top).with_min_x(rect.right() - 112.0), name, |ui| entered = num.of(&of).show(ui, 112.0));
+            at(ui, field(row(*top)), name, |ui| entered = num.of(&of).show(ui, NUMBER));
             entered
         };
         if let Some(angle) = number(ui, &mut top, "Angle", Num::new("Angle", angle).icon("angle").unit("°").decimals(1).between(-180.0, 180.0)) {
@@ -362,10 +368,10 @@ impl TracePages {
         });
         let mut shared = |ui: &mut Ui, number: &Number, value: f64| {
             top += size::row(ROW);
-            label(ui, row(top), number.label);
+            label(ui, named(row(top)), number.label);
             let mut entered = None;
-            let shows = Shows { enabled: true, live: false, of: &of, width: 112.0, cursor: None };
-            at(ui, row(top).with_min_x(rect.right() - 112.0), number.name, |ui| entered = number.show(ui, Shared::One(value), &shows));
+            let shows = Shows { enabled: true, live: false, of: &of, width: NUMBER, cursor: None };
+            at(ui, field(row(top)), number.name, |ui| entered = number.show(ui, Shared::One(value), &shows));
             entered.flatten()
         };
         if let Some(threshold) = shared(ui, &THRESHOLD, threshold) {
@@ -383,28 +389,22 @@ impl TracePages {
         top += 14.0;
         label(ui, row(top), "Letters");
         let letters: usize = sheet.lines.iter().map(|line| line.letters.len()).sum();
-        value(ui, row(top), &letters.to_string(), look.text);
+        value(ui, row(top), glyphcraft_kit::own(letters.to_string()), look.text);
         top += size::row(ROW);
         label(ui, row(top), "Typed");
         let typed = sheet.lines.iter().filter(|line| line.typed.is_some()).count();
         // A line whose ink was all taken out stays as an empty one.
         let lines = sheet.lines.iter().filter(|line| line.typed.is_some() || line.bounds.area() > 0.0).count();
-        value(ui, row(top), &format!("{typed} of {lines} lines"), look.quiet);
+        value(ui, row(top), count!(lines, "{typed} of {n} line", "{typed} of {n} lines", typed), look.quiet);
         let doubtful = count_doubtful(sheet);
         if doubtful > 0 {
             top += size::row(ROW);
             let place = row(top);
-            icons::paint(ui.painter(), pos2(place.left() + 8.0, place.center().y), "warning", size::ICON, look.warn);
-            words_in(
-                ui,
-                place.with_min_x(place.left() + 23.0),
-                glyphcraft_kit::fill!("{doubtful} doubtful", doubtful),
-                words.clone(),
-                look.warn,
-                Align2::LEFT_CENTER,
-            );
             let buttons = place.with_min_x(place.right() - 2.0 * size::control() - gap::xs());
-            at_buttons(ui, buttons, |ui| {
+            icons::paint(ui.painter(), way.pos(pos2(place.left() + 8.0, place.center().y)), "warning", size::ICON, look.warn);
+            let said = way.rect(place.with_min_x(place.left() + 23.0).with_max_x(buttons.left() - gap::xs()));
+            words_in(ui, said, count!(doubtful, "{n} doubtful", "{n} doubtful"), words.clone(), look.warn, Align2::LEFT_CENTER);
+            at_buttons(ui, way.rect(buttons), |ui| {
                 if icon_button(ui, "move-up", "Previous Doubtful Letter", true) {
                     self.page.next_doubtful(sheet, true);
                 }
@@ -445,7 +445,7 @@ impl TracePages {
     }
 
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
-        let look = Look::of(ui);
+        let (look, way) = (Look::of(ui), Way::of(rect));
         if self.shown == Shown::Outlines || self.adds {
         } else if self.shown == Shown::Page && self.work.is_idle() {
             self.letters.rows.go_ahead(ui, &self.state, &self.picks);
@@ -453,12 +453,11 @@ impl TracePages {
             self.letters.rows.count_up(&self.state, &self.picks);
         }
         let count = self.comes(cx);
-        ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("foot").layout(Layout::right_to_left(Align::Center)), |ui| {
+        let buttons = ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("foot").layout(way::from_end(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = gap::s();
             let words = match count {
-                0 => "Add Glyphs".to_owned(),
-                1 => "Add 1 Glyph".to_owned(),
-                count => format!("Add {count} Glyphs"),
+                0 => t("Add Glyphs").to_owned(),
+                count => count!(count, "Add {n} Glyph", "Add {n} Glyphs").shown().to_owned(),
             };
             if Button::new(words).variant(Variant::PRIMARY).enabled(count > 0 && !self.adds && self.work.is_idle()).show(ui).clicked() && fresh(ui) {
                 (self.adds, self.fault) = (true, None);
@@ -474,14 +473,16 @@ impl TracePages {
             if self.adds {
                 let (place, _) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
                 turning(ui, place.center());
-                let words = format!("{} of {}", self.drawn.drawings.done(&self.outlines), self.letters.rows.count());
-                ui.label(egui::RichText::new(words).size(size::WORDS).color(look.quiet));
+                let words = fill!("{number} of {of}", number = self.drawn.drawings.done(&self.outlines), of = self.letters.rows.count());
+                ui.label(egui::RichText::new(words.shown()).size(size::WORDS).color(look.quiet));
             }
         });
         if let Some((_, fault)) = &self.fault {
-            let place = rect.with_max_x(rect.right() - 280.0);
-            icons::paint(ui.painter(), pos2(place.left() + 8.0, place.center().y), "warning", size::ICON, look.warn);
-            words_in(ui, place.with_min_x(place.left() + 23.0), unsorted(fault), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+            let end = (rect.right() - 280.0).min(way.rect(buttons.response.rect).left() - gap::m());
+            let place = rect.with_max_x(end);
+            icons::paint(ui.painter(), way.pos(pos2(place.left() + 8.0, place.center().y)), "warning", size::ICON, look.warn);
+            let words = way.rect(place.with_min_x(place.left() + 23.0));
+            words_in(ui, words, told_as(fault), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
         }
     }
 
@@ -560,7 +561,7 @@ impl TracePages {
 }
 
 fn at_buttons(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
-    ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("buttons").layout(Layout::left_to_right(Align::Center)), |ui| {
+    ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt("buttons").layout(way::from_start(Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = gap::xs();
         add(ui);
     });
@@ -602,9 +603,10 @@ impl Part for TracePages {
             let middle = body.center();
             let words = Rect::from_center_size(middle - vec2(0.0, 20.0), vec2(body.width(), 20.0));
             words_in(ui, words, "No Pages", FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
-            let place = Rect::from_center_size(middle + vec2(0.0, 12.0), vec2(110.0, size::control()));
+            let wide = 110.0 + longer(ui, &["Add Pages…".into()]);
+            let place = Rect::from_center_size(middle + vec2(0.0, 12.0), vec2(wide, size::control()));
             ui.scope_builder(UiBuilder::new().max_rect(place).layout(Layout::top_down(Align::Center)), |ui| {
-                if Button::new("Add Pages…".to_owned()).variant(Variant::PRIMARY).show(ui).clicked() && fresh(ui) {
+                if Button::new(t("Add Pages…").to_owned()).variant(Variant::PRIMARY).show(ui).clicked() && fresh(ui) {
                     Self::pick_scans(cx);
                 }
             });
@@ -631,14 +633,15 @@ impl Part for TracePages {
             _ => {}
         }
 
-        let right = body.with_min_x(body.right() - RIGHT);
-        let middle = body.with_max_x(right.left() - APART);
+        let (way, end) = (Way::of(body), body.right() - RIGHT - APART);
+        let right = way.rect(body.with_min_x(body.right() - RIGHT));
+        let middle = way.rect(body.with_max_x(end));
         let framed = |ui: &Ui, place: Rect| ui.painter().rect(place, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
         let sheet = self.sheet.and_then(|id| self.state.place(id)).and_then(|at| self.state.sheets.get(at)).cloned();
         match self.shown {
             Shown::Page => {
-                self.list(ui, cx, body.with_max_x(body.left() + LIST));
-                let middle = middle.with_min_x(body.left() + LIST + APART);
+                self.list(ui, cx, way.rect(body.with_max_x(body.left() + LIST)));
+                let middle = way.rect(body.with_min_x(body.left() + LIST + APART).with_max_x(end));
                 framed(ui, middle);
                 if let Some(sheet) = &sheet {
                     let state = self.state.clone();
