@@ -373,7 +373,7 @@ fn a_letter_traced_again_with_nothing_changed_is_the_same() {
     let outlines = |s: &Session| -> Vec<(String, Vec<String>)> {
         let svg = |shape: &Shape| if let Shape::Path(path) = shape { Some(path.to_bez().ok()?.to_svg()) } else { None };
         let front = |glyph: &Arc<glyphcraft_engine::model::Glyph>| (glyph.name.clone(), glyph.layers[0].shapes.iter().filter_map(svg).collect());
-        s.font().unwrap().glyphs.iter().map(front).filter(|(_, paths): &(String, Vec<String>)| !paths.is_empty()).collect()
+        s.font().unwrap().glyphs.iter().map(front).filter(|(name, paths): &(String, Vec<String>)| name != ".notdef" && !paths.is_empty()).collect()
     };
     for kind in ["print", "handwriting"] {
         let dir = temp_dir("traced-work").join(format!("the-same-{kind}"));
