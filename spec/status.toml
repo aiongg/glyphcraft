@@ -247,7 +247,7 @@
 "12.1.8" = { engine = "n/a", window = "none", missing = "Tools can't be moved, added or removed" }
 "12.2.1" = { engine = "complete", window = "complete" }
 "12.2.2" = { engine = "complete", window = "complete" }
-"12.2.3" = { engine = "n/a", window = "none", missing = "Larger: Settings has no Language section and no menu offers a language; the app is English only" }
+"12.2.3" = { engine = "n/a", window = "mostly", missing = "No translation exists yet, so the list shows English alone; a language can't be chosen while a filter window is open; not tried on a Mac or on Windows" }
 "12.2.4" = { engine = "complete", window = "complete" }
 "12.2.5" = { engine = "n/a", window = "mostly", missing = "Pulled-out panels have no ?; on a Mac the search finds no handbook pages or right-click commands, and nothing is tried there" }
 "12.2.6" = { engine = "n/a", window = "mostly", missing = "Opens the download page. Not tried with a newer version, as there is none yet" }
