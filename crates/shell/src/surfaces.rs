@@ -17,7 +17,7 @@ use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::dialog::{Button, Dialog, Role};
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
-use glyphcraft_kit::{Ask, Cx, Look, Room, Way, controls, gap, handbook, ours, scrub, size, skeleton as skeletons};
+use glyphcraft_kit::{Ask, Cx, Look, Room, Way, controls, gap, handbook, ours, scrub, size, skeleton as skeletons, t};
 
 use crate::apart;
 use crate::app::{App, Drawing, Split};
@@ -352,8 +352,8 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
     // A window that shows one font names it.
     let font = app.window.font;
     let title = match app.session.documents().iter().find(|doc| Some(doc.id) == font) {
-        Some(doc) if !OF_THE_APP.contains(&surface.id) => format!("{}: {}", surface.name, doc.shown_name()),
-        _ => surface.name.to_owned(),
+        Some(doc) if !OF_THE_APP.contains(&surface.id) => format!("{}: {}", t(surface.name), doc.shown_name()),
+        _ => t(surface.name).to_owned(),
     };
     let mut shown = ViewportWindow::new(title)
         .kind(ViewportWindowKind::App)

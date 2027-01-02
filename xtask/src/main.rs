@@ -12,7 +12,6 @@ mod corpus;
 mod glyphdata;
 mod glyphdata_check;
 mod glyphsets;
-mod i18n_report;
 mod ico;
 mod offset;
 mod overlap;
@@ -109,6 +108,23 @@ commands:
                   as .glyphs files with a README (default DIR: plan/local/testfonts/)
 ";
 
+/// `cargo xtask i18n-report`: a package of its own, built with the packages of the app, so that it takes the crates as the app
+/// has them. It never fails: nothing waits for a translation.
+fn i18n_report(args: &[&str]) {
+    let built = {
+        let mut c = cargo();
+        c.arg("i18n-report-build");
+        run(c, "cargo i18n-report-build")
+    };
+    let made = built.and_then(|()| {
+        let report = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(format!("i18n-report{}", std::env::consts::EXE_SUFFIX));
+        Command::new(report).args(args).current_dir(root()).status().map_err(|e| e.to_string())
+    });
+    if let Err(e) = made {
+        println!("i18n-report: no report: {e}");
+    }
+}
+
 /// `cargo xtask trace-bench`: the bench is a package of its own.
 fn trace_bench(args: &[&str]) -> Result<(), String> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
@@ -133,7 +149,7 @@ fn main() -> ExitCode {
         Some("layers") => layers::run(&root()),
         Some("handbook") => glyphcraft_features_check::handbook::build(&root(), &rest),
         Some("i18n-report") => {
-            i18n_report::run(&root(), &rest);
+            i18n_report(&rest);
             Ok(())
         }
         Some("wasm") => cmd_wasm(),
@@ -283,7 +299,7 @@ fn cmd_ci() -> Result<(), String> {
         (
             "i18n-report",
             Box::new(|| {
-                i18n_report::run(&root(), &[]);
+                i18n_report(&[]);
                 Ok(())
             }),
         ),

@@ -167,6 +167,8 @@ pub struct Specs {
     icons: Vec<PanelId>,
     /// The panels that stand in no column: pulled out, or closed.
     apart: Vec<PanelId>,
+    /// The language of their names.
+    language: String,
 }
 
 /// The narrowest a docked column gets. One with Layers stops at its usual width: with less, the names of the layers of an
@@ -221,6 +223,7 @@ impl Specs {
         Specs {
             icons: all().filter(|panel| workspace.layout().opens_in_flyout(panel)).collect(),
             apart: all().filter(|panel| !docked.contains(panel)).collect(),
+            language: glyphcraft_kit::tongue::with(|tongue| tongue.code().to_owned()),
         }
     }
 }
@@ -228,10 +231,10 @@ impl Specs {
 impl PanelSpecs<PanelId> for Specs {
     fn spec(&self, panel: &PanelId) -> PanelSpec {
         if *panel == PAGE {
-            return PanelSpec::new("Page").canvas();
+            return PanelSpec::new(t("Page")).canvas();
         }
         // craft measures a panel of the icon column before it shows it; `host_body` lets egui see its controls only once.
-        let spec = PanelSpec::new(list::surface(panel.0).map_or(panel.0, |surface| surface.name)).host_body();
+        let spec = PanelSpec::new(t(list::surface(panel.0).map_or(panel.0, |surface| surface.name))).host_body();
         let spec = if FITTED.contains(panel) { spec.flyout_height(FlyoutHeight::Content) } else { spec };
         match ICONS.iter().find(|(id, ..)| id == panel) {
             // craft can't measure what a part draws: without a size a panel that is pulled out has no room for it.

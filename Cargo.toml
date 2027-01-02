@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/*", "packaging/licenses", "xtask", "xtask/features", "xtask/fonts", "xtask/han", "xtask/trace-bench"]
+members = ["crates/*", "apps/*", "packaging/licenses", "xtask", "xtask/features", "xtask/fonts", "xtask/han", "xtask/trace-bench", "xtask/i18n-report"]
 exclude = ["xtask/glyphdata-oracle", "vendor/linesweeper"]
 # What a plain `cargo build` or `cargo check` compiles, with what it needs.
 default-members = ["apps/glyphcraft", "apps/glyphcraft-cli"]

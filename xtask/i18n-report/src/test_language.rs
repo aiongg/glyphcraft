@@ -81,7 +81,7 @@ fn accented(c: char) -> char {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n_report::sources::Kind;
+    use crate::sources::Kind;
 
     #[test]
     fn a_text_gets_longer_and_keeps_its_values() {

@@ -173,7 +173,10 @@ fn the_list_has_the_tables_and_no_kept_text() {
 #[test]
 fn every_exception_is_a_row() {
     let root = crate::root();
-    let list = List::read(&root, &super::crates(&crate::metadata().expect("the workspace"), super::APP).expect("the crates of the app"));
+    let list = List::read(
+        &root,
+        &super::crates(&glyphcraft_features_check::layers::metadata(&root).expect("the workspace"), super::APP).expect("the crates of the app"),
+    );
     let rows: std::collections::HashSet<&str> = list.entries.iter().flat_map(|entry| entry.source.split('|')).collect();
     let gone: Vec<&str> = tongue::EXCEPTIONS.iter().map(|(template, ..)| *template).filter(|template| !rows.contains(template)).collect();
     assert!(gone.is_empty(), "{gone:?}");

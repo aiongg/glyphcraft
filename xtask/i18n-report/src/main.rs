@@ -27,6 +27,15 @@ use serde_json::Value;
 use known::Known;
 use sources::{Context, How, Kind, Why};
 
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap_or(Path::new(".")).to_path_buf()
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    run(&root(), &args.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
 /// The app's catalog in the folder of a language.
 const CATALOG: &str = "glyphcraft.tsv";
 /// The package whose dependencies the texts are read from.
@@ -126,7 +135,7 @@ fn options(args: &[&str]) -> Result<Options, String> {
 }
 
 /// Makes the lists and prints a summary. What goes wrong is printed, too: nothing waits for a translation.
-pub fn run(root: &Path, args: &[&str]) {
+fn run(root: &Path, args: &[&str]) {
     match std::panic::catch_unwind(|| report(root, args)) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => println!("i18n-report: no report: {e}"),
@@ -136,7 +145,7 @@ pub fn run(root: &Path, args: &[&str]) {
 
 fn report(root: &Path, args: &[&str]) -> Result<(), String> {
     let options = options(args)?;
-    let list = List::read(root, &crates(&crate::metadata()?, APP)?);
+    let list = List::read(root, &crates(&layers::metadata(root)?, APP)?);
     let out = options.out.unwrap_or_else(|| root.join(OUT));
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let write = |path: &Path, text: &str| std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()));
@@ -156,7 +165,7 @@ fn report(root: &Path, args: &[&str]) -> Result<(), String> {
     }
     let missing = out.join("missing");
     std::fs::create_dir_all(&missing).map_err(|e| format!("{}: {e}", missing.display()))?;
-    let folders: Vec<PathBuf> = std::iter::once(crate::root().join(OWN)).chain(shared.map(|dir| dir.join("locales"))).collect();
+    let folders: Vec<PathBuf> = std::iter::once(root.join(OWN)).chain(shared.map(|dir| dir.join("locales"))).collect();
     print!("{}", list.languages(&folders, &|code, text| write(&missing.join(format!("{code}.tsv")), text))?);
     println!("  written to {}", out.display());
     Ok(())
