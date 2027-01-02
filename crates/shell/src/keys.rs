@@ -183,6 +183,10 @@ pub fn all() -> Vec<WindowCommand> {
     fn walk(nodes: &[Node], section: &str, all: &mut Vec<WindowCommand>) {
         for node in nodes {
             let Node::Row(row) = node else { continue };
+            // It has no place in the menus yet either.
+            if row.later {
+                continue;
+            }
             // `Rerun: *last filter*` names what stands there once there is something.
             let label = row.label.split(": *").next().unwrap_or(row.label);
             if !row.rows.is_empty() {

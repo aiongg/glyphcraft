@@ -298,6 +298,36 @@ fn created_and_moved_points_land_on_the_grid() {
     }
 }
 
+/// Settings can be changed beside an open filter: what it shows, its Cancel and its step of Undo stay as they were.
+#[test]
+fn a_setting_changed_during_an_interaction_leaves_it_and_its_undo_alone() {
+    let mut s = session();
+    let set = |s: &mut Session, on: bool| drop(run(s, "settings.set", json!({"id": "editing.powerNudge", "value": on})));
+    let (before, steps) = (s.font().unwrap().clone(), s.undo_len());
+    let path = json!({"glyph": "A", "nodes": rect(0.0, 0.0, 50.0, 50.0)});
+    for keeps in [false, true] {
+        s.begin("Filter").unwrap();
+        s.preview("path.addPath", &path).unwrap();
+        let shown = s.font().unwrap().clone();
+        assert!(!shown.same_as(&before));
+        set(&mut s, keeps);
+        assert_eq!((s.interaction(), s.undo_len()), (Some("Filter"), steps));
+        assert!(s.font().unwrap().same_as(&shown));
+        assert!(s.execute("path.addPath", &path).is_err(), "an edit still waits");
+        if keeps {
+            assert!(s.commit().unwrap())
+        } else {
+            s.cancel().unwrap()
+        }
+        assert!(s.font().unwrap().same_as(if keeps { &shown } else { &before }));
+        assert_eq!(s.settings().get_bool("editing.powerNudge"), Some(keeps));
+    }
+    assert_eq!(s.undo_len(), steps + 1);
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.font().unwrap().same_as(&before));
+    assert_eq!(s.settings().get_bool("editing.powerNudge"), Some(true));
+}
+
 /// A cancel gives only the font back, so a command that changes something else is no preview, also inside a batch.
 #[test]
 fn a_preview_leaves_files_settings_and_the_view_alone() {

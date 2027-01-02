@@ -289,6 +289,9 @@ fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
             }
             list::Node::Row(row) => row,
         };
+        if row.later {
+            continue;
+        }
         // craft's Mac menus have the rows of the system themselves.
         if row.system && row.id != QUIT && row.id.starts_with("glyphcraft.") || row.system && row.id.starts_with("window.") {
             continue;

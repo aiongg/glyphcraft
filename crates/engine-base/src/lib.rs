@@ -968,6 +968,11 @@ impl Batch {
     }
 }
 
+/// Whether the command `id` changes the settings of the app alone, and no document.
+fn is_settings_command(id: &str) -> bool {
+    id.starts_with("settings.")
+}
+
 impl Session {
     pub fn new() -> Self {
         // In the browser every absolute path is in the memory store (`files.put`, `files.get`).
@@ -1730,7 +1735,8 @@ impl Session {
     }
 
     /// Runs the command `id`. See the crate docs for what every command guarantees. While an
-    /// interaction runs, only queries run; editing commands wait for its commit or cancel.
+    /// interaction runs, only queries, view commands and the commands of the settings run; editing commands wait for its
+    /// commit or cancel.
     /// A top-level command that is not a read-only query goes into the event log ([`Session::events`]), with
     /// the documents it opened, saved or closed.
     ///
@@ -1757,8 +1763,8 @@ impl Session {
         if logged {
             self.observe_events();
         }
-        // A view switch or a tool's view state changes no document, so it may change during a drag.
-        let edits = spec.is_some_and(|c| c.journal) && !view_state::is_view_command(id);
+        // A view switch, a tool's view state or a setting changes no document, so it may change during a drag or a preview.
+        let edits = spec.is_some_and(|c| c.journal) && !view_state::is_view_command(id) && !is_settings_command(id);
         let result = if self.depth == 0 && self.interaction.is_some() && edits {
             let why = self.dialog_in_the_way().unwrap_or_else(|| "an interaction is running: commit or cancel it first".into());
             self.refused_held = self.refused_held.wrapping_add(1);

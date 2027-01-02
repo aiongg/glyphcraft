@@ -80,11 +80,11 @@ pub fn idle_keys(ui: &Ui, id: Id) {
     }
 }
 
-/// As [`keys_free`] for Cut, Copy and Paste of a list: the tab or menu of the pages, which has the keys of a window that was
-/// just opened and does nothing with the clipboard, doesn't take them away.
+/// As [`keys_free`] for Cut, Copy and Paste of a list. Only a text field has a use for the clipboard: a button, a tab or a
+/// checkbox with the keys, as in a window that was just opened, doesn't take it away.
 pub fn clip_free(ui: &Ui) -> bool {
-    let idle = ui.data(|data| data.get_temp::<Id>(idle_key(ui)));
-    fresh(ui) && ui.ctx().memory(|memory| memory.focused()).is_none_or(|focused| Some(focused) == idle) && !under_another(ui.ctx())
+    let typing = focus::focused_rec(ui.ctx()).is_some_and(|at| at.stop.text) || ui.ctx().text_edit_focused();
+    fresh(ui) && !typing && !under_another(ui.ctx())
 }
 
 fn without_cut(at: ViewportId) -> Id {
