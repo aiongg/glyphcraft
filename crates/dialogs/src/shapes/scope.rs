@@ -3,7 +3,7 @@
 
 use egui::RichText;
 use glyphcraft_kit::engine::model::{Guide, Master, ShapeId};
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, json, plain};
+use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, json, plain, t};
 use glyphcraft_tools::GuideScope;
 use glyphcraft_widgets::blocks::guided_letters::GuidedLetters;
 use glyphcraft_widgets::blocks::{Drawn, grouped, headline_quiet};
@@ -59,7 +59,7 @@ impl Part for Scope {
         if self.of.is_none() {
             let guides = selected(cx);
             let Some((doc, master)) = cx.doc().zip(master(cx)).filter(|_| !guides.is_empty()) else {
-                ui.label(RichText::new("Select a global guide first.").color(Look::of(ui).text));
+                ui.label(RichText::new(t("Select a global guide first.")).color(Look::of(ui).text));
                 return;
             };
             self.of = Some((doc.id, master.id.clone(), guides.iter().map(|guide| guide.id).collect()));

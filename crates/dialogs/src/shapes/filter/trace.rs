@@ -366,7 +366,7 @@ pub fn go(cx: &Cx<'_>, ran: Vec<Step>, change: Value, about: &About, before: Arc
                 let outcome = Outcome::read(&answer, &before, session, (&letters, &letters), &layer).ok()?;
                 let failed = answer.get("failed").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
                 let words: Vec<String> = outcome.sentences().into_iter().chain(failed.map(str::to_owned)).collect();
-                (!words.is_empty()).then(|| words.join(" "))
+                (!words.is_empty()).then(|| words.join("\n"))
             }),
         })
     }));

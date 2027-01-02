@@ -2,7 +2,7 @@
 
 use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, own, plain};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, count, json, own, plain};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_widgets::blocks::{Drawn, Kern, PairRow, PairRows, headline_quiet};
 use glyphcraft_widgets::kern_pairs::paste_with;
@@ -59,10 +59,10 @@ impl Part for There {
     fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         let worked = self.worked.last(cx)?;
         let (found, doc) = (worked.as_ref().as_ref().ok()?, cx.doc()?);
-        let pairs = if found.count == 1 { "1 pair".to_owned() } else { format!("{} pairs", found.count) };
+        let pairs = usize::try_from(found.count).unwrap_or(usize::MAX);
         Some(match master_name(doc, &found.master) {
-            "" => glyphcraft_kit::fill!("Replace {pairs}?", pairs),
-            master => glyphcraft_kit::fill!("Replace {pairs} in {master}?", pairs, master),
+            "" => count!(pairs, "Replace {n} pair?", "Replace {n} pairs?"),
+            master => count!(pairs, "Replace {n} pair in {master}?", "Replace {n} pairs in {master}?", master),
         })
     }
 

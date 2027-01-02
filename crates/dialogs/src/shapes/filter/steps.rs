@@ -144,7 +144,7 @@ pub fn rerun(cx: &Cx<'_>) {
     cx.work(move |session, _, _| match session.execute("command.batch", &change) {
         Ok(answer) => {
             let outcome = Outcome::read(&answer, &before?, session, (&about.letters, &about.letters), &about.layer).ok()?;
-            let words = outcome.sentences().join(" ");
+            let words = outcome.sentences().join("\n");
             (!words.is_empty()).then_some(words)
         }
         Err(e) => Some(reason(&plain(&e))),

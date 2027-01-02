@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use glyphcraft_kit::engine::model::{Font, Instance};
-use glyphcraft_kit::{Cx, Label, Look, Part, Room, Ui, Value, json, own, plain, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Ui, Value, json, own, plain, size, t, way};
 use glyphcraft_widgets::blocks::{StyleRow, StyleRows, Tabs, headline_quiet};
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::sample_word::StyleWords;
@@ -14,7 +14,7 @@ use glyphcraft_widgets::sample_word::StyleWords;
 pub struct Handed {
     pub steps: Vec<Value>,
     pub letters: Vec<String>,
-    pub name: String,
+    pub name: &'static str,
     pub value: String,
 }
 
@@ -68,7 +68,7 @@ impl Part for AtExport {
         }
         let Some(handed) = &self.handed else { return };
         let count = font.instances.len();
-        head(ui, &handed.name, &handed.value, count);
+        head(ui, handed.name, &handed.value, count);
         if count == 0 {
             headline_quiet(ui, "No instances in Font Info › Exports");
             return;
@@ -135,7 +135,7 @@ impl Part for AtExport {
                     (n, _) => format!("The filter was added to {n} exports. It is listed in Font Info › Exports."),
                 }];
                 said.extend(warnings.map(str::to_owned));
-                Some(said.join(" "))
+                Some(said.join("\n"))
             }
             Err(e) => Some(plain(&e)),
         });
@@ -143,15 +143,16 @@ impl Part for AtExport {
     }
 }
 
-/// The filter and its value at the left, how many styles the font has at the right.
-fn head(ui: &mut Ui, name: &str, value: &str, styles: usize) {
+/// The filter and its value at the start, how many styles the font has at the end.
+fn head(ui: &mut Ui, name: &'static str, value: &str, styles: usize) {
     let look = Look::of(ui);
     ui.horizontal(|ui| {
         ui.set_min_height(size::control());
-        ui.label(egui::RichText::new(name).strong().size(size::WORDS).color(look.text));
+        ui.label(egui::RichText::new(t(name)).strong().size(size::WORDS).color(look.text));
         ui.label(egui::RichText::new(value).size(size::WORDS).color(look.quiet));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(egui::RichText::new(format!("{styles} instance{}", if styles == 1 { "" } else { "s" })).size(size::WORDS).color(look.quiet));
+        ui.with_layout(way::from_end(egui::Align::Center), |ui| {
+            let count = glyphcraft_kit::count!(styles, "{n} instance", "{n} instances");
+            ui.label(egui::RichText::new(count.shown()).size(size::WORDS).color(look.quiet));
         });
     });
 }

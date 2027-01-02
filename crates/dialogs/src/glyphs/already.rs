@@ -22,10 +22,8 @@ fn pastes(cx: &Cx<'_>) -> bool {
 impl Part for Already {
     fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         self.pasted = pastes(cx);
-        Some(match cx.stand.question.as_ref()?.names.len() {
-            1 => Label::from("1 glyph already exists"),
-            count => glyphcraft_kit::fill!("{count} glyphs already exist", count = grouped(count as u64)),
-        })
+        let count = cx.stand.question.as_ref()?.names.len();
+        Some(glyphcraft_kit::count!(count, "{n} glyph already exists", "{n} glyphs already exist", n = grouped(count as u64)))
     }
 
     fn room(&self) -> Room {

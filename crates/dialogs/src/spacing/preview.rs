@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glyphcraft_kit::cx::SlowThen;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer};
-use glyphcraft_kit::{Cx, Slow, Ui, Value, plain};
+use glyphcraft_kit::{Cx, Label, Slow, Ui, Value, count, own, plain, told};
 use glyphcraft_spacing::{Field, glyph_metric};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::blocks::{MetricRow, Stand};
@@ -71,7 +71,35 @@ pub struct Changes {
     /// How many letters stay as they are.
     stay: usize,
     /// What is said about them and about whole masters.
-    pub said: Vec<String>,
+    pub said: Vec<Said>,
+}
+
+/// A line under the pointer on the yellow sign, as it was found.
+#[derive(Clone, Debug)]
+pub enum Said {
+    /// A message in English.
+    Message(String),
+    /// What the engine says, in its words.
+    Reason(String),
+    /// Why so many letters or pairs are left out, in the words of the engine.
+    Letters(usize, String),
+    Pairs(usize, String),
+}
+
+impl Said {
+    fn shown(&self) -> String {
+        match self {
+            Said::Message(words) => told(words),
+            Said::Reason(why) => reason(why),
+            Said::Letters(count, why) => count!(*count, "{n} letter: {why}", "{n} letters: {why}", why = told(why)).shown().to_owned(),
+            Said::Pairs(count, why) => count!(*count, "{n} pair: {why}", "{n} pairs: {why}", why = reason(why)).shown().to_owned(),
+        }
+    }
+}
+
+/// All of it for the yellow sign, each a line of its own; `None` when there is nothing to say.
+pub fn on_sign(said: &[Said]) -> Option<Label<'static>> {
+    (!said.is_empty()).then(|| own(said.iter().map(Said::shown).collect::<Vec<_>>().join("\n")))
 }
 
 impl Changes {
@@ -98,7 +126,7 @@ fn changes(session: &mut Session, wish: &Wish) -> Result<Changes, String> {
                 (Some(glyph), Some(reason)) => {
                     reasons.insert(glyph.to_owned(), reason.to_owned());
                 }
-                (None, Some(reason)) => made.said.push(sentence(reason)),
+                (None, Some(reason)) => made.said.push(Said::Reason(reason.to_owned())),
                 _ => {}
             }
         }
@@ -141,7 +169,7 @@ fn changes(session: &mut Session, wish: &Wish) -> Result<Changes, String> {
     }
     let mut kept: Vec<(&str, usize)> = kept.into_iter().collect();
     kept.sort_by(|one, other| other.1.cmp(&one.1).then_with(|| one.0.cmp(other.0)));
-    made.said.extend(kept.into_iter().map(|(reason, count)| format!("{}: {reason}", counted(count, "letter"))));
+    made.said.extend(kept.into_iter().map(|(reason, count)| Said::Letters(count, reason.to_owned())));
     Ok(made)
 }
 
@@ -152,8 +180,10 @@ pub fn sentence(reason: &str) -> String {
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
-pub fn counted(count: usize, one: &str) -> String {
-    format!("{count} {one}{}", if count == 1 { "" } else { "s" })
+/// The same in the language of the window. The catalogs know a reason by the backticks around its names.
+pub fn reason(reason: &str) -> String {
+    let shown = told(reason);
+    if shown == reason { sentence(reason) } else { shown }
 }
 
 type Seen = (u64, u64, String, Rc<Result<Changes, String>>);

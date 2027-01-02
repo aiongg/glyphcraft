@@ -6,12 +6,12 @@ use std::rc::Rc;
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, own, plain, told};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, own, plain};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
 use glyphcraft_widgets::blocks::{Drawn, Gathered, Gathering, LetterOverlay, LetterSet, Overlaid, OverlayCard, warning};
 use glyphcraft_widgets::{Beside, form};
 
-use super::preview::sentence;
+use super::preview::{reason, sentence};
 
 /// The sides of a letter and the commands that put letters into a group there.
 const SIDES: [(GroupSide, &str); 2] = [(GroupSide::Left, "kerning.setLeftGroup"), (GroupSide::Right, "kerning.setRightGroup")];
@@ -60,7 +60,7 @@ struct Found {
     rows: Vec<Row>,
     /// The names no new group can have, by the side.
     taken: [HashSet<String>; 2],
-    /// Why letters are left out, and how many.
+    /// Why letters are left out, in the words of the engine, and how many.
     left_out: Vec<(String, usize)>,
 }
 
@@ -179,7 +179,7 @@ fn found(session: &mut Session) -> Result<Found, String> {
     for skipped in reply["skipped"].as_array().into_iter().flatten().filter(|skipped| skipped.get("side").is_none()) {
         *reasons.entry(skipped["reason"].as_str().unwrap_or_default()).or_default() += 1;
     }
-    let left_out = reasons.into_iter().map(|(reason, count)| (sentence(reason), count)).collect();
+    let left_out = reasons.into_iter().map(|(reason, count)| (reason.to_owned(), count)).collect();
     let mut rows = rows(&clusters, &taken);
     for row in rows.iter_mut().filter(|row| row.kind == ALIKE && row.joins) {
         let Some((side, _)) = row.sides.iter().position(|side| *side).and_then(|at| SIDES.get(at)) else { continue };
@@ -334,7 +334,7 @@ impl Part for Suggest {
 
     fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(found) = self.now(cx).filter(|found| !found.left_out.is_empty()) else { return };
-        let why: Vec<String> = found.left_out.iter().map(|(why, count)| format!("{count}: {}", told(why))).collect();
+        let why: Vec<String> = found.left_out.iter().map(|(why, count)| format!("{count}: {}", reason(why))).collect();
         warning(ui, own(why.join("\n")));
     }
 

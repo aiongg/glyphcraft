@@ -9,6 +9,7 @@ use std::rc::Rc;
 use glyphcraft_glyphquery::MAX_ENTRIES;
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::model::noun;
 use glyphcraft_kit::{Cx, Room, Ui, Value, json, size};
 use glyphcraft_widgets::blocks::pick_list::head;
 use glyphcraft_widgets::blocks::{Count, Entry, Fill, GlyphStrip, PickList, Sign};
@@ -93,7 +94,7 @@ fn entries(answer: &Value, new_font: bool) -> Vec<Entry> {
                 let note = match number(row, "languageCount") {
                     0 => String::new(),
                     1 => only.get(&id).cloned().unwrap_or_default(),
-                    many => format!("{many} languages"),
+                    many => format!("{many} {}", noun(many, "language", "languages")),
                 };
                 find = format!("{find}\n{}", glyphcraft_kit::engine::language_list::folded(&note));
                 (2, if note == name { String::new() } else { note })

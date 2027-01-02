@@ -1,6 +1,6 @@
 //! 23.7.8 About GlyphCraft: the version, and the notices of the code and data the app ships, under rows that open.
 
-use glyphcraft_kit::{Cx, Part, Room, RowDef, Ui, gap};
+use glyphcraft_kit::{Cx, Part, Room, RowDef, Ui, gap, own, t};
 use glyphcraft_widgets::blocks::{OpenRow, Opened, app_head, open_rows};
 
 /// The number of the dialog.
@@ -14,7 +14,8 @@ const WEBSITE: &str = env!("CARGO_PKG_REPOSITORY");
 pub const ROW: RowDef = RowDef::new("glyphcraft.about-glyphcraft", |cx| cx.open(ABOUT));
 
 struct Group {
-    name: &'static str,
+    /// Looks the name up, in the language of each frame.
+    name: fn() -> &'static str,
     end: String,
     text: Vec<String>,
 }
@@ -34,12 +35,12 @@ impl Default for About {
 
 /// The notices in their groups: the app, the glyph data, the interface fonts, the code of others, and the assets.
 fn groups() -> Vec<Group> {
-    let group = |name, end: &str| Group { name, end: end.to_owned(), text: Vec::new() };
+    let group = |name: fn() -> &'static str, end: &str| Group { name, end: end.to_owned(), text: Vec::new() };
     let mut groups = [
-        group("GlyphCraft", "MIT, Apache 2.0"),
-        group("Glyph data", "BSD, Unicode, Apache 2.0, OGDL"),
-        group("Interface fonts", "OFL"),
-        group("Code of others", "MIT, Apache 2.0, BSD, MPL 2.0"),
+        group(|| "GlyphCraft", "MIT, Apache 2.0"),
+        group(|| t("Glyph data"), "BSD, Unicode, Apache 2.0, OGDL"),
+        group(|| t("Interface fonts"), "OFL"),
+        group(|| t("Code of others"), "MIT, Apache 2.0, BSD, MPL 2.0"),
     ];
     let mut at = 0;
     for paragraph in paragraphs(NOTICE) {
@@ -54,7 +55,7 @@ fn groups() -> Vec<Group> {
     }
     let assets: Vec<String> = ASSETS.lines().filter_map(asset).collect();
     let mut groups = Vec::from(groups);
-    groups.push(Group { name: "Icons and pictures", end: assets.len().to_string(), text: assets });
+    groups.push(Group { name: || t("Icons and pictures"), end: assets.len().to_string(), text: assets });
     groups
 }
 
@@ -90,9 +91,9 @@ impl Part for About {
         if std::mem::take(&mut self.copy) {
             ui.ctx().copy_text(format!("GlyphCraft {VERSION}, {} {}", std::env::consts::OS, std::env::consts::ARCH));
         }
-        app_head(ui, "GlyphCraft", VERSION, HEAD);
+        app_head(ui, own("GlyphCraft"), own(VERSION), HEAD);
         ui.add_space(gap::m());
-        let rows: Vec<OpenRow<'_>> = self.groups.iter().map(|group| OpenRow { name: group.name, end: &group.end, text: &group.text }).collect();
+        let rows: Vec<OpenRow<'_>> = self.groups.iter().map(|group| OpenRow { name: (group.name)(), end: &group.end, text: &group.text }).collect();
         open_rows(ui, &rows, &mut self.opened, NOTICES);
     }
 

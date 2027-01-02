@@ -6,12 +6,12 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use glyphcraft_kit::engine::cmd::autokern_default_round;
-use glyphcraft_kit::{Cx, Label, Part, Room, Slow, Ui, Value, gap, json, own, size, told_as};
+use glyphcraft_kit::{Cx, Label, Part, Room, Slow, Ui, Value, gap, json, own, size};
 use glyphcraft_widgets::blocks::{Drawn, PairRows, Tabs, Turned, grouped, ringed, warning};
 use glyphcraft_widgets::fields::{self, Cursor, Num};
 use glyphcraft_widgets::{Beside, acting, form, kern_pairs};
 
-use super::preview::sentence;
+use super::preview::{Said, on_sign, sentence};
 use super::{masters, masters_row};
 use found::{Found, MOST_LETTERS, Pairs, Question, Row, found};
 
@@ -135,7 +135,7 @@ impl AutoKern {
         self.seen.as_ref().filter(|(font, ..)| *font == doc.id).map(|(.., worked)| Rc::clone(worked))
     }
 
-    fn settings(&mut self, ui: &mut Ui, cx: &Cx<'_>, said: &str) {
+    fn settings(&mut self, ui: &mut Ui, cx: &Cx<'_>, said: &[Said]) {
         let source = self.source(cx);
         let top = ui.cursor().top();
         form::row(ui, "Pairs", |ui| {
@@ -145,8 +145,8 @@ impl AutoKern {
                 self.cursor = Cursor::default();
                 ui.ctx().request_repaint();
             }
-            if !said.is_empty() {
-                warning(ui, told_as(said));
+            if let Some(said) = on_sign(said) {
+                warning(ui, said);
             }
         });
         if source == TEXT {
@@ -158,7 +158,7 @@ impl AutoKern {
         }
         masters_row(ui, cx, top, &mut self.every_master, &[]);
         form::row(ui, "Match", |ui| {
-            let ways = Tabs::new("Match", &["n n", "Smallest gap"], usize::from(self.smallest_gap));
+            let ways = Tabs::new("Match", &[own("n n"), Label::from("Smallest gap")], usize::from(self.smallest_gap));
             if let Some(at) = ways.letters(Drawn::of(cx), &[&["n", "n"], &[]]).show(ui) {
                 self.smallest_gap = at == 1;
             }
@@ -225,10 +225,10 @@ impl Part for AutoKern {
         let problem = self.question(cx).err();
         let worked = self.work(ui, cx);
         let said = match (&problem, worked.as_deref()) {
-            (Some(problem), _) => problem.clone(),
-            (None, Some(Err(problem))) => sentence(problem),
-            (None, Some(Ok(found))) => found.notes.join("\n"),
-            (None, None) => String::new(),
+            (Some(problem), _) => vec![Said::Message(problem.clone())],
+            (None, Some(Err(problem))) => vec![Said::Message(sentence(problem))],
+            (None, Some(Ok(found))) => found.notes.clone(),
+            (None, None) => Vec::new(),
         };
         self.settings(ui, cx, &said);
         ui.add_space(gap::s());

@@ -10,7 +10,7 @@ use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::{Beside, form, kern_pairs};
 
 use super::pairs::{both, letter};
-use super::preview::sentence;
+use super::preview::{Said, sentence};
 use super::{masters, masters_row};
 
 /// Which pairs: the places of the choices.
@@ -231,7 +231,7 @@ impl Part for Scale {
                 self.which = Some(at);
             }
         });
-        let problem = worked.as_deref().and_then(|worked| worked.as_ref().err()).map(|problem| sentence(problem));
+        let problem = worked.as_deref().and_then(|worked| worked.as_ref().err()).map(|problem| Said::Message(sentence(problem)));
         masters_row(ui, cx, top, &mut self.every_master, problem.as_slice());
         ui.add_space(gap::s());
         let (rows, empty) = match worked.as_deref() {

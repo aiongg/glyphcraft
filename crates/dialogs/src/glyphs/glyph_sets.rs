@@ -42,7 +42,7 @@ impl Part for GlyphSets {
 
     fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
         let count = self.sets.ticked().len();
-        (button == "Add" && count > 1).then(|| glyphcraft_kit::fill!("Add {count} Sets", count))
+        (button == "Add" && count > 1).then(|| glyphcraft_kit::count!(count, "Add {n} Set", "Add {n} Sets"))
     }
 
     fn escape(&mut self) -> bool {

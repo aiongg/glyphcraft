@@ -23,7 +23,7 @@ use glyphcraft_kit::engine::interp_cache::{InterpCache, SessionInterpExt as _};
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::state::Drawing;
-use glyphcraft_kit::{Cx, Front, Label, Part, Room, RowDef, RowState, Ui, Value, json, own, plain, size, told_as, unsorted};
+use glyphcraft_kit::{Cx, Front, Label, Part, Room, RowDef, RowState, Ui, Value, json, own, plain, size, told_as};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::blocks::{AllMasters, Drawn, GlyphStrip, Sign, StepList, Tabs, dial, headline_quiet, line, ringed, step_choices};
@@ -414,7 +414,7 @@ impl FilterWindow {
                 shown.borrow_mut().outcome = outcome;
             }
             steps::ran(session, &ran);
-            let words = shown.borrow().outcome.sentences().join(" ");
+            let words = shown.borrow().outcome.sentences().join("\n");
             (!words.is_empty()).then_some(words)
         });
     }
@@ -537,7 +537,7 @@ impl FilterWindow {
                 let Some(letters) = self.about.as_ref().map(|about| about.letters.clone()) else { return };
                 self.give_up(cx);
                 self.remember();
-                let name = steps::name(&self.steps).to_owned();
+                let name = steps::name(&self.steps);
                 let value = match self.steps.as_slice() {
                     [one] => one.kind.fields().iter().find(|field| matches!(field.what, What::Number { .. }) && (field.shown)(one.kind, &one.values)),
                     _ => None,
@@ -954,18 +954,27 @@ impl Outcome {
         self.changes == Some(false) && self.tight
     }
 
-    /// What there is to say.
+    /// What there is to say, in English. Each sentence is shown as a line of its own: a message is looked up by its lines.
     fn sentences(&self) -> Vec<String> {
         let mut said: Vec<String> = self.refused.iter().cloned().collect();
-        said.extend(self.left.iter().map(|(why, names)| format!("Not changed: {} ({why}).", listed(names))));
-        said.extend(self.some.iter().map(|(why, names)| format!("Not changed in every master: {} ({why}).", listed(names))));
+        for (why, names) in &self.left {
+            let names = listed(names);
+            said.push(format!("Not changed: {names} ({why})."));
+        }
+        for (why, names) in &self.some {
+            let names = listed(names);
+            said.push(format!("Not changed in every master: {names} ({why})."));
+        }
         if !self.less.is_empty() {
-            said.push(format!("Changed less than asked, so that no shape crosses itself or closes up: {}.", listed(&self.less)));
+            let names = listed(&self.less);
+            said.push(format!("Changed less than asked, so that no shape crosses itself or closes up: {names}."));
         }
         if !self.apart.is_empty() {
             let names = listed(&self.apart);
-            let (verb, end) = if self.apart.len() == 1 { ("no longer matches", "its") } else { ("no longer match", "their") };
-            said.push(format!("{names} {verb} {end} other masters."));
+            said.push(match self.apart.len() {
+                1 => format!("{names} no longer matches its other masters."),
+                _ => format!("{names} no longer match their other masters."),
+            });
         }
         said
     }
@@ -1044,7 +1053,7 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
             let mut entered = None;
             for ((key, name), (sign, cursor)) in [field.key, second].into_iter().zip(names).zip(signs.into_iter().zip([cursor, None])) {
                 if key == second && !between.is_empty() {
-                    headline_quiet(ui, between);
+                    headline_quiet(ui, own(between));
                 }
                 let number = Num::new(name, kind.number(values, key)).enabled(used).between(least, most).cursor(cursor);
                 let number = if sign.is_empty() { number.icon(ACROSS) } else { number.sign(sign) };
@@ -1054,9 +1063,7 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
             }
             entered
         }
-        What::Check(_) => {
-            ui.add_enabled_ui(used, |ui| check(ui, unsorted(field.label), kind.flag(values, field.key))).inner.map(|on| (field.key, json!(on)))
-        }
+        What::Check(_) => ui.add_enabled_ui(used, |ui| check(ui, field.label, kind.flag(values, field.key))).inner.map(|on| (field.key, json!(on))),
         What::Choice(words) => {
             let now = kind.word(values, field.key);
             let now = words.iter().position(|(word, ..)| *word == now).unwrap_or(0);
@@ -1192,7 +1199,8 @@ impl Part for FilterWindow {
         if let [letter] = &*about.letters {
             let parts = parts(letter);
             if let Some(first) = parts.first() {
-                said.push(format!("{letter} follows {}.", listed_parts(&parts)));
+                let names = listed_parts(&parts);
+                said.push(format!("{letter} follows {names}."));
                 base = Some((first.clone(), about.master.clone()));
             }
         } else if font.is_some() && said.is_empty() && about.letters.iter().take(FOLLOWING).all(|name| !parts(name).is_empty()) {
@@ -1207,7 +1215,6 @@ impl Part for FilterWindow {
         if !self.all && about.masters.len() > 1 && step.is_some_and(|step| kept_alike(step) && step.kind.number(&step.values, "radius") > 0.0) {
             said.push("The other masters won't match.".to_owned());
         }
-        // A line for each: a message is looked up by its lines.
         let said = said.join("\n");
         let sign = Some(said.as_str()).filter(|said| !said.is_empty());
         // With a selection, a filter that can't keep to it says what it changes.

@@ -6,7 +6,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::model::noun;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, FilePick, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, t, way};
+use glyphcraft_kit::{Cx, FilePick, Part, Room, RowDef, RowState, Ui, Value, gap, json, own, plain, t, way};
 use glyphcraft_widgets::blocks::{Count, Entry, Fill, PickList, Rows, Tabs, grouped};
 use glyphcraft_widgets::files_in::FONTS;
 use glyphcraft_widgets::{Beside, form};
@@ -187,9 +187,14 @@ impl Part for Metrics {
             Some(Ok(counts)) => {
                 let change = |(was, then): (u64, u64)| format!("{} → {}", grouped(was), grouped(then));
                 let holds = counts.holds;
-                let spacing = Count::Words(format!("{} {}", grouped(counts.spacing), noun(counts.spacing, "glyph", "glyphs")));
+                let whole = |count: u64| usize::try_from(count).unwrap_or(usize::MAX);
+                // The counts are set anew in each frame, so they are given as they show.
+                let spacing = glyphcraft_kit::count!(whole(counts.spacing), "{n} glyph", "{n} glyphs", n = grouped(counts.spacing));
+                let spacing = Count::Words(spacing.shown().to_owned());
                 let no_spacing = if holds.font { "No spacing in this font" } else { "No spacing in this file" };
-                let kerning = Count::Words(format!("{} {}", change(counts.pairs), noun(counts.pairs.1, "pair", "pairs")));
+                let kerning = own(change(counts.pairs));
+                let kerning = glyphcraft_kit::count!(whole(counts.pairs.1), "{change} pair", "{change} pairs", change = kerning);
+                let kerning = Count::Words(kerning.shown().to_owned());
                 let glyphs = holds.font && (ends(question, "glyphs") || ends(question, "glyphspackage"));
                 let no_kerning = if glyphs { "A .glyphs file gives groups only" } else { "No kerning in this file" };
                 let rows = [
@@ -263,12 +268,12 @@ impl Part for Metrics {
 fn told(reply: &Value) -> String {
     let part = |of: &str, key: &str| reply.get(of).and_then(|part| part.get(key));
     let count = |value: Option<&Value>| value.and_then(|value| value.as_u64().or_else(|| u64::try_from(value.as_array()?.len()).ok()));
-    let many = |count: u64, one: &str| if count == 1 { format!("1 {one}") } else { format!("{count} {one}s") };
     let mut came = Vec::new();
-    came.extend(count(part("metrics", "glyphs")).map(|n| format!("spacing of {}", many(n, "glyph"))));
-    came.extend(count(part("kerning", "pairs")).map(|n| many(n, "kerning pair")));
-    came.extend(count(part("groups", "glyphs")).map(|n| format!("groups of {}", many(n, "glyph"))));
-    let mut words = if came.is_empty() { "Nothing was imported".to_owned() } else { format!("Imported: {}", came.join(", ")) };
+    came.extend(count(part("metrics", "glyphs")).map(|n| format!("spacing of {n} {}", noun(n, "glyph", "glyphs"))));
+    came.extend(count(part("kerning", "pairs")).map(|n| format!("{n} {}", noun(n, "kerning pair", "kerning pairs"))));
+    came.extend(count(part("groups", "glyphs")).map(|n| format!("groups of {n} {}", noun(n, "glyph", "glyphs"))));
+    let list = came.join(", ");
+    let mut said = vec![if came.is_empty() { "Nothing was imported".to_owned() } else { format!("Imported: {list}") }];
     let list = |values: Vec<&str>| {
         let more = values.len().saturating_sub(NAMED);
         let named: Vec<&str> = values.into_iter().take(NAMED).collect();
@@ -283,16 +288,16 @@ fn told(reply: &Value) -> String {
         }
     }
     if !lacking.is_empty() {
-        words.push_str(&format!("; not in this font: {}", list(lacking)));
+        said.push(format!("not in this font: {}", list(lacking)));
     }
     let skipped: Vec<&str> =
         part("metrics", "skipped").and_then(Value::as_array).into_iter().flatten().filter_map(|skipped| skipped.get("glyph")?.as_str()).collect();
     if !skipped.is_empty() {
-        words.push_str(&format!("; left as they were: {}", list(skipped)));
+        said.push(format!("left as they were: {}", list(skipped)));
     }
     let loose = names("metrics", "unaligned");
     if !loose.is_empty() {
-        words.push_str(&format!("; no longer placed automatically: {}", list(loose)));
+        said.push(format!("no longer placed automatically: {}", list(loose)));
     }
-    words
+    said.join("; ")
 }

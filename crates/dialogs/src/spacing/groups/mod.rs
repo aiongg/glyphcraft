@@ -9,11 +9,11 @@ use std::rc::Rc;
 use egui::{
     Align, Align2, DragAndDrop, Event, FontId, Id, Key, LayerId, Layout, Modifiers, Order, Rect, Shape, Stroke, StrokeKind, UiBuilder, pos2, vec2,
 };
-use glyphcraft_kit::controls::{button, field_escape, fresh, icon_button, no_cut, search, words_in};
+use glyphcraft_kit::controls::{button, field_escape, fresh, icon_button, longer, no_cut, search, words_in};
 use glyphcraft_kit::engine::cmd::KERNING_GROUP_FORMAT;
 use glyphcraft_kit::menu::{menu_row, submenu};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Direction, Look, Part, Ui, Value, gap, json, own, size, unsorted};
+use glyphcraft_kit::{Cx, Direction, Label, Look, Part, Ui, Value, Way, count, gap, json, own, size, way};
 use glyphcraft_widgets::blocks::{Drawn, Edge, GridSaid, GroupRow, GroupRows, LetterGrid, RowSaid, segments, side_switch, whole_glyph};
 use glyphcraft_widgets::{Asked, kern_pairs};
 
@@ -105,6 +105,8 @@ impl Part for Groups {
 
         let right = RIGHT.min(body.width() * 0.45);
         let (left, right) = body.split_left_right_at_x(body.right() - right);
+        let way = Way::of(body);
+        let (between, left, right) = (way.x(left.right()), way.rect(left), way.rect(right));
         let dragged = DragAndDrop::payload::<Dragged>(ui.ctx()).filter(|_| !row_drag_given_up(ui));
         let mut over = None;
         self.list_pane(ui, left, cx, side, dragged.is_some(), &mut over);
@@ -112,7 +114,7 @@ impl Part for Groups {
         for y in [body.top(), body.bottom()] {
             ui.painter().hline(body.x_range(), y, Stroke::new(1.0, look.line));
         }
-        ui.painter().vline(left.right(), body.y_range(), Stroke::new(1.0, look.line));
+        ui.painter().vline(between, body.y_range(), Stroke::new(1.0, look.line));
         self.foot(ui, foot.shrink2(vec2(gap::m(), 0.0)), cx, side);
         ui.allocate_rect(inside, egui::Sense::hover());
 
@@ -151,17 +153,17 @@ impl Groups {
     }
 
     fn top(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {
-        let mut row = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)).id_salt("top"));
+        let mut row = ui.new_child(UiBuilder::new().max_rect(rect).layout(way::from_start(Align::Center)).id_salt("top"));
         row.spacing_mut().item_spacing.x = gap::xs();
         if let Some(side) = side_switch(&mut row, self.side, self.side >= COLUMNS || has_columns(cx)) {
             self.turn(side);
         }
         row.add_space(gap::m());
-        let width = (row.available_width() - 180.0).clamp(80.0, 230.0);
+        let width = (row.available_width() - 180.0 - longer(&row, &[Label::from("Suggest Groups…")])).clamp(80.0, 230.0);
         if search(&mut row, "Find", &mut self.search, false, width) {
             self.stale = true;
         }
-        row.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        row.with_layout(way::from_end(Align::Center), |ui| {
             // Groups are suggested for the sides of a line.
             if self.side < COLUMNS && button(ui, "Suggest Groups…") {
                 cx.open("23.3.4");
@@ -202,7 +204,8 @@ impl Groups {
         let (list, new) = if dragging { rect.split_top_bottom_at_y(rect.bottom() - NEW) } else { (rect, Rect::NOTHING) };
         if self.rows.is_empty() {
             ui.painter().rect_filled(rect, 0.0, look.paper);
-            let line = Rect::from_center_size(list.center(), vec2(160.0, size::control()));
+            let wide = 160.0 + longer(ui, &[Label::from("Suggest Groups…"), Label::from("No groups found")]);
+            let line = Rect::from_center_size(list.center(), vec2(wide.min(list.width()).max(160.0), size::control()));
             if self.groups.is_empty() && self.from.is_some() {
                 let mut middle = ui.new_child(UiBuilder::new().max_rect(line).layout(Layout::top_down(Align::Center)).id_salt("none"));
                 if self.side < COLUMNS && button(&mut middle, "Suggest Groups…") {
@@ -383,8 +386,11 @@ impl Groups {
         }
         let (head, grid) = rect.split_top_bottom_at_y(rect.top() + size::row(HEAD));
         let mut row =
-            ui.new_child(UiBuilder::new().max_rect(head.shrink2(vec2(gap::m(), 0.0))).layout(Layout::left_to_right(Align::Center)).id_salt("head"));
-        if let Some(now) = segments(&mut row, "Glyphs at the Right", usize::from(self.all), &["No Group", "All"], 150.0) {
+            ui.new_child(UiBuilder::new().max_rect(head.shrink2(vec2(gap::m(), 0.0))).layout(way::from_start(Align::Center)).id_salt("head"));
+        // Both are as wide as the longer one, and the count stands at the end of the row.
+        let wide = 150.0 + 2.0 * longer(&row, &[Label::from("No Group"), Label::from("All")]);
+        let wide = wide.min(row.available_width() - size::CODE).max(150.0);
+        if let Some(now) = segments(&mut row, "Glyphs at the Right", usize::from(self.all), &["No Group", "All"], wide) {
             (self.all, self.stale) = (now == 1, true);
             if self.picked_in.is_none() {
                 self.picked.clear();
@@ -393,7 +399,7 @@ impl Groups {
         words_in(
             ui,
             head.shrink2(vec2(gap::m(), 0.0)),
-            unsorted(&self.grid.len().to_string()),
+            own(self.grid.len().to_string()),
             FontId::proportional(size::SMALL),
             look.quiet,
             Align2::RIGHT_CENTER,
@@ -458,7 +464,7 @@ impl Groups {
 
     fn foot(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, side: &str) {
         let look = Look::of(ui);
-        let mut row = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
+        let mut row = ui.new_child(UiBuilder::new().max_rect(rect).layout(way::from_start(Align::Center)).id_salt("foot"));
         let can_make = self.picked_in.is_none() && !self.picked.is_empty();
         if icon_button(&mut row, "plus", "New Group", can_make) {
             self.new_group(cx, side);
@@ -469,9 +475,8 @@ impl Groups {
         {
             cx.run("kerning.deleteGroup", json!({ "side": side, "group": group }));
         }
-        let count = self.groups.len();
-        let words = format!("{count} {}", if count == 1 { "group" } else { "groups" });
-        words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), unsorted(&words), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        let words = count!(self.groups.len(), "{n} group", "{n} groups");
+        words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), words, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
     }
 
     /// A new group of the glyphs in hand at the right.

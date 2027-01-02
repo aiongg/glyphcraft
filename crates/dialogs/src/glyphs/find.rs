@@ -1,7 +1,7 @@
 //! 23.2.14 Find Glyph: puts glyphs into the line of the tab. In the Glyphs view the menu row goes to the search field there.
 
 use glyphcraft_kit::controls::icon_toggle;
-use glyphcraft_kit::{Cx, Label, Look, Part, Room, RowDef, RowState, Ui};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, RowDef, RowState, Ui, t};
 use glyphcraft_widgets::NameField;
 use glyphcraft_widgets::name_field::{put, put_next};
 
@@ -32,7 +32,7 @@ impl Part for Find {
 
     fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
         let pin = icon_toggle(ui, "pin", "Keep Open", self.pinned);
-        let words = egui::Label::new(egui::RichText::new("Keep Open").color(Look::of(ui).text)).selectable(false).sense(egui::Sense::click());
+        let words = egui::Label::new(egui::RichText::new(t("Keep Open")).color(Look::of(ui).text)).selectable(false).sense(egui::Sense::click());
         if ui.add(words).clicked() || pin {
             (self.pinned, self.went) = (!self.pinned, false);
         }

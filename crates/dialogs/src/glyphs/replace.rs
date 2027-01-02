@@ -86,7 +86,7 @@ impl Part for Replace {
     fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         Some(match question(cx)?.names.len() {
             1 => Label::from("Replace your drawing?"),
-            count => glyphcraft_kit::fill!("Replace {count} drawings?", count = grouped(count as u64)),
+            count => glyphcraft_kit::count!(count, "Replace {n} drawing?", "Replace {n} drawings?", n = grouped(count as u64)),
         })
     }
 

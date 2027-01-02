@@ -14,7 +14,8 @@ use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json};
+use glyphcraft_kit::tongue::{self, Tongue};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, told_as};
 use glyphcraft_widgets::blocks::{Drawn, GlyphRow, GlyphRows, GlyphState, Remark, grouped};
 use glyphcraft_widgets::ending::ending_words;
 use glyphcraft_widgets::fields::{self, Cursor};
@@ -37,8 +38,8 @@ pub struct Add {
     preview: Rc<RefCell<Preview>>,
 }
 
-/// A font, its state and the text of the field without spaces at its ends.
-type Key = (u64, u64, String);
+/// A font, its state, the text of the field without spaces at its ends, and the language: the rows say what each glyph is.
+type Key = (u64, u64, String, Option<u64>);
 
 /// What the text in the field does to the font.
 #[derive(Default)]
@@ -89,7 +90,7 @@ impl Preview {
 impl Add {
     /// What the rows are to show now. Spaces alone change nothing, and a large range takes a moment.
     fn key(&self, cx: &Cx<'_>) -> Option<Key> {
-        cx.doc().map(|doc| (doc.id, doc.revision, self.meant()))
+        cx.doc().map(|doc| (doc.id, doc.revision, self.meant(), tongue::with(Tongue::generation)))
     }
 
     /// The text as the command gets it.
@@ -106,7 +107,7 @@ impl Add {
         self.asked.clone_from(&key);
         let (preview, master) = (Rc::clone(&self.preview), cx.master().map(str::to_owned));
         cx.work(move |session, _, _| {
-            let text = key.as_ref().map_or("", |(.., text)| text.as_str());
+            let text = key.as_ref().map_or("", |(_, _, text, _)| text.as_str());
             let next = Preview::of(session, text, master.as_deref());
             *preview.borrow_mut() = Preview { of: key, ..next };
             None
@@ -235,7 +236,7 @@ impl Part for Add {
             self.text.clone_from(text);
             cx.desk(|_, stand| stand.add_text = None);
         }
-        fields::typing_lines(ui, "Name field", &mut self.text, EXAMPLES, 2, &self.cursor, ui.available_width());
+        fields::typing_lines(ui, "Name field", &mut self.text, told_as(EXAMPLES), 2, &self.cursor, ui.available_width());
         self.found.follow(ui, cx, &self.text);
         self.look(ui, cx);
         ui.add_space(groups_apart() - rows_apart());

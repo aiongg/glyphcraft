@@ -43,8 +43,9 @@ fn found(session: &mut Session, params: &Value) -> Result<Value, String> {
 impl Part for Merge {
     fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         let question = cx.stand.question.as_ref().filter(|question| question.command == COMMAND)?;
-        let word = |key: &str| question.params[key].as_str().unwrap_or_default();
-        Some(glyphcraft_kit::fill!("Merge @{word} into @{word_2}?", word = word("from"), word_2 = word("into")))
+        // The sign belongs to the name: apart from it, it would stand behind the name in a line from the right.
+        let group = |key: &str| format!("@{}", question.params[key].as_str().unwrap_or_default());
+        Some(glyphcraft_kit::fill!("Merge {from} into {into}?", from = group("from"), into = group("into")))
     }
 
     fn room(&self) -> Room {

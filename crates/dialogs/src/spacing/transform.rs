@@ -9,7 +9,7 @@ use glyphcraft_widgets::blocks::{Drawn, Letter, MetricRows, Stand, Tabs, TextPre
 use glyphcraft_widgets::fields::{self, Cursor, trimmed};
 use glyphcraft_widgets::form;
 
-use super::preview::{Changes, Preview, Wish, sentence};
+use super::preview::{Changes, Preview, Said, Wish, sentence};
 use super::{masters, masters_row};
 use crate::shapes::{has_letters, letters};
 
@@ -231,14 +231,14 @@ impl Part for Transform {
         let mut seen = None;
         match &wish {
             // What can't be read is said beside its field.
-            Err(problem) if Typed::read(&self.width, true).is_ok() && self.wide => said.push(problem.clone()),
+            Err(problem) if Typed::read(&self.width, true).is_ok() && self.wide => said.push(Said::Message(problem.clone())),
             Err(_) => {}
             Ok(wish) if wish.steps.is_empty() => {}
             Ok(wish) => {
                 seen = self.preview.work(ui, cx, wish);
                 match seen.as_deref() {
                     Some(Ok(changes)) => said.clone_from(&changes.said),
-                    Some(Err(problem)) => said.push(sentence(problem)),
+                    Some(Err(problem)) => said.push(Said::Message(sentence(problem))),
                     None => {}
                 }
             }

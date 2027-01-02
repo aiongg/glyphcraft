@@ -1,12 +1,12 @@
 //! 23.3.3 Auto Space: a first proposal for the sides of all letters, taken from those of n, o, v, H, O and V.
 
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, gap, json, size, told_as};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, fill, gap, json, own, size, t, told_as};
 use glyphcraft_widgets::blocks::{Drawn, MetricRows, Tabs, grouped, ringed, warning};
 use glyphcraft_widgets::fields::{Cursor, Num};
 use glyphcraft_widgets::{acting, form};
 
-use super::preview::{Preview, Wish, sentence};
+use super::preview::{Preview, Said, Wish, sentence};
 use super::{masters, masters_row};
 
 /// The letters whose spacing the others take: for capitals and figures the last three.
@@ -79,7 +79,7 @@ impl Part for AutoSpace {
         let top = ui.cursor().top();
         form::row(ui, "From", |ui| {
             let now = usize::from(self.same);
-            if let Some(at) = Tabs::new("From", &["n o v H O V", "%"], now).letters(drawn, &[&SHOWN, &[]]).show(ui) {
+            if let Some(at) = Tabs::new("From", &[own("n o v H O V"), own("%")], now).letters(drawn, &[&SHOWN, &[]]).show(ui) {
                 self.same = at == 1;
                 self.cursor = Cursor::default();
             }
@@ -100,8 +100,8 @@ impl Part for AutoSpace {
             let names = if chosen.is_empty() { taken.unwrap_or_default() } else { chosen.as_slice() };
             let shown = match (chosen.as_slice(), names.len()) {
                 ([one], _) => one.clone(),
-                ([], 0) => "All".to_owned(),
-                ([], count) => format!("All {}", grouped(count as u64)),
+                ([], 0) => t("All").to_owned(),
+                ([], count) => fill!("All {count}", count = grouped(count as u64)).shown().to_owned(),
                 (_, count) => grouped(count as u64),
             };
             let label = ui.label(shown);
@@ -112,7 +112,7 @@ impl Part for AutoSpace {
         });
         let (rows, said) = match seen.as_deref() {
             Some(Ok(changes)) => (changes.rows.as_slice(), changes.said.clone()),
-            Some(Err(problem)) => (&[][..], vec![sentence(problem)]),
+            Some(Err(problem)) => (&[][..], vec![Said::Message(sentence(problem))]),
             None => (&[][..], Vec::new()),
         };
         masters_row(ui, cx, top, &mut self.every_master, &said);
@@ -125,7 +125,7 @@ impl Part for AutoSpace {
     fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         let wish = self.wish(cx).ok().filter(|_| button == "Space")?;
         let changes = self.preview.now(cx, &wish).filter(|changes| changes.letters > 0)?;
-        Some(glyphcraft_kit::fill!("Space {letters}", letters = grouped(changes.letters as u64)))
+        Some(fill!("Space {letters}", letters = grouped(changes.letters as u64)))
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

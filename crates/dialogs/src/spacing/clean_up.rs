@@ -188,8 +188,8 @@ impl CleanUp {
         format!("{:?} {} {}", self.on, self.up_to, cx.master().unwrap_or_default())
     }
 
-    fn problem(&self) -> Option<String> {
-        (!(0.0..=MOST).contains(&self.up_to)).then(|| format!("0 to {MOST}"))
+    fn problem(&self) -> Option<Label<'static>> {
+        (!(0.0..=MOST).contains(&self.up_to)).then(|| glyphcraft_kit::fill!("{least} to {most}", least = 0.0_f64, most = MOST))
     }
 
     /// What is found, when it is for the font as it is and for what is ticked now.
@@ -243,7 +243,7 @@ impl Part for CleanUp {
         let before = self.seen.as_ref().map(|(.., worked)| Rc::clone(worked));
         self.kinds(ui, before.as_ref().and_then(|worked| worked.as_ref().as_ref().ok()));
         if let Some(problem) = self.problem() {
-            form::warn(ui, &problem);
+            form::warn(ui, problem.shown());
             return;
         }
         let Some(doc) = cx.doc() else { return };

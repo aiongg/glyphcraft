@@ -4,7 +4,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, controls, is_code_name, json, plain, sentence, size, t};
+use glyphcraft_kit::engine::model::noun;
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, controls, is_code_name, json, plain, sentence, size, t, told};
 use glyphcraft_widgets::blocks::{Has, SignedRow, signed_rows_told};
 use glyphcraft_widgets::form;
 
@@ -40,7 +41,8 @@ fn short(warning: &str) -> &str {
     end.and_then(|end| warning.get(..end)).unwrap_or(warning)
 }
 
-fn told(warnings: &[String]) -> Vec<String> {
+/// What the pointer finds out over the rows: the warnings that [`short`] cuts.
+fn tips(warnings: &[String]) -> Vec<String> {
     warnings.iter().map(|warning| if short(warning) == warning { String::new() } else { warning.clone() }).collect()
 }
 
@@ -101,8 +103,12 @@ impl Part for Lost {
         match self.warnings.borrow().as_ref() {
             None => {}
             Some(Err(problem)) => form::warn(ui, problem),
-            // The warnings are the first rows.
-            Some(Ok(warnings)) => signed_rows_told(ui, &self.rows(cx, warnings), &told(warnings), size::LISTED),
+            Some(Ok(warnings)) => {
+                // The catalogs know a warning only whole: it is looked up before it is cut.
+                let warnings: Vec<String> = warnings.iter().map(|warning| told(warning)).collect();
+                // The warnings are the first rows.
+                signed_rows_told(ui, &self.rows(cx, &warnings), &tips(&warnings), size::LISTED);
+            }
         }
     }
 
@@ -114,8 +120,10 @@ impl Part for Lost {
             |session, _, _| session.execute("font.renameGlyphsByNamelist", &json!({ "namelist": "nice" })).map_err(|e| plain(&e)),
             |cx, renamed| match renamed.map(|answer| answer.get("renamed").and_then(Value::as_array).map_or(0, Vec::len)) {
                 Ok(0) => cx.say("The glyphs have their usual names already."),
-                Ok(1) => cx.say_with("1 glyph has its usual name now.", "Undo", |cx| cx.row("edit.undo")),
-                Ok(count) => cx.say_with(format!("{count} glyphs have their usual names now."), "Undo", |cx| cx.row("edit.undo")),
+                Ok(count) => {
+                    let words = format!("{count} {}", noun(count, "glyph has its usual name now.", "glyphs have their usual names now."));
+                    cx.say_with(words, "Undo", |cx| cx.row("edit.undo"));
+                }
                 Err(why) => cx.say(why),
             },
         );

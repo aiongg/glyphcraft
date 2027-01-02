@@ -9,7 +9,7 @@ use egui::{Label, RichText};
 use glyphcraft_engine_core::settings::{CHECK_AUTOMATICALLY, LAST_CHECK, TEST_VERSIONS};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::updates::Answer;
-use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, Ui, Value, gap, json, own, size};
+use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, Ui, Value, gap, json, own, size, t, told};
 use glyphcraft_widgets::blocks::{app_head, note_rows};
 
 const NEW_VERSION: &str = "23.7.3";
@@ -186,10 +186,12 @@ impl Part for NewVersion {
         let look = Look::of(ui);
         let mut say = |words: &str| ui.add(Label::new(RichText::new(words).size(size::WORDS).color(look.text)).wrap());
         match &self.0 {
-            Found::Unasked | Found::Looking(_) => say("Looking for a new version…"),
-            Found::Newest => say(&format!("You have the newest version, {}.", env!("CARGO_PKG_VERSION"))),
-            Found::NoReleases => say(&format!("There are no releases yet. You have version {}.", env!("CARGO_PKG_VERSION"))),
-            Found::Failed(words) => say(words),
+            Found::Unasked | Found::Looking(_) => say(t("Looking for a new version…")),
+            Found::Newest => say(glyphcraft_kit::fill!("You have the newest version, {version}.", version = env!("CARGO_PKG_VERSION")).shown()),
+            Found::NoReleases => {
+                say(glyphcraft_kit::fill!("There are no releases yet. You have version {version}.", version = env!("CARGO_PKG_VERSION")).shown())
+            }
+            Found::Failed(words) => say(&told(words)),
             Found::New(version) => {
                 let here = glyphcraft_kit::fill!("You have {version}", version = env!("CARGO_PKG_VERSION"));
                 app_head(ui, own(format!("GlyphCraft {}", version.name)), here, size::row(HEAD));

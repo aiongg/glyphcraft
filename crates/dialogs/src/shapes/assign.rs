@@ -8,7 +8,7 @@ use egui::{Pos2, Rect, ScrollArea, Sense, Shape, Stroke, pos2, vec2};
 use glyphcraft_glyphquery::{closeness, hex_code_point};
 use glyphcraft_kit::controls::search;
 use glyphcraft_kit::letters::{BezPath, fill, flatten};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size, t};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, RowDef, RowState, Ui, Value, Way, gap, json, plain, size, t};
 use glyphcraft_widgets::files_in;
 use kurbo::{Affine, Shape as _};
 use unicode_normalization::UnicodeNormalization as _;
@@ -16,7 +16,7 @@ use unicode_normalization::UnicodeNormalization as _;
 use super::letters;
 
 const WIDE: f32 = 560.0;
-/// The height of the two halves, and the width of the left one.
+/// The height of the two halves, and the width of the one with the letter.
 const HIGH: f32 = 360.0;
 const LETTER: f32 = 200.0;
 /// The side of one glyph in the grid.
@@ -282,10 +282,11 @@ impl Part for Choose {
         let (missing, sign) = missing_of(cx);
         let taken = self.taken(&found, missing, sign);
         let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), HIGH), Sense::hover());
+        let way = Way::of(all);
         let (left, right) = all.split_left_right_at_x(all.left() + LETTER);
-        self.compare(ui, cx, left, taken);
+        self.compare(ui, cx, way.rect(left), taken);
         let right = right.with_min_x(right.left() + gap::m());
-        let mut side = ui.new_child(egui::UiBuilder::new().max_rect(right).id_salt("choose"));
+        let mut side = ui.new_child(egui::UiBuilder::new().max_rect(way.rect(right)).id_salt("choose"));
         search(&mut side, "Find Glyph", &mut self.typed, first, right.width());
         self.grid(&mut side, &found, taken);
     }

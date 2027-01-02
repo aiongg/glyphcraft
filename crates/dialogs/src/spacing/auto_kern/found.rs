@@ -12,7 +12,7 @@ use glyphcraft_textlayout::text::parse;
 use glyphcraft_widgets::blocks::{Kern, PairRow};
 
 use super::super::pairs::{both, letter};
-use super::super::preview::{counted, sentence};
+use super::super::preview::{Said, sentence};
 
 /// The most pairs at once in all masters together, as the command takes them.
 const MOST_PAIRS: usize = 1_000_000;
@@ -85,13 +85,13 @@ pub struct Found {
     kept: usize,
     needless: usize,
     /// What is said about a whole master or the text, and why pairs can't be measured.
-    pub notes: Vec<String>,
+    pub notes: Vec<Said>,
     /// The parameters of `kerning.autoKern` that gave this, without `apply`.
     pub params: Value,
 }
 
 impl Found {
-    fn none(notes: Vec<String>, params: Value) -> Found {
+    fn none(notes: Vec<Said>, params: Value) -> Found {
         Found { rows: Vec::new(), small: Vec::new(), shown: Vec::new(), kept: 0, needless: 0, notes, params }
     }
 
@@ -106,7 +106,7 @@ impl Found {
 }
 
 /// The pairs of a text. Letters with a space between them are none.
-fn beside(font: &Font, data: &GlyphData, text: &str, notes: &mut Vec<String>) -> Result<Vec<(String, String)>, String> {
+fn beside(font: &Font, data: &GlyphData, text: &str, notes: &mut Vec<Said>) -> Result<Vec<(String, String)>, String> {
     let items = parse(font, text, MOST_LETTERS).map_err(|e| e.to_string())?;
     let (mut pairs, mut last) = (Vec::new(), None::<String>);
     let mut missing: Vec<String> = Vec::new();
@@ -138,7 +138,7 @@ fn beside(font: &Font, data: &GlyphData, text: &str, notes: &mut Vec<String>) ->
         };
     }
     if !missing.is_empty() {
-        notes.push(format!("The font has no {}", missing.join(", ")));
+        notes.push(Said::Message(format!("The font has no {}", missing.join(", "))));
     }
     let mut seen = HashSet::new();
     pairs.retain(|pair| seen.insert(pair.clone()));
@@ -245,9 +245,9 @@ fn read(answer: &Value, font: &Font, question: &Question, right_to_left: bool, f
     for skipped in answer.get("skipped").and_then(Value::as_array).into_iter().flatten() {
         let Some(reason) = skipped.get("reason").and_then(Value::as_str) else { continue };
         if skipped.get("left").is_some() {
-            *skips.entry(sentence(reason)).or_default() += 1;
+            *skips.entry(reason.to_owned()).or_default() += 1;
         } else {
-            found.notes.push(sentence(reason));
+            found.notes.push(Said::Reason(reason.to_owned()));
         }
     }
     found.rows.sort_by(|one, other| other.size().total_cmp(&one.size()));
@@ -263,6 +263,6 @@ fn read(answer: &Value, font: &Font, question: &Question, right_to_left: bool, f
     });
     found.shown = shown.collect();
     let mut skips: Vec<(String, usize)> = skips.into_iter().collect();
-    skips.sort_by(|one, other| other.1.cmp(&one.1).then_with(|| one.0.cmp(&other.0)));
-    found.notes.extend(skips.into_iter().map(|(why, count)| format!("{}: {why}", counted(count, "pair"))));
+    skips.sort_by(|one, other| other.1.cmp(&one.1).then_with(|| sentence(&one.0).cmp(&sentence(&other.0))));
+    found.notes.extend(skips.into_iter().map(|(why, count)| Said::Pairs(count, why)));
 }

@@ -7,13 +7,14 @@ use std::sync::Arc;
 
 use craft::ui::runtime::measure;
 use egui::{Align, EventFilter, Key, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, pos2, vec2};
-use glyphcraft_engine_core::sample_strings::as_text;
-use glyphcraft_kit::controls::{field_escape, fresh, icon_toggle, list_row, words};
+use glyphcraft_engine_core::sample_strings::{as_text, default_groups};
+use glyphcraft_kit::controls::{field_escape, fresh, icon_toggle, list_row, longer, words};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::BezPath;
 use glyphcraft_kit::state::{Line, Tab};
 use glyphcraft_kit::{
-    Caret, Cx, Desk, Fit, Front, Look, Part, Place, Room, RowDef, RowState, TabId, Tool, Ui, Value, gap, json, plain, size, unsorted,
+    Caret, Cx, Desk, Fit, Front, Label, Look, Part, Place, Room, RowDef, RowState, TabId, Tool, Ui, Value, Way, gap, json, ours, own, plain, size, t,
+    way,
 };
 use glyphcraft_textlayout::{Item, MAX_ITEMS, parse};
 use glyphcraft_widgets::blocks::drawn_word;
@@ -69,12 +70,26 @@ thread_local! {
     static LAST: RefCell<Option<Last>> = const { RefCell::new(None) };
 }
 
+/// A list of ready texts.
+struct List {
+    name: String,
+    /// It came with the app, not from the person.
+    ready: bool,
+    texts: Vec<String>,
+}
+
+impl List {
+    fn label(&self) -> Label<'_> {
+        if self.ready { ours(&self.name) } else { own(&self.name) }
+    }
+}
+
 #[derive(Default)]
 pub struct SampleText {
     asked: Asked,
     /// The answer the lists were made of.
     of: Option<Rc<Value>>,
-    lists: Vec<(String, Vec<String>)>,
+    lists: Vec<List>,
     list: usize,
     text: usize,
     /// The lines of the tab that hold the text used last.
@@ -128,12 +143,12 @@ fn place_of(lines: &[Line], first: usize, now: Option<&str>) -> (Option<Place>, 
 
 impl SampleText {
     fn chosen(&self) -> Option<&String> {
-        self.lists.get(self.list)?.1.get(self.text)
+        self.lists.get(self.list)?.texts.get(self.text)
     }
 
     /// Where a text stands in the lists.
     fn find(&self, text: &str) -> Option<(usize, usize)> {
-        self.lists.iter().enumerate().find_map(|(list, (_, texts))| Some((list, texts.iter().position(|own| own == text)?)))
+        self.lists.iter().enumerate().find_map(|(at, list)| Some((at, list.texts.iter().position(|own| own == text)?)))
     }
 
     /// Reads the lists. The chosen text stays chosen while it is there.
@@ -143,9 +158,11 @@ impl SampleText {
             return;
         }
         let before = self.chosen().cloned();
+        let of_app = default_groups();
         let list = |list: &Value| {
             let texts = list["strings"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned);
-            Some((list["name"].as_str()?.to_owned(), texts.collect()))
+            let name = list["name"].as_str()?.to_owned();
+            Some(List { ready: of_app.iter().any(|group| group.name == name), name, texts: texts.collect() })
         };
         self.lists = answer["groups"].as_array().into_iter().flatten().filter_map(list).collect();
         let last = || {
@@ -166,7 +183,7 @@ impl SampleText {
         {
             (start, text) = (Some(lines), Some(used));
         }
-        let first = || self.lists.iter().position(|(_, texts)| !texts.is_empty()).map(|list| (list, 0));
+        let first = || self.lists.iter().position(|list| !list.texts.is_empty()).map(|list| (list, 0));
         self.start = start;
         (self.list, self.text) = text.and_then(|text| self.find(&text)).or_else(first).unwrap_or_default();
         self.of = Some(answer.value);
@@ -227,7 +244,7 @@ impl SampleText {
 
     /// The text `on` the chosen one or before it; from one list it goes on to the next.
     fn step(&mut self, on: bool) {
-        let count = |list: usize| self.lists.get(list).map_or(0, |(_, texts)| texts.len());
+        let count = |list: usize| self.lists.get(list).map_or(0, |list| list.texts.len());
         if on && self.text.saturating_add(1) < count(self.list) {
             self.choose(self.list, self.text.saturating_add(1));
         } else if !on && self.text > 0 {
@@ -276,12 +293,12 @@ impl SampleText {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut taken = None;
         ScrollArea::vertical().id_salt("lists").auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
-            for (at, (name, _)) in self.lists.iter().enumerate() {
-                let chosen = at == self.list;
+            for (at, list) in self.lists.iter().enumerate() {
+                let (chosen, label) = (at == self.list, list.label());
                 let (rect, response) = list_row(ui, ("list", at), chosen, size::control());
-                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, label.shown()));
                 let look = Look::of(ui);
-                words(ui, rect, unsorted(name), look.text);
+                words(ui, rect, label, look.text);
                 if response.clicked() && !chosen {
                     taken = Some(at);
                 }
@@ -295,9 +312,9 @@ impl SampleText {
 
     /// `true` when a text was double-clicked.
     fn texts(&mut self, ui: &mut Ui, cx: &Cx<'_>, height: f32) -> bool {
-        let texts = self.lists.get(self.list).map_or(&[][..], |(_, texts)| texts.as_slice());
+        let texts = self.lists.get(self.list).map_or(&[][..], |list| list.texts.as_slice());
         if texts.is_empty() {
-            let sentence = if self.of.is_none() { "" } else { "This list has no texts" };
+            let sentence = if self.of.is_none() { "" } else { t("This list has no texts") };
             ui.label(egui::RichText::new(sentence).color(Look::of(ui).quiet));
             return false;
         }
@@ -322,10 +339,14 @@ impl SampleText {
                         let letters: Vec<(&BezPath, f64)> = letters.iter().map(|(path, width)| (&**path, *width)).collect();
                         // A long text is cut at the end of its row.
                         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-                        let place = Rect::from_min_size(pos2(rect.left(), rect.center().y - ROW / 2.0 + 3.0), vec2(f32::MAX / 4.0, ROW - 4.0));
+                        let high = ROW - 4.0;
+                        // As wide as `drawn_word` makes it.
+                        let wide = letters.iter().map(|(_, width)| width).sum::<f64>() as f32 * high / (f32::from(em.max(1)) * 1.25);
+                        let line = Way::of(rect).rect(rect.with_max_x(rect.left() + wide.min(rect.width()).max(0.0)));
+                        let place = Rect::from_min_size(pos2(line.left(), rect.center().y - ROW / 2.0 + 3.0), vec2(f32::MAX / 4.0, high));
                         drawn_word(&painter, place, em, &letters, look.ink);
                     }
-                    None => words(ui, rect, unsorted(&text.replace("\\n", "   ")), look.quiet),
+                    None => words(ui, rect, own(text.replace("\\n", "   ")), look.quiet),
                 }
                 if response.clicked() {
                     taken = Some(at);
@@ -381,7 +402,7 @@ impl Part for SampleText {
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         if cx.tab().is_none() {
-            ui.label(egui::RichText::new("Open a tab first").color(Look::of(ui).quiet));
+            ui.label(egui::RichText::new(t("Open a tab first")).color(Look::of(ui).quiet));
             return;
         }
         if std::mem::take(&mut self.edit) {
@@ -392,16 +413,18 @@ impl Part for SampleText {
         }
         self.read(ui, cx);
         let height = form::listing_room(ui, 0.0).max(HEIGHT);
-        let column = Layout::top_down(Align::Min);
+        let column = way::layout(Layout::top_down(Align::Min));
+        let wider = longer(ui, &self.lists.iter().map(List::label).collect::<Vec<_>>());
+        let lists = (LISTS + wider).min(ui.available_width() / 2.0).max(LISTS);
         let (mut twice, mut entered, mut escaped) = (false, false, false);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            ui.allocate_ui_with_layout(vec2(LISTS, height), column, |ui| {
-                ui.set_width(LISTS);
+            ui.allocate_ui_with_layout(vec2(lists, height), column, |ui| {
+                ui.set_width(lists);
                 self.lists(ui, height);
             });
             ui.add_space(gap::m());
-            let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
+            let room = Rect::from_min_size(way::next(ui), vec2(ui.available_width(), height));
             let look = Look::of(ui);
             ui.painter().rect(room, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
             (entered, escaped) = self.keys(ui, room);
@@ -427,7 +450,7 @@ impl Part for SampleText {
         if icon_toggle(ui, "pin", "Keep Open", self.pinned) {
             self.pinned = !self.pinned;
         }
-        ui.label(egui::RichText::new("Keep Open").color(Look::of(ui).text));
+        ui.label(egui::RichText::new(t("Keep Open")).color(Look::of(ui).text));
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

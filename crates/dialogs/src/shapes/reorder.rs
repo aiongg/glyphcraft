@@ -1,8 +1,7 @@
 //! 23.1.4 Reorder Shapes: the shapes of a letter in a column for each master, to drag into the same order.
 
-use egui::Layout;
 use glyphcraft_kit::letters::BezPath;
-use glyphcraft_kit::{Cx, Front, Label, Look, Part, Room, RowDef, RowState, Ui, Value, gap, icons, json, ours, plain, size};
+use glyphcraft_kit::{Cx, Front, Label, Look, Part, Room, RowDef, RowState, Ui, Value, gap, icons, json, ours, plain, size, told, way};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::asked::Asked;
@@ -27,9 +26,30 @@ fn state(cx: &Cx<'_>) -> RowState {
     if one && !cx.in_background() && matches!(&*letters(cx), [one] if several(one)) { RowState::ON } else { RowState::OFF }
 }
 
+/// What a shape is called by.
+#[derive(PartialEq)]
+enum Words {
+    Nodes(usize),
+    /// The name of its glyph.
+    Component(String),
+    /// The engine's word for another kind of shape.
+    Kind(String),
+}
+
+impl Words {
+    /// In the language of the window.
+    fn shown(&self) -> String {
+        match self {
+            Words::Nodes(nodes) => glyphcraft_kit::count!(*nodes, "{n} node", "{n} nodes").shown().to_owned(),
+            Words::Component(name) => name.clone(),
+            Words::Kind(kind) => ours(kind).shown().to_owned(),
+        }
+    }
+}
+
 /// What a shape is known by in another master: its nodes or its component, which way it runs, and where its middle is.
 struct Sign {
-    words: String,
+    words: Words,
     turns: i8,
     middle: [f64; 2],
 }
@@ -45,6 +65,7 @@ impl Sign {
 struct Column {
     layer: String,
     title: String,
+    /// The drawings with the words for them, which [`Column::say`] writes.
     shapes: Vec<(BezPath, String)>,
     signs: Vec<Sign>,
     bounds: [f64; 4],
@@ -68,6 +89,13 @@ impl Column {
         Some(Column { layer, title: text("title")?, shapes, signs, bounds, order: (0..total).collect(), odd: Vec::new() })
     }
 
+    /// Writes the words of the shapes in the language of the window, for this frame.
+    fn say(&mut self) {
+        for ((_, words), sign) in self.shapes.iter_mut().zip(&self.signs) {
+            *words = sign.words.shown();
+        }
+    }
+
     fn moved(&self) -> bool {
         self.order.iter().enumerate().any(|(at, shape)| at != *shape)
     }
@@ -87,12 +115,14 @@ impl Column {
     }
 }
 
-/// The words of a shape are in the language of the window.
 fn read_shape(value: &Value, [left, bottom, right, top]: [f64; 4]) -> ((BezPath, String), Sign) {
     let text = |key: &str| value.get(key).and_then(Value::as_str);
     let words = match value.get("nodes").and_then(Value::as_u64).and_then(|nodes| usize::try_from(nodes).ok()) {
-        Some(nodes) => glyphcraft_kit::count!(nodes, "{n} node", "{n} nodes").shown().to_owned(),
-        None => text("component").map_or_else(|| ours(text("kind").unwrap_or_default()).shown().to_owned(), str::to_owned),
+        Some(nodes) => Words::Nodes(nodes),
+        None => match text("component") {
+            Some(name) => Words::Component(name.to_owned()),
+            None => Words::Kind(text("kind").unwrap_or_default().to_owned()),
+        },
     };
     let mut path = BezPath::new();
     let mut area = 0.0;
@@ -123,7 +153,7 @@ fn read_shape(value: &Value, [left, bottom, right, top]: [f64; 4]) -> ((BezPath,
     } else {
         0
     };
-    ((path, words.clone()), Sign { words, turns, middle })
+    ((path, String::new()), Sign { words, turns, middle })
 }
 
 /// Marks in each column the rows that differ from the column most others agree with.
@@ -204,9 +234,10 @@ impl Part for Reorder {
                 ui.ctx().request_repaint();
             }
             if let Some(why) = self.asked.refused() {
-                ui.label(egui::RichText::new(why).color(Look::of(ui).text));
+                ui.label(egui::RichText::new(told(&why)).color(Look::of(ui).text));
             }
         }
+        self.columns.iter_mut().for_each(Column::say);
         let columns: Vec<ShapeColumn<'_>> = self
             .columns
             .iter()
@@ -226,17 +257,14 @@ impl Part for Reorder {
         if differing.is_empty() {
             return;
         }
-        let words = match differing.len() {
-            1 => "1 master differs".to_owned(),
-            n => format!("{n} masters differ"),
-        };
+        let words = glyphcraft_kit::count!(differing.len(), "{n} master differs", "{n} masters differ");
         let look = Look::of(ui);
         let clicked = ui
-            .allocate_ui_with_layout(egui::vec2(180.0, size::control()), Layout::left_to_right(egui::Align::Center), |ui| {
+            .allocate_ui_with_layout(egui::vec2(180.0, size::control()), way::from_start(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = gap::s();
                 let (sign, _) = ui.allocate_exact_size(egui::vec2(size::ICON, size::control()), egui::Sense::hover());
                 icons::paint(ui.painter(), sign.center(), "warning", size::ICON, look.warn);
-                ui.add(egui::Label::new(egui::RichText::new(&words).color(look.warn)).sense(egui::Sense::click()).selectable(false)).clicked()
+                ui.add(egui::Label::new(egui::RichText::new(words.shown()).color(look.warn)).sense(egui::Sense::click()).selectable(false)).clicked()
             })
             .inner;
         if clicked {

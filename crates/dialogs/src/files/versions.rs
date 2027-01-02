@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use craft::i18n::{DateTime, TimeZone};
-use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::engine::model::{Font, noun};
 use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, json, plain};
 use glyphcraft_widgets::blocks::{Count, Entry, Fill, OneSize, PickList, ThenNow, headline_quiet, then_now};
 
@@ -146,8 +146,7 @@ impl Versions {
         for (at, count) in self.counts.iter().flat_map(|counts| counts.try_iter()) {
             let words = match count {
                 0 => "Same as now".to_owned(),
-                1 => "1 letter differs".to_owned(),
-                count => format!("{count} letters differ"),
+                count => format!("{count} {}", noun(count, "letter differs", "letters differ")),
             };
             list.set_count(&at.to_string(), Count::Words(words));
         }

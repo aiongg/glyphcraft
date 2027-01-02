@@ -39,14 +39,12 @@ impl Delete {
 impl Part for Delete {
     fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         self.look(cx);
-        let users = match self.users.len() {
-            1 => "1 glyph uses".to_owned(),
-            count => format!("{} glyphs use", grouped(count as u64)),
+        let glyphs = match &*self.names {
+            [name] => own(name),
+            names => glyphcraft_kit::count!(names.len(), "this {n} glyph", "these {n} glyphs", n = grouped(names.len() as u64)),
         };
-        Some(match &*self.names {
-            [name] => own(format!("{users} {name}")),
-            names => glyphcraft_kit::fill!("{users} these {names} glyphs", users, names = grouped(names.len() as u64)),
-        })
+        let users = self.users.len();
+        Some(glyphcraft_kit::count!(users, "{n} glyph uses {glyphs}", "{n} glyphs use {glyphs}", n = grouped(users as u64), glyphs))
     }
 
     fn room(&self) -> Room {

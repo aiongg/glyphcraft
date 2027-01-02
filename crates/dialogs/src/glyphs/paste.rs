@@ -7,13 +7,14 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use egui::{Event, ViewportId};
+use egui::{Align, Event, Layout, ViewportId};
 use glyphcraft_kit::clip;
 use glyphcraft_kit::controls::{ask_paste, check, fresh};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Room;
-use glyphcraft_kit::{Cx, Front, Label, Part, Ui, Value, gap, json, plain, t, told, told_as, unsorted};
+use glyphcraft_kit::tongue::{self, Tongue};
+use glyphcraft_kit::{Cx, Front, Label, Part, Ui, Value, gap, json, own, plain, t, told, told_as, way};
 use glyphcraft_widgets::acting::{sentence, targets};
 use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, Tabs, warning};
 use glyphcraft_widgets::choose::{radios_gray, radios_signed, symbol};
@@ -51,8 +52,8 @@ struct Wish {
     colors: bool,
 }
 
-/// What a preview is of: the font, its state, what is chosen and the selected glyphs.
-type Key = (u64, u64, Wish, Vec<String>);
+/// What a preview is of: the font, its state, what is chosen, the selected glyphs, and the language of the notes.
+type Key = (u64, u64, Wish, Vec<String>, Option<u64>);
 
 #[derive(Default)]
 struct Preview {
@@ -210,7 +211,7 @@ impl Paste {
     fn look(&mut self, ui: &Ui, cx: &Cx<'_>) {
         let Some(doc) = cx.doc() else { return };
         let targets = targets(cx);
-        let key = (doc.id, doc.revision, self.wish, targets);
+        let key = (doc.id, doc.revision, self.wish, targets, tongue::with(Tongue::generation));
         if self.of.as_ref() == Some(&key) {
             return;
         }
@@ -271,12 +272,12 @@ impl Paste {
                 ui.add_space(gap::xl());
                 ui.spacing_mut().item_spacing.x = gap::xl();
                 for column in &TICKS {
-                    ui.vertical(|ui| {
+                    ui.with_layout(way::layout(Layout::top_down(Align::Min)), |ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(gap::xs(), 0.0);
                         for (at, label, icon) in column {
                             let on = self.wish.parts.get(*at).is_some_and(|on| *on);
                             ui.horizontal(|ui| {
-                                if let Some(now) = check(ui, unsorted(*label), on)
+                                if let Some(now) = check(ui, *label, on)
                                     && let Some(part) = self.wish.parts.get_mut(*at)
                                 {
                                     *part = now;
@@ -316,7 +317,7 @@ impl Part for Paste {
         ui.add_space(gap::l());
         if self.copied.is_none() {
             // Nothing is said while the clipboard may still answer.
-            let said = if self.waited > FRAMES { "No glyphs copied" } else { "" };
+            let said = if self.waited > FRAMES { Label::from("No glyphs copied") } else { own("") };
             GlyphStrip::new(&[]).empty(said).show_large(ui, None);
             return;
         }

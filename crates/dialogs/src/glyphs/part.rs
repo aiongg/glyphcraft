@@ -6,7 +6,7 @@ use egui::Sense;
 use glyphcraft_kit::controls;
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::part::Room;
-use glyphcraft_kit::{Cx, Front, Part, Ui, Value, json, plain, unsorted};
+use glyphcraft_kit::{Cx, Front, Part, Ui, Value, json, plain, told};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::{GlyphState, headline_quiet, warning};
@@ -116,13 +116,13 @@ impl NewPart {
         let mut picked = shown;
         for (i, ((word, icon), one)) in KINDS.iter().zip(choices).enumerate() {
             let why = one.get("why").and_then(Value::as_str);
-            let response = ui.add_enabled_ui(why.is_none(), |ui| (controls::choice(ui, icon, unsorted(*word), i == shown), ui.min_rect()));
+            let response = ui.add_enabled_ui(why.is_none(), |ui| (controls::choice(ui, icon, *word, i == shown), ui.min_rect()));
             let (pressed, rect) = response.inner;
             if pressed {
                 picked = i;
             }
             if let Some(why) = why {
-                ui.interact(rect, ui.id().with(("why", i)), Sense::hover()).on_hover_text(why);
+                ui.interact(rect, ui.id().with(("why", i)), Sense::hover()).on_hover_text(told(why));
             }
         }
         if picked != shown {
@@ -172,7 +172,8 @@ impl Part for NewPart {
             GlyphState::There.show(ui);
         }
         if plan.linked > 0 {
-            headline_quiet(ui, glyphcraft_kit::fill!("+{linked} equal", linked = plan.linked));
+            let linked = usize::try_from(plan.linked).unwrap_or(usize::MAX);
+            headline_quiet(ui, glyphcraft_kit::count!(linked, "{more} equal", "{more} equal", more = format!("+{linked}")));
         }
         if !plan.unlike.is_empty() {
             warning(ui, glyphcraft_kit::fill!("Unchanged: {masters}", masters = plan.unlike.join(", ")));

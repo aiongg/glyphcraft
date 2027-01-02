@@ -7,7 +7,7 @@ use std::rc::Rc;
 use glyphcraft_kit::controls::check;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
-use glyphcraft_kit::{Asked, Cx, Label, Ui, Value, json, ours, own, sentence, t};
+use glyphcraft_kit::{Asked, Cx, Label, Ui, Value, json, own, sentence, t, told};
 use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Has, Sign, SignedRow, sides, signed_rows_told};
 use glyphcraft_widgets::unsaved::{Unsaved, sign, unsaved};
 
@@ -263,7 +263,7 @@ impl Changed {
 
 /// The parts of a font one after the other, in the language of the window.
 fn listed<S: AsRef<str>>(parts: &[S]) -> String {
-    parts.iter().map(|part| ours(part.as_ref()).shown().to_owned()).collect::<Vec<_>>().join(", ")
+    parts.iter().map(|part| told(part.as_ref())).collect::<Vec<_>>().join(", ")
 }
 
 /// `side`, and what has changed there beside glyphs.

@@ -3,7 +3,7 @@
 
 use egui::Ui;
 use glyphcraft_kit::controls::icon_toggle;
-use glyphcraft_kit::{Value, json, size, unsorted};
+use glyphcraft_kit::{Value, json, size, way};
 use glyphcraft_widgets::blocks::{Tabs, warning};
 use glyphcraft_widgets::fields::{Cursor, Num};
 use glyphcraft_widgets::form;
@@ -90,7 +90,9 @@ pub fn show(ui: &mut Ui, values: &mut Values, measured: Measured, all: bool, flo
     let usable = !add && !all && measured.light.is_some() && measured.bold.is_some();
     let chosen = values.get(PRESET).and_then(Value::as_str).and_then(|preset| ["light", "bold"].iter().position(|one| *one == preset));
     let taken = form::row(ui, "Weight", |ui| {
-        ui.add_enabled_ui(usable, |ui| Tabs::new("Weight", &["Light", "Bold"], chosen.filter(|_| usable)).fitted().show(ui)).inner
+        // Light stays left of Bold, as on the map of the masters.
+        let tabs = Tabs::new("Weight", &["Light", "Bold"], chosen.filter(|_| usable)).fitted();
+        ui.add_enabled_ui(usable, |ui| way::as_it_is(|| tabs.show(ui))).inner
     });
     if let Some(at) = taken
         && let Some((thick, thin)) = [measured.light, measured.bold].get(at).copied().flatten()
@@ -128,7 +130,7 @@ pub fn show(ui: &mut Ui, values: &mut Values, measured: Measured, all: bool, flo
             let entered = number.live(ui, size::FIELD).map(|value| value.clamp(least, MOST));
             if at == 1 {
                 let (icon, tip) = if own_thin { ("link-broken", "Use the Same Number") } else { ("link", "Use Its Own Number") };
-                if icon_toggle(ui, icon, unsorted(tip), !own_thin) {
+                if icon_toggle(ui, icon, tip, !own_thin) {
                     match value.filter(|_| !own_thin) {
                         Some(value) => values.insert(keys[1], json!(value)),
                         None => values.remove(keys[1]),
