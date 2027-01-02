@@ -3,7 +3,7 @@ use std::sync::Arc;
 use craft::host::{AppInfo, Host};
 use craft::i18n::{Digits, I18n, Lang, Region};
 
-use super::{Extra, Tongue, choices, chosen, only};
+use super::{Extra, Tongue, chosen, languages, only};
 use crate::plain_text;
 
 const APP: AppInfo = AppInfo { id: "glyphcraft", name: "GlyphCraft", version: "0" };
@@ -236,8 +236,8 @@ fn a_language_without_a_catalog_is_the_computers() {
     let found = |tag: &str| i18n.match_tag(tag).map(|lang| i18n.code(lang).to_owned());
     assert_eq!([found("zh-TW"), found("zh-HK"), found("zh_TW.UTF-8")], [const { "zh-hant" }; 3].map(|code| Some(code.to_owned())));
     assert_eq!((found("zh-CN"), found("pt")), (None, None));
-    let names: Vec<String> = choices(Some(&i18n), "Computer").into_iter().map(|(_, name)| name).collect();
-    assert!(names.starts_with(&["Computer".into(), "English".into()]) && names.contains(&"正體中文".into()), "{names:?}");
+    let names: Vec<String> = languages(&i18n).into_iter().map(|(_, name)| name).collect();
+    assert_eq!(names, ["English", "正體中文"]);
 }
 
 /// A template with hardly a word of its own fits by chance: a file, a style or a macro keeps its name in front of a colon, and
@@ -295,5 +295,21 @@ fn every_row_of_our_catalogs_can_be_read() {
         let text = std::fs::read_to_string(language.path().join("glyphcraft.tsv")).unwrap();
         let (_, problems) = craft::i18n::catalog::parse(&text, craft::i18n::plural_forms(&code));
         assert!(problems.is_empty(), "{code}: {problems:#?}");
+    }
+}
+
+/// A translation with another value than its English would show `{name}` in the window, or leave the name out.
+#[test]
+fn every_translation_has_the_values_of_its_english() {
+    let values = |text: &str| -> std::collections::BTreeSet<String> {
+        text.split('{').skip(1).filter_map(|rest| rest.split_once('}')).map(|(name, _)| name.to_owned()).collect()
+    };
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../i18n/locales");
+    for language in std::fs::read_dir(&folder).unwrap().flatten().filter(|entry| entry.path().is_dir()) {
+        let code = language.file_name().into_string().unwrap();
+        let text = std::fs::read_to_string(language.path().join("glyphcraft.tsv")).unwrap();
+        for row in craft::i18n::catalog::parse(&text, craft::i18n::plural_forms(&code)).0 {
+            assert_eq!(values(&row.translation), values(&row.source), "{code}: {}", row.source);
+        }
     }
 }

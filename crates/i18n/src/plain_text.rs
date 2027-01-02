@@ -390,6 +390,69 @@ pub fn refusal(t: &Tongue, text: &str, font: Option<&Font>) -> String {
     line(t, &without_command(text), font)
 }
 
+/// The names the window puts in place of the engine's parameters, at the start of a message. `glyphcraft_kit::plain` writes them.
+const FIELDS: [&str; 19] = [
+    "The number",
+    "The step",
+    "Left",
+    "Right",
+    "Width",
+    "Height",
+    "Kerning",
+    "W",
+    "H",
+    "X",
+    "Y",
+    "Unicode",
+    "Name",
+    "Group",
+    "Angle",
+    "Size",
+    "Radius",
+    "Position",
+    "Tolerance",
+];
+
+/// A message as the window keeps it in English, with quotation marks around names and a capital at the start of each line, in
+/// the language of `t`. What the catalogs have no row for stays English.
+pub fn told(t: &Tongue, english: &str) -> String {
+    if t.is_english() {
+        return english.to_owned();
+    }
+    english.split('\n').map(|line| told_line(t, line)).collect::<Vec<_>>().join("\n")
+}
+
+fn told_line(t: &Tongue, line: &str) -> String {
+    // The rows have the message as the engine writes it.
+    let written = line.replace(['“', '”'], "`");
+    let small = {
+        let mut letters = written.chars();
+        letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect())
+    };
+    for text in [&written, &small] {
+        let shown = t.message(text);
+        if *shown != **text {
+            return capital(&in_quotes(t, &shown));
+        }
+    }
+    for field in FIELDS {
+        let Some(rest) = written.strip_prefix(field).filter(|rest| rest.starts_with(' ')) else { continue };
+        let name = t.name(field);
+        let text = format!("`{name}`{rest}");
+        let shown = t.message(&text);
+        if *shown != *text {
+            let bare = shown.replace(&format!("`{name}`"), &name).replace(&format!("`\u{2068}{name}\u{2069}`"), &name);
+            return capital(&in_quotes(t, &bare));
+        }
+    }
+    line.to_owned()
+}
+
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
 /// [`refusal`] for a place inside a sentence, such as behind a colon: a small letter at its start stays.
 pub fn reason(t: &Tongue, text: &str, font: Option<&Font>) -> String {
     body(t, &without_command(text), font)

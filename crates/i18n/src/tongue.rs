@@ -102,13 +102,9 @@ pub fn chosen(i18n: &I18n, settings: &UserSettings) -> Lang {
     i18n.from_code(stored).unwrap_or_else(|| i18n.system_lang())
 }
 
-/// What Settings lists, as (value, name): the computer's language, then each language in its own name, so that a person
-/// who cannot read the one that shows still finds theirs.
-pub fn choices(i18n: Option<&I18n>, system: &str) -> Vec<(String, String)> {
-    let first = (SYSTEM.to_owned(), system.to_owned());
-    let Some(i18n) = i18n else { return vec![first, ("en".to_owned(), "English".to_owned())] };
-    let languages = i18n.languages().into_iter().map(|lang| (i18n.code(lang).to_owned(), i18n.name(lang).to_owned()));
-    std::iter::once(first).chain(languages).collect()
+/// The languages of `i18n` by code, each in its own name, so that a person who cannot read the one that shows still finds theirs.
+pub fn languages(i18n: &I18n) -> Vec<(String, String)> {
+    i18n.languages().into_iter().map(|lang| (i18n.code(lang).to_owned(), i18n.name(lang).to_owned())).collect()
 }
 
 /// The way from English to the language of the window.
@@ -265,6 +261,30 @@ impl Tongue {
     pub fn new(host: &Host) -> Tongue {
         let speaks = host.i18n_shared().filter(|_| host.lang() != Lang::EN).map(|i18n| (Arc::clone(i18n), host.lang()));
         Tongue { speaks, words: host.words(), generation: Some(host.generation()), ..Tongue::default() }
+    }
+
+    /// The language `lang` of `i18n`, without a host.
+    pub fn of(i18n: Arc<I18n>, lang: Lang) -> Tongue {
+        if lang == Lang::EN {
+            return Tongue::default();
+        }
+        let words = Words::from_i18n(Arc::clone(&i18n), lang);
+        Tongue { generation: Some(words.generation()), speaks: Some((i18n, lang)), words, ..Tongue::default() }
+    }
+
+    /// Whether the window reads from the right.
+    pub fn from_right(&self) -> bool {
+        self.speaks.as_ref().is_some_and(|(i18n, lang)| i18n.rtl(*lang))
+    }
+
+    /// The code of the language.
+    pub fn code(&self) -> &str {
+        self.speaks.as_ref().map_or("en", |(i18n, lang)| i18n.code(*lang))
+    }
+
+    /// The form for `n` things of the text with the English `one` and `many`, its `{n}` filled; `None` in English.
+    pub fn counted(&self, n: usize, one: &str, many: &str) -> Option<String> {
+        self.speaks.as_ref().map(|(i18n, lang)| i18n.trn(*lang, n as u64, one, many))
     }
 
     /// Whether the texts show as they are written in the code.

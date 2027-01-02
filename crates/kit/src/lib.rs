@@ -19,6 +19,8 @@
 //! | [`scrub`] | the drag on the icon of a number field |
 //! | [`skeleton`] | what a part shows until it is built |
 //! | [`spell`] | a letter of a line as text |
+//! | [`tongue`] | the language of the window: [`Label`], [`t`], `fill!`, `count!` |
+//! | [`way`] | from the left or from the right |
 //! | [`updates`] | the look for a new version, for a page that shows the answer |
 #![forbid(unsafe_code)]
 
@@ -51,7 +53,9 @@ pub mod spell;
 pub mod theme;
 pub mod themes;
 pub mod times;
+pub mod tongue;
 pub mod updates;
+pub mod way;
 pub mod whose;
 
 pub use cx::{
@@ -76,4 +80,6 @@ pub use part::{Asked, BarDef, FontsInFile, Part, PartDef, Registry, Room, RowDef
 pub use serde_json::{Value, json};
 pub use several::Now;
 pub use state::{Caret, Desk, Direction, Fit, Front, NoteKind, Overview, Place, Stand, TabId, Tool};
+pub use tongue::{Label, ours, own, t, told, unsorted};
+pub use way::Way;
 pub use whose::Whose;
