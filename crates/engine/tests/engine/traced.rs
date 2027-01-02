@@ -22,7 +22,7 @@ const SIZE: (u32, u32) = (60, 70);
 const PAPER: (u32, u32) = (7, 5);
 const UNITS: f64 = 10.0;
 
-fn run(s: &mut Session, id: &str, p: Value) -> Value {
+pub(crate) fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
 
@@ -404,7 +404,7 @@ fn the_later_work_of_every_page_is_kept_after_opening() {
 }
 
 /// Every file below `dir` with its bytes.
-fn files_below(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+pub(crate) fn files_below(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
     let mut out = std::collections::BTreeMap::new();
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
