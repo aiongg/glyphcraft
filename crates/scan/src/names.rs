@@ -354,8 +354,12 @@ impl Runs {
         sorted.sort_unstable();
         let (mut out, mut end) = (Runs::default(), 0);
         for (at, count) in sorted {
-            if count > 1 && at >= end && at.saturating_add(count) <= MOST_TYPED {
-                out.runs.insert(at, count);
+            if count > 0 && at >= end && at.saturating_add(count) <= MOST_TYPED {
+                if count == 1 {
+                    _ = out.open.insert(at)
+                } else {
+                    _ = out.runs.insert(at, count)
+                }
                 end = at + count;
             }
         }
@@ -374,7 +378,9 @@ impl Runs {
 
     /// As [`Runs::new`] takes them.
     pub fn list(&self) -> Vec<(usize, usize)> {
-        self.runs.iter().map(|(at, count)| (*at, *count)).collect()
+        let mut all: Vec<_> = self.runs.iter().map(|(at, count)| (*at, *count)).chain(self.open.iter().map(|at| (*at, 1))).collect();
+        all.sort_unstable();
+        all
     }
 
     /// The same where only ligatures are letters of more than one character: others were joined by the person.

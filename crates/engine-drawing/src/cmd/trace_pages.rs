@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Trace Pages",
             [],
             None,
-            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first; a line of it for each line of the page, or running text; letters are found only in lines that have a text, given here or kept), lines?: [{file?: path (one of `files`; default: the first), page?: number (from 1; default 1), line: number, text: string}] (the text of single lines, by the numbers of `untyped` in the answer; it goes before `text`, and an empty one takes the text of its line back), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), fresh?: bool (default false: a page whose work the font keeps is read with what was set, typed, repaired and chosen on it, and what is given here goes before that; true: that work is left aside and replaced; without it nothing is read when the font keeps one of the pages as the other kind)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters, keptWork?: true (it was read with the work the font kept), changed?: true (the file is another one than that work was done on), untyped?: [{line, x, y, width, height}] (the lines with ink and without a text: `line` is the number that the parameter `lines` takes; in the order of reading, with their places from the top left of the page in the units of the file)}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
+            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first; a line of it for each line of the page, or running text; letters are found only in lines that have a text, given here or kept), lines?: [{file?: number (from 1, among `files`; default 1), page?: number (from 1; default 1), line: number, text: string}] (the text of single lines, by the numbers of `untyped` in the answer; it goes before `text`, and an empty one takes the text of its line back), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), fresh?: bool (default false: a page whose work the font keeps is read with what was set, typed, repaired and chosen on it, and what is given here goes before that; true: that work is left aside and replaced; without it nothing is read when the font keeps one of the pages as the other kind)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters, keptWork?: true (it was read with the work the font kept), changed?: true (the file is another one than that work was done on), untyped?: [{line, x, y, width, height}] (the lines with ink and without a text: `line` is the number that the parameter `lines` takes; in the order of reading, with their places from the top left of the page in the units of the file)}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
             has_doc,
             trace_pages
         )
@@ -331,7 +331,7 @@ fn texts(p: &Params) -> Result<Vec<Option<String>>> {
 /// The text of single lines, by the place of the file in `files` and the page in the file, from 0, and the number of the line.
 type TextOfLines<'a> = BTreeMap<(usize, usize), Vec<(usize, &'a str)>>;
 
-fn text_of_lines<'a>(p: &Params<'a>, files: &[&str]) -> Result<TextOfLines<'a>> {
+fn text_of_lines<'a>(p: &Params<'a>, files: usize) -> Result<TextOfLines<'a>> {
     let mut out = TextOfLines::new();
     for one in p.opt_array("lines")?.into_iter().flatten() {
         let number = |key: &str, usual: Option<u64>| {
@@ -340,12 +340,10 @@ fn text_of_lines<'a>(p: &Params<'a>, files: &[&str]) -> Result<TextOfLines<'a>> 
             given.ok_or_else(|| p.bad(format!("each of `lines` has a `{key}` from 1 on")))
         };
         let text = one.get("text").and_then(Value::as_str).ok_or_else(|| p.bad("each of `lines` has a `text`"))?;
-        let file = match one.get("file").filter(|v| !v.is_null()) {
-            None => 0,
-            Some(name) => {
-                files.iter().position(|file| name.as_str() == Some(file)).ok_or_else(|| p.bad(format!("`lines`: {name} is none of `files`")))?
-            }
-        };
+        let file = number("file", Some(1))?;
+        if file >= files {
+            return Err(p.bad(format!("`lines`: there are {files} `files`")));
+        }
         out.entry((file, number("page", Some(1))?)).or_default().push((number("line", None)?, text));
     }
     Ok(out)
@@ -395,7 +393,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(page_work::other_kind(&named, kind)));
     }
     let texts = texts(&p)?;
-    let mut of_lines = text_of_lines(&p, &files)?;
+    let mut of_lines = text_of_lines(&p, files.len())?;
     let empty = Map::new();
     let for_all = given(&p, v.as_object().unwrap_or(&empty))?;
     let mut single: HashMap<&str, Given> = HashMap::new();

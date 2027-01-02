@@ -89,7 +89,7 @@ pub struct LineWork {
     pub read: Option<String>,
     /// The letters of more than one character, such as ligatures: the first character and the last, among those of the text from
     /// left to right, without spaces. In the file counted from 1, as `5-6 12-14`, so that a line of the page stays one line there.
-    /// `None` when they are found anew from the text.
+    /// A character by itself is one whose letter is found anew. `None` when all are.
     #[serde(default, skip_serializing_if = "Option::is_none", with = "ranges")]
     pub joined: Option<Vec<[u32; 2]>>,
 }
@@ -324,7 +324,7 @@ impl PageWork {
         if self.angle.is_some_and(|angle| !(angle.abs() <= 180.0)) || shares.iter().flatten().any(|v| !(0.0..=1.0).contains(v)) {
             return Err("its angle, threshold or smallest dot is out of range".into());
         }
-        if self.lines.iter().flat_map(|one| &one.joined).flatten().any(|[first, last]| first >= last || *last as usize > MAX_PAGE_TEXT) {
+        if self.lines.iter().flat_map(|one| &one.joined).flatten().any(|[first, last]| first > last || *last as usize > MAX_PAGE_TEXT) {
             return Err("a letter of several characters is out of range".into());
         }
         if self.letters.iter().any(|one| !one.nth.is_empty() && one.nth.len() != one.examples.len()) {

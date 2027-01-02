@@ -54,6 +54,11 @@ const ROUGH: f64 = 0.03;
 pub const MOST_PIECES: usize = 64;
 /// Most repairs of a page that do not have the ink they were made on: each costs as much as a page.
 pub const MOST_WITHOUT_INK: usize = 2_000;
+/// Most repairs of a page.
+pub const MOST_REPAIRS: usize = 10_000;
+/// A font keeps the places of repairs as this part of the scan, and no place farther outside of it than its own size. A repair is made
+/// on the places as they are kept, so that the page is the same when it is opened again.
+const STEPS: f64 = 1e6;
 /// Farther than this, in x-heights, from the ends or the middle of a line a box is not of it.
 const BESIDE_LINE: f64 = 3.0;
 const OFF_LINE: f64 = 1.3;
@@ -112,6 +117,8 @@ pub struct Line {
 pub const UNKNOWN: &str = "\u{fffd}";
 /// How far, in x-heights, a line may run from the place it is looked for at.
 const SAME_LINE: f64 = 0.8;
+
+const TOO_MANY: Error = Error::BadSetting("the page has more than 10000 corrections");
 
 /// A repair by the person. Places are pixels of the scan, so that it outlives a new angle.
 #[derive(Clone, Debug, PartialEq)]
@@ -240,8 +247,10 @@ struct Lined {
     word_gap: f64,
     /// The place of its block of text in the order of reading, to the right and to the left.
     block: [usize; 2],
-    /// The first and the last column of its ink as it was found, for a line whose letters were all taken out.
+    /// The first and the last column of its ink as it was found: its text goes by them, whatever repairs leave of the ink.
     reach: Option<(f64, f64)>,
+    /// It is there through a repair alone.
+    added: bool,
     /// A repair changed its ink, and it was not looked at again yet.
     touched: bool,
     /// One letter that belongs to no line of text: its size goes by its name.
@@ -253,6 +262,7 @@ impl Lined {
         let row = Arc::new(row);
         Lined {
             reach: row.extent(),
+            added: false,
             touched: false,
             from: Arc::new((0..row.atoms.len()).collect()),
             laid: Arc::clone(&row),
@@ -271,6 +281,12 @@ impl Lined {
     /// How far a place is from the middle of the small letters, in pixels; beside its ends counts, too.
     fn away(&self, x: f64, y: f64) -> f64 {
         (self.row.base.at(x) - 0.5 * self.row.x_height - y).abs().hypot(self.beside(x))
+    }
+
+    /// How far the place on a baseline that a text is kept by is from this line, in pixels.
+    fn from_text(&self, (x, y): (f64, f64)) -> f64 {
+        let beside = self.reach.map_or(0.0, |(x0, x1)| (x0 - x).max(x - x1).max(0.0));
+        (self.row.base.at(x) - y).abs().hypot(beside)
     }
 
     /// The first and the last column of its ink.
@@ -403,19 +419,18 @@ impl Scan {
 
     /// The line that runs through a place of the scan, which is on its baseline.
     fn line_at(&self, at: Point) -> Option<usize> {
-        let (x, y) = self.ink.from_page(self.page.from_scan(at));
-        let away = |l: &Lined| l.away(x, y - 0.5 * l.row.x_height);
-        let (line, near) = self.lines.iter().enumerate().min_by(|a, b| away(a.1).total_cmp(&away(b.1)))?;
-        (away(near) < SAME_LINE * near.row.x_height).then_some(line)
+        let at = self.ink.from_page(self.page.from_scan(at));
+        let (line, near) = self.lines.iter().enumerate().min_by(|a, b| a.1.from_text(at).total_cmp(&b.1.from_text(at)))?;
+        (near.from_text(at) < SAME_LINE * near.row.x_height).then_some(line)
     }
 
-    /// The place by which a line is found again: the middle of its ink on the baseline, in pixels of the scan.
+    /// The place by which a line is found again: the middle of its ink as it was found, on the baseline, in pixels of the scan.
     fn middle(&self, line: usize) -> Option<Point> {
         let l = self.lines.get(line)?;
         if let Some(typed) = l.typed.and_then(|n| self.typed.get(n)) {
             return Some(typed.at);
         }
-        let (x0, x1) = l.extent()?;
+        let (x0, x1) = l.reach?;
         let x = (x0 + x1) / 2.0;
         Some(self.page.to_scan(self.ink.to_page(x, l.row.base.at(x))))
     }
@@ -424,14 +439,20 @@ impl Scan {
         self.typed.get(self.lines.get(line)?.typed?)
     }
 
-    /// Gives lines what was typed for them, as far as they are there: the nearest to each other first, whenever they were typed.
+    /// Gives lines what was typed for them, as far as they are there: the nearest to each other first, whenever they were typed. Lines that
+    /// are there through a repair alone come after the others.
     fn give_texts(&mut self) {
+        self.give_texts_to(false);
+        self.give_texts_to(true);
+    }
+
+    fn give_texts_to(&mut self, added: bool) {
         let given: BTreeSet<usize> = self.lines.iter().filter_map(|l| l.typed).collect();
         let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
         for (n, typed) in self.typed.iter().enumerate().filter(|(n, _)| !given.contains(n)) {
-            let (x, y) = self.ink.from_page(self.page.from_scan(typed.at));
-            for (line, l) in self.lines.iter().enumerate().filter(|(_, l)| l.typed.is_none()) {
-                let away = l.away(x, y - 0.5 * l.row.x_height);
+            let at = self.ink.from_page(self.page.from_scan(typed.at));
+            for (line, l) in self.lines.iter().enumerate().filter(|(_, l)| l.typed.is_none() && l.added == added) {
+                let away = l.from_text(at);
                 if away < SAME_LINE * l.row.x_height {
                     pairs.push((away, line, n));
                 }
@@ -471,6 +492,9 @@ impl Scan {
 
     /// Everything that depends on the repairs and the text.
     fn make_anew(&mut self, purpose: Purpose, cancel: &dyn Fn() -> bool) -> Result<(), Error> {
+        if self.repairs.len() > MOST_REPAIRS {
+            return Err(TOO_MANY);
+        }
         progress::part(0.0, 0.5, || self.aim_all(purpose, cancel))?;
         self.lines = (*self.found).clone();
         let mut repairs = std::mem::take(&mut self.repairs);
@@ -528,6 +552,9 @@ impl Scan {
 
     /// Makes one more repair, of the letter that the lines show at its place. Returns whether there was something to change.
     fn repair(&mut self, repair: &Repair, purpose: Purpose, cancel: &dyn Fn() -> bool) -> Result<bool, Error> {
+        if self.repairs.len() >= MOST_REPAIRS {
+            return Err(TOO_MANY);
+        }
         let Some((mut repair, letters)) = self.aimed(repair) else { return Ok(false) };
         let shown = std::mem::replace(&mut self.lines, (*self.made).clone());
         if !self.make(&mut repair, purpose.capitals) {
@@ -736,7 +763,7 @@ impl Scan {
     fn aimed(&self, repair: &Repair) -> Option<(Repair, Vec<usize>)> {
         if let Change::Add(to, _) = &repair.change {
             let on = On { own: self.loose_in(self.box_on_page(repair.at, *to)), beside: Vec::new() };
-            return Some((Repair { on: Some(on), ..repair.clone() }, Vec::new()));
+            return Some((self.as_kept(Repair { on: Some(on), ..repair.clone() }), Vec::new()));
         }
         let (x, y) = self.ink.from_page(self.page.from_scan(repair.at));
         // The letter whose box is around the place, by the box whose middle is nearest.
@@ -778,7 +805,26 @@ impl Scan {
             }
         };
         let on = On { own: boxes(own), beside: boxes(next) };
-        Some((Repair { at: self.box_of(all).center(), change: repair.change.clone(), on: Some(on) }, letters))
+        Some((self.as_kept(Repair { at: self.box_of(all).center(), change: repair.change.clone(), on: Some(on) }), letters))
+    }
+
+    /// A repair with its places as the font will have them.
+    fn as_kept(&self, repair: Repair) -> Repair {
+        let (w, h) = (f64::from(self.picture.width), f64::from(self.picture.height));
+        let step = |v: f64, size: f64| (v / size * STEPS).round() / STEPS;
+        let place = |p: Point| Point::new(step(p.x, w).clamp(-1.0, 2.0) * w, step(p.y, h).clamp(-1.0, 2.0) * h);
+        let boxes = |boxes: Vec<Rect>| -> Vec<Rect> {
+            let long = |side: f64, size: f64| step(side, size).max(1.0 / STEPS) * size;
+            boxes.into_iter().map(|b| Rect::from_center_size(place(b.center()), (long(b.width(), w), long(b.height(), h)))).collect()
+        };
+        let change = match repair.change {
+            Change::Split(to) => Change::Split(to.map(place)),
+            Change::Drag(side, to) => Change::Drag(side, place(to)),
+            Change::Add(to, name) => Change::Add(place(to), name),
+            other => other,
+        };
+        let on = repair.on.map(|on| On { own: boxes(on.own), beside: boxes(on.beside) });
+        Repair { at: place(repair.at), change, on }
     }
 
     /// A box drawn on the scan, on the page.
@@ -870,7 +916,7 @@ impl Scan {
             }
             let row = Row::empty(Baseline::level(base), x_height, s.ink.joined && !alone_here);
             let reach = Some((bits.x as f64, bits.right()));
-            s.lines.insert(at, Lined { reach, ..Lined::new(row, word_gap, block, alone_here) });
+            s.lines.insert(at, Lined { reach, added: true, ..Lined::new(row, word_gap, block, alone_here) });
             rows = std::mem::take(&mut rows).into_iter().map(|(i, r)| (if i >= at { i + 1 } else { i }, r)).collect();
             at
         });
@@ -1929,6 +1975,27 @@ mod tests {
         let repairs = old.repairs(0).iter().cloned().chain([nowhere]).collect();
         old.restore(0, &Before { said, repairs }, GO_ON).unwrap();
         assert_eq!((old.repairs(0).len(), letters_of(&old)), (4, held));
+    }
+
+    /// If this breaks, a line loses its text, and its letters their names, when what stands beside them is marked as no letter.
+    #[test]
+    fn no_repair_takes_the_text_off_a_line() {
+        let mut r = read(page());
+        r.type_line(0, 1, Some(LINES[1]), GO_ON).unwrap();
+        let bounds = r.lines(0)[1].bounds;
+        for right in [true, false] {
+            let on_side = |l: &&Letter| (l.bounds.center().x > bounds.center().x) == right;
+            let next = |r: &Reading| r.lines(0)[1].letters.iter().find(on_side).map(|l| l.bounds.center());
+            while let Some(at) = next(&r) {
+                let at = r.page(0).unwrap().to_scan(at);
+                assert_eq!(r.repair(0, Repair::new(at, Change::NotALetter), GO_ON), Ok(true));
+                assert_eq!(r.lines(0)[1].typed.as_deref(), Some(LINES[1]));
+            }
+            let opened = again(&r, page());
+            assert_eq!(opened.lines(0)[1].typed.as_deref(), Some(LINES[1]));
+            assert_eq!(letters_of(&opened), letters_of(&r));
+        }
+        assert!(r.lines(0)[1].letters.is_empty());
     }
 
     /// If this breaks, the text given for a few lines takes the text of all others away.

@@ -111,8 +111,9 @@ pub fn in_order(all: &mut [OwnOutline]) {
     });
 }
 
-/// The letters and outlines of `earlier` whose lines nobody has given a text. An average and a letter without examples have no place: they
-/// stay while the page has such a line and no letter of their name.
+/// The letters and outlines of `earlier` that are not in the reading since their line has no text, or since it is not found with these
+/// settings: then its text is kept, too. What has no place, an average or a letter for which nothing is taken, goes by the texts that have
+/// its characters and by the letters somebody named so.
 fn untouched(reading: &Reading, scan: usize, earlier: &PageWork) -> Option<PageWork> {
     let (size, page) = reading.size(scan).zip(reading.page(scan)).filter(|_| kind_of(earlier) == reading.kind())?;
     let lines = reading.lines(scan);
@@ -120,14 +121,46 @@ fn untouched(reading: &Reading, scan: usize, earlier: &PageWork) -> Option<PageW
     let told: HashSet<usize> =
         earlier.lines.iter().filter(|line| line.text().is_some()).filter_map(|line| line_at(At { x: line.x, y: line.y })).collect();
     let is_free = |n: usize| !told.contains(&n) && lines.get(n).is_some_and(|line| line.typed.is_none());
+    let on_page = |at: At| page.from_scan(place(at, size));
+    // A place in a letter: high ones stand far above the baseline.
+    let around = |point: Point| {
+        let off = |n: usize| lines.get(n).map_or(f64::MAX, |line| (line.bounds.center().y - point.y).abs());
+        (0..lines.len()).filter(|n| lines.get(*n).is_some_and(|line| line.bounds.contains(point))).min_by(|a, b| off(*a).total_cmp(&off(*b)))
+    };
+    let unplaced = reading.unplaced(scan);
+    let is_unplaced = |line: &LineWork| unplaced.iter().any(|said| said.at == place(At { x: line.x, y: line.y }, size));
     let is_left = |at: At| {
-        let point = page.from_scan(place(at, size));
-        let line = line_at(at).filter(|n| is_free(*n)).and_then(|n| lines.get(n));
-        line.is_some_and(|line| !line.letters.iter().any(|letter| letter.bounds.contains(point)))
+        let point = on_page(at);
+        if let Some(n) = around(point) {
+            return is_free(n) && lines.get(n).is_some_and(|line| !line.letters.iter().any(|letter| letter.bounds.contains(point)));
+        }
+        let off = |line: &LineWork| {
+            let own = on_page(At { x: line.x, y: line.y });
+            (own.y - point.y).abs() + 0.05 * (own.x - point.x).abs()
+        };
+        let own = earlier.lines.iter().filter(|line| line.text().is_some()).min_by(|a, b| off(a).total_cmp(&off(b)));
+        own.is_some_and(is_unplaced)
     };
     let examples = reading.examples();
     let some_free = (0..lines.len()).any(is_free);
-    let stays = |name: &str| some_free && !examples.get(name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
+    let stays = |name: &str| {
+        if examples.get(name).is_some_and(|places| places.iter().any(|place| place.0 == scan)) {
+            return false;
+        }
+        // `a.sc` is an a in the text.
+        let chars = name.find('.').filter(|at| *at > 0).and_then(|at| name.get(..at)).unwrap_or(name);
+        let says = |line: &&LineWork| line.text().is_some_and(|text| text.split_whitespace().collect::<String>().contains(chars));
+        let (lost, there): (Vec<&LineWork>, Vec<&LineWork>) = earlier.lines.iter().filter(says).partition(|line| is_unplaced(line));
+        let of_name = earlier.letters.iter().filter(|one| one.name == name).flat_map(|one| &one.examples);
+        if !lost.is_empty() || of_name.copied().any(is_left) {
+            return true;
+        }
+        let mut by_hand = earlier.changes.iter().filter(|one| one.name.as_deref() == Some(name)).peekable();
+        if by_hand.peek().is_some() {
+            return by_hand.any(|one| around(on_page(At { x: one.x, y: one.y })).is_some_and(is_free));
+        }
+        some_free && there.is_empty()
+    };
     let letter = |one: &Chosen| {
         let (nth, examples): (Vec<u32>, Vec<At>) = one.in_order().filter(|(_, at)| is_left(*at)).unzip();
         let stays = !examples.is_empty() || (one.examples.is_empty() && stays(&one.name));
@@ -234,10 +267,14 @@ fn change(repair: &Repair, size: (u32, u32)) -> LetterChange {
         Change::Add(to, name) => (ChangeKind::Add, Some(*to), name.clone()),
     };
     let to = to.map(|to| kept(to, size));
-    let long = |side: f64, size: u32| share(side, f64::from(size)).clamp(LEAST, BESIDE);
+    // On a page that is turned, a box can be longer than the scan is wide; its sides stay where a place may be.
+    let long = |side: f64, size: u32, middle: f64| {
+        let most = 2.0 * (middle + BESIDE).min(1.0 + BESIDE - middle) - 2.0 * LEAST;
+        share(side, f64::from(size)).min(most).max(LEAST)
+    };
     let piece = |ink: &Rect| {
         let At { x, y } = kept(ink.center(), size);
-        [x, y, long(ink.width(), size.0), long(ink.height(), size.1)]
+        [x, y, long(ink.width(), size.0, x), long(ink.height(), size.1, y)]
     };
     let pieces = |boxes: &[Rect]| boxes.iter().map(piece).collect();
     let ink = repair.on.as_ref().map(|on| Pieces { own: pieces(&on.own), beside: pieces(&on.beside) });
