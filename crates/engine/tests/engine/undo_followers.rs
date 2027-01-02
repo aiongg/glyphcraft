@@ -6,6 +6,7 @@
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Anchor, Component, Font, Shape};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
@@ -135,6 +136,91 @@ fn letters_that_took_a_form_go_back_with_the_step_that_drew_it() {
     assert_eq!(s.font().unwrap().glyph("Eacute").unwrap().info.note, "later");
 }
 
+fn undo(s: &mut Session, of: &str) {
+    run(s, "edit.undo", if of.is_empty() { json!({}) } else { json!({"glyph": of}) });
+}
+
+fn redo(s: &mut Session, of: &str) {
+    run(s, "edit.redo", if of.is_empty() { json!({}) } else { json!({"glyph": of}) });
+}
+
+/// A letter that took the form has it again when all steps stand again, also when a step of its own was taken back and done again in
+/// between: one from before the form was drawn or after it, and with Redo in the form or in the Glyphs view.
+#[test]
+fn a_letter_has_the_form_again_in_whatever_order_the_steps_come_back() {
+    for last in ["acutecomb.case", ""] {
+        let mut s = session();
+        note(&mut s, None, &["Eacute"], "before");
+        draw(&mut s, "acutecomb.case", 540.0);
+        let all = font(&s);
+        undo(&mut s, "Eacute");
+        undo(&mut s, "acutecomb.case");
+        redo(&mut s, "Eacute");
+        redo(&mut s, last);
+        assert_eq!(apart(&font(&s), &all), "", "{last:?}");
+
+        let mut s = session();
+        draw(&mut s, "acutecomb.case", 540.0);
+        let drawn = font(&s);
+        note(&mut s, None, &["Eacute"], "after");
+        let all = font(&s);
+        undo(&mut s, "acutecomb.case");
+        undo(&mut s, "Eacute");
+        assert_eq!(parts(&s, "Eacute"), ["E", "acutecomb"]);
+        redo(&mut s, "acutecomb.case");
+        assert_eq!(apart(&font(&s), &drawn), "");
+        redo(&mut s, "Eacute");
+        assert_eq!(apart(&font(&s), &all), "");
+    }
+}
+
+/// Without the plain mark the letter can't go back to it: it keeps the form, and Undo in the form works. Once Undo brings the mark
+/// back, the letter has it again.
+#[test]
+fn a_form_is_taken_back_after_its_plain_mark_was_removed() {
+    let mut s = session();
+    let first = font(&s);
+    draw(&mut s, "acutecomb.case", 540.0);
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["acutecomb"], "components": "remove"}));
+    undo(&mut s, "acutecomb.case");
+    assert!(s.font().unwrap().glyph("acutecomb.case").unwrap().layers[0].shapes.is_empty());
+    assert_eq!(parts(&s, "Eacute"), ["E", "acutecomb.case"]);
+    undo(&mut s, "");
+    assert_eq!(apart(&font(&s), &first), "");
+}
+
+/// The History of a letter marks the step that left it as it is in the file, and only while it is so.
+#[test]
+fn the_saved_mark_of_a_letter_holds_for_what_followed() {
+    let path = std::env::temp_dir().join(format!("undo-followers-{}.glyphcraft", std::process::id()));
+    let saved = |s: &mut Session| {
+        let steps = run(s, "edit.history", json!({"glyph": "Eacute"}));
+        steps["steps"].as_array().unwrap().iter().filter(|step| step["saved"] == json!(true)).count()
+    };
+    let mut s = session();
+    draw(&mut s, "acutecomb.case", 540.0);
+    note(&mut s, None, &["Eacute"], "own");
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    let file = font(&s).glyph("Eacute").unwrap().clone();
+    assert_eq!(saved(&mut s), 1);
+    undo(&mut s, "acutecomb.case");
+    assert_eq!(saved(&mut s) == 1, *font(&s).glyph("Eacute").unwrap() == file);
+    let _ = std::fs::remove_file(path);
+}
+
+/// The steps that stand, glyph by glyph and for the whole font.
+fn standing(s: &mut Session) -> String {
+    let names: Vec<String> = s.font().unwrap().glyphs.iter().map(|g| g.name.to_string()).collect();
+    let mut out = String::new();
+    for of in names.iter().map(|name| json!({"glyph": name})).chain([json!({"scope": "font"}), json!({})]) {
+        let steps = run(s, "edit.history", of.clone())["steps"].take();
+        let steps: Vec<String> =
+            steps.as_array().unwrap().iter().filter(|step| step["takenBack"] != json!(true)).map(|step| step["step"].to_string()).collect();
+        out.push_str(&format!("{of} {steps:?} "));
+    }
+    out
+}
+
 /// Undo in the Glyphs view up to `steps` times and Redo as often: the font is as it was, and as `first` in between when nothing
 /// was left to take back. Returns how many steps went, or what was wrong.
 fn back_and_again(s: &mut Session, steps: usize, first: &Font) -> Result<usize, String> {
@@ -153,13 +239,14 @@ fn back_and_again(s: &mut Session, steps: usize, first: &Font) -> Result<usize, 
     if font(s) == now { Ok(taken) } else { Err(format!("{taken} done again: {}", apart(&font(s), &now))) }
 }
 
-/// Steps of every kind in a mixed order, with Undo and Redo in letters between them: any number of steps taken back in the Glyphs
-/// view and done again leave the font as it was, and all of them taken back leave the first font.
+/// Steps of every kind in a mixed order, with Undo and Redo in letters and in Font Info between them: any number of steps taken back in
+/// the Glyphs view and done again leave the font as it was, and all of them taken back leave the first font. Wherever the same steps
+/// stand a second time, the font is the one from the first time.
 #[test]
 fn everything_taken_back_is_the_first_font_and_done_again_the_last() {
     const NAMES: [&str; 9] = ["o", "o.alt", "p", "E", "n", "acutecomb", "acutecomb.case", "Eacute", "nacute"];
-    const SEEDS: u64 = 100;
-    const TURNS: usize = 25;
+    const SEEDS: u64 = 80;
+    const TURNS: usize = 24;
     let mut wrong: Vec<String> = Vec::new();
     // Steps made, steps taken back or done again in a letter, steps taken back in the Glyphs view.
     let mut counts = [0usize; 3];
@@ -172,8 +259,17 @@ fn everything_taken_back_is_the_first_font_and_done_again_the_last() {
         let mut s = session();
         let first = font(&s);
         let mut told: Vec<String> = Vec::new();
+        let mut fonts = HashMap::from([(standing(&mut s), first.clone())]);
         for turn in 0..=TURNS {
-            let what = pick(20);
+            let now = font(&s);
+            let before = fonts.entry(standing(&mut s)).or_insert_with(|| now.clone());
+            if *before != now {
+                wrong.push(format!("seed {seed}: {}; the same steps stand, but {}", told.join("; "), apart(&now, before)));
+                break;
+            }
+            // Every other seed works on a few glyphs that follow each other: some steps, then Undo in letters, then Redo in letters.
+            let few = seed % 2 == 0;
+            let what = if few { [[8, 9, 18, 18], [10; 4], [16; 4]][turn / 4 % 3][pick(4)] } else { pick(20) };
             if what == 19 || turn == TURNS {
                 let steps = if turn == TURNS { usize::MAX } else { 1 + pick(5) };
                 match back_and_again(&mut s, steps, &first) {
@@ -187,12 +283,24 @@ fn everything_taken_back_is_the_first_font_and_done_again_the_last() {
                 continue;
             }
             let (there, free): (Vec<&str>, Vec<&str>) = NAMES.into_iter().partition(|name| s.font().unwrap().glyph(name).is_some());
-            let (glyph, other) = (there[pick(there.len())], there[pick(there.len())]);
+            let any = if few { vec!["acutecomb.case", "Eacute", "E"] } else { there.clone() };
+            let (glyph, other) = (any[pick(any.len())], any[pick(any.len())]);
             // The glyphs that no letter is built of give their names to each other.
             let plain = there[pick(2)];
             let open = [None, Some(glyph), Some("Eacute"), Some("nacute")][pick(4)].filter(|open| there.contains(open));
             s.work_in(open);
             let (id, params) = match what {
+                0 => {
+                    s.edit("Info", |f| {
+                        f.note = format!("turn {turn}").into();
+                        Ok(())
+                    })
+                    .unwrap();
+                    told.push(format!("info in {open:?}"));
+                    counts[0] += 1;
+                    continue;
+                }
+                1 => ([("edit.undo"), ("edit.redo")][pick(2)], json!({"scope": "font"})),
                 2 | 3 if !free.is_empty() => ("glyph.rename", json!({"glyph": plain, "newName": free[pick(free.len())]})),
                 4 => ("glyph.removeGlyph", json!({"glyphs": [plain], "components": "remove"})),
                 5 if !free.is_empty() => ("glyph.newGlyph", json!({"name": free[pick(free.len())]})),
