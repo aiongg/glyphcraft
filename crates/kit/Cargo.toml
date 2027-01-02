@@ -29,3 +29,6 @@ unicode-normalization.workspace = true
 # The time a thread has computed (`times`).
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", default-features = false, features = ["std", "time"] }
+
+[dev-dependencies]
+glyphcraft-engine-core.workspace = true

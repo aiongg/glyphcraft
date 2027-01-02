@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use glyphcraft_geom::{Point, Rect};
+use glyphcraft_geom::{Point, Rect, Several};
 use glyphcraft_model::nib::{self, Kind};
 use glyphcraft_model::{Dimension, Path, Shape};
 use glyphcraft_spacing::Problem;
@@ -13,6 +13,7 @@ use glyphcraft_tools::bbox::{BoxPoint, FixedPoint, shown_box};
 use glyphcraft_tools::{Scene, Selection};
 use serde_json::{Map, Value, json};
 
+use super::component_describe::told_ranges;
 use super::stroke::stroke_style;
 use super::transform::{Origin, fixed_point, parse_origin};
 use super::*;
@@ -29,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Selection",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", glyphs?: [names] (the glyphs chosen in a text; more than one makes the glyph box show shared values), points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?: [index], referencePoint?: as selection.setPosition, frame?: {tool?: tool id (default \"select\"), boundingBox?: bool (View › Show Bounding Box; default true), image?: bool (an image is selected; default false), origin?: as transform.scale (what transformations and the Rotate and Scale tools are about; default the box center)}} what the Info box shows → {glyph, layer, glyphBox: {glyph, unicode: number | null, layer, linked: master name | null, fields: {left|right|width|top|bottom|vertOrigin|vertWidth: {value: number | null, key: text | null, state: \"number\" | \"inSync\" | \"outOfSync\" | \"error\" | \"auto\", message: text | null}}, groups: {left|right|top|bottom: text}, glyphs: [names] (several glyphs only), mixed: [fields that differ between the glyphs], mixedGroups: [sides that differ], colors: {glyph: label | null, layer: label | null}}, selection: null | {kind: \"node\" | \"handle\" | \"box\", referencePoint, x?, y?, width?, height?, dx?, dy?, length?, distance?, selected: points selected, total: points in the layer}, stroke: {paths: [shape indexes of the selected paths], stroked, anyOpen, anyClosed, width?, height?, position? (percent), join?, capStart?, capEnd?, capAxis?, fill?} (a value is absent when the paths differ or one has no stroke), frame: {show: bool, box: null | [x0, y0, x1, y1] (the selection's box as measured; drawn a few points outside), knobs: bool, origin: null | {at: [x, y], active: bool (a Rotate or Scale drag turns or scales about it)}} (what the canvas marks around the selection: the box with the Select tool when it is on and more than one item or a whole shape is selected, knobs unless the glyph is locked; the origin with the Rotate and Scale tools; with another tool only when it is a placed point)}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", glyphs?: [names] (the glyphs chosen in a text; more than one makes the glyph box show shared values), points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?: [index], referencePoint?: as selection.setPosition, frame?: {tool?: tool id (default \"select\"), boundingBox?: bool (View › Show Bounding Box; default true), image?: bool (an image is selected; default false), origin?: as transform.scale (what transformations and the Rotate and Scale tools are about; default the box center)}} what the Info box shows → {glyph, layer, glyphBox: {glyph, unicode: number | null, layer, linked: master name | null, fields: {left|right|width|top|bottom|vertOrigin|vertWidth: {value: number | null, key: text | null, state: \"number\" | \"inSync\" | \"outOfSync\" | \"error\" | \"auto\", message: text | null}}, groups: {left|right|top|bottom: text}, glyphs: [names] (several glyphs only), mixed: [fields that differ between the glyphs], ranges?: {field: {least, most, none?: true (some have no number)}} (the smallest and the largest number of fields that differ), mixedGroups: [sides that differ], colors: {glyph: label | null, layer: label | null}}, selection: null | {kind: \"node\" | \"handle\" | \"box\", referencePoint, x?, y?, width?, height?, dx?, dy?, length?, distance?, selected: points selected, total: points in the layer}, stroke: {paths: [shape indexes of the selected paths], stroked, anyOpen, anyClosed, width?, height?, position? (percent), join?, capStart?, capEnd?, capAxis?, fill?, ranges: {width|height|angle|position: {least, most, none?}} (of numbers that differ)} (a value is null when the paths differ or one has no stroke), frame: {show: bool, box: null | [x0, y0, x1, y1] (the selection's box as measured; drawn a few points outside), knobs: bool, origin: null | {at: [x, y], active: bool (a Rotate or Scale drag turns or scales about it)}} (what the canvas marks around the selection: the box with the Select tool when it is on and more than one item or a whole shape is selected, knobs unless the glyph is locked; the origin with the Rotate and Scale tools; with another tool only when it is a placed point)}",
             has_doc,
             describe
         ).own_text(const { &["text"] })
@@ -159,11 +160,15 @@ fn shared_glyph_box(s: &mut Session, glyph: &str, layer: &str, glyphs: &[String]
     let read: Vec<&str> = reply.get("glyphs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let waiting = waiting(s, &master, &read)?;
     let mut mixed = Vec::new();
+    let mut ranges = Map::new();
     let mut fields = Map::new();
     for name in FIELDS {
         let entry = reply.get("fields").and_then(|f| f.get(name));
         if entry.and_then(|e| e.get("mixed")).and_then(Value::as_bool) == Some(true) {
             mixed.push(name);
+            if let Some(range) = entry.and_then(|e| e.get("range")) {
+                ranges.insert(name.into(), range.clone());
+            }
             fields.insert(name.into(), json!({"value": null, "key": null, "state": "number", "message": null}));
             continue;
         }
@@ -198,6 +203,7 @@ fn shared_glyph_box(s: &mut Session, glyph: &str, layer: &str, glyphs: &[String]
         "groups": groups,
         "glyphs": shown,
         "mixed": mixed,
+        "ranges": ranges,
         "mixedGroups": mixed_groups,
         "colors": {"glyph": null, "layer": null},
     })))
@@ -249,7 +255,15 @@ fn stroke_values(paths: &[(usize, &Path)]) -> Value {
         let first = values.next()??;
         values.all(|v| v.as_ref() == Some(&first)).then_some(first)
     }
+    let number = |get: fn(&OneStroke) -> Option<f64>| Several::differing(strokes.iter().map(|s| s.as_ref().and_then(get)));
+    let ranges = [
+        ("width", number(|s| Some(s.width))),
+        ("height", number(|s| s.height)),
+        ("angle", number(|s| Some(s.angle))),
+        ("position", number(|s| Some(s.position))),
+    ];
     json!({
+        "ranges": told_ranges(ranges),
         "paths": paths.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
         "stroked": strokes.iter().any(Option::is_some),
         "anyOpen": paths.iter().any(|(_, p)| !p.closed),

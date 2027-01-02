@@ -1,10 +1,12 @@
 //! 23.3.2 Transform Metrics: other sides or another width for the selected letters. `+20` adds, `20` sets.
 
 use glyphcraft_engine_core::field_text::parse_number;
-use glyphcraft_kit::{Cx, Direction, Part, Room, RowDef, RowState, Ui, Value, gap, json, size};
+use glyphcraft_kit::field::INSET;
+use glyphcraft_kit::several::in_field;
+use glyphcraft_kit::{Cx, Direction, Now, Part, Room, RowDef, RowState, Ui, Value, gap, json, size};
 use glyphcraft_spacing::{Field, WIDTH_RANGE, glyph_metric};
 use glyphcraft_widgets::blocks::{Drawn, Letter, MetricRows, Stand, Tabs, TextPreview, ringed, warning};
-use glyphcraft_widgets::fields::{self, Cursor, SEVERAL, trimmed};
+use glyphcraft_widgets::fields::{self, Cursor, trimmed};
 use glyphcraft_widgets::form;
 
 use super::preview::{Changes, Preview, Wish, sentence};
@@ -132,29 +134,26 @@ impl Transform {
         Ok(())
     }
 
-    /// What stands in an empty field: the number all letters have.
-    fn gray(&self, cx: &Cx<'_>, field: Field) -> String {
+    /// What stands in an empty field: the number all letters have, or the smallest and the largest.
+    fn gray(&self, ui: &Ui, cx: &Cx<'_>, field: Field) -> String {
         let Some(font) = cx.font() else { return String::new() };
         let masters = masters(cx, self.every_master);
-        let mut numbers = letters(cx)
+        let numbers = letters(cx)
             .iter()
             .filter_map(|name| font.glyph(name))
             .flat_map(|glyph| masters.iter().filter_map(move |master| Some((glyph, glyph.layer(master)?))))
             .filter_map(|(glyph, layer)| glyph_metric(font, glyph, layer, field).ok().flatten())
-            .map(|number| trimmed(number, 1))
-            .collect::<Vec<_>>();
-        numbers.dedup();
-        match &*numbers {
-            [one] => one.clone(),
-            [] => String::new(),
-            _ => SEVERAL.to_owned(),
+            .map(|number| Some((number * 10.0).round() / 10.0));
+        match Now::of(numbers) {
+            Now::One(one) => one.map(|one| trimmed(one, 1)).unwrap_or_default(),
+            Now::Several(several) => in_field(ui, several, 1, "", size::FIELD - 2.0 * INSET),
         }
     }
 
     fn fields(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let columns = in_columns(cx);
         let (one, two, advance) = if columns { (Field::Top, Field::Bottom, Field::VertWidth) } else { (Field::Left, Field::Right, Field::Width) };
-        let grays = if self.wide { [String::new(), self.gray(cx, advance)] } else { [self.gray(cx, one), self.gray(cx, two)] };
+        let grays = if self.wide { [String::new(), self.gray(ui, cx, advance)] } else { [self.gray(ui, cx, one), self.gray(ui, cx, two)] };
         let [first, second] = &grays;
         let cursor = Some(&self.cursor);
         if self.wide {

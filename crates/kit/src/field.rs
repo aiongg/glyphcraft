@@ -11,6 +11,9 @@ use craft_ext::ui::text::text_focused;
 use egui::text::{CCursor, CCursorRange};
 use egui::{Context, Event, Id, Key, Modifiers, Order, PointerButton, RawInput, Response, Ui, ViewportId};
 
+/// From the edge of craft's field to its text.
+pub const INSET: f32 = 6.0;
+
 /// What a field holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Holds {

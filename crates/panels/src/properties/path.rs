@@ -8,7 +8,7 @@ use glyphcraft_kit::controls::{check, icon_button};
 use glyphcraft_kit::engine::model::nib::{self, Kind};
 use glyphcraft_kit::engine::model::node_width::{self, Pen};
 use glyphcraft_kit::engine::model::{Dimension, Family, Layer, Path, Shape, ShapeAttrs, width_points};
-use glyphcraft_kit::{Cx, Ui, Value, json, size};
+use glyphcraft_kit::{Cx, Now, Ui, Value, json, size};
 use glyphcraft_tools::node_facts::between_lines;
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
 use glyphcraft_widgets::fields::Num;
@@ -122,7 +122,7 @@ fn tip(ui: &mut Ui, paths: &[&Path], now: Option<Kind>, last: &Widths, set: &dyn
         }
         if paths.iter().all(|path| matches!(Kind::of(&path.info.attrs), Kind::Oval | Kind::Flat)) {
             sign(ui, "angle", "Angle", size::ICON);
-            width::angle(ui, shared(paths.iter().map(|path| nib::stored(&path.info.attrs).angle)), &|angle| set("path.setStroke", angle));
+            width::angle(ui, Now::of(paths.iter().map(|path| Some(nib::stored(&path.info.attrs).angle))), &|angle| set("path.setStroke", angle));
         }
     });
 }
@@ -188,7 +188,7 @@ fn add_point(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
 
 fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, last: &Widths, set: &dyn Fn(&'static str, Value), add: &dyn Fn(&mut Ui)) {
     let number =
-        |read: fn(&ShapeAttrs) -> &Option<Dimension>| shared(paths.iter().map(|path| read(&path.info.attrs).as_ref().and_then(Dimension::number)));
+        |read: fn(&ShapeAttrs) -> &Option<Dimension>| Now::of(paths.iter().map(|path| read(&path.info.attrs).as_ref().and_then(Dimension::number)));
     let width = number(|attrs| &attrs.stroke_width);
     let height = number(|attrs| &attrs.stroke_height);
     let kind = shared(paths.iter().map(|path| Kind::of(&path.info.attrs)));
@@ -201,7 +201,7 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, last: &Widths, set: &dyn Fn
             set("path.setStroke", new.filter(|new| *new > 0.0).map_or_else(removed, |new| json!({"width": new})));
         }
         // Without a height of its own the pen is as high as it is wide.
-        let (height, follows) = if height == Some(None) { (width, matches!(width, Some(Some(_)))) } else { (height, false) };
+        let (height, follows) = if height == Now::One(None) { (width, width.one().is_some()) } else { (height, false) };
         if let Some(new) = field("Stroke Height", height).icon("heights").follows(follows).entered(ui, NUMBER) {
             set("path.setStroke", json!({"height": new}));
         }
@@ -222,14 +222,14 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, last: &Widths, set: &dyn Fn
 /// Where the stroke lies, and its ends and corners.
 fn shape(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, Value)) {
     // The share of the stroke to the right of the line, from −100 (all left of it) to 100.
-    let position = shared(paths.iter().map(|path| path.info.attrs.stroke_pos.as_ref().and_then(Dimension::number).unwrap_or(0.0) * 100.0));
+    let position = Now::of(paths.iter().map(|path| Some(path.info.attrs.stroke_pos.as_ref().and_then(Dimension::number).unwrap_or(0.0) * 100.0)));
     plain_row(ui, size::control(), |ui| {
-        let now = position.and_then(|now| SHARES.iter().position(|share| (share - now).abs() < 0.5));
+        let now = position.one().and_then(|now| SHARES.iter().position(|share| (share - now).abs() < 0.5));
         let tabs = Tabs::new("Position", &POSITIONS, now).icons(&POSITION_ICONS).each(SEGMENT);
         if let Some(share) = tabs.show(ui).and_then(|at| SHARES.get(at)) {
             set("path.setStroke", json!({"position": share}));
         }
-        if let Some(new) = Num::shared("Position", position).decimals(0).unit("%").by_unit().between(-100.0, 100.0).tip("Position").show(ui, NUMBER) {
+        if let Some(new) = Num::now("Position", position).decimals(0).unit("%").by_unit().between(-100.0, 100.0).tip("Position").show(ui, NUMBER) {
             set("path.setStroke", json!({"position": new.clamp(-100.0, 100.0)}));
         }
     });
@@ -283,38 +283,34 @@ fn widths(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
     let id = Id::new(("node width sides", chosen.glyph, &points));
     let target = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "side": chosen.side, "points": points});
     let set = |more: Value| cx.run("path.setNodeWidths", with(target.clone(), more));
-    let side = |side: usize| shared(nodes.iter().filter_map(|node| node.1.get(side).copied()));
+    let side = |side: usize| Now::of(nodes.iter().map(|node| node.1.get(side).copied()));
     width::width(ui, id, [side(0), side(1)], &set, |ui| {
         if own && icon_button(ui, "reset", "Use the Path’s Width", true) {
             set(json!({"clear": true}));
         }
     });
-    row(ui, "angle", "Angle", |ui| width::angle(ui, shared(nodes.iter().map(|node| node.2.angle)), &set));
-    let rate = |at: usize| shared(nodes.iter().filter_map(|node| node.2.rates.get(at).copied()));
+    row(ui, "angle", "Angle", |ui| width::angle(ui, Now::of(nodes.iter().map(|node| Some(node.2.angle))), &set));
+    let rate = |at: usize| Now::of(nodes.iter().map(|node| node.2.rates.get(at).copied()));
     width::rates(ui, [rate(0), rate(1)], &set);
 }
 
 /// The width left and right of the line at one place; gives the side that was changed. Two buttons have room after them.
-pub(super) fn sides(ui: &mut Ui, now: [Option<f64>; 2]) -> Option<(&'static str, f64)> {
+pub(super) fn sides(ui: &mut Ui, now: [Now; 2]) -> Option<(&'static str, f64)> {
     let mut changed = None;
     // The lock and one more button come after them.
     let room = ((ui.available_width() - 2.0 * size::control() - 5.0 * GAP) / 2.0 - size::ICON).clamp(size::control(), NUMBER);
     for ((icon, name, key), value) in [("stroke-left", "Left Here", "left"), ("stroke-right", "Right Here", "right")].into_iter().zip(now) {
         let sign = sign(ui, icon, name, size::ICON);
-        if let Some(new) = Num::shared(name, value).decimals(1).held(sign).between(0.0, f64::MAX).tip(name).show(ui, room) {
+        if let Some(new) = Num::now(name, value).decimals(1).held(sign).between(0.0, f64::MAX).tip(name).show(ui, room) {
             changed = Some((key, new.max(0.0)));
         }
     }
     changed
 }
 
-/// A field for a size: empty without one, and saying so where the paths differ.
-fn field(name: &str, value: Option<Option<f64>>) -> Num<'_> {
-    let field = match value {
-        Some(value) => Num::maybe(name, value),
-        None => Num::shared(name, None),
-    };
-    field.between(0.0, f64::MAX).tip(name)
+/// A field for a size: empty without one.
+fn field(name: &str, now: Now) -> Num<'_> {
+    Num::now(name, now).between(0.0, f64::MAX).tip(name)
 }
 
 pub(super) fn path(shapes: &[Shape], at: usize) -> Option<&Path> {

@@ -269,7 +269,7 @@ rows = [
   { heading = "A hint", serves = ["15.3"], note = "place and width, in X and W or Y and H" },
   { heading = "A picture", serves = ["1.5.1"], note = "X, Y, W, H and angle" },
   { heading = "A note", serves = ["4.3.1"], note = "X, Y and width" },
-  { heading = "Several letters selected", serves = ["6.1.3", "6.1.5", "6.2.2"], note = "in the line or in Glyphs: left half for all of them, *Multiple Values* where they differ. Right half: gray" },
+  { heading = "Several letters selected", serves = ["6.1.3", "6.1.5", "6.2.2"], note = "in the line or in Glyphs: left half for all of them, the smallest and the largest, `(20–60)`, where they differ. Right half: gray" },
   { heading = "A locked letter", serves = ["1.3.8"], note = "left and right side, width and the right half are gray; the groups still work" },
   { heading = "Vertical text", serves = ["11.8"], note = "top, bottom, height and origin in the place of left, width and right; top and bottom group; between two letters the vertical kerning value" },
   { heading = "A guide", serves = ["3.1.1", "3.1.4"], note = "its name, X, Y and angle, and in the place of align:" },

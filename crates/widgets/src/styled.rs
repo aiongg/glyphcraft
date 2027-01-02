@@ -12,7 +12,7 @@ use glyphcraft_kit::controls::{Slide, field_row, icon_toggle, pick, pick_parted,
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::state::Features;
-use glyphcraft_kit::{Cx, Value, json};
+use glyphcraft_kit::{Cx, Now, Value, json};
 
 use crate::Asked;
 use crate::color_letters::{ColorLetters, Way};
@@ -274,7 +274,7 @@ impl Styled {
             if low >= high {
                 continue;
             }
-            for slide in field_row(ui, &axis.name, |ui| slider_in_row(ui, &axis.name, Some(*value), low..=high, true)) {
+            for slide in field_row(ui, &axis.name, |ui| slider_in_row(ui, &axis.name, Now::One(Some(*value)), low..=high, true)) {
                 match slide {
                     // A drag gives whole numbers where the axis is long enough; a typed value stays.
                     Slide::To(to) => *value = if high - low >= 10.0 { to.round() } else { to }.clamp(low, high),

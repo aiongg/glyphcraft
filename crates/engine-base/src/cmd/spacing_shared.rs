@@ -3,8 +3,9 @@
 //! the values differ. The setters (`spacing.set*`, `kerning.set*Group`) take several glyphs and
 //! change them all in one undo step. Behaviour notes: `docs/spec/08-spacing-kerning.md` § 1.2.
 
+use glyphcraft_geom::Several;
 use glyphcraft_model::{Font, Glyph, KernGroups, Layer};
-use glyphcraft_spacing::{Field, derived_field, glyph_metric};
+use glyphcraft_spacing::{Field, derived_field, glyph_metric, glyph_metrics};
 use serde_json::{Map, Value, json};
 
 use super::metrics_keys::shown_key;
@@ -14,6 +15,9 @@ use crate::params::Params;
 /// Measured metrics are compared after rounding to this many parts of a unit, the precision a
 /// field shows.
 const PARTS: f64 = 100.0;
+
+/// The most glyphs whose outlines are read for how far apart their sidebearings are.
+const MAX_MEASURED: usize = 2000;
 
 /// What a field shows for several glyphs.
 struct Shared {
@@ -45,6 +49,26 @@ fn shared(font: &Font, layers: &[(&Glyph, &Layer)], f: Field) -> std::result::Re
     }
     let mixed = !same_keys || first_key.is_none() && !same_values;
     Ok(Shared { key: first_key.filter(|_| same_keys), value: value.flatten().filter(|_| same_values), mixed })
+}
+
+/// How far apart the glyphs are in each of the `mixed` fields. A sidebearing is left out with more than [`MAX_MEASURED`] glyphs:
+/// each takes an outline, while the other fields are stored.
+fn ranges(font: &Font, layers: &[(&Glyph, &Layer)], mixed: &[Field]) -> Vec<(Field, Several)> {
+    let told = |f: Field| mixed.contains(&f) && (!f.is_sidebearing() || layers.len() <= MAX_MEASURED);
+    let round = |x: f64| (x * PARTS).round() / PARTS;
+    let mut out = Vec::new();
+    let mut add = |f: Field, numbers: Vec<Option<f64>>| out.extend(Several::of(numbers.into_iter().map(|x| x.map(round))).map(|range| (f, range)));
+    const SIDES: [Field; 4] = [Field::Left, Field::Right, Field::Top, Field::Bottom];
+    if SIDES.into_iter().any(told) {
+        let sides: Vec<[Option<f64>; 4]> = layers.iter().map(|&(g, l)| glyph_metrics(font, g, l, SIDES)).collect();
+        for (at, f) in SIDES.into_iter().enumerate().filter(|(_, f)| told(*f)) {
+            add(f, sides.iter().map(|sides| sides.get(at).copied().flatten()).collect());
+        }
+    }
+    for f in [Field::Width, Field::VertWidth, Field::VertOrigin].into_iter().filter(|f| told(*f)) {
+        add(f, layers.iter().flat_map(|&(g, l)| glyph_metrics(font, g, l, [f])).collect());
+    }
+    out
 }
 
 /// The item every entry of `items` equals, or `None` when two differ or `items` is empty.
@@ -111,9 +135,18 @@ pub fn get_shared_fields(s: &mut Session, v: &Value) -> Result<Value> {
     }
 
     let mut fields = Map::new();
+    let mut differ = Vec::new();
     for f in Field::ALL {
         let Shared { key, value, mixed } = shared(font, &layers, f).map_err(|e| p.bad(e))?;
+        if mixed {
+            differ.push(f);
+        }
         fields.insert(f.name().into(), json!({"key": key, "value": value, "mixed": mixed}));
+    }
+    for (f, range) in ranges(font, &layers, &differ) {
+        if let Some(field) = fields.get_mut(f.name()).and_then(Value::as_object_mut) {
+            field.insert("range".into(), json!(range));
+        }
     }
 
     let mut groups = Map::new();

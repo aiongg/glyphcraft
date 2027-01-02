@@ -267,6 +267,13 @@ pub fn glyph_metric(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> 
     Ok(metric_from(font, layer, field, b))
 }
 
+/// The `fields` of a layer of `glyph`, whose outline is built once, and only for a sidebearing. `None` as in [`glyph_metric`],
+/// and for a sidebearing of an outline that can't be built.
+pub fn glyph_metrics<const N: usize>(font: &Font, glyph: &Glyph, layer: &Layer, fields: [Field; N]) -> [Option<f64>; N] {
+    let b = if fields.iter().any(|field| field.is_sidebearing()) { glyph_bounds(font, glyph, layer).ok().flatten() } else { None };
+    fields.map(|field| metric_from(font, layer, field, b))
+}
+
 /// The left and right sidebearings of `path`, an outline of a layer of `glyph` that the caller has at hand, such as the one it
 /// draws. They are measured as [`glyph_metric`] measures them; `None` when nothing is drawn.
 pub fn outline_sidebearings(font: &Font, glyph: &Glyph, layer: &Layer, path: &BezPath) -> Result<Option<(f64, f64)>, EvalError> {

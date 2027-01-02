@@ -3,7 +3,7 @@
 
 use egui::{Key, Painter, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::fresh;
-use glyphcraft_kit::{Look, size};
+use glyphcraft_kit::{Look, Now, several, size};
 
 use super::stop;
 
@@ -26,8 +26,8 @@ pub struct PositionLine<'a> {
     pub high: f64,
     pub dots: &'a [f64],
     pub ticks: &'a [f64],
-    /// The place; `None` when the chosen ones differ.
-    pub at: Option<f64>,
+    /// The place, or those of the chosen ones.
+    pub now: Now,
     pub letter: &'a dyn Fn(&Painter, Rect),
     /// `None` for an even line.
     pub spread: Option<Spread<'a>>,
@@ -37,8 +37,13 @@ impl PositionLine<'_> {
     /// Gives the new place, a whole number, once a drag ends, after a click, or after an arrow key.
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<f64> {
         let (whole, response) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::click_and_drag());
-        let value = self.at.map_or_else(|| "several".to_owned(), |at| format!("{at:.0}"));
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, format!("{}: {value}", self.name)));
+        let at = self.now.one();
+        let said = match (at, self.now.several()) {
+            (Some(at), _) => format!("{}: {at:.0}", self.name),
+            (None, Some(several)) => several::hint(self.name, several, 0, ""),
+            (None, None) => self.name.to_owned(),
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, &said));
         let look = Look::of(ui);
         let (left, right) = (whole.left() + SIDE, (whole.right() - SIDE).max(whole.left() + SIDE));
         let to = |value: f64| self.spread.as_ref().map_or(value, |spread| (spread.to)(value));
@@ -83,7 +88,7 @@ impl PositionLine<'_> {
             }
             if keys.has && fresh(ui) {
                 let (less, more) = ui.input(|input| (input.key_pressed(Key::ArrowLeft), input.key_pressed(Key::ArrowRight)));
-                if let Some(at) = self.at.filter(|_| less || more) {
+                if let Some(at) = at.filter(|_| less || more) {
                     asked = Some(at.round() + if more { 1.0 } else { -1.0 });
                 }
             }
@@ -97,7 +102,7 @@ impl PositionLine<'_> {
         for &dot in self.dots {
             ui.painter().circle_filled(pos2(x(dot), line), 4.0, look.pale);
         }
-        let shown = ui.data(|data| data.get_temp::<f64>(dragged)).or(self.at);
+        let shown = ui.data(|data| data.get_temp::<f64>(dragged)).or(at);
         if let Some(at) = shown {
             let middle = pos2(x(at), line);
             ui.painter().circle_filled(middle, 5.5, look.hand);
@@ -107,6 +112,6 @@ impl PositionLine<'_> {
             let place = Rect::from_min_size(pos2(middle.x - LETTER.x / 2.0, line - size::ICON / 2.0 - LETTER.y), LETTER);
             (self.letter)(ui.painter(), place);
         }
-        asked.filter(|value| Some(*value) != self.at && fresh(ui))
+        asked.filter(|value| Some(*value) != at && fresh(ui))
     }
 }

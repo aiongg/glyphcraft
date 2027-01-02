@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use glyphcraft_geom::Several;
 use glyphcraft_model::{ColorLabel, Font, Glyph, GlyphProps, Prop, PropSource, glyph_props, keeps_alternates, metric};
 use serde_json::{Map, Value, json};
 
@@ -29,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Glyph Properties",
             [],
             None,
-            "{glyphs: [names], master?: id (default: the first master)} what the inspector and Selection Info show for these glyphs together. A field shows `text` only when every glyph gives the same text; otherwise `mixed` is true and `text` is empty. `source` says where the shared value comes from: stored (set on the glyph), glyphData (the glyph data gives it; `dataSource` is custom, database, synthesised or default), none, or mixed when the glyphs differ. Each field names the command an edit runs and the parameter that takes the value; the edit goes to every glyph (`single`: only with one glyph; `perLayer`: pass `layer: master`). Metric fields read each glyph's layer in `master`: the metrics key that applies, else the measured value to two decimals; a vertical width no layer stores is the master's ascender to descender → {glyphs, master, missing: [glyphs without the master's layer], fields: {name|unicode|productionName|script|category|subCategory|case|direction|sortName|note|leftGroup|rightGroup|topGroup|bottomGroup|leftKey|rightKey|widthKey|color|layerColor: {text, mixed, source, dataSource?, command, param, single?, perLayer?}}, metrics: {left|right|width|top|bottom|vertOrigin|vertWidth: {text, mixed, value: number | null, key: text | null, source: \"metricsKey\" | \"measured\" | \"default\" | \"none\" | \"mixed\", derived: bool, command, param, perLayer}}, export: {value: bool | null, mixed, command, param}, tags: {value: [tags] | null, mixed, add, remove, param}, sortNameStored: bool | null}",
+            "{glyphs: [names], master?: id (default: the first master)} what the inspector and Selection Info show for these glyphs together. A field shows `text` only when every glyph gives the same text; otherwise `mixed` is true and `text` is empty. `source` says where the shared value comes from: stored (set on the glyph), glyphData (the glyph data gives it; `dataSource` is custom, database, synthesised or default), none, or mixed when the glyphs differ. Each field names the command an edit runs and the parameter that takes the value; the edit goes to every glyph (`single`: only with one glyph; `perLayer`: pass `layer: master`). Metric fields read each glyph's layer in `master`: the metrics key that applies, else the measured value to two decimals; a vertical width no layer stores is the master's ascender to descender → {glyphs, master, missing: [glyphs without the master's layer], fields: {name|unicode|productionName|script|category|subCategory|case|direction|sortName|note|leftGroup|rightGroup|topGroup|bottomGroup|leftKey|rightKey|widthKey|color|layerColor: {text, mixed, source, dataSource?, command, param, single?, perLayer?}}, metrics: {left|right|width|top|bottom|vertOrigin|vertWidth: {text, mixed, value: number | null, range?: {least, most, none?: true (some have no number)} (where mixed: the smallest and the largest), key: text | null, source: \"metricsKey\" | \"measured\" | \"default\" | \"none\" | \"mixed\", derived: bool, command, param, perLayer}}, export: {value: bool | null, mixed, command, param}, tags: {value: [tags] | null, mixed, add, remove, param}, sortNameStored: bool | null}",
             has_doc,
             properties
         ).own_text(const { &["text"] })
@@ -155,17 +156,23 @@ fn metrics(s: &mut Session, names: &[String], master: &str) -> Result<(Map<Strin
             (None, Some(v)) => number_text(v),
             (None, None) => String::new(),
         };
+        let mut range = entry.and_then(|e| e.get("range")).cloned();
         if !missing.is_empty() && shared.is_some() && !text.is_empty() {
+            range = value.map(|value| json!(Several { least: value, most: value, none: true }));
             (mixed, text, value, source) = (true, String::new(), None, "mixed");
         }
         let key = if mixed { None } else { key };
-        out.insert(
-            name.into(),
-            json!({
-                "text": text, "mixed": mixed, "value": value, "key": key, "source": source,
-                "derived": derived.contains(&name), "command": command, "param": "value", "perLayer": true,
-            }),
-        );
+        let mut field = json!({
+            "text": text, "mixed": mixed, "value": value, "key": key, "source": source,
+            "derived": derived.contains(&name), "command": command, "param": "value", "perLayer": true,
+        });
+        if let (Some(field), Some(mut range)) = (field.as_object_mut(), range) {
+            if let Some(range) = range.as_object_mut().filter(|_| !missing.is_empty()) {
+                range.insert("none".into(), json!(true));
+            }
+            field.insert("range".into(), range);
+        }
+        out.insert(name.into(), field);
     }
     Ok((out, missing))
 }

@@ -18,17 +18,17 @@ use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Sense, Ui, v
 use glyphcraft_engine_core::field_text::parse_number;
 use glyphcraft_kit::controls::{given_by, holds_nothing, wheel_over};
 use glyphcraft_kit::dialog::pass_return;
-use glyphcraft_kit::field::{self, Holds};
+use glyphcraft_kit::field::{self, Holds, INSET};
 use glyphcraft_kit::scrub::{self, Count, Drag};
-use glyphcraft_kit::{Cx, gap, icons, size};
+use glyphcraft_kit::several::{self, Several};
+pub use glyphcraft_kit::several::{EXACT, trimmed};
+use glyphcraft_kit::{Cx, Now, gap, icons, size};
 
-/// What stands in a field whose masters or exports have different values.
+/// What stands in a field for words whose masters or exports have different ones.
 pub const SEVERAL: &str = "Multiple Values";
 /// The same in a field too short for it.
 pub const SEVERAL_SHORT: &str = "Multiple";
 
-/// From the edge of craft's field to its text.
-const INSET: f32 = 6.0;
 /// The height of one more line in a field of several.
 const LINE: f32 = 17.0;
 /// The most letters of a field that has no limit of its own.
@@ -54,18 +54,8 @@ pub(crate) fn room<R>(ui: &mut Ui, width: f32, height: f32, add: impl FnOnce(&mu
     .inner
 }
 
-/// `number` with at most so many decimals and no zeros at the end.
-pub fn trimmed(number: f64, decimals: usize) -> String {
-    if !number.is_finite() {
-        return String::new();
-    }
-    let text = format!("{number:.decimals$}");
-    let text = if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { &*text };
-    if text == "-0" { "0".to_owned() } else { text.to_owned() }
-}
-
-/// The most decimals a number shows while it is edited and in its tooltip.
-pub const EXACT: usize = 4;
+/// The most decimals the ends of a range show where the field says nothing of its decimals.
+const RANGE_DECIMALS: usize = 2;
 
 /// Where a field was when it was drawn last. A number is shown short at rest and exact while it is edited, and the field
 /// takes the text it edits in the frame in which it gets the cursor: so that frame has to be known before.
@@ -411,6 +401,7 @@ pub struct Num<'a> {
     again: Option<&'a Cell<bool>>,
     words: Option<Words>,
     range: Option<&'a str>,
+    several: Option<Several>,
 }
 
 /// Reads typed text that is no number of the field's own, such as a thickness in units.
@@ -424,6 +415,14 @@ impl<'a> Num<'a> {
     /// `None` says that the things it stands for have different ones.
     pub fn shared(name: &'a str, value: Option<f64>) -> Num<'a> {
         Num::with(name, value.map_or(Mixed::Mixed, |value| Mixed::Same(Some(value))))
+    }
+
+    /// The number all things have that the field stands for, or how far apart theirs are.
+    pub fn now(name: &'a str, now: Now) -> Num<'a> {
+        match now {
+            Now::One(number) => Num::maybe(name, number),
+            Now::Several(several) => Num { several: Some(several), ..Num::with(name, Mixed::Mixed) },
+        }
     }
 
     /// An empty field that says *Auto*: the app works the number out.
@@ -464,6 +463,7 @@ impl<'a> Num<'a> {
             again: None,
             words: None,
             range: None,
+            several: None,
         }
     }
 
@@ -622,7 +622,7 @@ impl<'a> Num<'a> {
                 again.set(true);
             }
         }
-        if !self.plain {
+        if !self.plain && self.value != Mixed::Mixed {
             scrub::arrows(ui, self.frame.get(), id, steps, Count::Multiples, self.relative, Some(text));
         }
         dragged.map(Some).or(entered)
@@ -695,10 +695,10 @@ impl<'a> Num<'a> {
         })
     }
 
-    /// The field itself, with room for its arrows.
+    /// The field itself, with room for its arrows. Different numbers have none to step, and need the room.
     fn framed(&self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
         self.frame.set(Rect::from_min_size(ui.max_rect().min, vec2(width.max(1.0), size::control())));
-        if self.plain {
+        if self.plain || self.value == Mixed::Mixed {
             return self.field(ui);
         }
         let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::text(scrub::ROOM.to_owned()))).layout(FieldLayout::Inside);
@@ -715,17 +715,27 @@ impl<'a> Num<'a> {
     /// A field whose things have different numbers. It takes a number for all of them and nothing else: a step would set
     /// them all to the step from 0.
     fn several(&self, ui: &mut Ui) -> Option<Option<f64>> {
+        let unit = self.unit.unwrap_or("");
+        let (range, tip) = match self.several {
+            Some(several) => {
+                let decimals = self.rest.or(self.decimals).unwrap_or(RANGE_DECIMALS);
+                let exact = self.decimals.unwrap_or(EXACT);
+                let room = self.frame.get().width() - 2.0 * INSET;
+                (several::in_field(ui, several, decimals, unit, room), several::hint(self.name, several, exact, unit))
+            }
+            None => {
+                let tip = self.tip.map_or_else(|| format!("{}: {SEVERAL}", self.name), str::to_owned);
+                (self.range.unwrap_or("\u{2014}").to_owned(), tip)
+            }
+        };
         let mut field = TextField::new(self.name.to_owned(), Bind::given(String::new()))
             .enabled(self.enabled)
             .sizing(Sizing::FillWidth)
-            .placeholder(self.range.unwrap_or("\u{2014}").to_owned())
-            .tooltip(self.tip.map_or_else(|| format!("{}: {SEVERAL}", self.name), str::to_owned))
+            .placeholder(range)
+            .tooltip(tip)
             .id_salt(self.name.to_owned());
         if let Some(of) = self.of {
             field = field.edit_target(of);
-        }
-        if !self.plain {
-            field = field.prefix(scrub::ROOM_WORDS.to_owned());
         }
         let out = field.show(ui);
         if self.enabled {
@@ -736,7 +746,7 @@ impl<'a> Num<'a> {
         given_by(ui, out.response.id, self.of.unwrap_or_default(), &entered);
         let typed = entered.as_deref()?.trim();
         let typed = self.unit.map_or(typed, |unit| typed.strip_suffix(unit.trim()).unwrap_or(typed));
-        parse_number(typed.trim()).ok().map(Some)
+        parse_number(&typed.trim().replace(',', ".")).ok().map(Some)
     }
 
     fn field(&self, ui: &mut Ui) -> Option<Option<f64>> {
@@ -830,6 +840,7 @@ pub struct Combo<'a> {
     name: &'a str,
     value: Option<&'a str>,
     gray: &'a str,
+    several: Option<Several>,
     usual: &'a [String],
     hands_back: bool,
 }
@@ -837,7 +848,7 @@ pub struct Combo<'a> {
 impl<'a> Combo<'a> {
     /// `None` as `value` says that the things it stands for have different ones.
     pub fn new(name: &'a str, value: Option<&'a str>, usual: &'a [String]) -> Combo<'a> {
-        Combo { name, value, gray: "", usual, hands_back: false }
+        Combo { name, value, gray: "", several: None, usual, hands_back: false }
     }
 
     /// As [`Num::hands_back`].
@@ -850,11 +861,21 @@ impl<'a> Combo<'a> {
         Combo { gray, ..self }
     }
 
+    /// How far apart the numbers are, for a field whose words stand for one.
+    pub fn several(self, several: Option<Several>) -> Self {
+        Combo { several, ..self }
+    }
+
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<String> {
         let entries: Vec<Entry<String>> = self.usual.iter().map(|words| Entry::new(words.clone(), words.clone())).collect();
-        let gray = if self.value.is_none() { SEVERAL } else { self.gray };
+        let gray = match (self.value, self.several) {
+            (Some(_), _) => self.gray.to_owned(),
+            (None, None) => SEVERAL.to_owned(),
+            // The button of the menu stands at the end.
+            (None, Some(several)) => several::in_field(ui, several, 0, "", width - 2.0 * INSET - size::control()),
+        };
         let field = ComboBox::new(self.name.to_owned(), Bind::given(self.value.unwrap_or_default().to_owned()), &entries)
-            .placeholder(gray.to_owned())
+            .placeholder(gray)
             .sizing(Sizing::FillWidth)
             .id_salt(self.name.to_owned());
         let enter = self.hands_back && ui.input(|input| input.key_pressed(Key::Enter));

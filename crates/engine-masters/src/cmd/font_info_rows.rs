@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use glyphcraft_fontinfo::editor::{self, EditorKind, EditorSpec};
 use glyphcraft_fontinfo::rows::{self, Row, RowKind};
 use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS, Names, Scope, catalog, fields, names, value as fv, warnings as warn};
+use glyphcraft_geom::Several;
 use glyphcraft_model::param_names::catalogue_name;
 use glyphcraft_model::plist::{Num, Value as PlistValue};
 use glyphcraft_model::{Font, Instance, metric};
@@ -44,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Font Info Rows",
         [],
         None,
-        "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (default: the first master or instance; ignored for the font), check?: [{key: string, kind?: 'field'|'param', value}]} the rows of the Font tab (scope font), the Masters tab (master) or the Exports tab (instance) as the tab shows them → {scope, targets: [index], general: [row], params: [row], axes?: [{name, tag, value, mixed}] (exports: the static targets; none when the first is a variable font setting), metrics? (each with its label: its name, else its category's), stems?, numbers? (masters), more: count of rows left out, refusals?: [{key, message}]}. Row: {kind: 'field'|'param', key, label, occurrence (among rows of that key, from 0), enabled, removable, mixed (the targets that hold it disagree), holders? (the targets that hold it, when others lack it), value (null when mixed), editor: {kind: bool|number|text|lines|menu|multiMenu|master|axis|dict|localized|languages|dialog|code|summary, choices?, dialog?, languages?: [{language, value}], on?: [text] (the items a multiMenu has on, spelled as its choices), master?: id (the master a master menu names)}, warnings: [text] (also the cautions font.info.set and font.instance.set give for the built-in fields), refusal?: text (why the stored value fails its check), unknown?: true (a param the catalogue does not list: it is kept and saved, and no export reads it)}. The Masters tab lists no added fields; the Exports tab's classes, Bold, Italic and Link Style read the static targets and do not show when the first target is a variable font setting. `check` asks what each candidate value would be refused with: message is null when accepted",
+        "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (default: the first master or instance; ignored for the font), check?: [{key: string, kind?: 'field'|'param', value}]} the rows of the Font tab (scope font), the Masters tab (master) or the Exports tab (instance) as the tab shows them → {scope, targets: [index], general: [row], params: [row], axes?: [{name, tag, value, range, mixed}] (exports: the static targets; none when the first is a variable font setting), metrics? (each with its label: its name, else its category's; ranges: {position, zone}), stems?, numbers? (masters; each with its range), more: count of rows left out, refusals?: [{key, message}]}. A range is {least, most, none?: true (some have no number)}, null where the numbers do not differ. Row: {kind: 'field'|'param', key, label, occurrence (among rows of that key, from 0), enabled, removable, mixed (the targets that hold it disagree), holders? (the targets that hold it, when others lack it), value (null when mixed), range? (of numbers that differ, or that some targets lack), editor: {kind: bool|number|text|lines|menu|multiMenu|master|axis|dict|localized|languages|dialog|code|summary, choices?, dialog?, languages?: [{language, value}], on?: [text] (the items a multiMenu has on, spelled as its choices), master?: id (the master a master menu names)}, warnings: [text] (also the cautions font.info.set and font.instance.set give for the built-in fields), refusal?: text (why the stored value fails its check), unknown?: true (a param the catalogue does not list: it is kept and saved, and no export reads it)}. The Masters tab lists no added fields; the Exports tab's classes, Bold, Italic and Link Style read the static targets and do not show when the first target is a variable font setting. `check` asks what each candidate value would be refused with: message is null when accepted",
         has_doc,
         rows_query
     ).own_text(const { &["value"] })]
@@ -124,6 +125,8 @@ struct Shared {
     occurrence: usize,
     holders: Vec<usize>,
     mixed: bool,
+    /// The number each holder has.
+    numbers: Vec<Option<f64>>,
 }
 
 /// The rows of `kind` any target holds, in stored order: the first target's, then those only a later
@@ -149,9 +152,13 @@ fn shared_rows(font: &Font, scope: Scope, targets: &[usize], kind: RowKind) -> (
                     if let Some(f) = found.get_mut(at) {
                         f.holders.push(row_target);
                         f.mixed |= f.row.value != row.value;
+                        f.numbers.push(number_of(&row.value));
                     }
                 }
-                None if found.len() < MAX_SHOWN * 2 => found.push(Shared { row, occurrence, holders: vec![row_target], mixed: false }),
+                None if found.len() < MAX_SHOWN * 2 => {
+                    let numbers = vec![number_of(&row.value)];
+                    found.push(Shared { row, occurrence, holders: vec![row_target], mixed: false, numbers });
+                }
                 None => {
                     left_out.insert((row.key, occurrence));
                 }
@@ -213,6 +220,13 @@ fn row_json(font: &Font, scope: Scope, f: &Shared, of: usize) -> Value {
         "editor": editor_json,
         "warnings": warnings,
     });
+    // Only numbers have a range: one text among them leaves it out.
+    if spec.kind == EditorKind::Number && f.numbers.iter().all(Option::is_some) {
+        let lacking = (f.holders.len() < of).then_some(None);
+        if let Some(range) = Several::differing(f.numbers.iter().copied().chain(lacking)) {
+            set(&mut out, "range", json!(range));
+        }
+    }
     if f.holders.len() < of {
         set(&mut out, "holders", json!(f.holders));
     }
@@ -264,6 +278,14 @@ fn menu_on(key: &str, value: &PlistValue, choices: &[String]) -> Option<Vec<Stri
         a.items.iter().take(MAX_SHOWN).filter_map(plain_text).collect()
     };
     Some(items.into_iter().take(MAX_SHOWN).collect())
+}
+
+/// The number a value is, also one stored as a text.
+fn number_of(value: &PlistValue) -> Option<f64> {
+    match value {
+        PlistValue::String(_) | PlistValue::Number(_) => plain_text(value)?.trim().parse().ok().filter(|n: &f64| n.is_finite()),
+        _ => None,
+    }
 }
 
 /// A text, a number or a flag as one line of text; `None` for other values.
@@ -359,8 +381,13 @@ fn builtin_rows(font: &Font, scope: Scope, targets: &[usize]) -> Vec<Value> {
         let field = fields::field(scope, key);
         let refusal = field.and_then(|f| value_text(&value).and_then(|t| fields::check_text(f, &t).err())).map(|e| e.to_string());
         let label = if variable_first && *key == "name" { "Name" } else { field.map_or(*key, |f| f.label) };
+        let range = if mixed { Several::of(over.iter().map(|at| value_at(*at).and_then(|v| v.as_f64()))) } else { None };
         let value = if mixed { Value::Null } else { value };
-        out.push(simple_row(key, label, &spec, value, mixed, refusal, warnings_of(&warnings, key)));
+        let mut row = simple_row(key, label, &spec, value, mixed, refusal, warnings_of(&warnings, key));
+        if let Some(range) = range {
+            set(&mut row, "range", json!(range));
+        }
+        out.push(row);
     }
     if scope == Scope::Instance {
         out.extend(instance_flags(font, targets, variable_first, &warnings));
@@ -454,6 +481,12 @@ fn shared(mut values: impl Iterator<Item = f64>) -> Option<f64> {
     values.all(|v| v.to_bits() == first.to_bits()).then_some(first)
 }
 
+/// [`shared`], and how far apart the values are when they differ.
+fn told(values: impl Iterator<Item = f64> + Clone) -> (Option<f64>, Option<Several>) {
+    let value = shared(values.clone());
+    (value, if value.is_none() { Several::of(values.map(Some)) } else { None })
+}
+
 /// The coordinates of the targets on each axis. The Exports tab reads its static targets and shows
 /// none when the first target is a variable font setting.
 fn axes(font: &Font, scope: Scope, targets: &[usize]) -> Value {
@@ -475,8 +508,8 @@ fn axes(font: &Font, scope: Scope, targets: &[usize]) -> Value {
         .take(MAX_SHOWN)
         .enumerate()
         .map(|(i, a)| {
-            let value = shared(over.iter().filter_map(|t| location(*t)).map(|l| l.design(&font.axes, i)));
-            json!({"name": a.name, "tag": a.tag, "value": value, "mixed": value.is_none() && !over.is_empty()})
+            let (value, range) = told(over.iter().filter_map(|t| location(*t)).map(|l| l.design(&font.axes, i)));
+            json!({"name": a.name, "tag": a.tag, "value": value, "range": range, "mixed": value.is_none() && !over.is_empty()})
         })
         .collect()
 }
@@ -493,13 +526,14 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
         .enumerate()
         .map(|(at, def)| {
             let value = |m: &&glyphcraft_model::Master| m.metric_values.on(def.id).copied().unwrap_or_default();
-            let position = shared(chosen.iter().map(|m| value(m).pos));
-            let zone = shared(chosen.iter().map(|m| value(m).over));
+            let (position, heights) = told(chosen.iter().map(|m| value(m).pos));
+            let (zone, zones) = told(chosen.iter().map(|m| value(m).over));
             let angle = def.kind == metric::ITALIC_ANGLE;
             json!({
                 "index": at, "kind": def.kind, "name": def.name, "label": def.name.clone().unwrap_or_else(|| category_label(&def.kind).to_string()),
                 "scope": def.filter.clone().unwrap_or_default(),
                 "position": position, "zone": if angle { Value::Null } else { json!(zone) },
+                "ranges": {"position": heights, "zone": zones},
                 "mixed": position.is_none() || (!angle && zone.is_none()), "angle": angle,
             })
         })
@@ -510,8 +544,8 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
         .take(stem_limit)
         .enumerate()
         .map(|(at, def)| {
-            let value = shared(chosen.iter().map(|m| m.stem_values.on(def.id).copied().unwrap_or_default()));
-            json!({"index": at, "name": def.name, "horizontal": def.horizontal, "scope": def.filter.clone().unwrap_or_default(), "value": value, "mixed": value.is_none()})
+            let (value, range) = told(chosen.iter().map(|m| m.stem_values.on(def.id).copied().unwrap_or_default()));
+            json!({"index": at, "name": def.name, "horizontal": def.horizontal, "scope": def.filter.clone().unwrap_or_default(), "value": value, "range": range, "mixed": value.is_none()})
         })
         .collect();
     let numbers = font
@@ -520,8 +554,8 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
         .take(MAX_SHOWN)
         .enumerate()
         .map(|(at, n)| {
-            let value = shared(chosen.iter().map(|m| m.number_values.on(n.id).copied().unwrap_or_default()));
-            json!({"index": at, "name": n.name, "value": value, "mixed": value.is_none()})
+            let (value, range) = told(chosen.iter().map(|m| m.number_values.on(n.id).copied().unwrap_or_default()));
+            json!({"index": at, "name": n.name, "value": value, "range": range, "mixed": value.is_none()})
         })
         .collect();
     let cut =

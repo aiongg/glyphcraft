@@ -35,8 +35,8 @@ the text cursor (`spacing.currentGlyphFollowsCursor`).
   and Group fields send every glyph in `glyphs`, and each setter changes them all in one undo
   step. A field shows a value only when every glyph shares it (`spacing.getSharedMetrics`): the
   shared metrics key, else, with no key on any glyph, the shared measured value to two
-  decimals. A mixed field is empty with a grey "Multiple Values" placeholder, as the handbook
-  describes for the Font View inspector (a guess for the Info box). A kern field still acts on
+  decimals. A mixed field is empty and shows the smallest and the largest measured value in gray,
+  `(20–60)` (`range` of the answer); a group field shows "Multiple". A kern field still acts on
   the pair at the cursor.
 
 ### 1.3 Spacing shortcuts (Text tool)

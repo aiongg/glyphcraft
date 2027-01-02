@@ -10,7 +10,7 @@ use glyphcraft_kit::engine::model::Master;
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::scrub::{own_drag_begins, row_drag_given_up};
-use glyphcraft_kit::{Ask, Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Ask, Cx, Look, Now, Value, gap, json, size};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::blocks::{Fit, Height, Placed, Spacing, height_lines, line_pair, stem_marks};
 use glyphcraft_widgets::fields::{Line, Num};
@@ -263,7 +263,7 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
                     }
                     for (key, name, width) in [("position", "Height", HEIGHT), ("zone", "Overshoot", ZONE)] {
                         let still = key == "position" && line.text("kind") == "baseline";
-                        if let Some(value) = Num::shared(name, line.number(key)).enabled(!still).show(ui, width) {
+                        if let Some(value) = Num::now(name, line.now(key)).enabled(!still).show(ui, width) {
                             hand.run(cx, "font.master.setMetric", json!({"masters": of, "metric": at, key: value}));
                         }
                     }
@@ -354,7 +354,7 @@ pub fn stems(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: 
                     if let Some(name) = Line::new("Name", Some(stem.text("name"))).gray("Name").show(ui, STEM_NAME) {
                         hand.run(cx, "font.stems.set", json!({"stem": at, "name": name}));
                     }
-                    if let Some(width) = Num::shared("Width", stem.number("value")).show(ui, STEM_WIDTH) {
+                    if let Some(width) = Num::now("Width", stem.now("value")).show(ui, STEM_WIDTH) {
                         hand.run(cx, "font.master.setStem", json!({"masters": of, "stem": at, "value": width}));
                     }
                     when_in_hand(ui, row, false, |ui| {
@@ -434,7 +434,7 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
                             }
                             let now = entry(key);
                             let field = match now {
-                                Some(entry) => Num::shared(key, entry.value().and_then(as_number)),
+                                Some(entry) => Num::now(key, Now::told(entry.value().and_then(as_number), &entry.0["range"])),
                                 None => Num::auto(key),
                             };
                             if let Some(number) = field.entered(ui, STEM_WIDTH) {

@@ -87,7 +87,7 @@ and the command and parameter an edit of it runs. Its metric fields read one mas
 unless `master` names another) through `spacing.getSharedMetrics`.
 
 Mixed selections: a text field shows a grey *Multiple Values* placeholder and typing overwrites the
-value on every selected glyph; the Exports checkbox shows a line.
+value on every selected glyph; a number field shows the smallest and the largest, `(20–60)`; the Exports checkbox shows a line.
 
 | Property | Stored as (source key) | Default | Set with | Notes |
 |---|---|---|---|---|
