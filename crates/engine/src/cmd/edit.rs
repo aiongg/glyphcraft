@@ -97,7 +97,7 @@ pub(super) fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut 
     for _ in 0..n {
         let popped = if redoing { doc.history.redo.pop() } else { doc.history.undo.pop() };
         let Some(step) = popped else { break };
-        let font = crate::assets::rebased(step.font, step.path.as_deref(), doc.image_base().as_deref(), ufo);
+        let font = crate::assets::brought_back(step.font, step.path.as_deref(), doc.image_base().as_deref(), ufo);
         let current = std::mem::replace(&mut doc.font, font);
         let renames = if redoing { step.renames.to_vec() } else { glyph_renames::reversed(&step.renames) };
         follow_glyphs(doc, &current, &renames);

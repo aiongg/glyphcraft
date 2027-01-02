@@ -242,7 +242,11 @@ A save that puts the files of images into the font, or takes them out, names the
 glyph with an image has no fonts of its own (`HistoryEntry::moved_files`): it is taken back with all that the save changed, or not at
 all, and so every glyph names its files as the font holds them. The same goes for a batch that changes a glyph and saves in another
 format. Undo in the Glyphs view gets past such a step also after Undo in other letters: it takes the font from before the step, with
-those letters as they are now, and the files of their images that this font lacks go along.
+those letters as they are now. Wherever a letter goes into a font that another format names the files of its images for, by Undo or
+Redo in the letter or in the Glyphs view, the files that font lacks go along, and the step is refused when there is no place for one. A
+letter that differs before and after a step only in those names is not changed by it, and stays as it is now. A whole font that comes
+back into a document saved out of a UFO since holds the images itself that its UFO had (`assets::brought_back`): nothing looks for them in
+`images/` there. The list of open tabs, which every save writes into the font's user data, is no change that Undo or Redo looks at.
 
 Undo in a letter and in Font Info is a view of that one history (`crates/engine/src/cmd/edit_letter.rs`): `edit.undo` and
 `edit.redo` with `glyph` or `scope` take one of its steps back out of turn, as a new entry on top. A letter has

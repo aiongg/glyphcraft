@@ -300,7 +300,7 @@ fn not_of_others(targets: &[std::path::PathBuf], own: &[std::path::PathBuf]) -> 
 }
 
 /// Writes the tabs into the font's user data, or takes them out.
-fn carry_tabs(font: &mut Font, tabs: Option<&str>) {
+pub(super) fn carry_tabs(font: &mut Font, tabs: Option<&str>) {
     let held = font.info.user_data.get(crate::TABS_KEY).and_then(|v| v.as_str());
     if held == tabs {
         return;
@@ -596,7 +596,7 @@ fn write_document(
         doc.history.undo.iter_mut().chain(doc.history.redo.iter_mut()).for_each(|step| rename(&mut step.font));
     }
     let mut rebase = |font: &mut Arc<Font>| {
-        *font = crate::assets::rebased(Arc::clone(font), images_were.as_deref(), Some(&images_are), format.is_ufo());
+        *font = crate::assets::brought_back(Arc::clone(font), images_were.as_deref(), Some(&images_are), format.is_ufo());
         rename(font);
     };
     if let Some(batch) = s.batch.as_mut() {

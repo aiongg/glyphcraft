@@ -22,7 +22,7 @@ use std::sync::Arc;
 use glyphcraft_format::output;
 use glyphcraft_io_ufo::images::{self};
 use glyphcraft_io_ufo::ufo::FilesFrom;
-use glyphcraft_model::{FileStore, Font, Glyph, Image, SourceFormat, is_ufo_family};
+use glyphcraft_model::{FileStore, Font, Glyph, Image, Layer, SourceFormat, is_ufo_family};
 
 /// Most numbered names tried for one file.
 const MAX_SUFFIX: usize = 1_000;
@@ -55,6 +55,41 @@ pub fn stored(font: &Font, glyph: &Glyph) -> BTreeMap<(String, String), String> 
     out
 }
 
+/// The file of each image of `glyph`, in the order of [`crate::assets::images_of`]; `None` for one the font doesn't hold.
+pub fn pictures(font: &Font, glyph: &Glyph) -> Vec<Option<Arc<[u8]>>> {
+    let at = stored(font, glyph);
+    let key = |layer: &Layer, image: &Image| at.get(&(layer.master.clone(), image.path.clone()?));
+    let of = |layer: &Layer| -> Vec<_> {
+        let images = crate::assets::images_of(layer).into_iter();
+        images.map(|image| key(layer, image).and_then(|key| font.files.0.get(key)).cloned()).collect()
+    };
+    glyph.layers.iter().flat_map(of).collect()
+}
+
+/// Whether two states of a glyph, each with its font, differ only in the names of their images' files, as after a save into a UFO or out
+/// of one. An image that one of the fonts holds and the other names on disk is the same by what it remembers of its file
+/// ([`crate::links::Linked`]).
+pub fn named_anew((a_font, a): (&Font, &Glyph), (b_font, b): (&Font, &Glyph)) -> bool {
+    if !is_ufo_family(a_font.source.format) && !is_ufo_family(b_font.source.format) {
+        return false;
+    }
+    let unnamed = |glyph: &Glyph| {
+        let mut glyph = glyph.clone();
+        glyph.layers.iter_mut().flat_map(crate::assets::images_mut).for_each(|image| image.path = None);
+        glyph
+    };
+    if unnamed(a) != unnamed(b) {
+        return false;
+    }
+    let images = |glyph: &Glyph| -> Vec<Image> { glyph.layers.iter().flat_map(crate::assets::images_of).cloned().collect() };
+    let held = pictures(a_font, a).into_iter().zip(pictures(b_font, b));
+    images(a).iter().zip(&images(b)).zip(held).all(|((a, b), held)| match held {
+        (Some(ours), Some(theirs)) => ours == theirs,
+        (Some(bytes), None) | (None, Some(bytes)) => crate::links::Linked::of(a).is_some_and(|linked| linked.sum == crate::links::sum_of(&bytes)),
+        (None, None) => a.path == b.path,
+    })
+}
+
 /// What an image path [`keyed`] made starts with, and what the asset store of a UFO's document takes for a file of its
 /// `images/` folders ([`crate::assets`]): the file's path in [`Font::files`] follows. No file name holds it.
 pub const KEYED: char = '\0';
@@ -84,7 +119,7 @@ pub fn keyed(font: &Font) -> Option<Font> {
 }
 
 /// Whether `layer` names an image as [`keyed`] does.
-fn has_keyed(layer: &glyphcraft_model::Layer) -> bool {
+fn has_keyed(layer: &Layer) -> bool {
     crate::assets::images_of(layer).into_iter().any(|i| i.path.as_deref().is_some_and(|p| p.starts_with(KEYED)))
 }
 

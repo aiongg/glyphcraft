@@ -51,7 +51,8 @@ pub(crate) const CATEGORY: &str = "com.schriftgestaltung.Glyphs.category";
 const SUB_CATEGORY: &str = "com.schriftgestaltung.Glyphs.subCategory";
 const SCRIPT: &str = "com.schriftgestaltung.Glyphs.script";
 pub(crate) const EXPORT: &str = "com.schriftgestaltung.Glyphs.Export";
-const LAST_CHANGE: &str = "com.schriftgestaltung.Glyphs.lastChange";
+/// The key of the date of the last change in a glyph's lib.
+pub const LAST_CHANGE: &str = "com.schriftgestaltung.Glyphs.lastChange";
 pub(crate) use glyphcraft_model::mark_widths::ORIGINAL_WIDTH;
 const GLYPH_METRICS: [&str; 3] = [
     "com.schriftgestaltung.Glyphs.glyph.leftMetricsKey",

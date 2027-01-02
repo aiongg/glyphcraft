@@ -9,7 +9,7 @@ use glyphcraft_engine::model::fc_keys::SPACED;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Anchor, Component, Font, Glyph, Layer, Shape, Transform};
 use glyphcraft_engine::save_beside::SaveRun;
-use glyphcraft_engine::{Session, same_but_last_change};
+use glyphcraft_engine::{Session, TabsForFile, same_but_last_change};
 use glyphcraft_imagery::{Rgba8, to_png};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -350,7 +350,7 @@ fn image_of(s: &Session, glyph: &str) -> Option<Vec<u8>> {
 }
 
 /// The formats of a font and of the save that moves the files of its images.
-const MOVES: [(&str, &str); 4] = [("ufo", "ufo"), ("glyphcraft", "ufo"), ("glyphs", "designspace"), ("ufo", "glyphcraft")];
+const MOVES: [(&str, &str); 5] = [("ufo", "ufo"), ("glyphcraft", "ufo"), ("glyphs", "designspace"), ("ufo", "glyphcraft"), ("designspace", "glyphs")];
 
 /// The images of `E` and `O`, which are files in `dir`.
 fn pictures(dir: &Path) -> [(&'static str, Vec<u8>); 2] {
@@ -389,11 +389,15 @@ fn every_glyph_keeps_its_image_when_a_step_goes_back_past_a_save() {
     let mut wrong = Vec::new();
     for (from, to) in MOVES {
         for (i, (way, steps, undos)) in ways.iter().enumerate() {
-            for saved_before in [false, true] {
+            for saved_before in ["never", "the step", "the save"] {
                 let folder = dir.join(format!("{from}-{to}-{i}-{saved_before}"));
                 std::fs::create_dir_all(&folder).unwrap();
                 let mut s = opened(&folder.join(format!("from.{from}")));
                 place(&mut s, &dir);
+                // A UFO holds the images from here on.
+                if saved_before == "the step" {
+                    run(&mut s, "file.save", json!({}));
+                }
                 let state = |s: &Session| (drawn(s), font(s).glyphs.iter().map(|g| g.info.note.clone()).collect::<Vec<_>>());
                 let first = state(&s);
                 steps(&mut s);
@@ -406,7 +410,7 @@ fn every_glyph_keeps_its_image_when_a_step_goes_back_past_a_save() {
                         wrong.push(format!("{name}: {when}, no image in {lost:?}"));
                     }
                 };
-                if saved_before {
+                if saved_before == "the save" {
                     run(&mut s, "file.save", json!({}));
                 }
                 run(&mut s, "file.saveAs", json!({"path": path, "force": true}));
@@ -435,77 +439,125 @@ fn every_glyph_keeps_its_image_when_a_step_goes_back_past_a_save() {
 }
 
 /// Undo in the Glyphs view goes on down to the first font after a step was taken back out of turn in another letter with an image, and
-/// Redo up to the last one, also with a save in between. No image is lost on the way.
+/// Redo up to the last one, also with a save in between, and also when the letter has its step again before Redo in the Glyphs view. No
+/// image is lost on the way.
 #[test]
 fn undo_goes_down_past_a_save_after_undo_in_another_letter_with_an_image() {
     let dir = temp("images-down");
     let pictures = pictures(&dir);
     let wrong = RefCell::new(Vec::new());
     for (from, to) in MOVES {
-        for between in [false, true] {
-            for wide in [false, true] {
-                let name = format!("{from} to {to}, saved between {between}, font-wide {wide}");
-                let folder = dir.join(format!("{from}-{to}-{between}-{wide}"));
-                std::fs::create_dir_all(&folder).unwrap();
-                let mut s = opened(&folder.join(format!("from.{from}")));
-                let mut states = vec![drawn(&s)];
-                place(&mut s, &dir);
-                draw(&mut s, "O", 800.0);
-                if wide {
-                    run(&mut s, "guide.addGlobal", json!({"x": 200, "angle": 90}));
-                } else {
-                    draw(&mut s, "E", 800.0);
-                }
-                let last = drawn(&s);
-                let path = if from == to { folder.join(format!("from.{from}")) } else { folder.join(format!("saved.{to}")) };
-                run(&mut s, "file.saveAs", json!({"path": path, "force": true}));
-                let check = |s: &Session, when: &str, with: &[&str]| {
-                    for (glyph, bytes) in &pictures {
-                        let image = image_of(s, glyph);
-                        if if with.contains(glyph) { image.as_ref() != Some(bytes) } else { image.is_some() } {
-                            wrong.borrow_mut().push(format!("{name}: {when}, the image of {glyph}"));
-                        }
+        for turn in 0..8 {
+            let [between, wide, letter_first] = [1, 2, 4].map(|bit| turn & bit != 0);
+            let name = format!("{from} to {to}, saved between {between}, font-wide {wide}, letter first {letter_first}");
+            let folder = dir.join(format!("{from}-{to}-{turn}"));
+            std::fs::create_dir_all(&folder).unwrap();
+            let mut s = opened(&folder.join(format!("from.{from}")));
+            let mut states = vec![drawn(&s)];
+            place(&mut s, &dir);
+            draw(&mut s, "O", 800.0);
+            if wide {
+                run(&mut s, "guide.addGlobal", json!({"x": 200, "angle": 90}));
+            } else {
+                draw(&mut s, "E", 800.0);
+            }
+            let last = drawn(&s);
+            let path = if from == to { folder.join(format!("from.{from}")) } else { folder.join(format!("saved.{to}")) };
+            run(&mut s, "file.saveAs", json!({"path": path, "force": true}));
+            let check = |s: &Session, when: &str, with: &[&str]| {
+                for (glyph, bytes) in &pictures {
+                    let image = image_of(s, glyph);
+                    if if with.contains(glyph) { image.as_ref() != Some(bytes) } else { image.is_some() } {
+                        wrong.borrow_mut().push(format!("{name}: {when}, the image of {glyph}"));
                     }
-                };
-                run(&mut s, "edit.undo", json!({"glyph": "O"}));
-                // The letter itself names its image by the name of the UFO it no longer is in.
-                let out_of_ufo = to == "glyphcraft";
-                if !out_of_ufo {
-                    check(&s, "Undo in the letter", &["E", "O"]);
                 }
-                if between {
-                    run(&mut s, "file.save", json!({}));
-                }
-                for (at, with) in [(1, &["E", "O"][..]), (2, &["E"]), (3, &[])] {
-                    if let Err(e) = s.execute("edit.undo", &json!({})) {
-                        wrong.borrow_mut().push(format!("{name}: Undo {at}: {e}"));
-                        break;
+            };
+            run(&mut s, "edit.undo", json!({"glyph": "O"}));
+            check(&s, "Undo in the letter", &["E", "O"]);
+            if between {
+                run(&mut s, "file.save", json!({}));
+                check(&opened(&path), "Undo in the letter, opened again", &["E", "O"]);
+            }
+            if letter_first {
+                for (id, of) in [("edit.undo", json!({})), ("edit.redo", json!({"glyph": "O"})), ("edit.redo", json!({}))] {
+                    let done = s.execute(id, &of);
+                    check(&s, &format!("{id} {of}"), &["E", "O"]);
+                    if between {
+                        run(&mut s, "file.save", json!({}));
+                        check(&opened(&path), &format!("{id} {of}, opened again"), &["E", "O"]);
                     }
-                    check(&s, &format!("Undo {at}"), with);
-                    states.push(drawn(&s));
+                    if let Err(e) = done {
+                        wrong.borrow_mut().push(format!("{name}: {id} {of}: {e}"));
+                    }
                 }
-                if states.len() < 4 {
-                    continue;
-                }
-                let differ = differ(&s, &states[0]);
-                if !differ.is_empty() || !font(&s).masters[0].guides.is_empty() {
-                    wrong.borrow_mut().push(format!("{name}: the first font, {differ:?}"));
-                }
-                for _ in 0..4 {
-                    run(&mut s, "edit.redo", json!({}));
-                }
-                check(&s, "Redo", &["E", "O"]);
                 if drawn(&s) != last || font(&s).masters[0].guides.len() != usize::from(wide) {
                     wrong.borrow_mut().push(format!("{name}: the last font"));
                 }
                 run(&mut s, "file.save", json!({}));
                 check(&opened(&path), "opened again", &["E", "O"]);
+                continue;
             }
+            for (at, with) in [(1, &["E", "O"][..]), (2, &["E"]), (3, &[])] {
+                if let Err(e) = s.execute("edit.undo", &json!({})) {
+                    wrong.borrow_mut().push(format!("{name}: Undo {at}: {e}"));
+                    break;
+                }
+                check(&s, &format!("Undo {at}"), with);
+                states.push(drawn(&s));
+            }
+            if states.len() < 4 {
+                continue;
+            }
+            let differ = differ(&s, &states[0]);
+            if !differ.is_empty() || !font(&s).masters[0].guides.is_empty() {
+                wrong.borrow_mut().push(format!("{name}: the first font, {differ:?}"));
+            }
+            for _ in 0..4 {
+                run(&mut s, "edit.redo", json!({}));
+            }
+            check(&s, "Redo", &["E", "O"]);
+            if drawn(&s) != last || font(&s).masters[0].guides.len() != usize::from(wide) {
+                wrong.borrow_mut().push(format!("{name}: the last font"));
+            }
+            run(&mut s, "file.save", json!({}));
+            check(&opened(&path), "opened again", &["E", "O"]);
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Undo brings the file of a letter's image along where the font has another one under its name by now. Without a free name it is
+/// refused, and never leaves the letter with the other image.
+#[test]
+fn undo_is_refused_when_the_image_of_the_letter_finds_no_place() {
+    let dir = temp("images-full");
+    let [_, (_, picture)] = pictures(&dir);
+    for full in [false, true] {
+        let mut s = opened(&dir.join(format!("{full}.ufo")));
+        place(&mut s, &dir);
+        run(&mut s, "file.save", json!({}));
+        draw(&mut s, "O", 800.0);
+        s.edit("Other files", |f| {
+            let files = &mut Arc::make_mut(&mut f.files).0;
+            files.insert("images/O.png".into(), Arc::from(&b"other"[..]));
+            for n in (1..=1_000).filter(|_| full) {
+                files.insert(format!("images/O_{n}.png"), Arc::from(format!("{n}").as_bytes()));
+            }
+            Ok(())
+        })
+        .unwrap();
+        let before = font(&s);
+        let done = s.execute("edit.undo", &json!({"glyph": "O"}));
+        assert_eq!(done.is_ok(), !full, "{done:?}");
+        if full {
+            assert!(font(&s) == before);
+        } else {
+            assert_eq!(image_of(&s, "O"), Some(picture.clone()));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A batch that changes a letter and saves the font in another format is one step: Undo in the letter gives the font back in the format
@@ -759,8 +811,7 @@ fn a_layer_made_anew_does_not_keep_the_others_from_following() {
 fn undo_goes_on_after_a_save_beside_a_change_and_after_reverting() {
     for (i, way) in ["save", "beside", "saved", "version", "saved, taken back", "version, taken back"].into_iter().enumerate() {
         let dir = temp(&format!("ways-{i}"));
-        // A version of a UFO font is read back with dates in every letter, so that step is one of every letter.
-        let mut s = opened(&dir.join(if way == "version" { "font.glyphcraft" } else { "font.ufo" }));
+        let mut s = opened(&dir.join("font.ufo"));
         s.set_versions_dir(Some(dir.join("Versions")));
         run(&mut s, "settings.set", json!({"id": "user.useVersions", "value": true}));
         draw(&mut s, "Eacute", 800.0);
@@ -779,6 +830,8 @@ fn undo_goes_on_after_a_save_beside_a_change_and_after_reverting() {
             run(&mut s, "file.save", json!({}));
             let versions = run(&mut s, "file.listVersions", json!({}))["versions"].take();
             run(&mut s, "file.revertTo", json!({"version": versions[0]["version"]}));
+            // The step is none of the letters that the version has just the same.
+            assert_eq!(run(&mut s, "edit.history", json!({"glyph": "o"}))["canUndo"], json!(false), "{way}");
         } else if way.starts_with("saved") {
             run(&mut s, "file.revertToSaved", json!({}));
         }
@@ -1366,4 +1419,51 @@ fn everything_taken_back_is_the_first_font_and_done_again_the_last() {
     let shortest = wrong.iter().take(4).cloned().collect::<Vec<_>>().join("\n\n");
     assert!(wrong.is_empty(), "{} of {SEEDS} seeds, the shortest:\n{shortest}", wrong.len());
     assert!(counts.iter().all(|count| *count > 100), "{counts:?}");
+}
+
+/// Undo (`u`) and Redo (`r`) in the Glyphs view or in a letter (`uE`), Save (`s`) and Save As in the first format (`N`), in orders in which
+/// a letter goes into a font that lacks the file of its image.
+#[test]
+fn a_letter_brings_its_image_along_in_any_order() {
+    let dir = temp("image-orders");
+    let pictures = pictures(&dir);
+    let orders = [
+        ("ufo", "ufo", "uE s u rE"),
+        ("glyphcraft", "ufo", "uE N rE"),
+        ("glyphcraft", "ufo", "uO s u rO s r"),
+        ("glyphcraft", "ufo", "uO u N r"),
+        ("glyphs", "designspace", "uO N r"),
+        ("designspace", "glyphs", "N u s rE"),
+    ];
+    for (at, (from, to, order)) in orders.into_iter().enumerate() {
+        let folder = dir.join(at.to_string());
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut s = opened(&folder.join(format!("from.{from}")));
+        place(&mut s, &dir);
+        draw(&mut s, "O", 800.0);
+        draw(&mut s, "E", 800.0);
+        let path = if from == to { folder.join(format!("from.{from}")) } else { folder.join(format!("saved.{to}")) };
+        run(&mut s, "file.saveAs", json!({"path": path, "force": true}));
+        let check = |s: &Session, when: &str| {
+            for (glyph, bytes) in &pictures {
+                assert!(image_of(s, glyph).as_ref() == Some(bytes), "{from} to {to}, {order}: no image in {glyph} after {when}");
+            }
+        };
+        for (n, one) in order.split(' ').enumerate() {
+            // The window leaves its open tabs for every save. They are no change that Undo or Redo would lose.
+            s.doc_mut().unwrap().set_ext(TabsForFile(Some(format!("tabs {n}"))));
+            let params = if one.len() > 1 { json!({"glyph": &one[1..]}) } else { json!({}) };
+            match &one[..1] {
+                "u" => run(&mut s, "edit.undo", params),
+                "r" => run(&mut s, "edit.redo", params),
+                "s" => run(&mut s, "file.save", json!({})),
+                _ => run(&mut s, "file.saveAs", json!({"path": folder.join(format!("again.{from}"))})),
+            };
+            check(&s, one);
+        }
+        run(&mut s, "file.save", json!({}));
+        check(&s, "the last save");
+        check(&opened(&s.doc().unwrap().path.clone().unwrap()), "opening it again");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

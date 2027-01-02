@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_model::guide_data::{self, Link};
-use glyphcraft_model::{Font, Glyph, LayerSide, Master, Renamed, ScanPage, Shape};
+use glyphcraft_model::{FileStore, Font, Glyph, LayerSide, Master, Renamed, ScanPage, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -193,7 +193,7 @@ pub(super) struct Own {
 /// `font`, which was current while the images of the document were told from `path`, with its relative image paths as they are now.
 fn here(doc: &DocState, font: &Arc<Font>, path: Option<&Path>) -> Arc<Font> {
     let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
-    crate::assets::rebased(Arc::clone(font), path, doc.image_base().as_deref(), ufo)
+    crate::assets::brought_back(Arc::clone(font), path, doc.image_base().as_deref(), ufo)
 }
 
 /// A font of the history, and where the document was while it was current.
@@ -230,10 +230,11 @@ impl Event<'_> {
     }
 
     /// Whether it goes with the files a save moved ([`HistoryEntry::moved_files`]), which the save did as part of it where a batch
-    /// did both.
+    /// did both. An entry that takes a step back may have brought single files along for the letters it put back.
     fn moved_files(&self) -> bool {
         let (before, after) = (self.before.0, self.after.0);
-        self.entry.moved_files || before.source.format != after.source.format || !same(&before.files, &after.files)
+        let changed_files = || self.entry.takes_back.is_none() && !same(&before.files, &after.files);
+        self.entry.moved_files || before.source.format != after.source.format || changed_files()
     }
 
     /// A step itself, not one that is taken back or done again.
@@ -607,8 +608,26 @@ fn same_glyphs(a: &Font, b: &Font) -> bool {
 }
 
 /// `current` with what differs between `had` and `want` set as `want` has it. With `checked`, `None` when `current`
-/// has changed one of those parts since `had`: setting it would lose that change.
-fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Font> {
+/// has changed one of those parts since `had`: setting it would lose that change. The list of open tabs, which every save writes into
+/// the font and no step changes, stays as `current` has it.
+fn reapply(doc: &DocState, current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Font> {
+    let tabs = |font: &Font| font.info.user_data.get(crate::TABS_KEY).cloned();
+    let now = tabs(current);
+    if tabs(want) == now && tabs(had) == now {
+        return reapply_parts(doc, current, want, had, checked);
+    }
+    let without = |font: &Font| {
+        let mut font = font.clone();
+        super::file::carry_tabs(&mut font, None);
+        font
+    };
+    let mut out = reapply_parts(doc, &without(current), &without(want), &without(had), checked)?;
+    super::file::carry_tabs(&mut out, now.as_ref().and_then(|tabs| tabs.as_str()));
+    Some(out)
+}
+
+/// [`reapply`], for fonts without a list of open tabs, or with the same.
+fn reapply_parts(doc: &DocState, current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Font> {
     let mut out = current.clone();
     macro_rules! plain {
         ($($part:ident),*) => {$(
@@ -630,21 +649,40 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
             }
         )*};
     }
-    each_part!(plain, shared);
+    plain!(source);
+    each_part_of_any_format!(plain, shared);
+    out.files = reapply_files(current, want, had, checked)?;
     out.scans = reapply_pages(current, want, had, checked)?;
-    if same_glyphs(want, had) {
+    let files_moved = out.source.format != current.source.format || !same(&out.files, &current.files);
+    if same_glyphs(want, had) && !files_moved {
         return Some(out);
     }
     if same_names(want, had) {
+        // A save may have given the files of images other names. No step does that, so letters are compared without them.
+        use crate::image_carry::named_anew;
+        let (mut stay, mut back) = (Vec::new(), Vec::new());
         for (w, h) in want.glyphs.as_arcs().iter().zip(had.glyphs.as_arcs()) {
-            if same(w, h) {
+            let alike = same(w, h);
+            if alike && !files_moved {
                 continue;
             }
-            if checked && !current.glyph(&h.name).is_some_and(|c| c == h || !drawn_differently(c, w)) {
+            let now = current.glyph(&h.name);
+            // What the step left alone stays as it is now, and takes its files along.
+            if alike || now.is_some_and(|now| !same(now, h)) && named_anew((want, w), (had, h)) {
+                let has_image = |glyph: &Glyph| glyph.layers.iter().any(|layer| !crate::assets::images_of(layer).is_empty());
+                if files_moved && now.is_some_and(|now| !same(now, w) && has_image(now)) {
+                    stay.push(h.name.as_str());
+                }
+                continue;
+            }
+            let as_left = |now: &Arc<Glyph>| now == h || !drawn_differently(now, w) || named_anew((current, now), (had, h));
+            if checked && !now.is_some_and(as_left) {
                 return None;
             }
-            *out.glyph_mut(&w.name).ok()? = Glyph::clone(w);
+            back.push(w.name.as_str());
         }
+        with_glyphs_and_files_of(doc, &mut out, back.into_iter(), want).ok().flatten()?;
+        with_glyphs_and_files_of(doc, &mut out, stay.into_iter(), current).ok().flatten()?;
         return Some(out);
     }
     // Glyphs were added, removed, renamed or reordered: only as long as no glyph changed since.
@@ -653,6 +691,30 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
     }
     out.glyphs = want.glyphs.clone();
     Some(out)
+}
+
+/// The files for [`reapply`]. An image that came or went since goes by the glyphs that name it; any other file changed since is in the way.
+fn reapply_files(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Arc<FileStore>> {
+    if same(&want.files, &had.files) {
+        return Some(Arc::clone(&current.files));
+    }
+    if checked && !same(&current.files, &had.files) && !same(&current.files, &want.files) {
+        let of_image = |key: &str| {
+            let folder = key.rsplit_once('/').map_or("", |(folder, _)| folder);
+            key.starts_with(crate::links::PACKED) || folder == "images" || folder.ends_with(".ufo/images")
+        };
+        // A page names its scan too.
+        let by_glyphs = same(&current.scans, &had.scans);
+        let in_the_way = |key: &String| match (current.files.0.get(key), had.files.0.get(key)) {
+            (Some(now), Some(had)) => now != had,
+            (None, None) => false,
+            _ => !by_glyphs || !of_image(key),
+        };
+        if current.files.0.keys().chain(had.files.0.keys()).any(in_the_way) {
+            return None;
+        }
+    }
+    Some(Arc::clone(&want.files))
 }
 
 /// The pages of scans for [`reapply`], page by page. One that came or went with its last letter and is there again stays as it is now.
@@ -851,7 +913,7 @@ fn restored(reading: &Reading, of: Of, own: &Own, index: usize) -> Result<Option
     let (want, had) = reading.beside(index)?;
     let (want, had) = (&*want, &*had);
     let out = match of {
-        Of::Font => reapply(current, want, had, true),
+        Of::Font => reapply(reading.doc, current, want, had, true),
         Of::Glyph(glyph) if goes_whole(reading, of, index)? => {
             // Only kerning, guides and the glyph itself: never a step that changed which glyphs there are, and no
             // glyph renamed since.
@@ -873,9 +935,9 @@ fn restored(reading: &Reading, of: Of, own: &Own, index: usize) -> Result<Option
                         && entry.filters.is_none()
             };
             let alone = allowed && reading.renames_from(index).is_empty();
-            if alone { reapply(current, want, had, true) } else { None }
+            if alone { reapply(reading.doc, current, want, had, true) } else { None }
         }
-        Of::Glyph(glyph) => Some(put_back(reading, &[glyph], index)?),
+        Of::Glyph(glyph) => put_back(reading, &[glyph], index)?,
     };
     Ok(out)
 }
@@ -886,22 +948,25 @@ fn restored_glyphs<S: AsRef<str>>(reading: &Reading, glyphs: &[S], index: usize)
     let (want, had) = (reading.was(index)?, reading.after(index)?);
     if reading.moved_files(index)? || !same_names(&want, &had) {
         let (want, had) = reading.beside(index)?;
-        return Ok(reapply(&reading.doc.font, &want, &had, true));
+        return Ok(reapply(reading.doc, &reading.doc.font, &want, &had, true));
     }
-    put_back(reading, glyphs, index).map(Some)
+    put_back(reading, glyphs, index)
 }
 
 /// The font with each of `glyphs`, by their names now, put back as it was before the event at `index`, and with what the step
-/// changed besides glyphs ([`put_parts_back`]).
-fn put_back<S: AsRef<str>>(reading: &Reading, glyphs: &[S], index: usize) -> Result<Font> {
+/// changed besides glyphs ([`put_parts_back`]). The files of their images come along, as the font may have been saved in another format
+/// since; `None` when there is no place for one.
+fn put_back<S: AsRef<str>>(reading: &Reading, glyphs: &[S], index: usize) -> Result<Option<Font>> {
     let current = &reading.doc.font;
     let want = named_as_in(current, &reading.was(index)?, &reading.renames_from(index))?;
     let mut out = Font::clone(current);
-    for glyph in glyphs {
-        with_glyph_of(&mut out, glyph.as_ref(), &want)?;
-    }
+    let Some(()) = with_glyphs_and_files_of(reading.doc, &mut out, glyphs.iter().map(AsRef::as_ref), &want)? else { return Ok(None) };
+    // What came along for the drawing that goes away now.
+    let named = glyphs.iter().filter_map(|glyph| current.glyph(glyph.as_ref())).flat_map(|glyph| crate::image_carry::stored(current, glyph));
+    let came: Vec<String> = named.map(|(_, key)| key).filter(|key| !want.files.0.contains_key(key)).collect();
+    crate::links::drop_unused(&mut out, &came);
     put_parts_back(reading, &mut out, glyphs, index)?;
-    Ok(out)
+    Ok(Some(out))
 }
 
 /// Puts back in `out` what a step that is not font-wide ([`is_whole`]) changed besides glyphs: the links of global guides and metric
@@ -1498,7 +1563,7 @@ pub(super) fn redo_newest(s: &mut Session, at: usize, renamed: &mut GlyphRenames
     let glyphs: Vec<String> = ledger.names(&glyphs).ok_or_else(over_later)?.into_iter().map(str::to_string).collect();
     let restored = if glyphs.is_empty() {
         let (before, after) = reading.beside(index)?;
-        reapply(&doc.font, &before, &after, true)
+        reapply(doc, &doc.font, &before, &after, true)
     } else {
         restored_glyphs(&reading, &glyphs, index)?
     };
@@ -1556,35 +1621,48 @@ pub(super) fn take_whole_step(s: &mut Session, at: usize, index: usize, filters_
     Ok(label)
 }
 
-/// Replaces the glyph called `name` in `font` by the one `source` has, and takes the files along that only `source` holds: into the
-/// `images/` folder of a UFO, else into the font itself. `None` when there is no room for one.
-fn with_glyph_and_files_of(font: &mut Font, name: &str, source: &Font) -> Result<Option<()>> {
-    use crate::image_carry::{KEYED, rename, settle, stored};
+/// Replaces the glyphs called `names` in `font`, which is to be the font of `doc`, by those `source` has, and takes the files of their
+/// images along that `font` lacks: into the `images/` folder of a UFO, else into the font itself. `None` when there is no place for one.
+fn with_glyphs_and_files_of<'n>(doc: &DocState, font: &mut Font, names: impl Iterator<Item = &'n str>, source: &Font) -> Result<Option<()>> {
+    use crate::image_carry::{KEYED, pictures, rename, settle, stored};
     use crate::links::{PACKED, pack};
-    with_glyph_of(font, name, source)?;
-    let Some(at) = font.glyphs.as_arcs().iter().position(|glyph| glyph.name == name) else { return Ok(None) };
-    let named = |font: &Font| font.glyph(name).map(|glyph| stored(font, glyph)).unwrap_or_default();
-    let held = named(font);
-    let in_ufo = glyphcraft_model::is_ufo_family(font.source.format);
-    let mut renames = HashMap::new();
-    for (image, key) in named(source) {
-        let Some(bytes) = source.files.0.get(&key) else { continue };
-        if held.get(&image) == Some(&key) && font.files.0.get(&key) == Some(bytes) {
-            continue;
+    // A native file can hold a font that was read from a UFO. Images are not looked for in `images/` there.
+    let in_ufo = glyphcraft_model::is_ufo_family(doc.file_format()) && glyphcraft_model::is_ufo_family(font.source.format);
+    let mut came = Vec::new();
+    for name in names {
+        with_glyph_of(font, name, source)?;
+        let (Some(glyph), Some(at)) = (source.glyph(name), font.glyphs.position(name)) else { return Ok(None) };
+        let held = font.glyph(name).map(|glyph| stored(font, glyph)).unwrap_or_default();
+        let mut renames = HashMap::new();
+        for (image, key) in stored(source, glyph) {
+            let Some(bytes) = source.files.0.get(&key) else { continue };
+            let there = held.get(&image).filter(|key| in_ufo || key.starts_with(PACKED));
+            if there.and_then(|key| font.files.0.get(key)) == Some(bytes) {
+                continue;
+            }
+            let new = if in_ufo {
+                format!("{KEYED}{key}")
+            } else {
+                let Ok(path) = pack(font, key.rsplit('/').next().unwrap_or(&key), bytes) else { return Ok(None) };
+                path
+            };
+            renames.insert(image, new);
         }
-        let new = if in_ufo || key.starts_with(PACKED) {
-            format!("{KEYED}{key}")
-        } else {
-            let Ok(path) = pack(font, key.rsplit('/').next().unwrap_or(&key), bytes) else { return Ok(None) };
-            path
-        };
-        renames.insert(image, new);
+        if !renames.is_empty() {
+            rename(font, at, &renames);
+            came.push(glyph);
+        }
     }
-    if renames.is_empty() {
+    if came.is_empty() {
         return Ok(Some(()));
     }
-    rename(font, at, &renames);
-    Ok(settle(font, &source.files).is_empty().then_some(()))
+    let left = settle(font, &source.files);
+    // A file of a UFO that got no place is not among those left: its image names a file that is not there, or another one.
+    let has_its_own = |glyph: &Glyph| {
+        let now = font.glyph(&glyph.name).map(|now| pictures(font, now)).unwrap_or_default();
+        pictures(source, glyph).iter().enumerate().all(|(i, was)| was.is_none() || now.get(i) == Some(was))
+    };
+    Ok((left.is_empty() && came.iter().all(|glyph| has_its_own(glyph))).then_some(()))
 }
 
 /// The font before the step at `index`, which has a font-wide change or goes with the files a save moved, with what was taken back of
@@ -1602,22 +1680,22 @@ fn before_wide(reading: &Reading, index: usize, now: &Ledger, back: &[Renamed]) 
         let Some(t) = event.entry.takes_back.as_ref().filter(|t| steps.contains(&t.step)) else { continue };
         let (from, to) = (reading.was(above)?, reading.after(above)?);
         if now.steps.get(&t.step).is_none_or(Vec::is_empty) || parts_differ(&from, &to) {
-            let Some(with) = reapply(&restored, &to, &from, false) else { return Ok(None) };
+            let Some(with) = reapply(doc, &restored, &to, &from, false) else { return Ok(None) };
             restored = with;
         }
     }
     let glyphs: Vec<usize> = changed.iter().filter_map(|key| key.1).collect::<BTreeSet<usize>>().into_iter().collect();
     let Some(names) = now.names(&glyphs) else { return Ok(None) };
     let current = named_as_in(&restored, &doc.font, back)?;
+    let mut stay = Vec::new();
     for name in names {
         let then = back.iter().find(|r| r.from == name).map_or(name, |r| &r.to);
         match (current.glyph(then).is_some(), restored.glyph(then).is_some()) {
-            (true, true) => {
-                let Some(()) = with_glyph_and_files_of(&mut restored, then, &current)? else { return Ok(None) };
-            }
+            (true, true) => stay.push(then),
             (false, false) => {}
             _ => return Ok(None),
         }
     }
+    let Some(()) = with_glyphs_and_files_of(doc, &mut restored, stay.into_iter(), &current)? else { return Ok(None) };
     Ok(Some((restored, steps)))
 }

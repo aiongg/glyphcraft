@@ -639,6 +639,33 @@ pub fn rebased(font: Arc<glyphcraft_model::Font>, old_path: Option<&Path>, new_p
     if rebase(&mut copy, old_path, new_path, in_ufo) == 0 { font } else { Arc::new(copy) }
 }
 
+/// [`rebased`], for a font that comes back into its document. Out of a UFO (`ufo` is false) nothing looks for images in `images/`, so a
+/// font that names some there, kept from before the document was saved in another format, holds them itself then.
+pub fn brought_back(font: Arc<glyphcraft_model::Font>, old_path: Option<&Path>, new_path: Option<&Path>, ufo: bool) -> Arc<glyphcraft_model::Font> {
+    let moved = new_path.is_some() && old_path != new_path;
+    let font = rebased(font, old_path, new_path, ufo);
+    if ufo || !moved || !glyphcraft_model::is_ufo_family(font.source.format) {
+        return font;
+    }
+    let mut out: Option<glyphcraft_model::Font> = None;
+    let mut held = std::collections::HashMap::new();
+    for (i, glyph) in font.glyphs.as_arcs().iter().enumerate() {
+        let mut renames = std::collections::HashMap::new();
+        for (image, key) in crate::image_carry::stored(&font, glyph) {
+            let Some(bytes) = font.files.0.get(&key).filter(|_| !key.starts_with(crate::links::PACKED)) else { continue };
+            let out = out.get_or_insert_with(|| glyphcraft_model::Font::clone(&font));
+            let path = held.entry(key).or_insert_with_key(|key| crate::links::hold(out, key, bytes));
+            renames.insert(image, path.clone());
+        }
+        if let Some(out) = &mut out {
+            crate::image_carry::rename(out, i, &renames);
+        }
+    }
+    let Some(mut out) = out else { return font };
+    Arc::make_mut(&mut out.files).0.retain(|path, _| !held.contains_key(path));
+    Arc::new(out)
+}
+
 /// Whether `layer` holds a placed image, an image shape, or either in its background.
 pub(crate) fn has_image(layer: &Layer) -> bool {
     let shapes = |s: &[Shape]| s.iter().any(|s| matches!(s, Shape::Image(_)));

@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use glyphcraft_components::align::{align_layer_cached, align_layer_unkerned, aligned_components, derives_width};
 use glyphcraft_components::{AnchorCache, ComponentsError};
+use glyphcraft_io_ufo::glyphkeys::LAST_CHANGE;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Array, Str, Value};
 use glyphcraft_model::{Alignment, Family, Font, Glyph, Layer, Shape, SourceFormat, is_ufo_family};
@@ -349,6 +350,28 @@ pub fn alignment_chosen(layer: &mut Layer) {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn comparable(font: &Font, data: &GlyphData) -> Font {
     without_notes(as_stated(font, data).unwrap_or_else(|| font.clone()))
+}
+
+/// `font` without the dates of the last change in what its glyphs keep of their files' libs: an open font has those it was opened with, or
+/// none, and a later reading of its file has newer ones. A glyph has its date itself too.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub fn without_kept_dates(mut font: Font) -> Font {
+    const LIB: &str = "lib";
+    let dated = |layer: &Layer| layer.extra.get(Family::Ufo, LIB).and_then(Value::as_dict).is_some_and(|lib| lib.get(LAST_CHANGE).is_some());
+    let glyphs: Vec<usize> = font.glyphs.as_arcs().iter().enumerate().filter(|(_, g)| g.layers.iter().any(dated)).map(|(i, _)| i).collect();
+    for i in glyphs {
+        let Some(mut glyph) = font.glyphs.get_mut_at(i) else { continue };
+        for layer in glyph.layers.iter_mut().filter(|layer| dated(layer)) {
+            let Some(mut lib) = layer.extra.get(Family::Ufo, LIB).and_then(Value::as_dict).cloned() else { continue };
+            lib.entries.retain(|(key, _)| key.as_str() != LAST_CHANGE);
+            if lib.is_empty() {
+                layer.extra.remove(Family::Ufo, LIB);
+            } else {
+                layer.extra.insert(Family::Ufo, LIB, Value::Dict(lib));
+            }
+        }
+    }
+    font
 }
 
 /// `font` without the notes, for a format that states every component's alignment.

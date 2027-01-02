@@ -1396,7 +1396,7 @@ impl Session {
         }
         let Some(first) = steps.into_iter().next() else { return Ok(()) };
         let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
-        doc.font = assets::rebased(first.font, first.path.as_deref(), doc.image_base().as_deref(), ufo);
+        doc.font = assets::brought_back(first.font, first.path.as_deref(), doc.image_base().as_deref(), ufo);
         doc.bump_revision();
         let id = doc.id;
         renamed.iter().for_each(|renames| self.font_changes.renamed(id, renames));

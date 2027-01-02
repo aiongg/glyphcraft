@@ -101,7 +101,8 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     // A version is read back from a file, which notes some things otherwise than the open font has them: a glyph that
     // is the same as now stays as it is, so it isn't marked as changed, and a version that is all the same changes nothing.
     let data = s.glyph_data()?;
-    let read = |font: &Font| crate::stated_placement::comparable(font, &data).as_file().into_owned();
+    use crate::stated_placement::{comparable, without_kept_dates};
+    let read = |font: &Font| without_kept_dates(comparable(font, &data)).as_file().into_owned();
     let (now, then) = (read(&before), read(&font.with_ids_of(&[&before])));
     if now.as_file().same_as(&then) {
         return Ok(json!({"version": id, "glyphs": glyphs, "warnings": warnings, "changed": false}));
