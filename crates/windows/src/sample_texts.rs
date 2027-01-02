@@ -15,7 +15,7 @@ use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::state::Features;
-use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size, unsorted};
 use glyphcraft_textlayout::layout::{Options, layout};
 use glyphcraft_textlayout::preview::base_is_rtl;
 use glyphcraft_textlayout::{Charmap, Direction, LENGTH_RANGE, MAX_ITEMS, PreviewShaper, Shaping, Text, parse_with, tag};
@@ -360,7 +360,7 @@ impl SampleTexts {
             }
             return;
         }
-        words(ui, room, &entry.name, look.text);
+        words(ui, room, unsorted(&entry.name), look.text);
         if response.clicked() && !on {
             self.chosen = entry.of.clone();
             self.typing = None;
@@ -385,7 +385,7 @@ impl SampleTexts {
         let told = self.told.borrow().words.clone();
         if !told.is_empty() {
             let line = Rect::from_min_size(rect.min, vec2(rect.width(), size::control()));
-            words(ui, line, &told, look.warn);
+            words(ui, line, unsorted(&told), look.warn);
             top = line.bottom();
         }
         let mut inside = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(pos2(rect.left(), top), rect.max)).id_salt("sample texts"));

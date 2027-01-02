@@ -6,7 +6,7 @@ use std::rc::Rc;
 use glyphcraft_kit::controls::{pick, text as field};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::backgrounds::BACKGROUND_SOURCE;
-use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, all_unsorted, icons, json, plain, size};
 use glyphcraft_widgets::blocks::line as rule;
 
 use crate::head::{GAP, Head, Letters, row};
@@ -64,7 +64,7 @@ impl Source {
             if let Some(name) = field(ui, "Glyph", &from, ready, width).filter(|name| *name != from) {
                 change("sourceGlyph", &name);
             }
-            let chosen = ui.add_enabled_ui(ready, |ui| pick(ui, "Instance", at, &shown, width)).inner;
+            let chosen = ui.add_enabled_ui(ready, |ui| pick(ui, "Instance", at, &all_unsorted(&shown), width)).inner;
             if let Some(name) = chosen.and_then(|at| styles.get(at)) {
                 change("style", name);
             }

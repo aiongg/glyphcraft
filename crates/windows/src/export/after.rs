@@ -4,7 +4,7 @@ use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Face, or_return, words_as};
 use glyphcraft_kit::engine::lost_kerning::{tells_pairs_apart, tells_pairs_left_out};
-use glyphcraft_kit::{Cx, Look, gap, icons, sentence, size};
+use glyphcraft_kit::{Cx, Look, gap, icons, sentence, size, unsorted};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows, StyleRow, StyleRows, folder_path};
 
 use super::carry::{Done, Said};
@@ -46,7 +46,7 @@ fn title(ui: &mut Ui, good: bool, words: &str, folder: &str) {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
             let (icon, ink) = if good { ("check", look.good) } else { ("error", look.bad) };
             icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, ink);
-            words_as(ui, rect.with_min_x(rect.left() + size::ICON + gap::s()), words, Face::Bold, look.text);
+            words_as(ui, rect.with_min_x(rect.left() + size::ICON + gap::s()), unsorted(words), Face::Bold, look.text);
         },
     );
     ui.add_space(gap::m());

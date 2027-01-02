@@ -1,7 +1,7 @@
 //! 23.2.15 Add Component: glyphs of the font as parts of the open letter, or of every glyph selected in the Glyphs view.
 
 use glyphcraft_kit::controls::check;
-use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Front, Label, Part, Room, RowDef, RowState, Ui, Value, json, plain};
 use glyphcraft_widgets::acting::{self, targets};
 use glyphcraft_widgets::{NameField, Named};
 
@@ -45,9 +45,9 @@ impl Part for Component {
     }
 
     /// The button says into how many glyphs, when that is more than one.
-    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         let several = targets(cx).len();
-        (button == "Add" && several > 1).then(|| format!("Add to {several}"))
+        (button == "Add" && several > 1).then(|| glyphcraft_kit::fill!("Add to {several}", several))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

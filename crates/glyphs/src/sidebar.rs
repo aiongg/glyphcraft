@@ -8,7 +8,7 @@ use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, keys_free, list_row, search_entered, words, words_in};
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, filter_named};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_button_on, menu_check, menu_row};
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, plain, size, unsorted};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::asked::{Answer, COMPARED, settings_changed};
 
@@ -203,7 +203,7 @@ impl Sidebar {
         let look = Look::of(ui);
         chevron(ui, pos2(rect.left() + 8.0, rect.center().y), open, look.quiet);
         let name = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), fold.max);
-        words_in(ui, name, label, egui::FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, name, unsorted(label), egui::FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         if response.clicked() {
             self.flip(path);
         }
@@ -527,7 +527,7 @@ fn search_row(ui: &mut Ui, cx: &Cx<'_>, show_missing: Option<(String, bool)>) {
 /// The name of a row in `rect`; `true` when it is cut there.
 fn name_in(ui: &Ui, rect: Rect, name: &str) -> bool {
     let color = Look::of(ui).text;
-    words(ui, rect, name, color);
+    words(ui, rect, unsorted(name), color);
     ui.painter().layout_no_wrap(name.to_owned(), egui::FontId::proportional(size::WORDS), color).size().x > rect.width()
 }
 
@@ -536,7 +536,7 @@ pub(crate) fn name_and_count(ui: &Ui, rect: Rect, left: f32, name: &str, count: 
     let look = Look::of(ui);
     let font = egui::FontId::proportional(size::SMALL);
     let wide = ui.painter().layout_no_wrap(count.to_owned(), font.clone(), look.quiet).size().x;
-    words_in(ui, rect, count, font, look.quiet, Align2::RIGHT_CENTER);
+    words_in(ui, rect, unsorted(count), font, look.quiet, Align2::RIGHT_CENTER);
     let name_at = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - wide - gap::xs(), rect.bottom()));
     name_in(ui, name_at, name)
 }

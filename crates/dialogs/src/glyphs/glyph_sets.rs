@@ -3,7 +3,7 @@
 
 use glyphcraft_kit::controls::check;
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::{Cx, Part, Room, Ui, gap, json};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, gap, json};
 use glyphcraft_widgets::asked::settings_changed;
 use glyphcraft_widgets::blocks::GlyphState;
 
@@ -40,9 +40,9 @@ impl Part for GlyphSets {
         button != "Add" || !self.sets.ticked().is_empty()
     }
 
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
         let count = self.sets.ticked().len();
-        (button == "Add" && count > 1).then(|| format!("Add {count} Sets"))
+        (button == "Add" && count > 1).then(|| glyphcraft_kit::fill!("Add {count} Sets", count))
     }
 
     fn escape(&mut self) -> bool {

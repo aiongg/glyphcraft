@@ -3,7 +3,7 @@
 
 use egui::{Key, Painter, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::fresh;
-use glyphcraft_kit::{Look, Now, several, size};
+use glyphcraft_kit::{Look, Now, several, size, unsorted};
 
 use super::stop;
 
@@ -40,7 +40,7 @@ impl PositionLine<'_> {
         let at = self.now.one();
         let said = match (at, self.now.several()) {
             (Some(at), _) => format!("{}: {at:.0}", self.name),
-            (None, Some(several)) => several::hint(self.name, several, 0, ""),
+            (None, Some(several)) => several::hint(unsorted(self.name), several, 0, ""),
             (None, None) => self.name.to_owned(),
         };
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, &said));

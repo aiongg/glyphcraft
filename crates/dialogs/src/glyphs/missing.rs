@@ -11,7 +11,7 @@ use glyphcraft_kit::dialog::rows_apart;
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::message::{self, Tone};
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{Cell, CellGrid, Count, Drawn, GlyphState, grouped, headline};
 use glyphcraft_widgets::form;
 
@@ -171,9 +171,9 @@ impl Part for Missing {
     }
 
     /// The button says how many come in.
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
         let count = self.found.borrow().cells.count();
-        (button == "Add" && count > 0).then(|| format!("Add {}", grouped(count as u64)))
+        (button == "Add" && count > 0).then(|| glyphcraft_kit::fill!("Add {count}", count = grouped(count as u64)))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

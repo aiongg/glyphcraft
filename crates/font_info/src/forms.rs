@@ -8,7 +8,7 @@ use glyphcraft_kit::controls::{check, icon_button, search, words, words_in};
 use glyphcraft_kit::engine::features::auto::split_locl;
 use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Front, Look, gap, json, size};
+use glyphcraft_kit::{Cx, Front, Look, gap, json, own, size, unsorted};
 use glyphcraft_widgets::finder::Finder;
 
 use crate::languages;
@@ -128,9 +128,9 @@ impl Forms {
                 let name = Rect::from_min_size(rect.min, vec2(NAME - gap::s(), HIGH));
                 let upper = Rect::from_min_max(name.min, pos2(name.right(), name.center().y));
                 let shown = row.character.map_or_else(String::new, |c| c.to_string());
-                words_in(ui, upper, &shown, FontId::proportional(size::WORDS), look.text, Align2::LEFT_BOTTOM);
+                words_in(ui, upper, unsorted(&shown), FontId::proportional(size::WORDS), look.text, Align2::LEFT_BOTTOM);
                 let lower = Rect::from_min_max(pos2(name.left(), name.center().y), name.max);
-                words_in(ui, lower, &row.letter, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
+                words_in(ui, lower, unsorted(&row.letter), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
                 let place =
                     |column: usize| Rect::from_min_size(pos2(rect.left() + NAME + CELL * column as f32, rect.top()), vec2(CELL, HIGH)).shrink(2.0);
                 let draw = |ui: &Ui, place: Rect, glyph: &str, color| {
@@ -165,7 +165,7 @@ impl Forms {
                 let first = names.first().copied().unwrap_or_default();
                 let more = names.len().saturating_sub(1);
                 let title = if more == 0 { first.to_owned() } else { format!("{first} + {more}") };
-                words_in(ui, place(at + 1), &title, FontId::proportional(size::SMALL), look.text, Align2::CENTER_CENTER);
+                words_in(ui, place(at + 1), unsorted(&title), FontId::proportional(size::SMALL), look.text, Align2::CENTER_CENTER);
                 ui.interact(place(at + 1), ui.scope_id().with(at), Sense::hover()).on_hover_text(names.join(", "));
             }
         });
@@ -206,7 +206,7 @@ impl Forms {
             draw(ui, place, glyph.unwrap_or(&row.letter), if matches!(cell, Cell::Own(_) | Cell::Same(..)) { look.text } else { look.quiet });
         }
         let under = Rect::from_min_max(pos2(place.left(), place.bottom() - WORDS), place.max);
-        words_in(ui, under, &said, FontId::proportional(size::SMALL), ink, Align2::CENTER_CENTER);
+        words_in(ui, under, unsorted(&said), FontId::proportional(size::SMALL), ink, Align2::CENTER_CENTER);
         let new = match cell {
             Cell::Missing(name) => Some(((*name).to_owned(), "glyph.addGlyphs", json!({"text": name}))),
             Cell::Normal => {
@@ -220,7 +220,7 @@ impl Forms {
         if new.is_some() && ui.rect_contains_pointer(place) {
             let corner = Rect::from_min_size(pos2(place.right() - size::control(), place.top()), vec2(size::control(), size::control()));
             let tip = format!("Add a form for {language}");
-            add = ui.scope_builder(egui::UiBuilder::new().max_rect(corner), |ui| icon_button(ui, "plus", &tip, true)).inner;
+            add = ui.scope_builder(egui::UiBuilder::new().max_rect(corner), |ui| icon_button(ui, "plus", unsorted(&tip), true)).inner;
         }
         let open = |glyph: &str| {
             let glyph = glyph.to_owned();
@@ -234,7 +234,7 @@ impl Forms {
         if response.double_clicked() {
             open(name);
         }
-        context_menu(ui, &response, &format!("{language}: {name}"), |ui| {
+        context_menu(ui, &response, own(format!("{language}: {name}")), |ui| {
             if menu_row(ui, "Open", !matches!(cell, Cell::Missing(_))) {
                 open(name);
             }

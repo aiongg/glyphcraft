@@ -8,7 +8,7 @@ use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, plain};
 use glyphcraft_widgets::blocks::{Built, BuiltFrom, Drawn, grouped};
 use glyphcraft_widgets::composite::{COMMAND, build};
 use glyphcraft_widgets::form;
@@ -83,10 +83,10 @@ impl Replace {
 }
 
 impl Part for Replace {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         Some(match question(cx)?.names.len() {
-            1 => "Replace your drawing?".to_owned(),
-            count => format!("Replace {} drawings?", grouped(count as u64)),
+            1 => Label::from("Replace your drawing?"),
+            count => glyphcraft_kit::fill!("Replace {count} drawings?", count = grouped(count as u64)),
         })
     }
 

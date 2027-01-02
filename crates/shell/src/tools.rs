@@ -8,7 +8,7 @@ use craft::ui::primitives::IconSpec;
 use craft::ui::rails::{LastUsed, RailTool, ToolRail, ToolSlot, ToolTips};
 use craft::ui::runtime::commands::{CommandRef, CommandScope, CommandState, CommandStates};
 use egui::{Event, ImeEvent, Key, Modifiers, Ui};
-use glyphcraft_kit::{icons, list};
+use glyphcraft_kit::{icons, list, ours, t};
 use glyphcraft_state::{Front, Tool};
 
 use crate::app::App;
@@ -128,7 +128,7 @@ fn rail(ui: &mut Ui, app: &mut App) {
     let now = Tool::ALL.iter().position(|tool| *tool == app.window.stand.tool).unwrap_or(0);
     let tools = &app.window.tools;
     let tips = Keys(&tools.listed);
-    let rail = ToolRail::new("Tools", &tools.slots, &now, &tools.last_used).active_look(ActiveLook::Solid).tips(&tips);
+    let rail = ToolRail::new(t("Tools"), &tools.slots, &now, &tools.last_used).active_look(ActiveLook::Solid).tips(&tips);
     let out = rail.show_rail(ui, |_, _| {});
     if let Some(last_used) = out.last_used {
         app.window.tools.last_used = Tracked::new(last_used);
@@ -146,7 +146,7 @@ impl Keys<'_> {
     fn said(&self, at: usize) -> Option<String> {
         let tool = *Tool::ALL.get(at)?;
         let key = self.0.iter().find(|listed| listed.tool == tool)?.key?;
-        Some(format!("{tool:?}  {}", glyphcraft_kit::menu::key_here(key)))
+        Some(format!("{}  {}", ours(format!("{tool:?}")), glyphcraft_kit::menu::key_here(key)))
     }
 }
 

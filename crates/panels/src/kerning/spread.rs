@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, rename_field, words_in};
-use glyphcraft_kit::{Cx, Look, gap, json, size};
+use glyphcraft_kit::{Cx, Look, gap, json, size, unsorted};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Lock, Position, Side, facing, locks};
 use glyphcraft_widgets::blocks::grouped;
 use glyphcraft_widgets::fields::trimmed;
@@ -109,7 +109,7 @@ impl Spread {
         }
         let bar = Rect::from_min_size(pos2(rect.left(), below), vec2(width, size::row(BAR))).shrink2(vec2(gap::m(), 0.0));
         ui.painter().hline(rect.x_range(), below, Stroke::new(1.0, look.line));
-        words_in(ui, bar, &grouped(covered.count() as u64), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, bar, unsorted(&grouped(covered.count() as u64)), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         let button = bar.with_min_x(bar.right() - size::control());
         ui.scope_builder(UiBuilder::new().max_rect(button.shrink2(vec2(0.0, (size::row(BAR) - size::control()) / 2.0))), |ui| {
             if icon_button(ui, "line-add", "Show All Glyphs", true) && fresh(ui) {
@@ -198,7 +198,7 @@ impl Spread {
             let place = Rect::from_min_size(pos2(from, inner.top()), vec2(need * share, inner.height()));
             from = place.right() + gap::xs();
             let Some(group) = group_of(name, lock, position) else {
-                words_in(ui, place, name, font.clone(), look.text, Align2::CENTER_CENTER);
+                words_in(ui, place, unsorted(name), font.clone(), look.text, Align2::CENTER_CENTER);
                 continue;
             };
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
@@ -214,7 +214,7 @@ impl Spread {
                 if lock == wanted {
                     ui.painter().rect(cell.shrink(1.0), size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
                 }
-                words_in(ui, cell.shrink2(vec2(1.0, 0.0)), &label, FontId::proportional(size::SMALL), colour, Align2::CENTER_CENTER);
+                words_in(ui, cell.shrink2(vec2(1.0, 0.0)), unsorted(&label), FontId::proportional(size::SMALL), colour, Align2::CENTER_CENTER);
                 if response.on_hover_text(format!("{tip}: {label}")).clicked() && fresh(ui) && lock != wanted && !row.follows {
                     let command = if wanted == Lock::Open { "kerning.addException" } else { "kerning.removeException" };
                     let mut params = params.clone();
@@ -253,7 +253,14 @@ impl Spread {
                 let response = ui.interact(field, ui.scope_id().with("value"), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Value of the Pair"));
                 ui.painter().rect(field, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-                words_in(ui, field.shrink2(vec2(gap::s(), 0.0)), &number(value), FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
+                words_in(
+                    ui,
+                    field.shrink2(vec2(gap::s(), 0.0)),
+                    unsorted(&number(value)),
+                    FontId::proportional(size::WORDS),
+                    look.text,
+                    Align2::RIGHT_CENTER,
+                );
                 if response.clicked() && fresh(ui) && !row.follows {
                     self.typed = Some(trimmed(value, 1));
                 }

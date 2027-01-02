@@ -234,7 +234,7 @@ pub fn show(ui: &mut Ui, app: &App) {
         return;
     }
     let names: Vec<String> = app.saves.fonts().into_iter().filter_map(|font| app.doc_of(font).map(|doc| doc.shown_name())).collect();
-    let words = format!("“{}” is being saved…", names.join("”, “"));
+    let words = glyphcraft_kit::fill!("“{name}” is being saved…", name = names.join("”, “"));
     given(ui, &Dialog::question("saving", words, QUESTION, Vec::new()), &mut |_| {});
 }
 

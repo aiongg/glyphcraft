@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::words;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Adjustment, AdjustmentKind, Glyph, GlyphTable, Image, LayerSide, MOST_TILT, ScanPage};
 use glyphcraft_kit::state::{AdjustmentAt, PictureAt};
-use glyphcraft_kit::{Cx, Look, Ui, Value, json, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, json, size, unsorted};
 use glyphcraft_widgets::adjustments::{of, picture, sign};
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::blocks::tabs::Tabs;
@@ -159,7 +159,7 @@ impl Adjustments {
 fn row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui, Rect) -> R) -> R {
     plain_row(ui, size::control(), |ui| {
         let (place, _) = ui.allocate_exact_size(vec2(WORD, size::control()), Sense::hover());
-        words(ui, place, name, Look::of(ui).text);
+        words(ui, place, unsorted(name), Look::of(ui).text);
         add(ui, place)
     })
 }

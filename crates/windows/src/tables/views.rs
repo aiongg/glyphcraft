@@ -4,7 +4,7 @@
 use egui::{Align2, Color32, FontId, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::{Look, Value, gap, size};
+use glyphcraft_kit::{Look, Value, gap, size, unsorted};
 use kurbo::Shape as _;
 
 use super::asked::Got;
@@ -177,12 +177,12 @@ fn tile(ui: &Ui, looked: &Looked<'_>, rect: Rect, item: &Value, sides: bool) {
         let (value, sub) = (text(cell, "text"), text(cell, "sub"));
         let below = [value, sub].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" · ");
         let line = Rect::from_min_size(pos2(half.left() + 3.0, half.bottom() - 17.0), vec2(half.width() - 6.0, 13.0));
-        words_in(ui, line, &below, FontId::proportional(size::SMALL), if differs { look.bad } else { look.quiet }, Align2::CENTER_CENTER);
+        words_in(ui, line, unsorted(&below), FontId::proportional(size::SMALL), if differs { look.bad } else { look.quiet }, Align2::CENTER_CENTER);
     }
     // A pair is told by its letters; its name stands under the pointer.
     if !matches!(looked.table, "GPOS" | "kern") {
         let line = Rect::from_min_size(pos2(rect.left() + 3.0, rect.bottom() - 32.0), vec2(rect.width() - 6.0, 15.0));
-        words_in(ui, line, text(item, "label"), FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
+        words_in(ui, line, unsorted(text(item, "label")), FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
     }
 }
 
@@ -214,7 +214,7 @@ fn fields(ui: &mut Ui, looked: &Looked<'_>) {
             let tag = text(item, "tag");
             let label = if tag.is_empty() { text(item, "label").to_owned() } else { format!("{}, {tag}", text(item, "label")) };
             let named = Rect::from_min_size(rect.min, vec2(names - gap::s(), 30.0));
-            words_in(ui, named, &label, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+            words_in(ui, named, unsorted(&label), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
             for (at, galley) in galleys.into_iter().enumerate() {
                 let corner = pos2(rect.left() + names + at as f32 * (room + gap::s()), rect.top() + (30.0 - 15.0) / 2.0);
                 ui.painter().galley(corner, galley, look.text);
@@ -266,15 +266,15 @@ fn chart(ui: &mut Ui, looked: &Looked<'_>) {
                     ui.painter().hline(rect.x_range(), rect.bottom(), look.rule());
                     let font = FontId::proportional(size::WORDS);
                     let value = |name: &str| item.get(name).map_or("–", |cell| text(cell, "text"));
-                    words_in(ui, rect, text(item, "label"), font.clone(), look.text, Align2::LEFT_CENTER);
+                    words_in(ui, rect, unsorted(text(item, "label")), font.clone(), look.text, Align2::LEFT_CENTER);
                     let differs = item.get("differs").and_then(Value::as_bool) == Some(true);
                     if looked.two {
                         let second = Rect::from_min_max(pos2(rect.right() - rect.width() * 0.22, rect.top()), rect.max);
                         let first = second.translate(vec2(-second.width() - gap::s(), 0.0));
-                        words_in(ui, first, value("a"), font.clone(), look.text, Align2::RIGHT_CENTER);
-                        words_in(ui, second, value("b"), font, if differs { look.bad } else { look.text }, Align2::RIGHT_CENTER);
+                        words_in(ui, first, unsorted(value("a")), font.clone(), look.text, Align2::RIGHT_CENTER);
+                        words_in(ui, second, unsorted(value("b")), font, if differs { look.bad } else { look.text }, Align2::RIGHT_CENTER);
                     } else {
-                        words_in(ui, rect, value("a"), font, look.text, Align2::RIGHT_CENTER);
+                        words_in(ui, rect, unsorted(value("a")), font, look.text, Align2::RIGHT_CENTER);
                     }
                 }
             });

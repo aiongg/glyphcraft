@@ -2,7 +2,7 @@
 
 use egui::{Align2, FontId, Rect, Role, Sense, Ui, WidgetInfo, pos2};
 use glyphcraft_kit::controls::{Face, words, words_in};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::{rows, whole_rows, wide};
 use crate::form::room_for;
@@ -53,16 +53,16 @@ fn row(ui: &Ui, at: usize, rect: Rect, change: &Change) {
         rect.right()
     };
     let first = rect.with_max_x(split - gap::s());
-    words(ui, first, &change.from, if change.to.is_some() || change.wrong.is_some() { look.text } else { look.quiet });
+    words(ui, first, unsorted(&change.from), if change.to.is_some() || change.wrong.is_some() { look.text } else { look.quiet });
     let rest = Rect::from_min_max(pos2(split, rect.top()), rect.max);
     // The reason gets what it needs, up to half of the rest when a name stands before it.
     let most = if new.is_empty() { rest.width() } else { rest.width() * 0.5 };
     let room = if why.is_empty() { 0.0 } else { (wide(ui, why, Face::Plain, size::SMALL) + 1.0).min(most) };
     let name = rest.with_max_x(rest.right() - if room > 0.0 { room + gap::s() } else { 0.0 });
-    words(ui, name, new, if change.wrong.is_some() { look.bad } else { look.text });
+    words(ui, name, unsorted(new), if change.wrong.is_some() { look.bad } else { look.text });
     if room > 0.0 {
         let from = if new.is_empty() { rest.left() } else { rest.right() - room };
-        words_in(ui, rest.with_min_x(from), why, FontId::proportional(size::SMALL), look.bad, Align2::LEFT_CENTER);
+        words_in(ui, rest.with_min_x(from), unsorted(why), FontId::proportional(size::SMALL), look.bad, Align2::LEFT_CENTER);
     }
     let response = ui.interact(rect, ui.scope_id().with(("change", at)), Sense::HOVER);
     response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, format!("{} {new} {why}", change.from)));

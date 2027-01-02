@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::{check, icon_button, words};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap};
 use glyphcraft_kit::engine::model::corner::is_corner;
-use glyphcraft_kit::{Cx, Look, Now, Ui, Value, json, size};
+use glyphcraft_kit::{Cx, Look, Now, Ui, Value, json, size, unsorted};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::acting::run_in_masters;
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
@@ -89,7 +89,7 @@ fn name(ui: &mut Ui, icon: &str, part: &Value) {
     rule(ui);
     row(ui, icon, "Shape", |ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::control()), egui::Sense::hover());
-        words(ui, rect, part["name"].as_str().unwrap_or(SEVERAL), Look::of(ui).text);
+        words(ui, rect, unsorted(part["name"].as_str().unwrap_or(SEVERAL)), Look::of(ui).text);
     });
 }
 

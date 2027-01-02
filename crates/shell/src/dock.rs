@@ -14,7 +14,7 @@ use craft::ui::runtime::{drag, measure};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_kit::look::{as_dense, on_page, set_apart};
 use glyphcraft_kit::times::timed;
-use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, scrub, size, theme};
+use glyphcraft_kit::{Cx, Look, Registry, Way, gap, icons, list, ours, scrub, size, t, theme, told};
 use glyphcraft_widgets::blocks::on_message;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -414,7 +414,8 @@ impl Panels<'_, '_> {
 /// was pressed, and where it begins.
 pub(crate) fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
     let look = Look::of(ui);
-    let galley = ui.painter().layout_no_wrap(shown.name.clone(), egui::FontId::proportional(size::WORDS), look.pane);
+    let name = told(&shown.name);
+    let galley = ui.painter().layout_no_wrap(name.clone(), egui::FontId::proportional(size::WORDS), look.pane);
     let (ring, button) = (size::ICON, size::control() - gap::xs());
     // The name stays in its place when the × goes.
     let inner = vec2(ring + gap::s() + galley.size().x + gap::s() + button, galley.size().y.max(button));
@@ -424,7 +425,7 @@ pub(crate) fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
     let pressed = area.show(ui.ctx(), |ui| {
         ui.set_min_size(own.size());
         ui.interact(own, egui::Id::unique("under way words"), egui::Sense::hover())
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, shown.name.as_str()));
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name.as_str()));
         ui.painter().rect_filled(own, size::RADIUS, look.text);
         let left = own.left() + gap::m();
         on_message(ui, pos2(left + ring / 2.0, own.center().y), shown.share, look.pane);
@@ -432,9 +433,10 @@ pub(crate) fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
         if !shown.stops {
             return false;
         }
-        let place = Rect::from_center_size(pos2(own.right() - gap::xs() - button / 2.0, own.center().y), egui::Vec2::splat(button));
+        let place =
+            Way::of(own).rect(Rect::from_center_size(pos2(own.right() - gap::xs() - button / 2.0, own.center().y), egui::Vec2::splat(button)));
         let response = ui.interact(place, egui::Id::unique("under way stop"), egui::Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Stop"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Stop")));
         if response.hovered() {
             ui.painter().rect_filled(place, size::RADIUS, look.pane.gamma_multiply(0.2));
         }
@@ -443,7 +445,7 @@ pub(crate) fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
         // Above, where it covers nothing but the page.
         let mut hint = egui::Tooltip::for_enabled(&response);
         hint.popup = hint.popup.align(egui::RectAlign::TOP);
-        hint.show(|ui| ui.label("Stop"));
+        hint.show(|ui| ui.label(t("Stop")));
         pressed
     });
     (pressed.inner, own.top())
@@ -459,8 +461,9 @@ pub(crate) fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>
     }
     let look = Look::of(ui);
     let font = egui::FontId::proportional(size::WORDS);
-    let galley = ui.painter().layout(say.clone(), font.clone(), look.pane, (rect.width() * 0.6).max(120.0));
-    let label = help.map(|label| ui.painter().layout_no_wrap(label.to_owned(), font, look.pane));
+    let (words, help) = (told(say), help.map(ours));
+    let galley = ui.painter().layout(words.clone(), font.clone(), look.pane, (rect.width() * 0.6).max(120.0));
+    let label = help.as_ref().map(|label| ui.painter().layout_no_wrap(label.shown().to_owned(), font, look.pane));
     let end = label.as_ref().map_or(0.0, |label| label.size().x + gap::m() + 2.0 * gap::s());
     let inner = vec2(galley.size().x + end, galley.size().y.max(if help.is_some() { size::control() - gap::xs() } else { 0.0 }));
     let foot = rect.bottom() - size::foot() - gap::m();
@@ -470,17 +473,19 @@ pub(crate) fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>
     let pressed = area.show(ui.ctx(), |ui| {
         ui.set_min_size(own.size());
         ui.interact(own, egui::Id::unique("said"), egui::Sense::hover())
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, say.as_str()));
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words.as_str()));
         ui.painter().rect_filled(own, size::RADIUS, look.text);
-        ui.painter().galley(pos2(own.left() + gap::m(), own.center().y - galley.size().y / 2.0), galley, look.pane);
+        let way = Way::of(own);
+        let place = Rect::from_min_size(pos2(own.left() + gap::m(), own.center().y - galley.size().y / 2.0), galley.size());
+        ui.painter().galley(way.rect(place).min, galley, look.pane);
         let mut pressed = false;
-        if let (Some(label), Some(name)) = (label, help) {
-            let place = Rect::from_min_max(
+        if let (Some(label), Some(name)) = (label, &help) {
+            let place = way.rect(Rect::from_min_max(
                 pos2(own.right() - gap::s() - label.size().x - 2.0 * gap::s(), own.top() + gap::xs()),
                 own.max - vec2(gap::s(), gap::xs()),
-            );
+            ));
             let response = ui.interact(place, egui::Id::unique("said help"), egui::Sense::click());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name.shown()));
             let strength = if response.hovered() { 0.9 } else { 0.45 };
             ui.painter().rect_stroke(place, size::RADIUS, egui::Stroke::new(1.0, look.pane.gamma_multiply(strength)), egui::StrokeKind::Inside);
             ui.painter().galley(place.center() - label.size() / 2.0, label, look.pane);

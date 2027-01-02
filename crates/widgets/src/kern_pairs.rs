@@ -6,7 +6,7 @@ use glyphcraft_kit::controls::words;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::cmd::flavour_of;
 use glyphcraft_kit::state::{KernPairs, Question};
-use glyphcraft_kit::{Cx, Look, Value, json, plain};
+use glyphcraft_kit::{Cx, Look, Value, json, plain, unsorted};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing, group_exists};
 
 /// The dialogs that ask before two groups become one, and before pasted pairs replace others.
@@ -18,7 +18,7 @@ const NAMED: usize = 8;
 /// One side of a pair: a letter's name, or `@group` in the color of groups.
 pub fn side(ui: &Ui, cell: Rect, side: &str) {
     let look = Look::of(ui);
-    words(ui, cell, side, if side.starts_with('@') { look.hold } else { look.text });
+    words(ui, cell, unsorted(side), if side.starts_with('@') { look.hold } else { look.text });
 }
 
 /// The letter a side is shown with: of a group the one named like it, else the first.

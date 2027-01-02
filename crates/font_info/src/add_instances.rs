@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use egui::Ui;
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Part, Room, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::{NameGrid, Named, Tabs, axis_line, warning};
 use glyphcraft_widgets::fields::Num;
@@ -135,8 +135,8 @@ impl Part for AddInstances {
         }
     }
 
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
-        (button == "Add" && self.adds > 0).then(|| format!("Add {}", self.adds))
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
+        (button == "Add" && self.adds > 0).then(|| glyphcraft_kit::fill!("Add {adds}", adds = self.adds))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

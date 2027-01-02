@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::color::paint::{colr_glyph_target, inherits_color, sh
 use glyphcraft_kit::engine::color::palette;
 use glyphcraft_kit::engine::model::{Font, Layer, Shape};
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Look, Now, Tool, Value, gap, icons, json, size};
+use glyphcraft_kit::{Ask, Cx, Look, Now, Tool, Value, gap, icons, json, size, unsorted};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Picker, Rgba, hex, paint_swatch, parse};
 use glyphcraft_widgets::fields::Num;
@@ -708,7 +708,7 @@ impl Front {
         };
         let words = |ui: &mut Ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-            words_in(ui, rect, &name, egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
+            words_in(ui, rect, unsorted(&name), egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
         };
         let opacity = |ui: &mut Ui| {
             // A palette color's own opacity counts too: the field shows and sets the shape's share.

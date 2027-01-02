@@ -2,7 +2,7 @@
 
 use egui::{Align2, FontId, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words_in};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::{Drawn, advance, edge, grouped, letter_at, wide};
 
@@ -29,7 +29,7 @@ impl GlyphLine {
         edge(ui, rect, false);
         let inner = rect.shrink2(vec2(gap::m() + 2.0, 0.0));
         let count = grouped(self.count as u64);
-        words_in(ui, inner, &count, FontId::proportional(size::WORDS), look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, inner, unsorted(&count), FontId::proportional(size::WORDS), look.quiet, Align2::RIGHT_CENTER);
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("Glyphs: {count}")));
         let Some(drawn) = drawn else { return };
         let end = inner.right() - wide(ui, &count, Face::Plain, size::WORDS) - gap::l();

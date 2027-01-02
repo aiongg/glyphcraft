@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::{button, words};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size, unsorted};
 use glyphcraft_widgets::blocks::{Tabs, folder_path};
 
 use super::Export;
@@ -96,7 +96,7 @@ impl Export {
                     folder_path(ui, &names, &told, !there, room);
                 } else if tested > 0 {
                     let (rect, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
-                    words(ui, rect, &format!("{tested} test font{} installed", if tested == 1 { "" } else { "s" }), Look::of(ui).quiet);
+                    words(ui, rect, unsorted(format!("{tested} test font{} installed", if tested == 1 { "" } else { "s" })), Look::of(ui).quiet);
                 }
             },
         );

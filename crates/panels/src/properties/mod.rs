@@ -20,7 +20,7 @@ use glyphcraft_kit::engine::model::backgrounds::BACKGROUND_SOURCE;
 use glyphcraft_kit::engine::model::fc_keys::FORM_FOR;
 use glyphcraft_kit::engine::model::{Layer, Path, Shape, nib, node_width, width_points};
 use glyphcraft_kit::letters::{BezPath, fit};
-use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, gap, icons, size};
+use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, all_unsorted, gap, icons, size, unsorted};
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::SEVERAL;
@@ -319,5 +319,5 @@ fn choice(ui: &mut Ui, name: &str, now: Option<usize>, names: &[&str]) -> Option
         names.len()
     });
     let width = ui.available_width().max(size::control());
-    pick(ui, name, shown, &entries, width).filter(|at| *at < names.len() && Some(*at) != now)
+    pick(ui, unsorted(name), shown, &all_unsorted(&entries), width).filter(|at| *at < names.len() && Some(*at) != now)
 }

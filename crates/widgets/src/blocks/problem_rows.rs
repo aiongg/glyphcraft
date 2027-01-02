@@ -3,7 +3,7 @@
 
 use egui::{Align, Align2, FontId, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, button, fresh, words, words_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::{Drawn, Paper, edge, glyph, wide};
 
@@ -111,7 +111,7 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &ProblemRow, drawn: Option<Drawn
     if let Some(label) = one.button {
         let place = Rect::from_min_max(pos2(right - BUTTON, inner.top()), pos2(right, inner.bottom()));
         let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("button", at)).layout(Layout::right_to_left(Align::Center)));
-        if button(&mut cell, label) && fresh(ui) {
+        if button(&mut cell, unsorted(label)) && fresh(ui) {
             hit = Some(ProblemHit::Button(at));
         }
         right = cell.min_rect().left() - gap::m();
@@ -120,10 +120,10 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &ProblemRow, drawn: Option<Drawn
     let mut from = left;
     if !about.is_empty() {
         let own = wide(ui, about, Face::Plain, size::WORDS).min(room.width() * 0.6);
-        words(ui, room.with_max_x(left + own + 1.0), about, look.text);
+        words(ui, room.with_max_x(left + own + 1.0), unsorted(about), look.text);
         from += own + gap::m();
     }
-    words_in(ui, room.with_min_x(from), &one.words, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+    words_in(ui, room.with_min_x(from), unsorted(&one.words), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
     let clicked = response.clicked();
     if !one.full.is_empty() && one.full != one.words {
         response.on_hover_text(&one.full);

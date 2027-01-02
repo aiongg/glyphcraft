@@ -11,7 +11,7 @@ use glyphcraft_kit::dialog::{Button, Dialog, Given};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::cmd::font_view::{font_filters, stored_filters};
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, Room, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Room, Value, gap, json, plain, size, unsorted};
 use glyphcraft_widgets::Beside;
 
 use crate::draw::{Pen, under};
@@ -153,8 +153,14 @@ impl Picker {
         let about = format!("{target:?} {rtl}");
         let fresh_groups = read.get(ui, cx, &about, move |session| groups(session, target, rtl));
         let buttons = vec![Button::cancel(), Button::action("Add").ready(!self.ticked.is_empty() || !self.chosen.is_empty())];
-        let dialog =
-            Dialog { key: "contextual-glyphs", title: self.title.clone(), question: false, aside: false, room: Room::Size([760.0, 580.0]), buttons };
+        let dialog = Dialog {
+            key: "contextual-glyphs",
+            title: unsorted(self.title.clone()),
+            question: false,
+            aside: false,
+            room: Room::Size([760.0, 580.0]),
+            buttons,
+        };
         let empty = Rc::new(Ok(Vec::new()));
         let found = fresh_groups.or_else(|| read.last(cx)).unwrap_or(empty);
         let all: &[GroupRow] = found.as_ref().as_ref().map_or(&[], Vec::as_slice);
@@ -209,7 +215,7 @@ impl Picker {
         let count = self.picked(cx, all);
         let glyphs: usize = count.iter().filter(|m| !m.is_edge()).map(|m| m.count).sum();
         let edges = count.iter().filter(|m| m.is_edge()).map(|m| format!(", {}", m.group)).collect::<String>();
-        words_in(ui, foot, &format!("{glyphs} glyphs{edges}"), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, foot, unsorted(format!("{glyphs} glyphs{edges}")), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
     }
 
     fn groups_at_left(&mut self, ui: &mut Ui, all: &[GroupRow], pen: Pen<'_>) {
@@ -253,7 +259,7 @@ impl Picker {
             Rect::from_center_size(pos2(rect.left() + gap::xs() + size::control() / 2.0, rect.center().y), vec2(size::control(), size::control()));
         let mut turned = can && response.clicked();
         ui.scope_builder(UiBuilder::new().max_rect(tick).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-            ui.add_enabled_ui(can, |ui| turned |= check_box(ui, label, on).is_some());
+            ui.add_enabled_ui(can, |ui| turned |= check_box(ui, unsorted(label), on).is_some());
         });
         // The edge of a word: a line beside the letters, on the side where it stands.
         if let Some(side) = match key {
@@ -270,9 +276,16 @@ impl Picker {
             pen.glyph(ui, Rect::from_min_size(pos2(rect.left() + 32.0, rect.top()), vec2(26.0, size::row(ROW))), sample, 20.0, look.ink);
         }
         let name = Rect::from_min_max(pos2(rect.left() + 64.0, rect.top()), pos2(rect.right() - 36.0, rect.bottom()));
-        words_in(ui, name, label, FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
+        words_in(ui, name, unsorted(label), FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
         if let Some(count) = count {
-            words_in(ui, rect.shrink2(vec2(gap::s(), 0.0)), &count.to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+            words_in(
+                ui,
+                rect.shrink2(vec2(gap::s(), 0.0)),
+                unsorted(&count.to_string()),
+                FontId::proportional(size::SMALL),
+                look.quiet,
+                Align2::RIGHT_CENTER,
+            );
         }
         if turned && fresh(ui) && !self.ticked.remove(key) {
             self.ticked.insert(key.to_owned());
@@ -472,7 +485,7 @@ impl One {
 fn heading(ui: &mut Ui, name: &str) {
     let color = Look::of(ui).text;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::hover());
-    words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), name, FontId::proportional(size::SMALL), color, Align2::LEFT_CENTER);
+    words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), unsorted(name), FontId::proportional(size::SMALL), color, Align2::LEFT_CENTER);
 }
 
 fn key_of(group: &Group) -> String {

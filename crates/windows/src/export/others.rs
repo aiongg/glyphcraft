@@ -2,7 +2,7 @@
 
 use egui::{Align, Layout, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{number, pick, words};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, json, plain, size, unsorted};
 use glyphcraft_widgets::blocks::{Drawn, GlyphLine, Tabs};
 
 use super::choices::{METRICS, PICTURES, PNG};
@@ -17,7 +17,7 @@ fn row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         let (rect, _) = ui.allocate_exact_size(vec2(NAMES, size::control()), Sense::hover());
-        words(ui, rect, name, Look::of(ui).text);
+        words(ui, rect, unsorted(name), Look::of(ui).text);
         ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::top_down(Align::Min), add);
     });
     ui.add_space(gap::m());
@@ -36,7 +36,7 @@ fn master(ui: &mut Ui, cx: &Cx<'_>) {
     row(ui, "Master", |ui| {
         let names: Vec<String> = font.masters.iter().map(|master| master.name.clone()).collect();
         let now = font.masters.iter().position(|master| cx.master() == Some(master.id.as_str())).unwrap_or(0);
-        if let Some(id) = pick(ui, "Master", now, &names, MASTER).and_then(|at| font.masters.get(at)).map(|master| master.id.clone()) {
+        if let Some(id) = pick(ui, "Master", now, &all_unsorted(&names), MASTER).and_then(|at| font.masters.get(at)).map(|master| master.id.clone()) {
             cx.desk(move |desk, stand| desk.show_master(stand, &id));
         }
     });
@@ -118,7 +118,7 @@ impl Export {
             row(ui, "", |ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
                 let s = if replaced == 1 { "" } else { "s" };
-                words(ui, rect, &format!("Replaces {replaced} file{s} in this folder"), Look::of(ui).text);
+                words(ui, rect, unsorted(format!("Replaces {replaced} file{s} in this folder")), Look::of(ui).text);
             });
         }
         // The distance to the buttons is that of every page.

@@ -10,7 +10,7 @@ use craft::ui::text::TextField;
 use egui::{FontId, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button_if, icon_button, pick, words_in};
 use glyphcraft_kit::menu::{menu_button, menu_check};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::Asked;
 
 use crate::code::{Code, byte_of};
@@ -104,7 +104,7 @@ impl Find {
                     }
                 }
             });
-            if let Some(scope) = pick(ui, "Find in", usize::from(self.all), &["This Entry".to_owned(), "All Entries".to_owned()], SCOPE) {
+            if let Some(scope) = pick(ui, "Find in", usize::from(self.all), &["This Entry", "All Entries"], SCOPE) {
                 self.all = scope == 1;
             }
             let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
@@ -116,7 +116,7 @@ impl Find {
                 (_, None, all) => all.to_string(),
             };
             let ink = if refused.is_some() { look.bad } else { look.quiet };
-            words_in(ui, place, refused.as_deref().unwrap_or(&count), FontId::proportional(size::SMALL), ink, egui::Align2::LEFT_CENTER);
+            words_in(ui, place, unsorted(refused.as_deref().unwrap_or(&count)), FontId::proportional(size::SMALL), ink, egui::Align2::LEFT_CENTER);
         });
         ui.horizontal(|ui| {
             field(ui, "Replace with", &mut self.replacement, false);

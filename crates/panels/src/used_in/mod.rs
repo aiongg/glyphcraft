@@ -18,7 +18,7 @@ use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::review::Review;
 use glyphcraft_kit::engine::model::{Font, Shape, ShapeId};
 use glyphcraft_kit::state::Link;
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::Asked;
 
 use crate::dimensions::open;
@@ -272,9 +272,9 @@ impl UsedIn {
         // As wide as its digits: the rest is for the name.
         let wide = ui.painter().layout_no_wrap(count.clone(), FontId::proportional(size::SMALL), look.quiet).size().x;
         let number = Rect::from_min_max(pos2(right - wide - gap::xs(), rect.top()), pos2(right, rect.bottom()));
-        words_in(ui, number, &count, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, number, unsorted(&count), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         let name = Rect::from_min_max(pos2(picture.right() + gap::s(), rect.top()), pos2(number.left(), rect.bottom()));
-        words_in(ui, name, base, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+        words_in(ui, name, unsorted(base), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
         ui.add_space(gap::s());
     }
 }
@@ -340,7 +340,7 @@ fn list(ui: &mut Ui, cx: &Cx<'_>, draws: &Draws, cells: &[Cell], elsewhere: &[Ce
             let rect = Rect::from_min_size(all.min + vec2(0.0, first), vec2(width, heading));
             let count = elsewhere.len().to_string();
             words_in(ui, rect, "In another place", FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-            words_in(ui, rect, &count, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+            words_in(ui, rect, unsorted(&count), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         }
         match clicked.filter(|_| fresh(ui)) {
             Some(cell::Did::Open(name)) => open(cx, name),

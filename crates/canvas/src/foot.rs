@@ -4,7 +4,7 @@ use egui::{Align, Layout, Rect, UiBuilder, vec2};
 use glyphcraft_kit::controls::{icon_toggle, pick};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::Camera;
-use glyphcraft_kit::{Cx, Direction, Ui, gap, json};
+use glyphcraft_kit::{Cx, Direction, Ui, all_unsorted, gap, json};
 use glyphcraft_widgets::asked;
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::pixels;
@@ -66,7 +66,7 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     let ways = [Direction::Automatic, Direction::LeftToRight, Direction::RightToLeft, Direction::TopToBottom];
     let now = cx.tab().and_then(|tab| ways.iter().position(|way| *way == tab.direction)).unwrap_or(0);
     let names = ["Automatic", "Left to Right", "Right to Left", "Top to Bottom"].map(str::to_owned);
-    if let Some(way) = pick(&mut row, "Direction", now, &names, DIRECTION * share).and_then(|at| ways.get(at)).copied() {
+    if let Some(way) = pick(&mut row, "Direction", now, &all_unsorted(&names), DIRECTION * share).and_then(|at| ways.get(at)).copied() {
         cx.change_tab(move |tab| tab.direction = way);
     }
     boxes(&mut row, page);

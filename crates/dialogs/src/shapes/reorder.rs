@@ -2,7 +2,7 @@
 
 use egui::Layout;
 use glyphcraft_kit::letters::BezPath;
-use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Front, Label, Look, Part, Room, RowDef, RowState, Ui, Value, gap, icons, json, plain, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::asked::Asked;
@@ -173,7 +173,7 @@ impl Reorder {
 }
 
 impl Part for Reorder {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         // How many columns there will be decides how wide the dialog is.
         if self.wide == 0.0 {
             let glyph = letters(cx).into_iter().next();

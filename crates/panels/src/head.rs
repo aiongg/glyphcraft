@@ -3,7 +3,7 @@
 
 use egui::{Align, Layout, Rect, Sense, StrokeKind, pos2, vec2};
 use glyphcraft_kit::controls::{Face, icon_toggle, words_as};
-use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
+use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size, unsorted};
 
 /// The side of the picture's paper.
 pub const HIGH: f32 = 34.0;
@@ -41,7 +41,7 @@ impl<'a> Head<'a> {
             let button = if self.finds.is_some() { size::control() + gap::s() } else { 0.0 };
             let (place, response) = ui.allocate_exact_size(vec2((ui.available_width() - button).max(1.0), size::control()), Sense::hover());
             let (face, color) = if self.apart { (Face::Italic, look.apart) } else { (Face::Plain, look.text) };
-            words_as(ui, place, self.name, face, color);
+            words_as(ui, place, unsorted(self.name), face, color);
             response.on_hover_text(self.name);
             self.finds.is_some_and(|on| icon_toggle(ui, "search", "Similar Glyphs", on))
         })

@@ -12,7 +12,7 @@ use glyphcraft_geom::{Affine, Shape as _};
 use glyphcraft_kit::controls::{Face, fresh, words_in};
 use glyphcraft_kit::fill::nonzero;
 use glyphcraft_kit::letters::flatten;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, own, size, unsorted};
 
 use super::pick_list::{BOX, tick};
 use super::side_mark::side_mark;
@@ -386,7 +386,7 @@ impl<'a> LetterOverlay<'a> {
         if self.cards.is_empty() {
             if !self.empty.is_empty() {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::OVERLAY_ROW), Sense::hover());
-                words_in(ui, rect, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
+                words_in(ui, rect, unsorted(self.empty), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
             }
             return None;
         }
@@ -527,7 +527,7 @@ impl Row<'_> {
         let box_at = pos2(first.left() + gap::m() + BOX / 2.0, first.center().y);
         tick(ui, Rect::from_center_size(box_at, vec2(BOX, BOX)), card.on, false);
         let words = Rect::from_min_size(pos2(first.left() + gap::m() + BOX + gap::m(), first.top()), vec2(name, first.height()));
-        words_in(ui, words, &format!("@{}", card.name), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
+        words_in(ui, words, own(format!("@{}", card.name)), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
 
         let right = card.left;
         let edge = if right { Edge::Right } else { Edge::Left };

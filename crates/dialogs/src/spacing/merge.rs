@@ -2,7 +2,7 @@
 
 use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, plain};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, members};
 use glyphcraft_widgets::blocks::{Drawn, Joined};
 use glyphcraft_widgets::{Beside, form};
@@ -41,10 +41,10 @@ fn found(session: &mut Session, params: &Value) -> Result<Value, String> {
 }
 
 impl Part for Merge {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         let question = cx.stand.question.as_ref().filter(|question| question.command == COMMAND)?;
         let word = |key: &str| question.params[key].as_str().unwrap_or_default();
-        Some(format!("Merge @{} into @{}?", word("from"), word("into")))
+        Some(glyphcraft_kit::fill!("Merge @{word} into @{word_2}?", word = word("from"), word_2 = word("into")))
     }
 
     fn room(&self) -> Room {

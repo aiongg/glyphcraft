@@ -7,7 +7,7 @@ use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_kit::cx::FULL_SCREEN;
 use glyphcraft_kit::list::{self, Kind};
-use glyphcraft_kit::{Cx, RowState, handbook};
+use glyphcraft_kit::{Cx, RowState, handbook, ours, told};
 use std::path::{Path, PathBuf};
 
 use crate::apart;
@@ -59,6 +59,64 @@ pub fn refresh(app: &mut App) {
     if *app.window.menu != bar {
         app.window.menu = Tracked::new(bar);
     }
+    let mut shown = (*app.window.menu).clone();
+    for menu in &mut shown.menus {
+        menu.title = ours(menu.title.as_str()).shown().to_owned().into();
+        menu.children = in_language_of_window(std::mem::take(&mut menu.children));
+    }
+    if *app.window.menu_shown != shown {
+        app.window.menu_shown = Tracked::new(shown);
+    }
+}
+
+/// Rows whose label is a name somebody gave: a font, a file or a workspace.
+const NAMED: [&str; 4] = [rows::OPEN_FONT, rows::OPEN_RECENT, rows::OWN_WORKSPACE, rows::DELETE_OWN];
+
+/// The label of a row, which may name a step or a filter at its end: `Undo Add Node`, `Rerun: Offset Curve`.
+fn label_in_language(id: &str, label: &str) -> String {
+    for (row, start) in [(rows::UNDO, "Undo "), (rows::REDO, "Redo ")] {
+        let whole = ours(label);
+        if let Some(step) = label.strip_prefix(start).filter(|_| id == row && whole.shown() == label) {
+            let step = ours(step);
+            return if row == rows::UNDO { glyphcraft_kit::fill!("Undo {step}", step) } else { glyphcraft_kit::fill!("Redo {step}", step) }
+                .shown()
+                .to_owned();
+        }
+    }
+    match label.split_once(": ") {
+        Some((row, name)) => format!("{}: {}", ours(row), ours(name)),
+        None => ours(label).shown().to_owned(),
+    }
+}
+
+/// Rows of the menu bar as they are drawn. [`bar`] makes them in English, by which the rows are found.
+pub fn in_language_of_window(nodes: Vec<Node>) -> Vec<Node> {
+    if glyphcraft_kit::tongue::with(glyphcraft_kit::tongue::Tongue::is_english) {
+        return nodes;
+    }
+    let row = |mut item: Item| {
+        let id = item.command.id.to_string();
+        if !NAMED.iter().any(|named| id.starts_with(named)) {
+            item.label = label_in_language(&id, &item.label).into();
+        }
+        item.disabled_reason = item.disabled_reason.map(|why| told(&why).into());
+        Node::Item(item)
+    };
+    nodes
+        .into_iter()
+        .map(|node| match node {
+            Node::Item(item) => row(item),
+            Node::Submenu { .. } => {
+                let mut node = node;
+                if let Node::Submenu { label, children, .. } = &mut node {
+                    *label = ours(label.as_str()).shown().to_owned().into();
+                    *children = in_language_of_window(std::mem::take(children));
+                }
+                node
+            }
+            node => node,
+        })
+        .collect()
 }
 
 /// The menus as a Mac or another system has them.

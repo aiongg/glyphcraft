@@ -9,7 +9,7 @@ use craft::ui::popover::Popover;
 use egui::{Pos2, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, check, icon_button, pick, words};
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, json, size, unsorted};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::{Line, Num, SEVERAL};
 
@@ -95,7 +95,7 @@ impl Values {
             let (place, response) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
             let text = if shown.is_none() { SEVERAL.to_owned() } else { in_words(kind, font, shown.unwrap_or(&Value::Null), editor.as_deref()) };
             let ink = Look::of(ui).text;
-            words(ui, place, &text, ink);
+            words(ui, place, unsorted(&text), ink);
             if ui.painter().layout_no_wrap(text.clone(), egui::FontId::proportional(size::WORDS), ink).size().x > place.width() {
                 response.on_hover_text(text);
             }
@@ -200,7 +200,7 @@ fn fields(ui: &mut Ui, editor: &Value) -> Option<Value> {
             let on: Vec<&Value> = items(editor, "entries").filter(|entry| ticked(entry)).filter_map(|entry| entry.get("value")).collect();
             let mut changed = None;
             for entry in items(editor, "entries") {
-                if let Some(now) = check(ui, text(entry, "label"), ticked(entry)) {
+                if let Some(now) = check(ui, unsorted(text(entry, "label")), ticked(entry)) {
                     changed = Some(json!({"checked": on, "kept": kept, "toggle": {"value": entry.get("value"), "checked": now}}));
                 }
             }
@@ -213,7 +213,9 @@ fn fields(ui: &mut Ui, editor: &Value) -> Option<Value> {
                 let choices: Vec<String> = items(digit, "choices").map(|choice| text(choice, "label").to_owned()).collect();
                 let now = digits.get(at).copied().unwrap_or(0) as usize;
                 line(ui, at, text(digit, "label"), |ui| {
-                    if let (Some(chosen), Some(digit)) = (pick(ui, text(digit, "label"), now, &choices, 260.0), digits.get_mut(at)) {
+                    if let (Some(chosen), Some(digit)) =
+                        (pick(ui, unsorted(text(digit, "label")), now, &all_unsorted(&choices), 260.0), digits.get_mut(at))
+                    {
                         (*digit, changed) = (chosen as u64, true);
                     }
                 });
@@ -243,15 +245,15 @@ fn table(ui: &mut Ui, editor: &Value) -> Option<Value> {
                     let (key, label) = (text(column, "key"), text(column, "label"));
                     let now = cell(row, key);
                     let new = match text(column, "kind") {
-                        "flag" => check(ui, label, now == "true").map(|on| json!(on)),
+                        "flag" => check(ui, unsorted(label), now == "true").map(|on| json!(on)),
                         "menu" => {
                             let choices: Vec<String> = items(column, "choices").filter_map(|choice| Some(choice.as_str()?.to_owned())).collect();
                             let at = choices.iter().position(|choice| *choice == now).unwrap_or(0);
-                            pick(ui, label, at, &choices, 90.0).and_then(|at| choices.get(at).map(|choice| json!(choice)))
+                            pick(ui, unsorted(label), at, &all_unsorted(&choices), 90.0).and_then(|at| choices.get(at).map(|choice| json!(choice)))
                         }
                         "number" => {
                             let (place, _) = ui.allocate_exact_size(vec2(64.0, size::control()), Sense::hover());
-                            words(ui, place, label, Look::of(ui).quiet);
+                            words(ui, place, unsorted(label), Look::of(ui).quiet);
                             Num::new(label, now.parse().unwrap_or(0.0)).show(ui, NUMBER).map(|number| json!(number.round() as i64))
                         }
                         _ => {
@@ -385,7 +387,7 @@ fn line(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, name: &str, add
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap::s();
             let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::control()), Sense::hover());
-            words(ui, place, name, Look::of(ui).quiet);
+            words(ui, place, unsorted(name), Look::of(ui).quiet);
             add(ui);
         });
     });

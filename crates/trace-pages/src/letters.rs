@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use egui::{Align2, Color32, ColorImage, CursorIcon, FontId, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::{Face, words_as_in, words_in};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 use glyphcraft_scan::Picture;
 use glyphcraft_scan::reading::Place;
 use glyphcraft_scan::scripts::Script;
@@ -136,9 +136,9 @@ impl Letters {
         let count = state.examples.get(name).map_or(0, Vec::len);
         let left = place.left() + gap::l() - 2.0;
         let letter = Rect::from_min_size(pos2(left, place.top() + 20.0), vec2(CELLS - gap::l(), 22.0));
-        words_in(ui, letter, name, FontId::proportional(18.0), look.text, Align2::LEFT_CENTER);
+        words_in(ui, letter, unsorted(name), FontId::proportional(18.0), look.text, Align2::LEFT_CENTER);
         let below = Rect::from_min_size(pos2(left, letter.bottom()), vec2(CELLS - gap::l(), 16.0));
-        words_in(ui, below, &count.to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, below, unsorted(&count.to_string()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         let Some(row) = self.rows.row(name).map(std::sync::Arc::clone) else {
             turning(ui, pos2(place.left() + CELLS + CELL / 2.0, place.center().y));
             return None;
@@ -190,7 +190,7 @@ impl Letters {
                     }
                     if is_taken && several {
                         let corner = Rect::from_min_max(rect.min, pos2(rect.right() - 5.0, rect.top() + 18.0));
-                        words_as_in(ui, corner, &number.to_string(), Face::Bold, 10.0, look.hold, Align2::RIGHT_CENTER);
+                        words_as_in(ui, corner, unsorted(&number.to_string()), Face::Bold, 10.0, look.hold, Align2::RIGHT_CENTER);
                     }
                     rect
                 };

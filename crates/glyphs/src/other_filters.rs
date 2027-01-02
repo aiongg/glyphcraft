@@ -5,7 +5,7 @@ use std::sync::Arc;
 use egui::Id;
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, font_filters};
 use glyphcraft_kit::menu::{menu_row, submenu};
-use glyphcraft_kit::{Cx, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Ui, Value, json, plain, unsorted};
 use glyphcraft_widgets::Asked;
 
 pub const LABEL: &str = "Copy from Other Font";
@@ -50,13 +50,13 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, asked: &Asked) {
         }
         for (at, (title, filters)) in fonts.iter().enumerate() {
             ui.push_id(at, |ui| {
-                submenu(ui, title, |ui| {
+                submenu(ui, unsorted(title), |ui| {
                     if filters.len() > 1 && menu_row(ui, "All Filters", true) {
                         copy(cx, filters.clone());
                         asked.forget();
                     }
                     for filter in filters {
-                        if menu_row(ui, text(filter, "name"), true) {
+                        if menu_row(ui, unsorted(text(filter, "name")), true) {
                             copy(cx, vec![filter.clone()]);
                             asked.forget();
                         }

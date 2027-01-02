@@ -4,7 +4,7 @@ use egui::{Align2, Color32, FontId, Key as Press, Modifiers, Rect, ScrollArea, U
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, fresh, icon_button, keys_free, list_row, words_as, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use crate::change::Key;
 use crate::draw::{Pen, under};
@@ -68,7 +68,7 @@ impl List {
         if fold.clicked() && fresh(ui) {
             self.folded = !self.folded;
         }
-        words_in(ui, count, &rows.len().to_string(), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, count, unsorted(&rows.len().to_string()), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
         let plus = Rect::from_center_size(pos2(inner.right() - size::control() / 2.0, inner.center().y), vec2(size::control(), size::control()));
         ui.scope_builder(UiBuilder::new().max_rect(plus), |ui| {
             if icon_button(ui, "plus", "New Rule", true) && fresh(ui) {
@@ -181,7 +181,7 @@ impl List {
         // Beside the picture; on the line of the name while there is nothing to picture.
         let middle = if letters.is_empty() { name.center().y } else { place.top() + 26.0 };
         let number = Rect::from_center_size(pos2(place.left() + 10.0, middle), vec2(20.0, 16.0));
-        words_in(ui, number, &(at + 1).to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, number, unsorted(&(at + 1).to_string()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         pen.row(ui, picture, &letters, EM);
         let mut did = None;
         match &mut self.renaming {
@@ -197,7 +197,7 @@ impl List {
             },
             _ => {
                 let color = if rule.active { look.text } else { look.quiet };
-                words_in(ui, name, title, FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
+                words_in(ui, name, unsorted(title), FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
             }
         }
         let sign = pos2(place.right() - size::ICON / 2.0, place.center().y - gap::xs());

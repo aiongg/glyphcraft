@@ -6,7 +6,7 @@ use std::sync::Arc;
 use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, own, size};
 
 const HIGH: f32 = 50.0;
 /// The em of the letters, in points.
@@ -189,7 +189,7 @@ fn turn(ui: &mut Ui, more: Option<usize>) -> bool {
     ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     let told = more.map_or_else(|| "Show one line".to_owned(), |more| format!("{more} more"));
     match more {
-        Some(more) => words_in(ui, rect, &format!("+{more}"), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER),
+        Some(more) => words_in(ui, rect, own(format!("+{more}")), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER),
         None => icons::paint(ui.painter(), rect.center(), "chevron-up", size::ICON, look.quiet),
     }
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &told));

@@ -4,7 +4,7 @@ use egui::{Align, Align2, FontId, Key as Press, Layout, Rect, Sense, Ui, UiBuild
 use glyphcraft_canvas::lone::{LEAST, MOST};
 use glyphcraft_kit::controls::{button_if, check, icon_button, pick, words_in};
 use glyphcraft_kit::engine::model::metric;
-use glyphcraft_kit::{Cx, Look, Tool, gap, icons, size};
+use glyphcraft_kit::{Cx, Look, Tool, all_unsorted, gap, icons, size, unsorted};
 use glyphcraft_scan::Kind;
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::traced_numbers::{CORNERS, FIELD, LEVEL, OFFSET, Shared, Shows, TIDY, TOLERANCE, UPRIGHT};
@@ -134,10 +134,10 @@ impl Part {
             let words = format!("{} of {all}", self.board.selected(&self.drawings).len());
             let from = ui.cursor().left();
             let place = Rect::from_min_max(pos2(from, foot.top()), pos2(from + 80.0, foot.bottom()));
-            words_in(ui, place, &words, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+            words_in(ui, place, unsorted(&words), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
             if let Some(said) = &self.said {
                 let place = Rect::from_min_max(pos2(from + 88.0, foot.top()), pos2(inner.right() - 160.0, foot.bottom()));
-                words_in(ui, place, said, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+                words_in(ui, place, unsorted(said), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
             }
         });
         ui.scope_builder(UiBuilder::new().max_rect(inner).id_salt("board.zoom").layout(Layout::right_to_left(Align::Center)), |ui| {
@@ -191,7 +191,7 @@ impl Part {
         let whose = format!("{:?}", selected.iter().take(40).collect::<Vec<_>>());
         for (what, number, now) in rows {
             let ink = if enabled { look.text } else { look.quiet.gamma_multiply(0.6) };
-            words_in(ui, row(top), number.label, words.clone(), ink, Align2::LEFT_CENTER);
+            words_in(ui, row(top), unsorted(number.label), words.clone(), ink, Align2::LEFT_CENTER);
             let place = UiBuilder::new().max_rect(field(top)).id_salt(number.name).layout(Layout::left_to_right(Align::Center));
             ui.scope_builder(place, |ui| {
                 if let Some(value) = number.show(ui, now, &Shows { enabled, live: false, of: &whose, width: FIELD, cursor: None }) {
@@ -231,7 +231,7 @@ impl Part {
         top += size::row(ROW) + 3.0;
         let ticked = |ui: &mut Ui, top: f32, label: &str, on: bool| {
             ui.scope_builder(UiBuilder::new().max_rect(row(top)).id_salt(label).layout(Layout::left_to_right(Align::Center)), |ui| {
-                check(ui, label, on)
+                check(ui, unsorted(label), on)
             })
             .inner
         };
@@ -255,7 +255,7 @@ impl Part {
         let names: Vec<String> = masters.iter().map(|master| master.name.clone()).collect();
         let now = master(cx, next).and_then(|own| masters.iter().position(|master| master.id == own)).unwrap_or(0);
         ui.scope_builder(UiBuilder::new().max_rect(row(top).with_min_x(right.right() - 118.0)).id_salt("master"), |ui| {
-            if let Some(master) = pick(ui, "Master", now, &names, 118.0).and_then(|at| masters.get(at)) {
+            if let Some(master) = pick(ui, "Master", now, &all_unsorted(&names), 118.0).and_then(|at| masters.get(at)) {
                 next.master = Some(master.id.clone());
                 changed = Some("Master");
             }
@@ -265,7 +265,7 @@ impl Part {
         let names = Existing::ALL.map(|(_, name, _)| name.to_owned());
         let now = Existing::ALL.iter().position(|(own, ..)| *own == next.existing).unwrap_or(0);
         ui.scope_builder(UiBuilder::new().max_rect(row(top).with_min_x(right.right() - 102.0)).id_salt("existing"), |ui| {
-            if let Some((existing, ..)) = pick(ui, "Existing glyphs", now, &names, 102.0).and_then(|at| Existing::ALL.get(at)) {
+            if let Some((existing, ..)) = pick(ui, "Existing glyphs", now, &all_unsorted(&names), 102.0).and_then(|at| Existing::ALL.get(at)) {
                 next.existing = *existing;
                 changed = Some("Existing glyphs");
             }

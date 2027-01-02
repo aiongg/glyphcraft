@@ -9,7 +9,7 @@ use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Part, Room, Value, json, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Value, json, size};
 use glyphcraft_widgets::blocks::{Cell, CellGrid, Drawn, grouped};
 
 use crate::sheet::warnings;
@@ -86,7 +86,7 @@ impl OtherGlyphs {
 }
 
 impl Part for OtherGlyphs {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         if let Some(question) = cx.stand.question.as_ref().filter(|question| question.command == COMMAND && self.about.is_none()) {
             self.about = Some(question.params.clone());
             let font = question.params.get("font").and_then(Value::as_u64).unwrap_or_default();
@@ -96,7 +96,7 @@ impl Part for OtherGlyphs {
                 None
             });
         }
-        self.text("title").map(|title| format!("Add Glyphs from {title}"))
+        self.text("title").map(|title| glyphcraft_kit::fill!("Add Glyphs from {title}", title))
     }
 
     fn room(&self) -> Room {
@@ -119,9 +119,9 @@ impl Part for OtherGlyphs {
     }
 
     /// The button says how many come in.
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
         let count = self.found.borrow().cells.count();
-        (button == "Add" && count > 0).then(|| format!("Add {}", grouped(count as u64)))
+        (button == "Add" && count > 0).then(|| glyphcraft_kit::fill!("Add {count}", count = grouped(count as u64)))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

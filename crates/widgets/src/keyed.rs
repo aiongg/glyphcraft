@@ -10,7 +10,7 @@ use glyphcraft_geom::Several;
 use glyphcraft_kit::field::{self, Holds, INSET};
 use glyphcraft_kit::scrub::{self, Count, Drag};
 use glyphcraft_kit::several;
-use glyphcraft_kit::{Now, Value, gap, size};
+use glyphcraft_kit::{Now, Value, gap, size, unsorted};
 
 use crate::fields::{EXACT, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};
 
@@ -126,7 +126,7 @@ impl Keyed {
         let shown = held.as_ref().unwrap_or(if rest.edited(ui) { &exact } else { &short });
         let tip = match &self.message {
             Some(message) => format!("{name}: {message}"),
-            None if self.mixed => self.range.map_or_else(|| format!("{name}: {SEVERAL}"), |range| several::hint(name, range, EXACT, "")),
+            None if self.mixed => self.range.map_or_else(|| format!("{name}: {SEVERAL}"), |range| several::hint(unsorted(name), range, EXACT, "")),
             None if self.now.key.is_some() || self.now.derived || short != exact => format!("{name}: {exact}"),
             None => name.to_owned(),
         };

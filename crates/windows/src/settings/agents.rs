@@ -6,7 +6,7 @@ use std::path::Path;
 use egui::{CornerRadius, RichText, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::agents::{self, Change, Closed, Shown};
 use glyphcraft_kit::controls::{button, check, pick, words};
-use glyphcraft_kit::{Cx, Look, gap, icons, size};
+use glyphcraft_kit::{Cx, Look, all_unsorted, gap, icons, size, unsorted};
 
 use super::{NAMES, row};
 
@@ -52,7 +52,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
     row(ui, "App Closed", size::control(), |ui| {
         let now = CLOSED.iter().position(|(_, choice)| *choice == shown.closed).unwrap_or(0);
         let names = CLOSED.map(|(name, _)| name.to_owned());
-        if let Some((_, choice)) = pick(ui, "App Closed", now, &names, ui.available_width().min(LIST)).and_then(|at| CLOSED.get(at)) {
+        if let Some((_, choice)) = pick(ui, "App Closed", now, &all_unsorted(&names), ui.available_width().min(LIST)).and_then(|at| CLOSED.get(at)) {
             agents::post(&ctx, Change::Closed(*choice));
         }
     });
@@ -74,7 +74,7 @@ fn folder(ui: &mut Ui, shown: &Shown, wide: f32) {
     let mark = pos2(rect.left() + gap::s() + size::ICON / 2.0, rect.center().y);
     icons::paint(ui.painter(), mark, "folder", size::ICON, look.icon);
     let room = egui::Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::s(), rect.top()), pos2(rect.right() - gap::s(), rect.bottom()));
-    words(ui, room, &name, look.text);
+    words(ui, room, unsorted(&name), look.text);
     if let Some(path) = &shown.folder {
         response.on_hover_text(path.display().to_string());
     }

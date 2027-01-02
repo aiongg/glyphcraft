@@ -5,7 +5,7 @@ use egui::{Align, FontId, Layout, Rect, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_glyphquery::closeness;
 use glyphcraft_kit::controls::{button, name_in, words_in};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, plain, size, unsorted};
 
 use crate::Asked;
 use crate::name_field::picture;
@@ -71,7 +71,7 @@ impl Offer {
             found = list("results").cloned().unwrap_or_default();
         }
         let (false, Some((doc, master))) = (found.is_empty(), cx.doc().zip(cx.master())) else {
-            words_in(ui, line(room.top()), nothing, FontId::proportional(size::WORDS), look.quiet, egui::Align2::CENTER_CENTER);
+            words_in(ui, line(room.top()), unsorted(nothing), FontId::proportional(size::WORDS), look.quiet, egui::Align2::CENTER_CENTER);
             return None;
         };
         let in_font = |glyph: &Value| glyph.get("inFont").and_then(Value::as_bool) == Some(true);
@@ -96,7 +96,7 @@ impl Offer {
                 Rect::from_min_max(pos2(square.right() + gap::s(), row.top() + 4.0), pos2(row.right() - BUTTON - gap::xs(), row.bottom() - 4.0));
             let (upper, lower) = words.split_top_bottom_at_y(words.center().y);
             name_in(ui, upper, name, FontId::proportional(size::WORDS), look.text, egui::Align2::LEFT_CENTER);
-            words_in(ui, lower, said("what"), FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);
+            words_in(ui, lower, unsorted(said("what")), FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);
             response.on_hover_text([name, said("what")].join("\n"));
             let end = Rect::from_min_max(pos2(row.right() - BUTTON, row.top()), row.max);
             let mut end = ui.new_child(UiBuilder::new().max_rect(end).layout(Layout::right_to_left(Align::Center)).id_salt(("offer.button", at)));
@@ -108,7 +108,7 @@ impl Offer {
         if there.len() > found.iter().take(MOST).filter(|glyph| in_font(glyph)).count() {
             let foot = line(top + gap::s());
             let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).layout(Layout::top_down(Align::Center)).id_salt("offer.all"));
-            return if button(&mut foot, &format!("Show All {}", there.len())) { Some(Taken::All) } else { taken };
+            return if button(&mut foot, glyphcraft_kit::fill!("Show All {there}", there = there.len())) { Some(Taken::All) } else { taken };
         }
         let total = answer.as_ref().and_then(|answer| answer.get("total")).and_then(Value::as_u64).unwrap_or(0);
         if found.len() > MOST || (list("typed").is_none() && total > MOST as u64) {

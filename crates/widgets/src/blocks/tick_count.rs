@@ -2,7 +2,7 @@
 
 use egui::{Align, Align2, FontId, Layout, Role, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use glyphcraft_kit::controls::{check, fresh, words_in};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::grouped;
 
@@ -32,14 +32,14 @@ impl<'a> TickCount<'a> {
     pub fn show(self, ui: &mut Ui, after: impl FnOnce(&mut Ui)) -> Option<bool> {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
         let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(self.name).layout(Layout::left_to_right(Align::Center)));
-        let turned = check(&mut row, self.name, self.on).filter(|_| fresh(ui));
+        let turned = check(&mut row, unsorted(self.name), self.on).filter(|_| fresh(ui));
         row.add_space(gap::s());
         after(&mut row);
         if let Some(count) = self.count {
             let look = Look::of(ui);
             let words = grouped(count);
             let place = rect.with_min_x(rect.right() - size::CODE);
-            words_in(ui, place, &words, FontId::proportional(size::WORDS), look.quiet, Align2::RIGHT_CENTER);
+            words_in(ui, place, unsorted(&words), FontId::proportional(size::WORDS), look.quiet, Align2::RIGHT_CENTER);
             let response = ui.interact(place, ui.scope_id().with(("count", self.name)), Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}: {words}", self.name)));
             if !self.hint.is_empty() {

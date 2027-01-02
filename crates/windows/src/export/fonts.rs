@@ -6,7 +6,7 @@ use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Layout, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::{Face, check, check_box, pick, words, words_as};
 use glyphcraft_kit::engine::model::{Font, cid};
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, icons, json, size, unsorted};
 use glyphcraft_widgets::blocks::{OptionPicture, StyleRow, StyleRows, Tabs};
 use glyphcraft_widgets::code_place::show_exports;
 use glyphcraft_widgets::files_in::is_icon_set;
@@ -46,17 +46,17 @@ fn heading(ui: &mut Ui, name: &str, count: usize, on: Option<bool>, end: impl Fn
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(gap::m());
         if let Some(on) = on {
-            turned = check_box(ui, name, on);
+            turned = check_box(ui, unsorted(name), on);
             ui.add_space(gap::s());
         }
         let look = Look::of(ui);
         let bold = glyphcraft_kit::controls::font_as(ui, Face::Bold, size::WORDS);
         let width = ui.painter().layout_no_wrap(name.to_owned(), bold, look.text).size().x.ceil() + 1.0;
         let (rect, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
-        words_as(ui, rect, name, Face::Bold, look.text);
+        words_as(ui, rect, unsorted(name), Face::Bold, look.text);
         ui.add_space(gap::s());
         let (rect, _) = ui.allocate_exact_size(vec2(size::CODE, size::control()), Sense::hover());
-        words(ui, rect, &count.to_string(), look.quiet);
+        words(ui, rect, unsorted(&count.to_string()), look.quiet);
     });
     ui.add_space(gap::s());
     turned
@@ -90,12 +90,12 @@ fn formats(ui: &mut Ui, icon: &str, row: [Format<'_>; 2]) {
         let place = rect.with_min_x(left).with_max_x(left + COLUMN);
         let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt((icon, name)).layout(Layout::left_to_right(Align::Center)));
         if free {
-            if let Some(now) = check(&mut cell, name, *on) {
+            if let Some(now) = check(&mut cell, unsorted(name), *on) {
                 *on = now;
             }
         } else {
             cell.disable();
-            let _ = check(&mut cell, name, false);
+            let _ = check(&mut cell, unsorted(name), false);
         }
         left += COLUMN;
     }
@@ -110,13 +110,13 @@ pub(super) fn option(ui: &mut Ui, name: &str, on: &mut bool, picture: Option<Opt
 fn option_of(ui: &mut Ui, name: &str, on: &mut bool, about: &str, picture: Option<OptionPicture>) {
     let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), size::row(OPTION)), Sense::hover());
     let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)));
-    if let Some(now) = check(&mut row, name, *on) {
+    if let Some(now) = check(&mut row, unsorted(name), *on) {
         *on = now;
     }
     if !about.is_empty() {
         let left = row.min_rect().right() + gap::m();
         let end = if picture.is_some() { rect.right() - PICTURE } else { rect.right() };
-        words(ui, rect.with_min_x(left).with_max_x(end.max(left)), about, Look::of(ui).quiet);
+        words(ui, rect.with_min_x(left).with_max_x(end.max(left)), unsorted(about), Look::of(ui).quiet);
     }
     if let Some(picture) = picture {
         let mut end = ui.new_child(UiBuilder::new().max_rect(rect).id_salt((name, "picture")).layout(Layout::right_to_left(Align::Center)));
@@ -132,9 +132,9 @@ fn color_tables(ui: &mut Ui, palettes: usize, format: &mut usize, palette: &mut 
         row.spacing_mut().item_spacing.x = 0.0;
         let (place, _) = row.allocate_exact_size(vec2(NAMED, size::control()), Sense::hover());
         let text = Look::of(&row).text;
-        words(&mut row, place, name, text);
+        words(&mut row, place, unsorted(name), text);
         let width = row.available_width();
-        pick(&mut row, name, now, choices, width)
+        pick(&mut row, unsorted(name), now, &all_unsorted(choices), width)
     };
     let formats = COLOR_FORMATS.map(|one| one.0.to_owned());
     if let Some(at) = row("Tables", *format, &formats) {

@@ -6,7 +6,7 @@ use glyphcraft_components::undrawn::{layer_or_stand_in, nearest_drawn};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Glyph, Layer, LayerSide, Shape};
 use glyphcraft_kit::faces::{self, Face};
-use glyphcraft_kit::{DraggedLine, gap, icons, size};
+use glyphcraft_kit::{DraggedLine, gap, icons, size, unsorted};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::{color_letters, color_paint};
 
@@ -435,7 +435,7 @@ fn master_names(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, (bottom, de
         if room.width() < 12.0 || whole.iter().any(|other| other.expand2(vec2(APART, 0.0)).intersects(room)) {
             continue;
         }
-        glyphcraft_kit::controls::words_in(ui, room, &master.name, small(), page.look.quiet, Align2::CENTER_TOP);
+        glyphcraft_kit::controls::words_in(ui, room, unsorted(&master.name), small(), page.look.quiet, Align2::CENTER_TOP);
     }
 }
 
@@ -555,7 +555,7 @@ fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f3
     }
     let rect = rect.shrink2(vec2(2.0, rect.height() * 0.2));
     ui.painter().rect_stroke(rect, 2.0, page.look.rule(), egui::StrokeKind::Inside);
-    glyphcraft_kit::controls::words_in(ui, rect, name, FontId::proportional(size::SMALL), page.look.quiet, Align2::CENTER_CENTER);
+    glyphcraft_kit::controls::words_in(ui, rect, unsorted(name), FontId::proportional(size::SMALL), page.look.quiet, Align2::CENTER_CENTER);
 }
 
 /// The line in hand can be dragged by the left edge of the page: onto another tab the line moves there.

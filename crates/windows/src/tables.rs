@@ -11,7 +11,7 @@ use egui::{Align, Align2, FontId, Layout, Rect, RichText, ScrollArea, Ui, UiBuil
 use glyphcraft_kit::controls::{Face, button, icon_button, icon_toggle, list_row, search, words_as_in, words_in};
 use glyphcraft_kit::engine::LastExport;
 use glyphcraft_kit::menu::{menu_line, menu_row, menu_words};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, size};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, own, size, unsorted};
 
 mod asked;
 mod names;
@@ -95,7 +95,7 @@ impl Part for Tables {
                 let last = self.exported.borrow().clone();
                 if let Some(last) = last {
                     let name = last.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                    if button(ui, &format!("Show {name}, Exported Last")) {
+                    if button(ui, glyphcraft_kit::fill!("Show {name}, Exported Last", name)) {
                         set(&self.files, false, &last);
                         ui.ctx().request_repaint();
                     }
@@ -221,13 +221,13 @@ impl Tables {
                     let tagged = Rect::from_min_max(pos2(tag_at, inner.top()), inner.max);
                     let face = if chosen { Face::Bold } else { Face::Plain };
                     if name.is_empty() {
-                        words_as_in(ui, named, tag, face, size::WORDS, look.text, Align2::LEFT_CENTER);
+                        words_as_in(ui, named, unsorted(tag), face, size::WORDS, look.text, Align2::LEFT_CENTER);
                     } else {
-                        words_as_in(ui, named, name, face, size::WORDS, look.text, Align2::LEFT_CENTER);
-                        words_in(ui, tagged, tag, font, look.quiet, Align2::LEFT_CENTER);
+                        words_as_in(ui, named, unsorted(name), face, size::WORDS, look.text, Align2::LEFT_CENTER);
+                        words_in(ui, tagged, unsorted(tag), font, look.quiet, Align2::LEFT_CENTER);
                     }
                     if sized {
-                        words_in(ui, inner, &bytes(length), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+                        words_in(ui, inner, unsorted(&bytes(length)), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
                     }
                     if response.clicked() {
                         self.choose_table(tag);
@@ -297,10 +297,10 @@ impl Tables {
         let mut face = None;
         let recent: Vec<PathBuf> = RECENTLY.with_borrow(Clone::clone);
         ui.push_id(second, |ui| {
-            menu_words(ui, if second { "Second file" } else { "File" }, &format!("{name}   {weight}"), width, |ui| {
+            menu_words(ui, if second { "Second file" } else { "File" }, own(format!("{name}   {weight}")), width, |ui| {
                 for path in &recent {
                     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                    if menu_row(ui, &name, true) {
+                    if menu_row(ui, unsorted(&name), true) {
                         picked = Some(Some(path.clone()));
                     }
                 }
@@ -314,9 +314,9 @@ impl Tables {
             });
             if faces.len() > 1 {
                 let now = faces.get(shown.face).copied().unwrap_or_default();
-                menu_words(ui, "Font in the collection", now, width.min(160.0), |ui| {
+                menu_words(ui, "Font in the collection", unsorted(now), width.min(160.0), |ui| {
                     for (at, name) in faces.iter().enumerate() {
-                        if menu_row(ui, name, true) {
+                        if menu_row(ui, unsorted(*name), true) {
                             face = Some(at);
                         }
                     }

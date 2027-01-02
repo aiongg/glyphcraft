@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Key, Rangef, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, fresh, words, words_in};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::pick_list::{BOX, tick};
 use super::{Drawn, Paper, advance, before_after, letter_at, lines_seen, number, whole_rows, wide};
@@ -152,7 +152,7 @@ impl<'a> PairRows<'a> {
         let keys = paper.show(ui, |ui, all, seen| {
             if count == 0 {
                 let middle = Rect::from_min_size(all.min, vec2(all.width(), height - 2.0));
-                words_in(ui, middle, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
+                words_in(ui, middle, unsorted(self.empty), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
                 return;
             }
             let first = ((seen.min - pad) / row).floor().max(0.0) as usize;
@@ -234,7 +234,7 @@ fn draw(ui: &Ui, place: Rect, pair: &PairRow, columns: &Columns, ticked: Option<
         let room = rest.with_max_x(rest.left() + size::PAIR);
         // A row without names says what it is about also where the letters can't be drawn.
         if !picture(ui, room, pair, then, Drawn { master, ..drawn }) && !columns.named {
-            words(ui, room, &names(pair), look.text);
+            words(ui, room, unsorted(&names(pair)), look.text);
         }
     }
     rest.min.x += size::PAIR + gap::m();
@@ -245,7 +245,7 @@ fn draw(ui: &Ui, place: Rect, pair: &PairRow, columns: &Columns, ticked: Option<
         let own = rest.with_min_x(rest.right() - columns.note);
         rest.max.x = own.left() - gap::s();
         if pair.same_as.is_empty() {
-            words_in(ui, own, &pair.note, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+            words_in(ui, own, unsorted(&pair.note), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
             cut |= wide(ui, &pair.note, Face::Plain, size::SMALL) > own.width();
         } else {
             words(ui, own, "=", look.quiet);
@@ -262,7 +262,7 @@ fn draw(ui: &Ui, place: Rect, pair: &PairRow, columns: &Columns, ticked: Option<
         let own = Rect::from_min_size(pos2(rest.left() + at as f32 * (half + gap::s()), rest.top()), vec2(half, rest.height()));
         let long = wide(ui, &side.name, Face::Plain, size::WORDS);
         if side.gone {
-            words(ui, own, &side.name, look.bad);
+            words(ui, own, unsorted(&side.name), look.bad);
             ui.painter().hline(own.left()..=own.left() + long.min(half), own.center().y, Stroke::new(1.0, look.bad));
         } else {
             kern_pairs::side(ui, own, &side.name);

@@ -8,7 +8,7 @@ use egui::{
 use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::letters::{BezPath, fill, flatten};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Look, size};
+use glyphcraft_kit::{Look, size, unsorted};
 use kurbo::{Affine, PathEl};
 
 use super::stop;
@@ -171,7 +171,7 @@ impl ShapeColumns<'_> {
             let top = place.top() + row as f32 * step.y - offset.y;
             let number = Rect::from_min_size(pos2(whole.left(), top), vec2(NUMBERS - BETWEEN, high));
             if numbers.clip_rect().intersects(number) {
-                words_in(ui, number.intersect(numbers.clip_rect()), &(row + 1).to_string(), small.clone(), look.quiet, Align2::LEFT_CENTER);
+                words_in(ui, number.intersect(numbers.clip_rect()), unsorted(&(row + 1).to_string()), small.clone(), look.quiet, Align2::LEFT_CENTER);
             }
         }
         said

@@ -7,7 +7,7 @@ use glyphcraft_kit::controls::check;
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::dialog::{groups_apart, rows_apart};
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
-use glyphcraft_kit::{Cx, Part, Room, Ui, gap, json};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, gap, json};
 use glyphcraft_widgets::acting::{left_behind, targets};
 use glyphcraft_widgets::blocks::{Change, Changes, grouped};
 use glyphcraft_widgets::fields::{self, Cursor};
@@ -159,9 +159,9 @@ impl Part for Rename {
     }
 
     /// The button says how many names change.
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
         let changed = self.preview.changed;
-        (button == "Rename" && changed > 0).then(|| format!("Rename {}", grouped(changed as u64)))
+        (button == "Rename" && changed > 0).then(|| glyphcraft_kit::fill!("Rename {changed}", changed = grouped(changed as u64)))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

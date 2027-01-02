@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Key, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, idle_keys, words_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::stop;
 
@@ -56,7 +56,7 @@ impl PageMenu<'_> {
             icons::paint(ui.painter(), pos2(middle, place.center().y), icon, size::ICON, ink);
             if named {
                 let room = place.with_min_x(middle + size::ICON / 2.0 + gap::s());
-                words_in(ui, room, name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+                words_in(ui, room, unsorted(*name), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
             }
             if page.clicked() {
                 keys.take(ui, false);

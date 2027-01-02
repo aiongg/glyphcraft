@@ -2,7 +2,7 @@
 
 use egui::{Align2, FontId, Galley, Rect, Sense, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Look, Ui, gap, icons, size};
+use glyphcraft_kit::{Look, Ui, gap, icons, size, unsorted};
 use std::sync::Arc;
 
 use super::Paper;
@@ -73,7 +73,7 @@ pub fn signed_rows_told(ui: &mut Ui, rows: &[SignedRow], told: &[String], height
             ui.painter().galley(pos2(place.left() + before, place.center().y - words.size().y / 2.0), Arc::clone(words), look.text);
             if !row.note.is_empty() {
                 let end = Rect::from_min_max(pos2(place.right() - gap::m() - note, place.top()), pos2(place.right() - gap::m(), place.bottom()));
-                words_in(ui, end, &row.note, font.clone(), look.quiet, Align2::RIGHT_CENTER);
+                words_in(ui, end, unsorted(&row.note), font.clone(), look.quiet, Align2::RIGHT_CENTER);
             }
             let read = ui.interact(place, ui.scope_id().with(("signed row", at)), Sense::hover());
             read.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("{said}: {} {}", row.words, row.note)));

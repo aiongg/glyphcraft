@@ -26,7 +26,7 @@ use egui::Rect;
 use glyphcraft_glyphquery::{closeness, exact_glyph};
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
-use glyphcraft_kit::{Cx, Desk, Fit, Front, Look, Part, Stand, Ui, json, plain, size};
+use glyphcraft_kit::{Cx, Desk, Fit, Front, Look, Part, Stand, Ui, json, plain, size, unsorted};
 use glyphcraft_widgets::ending::ending_note;
 use glyphcraft_widgets::{Asked, Marks, Offer, acting, offer};
 
@@ -148,7 +148,7 @@ impl Glyphs {
         let names = self.lister.problem.is_none() && !overview.regex && overview.field != Some("note") && !overview.search.trim().is_empty();
         if !names {
             let line = Rect::from_center_size(page.center(), egui::vec2(page.width() * 0.8, size::control()));
-            words_in(ui, line, &words, egui::FontId::proportional(size::WORDS), Look::of(ui).quiet, egui::Align2::CENTER_CENTER);
+            words_in(ui, line, unsorted(&words), egui::FontId::proportional(size::WORDS), Look::of(ui).quiet, egui::Align2::CENTER_CENTER);
             return;
         }
         let width = WIDTH.min(page.width() * 0.9);

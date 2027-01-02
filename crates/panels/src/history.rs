@@ -12,7 +12,7 @@ use egui::{Align2, FontId, Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words, words_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, Whose, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, Whose, gap, icons, json, size, unsorted};
 use glyphcraft_widgets::Asked;
 use saved_row::Listed;
 
@@ -143,7 +143,7 @@ impl Part for History {
                 let Some(step) = self.steps.get(at) else {
                     let say = if self.dropped == 1 { "1 older step dropped".to_owned() } else { format!("{} older steps dropped", self.dropped) };
                     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), egui::Sense::hover());
-                    words(ui, rect.shrink2(vec2(gap::s(), 0.0)), &say, Look::of(ui).quiet);
+                    words(ui, rect.shrink2(vec2(gap::s(), 0.0)), unsorted(&say), Look::of(ui).quiet);
                     continue;
                 };
                 let present = step.of_font + step.of_letter == 0;
@@ -158,7 +158,7 @@ impl Part for History {
                         draw(ui, cx, front, names, ink);
                         ui.interact(front, ui.scope_id().with(("front", at)), egui::Sense::hover()).on_hover_text(about);
                     }
-                    Picture::Words(words) => words_in(ui, front, words, FontId::proportional(size::WORDS), colour, Align2::CENTER_CENTER),
+                    Picture::Words(words) => words_in(ui, front, unsorted(words), FontId::proportional(size::WORDS), colour, Align2::CENTER_CENTER),
                 }
                 let mut end = rect.right();
                 if step.saved {
@@ -167,7 +167,7 @@ impl Part for History {
                 if step.by_script {
                     end = sign(ui, rect, end, "script", "By a script or an agent");
                 }
-                words(ui, rect.with_min_x(front.right() + gap::s()).with_max_x(end), &step.label, colour);
+                words(ui, rect.with_min_x(front.right() + gap::s()).with_max_x(end), unsorted(&step.label), colour);
                 if response.clicked() && fresh(ui) && !present {
                     let command = if step.taken_back { "edit.redo" } else { "edit.undo" };
                     if step.of_font > 0 {

@@ -6,7 +6,7 @@ use egui::{Align, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Face, font_as, words, words_as_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Master, axes};
-use glyphcraft_kit::{Cx, Look, gap, size};
+use glyphcraft_kit::{Cx, Look, gap, size, unsorted};
 
 /// The column of the names of the fields.
 pub const NAME: f32 = 112.0;
@@ -21,7 +21,7 @@ pub fn field_row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut 
         ui.set_min_height(height);
         ui.spacing_mut().item_spacing.x = gap::s();
         let (place, response) = ui.allocate_exact_size(vec2(NAME - gap::s(), size::control()), egui::Sense::hover());
-        words(ui, place, name, Look::of(ui).text);
+        words(ui, place, unsorted(name), Look::of(ui).text);
         if ui.painter().layout_no_wrap(name.to_owned(), egui::FontId::proportional(size::WORDS), Look::of(ui).text).size().x > place.width() {
             response.on_hover_text(name);
         }
@@ -39,7 +39,7 @@ pub fn heading(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
             let font = font_as(ui, Face::Bold, size::TITLE);
             let wide = ui.painter().layout_no_wrap(title.to_owned(), font, ink).size().x.ceil();
             let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), egui::Sense::hover());
-            words_as_in(ui, place, title, Face::Bold, size::TITLE, ink, egui::Align2::LEFT_CENTER);
+            words_as_in(ui, place, unsorted(title), Face::Bold, size::TITLE, ink, egui::Align2::LEFT_CENTER);
         });
     });
     ui.add_space(gap::s());

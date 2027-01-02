@@ -7,7 +7,7 @@ use egui::{Align2, FontId, Pos2, Rect, Response, ScrollArea, Sense, Stroke, Stro
 use glyphcraft_kit::controls::{Typed, field_in_place, fresh, icon_button, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size, unsorted};
 use glyphcraft_widgets::color_pick::{Name, Picker, Rgba, hex, paint_swatch};
 
 use super::Palettes;
@@ -177,7 +177,14 @@ impl List {
                 ui.painter().rect_filled(rect, size::RADIUS, look.hover);
             }
             let color = if on { look.text } else { look.quiet };
-            words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), &palette.name, FontId::proportional(size::WORDS), color, Align2::CENTER_CENTER);
+            words_in(
+                ui,
+                rect.shrink2(vec2(gap::xs(), 0.0)),
+                unsorted(&palette.name),
+                FontId::proportional(size::WORDS),
+                color,
+                Align2::CENTER_CENTER,
+            );
             ui.set_clip_rect(outer);
             self.head_acts(ui, cx, palettes, at, &response);
         }
@@ -211,7 +218,7 @@ impl List {
                     let button = name_with_arrow(ui, &shown.name, ui.available_width() - size::control() - gap::m());
                     let _ = Menu::new("Palette".to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| {
                         for (at, palette) in palettes.all.iter().enumerate() {
-                            if menu_check(ui, &palette.name, Some(at == palettes.at)) {
+                            if menu_check(ui, unsorted(&palette.name), Some(at == palettes.at)) {
                                 self.choose(cx, at);
                             }
                         }
@@ -286,7 +293,7 @@ impl List {
             self.choose(cx, at + 1);
         }
         for (label, to) in [("Move Left", at.checked_sub(1)), ("Move Right", Some(at + 1).filter(|to| *to < count))] {
-            if menu_row(ui, label, to.is_some())
+            if menu_row(ui, unsorted(label), to.is_some())
                 && let Some(to) = to
             {
                 cx.run("colorPalette.movePalette", palettes.to(json!({"palette": at, "to": to})));
@@ -302,7 +309,7 @@ impl List {
         menu_line(ui);
         let now = background(palette);
         for (value, label) in BACKGROUNDS {
-            if menu_check(ui, label, Some(Some(value) == now)) {
+            if menu_check(ui, unsorted(label), Some(Some(value) == now)) {
                 cx.run("colorPalette.setPalette", palettes.to(json!({"palette": at, "background": value})));
             }
         }
@@ -331,7 +338,7 @@ impl List {
                 if marked == Some(row) {
                     ui.painter().rect_filled(area, 0.0, look.chosen);
                 }
-                words_in(ui, words, name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+                words_in(ui, words, unsorted(name), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
                 let response = if name.is_empty() { response } else { response.on_hover_text(name) };
                 // The picker opens at the swatch.
                 self.color_acts(ui, cx, palettes, (palettes.at, row), &response, false, done);
@@ -500,6 +507,6 @@ fn name_with_arrow(ui: &mut Ui, name: &str, room: f32) -> Response {
     let arrow = pos2(rect.right() - gap::s() - ARROW / 2.0, rect.center().y);
     icons::paint(ui.painter(), arrow, "chevron-down", ARROW, look.icon);
     let inside = Rect::from_min_max(pos2(rect.left() + gap::s(), rect.top()), pos2(arrow.x - ARROW / 2.0 - gap::s(), rect.bottom()));
-    words_in(ui, inside, name, font, look.text, Align2::LEFT_CENTER);
+    words_in(ui, inside, unsorted(name), font, look.text, Align2::LEFT_CENTER);
     button.on_hover_text("Palette")
 }

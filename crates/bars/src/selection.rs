@@ -14,7 +14,7 @@ use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::scrub;
 use glyphcraft_kit::state::PictureAt;
-use glyphcraft_kit::{Cx, NoteKind, Now, Part, RowDef, RowState, Tool, Ui, Value, json, plain, size};
+use glyphcraft_kit::{Cx, NoteKind, Now, Part, RowDef, RowState, Tool, Ui, Value, all_unsorted, json, plain, size, unsorted};
 use glyphcraft_tools::bbox::BoxPoint;
 use glyphcraft_tools::image::{Entered, ImageGeom};
 use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
@@ -649,7 +649,7 @@ impl Shown<'_> {
     fn flip(&self, ui: &mut Ui, button: Press) {
         if let Some(picture) = &self.picture {
             let (icon, tip, command) = button;
-            if icon_button(ui, icon, tip, picture.open) {
+            if icon_button(ui, icon, unsorted(tip), picture.open) {
                 let more = json!({ "image": true, "origin": self.origin });
                 run(self.cx, command, adjustments::of(&picture.at, json!({})), more);
             }
@@ -660,7 +660,7 @@ impl Shown<'_> {
     }
 
     fn press(&self, ui: &mut Ui, (icon, tip, command): Press, more: Value) {
-        if icon_button(ui, icon, tip, self.boxed()) {
+        if icon_button(ui, icon, unsorted(tip), self.boxed()) {
             self.change(command, more);
         }
     }
@@ -678,7 +678,7 @@ impl Shown<'_> {
     fn combine(&self, ui: &mut Ui, icon: &str, tip: &str, command: &'static str) {
         let chosen = self.cx.tab().map(|tab| &tab.selection);
         let paths = self.layer.zip(chosen).map(|(layer, chosen)| combinable(layer, chosen)).unwrap_or_default();
-        if icon_button(ui, icon, tip, self.boxed() && !paths.is_empty()) {
+        if icon_button(ui, icon, unsorted(tip), self.boxed() && !paths.is_empty()) {
             if self.all {
                 let params = json!({ "glyph": self.asked.get("glyph"), "layer": self.asked.get("layer"), "shapes": paths });
                 let steps = json!([{ "command": command, "params": params }]);
@@ -791,7 +791,7 @@ impl Shown<'_> {
         let now = SIDES.iter().position(|side| guide.orientation.as_deref() == Some(side.2)).unwrap_or(0);
         let words = SIDES.map(|side| format!("Stays with {}", side.0));
         let width = ui.available_width();
-        if let Some(side) = pick(ui, "Stays with", now, &words, width).filter(|new| *new != now).and_then(|new| SIDES.get(new)) {
+        if let Some(side) = pick(ui, "Stays with", now, &all_unsorted(&words), width).filter(|new| *new != now).and_then(|new| SIDES.get(new)) {
             self.set_guide("relativeTo", Value::from(side.1));
         }
     }
@@ -799,7 +799,7 @@ impl Shown<'_> {
     fn guide_choice(&self, ui: &mut Ui, icon: &str, name: &str, key: &str, on: fn(&Guide) -> bool) {
         let Some((guide, _)) = self.guide() else { return };
         let now = on(guide);
-        if choice(ui, icon, name, now) {
+        if choice(ui, icon, unsorted(name), now) {
             self.set_guide(key, Value::from(!now));
         }
     }

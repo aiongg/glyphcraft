@@ -4,7 +4,7 @@ use egui::{Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, icon_button, words};
 use glyphcraft_kit::menu::{menu_button, menu_row};
 use glyphcraft_kit::message::sign;
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::{Answer, Asked};
 
@@ -136,7 +136,7 @@ impl Font {
         let at = pos2(place.left() + gap::xs() + size::ICON / 2.0, place.center().y);
         glyphcraft_kit::icons::paint(ui.painter(), at, "language", size::ICON, ink);
         if count > 0 {
-            words(ui, place.with_min_x(at.x + size::ICON / 2.0 + 2.0), &count.to_string(), ink);
+            words(ui, place.with_min_x(at.x + size::ICON / 2.0 + 2.0), unsorted(&count.to_string()), ink);
         }
         if response.on_hover_text(tip).clicked() {
             let open = self.spoken.iter().position(|spoken| spoken == key);
@@ -235,7 +235,7 @@ impl Font {
                 both => {
                     menu_button(&mut end, "minus", "Remove", true, |ui| {
                         for &row in both {
-                            if menu_row(ui, row.label(), true) {
+                            if menu_row(ui, unsorted(row.label()), true) {
                                 remove = vec![row];
                             }
                         }
@@ -277,7 +277,7 @@ fn drawn_name(ui: &Ui, cx: &Cx<'_>, place: egui::Rect, name: &str) {
         Some((doc, master, page::Word::set(&doc.font, master, name)))
     });
     let Some((doc, master, word)) = drawn.filter(|(doc, master, word)| word.width > 0.0 && page::Word::complete(cx, doc, master, name)) else {
-        words(ui, place, name, Look::of(ui).text);
+        words(ui, place, unsorted(name), Look::of(ui).text);
         return;
     };
     let scale = (LARGE / f32::from(doc.font.units_per_em.max(1))).min(place.width() / word.width as f32);
@@ -364,7 +364,7 @@ fn size_of(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, settings: Opt
         let keys = [("keyboardIncrementShift", 10.0), ("keyboardIncrementCmd", 100.0)];
         for (held, (key, usual)) in held.into_iter().zip(keys) {
             let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
-            words(ui, place, held, Look::of(ui).quiet);
+            words(ui, place, unsorted(held), Look::of(ui).quiet);
             let step = settings.and_then(|all| all.get(key)).and_then(Value::as_f64);
             if let Some(step) = Num::new(&format!("Arrow key step with {held}"), step.unwrap_or(usual)).enabled(step.is_some()).show(ui, 54.0) {
                 hand.run(cx, "font.settings.set", json!({key: step}));

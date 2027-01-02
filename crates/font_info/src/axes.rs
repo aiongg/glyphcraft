@@ -9,7 +9,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Master, axes};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::blocks::{AxisPlace, axis_places};
 use glyphcraft_widgets::fields::{Line, trimmed};
 use glyphcraft_widgets::grip::Grips;
@@ -96,13 +96,13 @@ pub struct RemoveLast {
 }
 
 impl Part for RemoveLast {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         if self.about.is_none() {
             let question = cx.stand.question.as_ref().filter(|question| question.command == REMOVE);
             self.about = question.map(|question| question.params.clone());
         }
         let name = cx.font().and_then(|font| font.axes.first()).map(|axis| shown_name(&axis.tag, &axis.name).to_owned());
-        Some(format!("Remove the axis {}?", name.unwrap_or_default()))
+        Some(glyphcraft_kit::fill!("Remove the axis {name}?", name = name.unwrap_or_default()))
     }
 
     fn room(&self) -> Room {
@@ -112,7 +112,7 @@ impl Part for RemoveLast {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(font) = cx.font() else { return };
         for (name, count) in left_out(font) {
-            field_row(ui, name, |ui| ui.label(count.to_string()));
+            field_row(ui, unsorted(name), |ui| ui.label(count.to_string()));
         }
     }
 
@@ -145,7 +145,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         menu_button(ui, "plus", "Add an axis", true, |ui| {
             // Those the file has a table for come first.
             for table in &loose {
-                if menu_row(ui, &table.name, true) {
+                if menu_row(ui, unsorted(&table.name), true) {
                     add = Some(Some((&table.name, &table.tag, table.usual)));
                 }
             }
@@ -153,7 +153,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                 menu_line(ui);
             }
             for axis in AXES.iter().filter(|axis| !loose.iter().any(|table| table.tag == axis.1)) {
-                if menu_row(ui, axis.0, !taken(axis.1)) {
+                if menu_row(ui, unsorted(axis.0), !taken(axis.1)) {
                     add = Some(Some(*axis));
                 }
             }
@@ -205,7 +205,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                         let table = axes::mapping_parameter(font, &axis.tag).filter(|points| !points.is_empty());
                         let ends = table.as_ref().and_then(|points| Some(range_text(points.first()?.0, points.last()?.0)));
                         let label = ends.map_or_else(|| "Mapping…".to_owned(), |range| format!("Mapping {range}…"));
-                        if button(ui, &label) {
+                        if button(ui, unsorted(&label)) {
                             ask(cx, Question { command: SHOW_TABLE, params: json!({"axis": at}), names: Vec::new() }, "23.4.1");
                         }
                         let (icon, tip) = if axis.hidden { ("eye-off", "Hidden in other apps") } else { ("eye", "Shown in other apps") };

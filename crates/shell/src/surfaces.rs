@@ -17,7 +17,7 @@ use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::dialog::{Button, Dialog, Role};
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
-use glyphcraft_kit::{Ask, Cx, Look, Room, controls, gap, handbook, scrub, size, skeleton as skeletons};
+use glyphcraft_kit::{Ask, Cx, Look, Room, Way, controls, gap, handbook, ours, scrub, size, skeleton as skeletons};
 
 use crate::apart;
 use crate::app::{App, Drawing, Split};
@@ -126,7 +126,7 @@ pub fn skeleton(ui: &mut Ui, id: &str) {
             ui.vertical(|ui| {
                 for (at, entry) in entries.iter().enumerate() {
                     let (rect, response) = list_row(ui, at, at == now, size::control());
-                    controls::words(ui, rect, &entry.name, Look::of(ui).text);
+                    controls::words(ui, rect, ours(&entry.name), Look::of(ui).text);
                     if response.clicked() {
                         now = at;
                     }
@@ -300,7 +300,7 @@ fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
     }
 }
 
-/// The **?** at the lower left of a window, over what is there: nothing moves for it.
+/// The **?** at the lower start of a window, over what is there: nothing moves for it.
 fn help_corner(ui: &mut Ui, page: &str) {
     // What is seen of it: a window that scrolls has no lower edge of its own.
     let area = ui.max_rect().intersect(ui.clip_rect());
@@ -308,6 +308,7 @@ fn help_corner(ui: &mut Ui, page: &str) {
         egui::pos2(area.left() + gap::m(), area.bottom() - gap::m() - size::control()),
         vec2(size::control(), size::control()),
     );
+    let at = Way::of(area).rect(at);
     let mut corner = ui.new_child(UiBuilder::new().max_rect(at).id_salt("help"));
     if controls::help_button(&mut corner)
         && let Err(e) = handbook::open(page)
@@ -446,7 +447,7 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>, inside: bool)
         };
         let part = window.parts.of(surface.id, registry);
         let (words, ready) = part.map_or((None, true), |part| (part.label(label, &cx), part.ready(label, &cx)));
-        let words = words.unwrap_or_else(|| label.to_owned());
+        let words = words.unwrap_or_else(|| label.into());
         if !words.is_empty() {
             buttons.push((label, Button::new(words, role).ready(ready)));
         }
@@ -462,7 +463,7 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>, inside: bool)
     });
     let asked = Dialog {
         key: surface.id,
-        title: title.unwrap_or_else(|| surface.name.to_owned()),
+        title: title.unwrap_or_else(|| surface.name.into()),
         question: surface.kind == Kind::Question,
         aside,
         room,

@@ -4,7 +4,7 @@ use egui::{Align, Align2, FontId, Layout, Rect, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, check, icon_button, pick, words, words_in};
 use glyphcraft_kit::engine::fontinfo::warnings::family_of;
 use glyphcraft_kit::engine::model::{Font, Instance, axes};
-use glyphcraft_kit::{Cx, Look, Now, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Now, Value, all_unsorted, gap, json, size, unsorted};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::blocks::{FamilyPlace, PositionLine, Spread, drawn_word, drawn_word_width, four_places, four_places_wide, warning};
 use glyphcraft_widgets::fields::{Combo, Num, SEVERAL};
@@ -29,7 +29,7 @@ fn base(one: &Instance) -> &str {
 
 fn name_column(ui: &mut Ui, name: &str) {
     let (place, _) = ui.allocate_exact_size(vec2(NAME, size::control()), Sense::hover());
-    words(ui, place, name, Look::of(ui).text);
+    words(ui, place, unsorted(name), Look::of(ui).text);
 }
 
 fn line(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
@@ -56,7 +56,7 @@ impl Exports {
                 let shapes = shapes.borrow();
                 let word = shapes.word(font, first_at, shown);
                 if at.len() > 1 || word.is_empty() {
-                    words_in(ui, place, shown, FontId::proportional(24.0), Look::of(ui).text, Align2::LEFT_CENTER);
+                    words_in(ui, place, unsorted(shown), FontId::proportional(24.0), Look::of(ui).text, Align2::LEFT_CENTER);
                 } else {
                     drawn_word(ui.painter(), place, font.units_per_em, &word, Look::of(ui).text);
                 }
@@ -201,7 +201,7 @@ impl Exports {
                     line(ui, |ui| {
                         let room = (ui.available_width() - fields).max(0.0);
                         ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
-                        if button(ui, &words) {
+                        if button(ui, unsorted(&words)) {
                             let tag = tag.to_owned();
                             let moves = moves.clone();
                             hand.work(cx, move |session| {
@@ -317,7 +317,7 @@ fn classes(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, f
                 names.push(SEVERAL.to_owned());
                 WIDTHS.len()
             });
-            if let Some(at) = pick(ui, "Width Class", at, &names, MENU).filter(|at| *at < WIDTHS.len()) {
+            if let Some(at) = pick(ui, "Width Class", at, &all_unsorted(&names), MENU).filter(|at| *at < WIDTHS.len()) {
                 set("widthClass", json!(at.saturating_add(1)));
             }
         });

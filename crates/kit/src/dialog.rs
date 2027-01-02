@@ -9,6 +9,7 @@ use egui::{Context, Id, Key, Ui};
 use crate::controls::{field_escape, fresh};
 use crate::look::gap;
 use crate::part::Room;
+use crate::tongue::Label;
 
 /// The space on all sides.
 pub const PAD: f32 = 20.0;
@@ -41,14 +42,14 @@ pub enum Role {
 /// A button at the foot.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Button {
-    pub words: String,
+    pub words: Label<'static>,
     pub role: Role,
     /// Whether it can be pressed; otherwise it is gray.
     pub ready: bool,
 }
 
 impl Button {
-    pub fn new(words: impl Into<String>, role: Role) -> Button {
+    pub fn new(words: impl Into<Label<'static>>, role: Role) -> Button {
         Button { words: words.into(), role, ready: true }
     }
 
@@ -56,7 +57,7 @@ impl Button {
         Button::new("Cancel", Role::Cancel)
     }
 
-    pub fn action(words: impl Into<String>) -> Button {
+    pub fn action(words: impl Into<Label<'static>>) -> Button {
         Button::new(words, Role::Action)
     }
 
@@ -71,7 +72,7 @@ pub struct Dialog {
     /// Tells it from the others that can be open in the same window. It stays the same while the title changes.
     pub key: &'static str,
     /// What the title bar says; a question has it as its first line, in bold.
-    pub title: String,
+    pub title: Label<'static>,
     /// It has no title bar and hangs in the window it is about.
     pub question: bool,
     /// The other windows of the app can be used while it is open.
@@ -82,12 +83,12 @@ pub struct Dialog {
 
 impl Dialog {
     /// A dialog `width` wide and as high as its content.
-    pub fn new(key: &'static str, title: impl Into<String>, width: f32, buttons: Vec<Button>) -> Dialog {
+    pub fn new(key: &'static str, title: impl Into<Label<'static>>, width: f32, buttons: Vec<Button>) -> Dialog {
         Dialog { key, title: title.into(), question: false, aside: false, room: Room::Wide(width), buttons }
     }
 
     /// A question `width` wide and as high as its content.
-    pub fn question(key: &'static str, title: impl Into<String>, width: f32, buttons: Vec<Button>) -> Dialog {
+    pub fn question(key: &'static str, title: impl Into<Label<'static>>, width: f32, buttons: Vec<Button>) -> Dialog {
         Dialog { question: true, ..Dialog::new(key, title, width, buttons) }
     }
 }

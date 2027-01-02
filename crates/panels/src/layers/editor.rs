@@ -6,7 +6,7 @@ use glyphcraft_kit::controls::{Face, button, button_if, field_row, number, numbe
 use glyphcraft_kit::engine::model::backgrounds::SHAPE_NAME;
 use glyphcraft_kit::engine::model::{Font, PartProperty, Shape};
 use glyphcraft_kit::engine::{BaseSession, Result};
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, message, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, message, size, unsorted};
 
 use super::Here;
 use super::act::add_and_open;
@@ -137,13 +137,13 @@ impl Editor {
     pub(super) fn show(&mut self, ui: &mut Ui, here: &Here<'_>) -> Option<bool> {
         let new = self.is_new();
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-        words_as(ui, rect, self.title(), Face::Bold, Look::of(ui).text);
+        words_as(ui, rect, unsorted(self.title()), Face::Bold, Look::of(ui).text);
         match self {
             Editor::Name { .. } => return None,
             Editor::Between { at, .. } => {
                 for (axis, value) in here.font.axes.iter().zip(at) {
-                    field_row(ui, &axis.name, |ui| {
-                        if let Some(entered) = number(ui, &format!("{} at", axis.tag), *value, true, NUMBER) {
+                    field_row(ui, unsorted(&axis.name), |ui| {
+                        if let Some(entered) = number(ui, glyphcraft_kit::fill!("{tag} at", tag = axis.tag), *value, true, NUMBER) {
                             *value = Some(entered);
                         }
                     });
@@ -151,12 +151,12 @@ impl Editor {
             }
             Editor::Alternate { ranges, .. } | Editor::Copy { ranges, .. } => {
                 for (axis, (from, to)) in here.font.axes.iter().zip(ranges) {
-                    field_row(ui, &axis.name, |ui| {
-                        if let Some(entered) = number_or_empty(ui, &format!("{} from", axis.tag), *from, true, NUMBER) {
+                    field_row(ui, unsorted(&axis.name), |ui| {
+                        if let Some(entered) = number_or_empty(ui, glyphcraft_kit::fill!("{tag} from", tag = axis.tag), *from, true, NUMBER) {
                             *from = entered;
                         }
                         ui.add_space(gap::xs());
-                        if let Some(entered) = number_or_empty(ui, &format!("{} to", axis.tag), *to, true, NUMBER) {
+                        if let Some(entered) = number_or_empty(ui, glyphcraft_kit::fill!("{tag} to", tag = axis.tag), *to, true, NUMBER) {
                             *to = entered;
                         }
                     });

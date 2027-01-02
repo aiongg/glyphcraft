@@ -16,11 +16,13 @@ use craft::ui::style::GlyphRole;
 use craft::ui::text::{NumberField, TextField};
 use craft::ui::value_drag::Slider;
 use craft_ext::ui::text::text_focused;
-use egui::{Align, Align2, Context, FontId, Id, Layout, Rect, Response, Sense, Ui, ViewportId, vec2};
+use egui::{Align, Align2, Context, FontId, Id, Rect, Response, Sense, Ui, ViewportId, vec2};
 
 use crate::icons;
 use crate::look::{Look, gap, size};
 use crate::several::{self, Now};
+use crate::tongue::{Label, t, told};
+use crate::way::{self, Way};
 
 /// Whether what was typed and clicked is new. egui draws a frame again when a size changed, and a part is drawn unseen to
 /// measure it, with the same keys and clicks:
@@ -193,32 +195,36 @@ pub fn free_keys(ui: &Ui) {
 }
 
 /// A button. `true` when it was pressed.
-pub fn button(ui: &mut Ui, label: &str) -> bool {
-    Button::new(label.to_owned()).show(ui).clicked()
+pub fn button<'l>(ui: &mut Ui, label: impl Into<Label<'l>>) -> bool {
+    let label = label.into();
+    Button::new(label.shown().to_owned()).show(ui).clicked()
 }
 
 /// A button that is gray while it can't be used. `true` when it was pressed.
-pub fn button_if(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    Button::new(label.to_owned()).enabled(enabled).show(ui).clicked()
+pub fn button_if<'l>(ui: &mut Ui, label: impl Into<Label<'l>>, enabled: bool) -> bool {
+    let label = label.into();
+    Button::new(label.shown().to_owned()).enabled(enabled).show(ui).clicked()
 }
 
 /// A button that is only an icon; `tip` names it.
-pub fn icon_button(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> bool {
+pub fn icon_button<'l>(ui: &mut Ui, icon: &str, tip: impl Into<Label<'l>>, enabled: bool) -> bool {
     icon_control(ui, icon, tip, enabled).clicked()
 }
 
 /// The icon button itself, for what opens under it. Its drawing is `size::ICON` high on whole pixels, one unit of the
 /// drawing on one point.
-pub fn icon_control(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> ButtonOutput {
+pub fn icon_control<'l>(ui: &mut Ui, icon: &str, tip: impl Into<Label<'l>>, enabled: bool) -> ButtonOutput {
     icon_placed(ui, icon, tip, enabled, None)
 }
 
 /// As [`icon_control`]; `on` is for a button that shows which of several is on.
-pub(crate) fn icon_placed(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, on: Option<bool>) -> ButtonOutput {
+pub(crate) fn icon_placed<'l>(ui: &mut Ui, icon: &str, tip: impl Into<Label<'l>>, enabled: bool, on: Option<bool>) -> ButtonOutput {
+    let tip = tip.into();
     let (place, _) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
     let drawing = icons::on_pixels(place.center(), size::ICON, ui.ctx().pixels_per_point());
     let place = place.translate(drawing.center() - place.center());
-    let button = IconButton::new(icons::id(icon)).tooltip(tip.to_owned()).enabled(enabled).glyphs(GlyphRole::Tool).id_salt(tip.to_owned());
+    let button =
+        IconButton::new(icons::id(icon)).tooltip(tip.shown().to_owned()).enabled(enabled).glyphs(GlyphRole::Tool).id_salt(tip.english().to_owned());
     match on {
         Some(on) => button.selected(on).show_at(ui, place),
         None => button.show_at(ui, place),
@@ -226,19 +232,20 @@ pub(crate) fn icon_placed(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, on:
 }
 
 /// An icon button that shows which of several is on.
-pub fn icon_toggle(ui: &mut Ui, icon: &str, tip: &str, on: bool) -> bool {
+pub fn icon_toggle<'l>(ui: &mut Ui, icon: &str, tip: impl Into<Label<'l>>, on: bool) -> bool {
     icon_placed(ui, icon, tip, true, Some(on)).clicked()
 }
 
 /// A button with an icon and a word that is one of several, as wide as there is room; the chosen one is gray.
-pub fn choice(ui: &mut Ui, icon: &str, name: &str, on: bool) -> bool {
+pub fn choice<'l>(ui: &mut Ui, icon: &str, name: impl Into<Label<'l>>, on: bool) -> bool {
     choice_if(ui, icon, name, on, None)
 }
 
 /// As [`choice`]; `why` it can't be used now, which grays it and shows under the pointer.
-pub fn choice_if(ui: &mut Ui, icon: &str, name: &str, on: bool, why: Option<&str>) -> bool {
+pub fn choice_if<'l>(ui: &mut Ui, icon: &str, name: impl Into<Label<'l>>, on: bool, why: Option<&str>) -> bool {
+    let name = name.into();
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, why.is_none(), on, name));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, why.is_none(), on, name.shown()));
     let look = Look::of(ui);
     let ground = match on {
         true => look.chosen,
@@ -250,12 +257,13 @@ pub fn choice_if(ui: &mut Ui, icon: &str, name: &str, on: bool, why: Option<&str
         None => (look.text, if on { look.text } else { look.icon }),
     };
     ui.painter().rect_filled(rect, size::RADIUS, ground);
+    let way = Way::of(rect);
     let at = egui::pos2(rect.left() + gap::xs() + size::ICON / 2.0, rect.center().y);
-    crate::icons::paint(ui.painter(), at, icon, size::ICON, drawing);
+    crate::icons::paint(ui.painter(), way.pos(at), icon, size::ICON, drawing);
     let room = Rect::from_min_max(egui::pos2(at.x + size::ICON / 2.0 + gap::xs(), rect.top()), rect.max);
-    words(ui, room, name, word);
+    words(ui, way.rect(room), &name, word);
     let response = match why {
-        Some(why) => response.on_hover_text(why),
+        Some(why) => response.on_hover_text(told(why)),
         None => response,
     };
     why.is_none() && response.clicked()
@@ -263,7 +271,7 @@ pub fn choice_if(ui: &mut Ui, icon: &str, name: &str, on: bool, why: Option<&str
 
 /// Room of `width` for a field that fills it.
 fn wide<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.allocate_ui_with_layout(vec2(width, size::control()), Layout::left_to_right(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(width, size::control()), way::from_start(Align::Center), |ui| {
         ui.set_width(width);
         add(ui)
     })
@@ -272,13 +280,14 @@ fn wide<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// A field for a number that one knows; one that is dragged is `Num` of the widgets. `None` as `value` shows an empty field, and a
 /// field that can't be used is gray.
-pub fn number(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width: f32) -> Option<f64> {
+pub fn number<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, value: Option<f64>, enabled: bool, width: f32) -> Option<f64> {
     number_or_empty(ui, name, value, enabled, width).flatten()
 }
 
 /// [`number`] for a field that means something when it is empty: `Some(None)` when it was emptied.
-pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width: f32) -> Option<Option<f64>> {
-    let id = ui.scope_id().with((name, "step"));
+pub fn number_or_empty<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, value: Option<f64>, enabled: bool, width: f32) -> Option<Option<f64>> {
+    let name = name.into();
+    let id = ui.scope_id().with((name.english(), "step"));
     let (least, most) = (f64::MIN, f64::MAX);
     let steps = enabled.then(|| Drag { value: value.unwrap_or(0.0), least, most, tenths: true, fraction: false, grows: false });
     let (held, stepped) = scrub::moved(ui, id, steps);
@@ -286,9 +295,9 @@ pub fn number_or_empty(ui: &mut Ui, name: &str, value: Option<f64>, enabled: boo
     let frame = wide(ui, width, |ui| {
         let frame = Rect::from_min_size(ui.max_rect().min, vec2(width, size::control()));
         wheel_over(ui, frame, |ui| {
-            roomy(ui, name, enabled, |ui| {
-                let field = NumberField::new(name.to_owned(), Bind::given(held.or(value))).enabled(enabled).sizing(Sizing::FillWidth);
-                let out = field.id_salt(name.to_owned()).label_scrub_only().show(ui);
+            roomy(ui, &name, enabled, |ui| {
+                let field = NumberField::new(name.shown().to_owned(), Bind::given(held.or(value))).enabled(enabled).sizing(Sizing::FillWidth);
+                let out = field.id_salt(name.english().to_owned()).label_scrub_only().show(ui);
                 given_by(ui, out.response.id, "", &out.events.committed());
                 entered = out.events.committed().copied().or(entered);
                 response = Some(out.response.clone());
@@ -313,10 +322,11 @@ pub fn wheel_over<R>(ui: &mut Ui, frame: Rect, add: impl FnOnce(&mut Ui) -> R) -
 
 /// A field with room for the arrows before its number. craft may run `add` more than once, and each run has to show the
 /// field: only one of them is seen.
-fn roomy(ui: &mut Ui, name: &str, enabled: bool, mut add: impl FnMut(&mut Ui)) {
+fn roomy<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, enabled: bool, mut add: impl FnMut(&mut Ui)) {
+    let name = name.into();
     let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::text(scrub::ROOM.to_owned()))).layout(FieldLayout::Inside);
     // The id is not the name alone: a slider of the same name stands beside the field, and both are under one egui id.
-    let _ = Field::new(name.to_owned()).side(side).id_salt((name, "room")).enabled(enabled).show(ui, |ui, _| add(ui));
+    let _ = Field::new(name.shown().to_owned()).side(side).id_salt((name.english(), "room")).enabled(enabled).show(ui, |ui, _| add(ui));
 }
 
 /// What a drag on a slider asks for. From `Begin` to `End` it is one step of Undo.
@@ -337,8 +347,9 @@ const SLIDER_DECIMALS: usize = 2;
 /// A slider with its number behind it, for a row that has its name already. While it is dragged it keeps its own value: `now`, read
 /// from the font, lags a frame behind the drag, and the slider would take that for a change from elsewhere and give the drag up.
 /// Only the slider is dragged: over the number there is the text cursor.
-pub fn slider_in_row(ui: &mut Ui, label: &str, now: Now, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
-    let id = ui.scope_id().with((label, "dragged"));
+pub fn slider_in_row<'l>(ui: &mut Ui, label: impl Into<Label<'l>>, now: Now, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
+    let label = label.into();
+    let id = ui.scope_id().with((label.english(), "dragged"));
     let dragged = ui.data(|data| data.get_temp::<f64>(id));
     let value_now = dragged.or(now.one());
     let (least, most) = (*range.start(), *range.end());
@@ -348,21 +359,21 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, now: Now, range: std::ops::RangeI
     };
     let length = (ui.available_width() - SLIDER_NUMBER - ui.spacing().item_spacing.x).max(size::control());
     let slider = Slider::new(Bind::given(value), range.clone()).sizing(Sizing::FillWidth).enabled(enabled);
-    let slid = wide(ui, length, |ui| slider.tooltip(label.to_owned()).id_salt(label.to_owned()).show(ui));
+    let slid = wide(ui, length, |ui| slider.tooltip(label.shown().to_owned()).id_salt(label.english().to_owned()).show(ui));
     // Different numbers have no number to step: the field then only takes one for all of them.
     let mixed = value_now.is_none();
-    let by_arrow = ui.scope_id().with((label, "step"));
+    let by_arrow = ui.scope_id().with((label.english(), "step"));
     let steps = value_now.filter(|_| enabled).map(|value| Drag { value, least, most, tenths: true, fraction: false, grows: false });
     let (_, stepped) = scrub::moved(ui, by_arrow, steps);
     let typed = if mixed {
-        let field = TextField::new(label.to_owned(), Bind::given(String::new())).enabled(enabled).sizing(Sizing::FillWidth);
+        let field = TextField::new(label.shown().to_owned(), Bind::given(String::new())).enabled(enabled).sizing(Sizing::FillWidth);
         let field = match now.several() {
             Some(several) => field
                 .placeholder(several::in_field(ui, several, SLIDER_DECIMALS, "", SLIDER_NUMBER - 2.0 * field::INSET))
-                .tooltip(several::hint(label, several, several::EXACT, "")),
+                .tooltip(several::hint(&label, several, several::EXACT, "")),
             None => field,
         };
-        let out = wide(ui, SLIDER_NUMBER, |ui| field.id_salt((label, "number")).show(ui));
+        let out = wide(ui, SLIDER_NUMBER, |ui| field.id_salt((label.english(), "number")).show(ui));
         if enabled {
             field::kept(ui, &out.response, Holds::Number);
         }
@@ -373,10 +384,10 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, now: Now, range: std::ops::RangeI
         let frame = wide(ui, SLIDER_NUMBER, |ui| {
             let frame = Rect::from_min_size(ui.max_rect().min, vec2(SLIDER_NUMBER, size::control()));
             wheel_over(ui, frame, |ui| {
-                roomy(ui, label, enabled, |ui| {
-                    let field = NumberField::new(label.to_owned(), Bind::given(number.clone())).range(range.clone()).enabled(enabled);
+                roomy(ui, &label, enabled, |ui| {
+                    let field = NumberField::new(label.shown().to_owned(), Bind::given(number.clone())).range(range.clone()).enabled(enabled);
                     let field = field.sizing(Sizing::FillWidth).label_scrub_only().display_max_decimals(SLIDER_DECIMALS);
-                    let out = field.id_salt((label, "number")).show(ui);
+                    let out = field.id_salt((label.english(), "number")).show(ui);
                     given_by(ui, out.edit.response.id, "", &out.edit.events.committed());
                     entered = out.edit.events.committed().copied().flatten().or(entered);
                     response = Some(out.edit.response);
@@ -414,10 +425,15 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, now: Now, range: std::ops::RangeI
 }
 
 /// A slider alone, thin and pale, for how large something shows; it moves with the pointer. `name` is its tooltip.
-pub fn bare_slider(ui: &mut Ui, name: &str, value: f64, range: std::ops::RangeInclusive<f64>, width: f32) -> Option<f64> {
+pub fn bare_slider<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, value: f64, range: std::ops::RangeInclusive<f64>, width: f32) -> Option<f64> {
+    let name = name.into();
     let mut now = value;
     wide(ui, width, |ui| {
-        Slider::new(Bind::bound(&mut now), range).sizing(Sizing::FillWidth).tooltip(name.to_owned()).id_salt(name.to_owned()).show(ui);
+        Slider::new(Bind::bound(&mut now), range)
+            .sizing(Sizing::FillWidth)
+            .tooltip(name.shown().to_owned())
+            .id_salt(name.english().to_owned())
+            .show(ui);
     });
     (now != value).then_some(now)
 }
@@ -425,12 +441,12 @@ pub fn bare_slider(ui: &mut Ui, name: &str, value: f64, range: std::ops::RangeIn
 /// The round **?** at the lower left of a window or dialog with a page in the handbook; `true` when it was pressed.
 pub fn help_button(ui: &mut Ui) -> bool {
     let (rect, button) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
-    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Help"));
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Help")));
     let look = Look::of(ui);
     let ground = if button.hovered() { look.hover } else { look.paper };
     ui.painter().circle(rect.center(), size::control() / 2.0 - 1.0, ground, egui::Stroke::new(1.0, look.edge));
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", egui::FontId::proportional(size::WORDS), look.text);
-    button.on_hover_text("Help").clicked()
+    button.on_hover_text(t("Help")).clicked()
 }
 
 /// Call it for each field that keeps its text until it is left, once it is drawn: says what it is about while it has the keys,
@@ -452,8 +468,12 @@ pub fn holds_nothing(ui: &Ui, field: Id) {
 }
 
 /// A field for words.
-pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> Option<String> {
-    let field = TextField::new(name.to_owned(), Bind::given(value.to_owned())).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
+pub fn text<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, value: &str, enabled: bool, width: f32) -> Option<String> {
+    let name = name.into();
+    let field = TextField::new(name.shown().to_owned(), Bind::given(value.to_owned()))
+        .enabled(enabled)
+        .sizing(Sizing::FillWidth)
+        .id_salt(name.english().to_owned());
     let out = wide(ui, width, |ui| field.show(ui));
     if enabled {
         field::kept(ui, &out.response, Holds::Words);
@@ -464,12 +484,14 @@ pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> 
 }
 
 /// [`text`] with `hint` in gray while it is empty, for at most `limit` characters.
-pub fn text_or(ui: &mut Ui, name: &str, value: &str, hint: &str, limit: usize, width: f32) -> Option<String> {
-    let field = TextField::new(name.to_owned(), Bind::given(value.to_owned()))
-        .placeholder(hint.to_owned())
+pub fn text_or<'l, 'm>(ui: &mut Ui, name: impl Into<Label<'l>>, value: &str, hint: impl Into<Label<'m>>, limit: usize, width: f32) -> Option<String> {
+    let name = name.into();
+    let hint = hint.into();
+    let field = TextField::new(name.shown().to_owned(), Bind::given(value.to_owned()))
+        .placeholder(hint.shown().to_owned())
         .sizing(Sizing::FillWidth)
         .limit(limit)
-        .id_salt(name.to_owned());
+        .id_salt(name.english().to_owned());
     let out = wide(ui, width, |ui| field.show(ui));
     field::kept(ui, &out.response, Holds::Words);
     let entered = out.events.committed().cloned();
@@ -479,18 +501,19 @@ pub fn text_or(ui: &mut Ui, name: &str, value: &str, hint: &str, limit: usize, w
 
 /// A search field: `name` says what it finds and stands in it while it is empty, what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
 /// when the words changed.
-pub fn search(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f32) -> bool {
+pub fn search<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, words: &mut String, focus: bool, width: f32) -> bool {
     search_entered(ui, name, words, focus, width).0
 }
 
 /// [`search`], and whether Return was pressed in the field.
-pub fn search_entered(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f32) -> (bool, bool) {
+pub fn search_entered<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, words: &mut String, focus: bool, width: f32) -> (bool, bool) {
+    let name = name.into();
     let before = words.clone();
-    let mut field = TextField::search(name.to_owned(), Bind::bound(&mut *words))
-        .placeholder(name.to_owned())
+    let mut field = TextField::search(name.shown().to_owned(), Bind::bound(&mut *words))
+        .placeholder(name.shown().to_owned())
         .sizing(Sizing::FillWidth)
         .limit(256)
-        .id_salt(name.to_owned());
+        .id_salt(name.english().to_owned());
     if focus {
         field = field.request_focus(FocusRequest::Take);
     }
@@ -501,13 +524,15 @@ pub fn search_entered(ui: &mut Ui, name: &str, words: &mut String, focus: bool, 
     (changed, entered)
 }
 
-pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {
-    Checkbox::new(Bind::given(on)).label(label.to_owned()).id_salt(label.to_owned()).show(ui).events.committed().copied()
+pub fn check<'l>(ui: &mut Ui, label: impl Into<Label<'l>>, on: bool) -> Option<bool> {
+    let label = label.into();
+    Checkbox::new(Bind::given(on)).label(label.shown().to_owned()).id_salt(label.english().to_owned()).show(ui).events.committed().copied()
 }
 
 /// A box to tick whose name stands beside it already: it is said under the pointer and to those who can't see it.
-pub fn check_box(ui: &mut Ui, name: &str, on: bool) -> Option<bool> {
-    Checkbox::new(Bind::given(on)).tooltip(name.to_owned()).id_salt(name.to_owned()).show(ui).events.committed().copied()
+pub fn check_box<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, on: bool) -> Option<bool> {
+    let name = name.into();
+    Checkbox::new(Bind::given(on)).tooltip(name.shown().to_owned()).id_salt(name.english().to_owned()).show(ui).events.committed().copied()
 }
 
 /// Whether Esc was pressed, for a field of egui's own that has the keys.
@@ -535,12 +560,13 @@ pub enum Typed {
 /// being shown after it was entered, it takes the focus again.
 ///
 /// It is craft's field: with one of egui's own, ⌘A, ⌘C, ⌘X and ⌘V also run the rows of the menu Edit.
-pub fn field_in_place(ui: &mut Ui, rect: Rect, name: &str, words: &mut String) -> Option<Typed> {
+pub fn field_in_place<'l>(ui: &mut Ui, rect: Rect, name: impl Into<Label<'l>>, words: &mut String) -> Option<Typed> {
+    let name = name.into();
     // craft draws a section once only to measure it, with everything disabled; a field drawn there gives up the focus.
     if !ui.is_enabled() {
         return None;
     }
-    let field = craft::ui::text::rename_field(Bind::bound(words), name).submits().tab_reports().id_salt(name.to_owned());
+    let field = craft::ui::text::rename_field(Bind::bound(words), name.shown()).submits().tab_reports().id_salt(name.english().to_owned());
     let field = if rect.height() < size::control() - 2.0 { field.compact() } else { field };
     let out = field.show_at(ui, rect);
     // Whether the field had the focus when it was drawn last, one frame ago. The first frame it is there it asks for it.
@@ -570,41 +596,49 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
 /// The most rows of a list that is shown whole.
 pub const SHORT: usize = 12;
 
-/// A menu of choices; gives the place of the one picked.
-pub fn pick(ui: &mut Ui, name: &str, now: usize, choices: &[String], width: f32) -> Option<usize> {
+/// A menu of choices; gives the place of the one picked. `choices` are texts of the app, or [`Label`]s.
+pub fn pick<'l, 'a>(ui: &mut Ui, name: impl Into<Label<'l>>, now: usize, choices: &[impl Clone + Into<Label<'a>>], width: f32) -> Option<usize> {
     pick_parted(ui, name, now, choices, &[], width)
 }
 
 /// [`pick`] with a line before each of the choices at `lines`.
-pub fn pick_parted(ui: &mut Ui, name: &str, now: usize, choices: &[String], lines: &[usize], width: f32) -> Option<usize> {
+pub fn pick_parted<'l, 'a>(
+    ui: &mut Ui,
+    name: impl Into<Label<'l>>,
+    now: usize,
+    choices: &[impl Clone + Into<Label<'a>>],
+    lines: &[usize],
+    width: f32,
+) -> Option<usize> {
+    let name = name.into();
     let mut entries: Vec<Entry<usize>> = Vec::with_capacity(choices.len() + lines.len());
     for (at, label) in choices.iter().enumerate() {
         if lines.contains(&at) {
             entries.push(Entry::separator());
         }
-        entries.push(Entry::new(at, label.clone()));
+        entries.push(Entry::new(at, label.clone().into().shown().to_owned()));
     }
-    let select = Select::new(name.to_owned(), Bind::given(now), &entries).sizing(Sizing::FillWidth).id_salt(name.to_owned());
+    let select = Select::new(name.shown().to_owned(), Bind::given(now), &entries).sizing(Sizing::FillWidth).id_salt(name.english().to_owned());
     // A short list shows all of it, without a scroll bar.
     let select = if entries.len() <= SHORT { select.lists_every_option() } else { select };
     wide(ui, width, |ui| select.show(ui)).events.committed().copied()
 }
 
 /// A section of a panel with its heading; it can be folded.
-pub fn section(ui: &mut Ui, heading: &str, add: impl FnMut(&mut Ui)) {
+pub fn section<'l>(ui: &mut Ui, heading: impl Into<Label<'l>>, add: impl FnMut(&mut Ui)) {
     let _ = Heading::new(heading).show(ui, add);
 }
 
 /// The heading of a section that also says how many things lie in it, and has buttons at its end.
 pub struct Heading<'a> {
-    name: &'a str,
+    name: Label<'a>,
     count: Option<usize>,
     buttons: &'a [HeadingButton<'a>],
     controls: Option<&'a mut dyn FnMut(&mut Ui)>,
 }
 
 /// A button at the end of a heading: its icon, what it does, and whether it can be pressed.
-pub type HeadingButton<'a> = (&'a str, &'a str, bool);
+pub type HeadingButton<'a> = (&'a str, &'static str, bool);
 
 impl<'a> Heading<'a> {
     /// From the start of a section to its title, past the arrow that folds it.
@@ -612,8 +646,8 @@ impl<'a> Heading<'a> {
     /// How much wider the bold title is than the same words in the normal weight.
     const BOLD: f32 = 1.06;
 
-    pub fn new(name: &'a str) -> Heading<'a> {
-        Heading { name, count: None, buttons: &[], controls: None }
+    pub fn new(name: impl Into<Label<'a>>) -> Heading<'a> {
+        Heading { name: name.into(), count: None, buttons: &[], controls: None }
     }
 
     /// Stands beside the title, in gray; nothing for 0.
@@ -633,16 +667,16 @@ impl<'a> Heading<'a> {
     /// Shows the section with what `add` puts into it; gives the place of the button that was pressed.
     pub fn show(self, ui: &mut Ui, mut add: impl FnMut(&mut Ui)) -> Option<usize> {
         let mut pressed = None;
-        let mut section = Section::new(self.name.to_owned()).id_salt(self.name.to_owned());
+        let mut section = Section::new(self.name.shown().to_owned()).id_salt(self.name.english().to_owned());
         if self.count.is_some() || !self.buttons.is_empty() || self.controls.is_some() {
-            let (left, painter) = (ui.max_rect().left(), ui.painter().clone());
-            let (name, count, buttons) = (self.name, self.count, self.buttons);
+            let (room, painter) = (ui.max_rect(), ui.painter().clone());
+            let (name, count, buttons) = (self.name.shown().to_owned(), self.count, self.buttons);
             let mut controls = self.controls;
             let pressed = &mut pressed;
             section = section.controls(move |ui, _| {
                 let mut middle = ui.max_rect().center().y;
                 for (at, (icon, tip, enabled)) in buttons.iter().enumerate() {
-                    if icon_button(ui, icon, tip, *enabled) {
+                    if icon_button(ui, icon, *tip, *enabled) {
                         *pressed = Some(at);
                     }
                     middle = ui.min_rect().center().y;
@@ -654,8 +688,10 @@ impl<'a> Heading<'a> {
                 let Some(count) = count else { return };
                 let font = FontId::proportional(size::WORDS);
                 let color = Look::of(ui).quiet;
-                let title = painter.layout_no_wrap(name.to_owned(), font.clone(), color).size().x * Self::BOLD;
-                painter.text(egui::pos2(left + Self::TITLE + title + gap::s(), middle), Align2::LEFT_CENTER, count, font, color);
+                let title = painter.layout_no_wrap(name.clone(), font.clone(), color).size().x * Self::BOLD;
+                let way = Way::of(room);
+                let at = way.pos(egui::pos2(room.left() + Self::TITLE + title + gap::s(), middle));
+                painter.text(at, way.anchor(Align2::LEFT_CENTER), count, font, color);
             });
         }
         let _ = section.show(ui, |ui, _| add(ui));
@@ -663,9 +699,9 @@ impl<'a> Heading<'a> {
     }
 }
 
-/// A row of a panel: its name at the left, the field after it.
-pub fn field_row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
+/// A row of a panel: its name, and the field after it.
+pub fn field_row<'l, R>(ui: &mut Ui, name: impl Into<Label<'l>>, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), way::from_start(Align::Center), |ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(size::LABEL, size::control()), Sense::hover());
         words(ui, rect, name, Look::of(ui).quiet);
         add(ui)
@@ -674,9 +710,9 @@ pub fn field_row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> R) -> 
 }
 
 /// A short name before a field of a bar.
-pub fn caption(ui: &mut Ui, name: &str) {
+pub fn caption<'l>(ui: &mut Ui, name: impl Into<Label<'l>>) {
     ui.add_space(gap::xs());
-    ui.label(egui::RichText::new(name).font(FontId::proportional(size::SMALL)).color(Look::of(ui).quiet));
+    ui.label(egui::RichText::new(name.into().shown()).font(FontId::proportional(size::SMALL)).color(Look::of(ui).quiet));
 }
 
 /// A row of a list that can be chosen, `rect` for its content. Draw the content over the ground it paints.
@@ -692,17 +728,19 @@ pub fn list_row(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, chosen:
     (rect.shrink2(vec2(gap::s(), 0.0)), response)
 }
 
-/// One line of words at the left of `rect`, cut with … where it doesn't fit.
-pub fn words(ui: &Ui, rect: Rect, text: &str, colour: egui::Color32) {
+/// One line of words at the start of `rect`, cut with … where it doesn't fit. The `rect` of this and of the functions below is where
+/// the line stands on the screen; `align` is for a window that reads from the left, and they turn it themselves.
+pub fn words<'l>(ui: &Ui, rect: Rect, text: impl Into<Label<'l>>, colour: egui::Color32) {
     words_in(ui, rect, text, FontId::proportional(size::WORDS), colour, Align2::LEFT_CENTER);
 }
 
 /// One line of words in `rect`, cut with … where it doesn't fit.
-pub fn words_in(ui: &Ui, rect: Rect, text: &str, font: FontId, colour: egui::Color32, align: Align2) {
-    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
+pub fn words_in<'l>(ui: &Ui, rect: Rect, text: impl Into<Label<'l>>, font: FontId, colour: egui::Color32, align: Align2) {
+    let text = text.into();
+    let mut job = egui::text::LayoutJob::simple_singleline(text.shown().to_owned(), font, colour);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width().max(1.0));
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    ui.painter().galley(in_line(ui, rect, &galley, align), galley, colour);
+    ui.painter().galley(in_line(ui, rect, &galley, Way::of(rect).anchor(align)), galley, colour);
 }
 
 /// Where a line of words stands in `rect`. The letters of some scripts make its row higher; it stands on the same baseline as
@@ -742,7 +780,7 @@ pub fn name_in(ui: &Ui, rect: Rect, name: &str, font: FontId, colour: egui::Colo
         }
         galley = laid(cut(fits));
     }
-    ui.painter().galley(in_line(ui, rect, &galley, align), galley, colour);
+    ui.painter().galley(in_line(ui, rect, &galley, Way::of(rect).anchor(align)), galley, colour);
 }
 
 /// How the words of a row stand out from others.
@@ -754,18 +792,19 @@ pub enum Face {
 }
 
 /// Like [`words`], bold or in italics.
-pub fn words_as(ui: &Ui, rect: Rect, text: &str, face: Face, color: egui::Color32) {
+pub fn words_as<'l>(ui: &Ui, rect: Rect, text: impl Into<Label<'l>>, face: Face, color: egui::Color32) {
     words_as_in(ui, rect, text, face, size::WORDS, color, Align2::LEFT_CENTER);
 }
 
 /// Like [`words_in`], bold or in italics and `high` points high.
-pub fn words_as_in(ui: &Ui, rect: Rect, text: &str, face: Face, high: f32, color: egui::Color32, align: Align2) {
+pub fn words_as_in<'l>(ui: &Ui, rect: Rect, text: impl Into<Label<'l>>, face: Face, high: f32, color: egui::Color32, align: Align2) {
+    let text = text.into();
     let format = egui::TextFormat { font_id: font_as(ui, face, high), color, italics: face == Face::Italic, ..Default::default() };
-    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
+    let mut job = egui::text::LayoutJob::single_section(text.shown().to_owned(), format);
     job.break_on_newline = false;
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width().max(1.0));
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    ui.painter().galley(in_line(ui, rect, &galley, align), galley, color);
+    ui.painter().galley(in_line(ui, rect, &galley, Way::of(rect).anchor(align)), galley, color);
 }
 
 /// The font of words in this face, to measure them.

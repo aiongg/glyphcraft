@@ -22,7 +22,7 @@ use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, menu_row_why, menu_valued, submenu};
 use glyphcraft_kit::state::PictureAt;
-use glyphcraft_kit::{Cx, Fit, Front, NOT_IN_MASK, Tool, Value, json, plain};
+use glyphcraft_kit::{Cx, Fit, Front, NOT_IN_MASK, Tool, Value, json, plain, unsorted};
 use glyphcraft_tools::guide_drag::italic_guide_angle;
 use glyphcraft_tools::{Selection, side_view};
 
@@ -633,16 +633,16 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
             continue;
         };
         match &line.act {
-            Some(Act::Rows(rows)) => submenu(ui, &line.label, |ui| own = draw(ui, cx, right, rows).or(own)),
-            Some(Act::Colors(names)) => submenu(ui, &line.label, |ui| color_rows(ui, cx, names, Some(&right.layer))),
-            Some(Act::Parts(command, params, starts, key)) => submenu(ui, &line.label, |ui| {
+            Some(Act::Rows(rows)) => submenu(ui, unsorted(&line.label), |ui| own = draw(ui, cx, right, rows).or(own)),
+            Some(Act::Colors(names)) => submenu(ui, unsorted(&line.label), |ui| color_rows(ui, cx, names, Some(&right.layer))),
+            Some(Act::Parts(command, params, starts, key)) => submenu(ui, unsorted(&line.label), |ui| {
                 let names = cx.font().into_iter().flat_map(|font| font.glyphs.iter()).map(|glyph| glyph.name.to_string());
                 let names: Vec<String> = names.filter(|name| name.strip_prefix(starts).is_some_and(|rest| !rest.is_empty())).take(PARTS).collect();
                 if names.is_empty() {
-                    menu_row(ui, &format!("No glyph starts with {starts}"), false);
+                    menu_row(ui, glyphcraft_kit::fill!("No glyph starts with {starts}", starts), false);
                 }
                 for name in names {
-                    if menu_drawing(ui, &name, drawing(cx, &name, &right.master)) {
+                    if menu_drawing(ui, unsorted(&name), drawing(cx, &name, &right.master)) {
                         let mut params = params.clone();
                         if let Some(map) = params.as_object_mut() {
                             map.insert((*key).to_owned(), json!(name));
@@ -658,14 +658,14 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                 }
             }),
             Some(act @ Act::Form(_, count, made)) => {
-                if menu_valued(ui, &line.label, *made, &count.to_string()) {
+                if menu_valued(ui, unsorted(&line.label), *made, unsorted(&count.to_string())) {
                     carry_out(cx, right, act);
                 }
             }
             act => {
                 let picked = match line.checked {
-                    Some(on) => menu_check(ui, &line.label, Some(on)),
-                    None => menu_row_why(ui, &line.label, act.is_some(), line.why.unwrap_or_default()),
+                    Some(on) => menu_check(ui, unsorted(&line.label), Some(on)),
+                    None => menu_row_why(ui, unsorted(&line.label), act.is_some(), line.why.unwrap_or_default()),
                 };
                 match act.as_ref().filter(|_| picked) {
                     Some(Act::Own(id)) => own = Some(*id),

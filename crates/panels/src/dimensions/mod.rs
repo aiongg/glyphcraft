@@ -15,7 +15,7 @@ use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Place, Tool, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Place, Tool, Ui, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::NameButton;
 use glyphcraft_widgets::asked::{Answer, Asked, settings_changed};
 use kurbo::{Affine, Shape as _};
@@ -300,7 +300,7 @@ impl Dimensions {
                 typed.words = glyphcraft_widgets::fields::trimmed(now + (up as f64 - down as f64) * by, 2);
             }
         }
-        let Some(ended) = field_in_place(ui, room, &name, &mut typed.words) else { return };
+        let Some(ended) = field_in_place(ui, room, unsorted(&name), &mut typed.words) else { return };
         let next = match ended {
             Typed::Next => Some(at + 1),
             Typed::Previous => at.checked_sub(1),
@@ -366,7 +366,7 @@ fn heading(ui: &mut Ui, name: &str) {
     let look = Look::of(ui);
     let (room, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let font = font_as(ui, Face::Bold, size::WORDS);
-    words_in(ui, room.shrink2(vec2(a::PAD, 0.0)), name, font, look.text, Align2::LEFT_CENTER);
+    words_in(ui, room.shrink2(vec2(a::PAD, 0.0)), unsorted(name), font, look.text, Align2::LEFT_CENTER);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
 }
 
@@ -514,7 +514,7 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
     // One menu for the letter and its numbers: a right click on a number is inside the letter's room.
     let number = chosen.and_then(|id| cell.numbers.iter().find(|number| number.cut.id == id));
     context_menu(ui, &letter, "Dimensions Letter", |ui| {
-        if menu_row(ui, &format!("Open {glyph}"), true) {
+        if menu_row(ui, glyphcraft_kit::fill!("Open {glyph}", glyph), true) {
             did = Some(Did::Open(glyph.clone()));
         }
         if let Some(number) = number {
@@ -528,7 +528,7 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
             }
             let measured = number.cut.thickness;
             let label = measured.map_or_else(|| "Use as Target".to_owned(), |value| format!("Use {} as Target", text(value)));
-            if menu_row(ui, &label, measured.is_some()) {
+            if menu_row(ui, unsorted(&label), measured.is_some()) {
                 did = Some(Did::Fill(Some((glyph.clone(), id))));
             }
         } else {
@@ -543,7 +543,7 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
         {
             did = Some(Did::Delete(glyph.clone(), number.cut.id));
         }
-        if menu_row(ui, &format!("Remove {glyph}"), true) {
+        if menu_row(ui, glyphcraft_kit::fill!("Remove {glyph}", glyph), true) {
             did = Some(Did::Remove(glyph.clone()));
         }
     });

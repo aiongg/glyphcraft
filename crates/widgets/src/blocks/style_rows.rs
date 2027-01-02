@@ -6,7 +6,7 @@ use std::sync::Arc;
 use egui::{Align, Align2, Color32, FontId, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, check_box, fresh, words_as_in, words_in};
 use glyphcraft_kit::letters::fill;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::{Paper, Sample, edge};
 
@@ -109,7 +109,7 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>, inked: bool) -> b
     if let Some(on) = one.on {
         let place = Rect::from_min_size(inner.min, vec2(size::ICON + gap::xs(), inner.height()));
         let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("box", at)).layout(Layout::left_to_right(Align::Center)));
-        clicked = check_box(&mut cell, &one.name, on).is_some() && fresh(ui);
+        clicked = check_box(&mut cell, unsorted(&one.name), on).is_some() && fresh(ui);
         left = place.right() + gap::s() - 2.0;
     }
     let right = inner.right() - one.ends.len() as f32 * END - one.ends.len().saturating_sub(1) as f32 * gap::l();
@@ -117,7 +117,7 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>, inked: bool) -> b
     let ink = if one.on == Some(false) && !inked { look.pale } else { look.ink };
     match one.word.filter(|word| word.width > 0.0 && word.em > 0.0) {
         Some(word) => set(ui, name, word, NAME, ink),
-        None => words_in(ui, name, &one.name, FontId::proportional(size::TITLE), ink, Align2::LEFT_CENTER),
+        None => words_in(ui, name, unsorted(&one.name), FontId::proportional(size::TITLE), ink, Align2::LEFT_CENTER),
     }
     let sense = if one.on.is_some() { Sense::CLICK } else { Sense::HOVER };
     let response = ui.interact(name, ui.scope_id().with(("style", at)), sense);
@@ -127,8 +127,8 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>, inked: bool) -> b
     let mut from = right;
     for [what, value] in &one.ends {
         let place = Rect::from_min_size(pos2(from, inner.top()), vec2(END, inner.height()));
-        words_as_in(ui, place, what, Face::Plain, size::WORDS, look.quiet, Align2::LEFT_CENTER);
-        words_as_in(ui, place, value, Face::Plain, size::WORDS, look.quiet, Align2::RIGHT_CENTER);
+        words_as_in(ui, place, unsorted(what), Face::Plain, size::WORDS, look.quiet, Align2::LEFT_CENTER);
+        words_as_in(ui, place, unsorted(value), Face::Plain, size::WORDS, look.quiet, Align2::RIGHT_CENTER);
         from += END + gap::l();
     }
     clicked

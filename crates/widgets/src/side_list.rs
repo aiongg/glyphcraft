@@ -4,7 +4,7 @@
 use egui::{Align2, FontId, Modifiers, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words_in};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 const ROW: f32 = 30.0;
 /// The room of the small letter in a row.
@@ -50,7 +50,7 @@ pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], thumb: 
                 left += THUMB + gap::s();
             }
             let words = Rect::from_min_max(pos2(left, rect.top()), rect.max);
-            words_in(ui, words, item.name, FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
+            words_in(ui, words, unsorted(item.name), FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
             if response.clicked() {
                 did = Some(Did::Chose(choose(chosen, at, ui.input(|input| input.modifiers))));
             }

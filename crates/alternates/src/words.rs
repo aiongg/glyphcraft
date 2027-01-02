@@ -9,7 +9,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::prelude::SessionFeaturesExt as _;
 use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
 use glyphcraft_kit::state::Features;
-use glyphcraft_kit::{Cx, Look, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Look, gap, icons, json, plain, size, unsorted};
 use glyphcraft_textlayout::{Direction, Item, Options, Shaping, Text, layout, parse, tag};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::fields::Num;
@@ -206,7 +206,7 @@ impl Words {
         let set = match found.as_deref() {
             Some(Ok(set)) => set,
             Some(Err(problem)) => {
-                words_in(ui, room, problem, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+                words_in(ui, room, unsorted(problem), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
                 return;
             }
             None => return,

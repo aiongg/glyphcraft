@@ -8,7 +8,7 @@ use std::rc::Rc;
 use egui::{Align2, Color32, FontId, Rect, ScrollArea, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::letters::BezPath;
-use glyphcraft_kit::{Look, Value, gap, size};
+use glyphcraft_kit::{Look, Value, gap, size, unsorted};
 
 use super::asked::Got;
 use super::views::{Looked, color, items, paint, text, width_of};
@@ -281,7 +281,7 @@ fn draw_after(ui: &Ui, look: &Look, corner: egui::Pos2, after: &After, said: &st
     let at = corner + after.at;
     if !said.is_empty() {
         let rect = Rect::from_min_max(pos2(at.x, at.y + 15.0), pos2((corner.x + after.right).max(at.x), at.y + 35.0));
-        words_in(ui, rect, said, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, rect, unsorted(said), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
     }
     let across = across(after.right - after.at.x);
     for (nth, color) in after.colors.iter().enumerate() {

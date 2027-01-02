@@ -14,7 +14,7 @@ use glyphcraft_kit::controls::{check, clip_free, fresh, icon_button, no_cut, pic
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::beside::About;
 use glyphcraft_kit::message::sign_at;
-use glyphcraft_kit::{Cx, Look, Now, Stand, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Now, Stand, Value, all_unsorted, gap, json, size, unsorted};
 use glyphcraft_widgets::fields::{Cursor, Line, Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form::{LABEL, note, row, tall_row, warn};
@@ -603,7 +603,7 @@ impl Sheet {
             ui.push_id((more.key(), *tag), |ui| {
                 row(ui, "", |ui| {
                     let (place, _) = ui.allocate_exact_size(vec2(110.0, size::control()), Sense::hover());
-                    words(ui, place, name, Look::of(ui).quiet);
+                    words(ui, place, unsorted(name), Look::of(ui).quiet);
                     let width = ui.available_width() - 2.0 * (size::control() + gap::s());
                     entered = Line::new(name, Some(text)).cursor(cursor).show(ui, width);
                     ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
@@ -703,7 +703,7 @@ impl Sheet {
                     let under = ui.interact(sign, ui.scope_id().with("unknown"), Sense::hover());
                     sign_at(ui, sign, under, UNKNOWN);
                 }
-                words(ui, named, label, if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
+                words(ui, named, unsorted(label), if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
                 response.on_hover_text(label);
                 let width = ui.available_width() - size::control() - gap::s();
                 ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
@@ -845,7 +845,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
                 labels.push(if shown.is_some() { now } else { SEVERAL.to_owned() });
                 choices.len()
             });
-            let picked = pick(ui, name, at, &labels, width.min(280.0)).and_then(|at| choices.get(at));
+            let picked = pick(ui, unsorted(name), at, &all_unsorted(&labels), width.min(280.0)).and_then(|at| choices.get(at));
             picked.map(|(stored, _)| set(json!(stored))).unwrap_or_default()
         }
         "multiMenu" => {
@@ -854,7 +854,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
             let choices = entry.list("choices");
             let mut edits = Vec::new();
             for choice in &choices {
-                if let Some(now) = check(ui, choice, has(choice)) {
+                if let Some(now) = check(ui, unsorted(choice), has(choice)) {
                     let list: Vec<&String> = choices.iter().filter(|other| if *other == choice { now } else { has(other) }).collect();
                     edits = set(json!(list));
                 }
@@ -899,7 +899,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
         }
         _ => {
             let (place, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
-            words(ui, place, &shown.map_or_else(|| SEVERAL.to_owned(), plain), Look::of(ui).quiet);
+            words(ui, place, unsorted(&shown.map_or_else(|| SEVERAL.to_owned(), plain)), Look::of(ui).quiet);
             Vec::new()
         }
     }
@@ -910,7 +910,7 @@ fn part(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui, f32)) {
     ui.push_id(name, |ui| {
         ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
             let (place, _) = ui.allocate_exact_size(vec2(110.0, size::control()), Sense::hover());
-            words(ui, place, name, Look::of(ui).quiet);
+            words(ui, place, unsorted(name), Look::of(ui).quiet);
             let width = ui.available_width();
             add(ui, width);
         });

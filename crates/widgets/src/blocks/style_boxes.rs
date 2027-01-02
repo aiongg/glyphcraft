@@ -2,7 +2,7 @@
 
 use egui::{Align, Align2, FontId, Layout, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{check_box, fresh, words_in};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::Sample;
 use super::style_rows::set;
@@ -33,7 +33,7 @@ pub fn style_boxes(ui: &mut Ui, boxes: &[StyleBox<'_>], height: f32) -> Option<u
                 let place = Rect::from_min_size(rect.min, vec2(size::ICON + gap::xs(), size::row(ROW)));
                 let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("box", at)).layout(Layout::left_to_right(Align::Center)));
                 cell.add_enabled_ui(one.on.is_some(), |ui| {
-                    if check_box(ui, one.name, one.on == Some(true)).is_some() && fresh(ui) {
+                    if check_box(ui, unsorted(one.name), one.on == Some(true)).is_some() && fresh(ui) {
                         clicked = Some(at);
                     }
                 });
@@ -41,7 +41,7 @@ pub fn style_boxes(ui: &mut Ui, boxes: &[StyleBox<'_>], height: f32) -> Option<u
                 let ink = if one.on.is_some() { look.ink } else { look.pale };
                 match one.word.filter(|word| word.width > 0.0 && word.em > 0.0) {
                     Some(word) => set(ui, name, word, NAME, ink),
-                    None => words_in(ui, name, one.name, FontId::proportional(size::TITLE), ink, Align2::LEFT_CENTER),
+                    None => words_in(ui, name, unsorted(one.name), FontId::proportional(size::TITLE), ink, Align2::LEFT_CENTER),
                 }
                 let sense = if one.on.is_some() { Sense::CLICK } else { Sense::HOVER };
                 let response = ui.interact(name, ui.scope_id().with(("style", at)), sense);

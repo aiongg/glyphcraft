@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::{button, check};
 use glyphcraft_kit::look::{DARK, LIGHT};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::themes::{ThemeAsk, Themes, Tile, ask};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::line;
 
@@ -30,7 +30,7 @@ pub fn show(ui: &mut Ui) {
                         ask(ui.ctx(), ThemeAsk::Pick { id: theme.id.clone(), dark });
                     }
                     if theme.added {
-                        context_menu(ui, &response, &theme.name, |ui| {
+                        context_menu(ui, &response, unsorted(&theme.name), |ui| {
                             if menu_row(ui, "Remove Theme", true) {
                                 ask(ui.ctx(), ThemeAsk::Remove(theme.id.clone()));
                             }

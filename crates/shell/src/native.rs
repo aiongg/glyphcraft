@@ -101,7 +101,7 @@ pub fn update(app: &mut App, ctx: &Context) {
     native.set_gate(Gate::default().text_editing(WindowHost::of(ctx).typing() || glyphcraft_kit::part::all_keys_taken()));
     let _ = native.take_opened();
     let clicks = native.take_clicks(ctx);
-    let menu = &app.window.menu;
+    let menu = &app.window.menu_shown;
     native.sync_with(&(app.window.id, menu.revision(), keymap_generation(ctx)), || laid_out(menu, ctx));
     for command in clicks {
         app.run_from_bar(&command.id);

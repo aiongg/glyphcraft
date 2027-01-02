@@ -3,7 +3,7 @@
 
 use egui::{Align2, Color32, Key, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, font_as, fresh, pick, words, words_as_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, all_unsorted, gap, icons, size, unsorted};
 
 use super::{Drawn, advance, edge, letter_at, stop, wide};
 
@@ -119,7 +119,7 @@ impl<'a> Tabs<'a> {
         let width = if self.fitted { widths.iter().sum::<f32>() + 2.0 * TRACK } else { ui.available_width() };
         if self.menu && width > ui.available_width() {
             let names: Vec<String> = self.names.iter().map(|name| (*name).to_owned()).collect();
-            return pick(ui, self.name, self.now.unwrap_or(0), &names, size::STATE).filter(|at| self.now != Some(*at));
+            return pick(ui, unsorted(self.name), self.now.unwrap_or(0), &all_unsorted(&names), size::STATE).filter(|at| self.now != Some(*at));
         }
         let (track, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
         if !self.fitted {
@@ -155,7 +155,7 @@ impl<'a> Tabs<'a> {
             } else if let Some((drawn, letters)) = self.letters_of(at) {
                 set(ui, Some(place.shrink2(vec2(gap::m(), 0.0))), drawn, letters, ink);
             } else {
-                words_as_in(ui, place, name, if on { Face::Bold } else { Face::Plain }, size::WORDS, ink, Align2::CENTER_CENTER);
+                words_as_in(ui, place, unsorted(*name), if on { Face::Bold } else { Face::Plain }, size::WORDS, ink, Align2::CENTER_CENTER);
             }
             let tab = if self.pictured() || self.letters_of(at).is_some() { tab.on_hover_text(*name) } else { tab };
             if tab.clicked() {
@@ -196,7 +196,7 @@ fn set(ui: &Ui, place: Option<Rect>, drawn: Drawn<'_>, letters: &[&str], ink: Co
             x += width as f32 * part;
         } else {
             if let Some(place) = place {
-                words(ui, place.with_min_x(place.left() + x), letter, Look::of(ui).pale);
+                words(ui, place.with_min_x(place.left() + x), unsorted(*letter), Look::of(ui).pale);
             }
             x += wide(ui, letter, Face::Plain, size::WORDS);
         }

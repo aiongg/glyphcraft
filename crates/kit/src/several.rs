@@ -6,6 +6,7 @@ use glyphcraft_geom::Several;
 use serde_json::Value;
 
 use crate::look::size;
+use crate::tongue::Label;
 
 /// The most decimals a number shows while it is edited and in its tooltip.
 pub const EXACT: usize = 4;
@@ -102,9 +103,10 @@ pub fn in_field(ui: &Ui, several: Several, decimals: usize, unit: &str, room: f3
 }
 
 /// What the pointer finds out over the field: `Width: 480–620`, or `Width: 480–620 or none`.
-pub fn hint(name: &str, several: Several, decimals: usize, unit: &str) -> String {
-    let none = if several.none { " or none" } else { "" };
-    format!("{name}: {}{none}", whole(several, decimals, unit))
+pub fn hint<'l>(name: impl Into<Label<'l>>, several: Several, decimals: usize, unit: &str) -> String {
+    let (name, numbers) = (name.into(), whole(several, decimals, unit));
+    let hint = if several.none { crate::fill!("{name}: {numbers} or none", name, numbers) } else { crate::fill!("{name}: {numbers}", name, numbers) };
+    hint.shown().to_owned()
 }
 
 #[cfg(test)]

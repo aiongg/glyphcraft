@@ -301,7 +301,7 @@ impl App {
         }
         app.settle();
         menus::refresh(&mut app);
-        app.native = native::install(&app.window.menu, ctx);
+        app.native = native::install(&app.window.menu_shown, ctx);
         if options.bare_root && app.control.is_some() && app.native.is_none() {
             let bar = native::StandIn::default();
             app.native = Some(craft::menu::NativeMenu::new(Box::new(bar.clone())));

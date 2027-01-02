@@ -11,7 +11,7 @@ use glyphcraft_kit::controls::{icon_button, search, words, words_in};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::menu::{menu_row, menu_words};
-use glyphcraft_kit::{Cx, FilePick, Look, Value, gap, json, key_sets, plain, size};
+use glyphcraft_kit::{Cx, FilePick, Look, Value, gap, json, key_sets, plain, size, unsorted};
 use glyphcraft_widgets::blocks::{moved_keys, segments};
 use glyphcraft_widgets::{Asked, asked};
 
@@ -168,9 +168,9 @@ impl Shortcuts {
                 }
                 let width = ui.available_width().min(160.0);
                 if width >= 60.0 {
-                    menu_words(ui, "Start From", set_of(all), width, |ui| {
+                    menu_words(ui, "Start From", unsorted(set_of(all)), width, |ui| {
                         for set in [KeySet::Default, KeySet::DesignCraft] {
-                            if menu_row(ui, set.name(), true) {
+                            if menu_row(ui, unsorted(set.name()), true) {
                                 self.start_from(cx, set);
                             }
                         }
@@ -211,9 +211,9 @@ impl Shortcuts {
         let at_menu = rect.left() + (rect.width() * 0.55).min(rect.width() - buttons_wide() - 190.0);
         let keys = Rect::from_min_max(pos2((keys_right - 120.0).max(at_menu + 66.0), rect.top()), pos2(keys_right, rect.bottom()));
         let named = Rect::from_min_max(pos2(rect.left() + gap::s(), rect.top()), pos2(at_menu - gap::s(), rect.bottom()));
-        words(ui, named, &name, look.text);
+        words(ui, named, unsorted(&name), look.text);
         let menu_room = Rect::from_min_max(pos2(at_menu, rect.top()), pos2(keys.left() - gap::xs(), rect.bottom()));
-        words(ui, menu_room, menu, look.quiet);
+        words(ui, menu_room, unsorted(menu), look.quiet);
 
         let press = if fixed { Sense::hover() } else { Sense::click() };
         let response = ui.interact(keys, ui.scope_id().with(("keys", &key, fixed)), press);
@@ -380,7 +380,7 @@ impl Shortcuts {
         let buttons = vec![Button::cancel(), Button::action("Use Here")];
         let keys = spoken(&taken.shortcut);
         let title = format!("{keys} is already in use");
-        let given = cx.dialog(ui, &Dialog::question("shortcutInUse", title, IN_USE, buttons), |ui| {
+        let given = cx.dialog(ui, &Dialog::question("shortcutInUse", unsorted(title), IN_USE, buttons), |ui| {
             moved_keys(ui, &keys, &taken.others, &taken.name);
         });
         if given == Given::Nothing {

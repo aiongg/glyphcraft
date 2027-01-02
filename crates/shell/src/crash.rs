@@ -4,7 +4,7 @@
 use egui::{Context, Label, OpenUrl, RichText, Sense, Ui, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, Role};
 use glyphcraft_kit::engine::crash::{self, Report};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, t};
 use glyphcraft_widgets::blocks::report_text;
 
 use crate::app::App;
@@ -85,7 +85,7 @@ fn public(ui: &mut Ui) {
         let (place, _) = ui.allocate_exact_size(vec2(size::ICON, size::ICON), Sense::hover());
         icons::paint(ui.painter(), place.center(), "globe", size::ICON, quiet);
         ui.add_space(gap::xs());
-        ui.add(Label::new(RichText::new("Public on GitHub").size(size::WORDS).color(quiet)));
+        ui.add(Label::new(RichText::new(t("Public on GitHub")).size(size::WORDS).color(quiet)));
     });
 }
 

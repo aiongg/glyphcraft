@@ -21,7 +21,7 @@ use craft::ui::runtime::windows::WindowSpec;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Align2, Context, Event, Frame, Key, Margin, Rect, ScrollArea, Style, Ui, UiBuilder, ViewportCommand, pos2, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, Labels, Role, groups_apart, passed_on, rows_apart};
-use glyphcraft_kit::{Room, handbook, size};
+use glyphcraft_kit::{Room, Way, handbook, size};
 
 use crate::fit;
 
@@ -175,7 +175,7 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
     // Without a state of its own the dialog would remember that it was closed, and not open a second time.
     let mut open = true;
     let mut lost = None;
-    let shown = CraftDialog::new(dialog.title.clone()).opened(Bind::bound(&mut open));
+    let shown = CraftDialog::new(dialog.title.shown().to_owned()).opened(Bind::bound(&mut open));
     let shown = if dialog.question {
         // In the middle of what is below the title bar.
         let middle = ctx.content_rect().center() + vec2(0.0, title_bar / 2.0);
@@ -192,8 +192,9 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
         // A filter changes the letters while it is open: its window opens beside them, and again where it was left.
         let shown = if dialog.key == FILTER {
             let here = ctx.content_rect();
-            let beside = pos2(here.right() - groups_apart(), here.top() + BARS);
-            shown.remember(SaveKey::named("glyphcraft.window_filter")).first_place(beside, Align2::RIGHT_TOP)
+            let way = Way::of(here);
+            let beside = way.pos(pos2(here.right() - groups_apart(), here.top() + BARS));
+            shown.remember(SaveKey::named("glyphcraft.window_filter")).first_place(beside, way.anchor(Align2::RIGHT_TOP))
         } else {
             shown
         };
@@ -215,7 +216,7 @@ fn framed(ui: &mut Ui, dialog: &Dialog, options: &mut dyn FnMut(&mut Ui), body: 
                 log::warn!("{e}");
             }
             for (at, button) in &losing {
-                let look = CraftButton::new(button.words.clone()).enabled(button.ready).least_width(LeastWidth::DialogButton);
+                let look = CraftButton::new(button.words.shown().to_owned()).enabled(button.ready).least_width(LeastWidth::DialogButton);
                 let look = if button.role == Role::Loses { look.variant(LOSES) } else { look };
                 if look.show(ui).clicked() {
                     lost = Some(*at);
@@ -319,7 +320,7 @@ fn at_foot(button: &Button) -> FooterButton {
         Role::Action => DialogRole::Accept,
         Role::Other | Role::Loses | Role::Aside => DialogRole::Other,
     };
-    FooterButton::new(button.words.clone(), role).enabled(button.ready)
+    FooterButton::new(button.words.shown().to_owned(), role).enabled(button.ready)
 }
 
 /// Brings the window a question hangs in to the front, when another window of the app is in front of it.

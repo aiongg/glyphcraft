@@ -3,7 +3,7 @@
 
 use egui::{Align2, Color32, FontId, Painter, Rect, Sense, Shape, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 const TILE: egui::Vec2 = egui::vec2(88.0, 66.0);
 const NAMES: [&str; 4] = ["Regular", "Bold", "Italic", "Bold Italic"];
@@ -42,7 +42,7 @@ pub fn four_places(ui: &mut Ui, places: [FamilyPlace; 4], letter: &dyn Fn(&Paint
             ui.painter().extend(Shape::dashed_line(&round, egui::Stroke::new(1.0, look.pale), 4.0, 3.0));
         }
         let under = Rect::from_min_max(pos2(tile.left(), tile.bottom() - 20.0), tile.max);
-        words_in(ui, under, name, FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+        words_in(ui, under, unsorted(name), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
         if response.clicked() {
             clicked = Some(at);
         }

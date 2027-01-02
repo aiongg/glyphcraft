@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use glyphcraft_kit::engine::cmd::autokern_default_round;
-use glyphcraft_kit::{Cx, Part, Room, Slow, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Slow, Ui, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{Drawn, PairRows, Tabs, Turned, grouped, ringed, warning};
 use glyphcraft_widgets::fields::{self, Cursor, Num};
 use glyphcraft_widgets::{Beside, acting, form, kern_pairs};
@@ -244,10 +244,10 @@ impl Part for AutoKern {
         }
     }
 
-    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         let found = self.now(cx).filter(|_| button == "Kern")?;
         let ticked = Some(self.ticked(found)).filter(|count| *count > 0)?;
-        Some(format!("Kern {}", grouped(ticked as u64)))
+        Some(glyphcraft_kit::fill!("Kern {ticked}", ticked = grouped(ticked as u64)))
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

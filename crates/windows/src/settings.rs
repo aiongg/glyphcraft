@@ -13,7 +13,7 @@ mod updates;
 use egui::{Align, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::words;
 use glyphcraft_kit::part::take_all_keys;
-use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, plain, size, unsorted};
 use glyphcraft_widgets::{Asked, asked};
 
 use crate::sample_texts::SampleTexts;
@@ -151,7 +151,7 @@ impl Settings {
             let mark = pos2(row.left() + gap::s() + size::ICON / 2.0, row.center().y);
             icons::paint(ui.painter(), mark, icon, size::ICON, if on { look.text } else { look.icon });
             let room = Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::s(), row.top()), row.max);
-            words(ui, room, name, look.text);
+            words(ui, room, unsorted(*name), look.text);
             if response.clicked() && !on {
                 self.page = at;
                 self.shortcuts.leave();
@@ -170,7 +170,7 @@ fn row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) 
         ui.set_min_height(height);
         let (rect, _) = ui.allocate_exact_size(vec2(NAMES, height), Sense::hover());
         if !name.is_empty() {
-            words(ui, rect, name, Look::of(ui).text);
+            words(ui, rect, unsorted(name), Look::of(ui).text);
         }
         add(ui)
     })
@@ -191,7 +191,7 @@ fn line(ui: &mut Ui) {
 /// A box to tick for a setting that is on or off.
 fn switch(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], label: &str, id: &'static str) {
     let on = setting(all, id).and_then(|one| one.get("value")).and_then(Value::as_bool).unwrap_or(false);
-    if let Some(on) = glyphcraft_kit::controls::check(ui, label, on) {
+    if let Some(on) = glyphcraft_kit::controls::check(ui, unsorted(label), on) {
         set(cx, id, json!(on));
     }
 }

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, gap, json, plain, size};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_widgets::blocks::{Drawn, Kern, PairRow, PairRows, Tabs, grouped, ringed};
 use glyphcraft_widgets::fields::Num;
@@ -242,9 +242,9 @@ impl Part for Scale {
         PairRows::new(rows).empty(empty).waiting(if worked.is_some() { 1 } else { ROWS }).show(ui, Drawn::of(cx));
     }
 
-    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         let found = self.now(cx).filter(|found| button == "Scale" && !found.steps.is_empty())?;
-        Some(format!("Scale {}", grouped((found.rows.len() + found.contexts) as u64)))
+        Some(glyphcraft_kit::fill!("Scale {value}", value = grouped((found.rows.len() + found.contexts) as u64)))
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

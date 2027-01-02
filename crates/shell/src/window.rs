@@ -91,7 +91,10 @@ pub struct Window {
     pub places: Vec<(PanelId, egui::ViewportId)>,
     pub tools: tools::Tools,
     pub tabs: Tabs,
+    /// The menus in English, by which their rows are found.
     pub menu: Tracked<MenuBar>,
+    /// The same as they are drawn, in the language of the window.
+    pub menu_shown: Tracked<MenuBar>,
     pub offers: Offers,
     /// What Undo and Redo come to.
     pub steps: Steps,
@@ -232,6 +235,7 @@ impl Window {
             tools: tools::Tools::new(),
             tabs: Tabs::default(),
             menu: Tracked::new(MenuBar::new(Vec::new())),
+            menu_shown: Tracked::new(MenuBar::new(Vec::new())),
             offers: Offers::default(),
             steps: Steps::default(),
             say: String::new(),

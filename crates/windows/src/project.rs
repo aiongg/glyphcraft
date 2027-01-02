@@ -6,7 +6,7 @@ use std::rc::Rc;
 use egui::{Align, Layout, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, button_if, check, icon_button, number, text};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, unsorted};
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::side_list::{self, Did, Item};
 
@@ -290,7 +290,7 @@ impl ExportProject {
                     break;
                 }
                 form::row(ui, name, |ui| {
-                    if let Some(value) = number(ui, name, first.get(key).and_then(Value::as_f64), true, 80.0) {
+                    if let Some(value) = number(ui, unsorted(name), first.get(key).and_then(Value::as_f64), true, 80.0) {
                         change(json!({ key: value.round().clamp(1.0, most) as u64 }));
                     }
                 });

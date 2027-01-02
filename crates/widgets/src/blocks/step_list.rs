@@ -4,7 +4,7 @@
 use egui::{CursorIcon, Key, Rect, Role, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words_in};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::{Paper, whole_rows};
 use crate::form::room_for;
@@ -61,9 +61,9 @@ impl<'a> StepList<'a> {
                 let font = egui::FontId::proportional(size::WORDS);
                 let right = rect.right() - gap::s();
                 let wide = ui.painter().layout_no_wrap(value.clone(), font.clone(), look.quiet).size().x.ceil();
-                words_in(ui, rect.with_min_x(right - wide).with_max_x(right), value, font.clone(), look.quiet, egui::Align2::RIGHT_CENTER);
+                words_in(ui, rect.with_min_x(right - wide).with_max_x(right), unsorted(value), font.clone(), look.quiet, egui::Align2::RIGHT_CENTER);
                 let words = rect.with_min_x(grip.x + size::ICON / 2.0 + gap::s()).with_max_x(right - wide - gap::s());
-                words_in(ui, words, name, font, look.text, egui::Align2::LEFT_CENTER);
+                words_in(ui, words, unsorted(*name), font, look.text, egui::Align2::LEFT_CENTER);
                 response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, at == self.chosen, *name));
                 if response.clicked() {
                     out.chosen = Some(at);
@@ -139,7 +139,7 @@ pub fn step_choices(ui: &mut Ui, name: &str, names: &[&str], chosen: &mut usize,
                 Rect::from_min_size(pos2(all.left() + gap::xs(), all.top() + gap::xs() + at as f32 * row), vec2(all.width() - 2.0 * gap::xs(), row));
             let mut inner = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("choice", at)));
             let (rect, response) = list_row(&mut inner, "row", at == *chosen, row);
-            words_in(ui, rect, one, egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
+            words_in(ui, rect, unsorted(*one), egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, *one));
             if at == split && at > 0 {
                 ui.painter().hline(all.x_range().shrink(gap::s()), place.top(), Stroke::new(1.0, Look::of(ui).line));

@@ -10,7 +10,7 @@ use glyphcraft_kit::controls::{button, icon_button, pick, words, words_in};
 use glyphcraft_kit::engine::model::cid::{NO_ROS, Ros};
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row, menu_valued, menu_words};
 use glyphcraft_kit::state::ListOf;
-use glyphcraft_kit::{Cx, FilePick, Front, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, FilePick, Front, Look, Value, all_unsorted, gap, json, own, size, unsorted};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::{Height, height_lines, stem_marks};
 use glyphcraft_widgets::fields::{Num, SEVERAL};
@@ -151,7 +151,7 @@ impl CharacterList {
                 (Some(other), _) => other,
                 (None, _) => SEVERAL,
             };
-            menu_words(ui, "Character List", shown, (ui.available_width() - rest).clamp(LEAST_MENU, MENU), |ui| {
+            menu_words(ui, "Character List", unsorted(shown), (ui.available_width() - rest).clamp(LEAST_MENU, MENU), |ui| {
                 if menu_check(ui, "None", Some(stated == Some(NO_ROS))) {
                     choose(NO_ROS);
                 }
@@ -162,12 +162,13 @@ impl CharacterList {
                 menu_line(ui);
                 for one in items(told, "lists") {
                     let name = text(one, "list");
-                    if menu_valued(ui, name, !own && list == Some(name), language(name)) {
+                    if menu_valued(ui, unsorted(name), !own && list == Some(name), unsorted(language(name))) {
                         choose(text(one, "ros"));
                     }
                 }
                 menu_line(ui);
-                let file = if own { menu_valued(ui, "CMap File…", true, list.unwrap_or_default()) } else { menu_row(ui, "CMap File…", true) };
+                let file =
+                    if own { menu_valued(ui, "CMap File…", true, unsorted(list.unwrap_or_default())) } else { menu_row(ui, "CMap File…", true) };
                 if file {
                     let (hand, targets) = (hand.clone(), targets.clone());
                     let pick = FilePick { saves: false, title: "CMap File".to_owned(), kinds: Vec::new(), name: None };
@@ -184,7 +185,7 @@ impl CharacterList {
             if let (Some(ros), Some(newest)) = (&ros, newest) {
                 let all: Vec<String> = (0..=newest).rev().map(|number| number.to_string()).collect();
                 let now = all.iter().position(|number| *number == ros.supplement.to_string()).unwrap_or(0);
-                if let Some(number) = pick(ui, "Number of the List", now, &all, NUMBER).and_then(|at| all.get(at)) {
+                if let Some(number) = pick(ui, "Number of the List", now, &all_unsorted(&all), NUMBER).and_then(|at| all.get(at)) {
                     choose(&format!("{}-{}-{number}", ros.registry, ros.ordering));
                 }
             }
@@ -192,7 +193,7 @@ impl CharacterList {
                 let end = right - EDIT - gap::s();
                 let middle = ui.min_rect().center().y;
                 let place = Rect::from_min_max(pos2(end - wide, middle - size::control() / 2.0), pos2(end, middle + size::control() / 2.0));
-                words_in(ui, place, &count, font, Look::of(ui).quiet, Align2::RIGHT_CENTER);
+                words_in(ui, place, unsorted(&count), font, Look::of(ui).quiet, Align2::RIGHT_CENTER);
                 if have < of {
                     ui.add_space((right - EDIT - ui.cursor().left()).max(0.0));
                     if button(ui, "Show") {
@@ -223,7 +224,7 @@ impl CharacterList {
             let (place, _) = ui.allocate_exact_size(vec2(name, size::control()), Sense::hover());
             words(ui, place, "Hint Values", Look::of(ui).text);
             let ways = ["One for All", "By Script"].map(str::to_owned);
-            if let Some(way) = pick(ui, "Hint Values", usize::from(by_script), &ways, MENU) {
+            if let Some(way) = pick(ui, "Hint Values", usize::from(by_script), &all_unsorted(&ways), MENU) {
                 hand.run(cx, SET_VALUES, json!({"byScript": way == 1}));
             }
         };
@@ -242,16 +243,16 @@ impl CharacterList {
                     ui.add_space(INDENT);
                     let quiet = Look::of(ui).quiet;
                     let (place, _) = ui.allocate_exact_size(vec2(GROUP, size::control()), Sense::hover());
-                    words(ui, place, of, Look::of(ui).text);
+                    words(ui, place, unsorted(of), Look::of(ui).text);
                     let (place, _) = ui.allocate_exact_size(vec2(COUNT, size::control()), Sense::hover());
                     let count = grouped(group.get("glyphs").and_then(Value::as_u64).unwrap_or(0));
-                    words_in(ui, place, &count, FontId::proportional(size::WORDS), quiet, Align2::RIGHT_CENTER);
+                    words_in(ui, place, unsorted(&count), FontId::proportional(size::WORDS), quiet, Align2::RIGHT_CENTER);
                     ui.add_space(gap::l());
                     // The button stands over the one of the row with the list, which has − after it.
                     let wide = (ui.available_width() - EDIT - size::control() - 2.0 * gap::s()).max(1.0);
                     let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
                     let stems = items(group, "horizontalStems").len() + items(group, "verticalStems").len();
-                    words(ui, place, &format!("{}, {}", counted(items(group, "zones").len(), "zone"), counted(stems, "stem")), quiet);
+                    words(ui, place, own(format!("{}, {}", counted(items(group, "zones").len(), "zone"), counted(stems, "stem"))), quiet);
                     if button(ui, "Edit…") {
                         // Under the button, so that it stays in sight.
                         let row = ui.min_rect();
@@ -281,7 +282,7 @@ impl CharacterList {
         let at = self.master.as_ref().and_then(|id| masters.iter().position(|master| master.id == *id)).unwrap_or(0);
         if masters.len() > 1 {
             let names: Vec<String> = masters.iter().map(|master| master.name.clone()).collect();
-            if let Some(master) = pick(ui, "Master", at, &names, MENU).and_then(|at| masters.get(at)) {
+            if let Some(master) = pick(ui, "Master", at, &all_unsorted(&names), MENU).and_then(|at| masters.get(at)) {
                 self.master = Some(master.id.clone());
             }
         }

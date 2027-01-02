@@ -7,7 +7,7 @@ use egui::{FontId, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, 
 use glyphcraft_kit::controls::{Typed, field_in_place, words, words_in};
 use glyphcraft_kit::engine::model::{Font, Instance};
 use glyphcraft_kit::letters::fill;
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::blocks::Sample;
 use glyphcraft_widgets::{Asked, sample_word};
 
@@ -128,14 +128,14 @@ impl Values {
                 words_in(
                     ui,
                     top.with_max_y(top.bottom() - 1.0),
-                    &one.style,
+                    unsorted(&one.style),
                     FontId::proportional(size::WORDS),
                     written(look.text),
                     egui::Align2::LEFT_BOTTOM,
                 );
-                words_in(ui, low.with_min_y(low.top() + 1.0), field, FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_TOP);
+                words_in(ui, low.with_min_y(low.top() + 1.0), unsorted(field), FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_TOP);
             }
-            None => words(ui, name, &one.style, written(look.text)),
+            None => words(ui, name, unsorted(&one.style), written(look.text)),
         }
 
         let field = Rect::from_center_size(pos2(rect.right() - FIELD / 2.0, rect.center().y), vec2(FIELD, size::control()));
@@ -170,14 +170,14 @@ impl Values {
             if response.has_focus() {
                 super::left::ring(ui, rect);
             }
-            words(ui, field.shrink2(vec2(9.0, 0.0)), &shown, ink);
+            words(ui, field.shrink2(vec2(9.0, 0.0)), unsorted(&shown), ink);
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 deeds.push(Deed::Exports);
             }
             return;
         };
         if let Some((_, typed)) = self.typing.as_mut().filter(|typing| typing.0 == key) {
-            let Some(ended) = field_in_place(ui, field, &one.style, typed) else { return };
+            let Some(ended) = field_in_place(ui, field, unsorted(&one.style), typed) else { return };
             let value = typed.trim().replace(',', ".").parse::<f64>().ok().filter(|value| value.is_finite() && *value != now);
             self.typing = None;
             if let Some(value) = value.filter(|_| ended != Typed::Left) {
@@ -188,7 +188,7 @@ impl Values {
         let response = ui.interact(field, ui.scope_id().with(&key), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, format!("{} {shown}", one.style)));
         ui.painter().rect(field, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-        words(ui, field.shrink2(vec2(9.0, 0.0)), &shown, ink);
+        words(ui, field.shrink2(vec2(9.0, 0.0)), unsorted(&shown), ink);
         // Tab goes from field to field, and each takes what is typed at once.
         if response.clicked() || response.gained_focus() {
             self.typing = Some((key, shown));

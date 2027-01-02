@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words, words_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::{rows, whole_rows, wide};
 use crate::form::room_for;
@@ -54,11 +54,11 @@ impl<'a> NameGrid<'a> {
                 ui.interact(place, ui.scope_id().with((self.name, at)), Sense::HOVER)
                     .widget_info(|| WidgetInfo::selected(Role::ListItem, true, one.there, &one.name));
                 if !one.there {
-                    words(ui, place, &one.name, look.text);
+                    words(ui, place, unsorted(&one.name), look.text);
                     continue;
                 }
                 let own = place.with_max_x(place.right() - size::ICON - gap::xs());
-                words_in(ui, own, &one.name, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+                words_in(ui, own, unsorted(&one.name), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
                 let end = own.left() + wide(ui, &one.name, Face::Plain, size::WORDS).min(own.width());
                 icons::paint(ui.painter(), pos2(end + gap::xs() + size::ICON / 2.0, place.center().y), "check", size::ICON, look.quiet);
             }

@@ -251,7 +251,7 @@ fn recover(ui: &mut Ui, app: &mut App) {
     let buttons = vec![
         Button::new("Discard", Role::Loses).ready(ticked > 0),
         Button::new("Later", Role::Cancel),
-        Button::action(format!("Recover {ticked}")).ready(ticked > 0),
+        Button::action(glyphcraft_kit::fill!("Recover {ticked}", ticked)).ready(ticked > 0),
     ];
     let given = dialog(ui, &Dialog::new("recover", "Recover Work", WIDTH, buttons), |ui| {
         let ages: Vec<String> = copies.iter().map(|copy| env.relative_age(copy.age, AgeStyle::Long)).collect();
@@ -301,7 +301,7 @@ fn changed(ui: &mut Ui, app: &mut App) {
     if both {
         buttons.push(Button::action("Take Both"));
     }
-    let asked = Dialog::question("changedOutside", format!("{name} has changed on disk"), WIDTH, buttons);
+    let asked = Dialog::question("changedOutside", glyphcraft_kit::fill!("{name} has changed on disk", name), WIDTH, buttons);
     let body = &mut changed.body;
     let given = dialog(ui, &asked, |ui| {
         if let Some(body) = body {

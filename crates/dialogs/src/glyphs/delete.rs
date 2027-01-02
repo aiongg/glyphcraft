@@ -1,7 +1,7 @@
 //! 23.2.6 Delete a glyph in use: the glyphs that are built with it, and what becomes of its shape in them.
 
 use glyphcraft_kit::dialog::QUESTION;
-use glyphcraft_kit::{Cx, Part, Room, Ui, json};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, json, own};
 use glyphcraft_widgets::acting::{other_users, remove, targets};
 use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, grouped};
 
@@ -37,15 +37,15 @@ impl Delete {
 }
 
 impl Part for Delete {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         self.look(cx);
         let users = match self.users.len() {
             1 => "1 glyph uses".to_owned(),
             count => format!("{} glyphs use", grouped(count as u64)),
         };
         Some(match &*self.names {
-            [name] => format!("{users} {name}"),
-            names => format!("{users} these {} glyphs", grouped(names.len() as u64)),
+            [name] => own(format!("{users} {name}")),
+            names => glyphcraft_kit::fill!("{users} these {names} glyphs", users, names = grouped(names.len() as u64)),
         })
     }
 

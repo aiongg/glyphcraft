@@ -17,7 +17,7 @@ use craft::ui::runtime::keys::escape_places;
 use egui::{Align2, Color32, Context, FontId, Id, LayerId, Modifiers, Order, Pos2, Rect, Sense, Shape, Stroke, Ui, ViewportId, pos2, vec2};
 
 use crate::controls::fresh;
-use crate::{Look, gap, icons, size};
+use crate::{Look, Way, gap, icons, size};
 
 /// What a number field writes before its number, to leave the arrows their room, and what a field of words does: craft
 /// puts a wider gap behind the former.
@@ -399,7 +399,7 @@ pub fn grip(ui: &Ui, rect: Rect, id: Id, tip: &str, drag: Option<Drag>, text: Op
     clicked
 }
 
-/// The sign or the icon that stands left of a field, on its middle line, and the gap after it. With neither, the room of
+/// The sign or the icon that stands before a field, on its middle line, and the gap after it. With neither, the room of
 /// an icon stays empty, so that the field begins where the one above it does. Gives the place it takes.
 pub fn mark(ui: &mut Ui, icon: Option<&str>, words: Option<&str>, enabled: bool) -> Rect {
     let look = Look::of(ui);
@@ -409,7 +409,7 @@ pub fn mark(ui: &mut Ui, icon: Option<&str>, words: Option<&str>, enabled: bool)
         text.size().x.max(size::ICON)
     });
     let (rect, _) = ui.allocate_exact_size(vec2(wide + gap::xs(), size::control()), Sense::hover());
-    let middle = pos2(rect.left() + wide / 2.0, rect.center().y);
+    let middle = Way::of(rect).pos(pos2(rect.left() + wide / 2.0, rect.center().y));
     if let Some(icon) = icon {
         icons::paint(ui.painter(), middle, icon, size::ICON, if enabled { look.icon } else { look.pale });
     } else if let Some(words) = words {
@@ -418,7 +418,7 @@ pub fn mark(ui: &mut Ui, icon: Option<&str>, words: Option<&str>, enabled: bool)
     rect
 }
 
-/// The two arrows inside the field that fills `frame`, at its left edge. `drag` is what the field holds; `None` when its
+/// The two arrows inside the field that fills `frame`, at its start. `drag` is what the field holds; `None` when its
 /// number can't be stepped, and both are pale then. A `relative` field shows 0 again after each change. `text` is the text
 /// inside the field. The number of a press comes from [`moved`] of the same `id`.
 pub fn arrows(ui: &Ui, frame: Rect, id: Id, drag: Option<Drag>, count: Count, relative: bool, text: Option<Id>) {
@@ -426,10 +426,11 @@ pub fn arrows(ui: &Ui, frame: Rect, id: Id, drag: Option<Drag>, count: Count, re
     let held = ui.data(|data| data.get_temp::<Held>(id));
     let going = held.filter(|held| held.over.is_none() && held.press.is_some());
     let now = held.map(|held| held.now).or(drag.map(|drag| drag.value));
+    let turned = Way::of(frame);
     let across = frame.left()..=frame.left() + ARROWS;
     let middle = frame.center().y;
     for (way, high) in [(1.0, frame.top()..=middle), (-1.0, middle..=frame.bottom())] {
-        let half = Rect::from_x_y_ranges(across.clone(), high);
+        let half = turned.rect(Rect::from_x_y_ranges(across.clone(), high));
         let can = drag.zip(now).is_some_and(|(drag, now)| if way > 0.0 { now < drag.most } else { now > drag.least });
         let mut color = if can { look.quiet } else { look.pale };
         if let Some(drag) = drag {
@@ -473,7 +474,7 @@ pub fn arrows(ui: &Ui, frame: Rect, id: Id, drag: Option<Drag>, count: Count, re
             }
         }
         // A chevron near the middle of the field, its point away from it.
-        let at = pos2(frame.left() + 9.0, middle - way as f32 * 4.5);
+        let at = turned.pos(pos2(frame.left() + 9.0, middle - way as f32 * 4.5));
         let points = [vec2(-3.0, 1.5 * way as f32), vec2(0.0, -1.5 * way as f32), vec2(3.0, 1.5 * way as f32)];
         ui.painter().add(Shape::line(points.map(|point| at + point).to_vec(), Stroke::new(1.1, color)));
     }

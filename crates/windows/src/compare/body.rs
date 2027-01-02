@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use egui::{Align, Align2, FontId, Layout, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{icon_toggle, search, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 use glyphcraft_widgets::blocks::groups_toggle;
 
 use super::data::{ANCHORS, From, GLYPHS, GROUPS, GlyphRow, KERNING, KINDS, Made, Row, SIDES, WIDTH, bearings, most, number, shown};
@@ -78,7 +78,7 @@ fn switches(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: 
     row.spacing_mut().item_spacing.x = gap::xs();
     for (at, (name, icon)) in KINDS.into_iter().enumerate() {
         let on = if family { compare.value == at } else { compare.on.get(at) == Some(&true) };
-        let toggle = if at == GROUPS { groups_toggle(&mut row, name, on) } else { icon_toggle(&mut row, icon, name, on) };
+        let toggle = if at == GROUPS { groups_toggle(&mut row, name, on) } else { icon_toggle(&mut row, icon, unsorted(name), on) };
         if toggle {
             deeds.push(if family { Deed::Value(at) } else { Deed::Turn(at) });
         }
@@ -89,7 +89,7 @@ fn switches(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, deeds: 
         if family {
             menu_button(ui, "filter", "Show", true, |ui| {
                 for (at, name) in SHOW.into_iter().enumerate() {
-                    if menu_check(ui, name, Some(compare.show == at)) {
+                    if menu_check(ui, unsorted(name), Some(compare.show == at)) {
                         deeds.push(Deed::Show(at));
                     }
                 }
@@ -127,12 +127,12 @@ fn use_menu(
     if sides.is_empty() {
         return;
     }
-    context_menu(ui, response, name, |ui| {
+    context_menu(ui, response, unsorted(name), |ui| {
         for from in sides.iter().copied() {
             let rows = rows();
             let side = tips.get(from).map_or("", String::as_str);
             let words = if rows.len() > 1 { format!("{side} for {} Rows", rows.len()) } else { side.to_owned() };
-            if menu_row(ui, &words, true) {
+            if menu_row(ui, unsorted(&words), true) {
                 deeds.push(Deed::Take { from, to: 1 - from, rows });
             }
         }
@@ -184,14 +184,14 @@ fn tile(ui: &mut Ui, rect: Rect, compare: &mut Compare, made: &Made, glyph: &Gly
     let line = |from_bottom: f32| {
         Rect::from_min_max(pos2(rect.left() + 4.0, rect.bottom() - from_bottom - 15.0), pos2(rect.right() - 4.0, rect.bottom() - from_bottom))
     };
-    words_in(ui, line(33.0), name, FontId::proportional(size::SMALL), look.text, Align2::CENTER_CENTER);
+    words_in(ui, line(33.0), unsorted(name), FontId::proportional(size::SMALL), look.text, Align2::CENTER_CENTER);
     // Where the widths or sides differ: left side, width and right side of each font, in its colour.
     if glyph.differs(WIDTH) || glyph.differs(SIDES) {
         for (at, (color, from_bottom)) in [(BLUE, 18.0), (ORANGE, 3.0)].into_iter().enumerate() {
             let Some((of, (found, layer))) = made.columns.get(at).and_then(|of| Some((of, of.layer(name)?))) else { continue };
             let width = number(layer.width);
             let said = bearings(of, found, layer).map_or_else(|| width.clone(), |(l, r)| format!("{} · {width} · {}", number(l), number(r)));
-            words_in(ui, line(from_bottom), &said, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
+            words_in(ui, line(from_bottom), unsorted(&said), FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
         }
     }
     let in_hand = in_hand(ui, rect, &response, name);

@@ -9,7 +9,7 @@ use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::{ColorLabel, Font, Glyph, Shape as Drawn};
 use glyphcraft_kit::engine::{DocState, same_but_cuts, same_but_last_change};
 use glyphcraft_kit::faces::stand_in;
-use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, labels, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, labels, size, unsorted};
 
 use crate::{Asked, color_letters};
 
@@ -259,7 +259,7 @@ impl GlyphCell<'_> {
         for (nth, (words, color)) in lines.enumerate() {
             let line = Rect::from_min_size(below.min + vec2(3.0, LINE * nth as f32), vec2(below.width() - 6.0, LINE));
             if !(self.nameless && self.named && nth == 0) {
-                words_in(ui, line, words, small.clone(), color, Align2::CENTER_CENTER);
+                words_in(ui, line, unsorted(words), small.clone(), color, Align2::CENTER_CENTER);
             }
         }
         let said = self.paint_signs(ui, drawing, &look);

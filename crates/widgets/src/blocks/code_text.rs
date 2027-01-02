@@ -2,7 +2,7 @@
 
 use egui::{Align2, Color32, FontId, Role, Sense, Ui, WidgetInfo, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::{CUT, rows};
 
@@ -34,7 +34,7 @@ impl<'a> CodeText<'a> {
             let place = rect.shrink2(vec2(gap::m(), 0.0));
             let font = FontId::monospace(size::WORDS);
             let long = ui.painter().layout_no_wrap(text.clone(), font.clone(), Color32::PLACEHOLDER).size().x;
-            words_in(ui, place, text, font, Look::of(ui).ink, Align2::LEFT_CENTER);
+            words_in(ui, place, unsorted(text), font, Look::of(ui).ink, Align2::LEFT_CENTER);
             let response = ui.interact(rect, ui.scope_id().with((self.name, at)), Sense::HOVER);
             response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, text));
             let remark = self.remarks.get(at).map(String::as_str).filter(|remark| !remark.is_empty());

@@ -2,7 +2,7 @@
 
 use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, plain};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_widgets::blocks::{Drawn, Kern, PairRow, PairRows, headline_quiet};
 use glyphcraft_widgets::kern_pairs::paste_with;
@@ -56,13 +56,13 @@ fn found(session: &mut Session, params: &Value) -> Result<Found, String> {
 }
 
 impl Part for There {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         let worked = self.worked.last(cx)?;
         let (found, doc) = (worked.as_ref().as_ref().ok()?, cx.doc()?);
         let pairs = if found.count == 1 { "1 pair".to_owned() } else { format!("{} pairs", found.count) };
         Some(match master_name(doc, &found.master) {
-            "" => format!("Replace {pairs}?"),
-            master => format!("Replace {pairs} in {master}?"),
+            "" => glyphcraft_kit::fill!("Replace {pairs}?", pairs),
+            master => glyphcraft_kit::fill!("Replace {pairs} in {master}?", pairs, master),
         })
     }
 
@@ -70,8 +70,8 @@ impl Part for There {
         Room::Wide(QUESTION)
     }
 
-    fn label(&self, button: &str, _cx: &Cx<'_>) -> Option<String> {
-        (button == "Keep Existing").then(|| "Keep".to_owned())
+    fn label(&self, button: &str, _cx: &Cx<'_>) -> Option<Label<'static>> {
+        (button == "Keep Existing").then(|| Label::from("Keep"))
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {

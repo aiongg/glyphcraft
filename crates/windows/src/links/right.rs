@@ -13,7 +13,7 @@ use egui::{
 use glyphcraft_kit::controls::{Face, button, button_if, fresh, name_in, words_as_in, words_in};
 use glyphcraft_kit::engine::links::{Use, image_at};
 use glyphcraft_kit::engine::model::{Image, Layer};
-use glyphcraft_kit::{Cx, Look, gap, icons, size};
+use glyphcraft_kit::{Cx, Look, gap, icons, size, unsorted};
 use glyphcraft_widgets::blocks::stop;
 use glyphcraft_widgets::picture_file::Pictures;
 
@@ -43,7 +43,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, row: &Row, pictur
     }
     let look = Look::of(ui);
     let told = foot.with_max_x(line.min_rect().left() - gap::s());
-    words_in(ui, told, &view.words, FontId::proportional(size::WORDS), look.warn, Align2::LEFT_CENTER);
+    words_in(ui, told, unsorted(&view.words), FontId::proportional(size::WORDS), look.warn, Align2::LEFT_CENTER);
     if !view.words.is_empty() {
         ui.interact(told, ui.scope_id().with("told"), Sense::hover()).on_hover_text(&view.words);
     }
@@ -74,7 +74,7 @@ fn head(ui: &mut Ui, rect: Rect, (at, beside): (usize, Option<&Path>), row: &Row
 
     let left = rect.with_max_x(line.min_rect().left() - gap::m());
     let name = left.with_min_y(top.top()).with_max_y(top.top() + 20.0);
-    words_as_in(ui, name, row.name(), Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
+    words_as_in(ui, name, unsorted(row.name()), Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
     let mut about = Rect::from_min_size(name.left_bottom(), vec2(left.width(), 18.0));
     let over = ui.interact(about, ui.scope_id().with("about"), Sense::hover());
     let ink = if row.is_wrong() { look.warn } else { look.quiet };
@@ -82,7 +82,7 @@ fn head(ui: &mut Ui, rect: Rect, (at, beside): (usize, Option<&Path>), row: &Row
         icons::paint(ui.painter(), pos2(about.left() + size::ICON / 2.0, about.center().y), "warning", size::ICON, ink);
         about.min.x += size::ICON + 6.0;
     }
-    words_in(ui, about, &about_file(row, beside), FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
+    words_in(ui, about, unsorted(&about_file(row, beside)), FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
     let why = row.facts.as_ref().and_then(|facts| facts.trouble.as_ref()).filter(|_| row.state != "missing").map(|(_, why)| why.clone());
     let path = row.link.file.as_deref().map(|file| file.display().to_string());
     let all = [path, why].into_iter().flatten().collect::<Vec<_>>().join("\n");
@@ -244,7 +244,7 @@ fn letter(ui: &Ui, cx: &Cx<'_>, room: Rect, one: &Use) {
         cx.letters.paint_in(ui.painter(), doc, &one.glyph, &one.layer, room, look.ink);
     } else if let Some(letter) = doc.font.glyph(&one.glyph).and_then(|glyph| glyph.unicodes.iter().find_map(|code| char::from_u32(*code))) {
         // What isn't drawn yet is a pale letter of the window.
-        words_in(ui, room, &letter.to_string(), FontId::proportional(BLANK), look.pale, Align2::CENTER_CENTER);
+        words_in(ui, room, unsorted(&letter.to_string()), FontId::proportional(BLANK), look.pale, Align2::CENTER_CENTER);
     }
 }
 

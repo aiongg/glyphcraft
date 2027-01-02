@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use egui::{Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, unsorted};
 use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, warning};
 use glyphcraft_widgets::code_place::{show_code, show_exports, show_master, show_metrics, show_name, show_names};
 use glyphcraft_widgets::fields::{Cursor, typing_lines};
@@ -568,7 +568,7 @@ impl Checks {
             0 => plan.verb.to_owned(),
             n => format!("{} {n}", plan.verb),
         };
-        let buttons = vec![Button::cancel(), Button::action(words)];
+        let buttons = vec![Button::cancel(), Button::action(unsorted(words))];
         let em = cx.font().map_or(1000.0, |font| f64::from(font.units_per_em));
         let mut taken = None;
         let given = cx.dialog(ui, &Dialog::new("repair", "Repair", 400.0, buttons), |ui| {

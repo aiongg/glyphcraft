@@ -7,7 +7,7 @@ use craft::ui::popover::Popover;
 use craft::ui::text::TextField;
 use egui::{Align, Key, Layout, Pos2, Rect, ScrollArea, Ui, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use crate::fields::{Cursor, grant};
 
@@ -161,7 +161,7 @@ fn body(
         }
         for (at, choice) in found.iter().enumerate() {
             let (rect, response) = list_row(ui, &choice.key, at == *chosen, size::control());
-            words(ui, rect, &choice.name, look.text);
+            words(ui, rect, unsorted(&choice.name), look.text);
             if response.clicked() {
                 *chosen = at;
             }

@@ -4,7 +4,7 @@ use egui::{Align, Align2, FontId, Layout, Rect, Role, Sense, Stroke, StrokeKind,
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, icon_button, words_as, words_in};
 use glyphcraft_kit::engine::model::{Font, MAX_COMPILED_GLYPHS};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_row, menu_row_why, submenu};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size, unsorted};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::blocks::grouped;
 
@@ -130,11 +130,11 @@ fn menu(ui: &mut Ui, files: &[Value], at: usize, naming: &mut Option<(usize, Str
     submenu(ui, "Move Block", |ui| {
         for block in blocks {
             let name = word(block, "name");
-            submenu(ui, name, |ui| {
+            submenu(ui, unsorted(name), |ui| {
                 for (to, other) in files.iter().enumerate().filter(|(to, _)| *to != at) {
                     let fits = list(block, "fits").iter().any(|place| place.as_u64() == u64::try_from(to).ok());
                     let why = format!("No room for its {} characters", grouped(number(block, "characters")));
-                    if menu_row_why(ui, word(other, "name"), fits, &why) {
+                    if menu_row_why(ui, unsorted(word(other, "name")), fits, &why) {
                         *did = Some(Did::Move(at, name.to_owned(), Some(to)));
                     }
                 }
@@ -167,14 +167,14 @@ fn row(ui: &mut Ui, rect: Rect, files: &[Value], at: usize, free: bool, naming: 
     let font = FontId::proportional(size::WORDS);
     let wide = |words: &str| ui.painter().layout_no_wrap(words.to_owned(), font.clone(), look.quiet).size().x.ceil();
     let count = inner.with_max_x(button.left() - gap::xs());
-    words_in(ui, count, &of, font.clone(), look.quiet, Align2::RIGHT_CENTER);
+    words_in(ui, count, unsorted(&of), font.clone(), look.quiet, Align2::RIGHT_CENTER);
     let ink = if have > MAX_COMPILED_GLYPHS as u64 { look.bad } else { look.ink };
-    words_in(ui, count.with_max_x(count.right() - wide(&of)), &grouped(have), font.clone(), ink, Align2::RIGHT_CENTER);
+    words_in(ui, count.with_max_x(count.right() - wide(&of)), unsorted(&grouped(have)), font.clone(), ink, Align2::RIGHT_CENTER);
 
     let middle = rect.left() + rect.width() * CONTENTS;
     let most = format!("{0}/{0}", grouped(MAX_COMPILED_GLYPHS as u64));
     let held = Rect::from_min_max(pos2(middle, rect.top()), pos2(count.right() - wide(&most) - gap::m(), rect.bottom()));
-    words_in(ui, held, &holds, font, look.quiet, Align2::LEFT_CENTER);
+    words_in(ui, held, unsorted(&holds), font, look.quiet, Align2::LEFT_CENTER);
     let scripts: Vec<String> =
         list(file, "scripts").iter().map(|one| format!("{} {}", grouped(number(one, "characters")), word(one, "name"))).collect();
     if scripts.len() > NAMED {
@@ -193,7 +193,7 @@ fn row(ui: &mut Ui, rect: Rect, files: &[Value], at: usize, free: bool, naming: 
             }
         }
     } else {
-        words_in(ui, name, own, FontId::proportional(size::WORDS), look.ink, Align2::LEFT_CENTER);
+        words_in(ui, name, unsorted(own), FontId::proportional(size::WORDS), look.ink, Align2::LEFT_CENTER);
         let clicked = ui.interact(name, ui.scope_id().with("name"), Sense::click()).on_hover_cursor(egui::CursorIcon::Text);
         if free {
             context_menu(ui, &clicked, MENU, |ui| menu(ui, files, at, naming, &mut did));
@@ -243,7 +243,7 @@ impl Export {
             |ui| {
                 let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
                 let title = format!("Split into {} File{}", files.len(), if files.len() == 1 { "" } else { "s" });
-                words_as(ui, rect, &title, Face::Bold, Look::of(ui).text);
+                words_as(ui, rect, unsorted(&title), Face::Bold, Look::of(ui).text);
                 response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &title));
             },
         );

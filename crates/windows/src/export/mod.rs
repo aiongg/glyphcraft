@@ -25,7 +25,7 @@ use glyphcraft_kit::controls::{or_return, words};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, plain, size, unsorted};
 use glyphcraft_widgets::blocks::{from_to, ring_part, turning};
 use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs};
@@ -259,7 +259,8 @@ impl Export {
             let to = format!("{} Test", version(font.version_major, font.version_minor));
             let more = elsewhere.len().saturating_sub(1);
             let told = if more > 0 { format!("{first} +{more}") } else { first.clone() };
-            answer = match cx.dialog(ui, &Dialog::question("testInstalled", title, QUESTION, buttons), |ui| from_to(ui, &from, &to, &told)) {
+            answer = match cx.dialog(ui, &Dialog::question("testInstalled", unsorted(title), QUESTION, buttons), |ui| from_to(ui, &from, &to, &told))
+            {
                 Given::Button(at) => Some(at == 0),
                 Given::Closed => Some(false),
                 Given::Nothing => None,
@@ -383,7 +384,7 @@ fn say(ui: &mut Ui, text: &str) {
     let wide = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size::WORDS), ink).size().x.ceil() + 1.0;
     let (row, response) = ui.allocate_exact_size(vec2(wide.min(ui.available_width()), size::control()), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
-    words(ui, row, text, ink);
+    words(ui, row, unsorted(text), ink);
 }
 
 impl Part for Export {

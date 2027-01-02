@@ -149,7 +149,7 @@ impl Part for List {
     fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let read = self.read.borrow();
         let lacking = read.lacking.len();
-        if lacking > 0 && button(ui, &format!("Add {lacking} missing")) {
+        if lacking > 0 && button(ui, glyphcraft_kit::fill!("Add {lacking} missing", lacking)) {
             add(cx, read.lacking.iter().map(String::as_str));
         }
     }

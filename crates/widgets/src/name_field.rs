@@ -15,7 +15,7 @@ use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::faces::stand_in;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::{Desk, Stand, Tab};
-use glyphcraft_kit::{Caret, Cx, Front, Look, Place, Tool, Value, gap, json, plain, size};
+use glyphcraft_kit::{Caret, Cx, Front, Look, Place, Tool, Value, gap, json, plain, size, unsorted};
 
 use crate::asked::Asked;
 use crate::blocks::{Drawn, GlyphRow, GlyphRows, GlyphState, whole_glyph};
@@ -129,15 +129,15 @@ impl Row {
         let (said, named) = rest.shrink2(vec2(gap::s(), 3.0)).split_left_right_at_fraction(0.62);
         let (large, small) = (FontId::proportional(size::WORDS), FontId::proportional(size::SMALL));
         let (first, second) = said.split_top_bottom_at_fraction(0.5);
-        words_in(ui, if self.when.is_empty() { said } else { first }, &self.what, large.clone(), look.text, Align2::LEFT_CENTER);
+        words_in(ui, if self.when.is_empty() { said } else { first }, unsorted(&self.what), large.clone(), look.text, Align2::LEFT_CENTER);
         // A computer can have no font for a script; the code stands alone then.
         let when = match self.character.filter(|character| !ui.fonts_mut(|fonts| fonts.has_glyph(&small, *character))) {
             Some(_) => self.when.split_whitespace().next().unwrap_or_default(),
             None => &self.when,
         };
-        words_in(ui, second, when, small.clone(), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, second, unsorted(when), small.clone(), look.quiet, Align2::LEFT_CENTER);
         let (first, second) = named.split_top_bottom_at_fraction(0.5);
-        words_in(ui, if self.missing() { first } else { named }, &self.name(), large, look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, if self.missing() { first } else { named }, unsorted(&self.name()), large, look.quiet, Align2::RIGHT_CENTER);
         if self.missing() {
             words_in(ui, second, "Add to Font", small, look.hold, Align2::RIGHT_CENTER);
         }
@@ -293,7 +293,7 @@ impl NameField {
             return !self.rows.is_empty();
         };
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-        words(ui, rect.shrink2(vec2(gap::s(), 0.0)), said, Look::of(ui).quiet);
+        words(ui, rect.shrink2(vec2(gap::s(), 0.0)), unsorted(said), Look::of(ui).quiet);
         false
     }
 
@@ -392,7 +392,7 @@ impl NameButton {
 
     /// The same behind another button, such as **+**.
     pub fn show_as(&mut self, ui: &mut Ui, cx: &Cx<'_>, icon: &str, tip: &str, enabled: bool) -> Option<String> {
-        let button = icon_control(ui, icon, tip, enabled);
+        let button = icon_control(ui, icon, unsorted(tip), enabled);
         if button.clicked() {
             self.open = Some((button.rect.left_bottom() + vec2(0.0, gap::xs()), NameField::in_font()));
         }

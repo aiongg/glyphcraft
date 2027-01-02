@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use glyphcraft_kit::engine::model::{Font, Instance};
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, json, plain, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Ui, Value, json, plain, size};
 use glyphcraft_widgets::blocks::{StyleRow, StyleRows, Tabs, headline_quiet};
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::sample_word::StyleWords;
@@ -109,9 +109,9 @@ impl Part for AtExport {
         }
     }
 
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
         let styles = self.ticked.len();
-        (button == "Add Filter" && styles > 0).then(|| format!("Add to {styles} Instance{}", if styles == 1 { "" } else { "s" }))
+        (button == "Add Filter" && styles > 0).then(|| glyphcraft_kit::count!(styles, "Add to {n} Instance", "Add to {n} Instances"))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

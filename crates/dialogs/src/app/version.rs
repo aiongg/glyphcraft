@@ -9,7 +9,7 @@ use egui::{Label, RichText};
 use glyphcraft_engine_core::settings::{CHECK_AUTOMATICALLY, LAST_CHECK, TEST_VERSIONS};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::updates::Answer;
-use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, Ui, Value, gap, json, own, size};
 use glyphcraft_widgets::blocks::{app_head, note_rows};
 
 const NEW_VERSION: &str = "23.7.3";
@@ -204,11 +204,11 @@ impl Part for NewVersion {
         Room::Size([400.0, 560.0])
     }
 
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<glyphcraft_kit::Label<'static>> {
         match (button, &self.0) {
-            ("Later", Found::Newest | Found::NoReleases | Found::Failed(_)) => Some("Close".to_owned()),
+            ("Later", Found::Newest | Found::NoReleases | Found::Failed(_)) => Some(glyphcraft_kit::Label::from("Close")),
             ("Download", Found::New(_)) => None,
-            ("Download", _) => Some(String::new()),
+            ("Download", _) => Some(own("")),
             _ => None,
         }
     }

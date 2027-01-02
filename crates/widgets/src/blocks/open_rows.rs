@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Key, Label, RichText, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::{edge, stop};
 
@@ -66,10 +66,10 @@ pub fn open_rows(ui: &mut Ui, rows: &[OpenRow<'_>], state: &mut Opened, height: 
                 let turn = if open { "chevron-down" } else { "chevron-right" };
                 icons::paint(ui.painter(), pos2(inner.right() - size::ICON / 2.0, inner.center().y), turn, size::ICON, look.quiet);
                 let ends = inner.with_max_x(inner.right() - size::ICON - gap::s());
-                words_in(ui, ends, row.end, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+                words_in(ui, ends, unsorted(row.end), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
                 let end = ui.painter().layout_no_wrap(row.end.to_owned(), FontId::proportional(size::SMALL), look.quiet).size().x;
                 let name = inner.with_max_x(ends.right() - end - gap::m());
-                words_in(ui, name, row.name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+                words_in(ui, name, unsorted(row.name), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
                 if response.clicked() {
                     keys.take(ui, false);
                     state.at = at;

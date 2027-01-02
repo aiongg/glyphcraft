@@ -6,7 +6,7 @@ use glyphcraft_kit::controls::{button, icon_button, pick};
 use glyphcraft_kit::engine::features::auto::split_locl;
 use glyphcraft_kit::engine::fontinfo::value::lines;
 use glyphcraft_kit::engine::model::{Font, Instance, Params};
-use glyphcraft_kit::{Cx, Value, json};
+use glyphcraft_kit::{Cx, Value, all_unsorted, json};
 use glyphcraft_widgets::fields::SEVERAL;
 use glyphcraft_widgets::form::{row, warn};
 
@@ -103,7 +103,8 @@ impl Regional {
         });
         let mut to = None;
         row(ui, "Language", |ui| {
-            if let Some(tag) = pick(ui, "Language", now, &names, 220.0).filter(|which| *which != now).and_then(|which| tags.get(which)) {
+            if let Some(tag) = pick(ui, "Language", now, &all_unsorted(&names), 220.0).filter(|which| *which != now).and_then(|which| tags.get(which))
+            {
                 to = Some(Some((*tag).to_owned()));
             }
             if icon_button(ui, "minus", "Remove", true) {

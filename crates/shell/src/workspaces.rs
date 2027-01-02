@@ -406,7 +406,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             }
         }
         Question::Replace { name } => {
-            let title = format!("Replace “{}”?", name.trim());
+            let title = glyphcraft_kit::fill!("Replace “{name}”?", name = name.trim());
             let id = app.workspaces.set.check_name(&name).ok().and_then(|(_, own)| own.map(str::to_owned));
             let arranged = id.and_then(|id| app.workspaces.shown(&id)).map(|(layout, bar)| pictured(&layout, bar)).unwrap_or_default();
             let buttons = vec![Button::new("Replace", Role::Loses), Button::cancel()];
@@ -420,7 +420,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             }
         }
         Question::Delete { id } => {
-            let title = format!("Delete “{}”?", app.workspaces.name(&id));
+            let title = glyphcraft_kit::fill!("Delete “{name}”?", name = app.workspaces.name(&id));
             let arranged = app.workspaces.shown(&id).map(|(layout, bar)| pictured(&layout, bar)).unwrap_or_default();
             let buttons = vec![Button::new("Delete", Role::Loses), Button::cancel()];
             let given = dialog(ui, &Dialog::question("deleteWorkspace", title, DELETE, buttons), |ui| {

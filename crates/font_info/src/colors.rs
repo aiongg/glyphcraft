@@ -7,7 +7,7 @@ use glyphcraft_kit::engine::color::export::{
     has_color_layers,
 };
 use glyphcraft_kit::engine::model::{Font, Instance, Params, param_flag};
-use glyphcraft_kit::{Cx, Value, json};
+use glyphcraft_kit::{Cx, Value, all_unsorted, json};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::SEVERAL;
 use glyphcraft_widgets::form::row;
@@ -49,7 +49,7 @@ impl Colors {
                 if !same {
                     choices.push(SEVERAL.to_owned());
                 }
-                if let Some(which) = pick(ui, "Color", now, &choices, 220.0).filter(|which| *which != now && *which < CHOICES.len()) {
+                if let Some(which) = pick(ui, "Color", now, &all_unsorted(&choices), 220.0).filter(|which| *which != now && *which < CHOICES.len()) {
                     choose(cx, hand, of, which);
                 }
             });
@@ -96,7 +96,9 @@ impl Colors {
             count
         });
         row(ui, "Palette for SVG", |ui| {
-            let Some(which) = pick(ui, "Palette for SVG", now, &names, 220.0).filter(|which| *which != now && *which < count) else { return };
+            let Some(which) = pick(ui, "Palette for SVG", now, &all_unsorted(&names), 220.0).filter(|which| *which != now && *which < count) else {
+                return;
+            };
             let of = places_of(of);
             hand.work(cx, move |session| {
                 let step = |at: &usize| row_step("instance", &json!(at), COLOR_PALETTE_FOR_SVG, json!({"kind": "value", "value": which}));

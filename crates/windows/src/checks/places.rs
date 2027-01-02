@@ -8,7 +8,7 @@ use egui::{
 use glyphcraft_kit::controls::{Face, button, font_as, fresh, icon_button, words, words_as_in, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Look, gap, icons, size};
+use glyphcraft_kit::{Cx, Look, gap, icons, size, unsorted};
 use glyphcraft_widgets::blocks::stop;
 use kurbo::Shape as _;
 use std::collections::BTreeSet;
@@ -273,7 +273,7 @@ impl Chosen<'_> {
         if response.secondary_clicked() && !marked {
             deeds.push(Deed::Mark { unit: index, how: How::Alone, order: Rc::clone(order) });
         }
-        context_menu(ui, response, name, |ui| self.rows(ui, if marked { None } else { Some(index) }, deeds));
+        context_menu(ui, response, unsorted(name), |ui| self.rows(ui, if marked { None } else { Some(index) }, deeds));
     }
 
     fn rows(&self, ui: &mut Ui, alone: Option<usize>, deeds: &mut Vec<Deed>) {
@@ -291,7 +291,7 @@ impl Chosen<'_> {
                 n if in_glyphs && n > 1 => format!("Repair {n} Glyphs…"),
                 _ => "Repair…".to_owned(),
             };
-            if menu_row(ui, &words, true) {
+            if menu_row(ui, unsorted(&words), true) {
                 deeds.push(if in_glyphs { Deed::RepairIn(kind.check.clone(), glyphs.clone()) } else { Deed::Repair(kind.check.clone()) });
             }
         }
@@ -306,7 +306,7 @@ impl Chosen<'_> {
                     0 | 1 => "For This Glyph…".to_owned(),
                     n => format!("For These {n} Glyphs…"),
                 };
-                if menu_row(ui, &words, !glyphs.is_empty()) {
+                if menu_row(ui, unsorted(&words), !glyphs.is_empty()) {
                     deeds.push(ignore(kind, glyphs.clone()));
                 }
                 if menu_row(ui, "For the Font…", true) {
@@ -367,8 +367,8 @@ fn head(ui: &mut Ui, rect: Rect, kind: &Kind, shown: &[usize], deeds: &mut Vec<D
     let counted = wide(&count, FontId::proportional(size::WORDS));
     let left = inner.left() + size::ICON + gap::m();
     let end = (left + wide(&kind.label, font) + 1.0).min(row.min_rect().left() - 2.0 * gap::m() - counted).max(left);
-    words_as_in(ui, inner.with_min_x(left).with_max_x(end), &kind.label, Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
-    words(ui, inner.with_min_x(end + gap::m()), &count, look.quiet);
+    words_as_in(ui, inner.with_min_x(left).with_max_x(end), unsorted(&kind.label), Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
+    words(ui, inner.with_min_x(end + gap::m()), unsorted(&count), look.quiet);
 }
 
 impl Card<'_, '_> {
@@ -406,9 +406,9 @@ impl Card<'_, '_> {
     /// The glyph name or the pair, and under it the master.
     fn named(&self, ui: &Ui, rect: Rect, unit: &Unit, name: &str, masters: &[String]) {
         let line = |top: f32| Rect::from_min_size(pos2(rect.left() + 6.0, top), vec2(rect.width() - 12.0, 16.0));
-        words_in(ui, line(rect.top()), name, FontId::proportional(size::WORDS), self.ink(unit, self.look.text), Align2::CENTER_CENTER);
+        words_in(ui, line(rect.top()), unsorted(name), FontId::proportional(size::WORDS), self.ink(unit, self.look.text), Align2::CENTER_CENTER);
         let masters = self.masters(masters);
-        words_in(ui, line(rect.top() + 16.0), &masters, FontId::proportional(size::SMALL), self.look.quiet, Align2::CENTER_CENTER);
+        words_in(ui, line(rect.top() + 16.0), unsorted(&masters), FontId::proportional(size::SMALL), self.look.quiet, Align2::CENTER_CENTER);
     }
 
     /// Draws a letter as large as fits `rect` with `free` around it, in the middle, and small letters as small as they are beside
@@ -456,7 +456,7 @@ impl Card<'_, '_> {
         {
             // What isn't drawn yet is a pale letter of the window.
             let place = drawing.shrink(FREE);
-            words_in(ui, place, &letter.to_string(), FontId::proportional(BLANK), self.faint(unit, self.look.pale), Align2::CENTER_CENTER);
+            words_in(ui, place, unsorted(&letter.to_string()), FontId::proportional(BLANK), self.faint(unit, self.look.pale), Align2::CENTER_CENTER);
         }
         self.named(ui, rect.with_min_y(drawing.bottom()), unit, glyph, masters);
     }
@@ -512,11 +512,11 @@ impl Card<'_, '_> {
         let mut from = rect.left();
         if !name.is_empty() {
             let wide = NAME.min(rect.width() * NAME_PART);
-            words(ui, rect.with_max_x(from + wide - gap::s()), &name, self.ink(unit, self.look.text));
+            words(ui, rect.with_max_x(from + wide - gap::s()), unsorted(&name), self.ink(unit, self.look.text));
             from += wide;
         }
         let ink = if name.is_empty() { self.look.text } else { self.look.quiet };
-        words(ui, rect.with_min_x(from), told, self.ink(unit, ink));
+        words(ui, rect.with_min_x(from), unsorted(told), self.ink(unit, ink));
         chosen.menu(ui, &response, &name, index, order, deeds);
         if response.clicked() && !response.double_clicked() {
             deeds.push(click(ui, &response, index, order));

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use egui::Ui;
 use glyphcraft_kit::dialog::rows_apart;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Part, Room, Value, json, plain, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Value, json, plain, size};
 use glyphcraft_widgets::blocks::{Count, Drawn, Entry, Fill, GlyphStrip, PickList, Rows, Sample, Sign, headline, headline_quiet, sample};
 use glyphcraft_widgets::{Asked, sample_word};
 
@@ -109,9 +109,9 @@ impl Part for Generate {
         button != "Open" || self.list.as_ref().is_some_and(|list| !list.ticked().is_empty())
     }
 
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
         let ticked = self.list.as_ref()?.ticked().len();
-        (button == "Open" && ticked > 0).then(|| format!("Open {ticked}"))
+        (button == "Open" && ticked > 0).then(|| glyphcraft_kit::fill!("Open {ticked}", ticked))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

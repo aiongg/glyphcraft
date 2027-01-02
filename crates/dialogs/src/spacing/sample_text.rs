@@ -12,7 +12,9 @@ use glyphcraft_kit::controls::{field_escape, fresh, icon_toggle, list_row, words
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::BezPath;
 use glyphcraft_kit::state::{Line, Tab};
-use glyphcraft_kit::{Caret, Cx, Desk, Fit, Front, Look, Part, Place, Room, RowDef, RowState, TabId, Tool, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{
+    Caret, Cx, Desk, Fit, Front, Look, Part, Place, Room, RowDef, RowState, TabId, Tool, Ui, Value, gap, json, plain, size, unsorted,
+};
 use glyphcraft_textlayout::{Item, MAX_ITEMS, parse};
 use glyphcraft_widgets::blocks::drawn_word;
 use glyphcraft_widgets::{Asked, form};
@@ -279,7 +281,7 @@ impl SampleText {
                 let (rect, response) = list_row(ui, ("list", at), chosen, size::control());
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
                 let look = Look::of(ui);
-                words(ui, rect, name, look.text);
+                words(ui, rect, unsorted(name), look.text);
                 if response.clicked() && !chosen {
                     taken = Some(at);
                 }
@@ -323,7 +325,7 @@ impl SampleText {
                         let place = Rect::from_min_size(pos2(rect.left(), rect.center().y - ROW / 2.0 + 3.0), vec2(f32::MAX / 4.0, ROW - 4.0));
                         drawn_word(&painter, place, em, &letters, look.ink);
                     }
-                    None => words(ui, rect, &text.replace("\\n", "   "), look.quiet),
+                    None => words(ui, rect, unsorted(&text.replace("\\n", "   ")), look.quiet),
                 }
                 if response.clicked() {
                     taken = Some(at);

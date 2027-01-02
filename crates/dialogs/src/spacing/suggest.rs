@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, plain};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
 use glyphcraft_widgets::blocks::{Drawn, Gathered, Gathering, LetterOverlay, LetterSet, Overlaid, OverlayCard, warning};
 use glyphcraft_widgets::{Beside, form};
@@ -338,9 +338,9 @@ impl Part for Suggest {
         warning(ui, &why.join("\n"));
     }
 
-    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         let count = self.now(cx).map_or(0, |found| self.count(found));
-        (button == "Create" && count > 0).then(|| format!("Create {count}"))
+        (button == "Create" && count > 0).then(|| glyphcraft_kit::fill!("Create {count}", count))
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {

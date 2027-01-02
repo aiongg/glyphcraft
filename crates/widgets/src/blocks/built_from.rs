@@ -2,7 +2,7 @@
 
 use egui::{FontId, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::{Drawn, glyph, lines_seen, rows, wide};
 
@@ -91,7 +91,7 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &Built, before: Option<Drawn<'_>>, a
         ui.painter().rect_stroke(place, size::RADIUS, Stroke::new(1.0, look.quiet), StrokeKind::Inside);
         match drawing {
             Some(drawn) => drawn.letters.paint_middle(ui.painter(), drawn.doc, part, drawn.master, place, size::LETTER_ASKED, look.ink),
-            None => words_in(ui, place.shrink(gap::xs()), part, FontId::proportional(size::SMALL), look.text, egui::Align2::CENTER_CENTER),
+            None => words_in(ui, place.shrink(gap::xs()), unsorted(part), FontId::proportional(size::SMALL), look.text, egui::Align2::CENTER_CENTER),
         }
         ui.interact(place, id.with(nth), Sense::HOVER).on_hover_text(part);
         left = place.right() + gap::s();

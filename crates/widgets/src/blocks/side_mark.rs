@@ -2,7 +2,7 @@
 
 use egui::{Align2, Rect, Role, Sense, Ui, WidgetInfo, vec2};
 use glyphcraft_kit::controls::{Face, words_as_in};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::wide;
 
@@ -30,7 +30,7 @@ fn pair(ui: &Ui, rect: Rect, second: bool) {
     let mut left = rect.center().x - (widths[0] + widths[1]) / 2.0;
     for (letter, (width, at)) in ["A", "V"].into_iter().zip(widths.into_iter().zip([false, true])) {
         let (face, ink) = face(at);
-        words_as_in(ui, rect.with_min_x(left), letter, face, size::TITLE, ink, Align2::LEFT_CENTER);
+        words_as_in(ui, rect.with_min_x(left), unsorted(letter), face, size::TITLE, ink, Align2::LEFT_CENTER);
         left += width;
     }
 }
@@ -58,7 +58,7 @@ fn stacked(ui: &Ui, rect: Rect, second: bool) {
         let y = rect.center().y + if at { 5.5 } else { -5.5 };
         let width = wide(ui, letter, face, size::SMALL);
         let place = Rect::from_min_size(egui::pos2(rect.center().x - width / 2.0, y - 6.0), vec2(width, 12.0));
-        words_as_in(ui, place, letter, face, size::SMALL, ink, Align2::LEFT_CENTER);
+        words_as_in(ui, place, unsorted(letter), face, size::SMALL, ink, Align2::LEFT_CENTER);
     }
 }
 

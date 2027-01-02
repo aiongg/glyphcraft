@@ -3,7 +3,7 @@
 use egui::{Align, Align2, FontId, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, words_in};
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row, menu_words, submenu};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::data::{From, GLYPHS, Made, SECTIONS};
 use super::draw::{BLUE, ORANGE};
@@ -40,10 +40,10 @@ pub fn list(ui: &mut Ui, rect: Rect, compare: &Compare, made: Option<&Made>, dee
         let middle = pos2(row.left() + 9.0 + size::ICON / 2.0, row.center().y);
         icons::paint(ui.painter(), middle, icon, size::ICON, if on { look.text } else { look.icon });
         let room = Rect::from_min_max(pos2(row.left() + 9.0 + size::ICON + 9.0, row.top()), pos2(row.right() - 9.0, row.bottom()));
-        words_in(ui, room, name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+        words_in(ui, room, unsorted(name), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
         if let Some(made) = made {
             let count = count(compare, made, at);
-            words_in(ui, room, &count, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+            words_in(ui, room, unsorted(&count), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         }
         if response.clicked() {
             deeds.push(Deed::Section(at));
@@ -131,13 +131,13 @@ fn fonts_menu(ui: &mut Ui, compare: &Compare, now: Option<&Side>, column: Option
         let here = now.filter(|side| side.from == *from).map(|side| side.master.as_str());
         match masters.as_slice() {
             [(id, _)] => {
-                if menu_check(ui, name, Some(here.is_some())) {
+                if menu_check(ui, unsorted(name), Some(here.is_some())) {
                     put = Some(Side { from: from.clone(), master: id.clone() });
                 }
             }
-            masters => submenu(ui, name, |ui| {
+            masters => submenu(ui, unsorted(name), |ui| {
                 for (id, master) in masters {
-                    if menu_check(ui, master, Some(here == Some(id.as_str()))) {
+                    if menu_check(ui, unsorted(master), Some(here == Some(id.as_str()))) {
                         put = Some(Side { from: from.clone(), master: id.clone() });
                     }
                 }
@@ -159,7 +159,7 @@ fn font_field(ui: &mut Ui, rect: Rect, compare: &Compare, at: usize, dot: Option
     let (name, detail) = names(compare, side);
     let tip = format!("{name}  {detail}");
     let mut inner = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("font", at)).layout(Layout::left_to_right(Align::Center)));
-    menu_words(&mut inner, &tip, "", rect.width(), |ui| fonts_menu(ui, compare, Some(side), Some(at), deeds));
+    menu_words(&mut inner, unsorted(&tip), "", rect.width(), |ui| fonts_menu(ui, compare, Some(side), Some(at), deeds));
     let look = Look::of(ui);
     let mut left = rect.left() + gap::s();
     if let Some(dot) = dot {
@@ -190,10 +190,10 @@ fn font_field(ui: &mut Ui, rect: Rect, compare: &Compare, at: usize, dot: Option
             wide = ui.painter().layout_no_wrap(name.clone(), font.clone(), look.text).size().x;
         }
     }
-    words_in(ui, room, &name, font, look.text, Align2::LEFT_CENTER);
+    words_in(ui, room, unsorted(&name), font, look.text, Align2::LEFT_CENTER);
     if dot.is_some() && wide + gap::s() < room.width() {
         let after = room.with_min_x(room.left() + wide + gap::s());
-        words_in(ui, after, &detail, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, after, unsorted(&detail), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
     }
 }
 

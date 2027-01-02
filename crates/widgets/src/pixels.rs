@@ -1,6 +1,7 @@
 //! 15.6 Letters as the pixels of a small size, with the hints an export writes: a font of these letters alone is compiled beside
 //! the window, and every letter of it drawn once in each size, onto one sheet.
 
+use glyphcraft_kit::unsorted;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -68,7 +69,7 @@ const LARGER: [(u8, &str); 3] = [(1, "1×"), (2, "2×"), (4, "4×")];
 /// The rows of one group of the menu.
 fn group<T: Copy + PartialEq>(ui: &mut Ui, choices: &[(T, &str)], now: &mut T) {
     for (choice, name) in choices {
-        if menu_check(ui, name, Some(*choice == *now)) {
+        if menu_check(ui, unsorted(*name), Some(*choice == *now)) {
             *now = *choice;
         }
     }
@@ -85,7 +86,7 @@ impl Grid {
             choices.iter().find(|(choice, _)| choice == now).map_or("", |(_, name)| name)
         }
         let words = format!("{}, {}", name(&HINTS, &self.hints), name(&WAYS, &self.way));
-        menu_words(ui, "Hints and Display Mode", &words, width, |ui| {
+        menu_words(ui, "Hints and Display Mode", unsorted(&words), width, |ui| {
             group(ui, &HINTS, &mut self.hints);
             menu_line(ui);
             group(ui, &WAYS, &mut self.way);

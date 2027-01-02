@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::cmd::add_traced::glyph_of;
 use glyphcraft_kit::engine::model::PageWork;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::page_work::{self, Numbers};
-use glyphcraft_kit::{Cx, FilePick, Front, Look, Part, gap, icons, size};
+use glyphcraft_kit::{Cx, FilePick, Front, Label, Look, Part, all_unsorted, gap, icons, size, unsorted};
 use glyphcraft_scan::Kind;
 use glyphcraft_scan::scripts::Script;
 use glyphcraft_widgets::blocks::{Tabs, turning};
@@ -325,8 +325,8 @@ impl TracePages {
         let look = Look::of(ui);
         let words = FontId::proportional(size::WORDS);
         let row = |at: f32| Rect::from_min_size(rect.min + vec2(0.0, at), vec2(rect.width(), size::control() + 2.0));
-        let label = |ui: &Ui, row: Rect, name: &str| words_in(ui, row, name, words.clone(), look.text, Align2::LEFT_CENTER);
-        let value = |ui: &Ui, row: Rect, value: &str, colour| words_in(ui, row, value, words.clone(), colour, Align2::RIGHT_CENTER);
+        let label = |ui: &Ui, row: Rect, name: &str| words_in(ui, row, unsorted(name), words.clone(), look.text, Align2::LEFT_CENTER);
+        let value = |ui: &Ui, row: Rect, value: &str, colour| words_in(ui, row, unsorted(value), words.clone(), colour, Align2::RIGHT_CENTER);
         self.kinds(ui, row(0.0));
 
         let mut top = size::row(ROW) + 2.0;
@@ -335,7 +335,9 @@ impl TracePages {
         let names: Vec<String> = Script::ALL.iter().map(|script| format!("{script:?}")).collect();
         let now = Script::ALL.iter().position(|own| *own == script).unwrap_or(0);
         at(ui, row(top).with_min_x(rect.right() - 120.0), "script", |ui| {
-            if let Some(picked) = pick(ui, "Script", now, &names, 120.0).and_then(|at| Script::ALL.get(at)).filter(|picked| **picked != script) {
+            if let Some(picked) =
+                pick(ui, "Script", now, &all_unsorted(&names), 120.0).and_then(|at| Script::ALL.get(at)).filter(|picked| **picked != script)
+            {
                 self.work.ask(Job::Script(*picked, Fonts::gather(ui, cx, *picked)));
             }
         });
@@ -401,7 +403,14 @@ impl TracePages {
             top += size::row(ROW);
             let place = row(top);
             icons::paint(ui.painter(), pos2(place.left() + 8.0, place.center().y), "warning", size::ICON, look.warn);
-            words_in(ui, place.with_min_x(place.left() + 23.0), &format!("{doubtful} doubtful"), words.clone(), look.warn, Align2::LEFT_CENTER);
+            words_in(
+                ui,
+                place.with_min_x(place.left() + 23.0),
+                glyphcraft_kit::fill!("{doubtful} doubtful", doubtful),
+                words.clone(),
+                look.warn,
+                Align2::LEFT_CENTER,
+            );
             let buttons = place.with_min_x(place.right() - 2.0 * size::control() - gap::xs());
             at_buttons(ui, buttons, |ui| {
                 if icon_button(ui, "move-up", "Previous Doubtful Letter", true) {
@@ -480,7 +489,7 @@ impl TracePages {
         if let Some((_, fault)) = &self.fault {
             let place = rect.with_max_x(rect.right() - 280.0);
             icons::paint(ui.painter(), pos2(place.left() + 8.0, place.center().y), "warning", size::ICON, look.warn);
-            words_in(ui, place.with_min_x(place.left() + 23.0), fault, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+            words_in(ui, place.with_min_x(place.left() + 23.0), unsorted(fault), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
         }
     }
 
@@ -702,9 +711,9 @@ impl Part for TracePages {
         }
     }
 
-    fn asks_to_close(&self) -> Option<String> {
+    fn asks_to_close(&self) -> Option<Label<'static>> {
         let has = self.opens.is_empty() && (!self.state.sheets.is_empty() || !self.work.is_idle() || !self.past.is_empty());
-        has.then(|| "Close Trace Pages?".to_owned())
+        has.then(|| Label::from("Close Trace Pages?"))
     }
 
     fn held_texts(&self) -> Vec<String> {

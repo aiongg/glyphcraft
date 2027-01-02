@@ -11,7 +11,7 @@ use egui::{Align2, FontId, Painter, Rect, ScrollArea, Sense, UiBuilder, pos2, ve
 use glyphcraft_kit::controls::{Typed, field_in_place, pick, words_in};
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::menu::{context_menu, menu_check};
-use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, all_unsorted, icons, json, size, unsorted};
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::choose::{Row, choose_label};
 use glyphcraft_widgets::glyph_cell::{TO_REVIEW, label_color, review_ring};
@@ -272,13 +272,13 @@ impl Table {
                 words.set_right(words.right() - 12.0);
             }
             let color = if sorted.is_some() { look.text } else { look.quiet };
-            words_in(&inner, words, column.label, FontId::proportional(size::SMALL), color, align);
+            words_in(&inner, words, unsorted(column.label), FontId::proportional(size::SMALL), color, align);
             if response.clicked() {
                 sort = Some(column.id);
             }
             context_menu(&mut inner, &response, "Heading of a table", |ui| {
                 for column in self.columns() {
-                    if menu_check(ui, column.label, Some(self.shows(column))) {
+                    if menu_check(ui, unsorted(column.label), Some(self.shows(column))) {
                         switch = Some(column.id);
                     }
                 }
@@ -403,7 +403,7 @@ impl Glyphs {
             let derived = line.derived.iter().any(|id| id == column.id);
             let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
             let color = if derived { look.quiet } else { look.text };
-            words_in(ui, own.shrink2(vec2(PAD, 0.0)), &text, FontId::proportional(size::WORDS), color, align);
+            words_in(ui, own.shrink2(vec2(PAD, 0.0)), unsorted(text), FontId::proportional(size::WORDS), color, align);
         }
         let response = if on_ring { response.on_hover_text(TO_REVIEW) } else { response };
         if response.double_clicked() && pointer.is_some_and(|at| picture.contains(at)) {
@@ -477,7 +477,7 @@ impl Glyphs {
                     };
                     choose_label(&mut cell, "Color", now, &rows, rect.width(), &paint)
                 } else {
-                    pick(&mut cell, "glyphs.choice", now, &labels, rect.width())
+                    pick(&mut cell, "glyphs.choice", now, &all_unsorted(&labels), rect.width())
                 };
                 if let Some(at) = at {
                     if let Some((value, _)) = choices.get(at) {

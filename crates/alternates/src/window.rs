@@ -10,7 +10,7 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Align2, Color32, FontId, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{Face, check, fresh, icon_button, words_as, words_in};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, plain, size, unsorted};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::code_place::{RuleAsked, show_code, take_rule_asked};
@@ -449,7 +449,7 @@ impl Alternates {
         under(ui, head);
         let title = Rect::from_min_size(rect.min, vec2(if two { rect.width() } else { rect.width() - controls }, size::row(HEADER)))
             .shrink2(vec2(gap::l(), 0.0));
-        words_as(ui, title, &rule.title(&pen.doc.font), Face::Bold, look.text);
+        words_as(ui, title, unsorted(&rule.title(&pen.doc.font)), Face::Bold, look.text);
         let line = if two {
             Rect::from_min_size(
                 pos2(rect.left() + gap::m(), rect.top() + size::row(HEADER) - gap::xs()),
@@ -513,7 +513,14 @@ impl Alternates {
         let inner = rect.shrink2(vec2(gap::m(), 0.0));
         icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, inner.center().y), "warning", size::ICON, look.bad);
         let words = inner.with_min_x(inner.left() + size::ICON + gap::s());
-        words_in(ui, words, &format!("Never used, rule {number} is first"), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+        words_in(
+            ui,
+            words,
+            glyphcraft_kit::fill!("Never used, rule {number} is first", number),
+            FontId::proportional(size::WORDS),
+            look.text,
+            Align2::LEFT_CENTER,
+        );
         let Some((key, id)) = self.chosen.clone().zip(rule.id.clone()).filter(|_| can) else { return };
         let buttons = inner.shrink2(vec2(0.0, (inner.height() - size::control()) / 2.0));
         let mut pressed = false;
@@ -758,7 +765,7 @@ impl Part for Alternates {
         let found: &[Rule] = match answer.as_ref() {
             Ok(found) => found,
             Err(problem) => {
-                words_in(ui, rect.shrink(gap::l()), problem, FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+                words_in(ui, rect.shrink(gap::l()), unsorted(problem), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
                 return;
             }
         };

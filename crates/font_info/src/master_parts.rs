@@ -10,7 +10,7 @@ use glyphcraft_kit::engine::model::Master;
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::scrub::{own_drag_begins, row_drag_given_up};
-use glyphcraft_kit::{Ask, Cx, Look, Now, Value, gap, json, size};
+use glyphcraft_kit::{Ask, Cx, Look, Now, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::blocks::{Fit, Height, Placed, Spacing, height_lines, line_pair, stem_marks};
 use glyphcraft_widgets::fields::{Line, Num};
@@ -211,7 +211,7 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     part(ui, "Metrics", |ui| {
         menu_button(ui, "plus", "Add a line", true, |ui| {
             for (kind, name) in LINES {
-                if menu_row(ui, name, true) {
+                if menu_row(ui, unsorted(*name), true) {
                     add = Some(json!({"category": kind}));
                 }
             }
@@ -259,7 +259,7 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
                             hand.run(cx, "font.metrics.set", json!({"metric": at, "name": name}));
                         }
                     } else {
-                        words(ui, place, label, Look::of(ui).text);
+                        words(ui, place, unsorted(label), Look::of(ui).text);
                     }
                     for (key, name, width) in [("position", "Height", HEIGHT), ("zone", "Overshoot", ZONE)] {
                         let still = key == "position" && line.text("kind") == "baseline";
@@ -280,14 +280,14 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
                     // A line that only some letters show keeps its sign.
                     when_in_hand(&mut inside, row, !now.is_empty(), |ui| {
                         let shown_by = RULES.iter().find(|(rule, _)| *rule == now).map_or(now, |(_, name)| *name);
-                        menu_button(ui, "filter", &format!("Shown in: {shown_by}"), true, |ui| {
+                        menu_button(ui, "filter", glyphcraft_kit::fill!("Shown in: {shown_by}", shown_by), true, |ui| {
                             for (rule, name) in RULES {
-                                if menu_check(ui, name, Some(*rule == now)) {
+                                if menu_check(ui, unsorted(*name), Some(*rule == now)) {
                                     hand.run(cx, "font.metrics.set", json!({"metric": at, "scope": rule}));
                                 }
                             }
                             if RULES.iter().all(|(rule, _)| *rule != now) {
-                                menu_check(ui, now, Some(true));
+                                menu_check(ui, unsorted(now), Some(true));
                             }
                         });
                     });
@@ -418,7 +418,7 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
         field_row(ui, "", size::SMALL, |ui| {
             for name in ["Typo", "Hhea", "Win", "Vhea"] {
                 let (place, _) = ui.allocate_exact_size(vec2(STEM_WIDTH, size::SMALL), Sense::hover());
-                words(ui, place, name, Look::of(ui).quiet);
+                words(ui, place, unsorted(name), Look::of(ui).quiet);
             }
         });
         for (name, keys) in SPACING {

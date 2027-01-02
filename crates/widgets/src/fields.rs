@@ -23,7 +23,7 @@ use glyphcraft_kit::field::{self, Holds, INSET};
 use glyphcraft_kit::scrub::{self, Count, Drag};
 use glyphcraft_kit::several;
 pub use glyphcraft_kit::several::{EXACT, trimmed};
-use glyphcraft_kit::{Cx, Now, gap, icons, size};
+use glyphcraft_kit::{Cx, Now, gap, icons, size, unsorted};
 
 /// What stands in a field for words whose masters or exports have different ones.
 pub const SEVERAL: &str = "Multiple Values";
@@ -727,7 +727,7 @@ impl<'a> Num<'a> {
                 let decimals = self.rest.or(self.decimals).unwrap_or(RANGE_DECIMALS);
                 let exact = self.decimals.unwrap_or(EXACT);
                 let room = self.frame.get().width() - 2.0 * INSET;
-                (several::in_field(ui, several, decimals, unit, room), several::hint(self.name, several, exact, unit))
+                (several::in_field(ui, several, decimals, unit, room), several::hint(unsorted(self.name), several, exact, unit))
             }
             None => {
                 let tip = self.tip.map_or_else(|| format!("{}: {SEVERAL}", self.name), str::to_owned);

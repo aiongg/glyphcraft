@@ -6,7 +6,7 @@ use egui::Sense;
 use glyphcraft_kit::controls;
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::part::Room;
-use glyphcraft_kit::{Cx, Front, Part, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Front, Part, Ui, Value, json, plain, unsorted};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::{GlyphState, headline_quiet, warning};
@@ -116,7 +116,7 @@ impl NewPart {
         let mut picked = shown;
         for (i, ((word, icon), one)) in KINDS.iter().zip(choices).enumerate() {
             let why = one.get("why").and_then(Value::as_str);
-            let response = ui.add_enabled_ui(why.is_none(), |ui| (controls::choice(ui, icon, word, i == shown), ui.min_rect()));
+            let response = ui.add_enabled_ui(why.is_none(), |ui| (controls::choice(ui, icon, unsorted(*word), i == shown), ui.min_rect()));
             let (pressed, rect) = response.inner;
             if pressed {
                 picked = i;

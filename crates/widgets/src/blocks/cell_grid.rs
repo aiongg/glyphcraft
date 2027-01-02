@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use egui::{Align2, FontId, Key, Modifiers, Rangef, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, fresh, name_in, words_as_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::{Drawn, GlyphState, Paper, edge, glyph, grouped};
 use crate::form::room_for;
@@ -253,7 +253,7 @@ impl CellGrid {
         response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, range.clone().all(|at| !self.out.contains(&at)), &words));
         let ink = if response.hovered() { look.text } else { look.quiet };
         icons::paint(ui.painter(), pos2(place.left() + size::ICON / 2.0 + 1.0, place.center().y), state.icon(), size::ICON, ink);
-        words_as_in(ui, place.with_min_x(place.left() + size::ICON + gap::s()), &words, Face::Bold, size::SMALL, ink, Align2::LEFT_CENTER);
+        words_as_in(ui, place.with_min_x(place.left() + size::ICON + gap::s()), unsorted(&words), Face::Bold, size::SMALL, ink, Align2::LEFT_CENTER);
         response.clicked()
     }
 

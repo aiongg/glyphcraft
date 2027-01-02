@@ -6,7 +6,7 @@ use egui::{
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::look::{DARK, LIGHT};
 use glyphcraft_kit::themes::Themes;
-use glyphcraft_kit::{Cx, Look, Value, accent, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, accent, gap, json, size, unsorted};
 use glyphcraft_widgets::color_pick::{hex, parse};
 
 use super::colors::Colors;
@@ -100,7 +100,7 @@ fn density(ui: &mut Ui, name: &str, count: u8, on: bool) -> Response {
         ui.painter().rect_stroke(one, 1.5, Stroke::new(1.0, look.icon), StrokeKind::Inside);
     }
     let words = Rect::from_min_max(pos2(rect.left(), picture.bottom()), rect.max);
-    words_in(ui, words, name, FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
+    words_in(ui, words, unsorted(name), FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
     response
 }
 
@@ -153,7 +153,7 @@ fn mode(ui: &mut Ui, name: &str, key: &str, on: bool) -> Response {
     }
     ui.painter().rect_stroke(picture, 5.0, look.rule(), StrokeKind::Outside);
     let below = Rect::from_min_max(pos2(rect.left(), picture.bottom() + 3.0), rect.max);
-    words_in(ui, below, name, FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
+    words_in(ui, below, unsorted(name), FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
     response
 }
 

@@ -8,7 +8,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::glyphdata::han_parts;
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::state::Picked;
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::missing_cell::MissingCell;
 use glyphcraft_widgets::{GlyphCell, Signs};
 
@@ -56,8 +56,8 @@ impl Glyphs {
             page = rest;
             let look = Look::of(ui);
             let head = head.shrink2(vec2(gap::s(), 0.0));
-            words_in(ui, head, title, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-            words_in(ui, head, &counts, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+            words_in(ui, head, unsorted(title), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+            words_in(ui, head, unsorted(&counts), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         }
         let pointer = self.pinch(ui, page);
         let details = self.show == Show::Details;
@@ -108,7 +108,7 @@ impl Glyphs {
                 let at = all.min + vec2(0.0, line.top);
                 if let Some((title, _)) = line.group.and_then(|group| list.groups.get(group)) {
                     let head = Rect::from_min_size(at + vec2(gap::xs(), 0.0), vec2(all.width(), line.height));
-                    words_in(ui, head, title, FontId::proportional(size::WORDS * 1.25), Look::of(ui).text, Align2::LEFT_CENTER);
+                    words_in(ui, head, unsorted(title), FontId::proportional(size::WORDS * 1.25), Look::of(ui).text, Align2::LEFT_CENTER);
                 }
                 for (column, name) in list.names.iter().skip(line.first).take(line.count).enumerate() {
                     let own = Rect::from_min_size(at + vec2(column as f32 * cell.x, 0.0), cell);
@@ -184,7 +184,7 @@ impl Glyphs {
         if let Some(uses) = uses.as_deref().filter(|_| named && !renaming) {
             let look = Look::of(ui);
             let color = if chosen { look.hold } else { look.quiet };
-            words_in(ui, name_at, uses, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
+            words_in(ui, name_at, unsorted(uses), FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
         }
         if renaming {
             self.rename_field(ui, name_at, cx);

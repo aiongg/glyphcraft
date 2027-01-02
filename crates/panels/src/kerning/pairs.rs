@@ -12,7 +12,7 @@ use glyphcraft_kit::controls::{ask_paste, fresh, icon_button, list_row, rename_f
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_button_on, menu_check, menu_line, menu_row};
 use glyphcraft_kit::state::{Front, KernPairs, Tab};
-use glyphcraft_kit::{Cx, Direction as Way, Look, Value, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Direction as Way, Look, Value, gap, icons, json, plain, size, unsorted};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing};
 use glyphcraft_textlayout::Item;
 use glyphcraft_textlayout::bidi;
@@ -195,13 +195,13 @@ impl Pairs {
         let narrowed = self.shown != 0 || self.matching != 0;
         menu_button_on(ui, "filter", "Filter", narrowed, |ui| {
             for (at, name) in SHOWN.iter().enumerate() {
-                if menu_check(ui, name, Some(self.shown == at)) {
+                if menu_check(ui, unsorted(*name), Some(self.shown == at)) {
                     self.shown = at;
                 }
             }
             menu_line(ui);
             for (at, (_, name)) in MATCHES.iter().enumerate() {
-                if menu_check(ui, name, Some(self.matching == at)) {
+                if menu_check(ui, unsorted(*name), Some(self.matching == at)) {
                     self.matching = at;
                 }
             }
@@ -209,7 +209,7 @@ impl Pairs {
                 menu_line(ui);
                 for at in &there {
                     let Some((word, name)) = DIRECTIONS.get(*at) else { continue };
-                    if menu_check(ui, name, Some(*word == now)) && self.direction != *at {
+                    if menu_check(ui, unsorted(*name), Some(*word == now)) && self.direction != *at {
                         self.direction = *at;
                         self.chosen.clear();
                     }
@@ -403,7 +403,7 @@ impl Pairs {
                 Some(_) if at == 2 => cell.with_max_x(cell.right() - arrow),
                 _ => cell,
             };
-            words_in(ui, room, name, font.clone(), colour, align);
+            words_in(ui, room, unsorted(*name), font.clone(), colour, align);
             // The sign of vertical kerning, before the heading of its numbers.
             if upright && at == 2 {
                 let word = ui.painter().layout_no_wrap((*name).to_owned(), font.clone(), colour).size().x;
@@ -452,7 +452,7 @@ impl Pairs {
         }
         if edited != Some(2) {
             let value = number(pair.value);
-            words_in(ui, columns.value, &value, FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
+            words_in(ui, columns.value, unsorted(&value), FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
         }
         let mut done = None;
         if let Some(editing) = editing {
@@ -527,14 +527,14 @@ impl Pairs {
             }
             menu_line(ui);
             for (column, side) in sides.iter().enumerate() {
-                if side.starts_with('@') && menu_row(ui, &format!("Rename {side}"), editable) {
+                if side.starts_with('@') && menu_row(ui, glyphcraft_kit::fill!("Rename {side}", side), editable) {
                     acts.push(Act::Edit(at, column));
                 }
             }
             menu_line(ui);
             let count = font.map_or(0, |font| covered_count(font, direction, sides));
             let label = format!("Show All {} Pairs in a Line", grouped(count));
-            if menu_row(ui, &label, count > 0) {
+            if menu_row(ui, unsorted(&label), count > 0) {
                 acts.push(Act::AllInALine(at));
             }
         });
@@ -769,7 +769,7 @@ impl Pairs {
             } else {
                 format!("{} of {}", grouped(self.rows.len() as u64), grouped(self.total as u64))
             };
-            words(ui, rect.with_min_x(rect.left() + gap::s()), &count, Look::of(ui).quiet);
+            words(ui, rect.with_min_x(rect.left() + gap::s()), unsorted(&count), Look::of(ui).quiet);
             let editable = self.follows.is_none();
             let pair = self.at_cursor(cx);
             if icon_button(ui, "plus", "Add the Pair at the Cursor", editable && pair.is_some())

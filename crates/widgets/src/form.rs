@@ -5,7 +5,7 @@ use craft::ui::runtime::measure;
 use egui::{Align, Color32, FontId, Layout, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Heading, words};
 use glyphcraft_kit::dialog::Labels;
-use glyphcraft_kit::{Cx, Look, gap, icons, message, size};
+use glyphcraft_kit::{Cx, Look, gap, icons, message, size, unsorted};
 
 /// The column of the names in a window. A panel has [`size::LABEL`], a dialog one as wide as its longest name ([`Labels`]).
 pub const LABEL: f32 = 136.0;
@@ -25,7 +25,7 @@ pub fn signed_row<R>(ui: &mut Ui, icon: &str, name: &str, add: impl FnOnce(&mut 
     let row = Rect::from_min_size(place, vec2(indent(ui) - gap::s(), size::control()));
     let look = Look::of(ui);
     icons::paint(ui.painter(), pos2(row.left() + size::ICON / 2.0, row.center().y), icon, size::ICON, look.quiet);
-    words(ui, row.with_min_x(row.left() + before), name, ink(ui));
+    words(ui, row.with_min_x(row.left() + before), unsorted(name), ink(ui));
     out
 }
 
@@ -39,7 +39,7 @@ pub fn tall_row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut U
         let column = column(ui, width, named(ui, name));
         if column > 0.0 {
             let (rect, response) = ui.allocate_exact_size(vec2(column, size::control()), Sense::hover());
-            words(ui, rect, name, ink(ui));
+            words(ui, rect, unsorted(name), ink(ui));
             response.on_hover_text(name);
         }
         add(ui)
@@ -149,6 +149,6 @@ fn ink(ui: &Ui) -> Color32 {
 }
 
 /// A section with a **+** at the end of its heading; `true` when it was pressed. `tip` names what it adds.
-pub fn section_plus(ui: &mut Ui, heading: &str, tip: &str, add: impl FnMut(&mut Ui)) -> bool {
-    Heading::new(heading).buttons(&[("plus", tip, true)]).show(ui, add).is_some()
+pub fn section_plus(ui: &mut Ui, heading: &str, tip: &'static str, add: impl FnMut(&mut Ui)) -> bool {
+    Heading::new(unsorted(heading)).buttons(&[("plus", tip, true)]).show(ui, add).is_some()
 }

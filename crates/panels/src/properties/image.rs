@@ -3,7 +3,7 @@
 use egui::{Align, Event, Layout, Sense, vec2};
 use glyphcraft_kit::controls::{button, words};
 use glyphcraft_kit::state::PictureAt;
-use glyphcraft_kit::{Cx, Look, Ui, json, size};
+use glyphcraft_kit::{Cx, Look, Ui, json, size, unsorted};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::adjustments::{of, picture};
 use glyphcraft_widgets::blocks::line as rule;
@@ -79,6 +79,6 @@ fn shortened(folder: &str) -> String {
 /// A line of text that says `all` under the pointer.
 fn line(ui: &mut Ui, text: &str, all: &str, colour: egui::Color32) {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-    words(ui, rect, text, colour);
+    words(ui, rect, unsorted(text), colour);
     response.on_hover_text(all);
 }

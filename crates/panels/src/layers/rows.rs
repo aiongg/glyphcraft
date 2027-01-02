@@ -10,7 +10,7 @@ use glyphcraft_kit::engine::model::{Hint, Image, Layer, Shape};
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::pointed::{self, Pointed};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Look, Ui, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Ui, gap, icons, json, size, unsorted};
 use glyphcraft_widgets::adjustments;
 use glyphcraft_widgets::scans::Have;
 
@@ -75,7 +75,7 @@ fn way_out(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
     ui.painter().rect_filled(rect, 0.0, if response.hovered() { look.hover } else { look.band });
     let arrow = pos2(rect.left() + gap::s() + size::ICON / 2.0, rect.center().y);
     icons::paint(ui.painter(), arrow, "move-left", size::ICON, look.icon);
-    words_as(ui, rect.with_min_x(arrow.x + size::ICON / 2.0), &words, Face::Bold, look.text);
+    words_as(ui, rect.with_min_x(arrow.x + size::ICON / 2.0), unsorted(&words), Face::Bold, look.text);
     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
     if response.on_hover_text("Back (Esc)").clicked() {
         cx.change_tab(|tab| {
@@ -90,7 +90,7 @@ pub(super) fn masters_only(ui: &mut Ui, cx: &Cx<'_>) {
     for master in font.masters.iter() {
         let chosen = cx.master() == Some(&master.id);
         let (rect, response) = list_row(ui, &master.id, chosen, size::row(ROW));
-        words_as(ui, rect, &master.name, Face::Bold, Look::of(ui).text);
+        words_as(ui, rect, unsorted(&master.name), Face::Bold, Look::of(ui).text);
         if response.clicked() {
             let id = master.id.clone();
             cx.desk(move |desk, stand| desk.show_letter_master(stand, &id));
@@ -645,7 +645,7 @@ impl Row<'_, '_> {
                 let ground = Rect::from_center_size(room.center(), vec2(room.width() + 2.0 * pill, size::SMALL + gap::s()));
                 ui.painter().rect_filled(ground, ground.height() / 2.0, look.band);
             }
-            words_in(ui, room, &note, font, color, Align2::RIGHT_CENTER);
+            words_in(ui, room, unsorted(&note), font, color, Align2::RIGHT_CENTER);
             right = room.left() - gap::s();
         }
         right
@@ -704,7 +704,7 @@ impl Row<'_, '_> {
                 // Names of drawings often differ only at their ends.
                 name_in(ui, room, &self.line.text, font.clone(), ink, Align2::LEFT_CENTER);
             } else {
-                words_as(ui, room, &self.line.text, self.line.face, ink);
+                words_as(ui, room, unsorted(&self.line.text), self.line.face, ink);
             }
             // A name that is cut shows whole under the pointer.
             if ui.painter().layout_no_wrap(self.line.text.clone(), font, ink).size().x > room.width() {

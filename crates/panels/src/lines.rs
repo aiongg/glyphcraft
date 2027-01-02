@@ -5,7 +5,7 @@ use egui::{Align2, FontId, Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::spell::written;
-use glyphcraft_kit::{Caret, Cx, Direction, Look, Part, Place, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Caret, Cx, Direction, Look, Part, Place, Ui, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
 
@@ -87,8 +87,15 @@ impl Part for Lines {
                 let under = under.with_max_y(under.bottom() - gap::xs());
                 let name = doc.font.master(master).map_or("", |master| master.name.as_str());
                 let font = FontId::proportional(size::SMALL);
-                words_in(ui, under.with_max_x(under.right() - gap::xl() * 2.0), name, font.clone(), look.quiet, Align2::LEFT_CENTER);
-                words_in(ui, under.with_min_x(under.right() - gap::xl() * 2.0), &trimmed(line.size, 0), font, look.quiet, Align2::RIGHT_CENTER);
+                words_in(ui, under.with_max_x(under.right() - gap::xl() * 2.0), unsorted(name), font.clone(), look.quiet, Align2::LEFT_CENTER);
+                words_in(
+                    ui,
+                    under.with_min_x(under.right() - gap::xl() * 2.0),
+                    unsorted(&trimmed(line.size, 0)),
+                    font,
+                    look.quiet,
+                    Align2::RIGHT_CENTER,
+                );
                 let text: String = letters.iter().map(|letter| written(Some(&doc.font), letter)).collect();
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, at == now, &text));
                 if response.clicked() && fresh(ui) {

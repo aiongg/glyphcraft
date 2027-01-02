@@ -1,7 +1,7 @@
 //! 23.2.14 Find Glyph: puts glyphs into the line of the tab. In the Glyphs view the menu row goes to the search field there.
 
 use glyphcraft_kit::controls::icon_toggle;
-use glyphcraft_kit::{Cx, Look, Part, Room, RowDef, RowState, Ui};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, RowDef, RowState, Ui};
 use glyphcraft_widgets::NameField;
 use glyphcraft_widgets::name_field::{put, put_next};
 
@@ -46,8 +46,8 @@ impl Part for Find {
         button != "Insert" || !self.field.named().is_empty()
     }
 
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
-        (button == "Insert" && self.field.adds()).then(|| "Add to Font".to_owned())
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
+        (button == "Insert" && self.field.adds()).then(|| Label::from("Add to Font"))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

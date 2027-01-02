@@ -9,7 +9,7 @@ use egui::{Align2, Color32, Event, FontId, Key, Rect, Response, Role, ScrollArea
 use glyphcraft_kit::controls::{Face, button_if, icon_button, text_or, words, words_as_in, words_in};
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::engine::settings::{COLOR_LABELS, LABEL_NAMES, MAX_NAME_CHARS};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::color_pick::{fitted, hex, parse};
 use glyphcraft_widgets::glyph_cell::label_color;
 
@@ -176,7 +176,7 @@ impl Colors {
         for (at, (name, ink)) in ["Light", "Dark"].into_iter().zip(inks).enumerate() {
             let left = rect.left() + at as f32 * (wide + gap::l());
             let title = Rect::from_min_size(pos2(left, rect.top()), vec2(wide, 20.0));
-            words_as_in(ui, title, name, Face::Bold, size::WORDS, look.text, Align2::CENTER_CENTER);
+            words_as_in(ui, title, unsorted(name), Face::Bold, size::WORDS, look.text, Align2::CENTER_CENTER);
             let canvas = Rect::from_min_size(pos2(left, rect.top() + 24.0), vec2(wide, high));
             let response = ui.interact(canvas, ui.scope_id().with(("canvas", at)), Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("{name} canvas")));
@@ -192,7 +192,7 @@ impl Colors {
         let look = Look::of(ui);
         for (at, name) in ["Light", "Dark"].into_iter().enumerate() {
             let head = Rect::from_min_size(rect.min + vec2(at as f32 * (COLUMN + 6.0), 0.0), vec2(COLUMN, 25.0));
-            words_in(ui, head, name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
+            words_in(ui, head, unsorted(name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
         }
         ui.painter().hline(rect.x_range(), rect.top() + 25.5, look.rule());
         for (at, (stem, name)) in stems.iter().enumerate() {
@@ -219,12 +219,12 @@ impl Colors {
             }
             let left = row.left() + 2.0 * (COLUMN + 6.0);
             let label = Rect::from_min_max(pos2(left, row.top()), pos2(row.right() - size::control(), row.bottom()));
-            words(ui, label, name, look.text);
+            words(ui, label, unsorted(name), look.text);
             if !changed.is_empty() {
                 let place = Rect::from_min_max(pos2(label.right(), row.top()), row.max);
                 let mut back = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("back", stem)));
                 back.add_space((size::row(ROW) - size::control()) / 2.0);
-                if icon_button(&mut back, "reset", &format!("Reset {name}"), true) {
+                if icon_button(&mut back, "reset", glyphcraft_kit::fill!("Reset {name}", name), true) {
                     self.leave();
                     for id in changed {
                         set(cx, id, Value::Null);
@@ -254,7 +254,7 @@ fn labels(ui: &mut Ui, cx: &Cx<'_>, all: &[Value]) {
         let room = Rect::from_min_max(pos2(cell.left() + 18.0 + gap::m(), cell.top()), cell.max);
         let value = all.iter().find(|one| text(one, "id") == id).map_or("", |one| text(one, "value"));
         let mut field = ui.new_child(UiBuilder::new().max_rect(room).id_salt(id));
-        if let Some(name) = text_or(&mut field, &format!("{color} Label"), value, color, MAX_NAME_CHARS, room.width()) {
+        if let Some(name) = text_or(&mut field, glyphcraft_kit::fill!("{color} Label", color), value, unsorted(color), MAX_NAME_CHARS, room.width()) {
             set(cx, id, json!(name));
         }
     }

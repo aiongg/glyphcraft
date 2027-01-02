@@ -6,7 +6,7 @@ use std::time::Duration;
 use egui::{Ui, vec2};
 use glyphcraft_kit::controls::{button, words};
 use glyphcraft_kit::updates::{Answer, look};
-use glyphcraft_kit::{Cx, Look, Value, gap, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, size, unsorted};
 
 use super::{row, setting, switch};
 
@@ -65,14 +65,14 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], check: &mut Check) {
         let wide = ui.fonts_mut(|fonts| fonts.layout_no_wrap(version.to_owned(), font, ink).size().x);
         let (rect, response) = ui.allocate_exact_size(vec2(wide.ceil() + gap::m(), size::control()), egui::Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, version));
-        words(ui, rect, version, Look::of(ui).text);
+        words(ui, rect, unsorted(version), Look::of(ui).text);
         if button(ui, "Check Now") && check.waits.is_none() {
             check.start(tests);
         }
         if !check.words.is_empty() {
             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), egui::Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, check.words.as_str()));
-            words(ui, rect, &check.words, Look::of(ui).quiet);
+            words(ui, rect, unsorted(&check.words), Look::of(ui).quiet);
             response.on_hover_text(check.words.as_str());
         }
     });

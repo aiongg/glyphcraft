@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use egui::{Align2, FontId, Key, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, fresh, words, words_as_in, words_in};
 use glyphcraft_kit::engine::language_list::folded;
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::{Stop, Tabs, edge, grouped, shows, stop};
 use crate::fields::{self, Cursor};
@@ -467,7 +467,7 @@ impl PickList {
                 let at = match line {
                     Line::Heading(name) => {
                         let low = inner.with_min_y(inner.top() + gap::xs());
-                        words_as_in(ui, low, name, Face::Bold, size::SMALL, look.quiet, Align2::LEFT_CENTER);
+                        words_as_in(ui, low, unsorted(*name), Face::Bold, size::SMALL, look.quiet, Align2::LEFT_CENTER);
                         continue;
                     }
                     Line::Row(at) => *at,
@@ -541,13 +541,13 @@ fn name(ui: &Ui, place: Rect, entry: &Entry) -> bool {
     let font = FontId::proportional(size::WORDS);
     let wide = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), look.text).size().x;
     let own = wide(&entry.name);
-    words(ui, place, &entry.name, if entry.lacks.is_empty() { look.text } else { look.pale });
+    words(ui, place, unsorted(&entry.name), if entry.lacks.is_empty() { look.text } else { look.pale });
     let rest = place.with_min_x((place.left() + own + gap::s()).min(place.right()));
     if entry.note.is_empty() || !shows(ui, rest, &entry.note) {
         return own > place.width();
     }
     if rest.width() > gap::l() {
-        words(ui, rest, &entry.note, look.quiet);
+        words(ui, rest, unsorted(&entry.note), look.quiet);
     }
     own + gap::s() + wide(&entry.note) > place.width()
 }
@@ -567,7 +567,7 @@ fn end(ui: &Ui, inner: Rect, entry: &Entry, plain: bool) -> f32 {
     let (font, ink) = if plain { (FontId::proportional(size::WORDS), look.text) } else { (FontId::proportional(size::SMALL), look.quiet) };
     let wide = ui.painter().layout_no_wrap(words.clone(), font.clone(), ink).size().x.ceil().min(inner.width() * 0.5);
     let place = inner.with_min_x(inner.right() - wide);
-    words_in(ui, place, &words, font, ink, Align2::RIGHT_CENTER);
+    words_in(ui, place, unsorted(&words), font, ink, Align2::RIGHT_CENTER);
     place.left()
 }
 
@@ -589,9 +589,9 @@ pub fn head(ui: &mut Ui, name: &str, note: &str) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let look = Look::of(ui);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-    words_as_in(ui, rect, name, Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
+    words_as_in(ui, rect, unsorted(name), Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
     response.on_hover_text(name);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::ICON), Sense::hover());
-    words(ui, rect, note, look.quiet);
+    words(ui, rect, unsorted(note), look.quiet);
     ui.add_space(gap::m());
 }

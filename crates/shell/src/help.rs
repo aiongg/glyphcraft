@@ -12,7 +12,7 @@ use craft::ui::display::Divider;
 use craft::ui::menu::{MenuBar, MenuItem, MenuTitle};
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Id, Key, Ui};
-use glyphcraft_kit::{Look, controls, gap, handbook, list};
+use glyphcraft_kit::{Look, controls, gap, handbook, list, ours, t, told, way};
 use glyphcraft_state::Front;
 
 use crate::app::App;
@@ -82,7 +82,7 @@ fn has(label: &str, words: &str) -> bool {
 fn known(label: &str, row: &str, words: &str) -> bool {
     let row = crate::keys::row(row);
     let others = WORDS.iter().find(|(id, _)| *id == row).map_or("", |(_, others)| others);
-    has(&format!("{label} {others}"), words)
+    has(&format!("{label} {others} {}", ours(others)), words)
 }
 
 fn menu_rows(menus: &Menus, words: &str) -> Vec<Row> {
@@ -99,7 +99,7 @@ fn menu_rows(menus: &Menus, words: &str) -> Vec<Row> {
         }
     }
     let mut found = Vec::new();
-    for (at, menu) in menus.menus.iter().enumerate().filter(|(_, menu)| menu.title.as_str() != HELP && menu.title.as_str() != "Parts") {
+    for (at, menu) in menus.menus.iter().enumerate().filter(|(_, menu)| menu.title.as_str() != t(HELP) && menu.title.as_str() != "Parts") {
         walk(&menu.children, &menu.title, at, words, &mut found);
     }
     // The ones that begin with what was typed come first, then those with it in their name, then those found by another word.
@@ -138,11 +138,11 @@ fn pages(words: &str) -> Vec<(&'static str, &'static str, &'static str)> {
     titles.chain(headings).take(MOST).collect()
 }
 
-fn heading(ui: &mut Ui, words: &str) {
+fn heading(ui: &mut Ui, words: &'static str) {
     let quiet = Look::of(ui).quiet;
     ui.horizontal(|ui| {
         ui.add_space(gap::m());
-        ui.label(egui::RichText::new(words).color(quiet));
+        ui.label(egui::RichText::new(t(words)).color(quiet));
     });
 }
 
@@ -185,7 +185,7 @@ fn help_rows(ui: &mut Ui, menus: &Menus, own: &[Node], kept: &mut Kept) {
         }
     }
     for (label, place) in &clicks {
-        MenuItem::new((*label).to_owned()).shortcut(place.clone()).id_salt(("click", *label)).show(ui);
+        MenuItem::new(t(label)).shortcut(told(place)).id_salt(("click", *label)).show(ui);
     }
     if let Some(row) = chosen {
         (kept.open, kept.marked) = (Some(row.menu), Some(row.command.clone()));
@@ -231,7 +231,7 @@ fn mark(nodes: &mut [Node], marked: &str, color: Srgba) -> bool {
     any
 }
 
-/// The menus in the title bar. Gives where they end.
+/// The menus in the title bar. Gives where they end, counted from the start of the bar.
 pub fn menu_bar(ui: &mut Ui, menus: &Menus) -> f32 {
     let key = Id::unique(("the menus", ui.ctx().viewport_id()));
     let mut kept: Kept = ui.data(|data| data.get_temp(key)).unwrap_or_default();
@@ -248,12 +248,12 @@ pub fn menu_bar(ui: &mut Ui, menus: &Menus) -> f32 {
         let mut search = Some(kept);
         let titles = shown.menus.iter().map(|menu| {
             let title = menu.title.to_string();
-            match search.take_if(|_| title == HELP) {
+            match search.take_if(|_| title == t(HELP)) {
                 Some(kept) => MenuTitle::new(title, move |ui| help_rows(ui, menus, &menu.children, kept)),
                 None => MenuTitle::new(title, |ui| context::rows(ui, &menu.children)),
             }
         });
-        let mut bar = MenuBar::new("Menu bar", titles.collect());
+        let mut bar = MenuBar::new(t("Menu bar"), titles.collect());
         if let Some(at) = open {
             bar = bar.open_menu(at);
         }
@@ -268,5 +268,5 @@ pub fn menu_bar(ui: &mut Ui, menus: &Menus) -> f32 {
         ui.ctx().request_repaint();
     }
     ui.data_mut(|data| data.insert_temp(key, kept));
-    out.titles.right()
+    if way::from_right() { -out.titles.left() } else { out.titles.right() }
 }

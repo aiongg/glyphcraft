@@ -10,7 +10,7 @@ use egui::{Context, Ui, ViewportId};
 use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::{BaseSession, Session};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, FilePick, Part, Room, Value, gap, json, plain, sentence};
+use glyphcraft_kit::{Cx, FilePick, Label, Part, Room, Value, gap, json, plain, sentence, unsorted};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::blocks::{CodeText, Count, Drawn, Kern, PairRow, PairRows, Side, grouped, headline};
@@ -427,11 +427,11 @@ pub struct AlreadyThere {
 }
 
 impl Part for AlreadyThere {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         if self.about.is_none() {
             self.about = about(cx, THERE).cloned();
         }
-        self.about.as_ref()?.params.get("title")?.as_str().map(str::to_owned)
+        self.about.as_ref()?.params.get("title")?.as_str().map(|title| unsorted(title.to_owned()))
     }
 
     fn room(&self) -> Room {
@@ -483,13 +483,13 @@ impl InCode {
 }
 
 impl Part for InCode {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         if self.about.is_none() {
             self.about = about(cx, PAIRS).map(|question| question.params.clone());
         }
         Some(match number(self.found()?, "pairs") {
-            1 => "1 kerning pair in the code".to_owned(),
-            n => format!("{} kerning pairs in the code", grouped(n as u64)),
+            1 => Label::from("1 kerning pair in the code"),
+            n => glyphcraft_kit::fill!("{n} kerning pairs in the code", n = grouped(n as u64)),
         })
     }
 

@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::{Drawn, Paper, glyph, lines_seen, rows, shows};
 
@@ -89,7 +89,7 @@ impl<'a> GlyphStrip<'a> {
         let height = high * step + 2.0 * gap::xs();
         if count == 0 && !self.empty.is_empty() {
             Paper { name: "large letters", height, total: height, step: Some(step), ..Paper::default() }.show(ui, |ui, all, _| {
-                words_in(ui, all, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
+                words_in(ui, all, unsorted(self.empty), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
             });
             return;
         }
@@ -167,7 +167,7 @@ fn draw(ui: &Ui, place: Rect, sign: &Sign, high: f32) {
         let empty = Rect::from_center_size(place.center(), vec2(place.width() * 0.5, place.width() * 0.8));
         ui.painter().rect_stroke(empty, 0.0, Stroke::new(1.0, ink), StrokeKind::Inside);
     } else {
-        words_in(ui, place, &sign.name, small, ink, Align2::LEFT_CENTER);
+        words_in(ui, place, unsorted(&sign.name), small, ink, Align2::LEFT_CENTER);
     }
 }
 

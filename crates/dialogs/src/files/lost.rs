@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, controls, is_code_name, json, plain, sentence, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, controls, is_code_name, json, plain, sentence, size};
 use glyphcraft_widgets::blocks::{Has, SignedRow, signed_rows_told};
 use glyphcraft_widgets::form;
 
@@ -92,8 +92,8 @@ impl Lost {
 }
 
 impl Part for Lost {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
-        file(cx).map(|file| format!("Missing from {file}"))
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
+        file(cx).map(|file| glyphcraft_kit::fill!("Missing from {file}", file))
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {

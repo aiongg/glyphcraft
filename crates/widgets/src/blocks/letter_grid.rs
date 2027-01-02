@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use egui::{Align2, FontId, Key, Rangef, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::menu::context_menu;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::letter_overlay::{Edge, kept, letter_with_edge};
 use super::{Drawn, Paper};
@@ -110,7 +110,7 @@ impl LetterGrid<'_> {
                     words_in(
                         ui,
                         cell.with_max_y(cell.top() + high).shrink2(vec2(2.0, 0.0)),
-                        name,
+                        unsorted(name),
                         FontId::proportional(size::SMALL),
                         look.quiet,
                         Align2::CENTER_CENTER,
@@ -118,7 +118,7 @@ impl LetterGrid<'_> {
                 }
                 if let Some(tag) = tag {
                     let under = cell.with_min_y(cell.bottom() - 15.0).shrink2(vec2(2.0, 0.0));
-                    words_in(ui, under, tag, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
+                    words_in(ui, under, unsorted(tag), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
                 }
                 if response.clicked() {
                     said.push(GridSaid::Clicked(name.clone()));

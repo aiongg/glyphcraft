@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, plain, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, plain, size};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_widgets::blocks::{Drawn, Kern, PairRow, PairRows, Side, TickCount, warning};
 use glyphcraft_widgets::fields::Num;
@@ -231,9 +231,9 @@ impl Part for CleanUp {
         }
     }
 
-    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         let count = self.now(cx).map_or(0, |found| found.rows.len());
-        (button == "Remove" && count > 0).then(|| format!("Remove {count}"))
+        (button == "Remove" && count > 0).then(|| glyphcraft_kit::fill!("Remove {count}", count))
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {

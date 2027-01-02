@@ -3,7 +3,7 @@
 use egui::{Align, Align2, FontId, Layout, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{check, check_box, pick, words, words_in};
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, json, size, unsorted};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::blocks::{DefaultMaster, default_map, drawn_word, range_line};
 
@@ -98,7 +98,7 @@ impl Exports {
             if drawn.into_iter().any(|glyph| cx.letters.outline(doc, &glyph.name, &origin.id).is_some_and(|path| !path.elements().is_empty())) {
                 word.paint(ui.painter(), cx, doc, &origin.id, pos2(place.left(), place.top() + place.height() * 0.75), scale, Look::of(ui).text);
             } else {
-                words_in(ui, place, stem, FontId::proportional(24.0), Look::of(ui).text, Align2::LEFT_CENTER);
+                words_in(ui, place, unsorted(stem), FontId::proportional(24.0), Look::of(ui).text, Align2::LEFT_CENTER);
             }
         };
         let width = ui.available_width();
@@ -126,7 +126,7 @@ impl Exports {
         rule(ui);
         page::heading(ui, "Masters", |ui| {
             let (place, _) = ui.allocate_exact_size(vec2(32.0, size::control()), Sense::hover());
-            words_in(ui, place, &count.to_string(), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::RIGHT_CENTER);
+            words_in(ui, place, unsorted(&count.to_string()), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::RIGHT_CENTER);
         });
         let cells = cells(font);
         let columns = cells.iter().map(|cell| cell.0).max().map_or(1, |most| most.saturating_add(1));
@@ -138,7 +138,9 @@ impl Exports {
                 words(ui, place, "Default", Look::of(ui).text);
                 let names: Vec<String> = font.masters.iter().map(|master| font.master_name(master).to_owned()).collect();
                 let now = font.masters.iter().position(|master| master.id == origin.id).unwrap_or(0);
-                if let Some(master) = pick(ui, "Default", now, &names, MENU).filter(|to| *to != now).and_then(|to| font.masters.get(to)) {
+                if let Some(master) =
+                    pick(ui, "Default", now, &all_unsorted(&names), MENU).filter(|to| *to != now).and_then(|to| font.masters.get(to))
+                {
                     let set = json!({"scope": "font", "name": axes::ORIGIN, "value": master.id, "addMissing": true});
                     let mut steps = vec![("font.customParameters.set", set)];
                     // The default takes part in every variable font.
@@ -160,7 +162,7 @@ impl Exports {
                 }
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), size::row(34.0)), Layout::left_to_right(Align::Min), |ui| {
                     let (place, _) = ui.allocate_exact_size(vec2(NAME, 22.0), Sense::hover());
-                    words(ui, place, &described.name, Look::of(ui).text);
+                    words(ui, place, unsorted(&described.name), Look::of(ui).text);
                     let width = (ui.available_width() - gap::s()).max(40.0);
                     range_line(ui, &described.name, width, low, value(origin), high, described.tag == "opsz");
                 });
@@ -230,7 +232,7 @@ impl Exports {
         rule(ui);
         page::heading(ui, "Instances", |ui| {
             let (place, _) = ui.allocate_exact_size(vec2(32.0, size::control()), Sense::hover());
-            words_in(ui, place, &named.to_string(), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::RIGHT_CENTER);
+            words_in(ui, place, unsorted(&named.to_string()), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::RIGHT_CENTER);
         });
         let columns = if ui.available_width() >= 420.0 { 3 } else { 2 };
         let wide = (ui.available_width() / columns as f32).floor();
@@ -242,14 +244,14 @@ impl Exports {
                     ui.allocate_ui_with_layout(vec2(wide, STYLE), Layout::left_to_right(Align::Center), |ui| {
                         ui.set_width(wide);
                         ui.spacing_mut().item_spacing.x = gap::s();
-                        if let Some(on) = check_box(ui, &one.name, one.is_named_in_variable_fonts()) {
+                        if let Some(on) = check_box(ui, unsorted(&one.name), one.is_named_in_variable_fonts()) {
                             set_into(cx, hand, vec![at], None, Some(on));
                         }
                         let (place, _) = ui.allocate_exact_size(vec2((wide - 36.0).max(1.0), STYLE), Sense::hover());
                         let shapes = shapes.borrow();
                         let word = shapes.word(font, at, &one.name);
                         if word.is_empty() {
-                            words(ui, place, &one.name, Look::of(ui).text);
+                            words(ui, place, unsorted(&one.name), Look::of(ui).text);
                         } else {
                             drawn_word(ui.painter(), place, font.units_per_em, &word, Look::of(ui).text);
                         }

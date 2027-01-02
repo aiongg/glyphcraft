@@ -14,7 +14,7 @@ use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json};
 use glyphcraft_widgets::blocks::{Drawn, GlyphRow, GlyphRows, GlyphState, Remark, grouped};
 use glyphcraft_widgets::ending::ending_words;
 use glyphcraft_widgets::fields::{self, Cursor};
@@ -250,9 +250,9 @@ impl Part for Add {
     }
 
     /// The button says how many are new.
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
         let new = self.preview.borrow().new;
-        (button == "Add" && new > 0).then(|| format!("Add {}", grouped(new as u64)))
+        (button == "Add" && new > 0).then(|| glyphcraft_kit::fill!("Add {new}", new = grouped(new as u64)))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

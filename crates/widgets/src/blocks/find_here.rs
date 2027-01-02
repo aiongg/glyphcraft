@@ -7,7 +7,7 @@ use craft::ui::text::TextField;
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{FontId, Key, Pos2, Rect, ScrollArea, Ui, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use crate::finder::{Choice, found};
 
@@ -88,10 +88,10 @@ impl FindHere {
                     let beside = if about.is_some() { rect.with_max_y(rect.top() + size::control()) } else { rect };
                     match about {
                         Some(about) => {
-                            words(ui, name.with_max_y(rect.top() + size::control()), &choice.name, look.text);
+                            words(ui, name.with_max_y(rect.top() + size::control()), unsorted(&choice.name), look.text);
                             ui.painter().galley(egui::pos2(rect.left(), rect.top() + size::control() - gap::xs()), about, look.quiet);
                         }
-                        None => words(ui, name, &choice.name, look.text),
+                        None => words(ui, name, unsorted(&choice.name), look.text),
                     }
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &choice.name));
                     picture(ui, &choice.key, beside.with_min_x(rect.right() - PICTURE));

@@ -97,5 +97,5 @@ pub fn stand_in(ui: &Ui, room: Rect, points: f32, character: char, color: Color3
 /// The code of `character` in the middle of `room`, as far as there is room for it.
 pub fn code(ui: &Ui, room: Rect, character: char, color: Color32) {
     let words = format!("{:04X}", u32::from(character));
-    crate::controls::words_in(ui, room, &words, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
+    crate::controls::words_in(ui, room, crate::own(words), FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
 }

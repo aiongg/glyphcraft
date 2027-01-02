@@ -9,7 +9,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::shown_metrics::italic_angle;
 use glyphcraft_kit::engine::model::{self, Master, axes};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Look, Now, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Now, Value, gap, json, size, unsorted};
 use glyphcraft_widgets::blocks::{MapCell, Spacing, master_map};
 use glyphcraft_widgets::fields::{Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
@@ -187,7 +187,7 @@ impl Masters {
                     submenu(ui, "From Export", |ui| {
                         for (at, instance) in font.instances.iter().enumerate().filter(|(_, instance)| is_static(instance)) {
                             ui.push_id(at, |ui| {
-                                if menu_row(ui, &instance.name, true) {
+                                if menu_row(ui, unsorted(&instance.name), true) {
                                     add = Some(("font.instance.toMaster", json!({"instance": at})));
                                 }
                             });
@@ -263,7 +263,7 @@ impl Masters {
             for number in &stated {
                 crate::masters::cells(ui, |ui| {
                     let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::control()), Sense::hover());
-                    words(ui, place, number.text("name"), Look::of(ui).text);
+                    words(ui, place, unsorted(number.text("name")), Look::of(ui).text);
                     if let Some(value) = Num::now(number.text("name"), number.now("value")).show(ui, FIELD) {
                         hand.run(cx, "font.master.setNumber", json!({"masters": of, "number": number.number("index"), "value": value}));
                     }
@@ -320,7 +320,7 @@ impl Masters {
                     } else if text.is_empty() {
                         words(ui, inside, "Name", look.quiet);
                     } else {
-                        words(ui, inside, &text, look.text);
+                        words(ui, inside, unsorted(&text), look.text);
                     }
                     if response.on_hover_cursor(egui::CursorIcon::Text).on_hover_text("Name").clicked() {
                         self.naming.open();
@@ -600,10 +600,10 @@ pub fn cells(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 
 /// A section whose **+** is a menu.
 pub fn plus_menu(ui: &mut Ui, heading: &str, count: usize, tip: &str, mut rows: impl FnMut(&mut Ui), add: impl FnMut(&mut Ui)) {
-    let _ = Heading::new(heading).count(count).controls(&mut |ui| menu_button(ui, "plus", tip, true, &mut rows)).show(ui, add);
+    let _ = Heading::new(unsorted(heading)).count(count).controls(&mut |ui| menu_button(ui, "plus", unsorted(tip), true, &mut rows)).show(ui, add);
 }
 
 /// A section of `count` things with a **+**; `true` when it was pressed.
-pub fn list_plus(ui: &mut Ui, heading: &str, count: usize, tip: &str, add: impl FnMut(&mut Ui)) -> bool {
-    Heading::new(heading).count(count).buttons(&[("plus", tip, true)]).show(ui, add).is_some()
+pub fn list_plus(ui: &mut Ui, heading: &str, count: usize, tip: &'static str, add: impl FnMut(&mut Ui)) -> bool {
+    Heading::new(unsorted(heading)).count(count).buttons(&[("plus", tip, true)]).show(ui, add).is_some()
 }

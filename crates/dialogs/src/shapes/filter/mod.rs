@@ -23,7 +23,7 @@ use glyphcraft_kit::engine::interp_cache::{InterpCache, SessionInterpExt as _};
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::state::Drawing;
-use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
+use glyphcraft_kit::{Cx, Front, Label, Part, Room, RowDef, RowState, Ui, Value, json, plain, size, unsorted};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::blocks::{AllMasters, Drawn, GlyphStrip, Sign, StepList, Tabs, dial, headline_quiet, line, ringed, step_choices};
@@ -1054,7 +1054,9 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
             }
             entered
         }
-        What::Check(_) => ui.add_enabled_ui(used, |ui| check(ui, field.label, kind.flag(values, field.key))).inner.map(|on| (field.key, json!(on))),
+        What::Check(_) => {
+            ui.add_enabled_ui(used, |ui| check(ui, unsorted(field.label), kind.flag(values, field.key))).inner.map(|on| (field.key, json!(on)))
+        }
         What::Choice(words) => {
             let now = kind.word(values, field.key);
             let now = words.iter().position(|(word, ..)| *word == now).unwrap_or(0);
@@ -1093,11 +1095,11 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, stem: Opti
 }
 
 impl Part for FilterWindow {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         match &*self.steps {
-            [] => cx.stand.filter.and_then(Kind::of_row).map(|kind| kind.name().to_owned()),
-            [one] => Some(one.kind.name().to_owned()),
-            _ => Some("Filter".to_owned()),
+            [] => cx.stand.filter.and_then(Kind::of_row).map(|kind| Label::from(kind.name())),
+            [one] => Some(Label::from(one.kind.name())),
+            _ => Some(Label::from("Filter")),
         }
     }
 
@@ -1224,7 +1226,7 @@ impl Part for FilterWindow {
             form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, what));
         }
         if let Some((name, master)) = base {
-            if form::row(ui, "", |ui| button(ui, &format!("Open {name}"))) {
+            if form::row(ui, "", |ui| button(ui, glyphcraft_kit::fill!("Open {name}", name))) {
                 cx.close("23.1.1");
                 open_letters(cx, vec![name], master);
                 return;
@@ -1259,11 +1261,11 @@ impl Part for FilterWindow {
         self.trial.ring(ui);
     }
 
-    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         (button == CHANGE).then(|| match &*self.steps {
-            [] => cx.stand.filter.and_then(Kind::of_row).map_or("Change", Kind::verb).to_owned(),
-            [one] => one.kind.verb().to_owned(),
-            steps => format!("Apply {}", steps.len()),
+            [] => Label::from(cx.stand.filter.and_then(Kind::of_row).map_or("Change", Kind::verb)),
+            [one] => Label::from(one.kind.verb()),
+            steps => glyphcraft_kit::fill!("Apply {steps}", steps = steps.len()),
         })
     }
 

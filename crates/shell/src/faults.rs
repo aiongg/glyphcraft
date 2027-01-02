@@ -7,7 +7,7 @@ use std::time::Duration;
 use egui::{Frame, Margin, RichText, Ui, ViewportId};
 use glyphcraft_kit::engine::guard;
 use glyphcraft_kit::list::{self, Kind};
-use glyphcraft_kit::{Cx, Look, Part, Room, controls, gap, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, controls, gap, size, told, way};
 
 use crate::app::App;
 use crate::crash;
@@ -89,7 +89,7 @@ impl Held {
     }
 
     /// [`Part::asks_to_close`].
-    pub fn asks_to_close(&self) -> Option<String> {
+    pub fn asks_to_close(&self) -> Option<Label<'static>> {
         self.asked("asks to close", |part| part.asks_to_close()).flatten()
     }
 
@@ -146,7 +146,7 @@ impl Held {
         }
     }
 
-    pub fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    pub fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         self.told_to("title", |part| part.title(cx)).flatten()
     }
 
@@ -166,7 +166,7 @@ impl Held {
         self.asked("ready", |part| part.ready(button, cx)).unwrap_or(false)
     }
 
-    pub fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+    pub fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         self.asked("label", |part| part.label(button, cx)).flatten()
     }
 
@@ -212,12 +212,17 @@ fn says_fault(ui: &mut Ui, cx: &Cx<'_>, name: &str, message: &str) -> bool {
         return says(ui, cx, name, message, row);
     }
     // The page begins at its edge; a panel has a margin already.
-    let left = if ui.max_rect().left() <= ui.clip_rect().left() { gap::m() as i8 } else { 0 };
-    Frame::new().inner_margin(Margin { left, ..Margin::ZERO }).show(ui, |ui| says(ui, cx, name, message, row)).inner
+    let (room, seen) = (ui.max_rect(), ui.clip_rect());
+    let margin = match way::from_right() {
+        false if room.left() <= seen.left() => Margin { left: gap::m() as i8, ..Margin::ZERO },
+        true if room.right() >= seen.right() => Margin { right: gap::m() as i8, ..Margin::ZERO },
+        _ => Margin::ZERO,
+    };
+    Frame::new().inner_margin(margin).show(ui, |ui| says(ui, cx, name, message, row)).inner
 }
 
 fn says(ui: &mut Ui, cx: &Cx<'_>, name: &str, message: &str, row: bool) -> bool {
-    let words = RichText::new(sentence(name)).size(size::WORDS).color(Look::of(ui).text);
+    let words = RichText::new(told(&sentence(name))).size(size::WORDS).color(Look::of(ui).text);
     if row {
         ui.label(words);
         ui.add_space(gap::m());

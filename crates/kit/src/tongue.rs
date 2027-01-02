@@ -80,6 +80,11 @@ pub fn told(english: &str) -> String {
     with(|tongue| plain_text::told(tongue, english))
 }
 
+/// The same for what takes a [`Label`], such as the title of a question.
+pub fn told_as(english: &str) -> Label<'static> {
+    Label { english: Cow::Owned(english.to_owned()), shown: Cow::Owned(told(english)) }
+}
+
 /// What a control shows and what it is known by: its English, which stays the same when the language changes. Make it where it is
 /// drawn and don't keep it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,6 +146,16 @@ pub fn unsorted<'a>(text: impl Into<Cow<'a, str>>) -> Label<'a> {
     own(text)
 }
 
+/// Several of them.
+pub fn all_unsorted<S: AsRef<str>>(texts: &[S]) -> Vec<Label<'_>> {
+    texts.iter().map(|text| unsorted(text.as_ref())).collect()
+}
+
+/// Several names out of the font.
+pub fn all_own<S: AsRef<str>>(texts: &[S]) -> Vec<Label<'_>> {
+    texts.iter().map(|text| own(text.as_ref())).collect()
+}
+
 /// A name of the app that is known only while it runs, as the label of a setting.
 pub fn ours<'a>(english: impl Into<Cow<'a, str>>) -> Label<'a> {
     let english = english.into();
@@ -199,6 +214,13 @@ impl Value for Label<'_> {
 
     fn shown(&self) -> Cow<'_, str> {
         Cow::Borrowed(&self.shown)
+    }
+}
+
+/// A number with a fraction is a measure of the font: it is written as in a field, the same in every language.
+impl Value for f64 {
+    fn english(&self) -> Cow<'_, str> {
+        Cow::Owned(self.to_string())
     }
 }
 

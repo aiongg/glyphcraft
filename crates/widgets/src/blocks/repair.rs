@@ -6,7 +6,7 @@ use std::sync::Arc;
 use egui::{Align2, Color32, FontId, Key, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::stop;
 use super::whole::unclipped;
@@ -166,7 +166,7 @@ pub fn glyph_choice(ui: &mut Ui, glyphs: &[PickedGlyph], now: usize, em: f64) ->
                         let at = pos2(cell.center().x - *advance as f32 * scale / 2.0, line);
                         fill(&ui.painter().with_clip_rect(cell.intersect(ui.clip_rect())), path, at, scale, look.ink);
                     }
-                    None => words_in(ui, cell, &glyph.name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER),
+                    None => words_in(ui, cell, unsorted(&glyph.name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER),
                 }
                 if response.on_hover_text(&glyph.name).clicked() {
                     keys.take(ui, false);

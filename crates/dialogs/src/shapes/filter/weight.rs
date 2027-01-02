@@ -3,7 +3,7 @@
 
 use egui::Ui;
 use glyphcraft_kit::controls::icon_toggle;
-use glyphcraft_kit::{Value, json, size};
+use glyphcraft_kit::{Value, json, size, unsorted};
 use glyphcraft_widgets::blocks::{Tabs, warning};
 use glyphcraft_widgets::fields::{Cursor, Num};
 use glyphcraft_widgets::form;
@@ -128,7 +128,7 @@ pub fn show(ui: &mut Ui, values: &mut Values, measured: Measured, all: bool, flo
             let entered = number.live(ui, size::FIELD).map(|value| value.clamp(least, MOST));
             if at == 1 {
                 let (icon, tip) = if own_thin { ("link-broken", "Use the Same Number") } else { ("link", "Use Its Own Number") };
-                if icon_toggle(ui, icon, tip, !own_thin) {
+                if icon_toggle(ui, icon, unsorted(tip), !own_thin) {
                     match value.filter(|_| !own_thin) {
                         Some(value) => values.insert(keys[1], json!(value)),
                         None => values.remove(keys[1]),

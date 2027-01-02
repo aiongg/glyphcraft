@@ -337,14 +337,14 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let (asked, answers): (Dialog, &[CloseAnswer]) = if reverts {
         let buttons = vec![Button::new("Revert", Role::Loses), Button::action("Keep")];
         let title = match &closing.saved {
-            Some(at) => format!("Revert to {at}?"),
-            None => format!("Revert “{name}” to the last save?"),
+            Some(at) => glyphcraft_kit::fill!("Revert to {at}?", at),
+            None => glyphcraft_kit::fill!("Revert “{name}” to the last save?", name),
         };
         (Dialog::question("revert", title, QUESTION, buttons), &[CloseAnswer::DontSave, CloseAnswer::Cancel])
     } else {
         let buttons =
             vec![Button::new("Don’t Save", Role::Loses), Button::cancel(), Button::action(if outgrew.is_some() { SAVE_AS } else { "Save" })];
-        let title = format!("Save “{name}”?");
+        let title = glyphcraft_kit::fill!("Save “{name}”?", name);
         (Dialog::question("unsaved", title, QUESTION, buttons), &[CloseAnswer::DontSave, CloseAnswer::Cancel, CloseAnswer::Save])
     };
     let (reason, for_all, body) = (closing.reason.as_deref().or(outgrew.as_deref()), &mut closing.for_all, &mut closing.body);
@@ -356,7 +356,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             paragraph(ui, reason);
         }
         if left > 1
-            && let Some(on) = controls::check(ui, &format!("The same for all {left} fonts"), *for_all)
+            && let Some(on) = controls::check(ui, glyphcraft_kit::fill!("The same for all {left} fonts", left), *for_all)
         {
             *for_all = on;
         }

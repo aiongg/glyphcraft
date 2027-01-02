@@ -2,7 +2,7 @@
 
 use egui::{Align2, FontId, Rangef, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words, words_as_in, words_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::{Drawn, GlyphState, Paper, edge, glyph, rows, shows, warning_at, whole_rows, wide};
 use crate::form::room_for;
@@ -97,7 +97,7 @@ impl<'a> GlyphRows<'a> {
         let mut taken = None;
         Paper { name: "picked", height, total, step: None, reveal, ..Paper::default() }.show(ui, |ui, all, seen| {
             if self.glyphs.is_empty() {
-                words_in(ui, all, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
+                words_in(ui, all, unsorted(self.empty), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
                 return;
             }
             let first = ((seen.min - pad) / size::glyph_row()).floor().max(0.0) as usize;
@@ -194,15 +194,15 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>,
     } else {
         look.text
     };
-    words(ui, name, &one.name, ink);
+    words(ui, name, unsorted(&one.name), ink);
     if !one.about.is_empty() {
         let behind = name.with_min_x(name.left() + wide(ui, &one.name, Face::Plain, size::WORDS) + gap::m());
         // Less room holds no word of it.
         if behind.width() > size::glyph_row() {
-            words_in(ui, behind, &one.about, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+            words_in(ui, behind, unsorted(&one.about), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         }
     }
-    words(ui, code, &one.code, look.quiet);
+    words(ui, code, unsorted(&one.code), look.quiet);
 
     let mut left = end.left();
     if let Some(state) = one.state {
@@ -212,7 +212,7 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &GlyphRow, drawn: Option<Drawn<'_>>,
     let after = end.with_min_x(left);
     match &one.remark {
         Some(remark) if remark.refused => {
-            words_in(ui, after, &remark.short, FontId::proportional(size::SMALL), look.bad, Align2::LEFT_CENTER);
+            words_in(ui, after, unsorted(&remark.short), FontId::proportional(size::SMALL), look.bad, Align2::LEFT_CENTER);
         }
         Some(remark) => {
             let sign = after.with_min_x(after.right() - size::ICON);
@@ -263,7 +263,7 @@ fn parts(ui: &Ui, place: Rect, parts: &[String], drawn: Option<Drawn<'_>>) {
         let own = Rect::from_min_size(pos2(left, place.top()), vec2(width, place.height()));
         match drawing {
             Some(drawn) => drawn.letters.paint_middle(ui.painter(), drawn.doc, part, drawn.master, own, size::LETTER, look.quiet),
-            None => words_in(ui, own.expand2(vec2(1.0, 0.0)), part, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER),
+            None => words_in(ui, own.expand2(vec2(1.0, 0.0)), unsorted(part), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER),
         }
         left += width + gap::s();
     }

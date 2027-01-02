@@ -14,7 +14,7 @@ use egui::text::CCursor;
 use egui::{Align2, Color32, FontId, Galley, Rect, Response, ScrollArea, Sense, TextStyle, Ui, pos2, vec2};
 use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::features::edit::{HighlightKind, highlight};
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size, unsorted};
 
 use crate::features::Key;
 use crate::peek::Peek;
@@ -459,7 +459,7 @@ impl Code {
                 }
                 inside.max.x = place.left() - gap::s();
             }
-            glyphcraft_kit::controls::words_in(ui, inside, &worst.words, small.clone(), ink, Align2::LEFT_CENTER);
+            glyphcraft_kit::controls::words_in(ui, inside, unsorted(&worst.words), small.clone(), ink, Align2::LEFT_CENTER);
         }
         wanted
     }

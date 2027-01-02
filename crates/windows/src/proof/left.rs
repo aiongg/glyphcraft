@@ -10,7 +10,7 @@ use egui::{Align, FontId, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeK
 use glyphcraft_kit::controls::{button, icon_toggle, pick};
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::menu::{menu_letter, menu_line, menu_words};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, json, own, size, unsorted};
 use glyphcraft_widgets::fields::page_height;
 use glyphcraft_widgets::print::Print;
 
@@ -127,7 +127,7 @@ impl Proof {
         }
         if sheet == LINE {
             let sizes: Vec<String> = LINE_SIZES.iter().map(|size| format!("{size} pt")).collect();
-            if let Some(at) = pick(ui, "Size", self.line_size.unwrap_or(LINE_SIZE), &sizes, width) {
+            if let Some(at) = pick(ui, "Size", self.line_size.unwrap_or(LINE_SIZE), &all_unsorted(&sizes), width) {
                 self.line_size = Some(at);
             }
         }
@@ -144,7 +144,7 @@ impl Proof {
             ui.spacing_mut().item_spacing.x = gap::xs();
             let papers: Vec<String> = PAPERS.iter().map(|one| one.0.to_owned()).collect();
             let field = width - 2.0 * (size::control() + gap::xs()) - gap::xs();
-            if let Some(at) = pick(ui, "Paper", self.paper, &papers, field) {
+            if let Some(at) = pick(ui, "Paper", self.paper, &all_unsorted(&papers), field) {
                 self.paper = at;
                 if let Some(paper) = PAPERS.get(at) {
                     keep(cx, json!({ "paper": paper.1 }));
@@ -278,7 +278,7 @@ impl Proof {
         let mut taken = None;
         // The room before the name is for the letter.
         let mut all = false;
-        menu_words(ui, "Instance", &format!("      {shown}"), width, |ui| {
+        menu_words(ui, "Instance", own(format!("      {shown}")), width, |ui| {
             let head = |ui: &mut Ui, words: &str| {
                 ui.label(egui::RichText::new(words).color(Look::of(ui).quiet));
             };
@@ -288,7 +288,7 @@ impl Proof {
                     menu_line(ui);
                     head(ui, "Instances");
                 }
-                if menu_letter(ui, &label(style), place == now && !family, letter.clone(), em) {
+                if menu_letter(ui, unsorted(&label(style)), place == now && !family, letter.clone(), em) {
                     taken = Some(place);
                 }
             }

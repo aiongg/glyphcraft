@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words, words_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::{Drawn, Paper, before_after, glyph, number, whole_rows, wide};
 use crate::form::room_for;
@@ -60,7 +60,7 @@ impl<'a> MetricRows<'a> {
         paper.show(ui, |ui, all, seen| {
             if count == 0 {
                 let middle = Rect::from_min_size(all.min, vec2(all.width(), height - head));
-                words_in(ui, middle, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
+                words_in(ui, middle, unsorted(self.empty), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
                 return;
             }
             let first = (seen.min / row).floor().max(0.0) as usize;
@@ -98,10 +98,10 @@ impl<'a> MetricRows<'a> {
         let mut name = rect.with_min_x(picture.right() + gap::s()).with_max_x(self.column(rect, 0).left() - gap::s());
         if noted {
             let note = name.with_min_x((name.right() - size::LABEL).max(name.left()));
-            words_in(ui, note, &one.note, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+            words_in(ui, note, unsorted(&one.note), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
             name.max.x = note.left() - gap::s();
         }
-        words(ui, name, &one.name, look.text);
+        words(ui, name, unsorted(&one.name), look.text);
         let mut said = format!("{} {}", one.name, one.note);
         for (at, value) in one.numbers.iter().enumerate() {
             let (Some((was, then)), Some((_, column))) = (value, self.columns.get(at)) else { continue };

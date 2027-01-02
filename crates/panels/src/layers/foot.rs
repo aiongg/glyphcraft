@@ -3,7 +3,7 @@
 use egui::{Align, Layout, vec2};
 use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::menu::{menu_button, menu_button_on, menu_check, menu_line, menu_row, menu_row_why};
-use glyphcraft_kit::{Cx, Look, Ui, gap, message, size};
+use glyphcraft_kit::{Cx, Look, Ui, gap, message, size, unsorted};
 
 use super::editor::{self, Editor};
 use super::tree::{Filter, Sort};
@@ -25,7 +25,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&H
         ui.add_space(gap::xs());
         let deletes = here.is_some_and(|here| act::deletion(panel, cx, here).is_some());
         let tip = here.filter(|_| !deletes).map_or("Delete", |here| act::why_not(panel, here));
-        if icon_button(ui, "minus", tip, deletes)
+        if icon_button(ui, "minus", unsorted(tip), deletes)
             && let Some(here) = here
         {
             act::delete(panel, cx, here);

@@ -3,7 +3,7 @@
 use egui::{Align, Align2, Color32, FontId, Key, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{button_if, fresh, icon_button, pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, all_unsorted, gap, icons, size, unsorted};
 use glyphcraft_widgets::blocks::{Tabs, ring_part, stop};
 
 use super::found::{ERROR, Kind, Missed, WARNING};
@@ -95,7 +95,7 @@ impl Left<'_> {
         // What the two switches and the icon leave of the row.
         let switches = 2.0 * (size::ICON + 2.0 * gap::s()) + 4.0;
         let width = ui.available_width() - switches - size::control() - 2.0 * gap::s();
-        if let Some(at) = pick(ui, "Range", self.range, &names, width) {
+        if let Some(at) = pick(ui, "Range", self.range, &all_unsorted(&names), width) {
             deeds.push(Deed::Range(at));
         }
         let off: &[usize] = if self.can_select { &[] } else { &[1] };
@@ -148,7 +148,7 @@ impl Left<'_> {
             let ink = if can { ink } else { look.pale };
             icons::paint(ui.painter(), pos2(chip.left() + gap::s() + SIGN / 2.0, chip.center().y), icon, SIGN, ink);
             let place = chip.with_min_x(chip.left() + gap::s() + SIGN + 5.0);
-            words_in(ui, place, &words, font.clone(), if on { look.text } else { look.quiet }, Align2::LEFT_CENTER);
+            words_in(ui, place, unsorted(&words), font.clone(), if on { look.text } else { look.quiet }, Align2::LEFT_CENTER);
             if response.has_focus() {
                 ring(ui, chip);
             }
@@ -198,7 +198,7 @@ impl Left<'_> {
                     ring(ui, row);
                 }
                 self.row(ui, row.shrink2(vec2(9.0, 0.0)), kind);
-                context_menu(ui, &response, &kind.label, |ui| menu(ui, kind, deeds));
+                context_menu(ui, &response, unsorted(&kind.label), |ui| menu(ui, kind, deeds));
                 if response.clicked() {
                     (to, took) = (Some(at), true);
                 }
@@ -223,8 +223,22 @@ impl Left<'_> {
                 let inner = row.shrink2(vec2(9.0, 0.0));
                 icons::paint(ui.painter(), pos2(inner.left() + SIGN / 2.0, row.center().y), "minus", SIGN, look.quiet);
                 let words = inner.with_min_x(inner.left() + SIGN + 9.0);
-                words_in(ui, words.with_max_y(row.center().y), &missed.name, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_BOTTOM);
-                words_in(ui, words.with_min_y(row.center().y), &missed.why, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
+                words_in(
+                    ui,
+                    words.with_max_y(row.center().y),
+                    unsorted(&missed.name),
+                    FontId::proportional(size::WORDS),
+                    look.quiet,
+                    Align2::LEFT_BOTTOM,
+                );
+                words_in(
+                    ui,
+                    words.with_min_y(row.center().y),
+                    unsorted(&missed.why),
+                    FontId::proportional(size::SMALL),
+                    look.quiet,
+                    Align2::LEFT_TOP,
+                );
                 if response.clicked()
                     && let Some(error) = &missed.error
                 {
@@ -253,9 +267,9 @@ impl Left<'_> {
         let font = FontId::proportional(size::WORDS);
         let count = count.to_string();
         let wide = ui.painter().layout_no_wrap(count.clone(), font.clone(), look.quiet).size().x;
-        words_in(ui, row, &count, font.clone(), look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, row, unsorted(&count), font.clone(), look.quiet, Align2::RIGHT_CENTER);
         let name = Rect::from_min_max(pos2(row.left() + SIGN + 9.0, row.top()), pos2(row.right() - wide - gap::s(), row.bottom()));
-        words_in(ui, name, &kind.label, font, text, Align2::LEFT_CENTER);
+        words_in(ui, name, unsorted(&kind.label), font, text, Align2::LEFT_CENTER);
     }
 }
 

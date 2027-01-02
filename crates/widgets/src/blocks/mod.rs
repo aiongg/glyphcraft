@@ -134,7 +134,7 @@ use glyphcraft_kit::dialog::pass_on;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::faces::{self, stand_in};
 use glyphcraft_kit::letters::{Letters, fill};
-use glyphcraft_kit::{Cx, Look, gap, icons, size};
+use glyphcraft_kit::{Cx, Look, gap, icons, own, size, unsorted};
 
 use crate::fields::trimmed;
 
@@ -208,10 +208,10 @@ fn before_after(ui: &Ui, place: Rect, was: Option<f64>, then: f64) {
     let font = FontId::proportional(size::WORDS);
     let then = number(then);
     let was = was.map(number).filter(|was| *was != then);
-    words_in(ui, place, &then, font.clone(), look.text, Align2::RIGHT_CENTER);
+    words_in(ui, place, unsorted(&then), font.clone(), look.text, Align2::RIGHT_CENTER);
     if let Some(was) = was {
         let rest = place.with_max_x(place.right() - wide(ui, &then, Face::Plain, size::WORDS) - gap::xs());
-        words_in(ui, rest, &format!("{was} →"), font, look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, rest, own(format!("{was} →")), font, look.quiet, Align2::RIGHT_CENTER);
     }
 }
 
@@ -227,9 +227,9 @@ pub fn headline(ui: &mut Ui, name: &str, count: &Count) {
         let (words, font) = (count.words(), FontId::proportional(size::WORDS));
         let wide = ui.painter().layout_no_wrap(words.clone(), font.clone(), look.quiet).size().x.ceil();
         right -= wide;
-        words_in(ui, rect.with_min_x(right), &words, font, look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, rect.with_min_x(right), unsorted(&words), font, look.quiet, Align2::RIGHT_CENTER);
     }
-    words_as_in(ui, rect.with_max_x(right - gap::s()), name, Face::Bold, size::WORDS, look.text, Align2::LEFT_CENTER);
+    words_as_in(ui, rect.with_max_x(right - gap::s()), unsorted(name), Face::Bold, size::WORDS, look.text, Align2::LEFT_CENTER);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name} {}", count.words())));
 }
 
@@ -238,7 +238,7 @@ pub fn headline_quiet(ui: &mut Ui, words: &str) {
     let look = Look::of(ui);
     let width = wide(ui, words, Face::Plain, size::WORDS);
     let (rect, response) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
-    words_in(ui, rect, words, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+    words_in(ui, rect, unsorted(words), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
 }
 

@@ -13,7 +13,7 @@ use glyphcraft_kit::controls::{button, field_escape, fresh, icon_button, no_cut,
 use glyphcraft_kit::engine::cmd::KERNING_GROUP_FORMAT;
 use glyphcraft_kit::menu::{menu_row, submenu};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Direction, Look, Part, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Direction, Look, Part, Ui, Value, gap, json, own, size, unsorted};
 use glyphcraft_widgets::blocks::{Drawn, Edge, GridSaid, GroupRow, GroupRows, LetterGrid, RowSaid, segments, side_switch, whole_glyph};
 use glyphcraft_widgets::{Asked, kern_pairs};
 
@@ -240,7 +240,7 @@ impl Groups {
                 if groups.len() > 1 {
                     submenu(ui, "Merge Into", |ui| {
                         for other in groups.iter().filter(|other| other.name != name) {
-                            if menu_row(ui, &format!("@{}", other.name), true) {
+                            if menu_row(ui, own(format!("@{}", other.name)), true) {
                                 wanted = Some(Wanted::Merge(name.to_owned(), other.name.clone()));
                             }
                         }
@@ -393,7 +393,7 @@ impl Groups {
         words_in(
             ui,
             head.shrink2(vec2(gap::m(), 0.0)),
-            &self.grid.len().to_string(),
+            unsorted(&self.grid.len().to_string()),
             FontId::proportional(size::SMALL),
             look.quiet,
             Align2::RIGHT_CENTER,
@@ -471,7 +471,7 @@ impl Groups {
         }
         let count = self.groups.len();
         let words = format!("{count} {}", if count == 1 { "group" } else { "groups" });
-        words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), &words, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), unsorted(&words), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
     }
 
     /// A new group of the glyphs in hand at the right.

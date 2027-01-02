@@ -2,7 +2,7 @@
 
 use egui::{Align2, FontId, Role, Sense, Ui, WidgetInfo, vec2};
 use glyphcraft_kit::controls::{Face, words, words_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::wide;
 
@@ -41,7 +41,7 @@ pub fn folder_path(ui: &mut Ui, folders: &[String], told: &str, wrong: bool, wid
             words_in(ui, place, BETWEEN, FontId::proportional(size::WORDS), look.pale, Align2::CENTER_CENTER);
             left += step;
         }
-        words(ui, rect.with_min_x(left).with_max_x((left + own + 1.0).min(rect.right() + 1.0)), folder, look.text);
+        words(ui, rect.with_min_x(left).with_max_x((left + own + 1.0).min(rect.right() + 1.0)), unsorted(*folder), look.text);
         left += own;
     }
     let said = folders.join(" › ");

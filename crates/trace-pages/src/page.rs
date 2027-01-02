@@ -4,7 +4,7 @@ use egui::{Align, Align2, CursorIcon, FontId, Key, Pos2, Rect, ScrollArea, Sense
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, font_as};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Look, size};
+use glyphcraft_kit::{Look, size, unsorted};
 use glyphcraft_scan::reading::{Change, Letter, Line, Repair, Side};
 
 use crate::pictures::{Kept, Part, part};
@@ -474,7 +474,7 @@ impl Page {
                     ("Join with Next", at + 1 < line.letters.len(), Change::JoinNext),
                     ("Not a Letter", true, Change::NotALetter),
                 ] {
-                    if menu_row(ui, label, enabled) {
+                    if menu_row(ui, unsorted(label), enabled) {
                         asked = Some(change);
                     }
                 }
@@ -529,7 +529,7 @@ impl Page {
     fn type_in(&mut self, ui: &mut Ui, whole: Rect, strips: &[Strip], state: &State, scan: usize, sheet: &Sheet, work: &mut Work) {
         let Some(field) = &mut self.field else { return };
         let place = Rect::from_min_max(pos2(whole.left(), whole.bottom() - FIELD - 1.0), pos2(whole.right(), whole.bottom() - 1.0));
-        let Some(typed) = field_in_place(ui, place, &format!("Line {}", field.line + 1), &mut field.words) else { return };
+        let Some(typed) = field_in_place(ui, place, glyphcraft_kit::fill!("Line {value}", value = field.line + 1), &mut field.words) else { return };
         let (at, changed) = (field.line, field.words != field.before);
         let text = Some(field.words.trim().to_owned()).filter(|text| !text.is_empty());
         // Return and Tab confirm a line as it is, too.

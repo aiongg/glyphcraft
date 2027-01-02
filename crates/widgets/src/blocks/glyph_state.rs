@@ -3,7 +3,7 @@
 
 use egui::{Role, Sense, Ui, WidgetInfo, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 
 use super::grouped;
 
@@ -58,7 +58,7 @@ impl GlyphState {
         icons::paint(ui.painter(), sign.center(), self.icon(), size::ICON, look.quiet);
         let name = match &count {
             Some(count) => {
-                words_in(ui, number.with_min_x(number.left() + gap::xs()), count, font, look.quiet, egui::Align2::LEFT_CENTER);
+                words_in(ui, number.with_min_x(number.left() + gap::xs()), unsorted(count), font, look.quiet, egui::Align2::LEFT_CENTER);
                 format!("{}: {count}", self.name())
             }
             None => self.name().to_owned(),

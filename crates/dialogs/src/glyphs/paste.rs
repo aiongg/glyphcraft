@@ -13,7 +13,7 @@ use glyphcraft_kit::controls::{ask_paste, check, fresh};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Room;
-use glyphcraft_kit::{Cx, Front, Part, Ui, Value, gap, json, plain};
+use glyphcraft_kit::{Cx, Front, Label, Part, Ui, Value, gap, json, plain, unsorted};
 use glyphcraft_widgets::acting::{sentence, targets};
 use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, Tabs, warning};
 use glyphcraft_widgets::choose::{radios_gray, radios_signed, symbol};
@@ -276,7 +276,7 @@ impl Paste {
                         for (at, label, icon) in column {
                             let on = self.wish.parts.get(*at).is_some_and(|on| *on);
                             ui.horizontal(|ui| {
-                                if let Some(now) = check(ui, label, on)
+                                if let Some(now) = check(ui, unsorted(*label), on)
                                     && let Some(part) = self.wish.parts.get_mut(*at)
                                 {
                                     *part = now;
@@ -339,10 +339,10 @@ impl Part for Paste {
     }
 
     /// The button says how many glyphs, when that is more than one.
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
         let preview = self.preview.borrow();
         let count = preview.changed + preview.new;
-        (button == "Paste" && self.copied.is_some() && count > 1).then(|| format!("Paste {count}"))
+        (button == "Paste" && self.copied.is_some() && count > 1).then(|| glyphcraft_kit::fill!("Paste {count}", count))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

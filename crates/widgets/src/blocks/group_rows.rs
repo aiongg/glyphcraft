@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use egui::{Align2, FontId, Key, Rangef, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, rename_field, words_in};
 use glyphcraft_kit::menu::context_menu;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, own, size, unsorted};
 
 use super::letter_overlay::{Edge, FLOWING, INSET, LAID, Over, Shapes, column, em_in, kept, laid_over, letter_with_edge};
 use super::{Drawn, Paper};
@@ -217,7 +217,7 @@ impl GroupRows<'_> {
         let mut over = None;
         ui.painter().rect_filled(rect, 0.0, look.paper);
         let heading = rect.with_max_y(rect.top() + size::row(HEADING));
-        words_in(ui, heading.shrink2(vec2(14.0, 0.0)), self.heading, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, heading.shrink2(vec2(14.0, 0.0)), unsorted(self.heading), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         ui.painter().hline(rect.x_range(), heading.bottom(), Stroke::new(1.0, look.line));
         let list = rect.with_min_y(heading.bottom() + 1.0);
 
@@ -325,7 +325,7 @@ impl GroupRows<'_> {
                         }
                     }
                     None => {
-                        words_in(ui, name, &format!("@{}", row.name), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
+                        words_in(ui, name, own(format!("@{}", row.name)), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
                         let response = ui.interact(name, row_id.with("name"), Sense::CLICK);
                         if response.clicked() || response.secondary_clicked() {
                             said.push(RowSaid::Chosen(at));
@@ -377,7 +377,7 @@ impl GroupRows<'_> {
                         )
                     });
                     if !drew {
-                        words_in(ui, room, chip.name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
+                        words_in(ui, room, unsorted(chip.name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
                     }
                     if response.clicked() {
                         said.push(RowSaid::Clicked(at, chip.name.to_owned()));
@@ -398,7 +398,7 @@ impl GroupRows<'_> {
                         vec2(MORE, size::control()),
                     );
                     let response = ui.interact(count, row_id.with("more"), Sense::CLICK);
-                    words_in(ui, count, &format!("+{more}"), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+                    words_in(ui, count, own(format!("+{more}")), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
                     if response.clicked() {
                         said.push(RowSaid::Open(at, !open));
                     }
@@ -424,7 +424,7 @@ impl GroupRows<'_> {
                     laid_over(&painter, &mut shapes, drawn, &look, &over);
                 }
                 let number = first_line.with_min_x(first_line.right() - END).with_max_x(first_line.right() - 14.0);
-                words_in(ui, number, &row.number.to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+                words_in(ui, number, unsorted(&row.number.to_string()), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
                 ui.painter().hline(place.x_range(), place.bottom(), Stroke::new(1.0, look.line));
                 if under {
                     ui.painter().rect_stroke(place, size::RADIUS, Stroke::new(2.0, look.hold), StrokeKind::Inside);

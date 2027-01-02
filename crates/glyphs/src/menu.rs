@@ -13,7 +13,7 @@ use glyphcraft_kit::labels;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{menu_check, menu_label, menu_line, menu_row, submenu};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Ui, Value, json, plain, unsorted};
 use glyphcraft_widgets::acting::{self, targets};
 use glyphcraft_widgets::glyph_cell::label_color;
 use glyphcraft_widgets::shape_menu::{Right, draw};
@@ -165,78 +165,78 @@ fn menu_rows(ui: &mut Ui, cx: &Cx<'_>, list: &List, facts: &Facts, opened: &dyn 
         let any = !glyphs.is_empty();
         match row.id.rsplit('.').next().unwrap_or("") {
             "cut" => {
-                if menu_row(ui, row.label, any) {
+                if menu_row(ui, unsorted(row.label), any) {
                     cut(cx, ui.ctx(), glyphs.to_vec());
                 }
             }
             "copy" => {
-                if menu_row(ui, row.label, any) {
+                if menu_row(ui, unsorted(row.label), any) {
                     copy(cx, ui.ctx(), glyphs);
                 }
             }
             "paste" => {
-                if menu_row(ui, row.label, paste) {
+                if menu_row(ui, unsorted(row.label), paste) {
                     ask_paste(ui.ctx());
                 }
             }
             "delete-glyph" => {
-                if menu_row(ui, row.label, any) {
+                if menu_row(ui, unsorted(row.label), any) {
                     delete(cx, glyphs.to_vec());
                 }
             }
             "open" => {
-                if menu_row(ui, row.label, any) {
+                if menu_row(ui, unsorted(row.label), any) {
                     open(opened(), cx);
                 }
             }
             "show-all-glyphs-that-use-this" => {
-                if menu_row(ui, row.label, !facts.users.is_empty()) {
+                if menu_row(ui, unsorted(row.label), !facts.users.is_empty()) {
                     open(facts.users.clone(), cx);
                 }
             }
-            "copy-glyph-names" => submenu(ui, row.label, |ui| {
+            "copy-glyph-names" => submenu(ui, unsorted(row.label), |ui| {
                 for node in &row.rows {
                     let Node::Row(one) = node else { continue };
                     let format = format_of(one.id);
-                    if menu_row(ui, one.label, any && format.is_some()) {
+                    if menu_row(ui, unsorted(one.label), any && format.is_some()) {
                         copy_answer(cx, ui.ctx(), "glyph.copyGlyphNames", json!({ "glyphs": glyphs, "format": format }), "text");
                     }
                 }
             }),
             "reviewed" => {
-                if menu_row(ui, row.label, any) {
+                if menu_row(ui, unsorted(row.label), any) {
                     review::reviewed(cx, glyphs.to_vec(), list);
                 }
             }
             "to-review" => {
-                if menu_row(ui, row.label, any) {
+                if menu_row(ui, unsorted(row.label), any) {
                     review::to_review(cx, glyphs.to_vec());
                 }
             }
             "autohint" => {
-                if menu_row(ui, row.label, any) {
+                if menu_row(ui, unsorted(row.label), any) {
                     cx.run("hint.ps.autohintGlyph", json!({ "glyphs": glyphs, "layer": cx.layer() }));
                 }
             }
             "remove-hints" => {
                 let layers = if ui.input(|input| input.modifiers.alt) { json!("all") } else { json!([cx.layer()]) };
-                if menu_row(ui, row.label, any) {
+                if menu_row(ui, unsorted(row.label), any) {
                     cx.run("hint.ps.clearGlyphHints", json!({ "glyphs": glyphs, "layers": layers }));
                 }
             }
             "export" => {
-                if menu_check(ui, row.label, facts.export) {
+                if menu_check(ui, unsorted(row.label), facts.export) {
                     cx.run("glyph.setExport", json!({ "glyphs": glyphs, "export": facts.export != Some(true) }));
                 }
             }
             "lock" => {
-                if menu_check(ui, row.label, facts.locked) {
+                if menu_check(ui, unsorted(row.label), facts.locked) {
                     cx.run("glyph.toggleLocked", json!({ "glyphs": glyphs }));
                 }
             }
-            "tags" => submenu(ui, row.label, |ui| tag_rows(ui, cx, facts)),
-            "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, facts)),
-            "add-form" => submenu(ui, row.label, |ui| {
+            "tags" => submenu(ui, unsorted(row.label), |ui| tag_rows(ui, cx, facts)),
+            "color-label" => submenu(ui, unsorted(row.label), |ui| color_rows(ui, cx, facts)),
+            "add-form" => submenu(ui, unsorted(row.label), |ui| {
                 let Some(font) = cx.font().filter(|_| any) else { return };
                 // A letter that glyphs are built of has places; other glyphs have their usual forms.
                 thread_local! {
@@ -253,7 +253,7 @@ fn menu_rows(ui: &mut Ui, cx: &Cx<'_>, list: &List, facts: &Facts, opened: &dyn 
                 }
             }),
             _ => {
-                menu_row(ui, row.label, false);
+                menu_row(ui, unsorted(row.label), false);
             }
         }
     }
@@ -321,7 +321,7 @@ fn tag_rows(ui: &mut Ui, cx: &Cx<'_>, facts: &Facts) {
     }
     for (tag, on) in &facts.tags {
         let on = *on;
-        if menu_check(ui, tag, on) {
+        if menu_check(ui, unsorted(tag), on) {
             let command = if on == Some(true) { "glyph.removeTag" } else { "glyph.addTag" };
             cx.run(command, json!({ "glyphs": glyphs, "tag": tag }));
         }
@@ -343,7 +343,7 @@ fn color_rows(ui: &mut Ui, cx: &Cx<'_>, facts: &Facts) {
         }
     };
     for ((index, name), on) in (0u8..).zip(labels::names(ui.ctx()).iter()).zip(facts.colors) {
-        if menu_label(ui, name, label_color(ColorLabel::Index(index)), on) {
+        if menu_label(ui, unsorted(name), label_color(ColorLabel::Index(index)), on) {
             set(json!(index));
         }
     }

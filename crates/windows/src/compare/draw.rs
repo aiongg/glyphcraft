@@ -2,7 +2,7 @@
 
 use egui::{Align2, Color32, FontId, Painter, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::letters::fill;
-use glyphcraft_kit::{Look, size};
+use glyphcraft_kit::{Look, size, unsorted};
 use kurbo::Shape as _;
 
 use super::data::{ANCHORS, GlyphRow, Made, anchors_of};
@@ -139,5 +139,5 @@ pub fn arrow(ui: &mut Ui, id: egui::Id, rect: Rect, to_right: bool, tip: &str) -
 
 /// A line of words, cut where it doesn't fit, with all of it under the pointer when it is long.
 pub fn line(ui: &Ui, rect: Rect, words: &str, color: Color32) {
-    glyphcraft_kit::controls::words_in(ui, rect, words, FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
+    glyphcraft_kit::controls::words_in(ui, rect, unsorted(words), FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
 }

@@ -4,7 +4,7 @@
 use egui::{Align2, FontId, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words, words_as, words_in};
 use glyphcraft_kit::dialog::rows_apart;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, own, size, unsorted};
 
 use super::busy::turning;
 use super::{line, lines_seen, number, rows, wide};
@@ -67,26 +67,26 @@ impl<'a> ValueTable<'a> {
         };
         let (heads, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
         for (at, name) in self.columns.iter().enumerate() {
-            words(ui, cell(heads, at), name, look.quiet);
+            words(ui, cell(heads, at), unsorted(*name), look.quiet);
         }
         let top = ui.cursor().top();
         for (name, values) in self.rows {
             let changes = values.iter().flatten().any(|value| !value.stays());
             let (rect, response) =
                 ui.allocate_exact_size(vec2(ui.available_width(), if changes { size::tall() } else { size::control() }), Sense::hover());
-            words(ui, rect.with_max_x(rect.left() + names), name, look.text);
+            words(ui, rect.with_max_x(rect.left() + names), unsorted(*name), look.text);
             let mut said = (*name).to_owned();
             for (at, value) in values.iter().enumerate() {
                 let (Some(value), place) = (value, cell(rect, at)) else { continue };
                 let column = self.columns.get(at).copied().unwrap_or_default();
                 if value.stays() {
-                    words(ui, place, &value.was(), look.quiet);
+                    words(ui, place, unsorted(&value.was()), look.quiet);
                     said.push_str(&format!(", {column} {}", value.was()));
                     continue;
                 }
                 let (was, then) = place.split_top_bottom_at_y(place.center().y);
-                words_in(ui, was, &format!("{} →", value.was()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
-                words_as(ui, then, &number(value.then), Face::Bold, look.text);
+                words_in(ui, was, own(format!("{} →", value.was())), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+                words_as(ui, then, unsorted(&number(value.then)), Face::Bold, look.text);
                 said.push_str(&format!(", {column} {} → {}", value.was(), number(value.then)));
             }
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, said.as_str()));
@@ -109,8 +109,8 @@ impl<'a> ValueTable<'a> {
             let look = Look::of(ui);
             let rect = rect.shrink2(vec2(gap::m(), 0.0));
             let (left, right) = rect.split_left_right_at_fraction(0.5);
-            words(ui, left.with_max_x(left.right() - gap::s()), whose, look.text);
-            words(ui, right, what, look.quiet);
+            words(ui, left.with_max_x(left.right() - gap::s()), unsorted(whose), look.text);
+            words(ui, right, unsorted(what), look.quiet);
             let long = wide(ui, what, Face::Plain, size::WORDS).min(right.width());
             ui.painter().hline(right.left()..=right.left() + long, right.center().y, Stroke::new(1.0, look.quiet));
             let response = ui.interact(rect, ui.scope_id().with(("removed", at)), Sense::HOVER);

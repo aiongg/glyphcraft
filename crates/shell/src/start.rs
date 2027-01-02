@@ -5,7 +5,7 @@ use craft::ui::shell::{StartAction, StartPlace, StartScreen};
 use craft::ui::style::DataColor;
 use egui::{RichText, Ui};
 use glyphcraft_kit::engine::settings::MAX_RECENT_DOCUMENTS;
-use glyphcraft_kit::{Look, gap, json, size};
+use glyphcraft_kit::{Look, gap, json, size, told};
 
 use crate::app::App;
 use crate::dock::{said, under_way};
@@ -34,7 +34,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         .thumbnails(&thumbnails, &pictures)
         .section(StartPlace::BeforeRecent, |ui, _| {
             if !fault.is_empty() {
-                ui.vertical_centered(|ui| ui.label(RichText::new(&fault).size(size::WORDS).color(look.bad)));
+                ui.vertical_centered(|ui| ui.label(RichText::new(told(&fault)).size(size::WORDS).color(look.bad)));
             }
         })
         .show(ui);

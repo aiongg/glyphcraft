@@ -5,7 +5,7 @@
 use egui::{RichText, ScrollArea, Ui};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::io::SaveFormat;
-use glyphcraft_kit::{Asked, FontsInFile, Look, Value, gap, json, size};
+use glyphcraft_kit::{Asked, FontsInFile, Label, Look, Value, gap, json, ours, size, told, told_as};
 
 use crate::app::App;
 use crate::dialog::given;
@@ -58,7 +58,9 @@ impl Asking {
     fn dialog(&self, buttons: Vec<Button>, recovered: bool) -> Dialog {
         let name = text(&self.question, "title");
         match self.kind() {
-            "collection" => Dialog::new("collection", format!("Fonts in {}", text(&self.question, "file")), COLLECTION, buttons),
+            "collection" => {
+                Dialog::new("collection", glyphcraft_kit::fill!("Fonts in {text}", text = text(&self.question, "file")), COLLECTION, buttons)
+            }
             "losses" => {
                 let format = match text(&self.question, "format") {
                     "ufo" => "UFO",
@@ -69,12 +71,12 @@ impl Asking {
                     "glyphcraft" | "glyphcraftfolder" => ".glyphcraft",
                     _ => "This format",
                 };
-                Dialog::question("losses", format!("{format} can’t keep everything"), WIDTH, buttons)
+                Dialog::question("losses", glyphcraft_kit::fill!("{format} can’t keep everything", format = Label::from(format)), WIDTH, buttons)
             }
             "changedOnDisk" if recovered => {
-                Dialog::question("changedOnDisk", format!("Replace “{name}” with the recovered work?"), QUESTION, buttons)
+                Dialog::question("changedOnDisk", glyphcraft_kit::fill!("Replace “{name}” with the recovered work?", name), QUESTION, buttons)
             }
-            "changedOnDisk" => Dialog::question("changedOnDisk", format!("“{name}” has changed on disk"), QUESTION, buttons),
+            "changedOnDisk" => Dialog::question("changedOnDisk", glyphcraft_kit::fill!("“{name}” has changed on disk", name), QUESTION, buttons),
             "newerVersion" => Dialog::new("newerVersion", "File of a Newer Version", WIDTH, buttons),
             _ => Dialog::new("featureFiles", "Feature Files", WIDTH, buttons),
         }
@@ -82,7 +84,7 @@ impl Asking {
 
     /// The buttons, each with the answer it gives.
     fn buttons(&self) -> Vec<(Button, String)> {
-        let own = |label: &str, role, id: &str| (Button::new(label, role), id.to_owned());
+        let own = |label: &str, role, id: &str| (Button::new(ours(label.to_owned()), role), id.to_owned());
         match self.kind() {
             "collection" => {
                 let mut buttons = vec![own("Cancel", Role::Cancel, "cancel"), own("Open", Role::Action, "open")];
@@ -142,7 +144,7 @@ impl Asking {
 }
 
 pub(crate) fn paragraph(ui: &mut Ui, words: &str) {
-    ui.label(RichText::new(words).size(size::WORDS).color(Look::of(ui).text));
+    ui.label(RichText::new(told(words)).size(size::WORDS).color(Look::of(ui).text));
     ui.add_space(gap::xs());
 }
 
@@ -266,7 +268,7 @@ pub fn show_notice(ui: &mut Ui, app: &mut App) {
         Some(title) => (title, Some(words)),
         None => (words, None),
     };
-    let asked = Dialog::question("notice", title, QUESTION, buttons);
+    let asked = Dialog::question("notice", told_as(&title), QUESTION, buttons);
     let given = dialog(ui, &asked, |ui| {
         if let Some(body) = &body {
             paragraph(ui, body);

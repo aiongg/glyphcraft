@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use egui::{Align2, FontId, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Look, Value, gap, icons, size};
+use glyphcraft_kit::{Look, Value, gap, icons, size, unsorted};
 
 use super::asked::Got;
 
@@ -63,7 +63,7 @@ pub fn show(ui: &mut Ui, got: Option<&Got>, find: &str, open: &mut BTreeSet<Stri
                 let other_at = rect.left() + wide * 0.67;
                 let font = FontId::proportional(size::WORDS);
                 let cell = |from: f32, to: f32| Rect::from_min_max(pos2(from, rect.top()), pos2(to.max(from), rect.bottom()));
-                let write = |ui: &Ui, place: Rect, words: &str, color| words_in(ui, place, words, font.clone(), color, Align2::LEFT_CENTER);
+                let write = |ui: &Ui, place: Rect, words: &str, color| words_in(ui, place, unsorted(words), font.clone(), color, Align2::LEFT_CENTER);
                 write(ui, cell(start, value_at - gap::s()), text("name"), look.text);
                 if two {
                     write(ui, cell(value_at, other_at - gap::s()), text("value"), look.text);

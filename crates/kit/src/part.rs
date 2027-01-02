@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::cx::Cx;
 use crate::engine::Session;
+use crate::tongue::Label;
 
 /// A panel, a window's or dialog's content, a right half of the control bar, the page, the overview. The value holds what
 /// the part itself has to remember, such as what is typed into its search field; there is one for each window.
@@ -18,7 +19,7 @@ pub trait Part {
 
     /// The title of a dialog when it is not its name in the list. It has to be known when the dialog opens. A question has it
     /// as its first line: `23 glyphs use A`.
-    fn title(&mut self, _cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, _cx: &Cx<'_>) -> Option<Label<'static>> {
         None
     }
 
@@ -39,7 +40,7 @@ pub trait Part {
 
     /// Other words for a button at the foot of a dialog than those of the list. [`Part::ready`] and [`Part::press`] get those
     /// of the list all the same. An empty one leaves the button out.
-    fn label(&self, _button: &str, _cx: &Cx<'_>) -> Option<String> {
+    fn label(&self, _button: &str, _cx: &Cx<'_>) -> Option<Label<'static>> {
         None
     }
 
@@ -68,7 +69,7 @@ pub trait Part {
 
     /// The question before a window closes over work that is in no font, such as `Close Trace Pages?`. The shell shows it, also
     /// before the app quits or the font closes.
-    fn asks_to_close(&self) -> Option<String> {
+    fn asks_to_close(&self) -> Option<Label<'static>> {
         None
     }
 

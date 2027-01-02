@@ -2,7 +2,7 @@
 
 use egui::{Color32, Rect, Ui};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::{Cx, Look};
+use glyphcraft_kit::{Cx, Look, unsorted};
 
 /// The font of the window and the master in view.
 #[derive(Clone, Copy)]
@@ -24,7 +24,7 @@ impl<'a> Pen<'a> {
         } else {
             let font = egui::FontId::proportional(glyphcraft_kit::size::SMALL);
             let quiet = Look::of(ui).quiet;
-            glyphcraft_kit::controls::words_in(ui, rect, name, font, quiet, egui::Align2::CENTER_CENTER);
+            glyphcraft_kit::controls::words_in(ui, rect, unsorted(name), font, quiet, egui::Align2::CENTER_CENTER);
         }
     }
 

@@ -1,7 +1,7 @@
 //! 23.2.2 Glyphs already there: one question for all of them.
 
 use glyphcraft_kit::dialog::{PAD, QUESTION};
-use glyphcraft_kit::{Cx, Part, Room, Ui};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, own};
 use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, grouped};
 use glyphcraft_widgets::copied_glyphs::{COMMAND, Existing, paste_with};
 
@@ -20,11 +20,11 @@ fn pastes(cx: &Cx<'_>) -> bool {
 }
 
 impl Part for Already {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         self.pasted = pastes(cx);
         Some(match cx.stand.question.as_ref()?.names.len() {
-            1 => "1 glyph already exists".to_owned(),
-            count => format!("{} glyphs already exist", grouped(count as u64)),
+            1 => Label::from("1 glyph already exists"),
+            count => glyphcraft_kit::fill!("{count} glyphs already exist", count = grouped(count as u64)),
         })
     }
 
@@ -41,11 +41,11 @@ impl Part for Already {
     }
 
     /// The last button is the one on Return: *Keep*, and *Add Copy* when pasting. So the two change places then.
-    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         match (button, pastes(cx)) {
-            ("Add Copy", false) => Some(String::new()),
-            ("Add Copy", true) => Some("Keep".to_owned()),
-            ("Keep", true) => Some("Add Copy".to_owned()),
+            ("Add Copy", false) => Some(own("")),
+            ("Add Copy", true) => Some(Label::from("Keep")),
+            ("Keep", true) => Some(Label::from("Add Copy")),
             _ => None,
         }
     }

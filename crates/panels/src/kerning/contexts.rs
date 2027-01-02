@@ -7,7 +7,7 @@ use egui::{Align2, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size, unsorted};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::kerning::pairs::PairTerm;
 use glyphcraft_widgets::Asked;
@@ -209,10 +209,10 @@ impl Contexts {
         let edited = editing.as_ref().map(|editing| editing.value);
         if edited != Some(true) {
             let value = number(row.value);
-            words_in(ui, columns.value, &value, FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
+            words_in(ui, columns.value, unsorted(&value), FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
         }
         if edited != Some(false) {
-            words_in(ui, beside, &row.context.beside(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+            words_in(ui, beside, unsorted(&row.context.beside()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         }
         let done = editing.and_then(|editing| {
             let cell = if editing.value { columns.value.shrink2(vec2(0.0, 8.0)) } else { beside.expand2(vec2(0.0, 2.0)) };
@@ -353,7 +353,7 @@ impl Contexts {
             if self.unread > 0 {
                 count.push_str(&format!(", {} not readable", self.unread));
             }
-            words(ui, rect.with_min_x(rect.left() + gap::s()), &count, Look::of(ui).quiet);
+            words(ui, rect.with_min_x(rect.left() + gap::s()), unsorted(&count), Look::of(ui).quiet);
             if icon_button(ui, "trash", "Delete", self.chosen.is_some() && self.follows.is_none()) {
                 self.delete(cx, ui.input(|input| input.modifiers.alt));
             }

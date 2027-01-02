@@ -1,10 +1,10 @@
-//! The control bar: at the left the letter, at the right the selection or the tool. What stands in each half is the app's.
+//! The control bar: first the letter, then the selection or the tool. What stands in each half is the app's.
 
 use craft::ui::contract::BodyCx;
-use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::cx::canvas_room;
 use glyphcraft_kit::times::timed;
-use glyphcraft_kit::{Cx, Look, Registry, gap, size};
+use glyphcraft_kit::{Cx, Look, Registry, gap, size, way};
 
 use crate::app::App;
 use crate::window::Parts;
@@ -27,7 +27,7 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
 }
 
 fn halves(ui: &mut Ui, rect: Rect, parts: &mut Parts, registry: &Registry, cx: &Cx<'_>) {
-    let mut row = ui.new_child(UiBuilder::new().max_rect(rect.shrink2(vec2(gap::m(), 0.0))).layout(Layout::left_to_right(Align::Center)));
+    let mut row = ui.new_child(UiBuilder::new().max_rect(rect.shrink2(vec2(gap::m(), 0.0))).layout(way::from_start(Align::Center)));
     row.set_clip_rect(rect);
     row.spacing_mut().item_spacing.x = 0.0;
     if let Some(letter) = parts.letter_bar(registry) {

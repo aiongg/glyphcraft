@@ -3,7 +3,7 @@
 
 use egui::{Align, Align2, Color32, FontId, Key, Layout, Rangef, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, check, fresh, words_in};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, own, size, unsorted};
 
 use super::pick_list::{BOX, tick};
 use super::side_mark::side_mark;
@@ -72,7 +72,7 @@ impl<'a> Gathered<'a> {
         let inner = rect.shrink2(vec2(gap::m(), 0.0));
         let all = !self.sets.is_empty() && self.sets.iter().all(|set| set.on);
         let mut box_row = ui.new_child(UiBuilder::new().max_rect(inner).id_salt(self.name).layout(Layout::left_to_right(Align::Center)));
-        if check(&mut box_row, self.name, all).is_some() && fresh(ui) {
+        if check(&mut box_row, unsorted(self.name), all).is_some() && fresh(ui) {
             said = Some(Gathering::All);
         }
         let after = box_row.min_rect().right() + gap::m();
@@ -88,7 +88,7 @@ impl<'a> Gathered<'a> {
         icons::paint(ui.painter(), pos2(inner.right() - size::ICON / 2.0, rect.center().y), turn, size::ICON, look.quiet);
         let count = grouped(self.sets.len() as u64);
         let end = inner.right() - size::ICON - gap::s();
-        words_in(ui, inner.with_max_x(end), &count, FontId::proportional(size::WORDS), look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, inner.with_max_x(end), unsorted(&count), FontId::proportional(size::WORDS), look.quiet, Align2::RIGHT_CENTER);
         let end = end - wide(ui, &count, Face::Plain, size::WORDS) - gap::m();
         let mut x = after;
         for set in self.sets {
@@ -152,7 +152,7 @@ impl<'a> Gathered<'a> {
                 let rest = place.shrink2(vec2(gap::s(), 0.0));
                 tick(ui, Rect::from_center_size(pos2(rest.left() + BOX / 2.0, rest.center().y), vec2(BOX, BOX)), set.on, false);
                 let name = rest.with_min_x(rest.right() - size::LABEL);
-                words_in(ui, name, &format!("@{}", set.name), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
+                words_in(ui, name, own(format!("@{}", set.name)), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
                 let mark = Rect::from_x_y_ranges(name.left() - size::control() * 2.0..=name.left(), rest.y_range());
                 if let Some(second) = set.second {
                     side_mark(ui, mark, second);

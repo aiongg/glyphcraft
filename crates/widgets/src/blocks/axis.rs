@@ -8,7 +8,7 @@ use egui::{
     Align, Align2, CursorIcon, FontId, Key, Layout, Pos2, Rect, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use glyphcraft_kit::controls::{Face, fresh, icon_button, words, words_in};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::{edge, stop, wide};
 use crate::fields::Num;
@@ -39,7 +39,7 @@ pub fn axis_line(ui: &mut Ui, ends: [&str; 2], stops: &[f32]) {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let [from, to] = ends;
     let end = ends.iter().map(|words| wide(ui, words, Face::Plain, size::WORDS)).fold(END, f32::max);
-    let said = |rect: Rect, text: &str| words_in(ui, rect, text, FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+    let said = |rect: Rect, text: &str| words_in(ui, rect, unsorted(text), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
     said(rect.with_max_x(rect.left() + end), from);
     if from != to {
         said(rect.with_min_x(rect.right() - end), to);

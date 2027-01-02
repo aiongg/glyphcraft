@@ -26,7 +26,7 @@ use glyphcraft_kit::engine::preview_shapers::{FeatureSummary, PreviewPlace, code
 use glyphcraft_kit::engine::{DocState, Session, feature_name, language_name, script_name};
 use glyphcraft_kit::menu::{menu_check, menu_line, menu_row, menu_words};
 use glyphcraft_kit::state::Features;
-use glyphcraft_kit::{Cx, Look, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Look, icons, json, plain, size, unsorted};
 use glyphcraft_textlayout::PreviewShaper;
 use glyphcraft_textlayout::shape::{LIVE, is_by_script};
 use glyphcraft_textlayout::shaping::Tag;
@@ -302,7 +302,7 @@ impl Shaped {
         let mut words: Vec<&str> = known.iter().map(|(tag, _)| tag.as_str()).filter(|tag| on.on.iter().any(|on| on == tag)).collect();
         words.extend(on.language.as_ref().map(|(_, language)| language_name(language).unwrap_or(language)));
         let words = if words.is_empty() { "Features".to_owned() } else { words.join(", ") };
-        menu_words(ui, "Features", &words, width, |ui| rows(ui, cx, on, compiled.as_deref()));
+        menu_words(ui, "Features", unsorted(&words), width, |ui| rows(ui, cx, on, compiled.as_deref()));
         if let Some(words) = self.changed.words(ui, cx) {
             changed_sign(ui, &words);
         }
@@ -329,7 +329,7 @@ fn rows(ui: &mut Ui, cx: &Cx<'_>, on: &Features, compiled: Option<&Compiled>) {
     }
     for (tag, name) in &compiled.features {
         let words = if name.is_empty() { tag.clone() } else { format!("{tag}  {name}") };
-        if menu_check(ui, &words, Some(on.on.contains(tag))) {
+        if menu_check(ui, unsorted(&words), Some(on.on.contains(tag))) {
             let tag = tag.clone();
             cx.change_tab(move |tab| tab.features.turn(&tag));
         }
@@ -343,7 +343,7 @@ fn rows(ui: &mut Ui, cx: &Cx<'_>, on: &Features, compiled: Option<&Compiled>) {
         let several = compiled.languages.iter().filter(|other| other.1 == pair.1).count() > 1;
         let words = if several { format!("{language} ({script})") } else { language };
         let chosen = on.language.as_ref() == Some(pair);
-        if menu_check(ui, &words, Some(chosen)) {
+        if menu_check(ui, unsorted(&words), Some(chosen)) {
             let next = (!chosen).then(|| pair.clone());
             cx.change_tab(move |tab| tab.features.language = next);
         }

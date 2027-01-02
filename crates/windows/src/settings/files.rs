@@ -4,7 +4,7 @@ use std::path::Path;
 
 use egui::{CornerRadius, Rect, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{button, icon_button, words};
-use glyphcraft_kit::{Cx, FilePick, Look, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, FilePick, Look, Value, gap, icons, json, size, unsorted};
 
 use super::{row, set, setting, switch, text};
 
@@ -54,7 +54,7 @@ fn program(ui: &mut Ui, path: &str, wide: f32) {
         right -= size::ICON + gap::s();
     }
     let room = Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::s(), rect.top()), pos2(right, rect.bottom()));
-    words(ui, room, &name, look.text);
+    words(ui, room, unsorted(&name), look.text);
     if !path.is_empty() {
         response.on_hover_text(path);
     }

@@ -12,7 +12,7 @@ use glyphcraft_kit::controls::{icon_button, search_entered, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::menu::{menu_button_on, menu_check, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, icons, json, own, size, unsorted};
 use glyphcraft_widgets::asked::{Answer, COMPARED};
 use glyphcraft_widgets::glyph_menu;
 use glyphcraft_widgets::name_field::put;
@@ -246,7 +246,7 @@ impl GlyphList {
         let (entries, entry) = (&self.entries, &mut self.entry);
         menu_button_on(ui, "filter", "Which Glyphs", *entry > 0, |ui| {
             for (at, one) in entries.iter().enumerate() {
-                if menu_check(ui, &format!("{}{}", "    ".repeat(one.depth), one.name), Some(at == *entry)) {
+                if menu_check(ui, own(format!("{}{}", "    ".repeat(one.depth), one.name)), Some(at == *entry)) {
                     *entry = at;
                 }
             }
@@ -276,7 +276,7 @@ impl GlyphList {
         words_in(
             ui,
             rect.with_min_x(rect.left() + gap::s()).with_max_x(rect.right() - beside + gap::s()),
-            &text,
+            unsorted(&text),
             font,
             look.text,
             Align2::LEFT_CENTER,

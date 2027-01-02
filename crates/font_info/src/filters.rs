@@ -5,7 +5,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _};
 use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{check, icon_button, pick, words};
 use glyphcraft_kit::menu::{menu_button, menu_row};
-use glyphcraft_kit::{Cx, Look, gap, json, size};
+use glyphcraft_kit::{Cx, Look, all_unsorted, gap, json, size, unsorted};
 use glyphcraft_pathops::filters::{self as known, Args, FilterString, Input, ParamKind, Value as Given};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::fields::{Line, Num};
@@ -41,12 +41,12 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answe
     part(ui, "Filters", |ui| {
         menu_button(ui, "plus", "Add a filter", true, |ui| {
             for (_, label, start) in COMMANDS {
-                if menu_row(ui, label, true) {
+                if menu_row(ui, unsorted(*label), true) {
                     add = Some((*start).to_owned());
                 }
             }
             for filter in known::registry().iter().filter(|filter| filter.has_string_form()) {
-                if menu_row(ui, filter.label(), true) {
+                if menu_row(ui, unsorted(filter.label()), true) {
                     add = Some(FilterString::write(*filter, &Args::defaults(filter.params()), &[], &[]));
                 }
             }
@@ -77,7 +77,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answe
                     }
                     let room = (ui.available_width() - 2.0 * (size::control() + gap::s())).max(1.0);
                     let (place, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
-                    words(ui, place, &name, if on { Look::of(ui).text } else { Look::of(ui).quiet });
+                    words(ui, place, unsorted(&name), if on { Look::of(ui).text } else { Look::of(ui).quiet });
                     if icon_button(ui, "minus", "Remove this filter", true) {
                         edit(json!({"kind": "remove"}));
                     }
@@ -125,12 +125,12 @@ fn values(ui: &mut Ui, read: &FilterString, narrow: &mut Narrow, id: &str) -> Op
                         changed = Num::new(param.label, args.number(param.key)).show(ui, 80.0).map(|v| (param.key, whole(v))).or(changed);
                     }
                     ParamKind::Bool => {
-                        changed = check(ui, param.label, args.flag(param.key)).map(|on| (param.key, Input::Bool(on))).or(changed);
+                        changed = check(ui, unsorted(param.label), args.flag(param.key)).map(|on| (param.key, Input::Bool(on))).or(changed);
                     }
                     ParamKind::Choice(choices) => {
                         let now = choices.iter().position(|word| *word == args.word(param.key)).unwrap_or(0);
                         let names: Vec<String> = choices.iter().map(|word| (*word).to_owned()).collect();
-                        let picked = pick(ui, param.label, now, &names, 160.0).and_then(|at| choices.get(at));
+                        let picked = pick(ui, unsorted(param.label), now, &all_unsorted(&names), 160.0).and_then(|at| choices.get(at));
                         changed = picked.map(|word| (param.key, Input::Text(word))).or(changed);
                     }
                 });

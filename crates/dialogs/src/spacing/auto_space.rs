@@ -1,7 +1,7 @@
 //! 23.3.3 Auto Space: a first proposal for the sides of all letters, taken from those of n, o, v, H, O and V.
 
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::{Cx, Part, Room, Ui, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, gap, json, size};
 use glyphcraft_widgets::blocks::{Drawn, MetricRows, Tabs, grouped, ringed, warning};
 use glyphcraft_widgets::fields::{Cursor, Num};
 use glyphcraft_widgets::{acting, form};
@@ -122,10 +122,10 @@ impl Part for AutoSpace {
         MetricRows::new(rows, &COLUMNS).empty(empty).waiting(waiting).show(ui, drawn);
     }
 
-    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         let wish = self.wish(cx).ok().filter(|_| button == "Space")?;
         let changes = self.preview.now(cx, &wish).filter(|changes| changes.letters > 0)?;
-        Some(format!("Space {}", grouped(changes.letters as u64)))
+        Some(glyphcraft_kit::fill!("Space {letters}", letters = grouped(changes.letters as u64)))
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

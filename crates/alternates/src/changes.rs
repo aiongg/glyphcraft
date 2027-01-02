@@ -8,7 +8,7 @@ use egui::{Align2, FontId, Key, Modifiers, Rect, ScrollArea, Sense, Ui, UiBuilde
 use glyphcraft_kit::controls::{button, fresh, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, gap, icons, size, unsorted};
 use glyphcraft_widgets::fields::{self, Cursor};
 
 use crate::column::{Column, HEAD};
@@ -171,7 +171,7 @@ impl Changes {
                 }
                 pen.glyph(ui, spot, name, EM, look.ink);
                 let under = Rect::from_center_size(pos2(spot.center().x, spot.bottom() + NAME / 2.0), vec2(APART, NAME));
-                words_in(ui, under, name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
+                words_in(ui, under, unsorted(name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
                 if response.clicked() {
                     did = Some(Did::Set(at, name.clone()));
                 }

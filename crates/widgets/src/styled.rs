@@ -12,7 +12,7 @@ use glyphcraft_kit::controls::{Slide, field_row, icon_toggle, pick, pick_parted,
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::state::Features;
-use glyphcraft_kit::{Cx, Now, Value, json};
+use glyphcraft_kit::{Cx, Now, Value, all_unsorted, json, unsorted};
 
 use crate::Asked;
 use crate::color_letters::{ColorLetters, Way};
@@ -172,7 +172,9 @@ impl Styled {
             self.shows = Shows::Master;
         }
         let names: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
-        if let Some((shows, _)) = pick_parted(ui, "Preview Shows", now.unwrap_or(0), &names, &lines, width).and_then(|at| choices.get(at)) {
+        if let Some((shows, _)) =
+            pick_parted(ui, "Preview Shows", now.unwrap_or(0), &all_unsorted(&names), &lines, width).and_then(|at| choices.get(at))
+        {
             self.shows = *shows;
         }
     }
@@ -198,7 +200,7 @@ impl Styled {
         let names: Vec<String> = answer["info"].as_array().into_iter().flatten().enumerate().map(named).collect();
         self.palette = self.palette.min(names.len().saturating_sub(1));
         if names.len() > 1
-            && let Some(palette) = pick(ui, "Palette", self.palette, &names, width)
+            && let Some(palette) = pick(ui, "Palette", self.palette, &all_unsorted(&names), width)
         {
             self.palette = palette;
         }
@@ -274,7 +276,7 @@ impl Styled {
             if low >= high {
                 continue;
             }
-            for slide in field_row(ui, &axis.name, |ui| slider_in_row(ui, &axis.name, Now::One(Some(*value)), low..=high, true)) {
+            for slide in field_row(ui, unsorted(&axis.name), |ui| slider_in_row(ui, unsorted(&axis.name), Now::One(Some(*value)), low..=high, true)) {
                 match slide {
                     // A drag gives whole numbers where the axis is long enough; a typed value stays.
                     Slide::To(to) => *value = if high - low >= 10.0 { to.round() } else { to }.clamp(low, high),

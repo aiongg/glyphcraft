@@ -7,7 +7,7 @@ use egui::{Rect, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Face, or_return, words_as};
 use glyphcraft_kit::engine::lost_kerning::{pairs_left_out, tells_pairs_apart, tells_pairs_left_out};
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, Value, gap, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, size, unsorted};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows};
 
 use super::Export;
@@ -123,7 +123,7 @@ impl Export {
     /// The list; gives whether it stays.
     pub(super) fn list(&self, ui: &mut Ui, cx: &Cx<'_>, listed: &Listed) -> bool {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-        words_as(ui, Rect::from_min_max(rect.min, rect.max), &listed.title, Face::Bold, Look::of(ui).text);
+        words_as(ui, Rect::from_min_max(rect.min, rect.max), unsorted(&listed.title), Face::Bold, Look::of(ui).text);
         ui.add_space(gap::m());
         if let Some(ProblemHit::Open(at)) = ProblemRows::new(&listed.rows).seen(SEEN).show(ui, Drawn::of(cx))
             && let Some(name) = listed.rows.get(at).and_then(|row| row.glyph.as_deref())

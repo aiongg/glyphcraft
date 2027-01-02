@@ -18,7 +18,7 @@ use glyphcraft_kit::engine::model::{Features as Entries, Font, Snippet};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, gap, icons, json, size, unsorted};
 use glyphcraft_widgets::blocks::{CodeText, RuleExamples, Tabs};
 use glyphcraft_widgets::code_place::{CodePlace, RuleAsked, show_rule};
 use glyphcraft_widgets::fields::{Cursor, Line};
@@ -430,7 +430,7 @@ impl Features {
                         if ready.get("glyphs").and_then(Value::as_u64).unwrap_or(0) == 0 {
                             continue;
                         }
-                        if menu_row(ui, name, !all.classes.iter().any(|class| class.name == name)) {
+                        if menu_row(ui, unsorted(name), !all.classes.iter().any(|class| class.name == name)) {
                             class = Some(Some(name.to_owned()));
                         }
                     }
@@ -483,7 +483,7 @@ impl Features {
         icons::paint(ui.painter(), pos2(rect.left() + 0.5 * size::ICON, rect.center().y), "language", size::ICON, look.quiet);
         words(ui, rect.with_min_x(rect.left() + size::ICON + gap::s()), "Languages", look.text);
         if count > 0 {
-            words_in(ui, rect, &count.to_string(), FontId::monospace(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+            words_in(ui, rect, unsorted(&count.to_string()), FontId::monospace(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         }
         if response.clicked() && !self.table {
             self.code.save(cx, hand);
@@ -534,7 +534,7 @@ impl Features {
                 ui.painter().circle_filled(sign.center(), 3.5, look.text);
                 ui.interact(sign, ui.scope_id().with(("file sign", index)), Sense::hover()).on_hover_text("Not written to the file yet");
             }
-            words(ui, Rect::from_min_max(rect.min, pos2(sign.left() - gap::s(), rect.bottom())), name, look.text);
+            words(ui, Rect::from_min_max(rect.min, pos2(sign.left() - gap::s(), rect.bottom())), unsorted(name), look.text);
             if response.clicked() && !chosen {
                 self.code.save(cx, hand);
                 self.table = false;
@@ -561,7 +561,7 @@ impl Features {
             let font = font_as(ui, Face::Bold, TITLE);
             let wide = ui.painter().layout_no_wrap(name.to_owned(), font, look.text).size().x.ceil();
             let (place, _) = ui.allocate_exact_size(vec2(wide.min(ui.available_width()), size::control()), Sense::hover());
-            words_as_in(ui, place, name, Face::Bold, TITLE, look.text, Align2::LEFT_CENTER);
+            words_as_in(ui, place, unsorted(name), Face::Bold, TITLE, look.text, Align2::LEFT_CENTER);
         });
         ui.add_space(gap::m());
         let key = Key { kind: Kind::Prefix, index: 0, name: name.to_owned() };
@@ -579,7 +579,7 @@ impl Features {
         if let Some(why) = refused {
             ui.add_space(gap::s());
             let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-            words(ui, place, &format!("Can't be changed: {why}"), look.bad);
+            words(ui, place, glyphcraft_kit::fill!("Can't be changed: {why}", why), look.bad);
         }
     }
 
@@ -630,7 +630,7 @@ impl Features {
                 let font = FontId::monospace(size::SMALL);
                 let wide = ui.painter().layout_no_wrap(entry.name.clone(), font.clone(), look.quiet).size().x.ceil();
                 let tag = Rect::from_min_max(pos2(right - wide, rect.top()), pos2(right, rect.bottom()));
-                words_in(ui, tag, &entry.name, font, look.quiet, Align2::LEFT_CENTER);
+                words_in(ui, tag, unsorted(&entry.name), font, look.quiet, Align2::LEFT_CENTER);
                 right = tag.left() - gap::s();
             }
             let name = Rect::from_min_max(rect.min, pos2(right, rect.bottom()));
@@ -649,7 +649,7 @@ impl Features {
                     }
                 }
             } else {
-                words(ui, name, &shown, if entry.disabled || entry.name.is_empty() { look.quiet } else { look.text });
+                words(ui, name, unsorted(&shown), if entry.disabled || entry.name.is_empty() { look.quiet } else { look.text });
             }
             if response.clicked() && ui.input(|input| input.modifiers.command) {
                 // Of the last one the code stays in view.
@@ -669,7 +669,7 @@ impl Features {
             if response.dragged() || response.drag_stopped() {
                 dragged = Some((index, response.drag_stopped()));
             }
-            context_menu(ui, &response, &entry.name, |ui| {
+            context_menu(ui, &response, unsorted(&entry.name), |ui| {
                 if menu_row(ui, "Rename", true) {
                     self.naming = Some((key.clone(), entry.name.clone()));
                 }
@@ -841,7 +841,7 @@ impl Features {
                 let wide = wide.min((ui.available_width() - chip - gap::s()).max(0.0));
                 let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
                 let ink = if key.name.is_empty() { look.quiet } else { look.text };
-                words_as_in(ui, place, &name, Face::Bold, TITLE, ink, Align2::LEFT_CENTER);
+                words_as_in(ui, place, unsorted(&name), Face::Bold, TITLE, ink, Align2::LEFT_CENTER);
                 if let Some(tag) = tag {
                     ui.add_space(gap::s());
                     let (chip, _) = ui.allocate_exact_size(tag.size() + vec2(2.0 * gap::s(), gap::s()), Sense::hover());
@@ -866,7 +866,7 @@ impl Features {
                 list.filter_map(|snippet| Some(snippet.get("title")?.as_str()?.to_owned())).collect()
             };
             for title in titles(answer, "builtIn") {
-                if menu_row(ui, &title, true) {
+                if menu_row(ui, unsorted(&title), true) {
                     insert = Some(json!({"snippet": title}));
                 }
             }
@@ -874,7 +874,7 @@ impl Features {
                 let name = group.get("name").and_then(Value::as_str).unwrap_or_default();
                 menu_line(ui);
                 for title in titles(group, "snippets") {
-                    if menu_row(ui, &title, true) {
+                    if menu_row(ui, unsorted(&title), true) {
                         insert = Some(json!({"snippet": title, "group": name}));
                     }
                 }
@@ -900,7 +900,7 @@ impl Features {
             if let Some(fault) = checked.faults.iter().find(|fault| fault.entry.is_none() && fault.file.is_none()) {
                 let ink = if fault.error { Look::of(ui).bad } else { Look::of(ui).warn };
                 let (place, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-                words_in(ui, place, &fault.words, FontId::proportional(size::WORDS), ink, Align2::RIGHT_CENTER);
+                words_in(ui, place, unsorted(&fault.words), FontId::proportional(size::WORDS), ink, Align2::RIGHT_CENTER);
                 response.on_hover_text(&fault.words);
             }
         });
@@ -1080,7 +1080,7 @@ fn heading(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> bool) -> bool {
     ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::right_to_left(Align::Center), |ui| {
         let pressed = add(ui);
         let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-        words_in(ui, place.shrink2(vec2(gap::s(), 0.0)), name, FontId::proportional(size::SMALL), Look::of(ui).quiet, Align2::LEFT_CENTER);
+        words_in(ui, place.shrink2(vec2(gap::s(), 0.0)), unsorted(name), FontId::proportional(size::SMALL), Look::of(ui).quiet, Align2::LEFT_CENTER);
         pressed
     })
     .inner
@@ -1115,12 +1115,12 @@ pub struct ReplaceCode {
 }
 
 impl Part for ReplaceCode {
-    fn title(&mut self, cx: &Cx<'_>) -> Option<String> {
+    fn title(&mut self, cx: &Cx<'_>) -> Option<Label<'static>> {
         if self.about.is_none() {
             let question = cx.stand.question.as_ref().filter(|question| question.command == AUTOMATIC);
             self.about = question.and_then(|question| Key::read(&question.params));
         }
-        Some("Replace your code?".to_owned())
+        Some(Label::from("Replace your code?"))
     }
 
     fn room(&self) -> Room {

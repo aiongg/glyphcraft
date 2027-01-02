@@ -9,7 +9,7 @@ use egui::{Align2, Color32, FontId, Pos2, Rect, ScrollArea, Sense, Stroke, Ui, U
 use glyphcraft_kit::controls::{button_if, fresh, icon_button, list_row, number as field, words, words_in};
 use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::flatten;
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, size, unsorted};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::kerning::pairs::PairTerm;
 use glyphcraft_widgets::blocks::grouped;
@@ -127,10 +127,10 @@ impl Collisions {
                     let arrow = pos2(fix.left() - 9.0, inner.center().y);
                     let value = Rect::from_min_max(pos2(shown.right(), inner.top()), pos2(arrow.x - 9.0, inner.bottom()));
                     let font = FontId::proportional(size::WORDS);
-                    words_in(ui, value, &number(pair.value), font.clone(), look.quiet, Align2::RIGHT_CENTER);
+                    words_in(ui, value, unsorted(&number(pair.value)), font.clone(), look.quiet, Align2::RIGHT_CENTER);
                     icons::paint(ui.painter(), arrow, "becomes", 14.0, look.quiet);
                     let to = pair.fix.map_or_else(|| "—".to_owned(), number);
-                    words_in(ui, fix, &to, font, look.text, Align2::RIGHT_CENTER);
+                    words_in(ui, fix, unsorted(&to), font, look.text, Align2::RIGHT_CENTER);
                     ui.scope_builder(UiBuilder::new().id_salt(("repair", at)).max_rect(wrench), |ui| {
                         if icon_button(ui, "fix", "Repair", editable && pair.fix.is_some()) && fresh(ui) {
                             repair = Some(vec![json!([pair.left, pair.right])]);
@@ -152,7 +152,7 @@ impl Collisions {
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 90.0).max(0.0);
             let (rect, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
-            words(ui, rect.with_min_x(rect.left() + gap::s()), &grouped(found.pairs.len() as u64), Look::of(ui).quiet);
+            words(ui, rect.with_min_x(rect.left() + gap::s()), unsorted(&grouped(found.pairs.len() as u64)), Look::of(ui).quiet);
             if button_if(ui, "Repair All", editable && !found.pairs.is_empty()) && fresh(ui) {
                 repair = Some(found.pairs.iter().map(|pair| json!([pair.left, pair.right])).collect());
             }

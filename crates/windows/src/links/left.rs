@@ -5,7 +5,7 @@ use egui::{
 };
 use glyphcraft_kit::controls::{Face, button_if, fresh, words_as_in, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Look, gap, icons, size};
+use glyphcraft_kit::{Cx, Look, gap, icons, size, unsorted};
 use glyphcraft_widgets::blocks::stop;
 use glyphcraft_widgets::picture_file::Pictures;
 
@@ -69,7 +69,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, pictures: &mut Pi
             let file = row.file(view.seen.map_or(0, |seen| seen.0), SMALL);
             let drawn = if row.is_drawn() { pictures.get_if(ui, cx, &file, reads) } else { None };
             file_row(ui, rect, row, drawn.map(|drawn| drawn.0).as_ref());
-            context_menu(ui, &response, row.name(), |ui| menu(ui, view, at, row, deeds));
+            context_menu(ui, &response, unsorted(row.name()), |ui| menu(ui, view, at, row, deeds));
             if response.clicked() {
                 (to, took) = (Some(at), true);
             }
@@ -107,8 +107,8 @@ fn file_row(ui: &Ui, rect: Rect, row: &Row, picture: Option<&TextureHandle>) {
         words.max.x -= size::ICON + gap::s();
     }
     let middle = rect.center().y;
-    words_as_in(ui, words.with_max_y(middle), row.name(), Face::Bold, size::WORDS, look.text, Align2::LEFT_BOTTOM);
-    words_in(ui, words.with_min_y(middle + 2.0), &row.used_by(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
+    words_as_in(ui, words.with_max_y(middle), unsorted(row.name()), Face::Bold, size::WORDS, look.text, Align2::LEFT_BOTTOM);
+    words_in(ui, words.with_min_y(middle + 2.0), unsorted(&row.used_by()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
 }
 
 fn menu(ui: &mut Ui, view: &View, at: usize, row: &Row, deeds: &mut Vec<Deed>) {

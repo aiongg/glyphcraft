@@ -5,7 +5,7 @@ use egui::{Align2, FontId, Key, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, idle_keys, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, unsorted};
 
 use super::stop;
 use crate::side_list::{Did, choose};
@@ -69,7 +69,7 @@ impl HeadedList<'_> {
                 words_in(
                     ui,
                     heading.with_min_x(heading.left() + gap::s()),
-                    group.heading,
+                    unsorted(group.heading),
                     FontId::proportional(size::WORDS),
                     look.quiet,
                     Align2::LEFT_CENTER,
@@ -97,7 +97,7 @@ impl HeadedList<'_> {
                     let picture = Rect::from_min_size(pos2(rect.left() + gap::s(), rect.top()), vec2(THUMB, size::row(ROW)));
                     (self.picture)(ui, at, picture, row.off);
                     let words = Rect::from_min_max(pos2(picture.right() + gap::s(), rect.top()), rect.max);
-                    words_in(ui, words, row.name, FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
+                    words_in(ui, words, unsorted(row.name), FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
                     if response.clicked() {
                         keys.take(ui, false);
                         did = Some(Did::Chose(choose(self.chosen, at, ui.input(|input| input.modifiers))));
@@ -107,7 +107,7 @@ impl HeadedList<'_> {
                         keys.take(ui, false);
                         did = Some(Did::Chose(vec![at]));
                     }
-                    context_menu(ui, &response, row.name, |ui| (self.menu)(ui, at));
+                    context_menu(ui, &response, unsorted(row.name), |ui| (self.menu)(ui, at));
                     if response.dragged() {
                         dragged = Some(at.saturating_sub(first));
                     }

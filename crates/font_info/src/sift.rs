@@ -9,7 +9,7 @@ use glyphcraft_kit::controls::search;
 use glyphcraft_kit::engine::features::registry;
 use glyphcraft_kit::engine::model::Features as Entries;
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line};
-use glyphcraft_kit::{gap, size};
+use glyphcraft_kit::{gap, size, unsorted};
 
 use crate::features::{Key, Kind};
 
@@ -109,7 +109,7 @@ impl Sift {
 }
 
 fn turn(ui: &mut Ui, label: &str, on: &mut bool) {
-    if menu_check(ui, label, Some(*on)) {
+    if menu_check(ui, unsorted(label), Some(*on)) {
         *on = !*on;
     }
 }

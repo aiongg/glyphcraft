@@ -1,8 +1,10 @@
 //! The messages of the window (23.8), each in the place where it helps: [`at`] a letter or a spot of it, [`under`] a field,
 //! [`Cx::say`] after a step, and [`strip`] in a panel, window or dialog. A message at a letter, at a field or in a window
 //! remembers nothing: a part draws it as long as its reason is there, and it goes with it.
+//!
+//! The words are given in English, as they are kept and as the engine says them; the functions here look them up ([`told`]).
 
-use egui::{Align, Color32, FontId, Label, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 
 use glyphcraft_engine::model::Font;
 use serde_json::Value;
@@ -11,6 +13,8 @@ use crate::controls::button;
 use crate::cx::{Cx, sentence};
 use crate::icons;
 use crate::look::{Look, gap, size};
+use crate::tongue::{ours, told};
+use crate::way::{self, Way};
 
 /// What a message is about: its color and its icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,8 +56,8 @@ pub fn sign(ui: &mut Ui, words: &str) {
 
 /// The same in a `place` that has room already.
 pub fn sign_at(ui: &Ui, place: Rect, response: egui::Response, words: &str) {
-    let look = Look::of(ui);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    let (look, words) = (Look::of(ui), told(words));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
     let color = if response.hovered() { look.text } else { look.quiet };
     icons::paint(ui.painter(), place.center(), Tone::Plain.icon(), size::ICON, color);
     response.on_hover_text(words);
@@ -84,15 +88,15 @@ fn words_of(ui: &Ui, words: &str, room: f32) -> std::sync::Arc<egui::Galley> {
 
 /// The width a button with this label takes.
 fn button_width(ui: &Ui, label: &str) -> f32 {
-    words_of(ui, label, f32::INFINITY).size().x + 2.0 * gap::m()
+    words_of(ui, ours(label).shown(), f32::INFINITY).size().x + 2.0 * gap::m()
 }
 
 /// 23.8.1: a sentence at a letter or at a spot of it, with a button if the app can help; `true` when that was pressed. It
 /// stands under `spot`, or over it where there is no room below, and inside `within`.
 pub fn at(ui: &mut Ui, spot: Rect, within: Rect, tone: Tone, words: &str, help: Option<&str>) -> bool {
-    let look = Look::of(ui);
+    let (look, said) = (Look::of(ui), told(words));
     let beside = size::ICON + gap::s();
-    let galley = words_of(ui, words, CARD.min(within.width() - 2.0 * gap::m()) - 2.0 * gap::s() - beside);
+    let galley = words_of(ui, &said, CARD.min(within.width() - 2.0 * gap::m()) - 2.0 * gap::s() - beside);
     let wide = help.map_or(0.0, |label| button_width(ui, label)).max(galley.size().x);
     let tall = galley.size().y.max(size::ICON) + help.map_or(0.0, |_| gap::s() + size::control());
     let own = vec2(wide + beside, tall) + egui::Vec2::splat(2.0 * gap::s());
@@ -103,26 +107,27 @@ pub fn at(ui: &mut Ui, spot: Rect, within: Rect, tone: Tone, words: &str, help: 
     card_shown(ui.ctx());
     // A press on the card isn't one on the letter behind it; without the drag the page would take it as the start of one.
     let id = ui.scope_id().with(("message", words));
-    ui.interact(card, id, Sense::click_and_drag()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    ui.interact(card, id, Sense::click_and_drag()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
     ui.painter().rect(card, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-    let inner = card.shrink(gap::s());
-    icons::paint(ui.painter(), inner.min + egui::Vec2::splat(size::ICON / 2.0), tone.icon(), size::ICON, tone.color(&look));
-    ui.painter().galley(inner.min + vec2(beside, 0.0), galley, look.text);
+    let (inner, way) = (card.shrink(gap::s()), Way::of(card));
+    icons::paint(ui.painter(), way.pos(inner.min + egui::Vec2::splat(size::ICON / 2.0)), tone.icon(), size::ICON, tone.color(&look));
+    let words = way.rect(Rect::from_min_size(inner.min + vec2(beside, 0.0), galley.size()));
+    ui.painter().galley(words.min, galley, look.text);
     let Some(label) = help else { return false };
     let place = Rect::from_min_max(pos2(inner.left() + beside, inner.bottom() - size::control()), inner.max);
-    button(&mut ui.new_child(UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Center)).id_salt(id)), label)
+    button(&mut ui.new_child(UiBuilder::new().max_rect(way.rect(place)).layout(way::from_start(Align::Center)).id_salt(id)), ours(label))
 }
 
-/// 23.8.2: a sentence under the field of the row above, `indent` from the left, where the field begins.
+/// 23.8.2: a sentence under the field of the row above, `indent` from the start, where the field begins.
 pub fn under(ui: &mut Ui, indent: f32, words: &str, color: Color32) {
     let width = ui.available_width();
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(indent);
         let room = (width - indent).max(80.0);
-        ui.allocate_ui_with_layout(vec2(room, 0.0), Layout::top_down(Align::Min), |ui| {
+        ui.allocate_ui_with_layout(vec2(room, 0.0), way::layout(Layout::top_down(Align::Min)), |ui| {
             ui.set_width(room);
-            ui.add(Label::new(RichText::new(crate::cx::quoted(words)).size(size::SMALL).color(color)).wrap());
+            ui.add(egui::Label::new(RichText::new(told(words)).size(size::SMALL).color(color)).wrap());
         });
     });
 }
@@ -143,19 +148,25 @@ pub fn refused_at(ui: &Ui, cx: &Cx<'_>, field: &str, place: Rect) {
 
 /// A sentence in a card under the field at `place`, over the page.
 pub fn card_under(ui: &Ui, id: egui::Id, place: Rect, tone: Tone, said: &str) {
-    let look = Look::of(ui);
+    let (look, said, way) = (Look::of(ui), told(said), Way::of(place));
     card_shown(ui.ctx());
     // Over the tip of the field, which comes at the same place.
-    egui::Area::new(id).order(egui::Order::Debug).interactable(false).fixed_pos(place.left_bottom() + vec2(0.0, gap::xs())).show(ui.ctx(), |ui| {
-        let words = words_of(ui, &crate::cx::quoted(said), CARD);
-        let beside = size::ICON + gap::s();
-        let (card, response) = ui.allocate_exact_size(words.size() + vec2(beside, 0.0) + egui::Vec2::splat(2.0 * gap::s()), Sense::hover());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
-        ui.painter().rect(card, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-        let inner = card.shrink(gap::s());
-        icons::paint(ui.painter(), inner.min + egui::Vec2::splat(size::ICON / 2.0), tone.icon(), size::ICON, tone.color(&look));
-        ui.painter().galley(inner.min + vec2(beside, 0.0), words, look.text);
-    });
+    egui::Area::new(id)
+        .order(egui::Order::Debug)
+        .interactable(false)
+        .fixed_pos(way.pos(place.left_bottom()) + vec2(0.0, gap::xs()))
+        .pivot(way.anchor(egui::Align2::LEFT_TOP))
+        .show(ui.ctx(), |ui| {
+            let words = words_of(ui, &said, CARD);
+            let beside = size::ICON + gap::s();
+            let (card, response) = ui.allocate_exact_size(words.size() + vec2(beside, 0.0) + egui::Vec2::splat(2.0 * gap::s()), Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+            ui.painter().rect(card, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+            let (inner, way) = (card.shrink(gap::s()), Way::of(card));
+            icons::paint(ui.painter(), way.pos(inner.min + egui::Vec2::splat(size::ICON / 2.0)), tone.icon(), size::ICON, tone.color(&look));
+            let place = way.rect(Rect::from_min_size(inner.min + vec2(beside, 0.0), words.size()));
+            ui.painter().galley(place.min, words, look.text);
+        });
 }
 
 /// The most names and the most sentences after a step.
@@ -222,22 +233,23 @@ pub fn after(answer: &Value, font: Option<&Font>) -> Option<String> {
 /// 23.8.4: a band across a panel, window or dialog that stays until its reason is gone, with a button if the app can help;
 /// `true` when that was pressed.
 pub fn strip(ui: &mut Ui, tone: Tone, words: &str, help: Option<&str>) -> bool {
-    let look = Look::of(ui);
+    let (look, said) = (Look::of(ui), told(words));
     let color = tone.color(&look);
     let beside = size::ICON + gap::s();
     let end = help.map_or(0.0, |label| button_width(ui, label) + gap::s());
     let width = ui.available_width();
-    let galley = words_of(ui, words, width - 2.0 * gap::s() - beside - end);
+    let galley = words_of(ui, &said, width - 2.0 * gap::s() - beside - end);
     let row = galley.size().y.max(if help.is_some() { size::control() } else { size::ICON });
     let (rect, response) = ui.allocate_exact_size(vec2(width, row + 2.0 * gap::xs()), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
     ui.painter().rect_filled(rect, size::RADIUS, color.gamma_multiply(0.12));
-    let inner = rect.shrink2(vec2(gap::s(), gap::xs()));
+    let (inner, way) = (rect.shrink2(vec2(gap::s(), gap::xs())), Way::of(rect));
     let first = inner.top() + (row - galley.size().y) / 2.0;
     let line = galley.rows.first().map_or(size::ICON, |row| row.height());
-    icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, first + line / 2.0), tone.icon(), size::ICON, color);
-    ui.painter().galley(pos2(inner.left() + beside, first), galley, look.text);
+    icons::paint(ui.painter(), way.pos(pos2(inner.left() + size::ICON / 2.0, first + line / 2.0)), tone.icon(), size::ICON, color);
+    let place = way.rect(Rect::from_min_size(pos2(inner.left() + beside, first), galley.size()));
+    ui.painter().galley(place.min, galley, look.text);
     let Some(label) = help else { return false };
     let place = Rect::from_min_max(pos2(inner.right() - end, inner.top()), inner.max);
-    button(&mut ui.new_child(UiBuilder::new().max_rect(place).layout(Layout::right_to_left(Align::Center)).id_salt(("strip", words))), label)
+    button(&mut ui.new_child(UiBuilder::new().max_rect(way.rect(place)).layout(way::from_end(Align::Center)).id_salt(("strip", words))), ours(label))
 }

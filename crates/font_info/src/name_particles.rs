@@ -6,7 +6,7 @@ use egui::{Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::engine::fontinfo::editor::NAMED_WEIGHT_CLASSES;
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::{StyleBox, headline_quiet, style_boxes, warning};
 use glyphcraft_widgets::fields::typing;
@@ -140,7 +140,7 @@ fn column(ui: &mut Ui, font: &Font, axis: usize, name: &str, places: &mut Vec<Pl
         ui.set_min_height(size::control());
         ui.label(egui::RichText::new(name).strong().size(size::WORDS).color(look.text));
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-            add = icon_button(ui, "plus", &format!("Add to {name}"), true);
+            add = icon_button(ui, "plus", glyphcraft_kit::fill!("Add to {name}", name), true);
         });
     });
     for (row, place) in places.iter_mut().enumerate() {
@@ -255,9 +255,9 @@ impl Part for NameParticles {
         }
     }
 
-    fn label(&self, button: &str, _: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, _: &Cx<'_>) -> Option<Label<'static>> {
         let adds = self.adds.len();
-        (button == "Add" && adds > 0).then(|| format!("Add {adds} Instance{}", if adds == 1 { "" } else { "s" }))
+        (button == "Add" && adds > 0).then(|| glyphcraft_kit::count!(adds, "Add {n} Instance", "Add {n} Instances"))
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

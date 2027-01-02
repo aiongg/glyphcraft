@@ -11,7 +11,7 @@ use egui::{Align2, FontId, Pos2, RichText, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::BaseSession;
 use glyphcraft_kit::engine::features::edit::{HighlightKind, highlight};
-use glyphcraft_kit::{Cx, Front, Look, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Front, Look, Value, gap, json, plain, size, unsorted};
 
 const CELL: [f32; 2] = [72.0, 76.0];
 const COLUMNS: usize = 5;
@@ -102,7 +102,14 @@ fn glyphs(ui: &mut Ui, cx: &Cx<'_>, names: &[String]) -> bool {
                     }
                     let (drawing, label) = place.split_top_bottom_at_y(place.bottom() - size::control());
                     cx.letters.paint_in(ui.painter(), doc, name, master, drawing, look.text);
-                    words_in(ui, label.shrink2(vec2(gap::xs(), 0.0)), name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
+                    words_in(
+                        ui,
+                        label.shrink2(vec2(gap::xs(), 0.0)),
+                        unsorted(name),
+                        FontId::proportional(size::SMALL),
+                        look.quiet,
+                        Align2::CENTER_CENTER,
+                    );
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
                     if response.on_hover_text(name).double_clicked() {
                         let name = name.clone();

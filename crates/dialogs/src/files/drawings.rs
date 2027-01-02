@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
-use glyphcraft_kit::{Cx, FilePick, Part, Room, RowDef, RowState, Ui, Value, json, size};
+use glyphcraft_kit::{Cx, FilePick, Label, Part, Room, RowDef, RowState, Ui, Value, json, size};
 use glyphcraft_widgets::blocks::{Cell, CellGrid, Drawn};
 use glyphcraft_widgets::files_in::{self, bring_in};
 
@@ -81,9 +81,9 @@ impl Part for NoGlyph {
         Room::Size([420.0, size::LISTED])
     }
 
-    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
+    fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {
         let count = cx.stand.question.as_ref()?.names.len();
-        (button == "Add Glyphs").then(|| format!("Add {count}"))
+        (button == "Add Glyphs").then(|| glyphcraft_kit::fill!("Add {count}", count))
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

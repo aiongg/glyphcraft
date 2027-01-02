@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::fontinfo::warnings::family_of;
 use glyphcraft_kit::engine::model::ids::StyleId;
 use glyphcraft_kit::engine::model::{Font, Instance, axes};
 use glyphcraft_kit::menu::{menu_button, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, icons, json, size, unsorted};
 use glyphcraft_widgets::blocks::{HeadedGroup, HeadedList, HeadedRow, drawn_word};
 use glyphcraft_widgets::fields::{Cursor, Line};
 use glyphcraft_widgets::form::{row, tall_row};
@@ -427,7 +427,7 @@ impl Exports {
         let of = of.to_string();
         let Some((_, mut typed)) = self.typed.take().filter(|(for_these, _)| *for_these == of) else {
             if text.is_empty() {
-                glyphcraft_kit::controls::words(ui, inside, name, look.quiet);
+                glyphcraft_kit::controls::words(ui, inside, unsorted(name), look.quiet);
             } else {
                 draw(ui, inside);
             }
@@ -439,7 +439,7 @@ impl Exports {
             return None;
         };
         let field = Rect::from_center_size(inside.center(), vec2(inside.width(), size::control()));
-        match glyphcraft_kit::controls::field_in_place(ui, field, name, &mut typed) {
+        match glyphcraft_kit::controls::field_in_place(ui, field, unsorted(name), &mut typed) {
             None if glyphcraft_kit::controls::field_escape(ui) => None,
             None => {
                 self.typed = Some((of, typed));
@@ -499,11 +499,11 @@ fn none(ui: &mut Ui, cx: &Cx<'_>, font: &Font) {
     if Word::complete(cx, doc, &master.id, &font.family_name) {
         word.paint(ui.painter(), cx, doc, &master.id, pos2(place.left(), place.top() + 46.0), scale, Look::of(ui).text);
     } else {
-        words_in(ui, place, &font.family_name, FontId::proportional(28.0), Look::of(ui).text, Align2::LEFT_CENTER);
+        words_in(ui, place, unsorted(&font.family_name), FontId::proportional(28.0), Look::of(ui).text, Align2::LEFT_CENTER);
     }
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let words = format!("1 file from the master {}", font.master_name(master));
-    words_in(ui, line, &words, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);
+    words_in(ui, line, unsorted(&words), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);
 }
 
 /// The n of the app, pale, for a style whose font has no drawing to show.
@@ -707,7 +707,7 @@ impl Narrow {
         }
         let mut did = None;
         let mut picked = |ui: &mut Ui| {
-            let Some(which) = pick(ui, label, shown, &choices, 160.0).filter(|which| *which != shown) else { return };
+            let Some(which) = pick(ui, unsorted(label), shown, &all_unsorted(&choices), 160.0).filter(|which| *which != shown) else { return };
             match &names {
                 _ if which == 0 => {
                     self.wanted.remove(id);

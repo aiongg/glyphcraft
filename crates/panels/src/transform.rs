@@ -15,7 +15,7 @@ use glyphcraft_kit::engine::cmd::transform::{Measured, MetricPoint, stroke_facts
 use glyphcraft_kit::engine::model::{Anchor, Font, Glyph, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::menu::{menu_icon_words, menu_line, menu_method, menu_valued, menu_words};
-use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, plain, sentence, size};
+use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, plain, sentence, size, unsorted};
 
 use glyphcraft_engine_core::field_text::parse_number;
 use glyphcraft_tools::image::ImageGeom;
@@ -647,7 +647,7 @@ impl Transform {
         };
         let picked = Cell::new(None);
         let rows = Cell::new(0);
-        menu_icon_words(ui, "Strokes", icon, &words, wide, on, |ui| {
+        menu_icon_words(ui, "Strokes", icon, unsorted(&words), wide, on, |ui| {
             rows.set(rows.get() + 1);
             if menu_method(ui, "scale-up", "Scale Strokes", self.method == Method::Scale, None) {
                 picked.set(Some(0));
@@ -658,7 +658,7 @@ impl Transform {
             for (at, master) in others.iter().enumerate() {
                 let why = unmatched(cx, target, &master.id);
                 let on = self.method == Method::With(master.id.clone());
-                if menu_method(ui, "weights-behind", &format!("With {}", master.name), on, why.as_deref()) {
+                if menu_method(ui, "weights-behind", glyphcraft_kit::fill!("With {name}", name = master.name), on, why.as_deref()) {
                     picked.set(Some(at + 2));
                 }
             }
@@ -762,7 +762,7 @@ impl Transform {
         let width = ui.available_width() - if room { size::control() + gap::xs() } else { 0.0 };
         let master = cx.font().zip(cx.master()).and_then(|(font, id)| Some((font, font.masters.iter().find(|m| m.id == id)?)));
         let picked = Cell::new(None);
-        menu_words(ui, "Center", shown, width.max(FIELD), |ui| {
+        menu_words(ui, "Center", unsorted(shown), width.max(FIELD), |ui| {
             let selection = mode != CLICKED && height.is_none();
             if menu_valued(ui, SELECTION, selection, "") {
                 picked.set(Some(Center::Selection));
@@ -774,7 +774,7 @@ impl Transform {
             menu_line(ui);
             for (metric, name) in HEIGHTS {
                 let value = master.map(|(font, master)| trimmed(metric.height(font, master), 1).replace('-', "−")).unwrap_or_default();
-                if menu_valued(ui, name, height == Some(metric), &value) {
+                if menu_valued(ui, unsorted(name), height == Some(metric), unsorted(&value)) {
                     picked.set(Some(Center::Height(metric)));
                 }
             }
