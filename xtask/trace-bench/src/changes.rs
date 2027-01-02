@@ -13,7 +13,7 @@ use glyphcraft_scan::reading::{Change, Cut, Letter, Reading, Repair, Side};
 use glyphcraft_scan::tidy::{pen, tidy};
 use glyphcraft_scan::{Picture, page};
 
-use crate::pages::{self, PLAIN, Set, reading, score, set};
+use crate::pages::{self, PLAIN, Set, score, set};
 use crate::sheet;
 
 const GO_ON: &dyn Fn() -> bool = &|| false;
@@ -33,15 +33,15 @@ fn at(r: &Reading, p: Point) -> Point {
     r.page(0).map_or(p, |page| page.to_scan(p))
 }
 
-/// One repair of a letter of line 8, which is not typed.
+/// One repair of a letter of the ninth line.
 fn repaired(r: &Reading, title: &str, k: usize, change: impl Fn(&Letter) -> Change) -> Option<Reading> {
     let (before, n) = letter(r, 8, k)?;
     let mut next = r.clone();
     let begun = Instant::now();
-    let done = next.repair(0, Repair { at: at(r, before.bounds.center()), change: change(&before) });
+    let done = next.repair(0, Repair { at: at(r, before.bounds.center()), change: change(&before) }, GO_ON);
     let took = ms(begun);
     let line = next.lines(0).get(8)?.clone();
-    println!("    {title} at {:?}: {done}, {n} letters, then {}: {}   {took:.0} ms", before.name, line.letters.len(), line.text);
+    println!("    {title} at {:?}: {done:?}, {n} letters, then {}: {}   {took:.0} ms", before.name, line.letters.len(), line.text);
     Some(next)
 }
 
@@ -50,22 +50,22 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
     let s = Set { name: "changes", lines: 27, ..PLAIN };
     let page = set(&s, fonts)?;
     let text = s.text();
-    let mut r = reading(Kind::Print, s.script, Some(s.font), fonts);
+    let mut r = Reading::new(Kind::Print);
     let begun = Instant::now();
     r.add(page.picture.clone(), Default::default(), Default::default(), GO_ON).map_err(|e| e.to_string())?;
     println!("changes on a page of {} letters, read in {:.0} ms", page.lines.iter().map(Vec::len).sum::<usize>(), ms(begun));
     let empty = r.clone();
 
     let mut times = Vec::new();
-    for (i, line) in text.lines().enumerate().take(8) {
+    for (i, line) in text.lines().enumerate().take(9) {
         let begun = Instant::now();
-        r.type_line(0, i, Some(line));
+        r.type_line(0, i, Some(line), GO_ON).map_err(|e| e.to_string())?;
         times.push(format!("{:.0}", ms(begun)));
     }
-    println!("    typed lines 1 to 8: {} ms; the rest: {}", times.join(" "), score(&r, &page.lines, 8).short());
+    println!("    typed lines 1 to 9: {} ms: {}", times.join(" "), score(&r, &page.lines, 0..9).short());
     let begun = Instant::now();
     let mut back = r.clone();
-    back.type_line(0, 7, None);
+    back.type_line(0, 7, None, GO_ON).map_err(|e| e.to_string())?;
     println!("    the last taken back: {:.0} ms, {} lines typed", ms(begun), back.lines(0).iter().filter(|l| l.typed.is_some()).count());
 
     println!("    line 9 as read: {}", r.lines(0).get(8).map(|l| l.text.clone()).unwrap_or_default());
@@ -91,8 +91,8 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
         let mut next = split.clone();
         let begun = Instant::now();
         let change = Change::Add(at(&next, Point::new(corners.x1, corners.y1)), name.clone());
-        let done = next.repair(0, Repair { at: at(&next, corners.origin()), change });
-        println!("    {title}: {done}, line 9: {}   {:.0} ms", next.lines(0).get(8).map(|l| l.text.clone()).unwrap_or_default(), ms(begun));
+        let done = next.repair(0, Repair { at: at(&next, corners.origin()), change }, GO_ON);
+        println!("    {title}: {done:?}, line 9: {}   {:.0} ms", next.lines(0).get(8).map(|l| l.text.clone()).unwrap_or_default(), ms(begun));
         if name.is_some() {
             split = next;
         }
@@ -113,7 +113,7 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
             lines.iter().filter(|l| l.typed.is_some()).count(),
             next.repairs(0).len(),
             lines.get(8).map(|l| l.text.clone()).unwrap_or_default(),
-            score(&next, &page.lines, 9).short()
+            score(&next, &page.lines, 0..9).short()
         );
     }
 
@@ -133,24 +133,30 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
         let begun = Instant::now();
         let taken = next.paste(0, pasted, GO_ON).map_err(|e| e.to_string())?;
         let missing: Vec<String> = next.lines(0).iter().flat_map(|l| l.missing.clone()).collect();
-        println!("    {title}: {taken} lines, without ink {missing:?}, {}   {:.0} ms", score(&next, &page.lines, 0).short(), ms(begun));
+        println!(
+            "    {title}: {taken} lines, without ink {missing:?}, {}   {:.0} ms",
+            score(&next, &page.lines, 0..page.lines.len()).short(),
+            ms(begun)
+        );
     }
 
-    // A second page of the same print: its letters are named by what the first one taught.
-    let other = set(&Set { name: "second", turned: -0.6, lines: 22, ..PLAIN }, fonts)?;
-    let mut two = empty.clone();
-    two.add(other.picture, Default::default(), Default::default(), GO_ON).map_err(|e| e.to_string())?;
+    // One more line on a page with all of its text.
+    let mut full = empty.clone();
+    full.paste(0, &text, GO_ON).map_err(|e| e.to_string())?;
     let begun = Instant::now();
-    two.paste(0, &text, GO_ON).map_err(|e| e.to_string())?;
-    println!("    a second page after the first was pasted: {}   {:.0} ms", pages::score_of(&two, 1, &other.lines, 0).short(), ms(begun));
+    full.type_line(0, 20, Some("and no two agree. Yet"), GO_ON).map_err(|e| e.to_string())?;
+    println!("    another text for line 21 of the whole page: {:.0} ms", ms(begun));
     let begun = Instant::now();
-    two.remove(0);
-    println!("    the first removed: {} page, {:.0} ms", two.scans(), ms(begun));
+    full.repair(0, Repair { at: full.middle(0, 3).ok_or("no line")?, change: Change::NotALetter }, GO_ON).map_err(|e| e.to_string())?;
+    println!("    the first repair there: {:.0} ms", ms(begun));
+    let begun = Instant::now();
+    full.repair(0, Repair { at: full.middle(0, 5).ok_or("no line")?, change: Change::NotALetter }, GO_ON).map_err(|e| e.to_string())?;
+    println!("    the second: {:.0} ms", ms(begun));
     Ok(())
 }
 
 /// Pages without letters or damaged: an error or a reading, in bounded time.
-pub fn damaged(fonts: &Path) -> Result<(), String> {
+pub fn damaged() -> Result<(), String> {
     let noise = |x: u32, y: u32| (x.wrapping_mul(0x9e37_79b1) ^ y.wrapping_mul(0x85eb_ca77)).wrapping_mul(0xc2b2_ae3d) >> 24;
     type Ink<'a> = &'a dyn Fn(u32, u32) -> u32;
     let pages: [(&str, u32, u32, Ink); 9] = [
@@ -164,7 +170,7 @@ pub fn damaged(fonts: &Path) -> Result<(), String> {
         ("rules", 2500, 2500, &|_, y| if y % 40 < 9 { 230 } else { 10 }),
         ("blocks", 2500, 2500, &|x, y| if x % 40 < 30 && y % 90 < 35 && noise(x / 40, y / 90) > 40 { 240 } else { 0 }),
     ];
-    let empty = reading(Kind::Print, PLAIN.script, None, fonts);
+    let empty = Reading::new(Kind::Print);
     for (name, w, h, ink) in pages {
         let picture = Picture::new(w, h, (0..h).flat_map(|y| (0..w).map(move |x| ink(x, y) as u8)).collect()).map_err(|e| e.to_string())?;
         let mut r = empty.clone();
@@ -173,8 +179,8 @@ pub fn damaged(fonts: &Path) -> Result<(), String> {
         let letters: usize = r.lines(0).iter().map(|l| l.letters.len()).sum();
         let read = ms(begun);
         let begun = Instant::now();
-        r.type_line(0, 0, Some(&"Every letter stands ".repeat(200)));
-        println!("    {name}: {done:?}, {} lines, {letters} letters, {read:.0} ms; a line typed in {:.0} ms", r.lines(0).len(), ms(begun));
+        let typed = r.type_line(0, 0, Some(&"Every letter stands ".repeat(200)), GO_ON);
+        println!("    {name}: {done:?}, {} lines, {letters} letters, {read:.0} ms; a line typed in {:.0} ms: {typed:?}", r.lines(0).len(), ms(begun));
     }
     Ok(())
 }
@@ -182,7 +188,7 @@ pub fn damaged(fonts: &Path) -> Result<(), String> {
 /// The outlines of some letters of a page with all of its text: of print the average, of
 /// handwriting four examples as written, tidied by 75 % and by 100 %.
 pub fn letters(path: &Path, out: &Path, fonts: &Path) -> Result<(), String> {
-    let (name, mut r, text, _) = pages::open(path, fonts)?;
+    let (name, mut r, text, _) = pages::open(path)?;
     r.paste(0, &text, GO_ON).map_err(|e| e.to_string())?;
     let x = r.x_height();
     let font = fonts.join("inter/Inter-Regular.ttf");

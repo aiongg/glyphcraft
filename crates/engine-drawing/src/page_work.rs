@@ -6,34 +6,23 @@
 //! | What was set, typed, repaired and chosen on a page | [`of`] |
 //! | What to read the page with | [`settings`] |
 //! | What to do on it then | [`before`] |
+//! | The size and the name of a letter that is alone on its page | [`heights`], [`letter_of_file`] |
 //!
 //! A font holds places as shares of the scan, a reading holds them in its pixels.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::{At, ChangeKind, Chosen, LetterChange, LineWork, OutlineWork, PageWork, Writing, share};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{At, ChangeKind, Chosen, Font, LetterChange, LineWork, OutlineWork, PageWork, Writing, metric, share};
 use glyphcraft_scan::drawn::Choice;
-use glyphcraft_scan::forms;
-use glyphcraft_scan::reading::{Before, Change, Place, Reading, Repair, Said, Side, UNKNOWN};
-use glyphcraft_scan::scripts::Script;
+use glyphcraft_scan::reading::{Before, Change, Place, Reading, Repair, Said, Side};
 use glyphcraft_scan::{Kind, ink, page};
+use unicode_normalization::UnicodeNormalization as _;
 
 /// Farther outside of the scan than its own width and height nothing is kept.
 const BESIDE: f64 = 1.0;
-
-pub fn script_id(script: Script) -> &'static str {
-    match script {
-        Script::Latin => "latin",
-        Script::Greek => "greek",
-        Script::Cyrillic => "cyrillic",
-        Script::Hebrew => "hebrew",
-    }
-}
-
-pub fn script_of(id: &str) -> Option<Script> {
-    Script::ALL.into_iter().find(|script| script_id(*script) == id)
-}
 
 pub fn kind_of(work: &PageWork) -> Kind {
     match work.kind {
@@ -105,7 +94,6 @@ pub fn place(at: At, size: (u32, u32)) -> Point {
 pub fn of(
     reading: &Reading,
     scan: usize,
-    script: Script,
     sum: &str,
     (choices, numbers): (impl IntoIterator<Item = Choice>, &Numbers),
     outlines: OutlineWork,
@@ -117,10 +105,10 @@ pub fn of(
     let print = reading.kind() == Kind::Print;
     let line = |(n, line): (usize, &glyphcraft_scan::reading::Line)| {
         let At { x, y } = kept(reading.middle(scan, n)?, size);
-        // A line with a letter that has no name is read anew.
-        let read = (line.typed.is_none() && !line.text.is_empty() && !line.text.contains(UNKNOWN)).then(|| line.text.clone());
-        let joined = || line.joined.iter().filter_map(|&(at, count)| Some([u32::try_from(at).ok()?, u32::try_from(at + count - 1).ok()?])).collect();
-        (line.typed.is_some() || read.is_some()).then(|| LineWork { x, y, typed: line.typed.clone(), read, joined: joined() })
+        let typed = Some(line.typed.clone()?);
+        let ends = |&(at, count): &(usize, usize)| Some([u32::try_from(at).ok()?, u32::try_from(at + count - 1).ok()?]);
+        let joined = line.joined.as_ref().map(|joined| joined.iter().filter_map(ends).collect());
+        Some(LineWork { x, y, typed, read: None, joined })
     };
     let examples = reading.examples();
     let mut letters: BTreeMap<String, Chosen> = BTreeMap::new();
@@ -140,7 +128,7 @@ pub fn of(
     }
     Some(PageWork {
         kind: if print { Writing::Print } else { Writing::Handwriting },
-        script: script_id(script).to_owned(),
+        script: None,
         sum: Some(sum.to_owned()),
         angle: page.angle,
         invert: page.invert,
@@ -204,23 +192,29 @@ pub fn settings(work: &PageWork, size: (u32, u32)) -> (page::Settings, ink::Sett
 
 /// What [`Reading::restore`] does on a page of `size` pixels.
 pub fn before(work: &PageWork, size: (u32, u32)) -> Before {
-    let lines = |text: fn(&LineWork) -> Option<&String>| {
-        let said = |line: &LineWork| {
-            let joined = line.joined.iter().map(|[first, last]| (*first as usize, last.saturating_sub(*first) as usize + 1)).collect();
-            Some(Said { at: place(At { x: line.x, y: line.y }, size), text: text(line)?.clone(), joined })
-        };
-        work.lines.iter().filter_map(said).collect()
+    // A page from before, whose letters were named by comparing them with fonts, has all letters of several characters.
+    let all_known = work.script.is_some();
+    let said = |line: &LineWork| {
+        let run = |[first, last]: &[u32; 2]| (*first as usize, last.saturating_sub(*first) as usize + 1);
+        let joined = line.joined.as_ref().map(|joined| joined.iter().map(run).collect()).or(all_known.then(Vec::new));
+        Some(Said { at: place(At { x: line.x, y: line.y }, size), text: line.text()?.to_owned(), joined })
     };
-    let named = |one: &Chosen| {
-        let (text, form) = forms::parted(&one.name);
-        // On the page a small capital is the capital.
-        let name = if form == forms::SMALL_CAPITAL { text.to_uppercase() } else { text.to_owned() };
-        one.examples.iter().map(move |at| (place(*at, size), name.clone())).collect::<Vec<_>>()
-    };
-    Before {
-        typed: lines(|line| line.typed.as_ref()),
-        read: lines(|line| line.read.as_ref()),
-        repairs: work.changes.iter().filter_map(|one| repair(one, size)).collect(),
-        names: work.letters.iter().flat_map(named).collect(),
+    Before { said: work.lines.iter().filter_map(said).collect(), repairs: work.changes.iter().filter_map(|one| repair(one, size)).collect() }
+}
+
+/// The letter a file is called after: `a.png`, `adieresis.png` or `ä.png`; `None` for any other name.
+pub fn letter_of_file(data: &GlyphData, file: &Path) -> Option<String> {
+    let stem = file.file_stem()?.to_str()?;
+    let mut all = stem.nfc();
+    if let (Some(one), None) = (all.next(), all.next()) {
+        return Some(one.to_string());
     }
+    data.lookup(stem, &[]).unicode.and_then(|code| char::from_u32(code.value)).map(String::from)
+}
+
+/// The x-height and the height of the capitals of a master, for [`Reading::for_font`].
+pub fn heights(font: &Font, master: &str) -> Option<(f64, f64)> {
+    let master = font.master(master).ok()?;
+    let of = |kind: &str, usual: f64| font.metric_pos(master, kind, usual);
+    Some((of(metric::X_HEIGHT, 500.0), of(metric::CAP_HEIGHT, 700.0)))
 }

@@ -8,6 +8,7 @@ use glyphcraft_geom::Point;
 
 use crate::page::Page;
 use crate::raster::{Field, two_groups};
+use crate::threads::each_band;
 use crate::{Error, Kind};
 
 /// The x-height, in pixels, that the page is brought to: larger is slower and finer.
@@ -352,15 +353,16 @@ fn around(field: &Field, side: usize) -> (Field, Field) {
     let radius = (side / 2) as isize;
     let mean = |from: &Field| {
         let pass = |from: &Field| {
-            let mut out = Field::new(from.w, from.h, 0.0);
-            for (row, target) in from.v.chunks(from.w.max(1)).zip(out.v.chunks_mut(from.w.max(1))) {
+            let (mut out, w) = (Field::new(from.w, from.h, 0.0), from.w.max(1));
+            each_band(&mut out.v, w, 4, |y, target| {
+                let Some(row) = from.v.chunks(w).nth(y) else { return };
                 let at = |x: isize| f64::from(row.get(x.clamp(0, row.len() as isize - 1) as usize).copied().unwrap_or(0.0));
                 let mut sum: f64 = (-radius..=radius).map(at).sum();
                 for (x, t) in target.iter_mut().enumerate() {
                     *t = (sum / (2 * radius + 1) as f64) as f32;
                     sum += at(x as isize + radius + 1) - at(x as isize - radius);
                 }
-            }
+            });
             out
         };
         pass(&pass(from).turned()).turned()

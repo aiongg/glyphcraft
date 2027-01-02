@@ -34,7 +34,6 @@ const LISTED: &[(&str, usize, &str)] = &[
         "the app's own folder for pictures; elsewhere the folder for new pictures whose places passed check_write, and those just written when one fails",
     ),
     ("engine-base/src/versions.rs", 1, OWN),
-    ("engine-drawing/src/compare_fonts.rs", 2, "the fonts folders of the computer, which no parameter names; a reply tells nothing of the files"),
     ("engine-export/src/cmd/file_io.rs", 2, STAGED),
     ("engine-export/src/cmd/installed_elsewhere.rs", 2, "the names of installed fonts; a request needs the person's setting for Test Install"),
     ("engine-export/src/cmd/instance/source.rs", 3, STAGED),

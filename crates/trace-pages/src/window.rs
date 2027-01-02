@@ -8,14 +8,14 @@ use craft::theme::Variant;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Align2, Event, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::controls::{ask_paste, button, check, clip_free, fresh, icon_button, pick, words_in};
+use glyphcraft_kit::clip::{Awaited, await_paste, take_awaited};
+use glyphcraft_kit::controls::{ask_paste, button, check, clip_free, fresh, icon_button, words_in};
 use glyphcraft_kit::engine::cmd::add_traced::glyph_of;
 use glyphcraft_kit::engine::model::PageWork;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::page_work::{self, Numbers};
 use glyphcraft_kit::{Cx, FilePick, Front, Look, Part, gap, icons, size};
 use glyphcraft_scan::Kind;
-use glyphcraft_scan::scripts::Script;
 use glyphcraft_widgets::blocks::{Tabs, turning};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::files_in::{self, Back, Kept, SCANS, ToTrace};
@@ -23,7 +23,6 @@ use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::traced_numbers::{Number, SMALLEST_DOT, Shared, Shows, THRESHOLD};
 
 use crate::add;
-use crate::fonts::Fonts;
 use crate::letters::{Letters, PLACE};
 use crate::numbers::{Existing, Key, Outlines};
 use crate::outlines::{self, Change};
@@ -105,7 +104,7 @@ impl TracePages {
         Held { state: self.state.clone(), picks: self.picks.clone(), outlines: self.outlines.clone(), sheet: self.sheet }
     }
 
-    fn add(&mut self, ui: &Ui, cx: &Cx<'_>, ToTrace { files, back, kept, .. }: ToTrace) {
+    fn add(&mut self, cx: &Cx<'_>, ToTrace { files, back, kept, .. }: ToTrace) {
         let empty = self.state.sheets.is_empty() && self.work.is_idle();
         let (mut sources, mut lost): (Vec<Source>, Vec<&Kept>) =
             (files.into_iter().map(|file| Source { file, index: 0, held: None }).collect(), Vec::new());
@@ -138,9 +137,8 @@ impl TracePages {
             return;
         }
         let bring = Bring { kept: Arc::clone(&kept), only };
-        let begun = sources.first().filter(|_| empty).and_then(|source| bring.of(source)).and_then(|page| page_work::script_of(&page.work.script));
-        let script = begun.or_else(|| self.work.script()).unwrap_or(self.state.script);
-        let (fonts, group) = (Fonts::gather(ui, cx, script), self.work.group());
+        let heights = cx.font().zip(cx.master()).and_then(|(font, master)| page_work::heights(font, master));
+        let group = self.work.group();
         if empty || !only {
             self.opens.clear();
         }
@@ -149,7 +147,7 @@ impl TracePages {
         }
         self.fault = lost.first().map(|page| (group, files_in::missing(page)));
         for source in sources {
-            self.work.ask_in(Job::Add(source, fonts.clone(), bring.clone()), group);
+            self.work.ask_in(Job::Add(source, heights, bring.clone()), group);
         }
     }
 
@@ -215,8 +213,9 @@ impl TracePages {
                         self.past.note(self.held(), done.group, done.job.is_heavy());
                     }
                     let kept = matches!(done.job, Job::Type(..));
-                    if !kept {
-                        self.page.forget();
+                    match &done.job {
+                        Job::Type(sheet, ..) => self.page.follow(*sheet, &self.state, &state),
+                        _ => self.page.forget(),
                     }
                     self.state = state;
                     // Of files added together, the first page is shown.
@@ -321,7 +320,7 @@ impl TracePages {
         });
     }
 
-    fn settings(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, sheet: &Sheet) {
+    fn settings(&mut self, ui: &mut Ui, rect: Rect, sheet: &Sheet) {
         let look = Look::of(ui);
         let words = FontId::proportional(size::WORDS);
         let row = |at: f32| Rect::from_min_size(rect.min + vec2(0.0, at), vec2(rect.width(), size::control() + 2.0));
@@ -329,17 +328,7 @@ impl TracePages {
         let value = |ui: &Ui, row: Rect, value: &str, colour| words_in(ui, row, value, words.clone(), colour, Align2::RIGHT_CENTER);
         self.kinds(ui, row(0.0));
 
-        let mut top = size::row(ROW) + 2.0;
-        label(ui, row(top), "Script");
-        let script = self.work.script().unwrap_or(self.state.script);
-        let names: Vec<String> = Script::ALL.iter().map(|script| format!("{script:?}")).collect();
-        let now = Script::ALL.iter().position(|own| *own == script).unwrap_or(0);
-        at(ui, row(top).with_min_x(rect.right() - 120.0), "script", |ui| {
-            if let Some(picked) = pick(ui, "Script", now, &names, 120.0).and_then(|at| Script::ALL.get(at)).filter(|picked| **picked != script) {
-                self.work.ask(Job::Script(*picked, Fonts::gather(ui, cx, *picked)));
-            }
-        });
-
+        let mut top = 2.0;
         let scan = self.state.place(sheet.id).unwrap_or(0);
         let own = self.state.reading.settings(scan).unwrap_or_default();
         let (page, ink) = (self.state.reading.page(scan), self.state.reading.ink(scan));
@@ -393,8 +382,8 @@ impl TracePages {
         top += size::row(ROW);
         label(ui, row(top), "Typed");
         let typed = sheet.lines.iter().filter(|line| line.typed.is_some()).count();
-        // A line whose letters were all taken out stays as an empty one.
-        let lines = sheet.lines.iter().filter(|line| line.typed.is_some() || !line.letters.is_empty()).count();
+        // A line whose ink was all taken out stays as an empty one.
+        let lines = sheet.lines.iter().filter(|line| line.typed.is_some() || line.bounds.area() > 0.0).count();
         value(ui, row(top), &format!("{typed} of {lines} lines"), look.quiet);
         let doubtful = count_doubtful(sheet);
         if doubtful > 0 {
@@ -531,19 +520,28 @@ impl TracePages {
     }
 
     fn paste(&mut self, ui: &Ui) {
-        if self.page.is_typing() || !(self.pastes || clip_free(ui)) {
-            return;
+        // Several lines are for the whole page, also in the field of its first line; later they go into the field.
+        let sheet = self.sheet.and_then(|id| self.state.sheets.iter().find(|sheet| sheet.id == id));
+        let untyped = sheet.is_some_and(|sheet| sheet.lines.iter().all(|line| line.typed.is_none()) && self.work.typed(sheet.id).is_empty());
+        if untyped && self.shown == Shown::Page && self.page.is_in_empty_line() && fresh(ui) {
+            await_paste(ui, Awaited::Lines);
         }
-        let text = ui.input_mut(|input| {
-            let at = input.events.iter().position(|event| matches!(event, Event::Paste(_)))?;
-            match input.events.remove(at) {
-                Event::Paste(text) => Some(text),
-                _ => None,
+        let text = take_awaited(ui, Awaited::Lines).or_else(|| {
+            if self.page.is_typing() || !(self.pastes || clip_free(ui)) {
+                return None;
             }
+            ui.input_mut(|input| {
+                let at = input.events.iter().position(|event| matches!(event, Event::Paste(_)))?;
+                match input.events.remove(at) {
+                    Event::Paste(text) => Some(text),
+                    _ => None,
+                }
+            })
         });
         let Some(text) = text else { return };
         self.pastes = false;
         if let Some(sheet) = self.sheet.filter(|_| self.shown == Shown::Page && !text.trim().is_empty()) {
+            self.page.forget();
             self.work.ask(Job::Paste(sheet, text));
         }
     }
@@ -569,7 +567,7 @@ impl Part for TracePages {
         }
         files_in::trace(cx, ui.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect()));
         for asked in files_in::take_scans(self.font) {
-            self.add(ui, cx, asked);
+            self.add(cx, asked);
         }
         self.arrive(ui);
         self.paste(ui);
@@ -633,7 +631,7 @@ impl Part for TracePages {
                 if let Some(sheet) = &sheet {
                     let state = self.state.clone();
                     self.page.show(ui, middle.shrink(1.0), &state, sheet, &mut self.work);
-                    self.settings(ui, cx, right, sheet);
+                    self.settings(ui, right, sheet);
                 }
             }
             Shown::Letters => {
@@ -659,6 +657,9 @@ impl Part for TracePages {
                     ui.ctx().request_repaint();
                 }
             }
+        }
+        if self.shown != Shown::Page && self.state.examples.is_empty() {
+            words_in(ui, middle, "No Letters", FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
         }
         self.trace(ui, cx);
         self.foot(ui, cx, Rect::from_min_max(pos2(body.left(), body.bottom() + 14.0), pos2(body.right(), body.bottom() + 14.0 + size::control())));

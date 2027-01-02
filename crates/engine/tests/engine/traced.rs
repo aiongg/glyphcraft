@@ -381,11 +381,7 @@ fn a_letter_traced_again_with_nothing_changed_is_the_same() {
         std::fs::create_dir_all(&dir).unwrap();
         let file = printed(&dir, 235);
         let mut s = Session::with_document();
-        run(
-            &mut s,
-            "file.tracePages",
-            json!({"files": [&file], "kind": kind, "computerFonts": false, "text": "hund nud hun\nnudn hud dun", "drawings": 3}),
-        );
+        run(&mut s, "file.tracePages", json!({"files": [&file], "kind": kind, "text": "hund nud hun\nnudn hud dun", "drawings": 3}));
         let was = outlines(&s);
         assert!(was.len() >= 4, "{kind}: {was:?}");
         let glyphs: Vec<&String> = was.iter().map(|(name, _)| name).collect();
@@ -569,7 +565,7 @@ fn tracing_a_page_again_starts_from_what_was_done_on_it() {
     let file = printed(&dir, 235);
     let mut s = Session::with_document();
     let trace = |s: &mut Session, more: Value| {
-        let mut params = json!({"files": [&file], "computerFonts": false});
+        let mut params = json!({"files": [&file]});
         params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         run(s, "file.tracePages", params)
     };
@@ -606,7 +602,7 @@ fn examples_from_two_pages_keep_their_order_whichever_page_comes_first() {
     });
     let mut s = Session::with_document();
     let text = "hund nud hun\nnudn hud dun";
-    run(&mut s, "file.tracePages", json!({"files": files, "computerFonts": false, "text": [text, text], "drawings": 5}));
+    run(&mut s, "file.tracePages", json!({"files": files, "text": [text, text], "drawings": 5}));
     let works = |s: &Session| {
         let mut all: Vec<_> = s.font().unwrap().scans.iter().map(|page| (page.file.clone(), page.work.clone().unwrap())).collect();
         all.sort_by(|a, b| a.0.cmp(&b.0));
@@ -616,7 +612,7 @@ fn examples_from_two_pages_keep_their_order_whichever_page_comes_first() {
     assert_eq!(was.len(), 2);
     assert!(was.iter().any(|(_, work)| work.letters.iter().any(|one| !one.nth.is_empty())), "{was:?}");
     let [first, second] = files;
-    run(&mut s, "file.tracePages", json!({"files": [second, first], "computerFonts": false, "existing": "replace"}));
+    run(&mut s, "file.tracePages", json!({"files": [second, first], "existing": "replace"}));
     assert_eq!(works(&s), was);
 }
 
@@ -839,9 +835,9 @@ fn a_page_is_not_read_as_the_other_kind() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = printed(&dir, 235);
     let mut s = Session::with_document();
-    run(&mut s, "file.tracePages", json!({"files": [file], "computerFonts": false, "text": "hund nud hun\nnudn hud dun"}));
+    run(&mut s, "file.tracePages", json!({"files": [file], "text": "hund nud hun\nnudn hud dun"}));
     let before = s.font().unwrap().clone();
-    let e = s.execute("file.tracePages", &json!({"files": [file], "computerFonts": false, "kind": "handwriting"})).unwrap_err();
+    let e = s.execute("file.tracePages", &json!({"files": [file], "kind": "handwriting"})).unwrap_err();
     assert!(e.to_string().contains("printed.png was read as print: read it by itself"), "{e}");
     assert_eq!(s.font().unwrap(), &before);
 }
@@ -858,11 +854,11 @@ fn one_of_two_pages_keeps_the_numbers_of_its_examples() {
     });
     let mut s = Session::with_document();
     let text = "hund nud hun\nnudn hud dun";
-    run(&mut s, "file.tracePages", json!({"files": files, "computerFonts": false, "text": [text, text], "drawings": 5}));
+    run(&mut s, "file.tracePages", json!({"files": files, "text": [text, text], "drawings": 5}));
     for (own, file) in files.iter().zip(["first/printed.png", "second/printed.png"]) {
         let was = kept(&s, file).unwrap();
         assert!(was["letters"].as_array().unwrap().iter().any(|one| one.get("nth").is_some()), "{was}");
-        run(&mut s, "file.tracePages", json!({"files": [own], "computerFonts": false, "existing": "replace"}));
+        run(&mut s, "file.tracePages", json!({"files": [own], "existing": "replace"}));
         assert_eq!(kept(&s, file).unwrap()["letters"], was["letters"], "{file}");
     }
 }

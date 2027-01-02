@@ -8,8 +8,9 @@
 //! | [`ink`] | the page | what is ink, without dust and stains, and the size of the type |
 //! | `columns` | the ink | blocks of text in the order of reading |
 //! | `lines` | a block | the lines of text and their baselines |
-//! | `letters` | a line | its pieces, where they may be cut or joined, and what each could be |
-//! | [`names`] | the pieces, letters of fonts, typed text | a name and a doubt for each letter |
+//! | `letters` | a line | its pieces, and where they may be cut or joined |
+//! | `alone` | a letter that is in no line | its size |
+//! | [`names`] | the pieces, typed text | a name and a doubt for each letter |
 //! | [`reading`] | all of the above for several pages | the letters; a change recalculates what depends on it |
 //! | [`tidy`] | the chosen handwritten examples of a letter | the same with one height, foot and pen |
 //! | [`average`] | several pictures of one letter | one picture, and the order of the examples, best first |
@@ -21,6 +22,7 @@
 //! whether to go on and says how far it is ([`progress`]).
 
 pub mod adjust;
+mod alone;
 pub mod average;
 mod columns;
 pub mod drawn;
@@ -35,7 +37,7 @@ pub mod page;
 pub mod progress;
 mod raster;
 pub mod reading;
-pub mod scripts;
+mod threads;
 pub mod tidy;
 
 use std::fmt;
@@ -74,6 +76,23 @@ impl Picture {
             return Err(Error::BadPixels);
         }
         Ok(Self { width, height, ink })
+    }
+
+    /// The ink of a picture with four bytes a pixel, red, green, blue and how much covers, on white paper.
+    pub fn of_colours(width: u32, height: u32, pixels: &[u8]) -> Result<Self, Error> {
+        if u64::from(width) * u64::from(height) > MAX_PIXELS {
+            return Err(Error::TooLarge);
+        }
+        let mut ink = vec![0; pixels.len() / 4];
+        threads::each_band(&mut ink, 1 << 12, 8, |n, ink| {
+            for (ink, pixel) in ink.iter_mut().zip(pixels.chunks_exact(4).skip(n << 12)) {
+                let &[r, g, b, a] = pixel else { continue };
+                let a = u32::from(a);
+                let [r, g, b] = [r, g, b].map(|c| (u32::from(c) * a + 255 * (255 - a)) / 255);
+                *ink = 255 - ((77 * r + 150 * g + 29 * b) >> 8).min(255) as u8;
+            }
+        });
+        Picture::new(width, height, ink)
     }
 
     pub fn width(&self) -> u32 {

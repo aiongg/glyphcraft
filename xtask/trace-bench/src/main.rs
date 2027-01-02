@@ -7,10 +7,10 @@
 //! folder are traced too (a name ending in `-h123` states a type height of 123 pixels); they have
 //! no true outline, and nothing of them is kept in the repository.
 //!
-//! Then whole pages (see [`pages`]): how many letters are found and named right with nothing typed,
-//! with six lines typed and with all of it. `--pages` adds the scans of a folder, each with its text
-//! in a `.txt` of the same name (`hand…` is handwriting, `…greek…` Greek). A `.box` of the same name holds
-//! boxes drawn by a person, one a line: `x0 y0 x1 y1 [name]` in pixels of the scan.
+//! Then whole pages (see [`pages`]): how many letters have the right name and box with all lines typed, with mistakes in the text, with
+//! running text, and on pages of one to three lines. `--pages` adds the scans of a folder, each with its text in a `.txt` of the same name
+//! (`hand…` is handwriting). A `.letters` of the same name holds the letters as a person checked them, a `.box` boxes drawn by a person,
+//! one a line: `x0 y0 x1 y1 [name]` in pixels of the scan.
 //!
 //! Then what a person changes on a page (see [`changes`]), each with its time, and the outlines of
 //! letters cut out of the scans of `--pages`, `letters-NAME.png`.
@@ -297,7 +297,7 @@ fn run() -> Result<(), String> {
     if let Some(what) = &a.changes {
         return match what.to_str() {
             Some("page") => changes::changes(&fonts),
-            Some("damaged") => changes::damaged(&fonts),
+            Some("damaged") => changes::damaged(),
             _ => changes::letters(what, &a.out, &fonts),
         };
     }

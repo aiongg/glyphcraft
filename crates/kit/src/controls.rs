@@ -536,12 +536,18 @@ pub enum Typed {
 ///
 /// It is craft's field: with one of egui's own, ⌘A, ⌘C, ⌘X and ⌘V also run the rows of the menu Edit.
 pub fn field_in_place(ui: &mut Ui, rect: Rect, name: &str, words: &mut String) -> Option<Typed> {
+    field_in_place_or(ui, rect, name, "", words)
+}
+
+/// [`field_in_place`] with `hint` in gray while it is empty.
+pub fn field_in_place_or(ui: &mut Ui, rect: Rect, name: &str, hint: &str, words: &mut String) -> Option<Typed> {
     // craft draws a section once only to measure it, with everything disabled; a field drawn there gives up the focus.
     if !ui.is_enabled() {
         return None;
     }
     let field = craft::ui::text::rename_field(Bind::bound(words), name).submits().tab_reports().id_salt(name.to_owned());
     let field = if rect.height() < size::control() - 2.0 { field.compact() } else { field };
+    let field = if hint.is_empty() { field } else { field.placeholder(hint.to_owned()) };
     let out = field.show_at(ui, rect);
     // Whether the field had the focus when it was drawn last, one frame ago. The first frame it is there it asks for it.
     let (key, frame) = (out.response.id.with("in place"), ui.ctx().cumulative_frame_nr());

@@ -1,14 +1,15 @@
-//! The part Page: the lines of a scan with a box around each letter and the names below, and what each line says.
+//! The part Page: the lines of a scan, each with a field for what it says; once that is typed, a box around each letter and the
+//! names below.
 
 use egui::{Align, Align2, CursorIcon, FontId, Key, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 use glyphcraft_geom::Point;
-use glyphcraft_kit::controls::{Face, Typed, field_in_place, font_as};
+use glyphcraft_kit::controls::{Face, Typed, field_in_place, field_in_place_or, font_as};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Look, size};
 use glyphcraft_scan::reading::{Change, Letter, Line, Repair, Side};
 
 use crate::pictures::{Kept, Part, part};
-use crate::work::{Job, Sheet, State, Work, doubtful};
+use crate::work::{Job, Sheet, State, Work};
 
 /// The x-height of the scan in the window, at most.
 const X_HEIGHT: f64 = 22.0;
@@ -20,8 +21,12 @@ const EDGE: f32 = 10.0;
 /// The names under a line, and the field in their place.
 const NAMES: f32 = 24.0;
 const FIELD: f32 = 22.0;
+/// The field of a line is at least this wide, and that of a letter that stands alone.
+const SHORT: f32 = 90.0;
+const ONE: f32 = 30.0;
 /// The field for the name of one letter.
 const NAME: f32 = 64.0;
+const HINT: &str = "Type this line";
 /// How near to a side of a box the pointer takes it.
 const NEAR: f32 = 4.0;
 
@@ -37,7 +42,7 @@ pub struct Page {
     drag: Option<Drag>,
     /// The box with the menu: its line and a point of the page in it.
     marked: Option<(usize, usize)>,
-    /// The letter the arrows to doubtful ones came to, or that the page was opened for.
+    /// The place the arrows to doubtful ones came to, as [`stops`] counts them, or the letter that the page was opened for.
     doubt: Option<(usize, usize)>,
     /// The strip the menu or the field of a letter is in: its line, or none for the whole page.
     shown_in: Option<usize>,
@@ -120,10 +125,33 @@ impl Strip {
     fn place(self, bounds: Box64) -> Rect {
         Rect::from_min_max(self.to_window(Point::new(bounds.x0, bounds.y0)), self.to_window(Point::new(bounds.x1, bounds.y1)))
     }
+
+    /// Where the field of a line stands: under its ink, or under a letter that stands alone.
+    fn field(self, line: &Line) -> Option<Rect> {
+        let own = self.place(extent(line)?);
+        let top = self.below(line.bounds) + 1.0;
+        let (left, wide) = if self.line.is_some() {
+            let wide = own.width().max(SHORT).min(self.rect.width());
+            (own.left().min(self.rect.right() - wide).max(self.rect.left()), wide)
+        } else {
+            let wide = own.width().clamp(ONE, NAME);
+            (own.center().x - wide / 2.0, wide)
+        };
+        Some(Rect::from_min_size(pos2(left, top), vec2(wide, FIELD)))
+    }
 }
 
 fn extent(line: &Line) -> Option<Box64> {
-    line.letters.iter().map(|letter| letter.bounds).reduce(|all, one| all.union(one))
+    Some(line.bounds).filter(|bounds| bounds.area() > 0.0)
+}
+
+/// Whether the letter of a line goes by its text, for a page whose letters stand alone: a name given by hand goes before the text.
+fn goes_by_text(line: &Line) -> bool {
+    match line.letters.as_slice() {
+        [] => true,
+        [one] => one.name.is_empty() || line.typed.as_deref().is_some_and(|typed| typed.trim() == one.name),
+        _ => false,
+    }
 }
 
 fn middle_of(mut numbers: Vec<f64>) -> f64 {
@@ -170,7 +198,7 @@ pub fn parts(sheet: &Sheet, page: (u32, u32), aside: f64) -> (Vec<(usize, Part)>
                     x0 = x0.max((own.x0 + other.x1) / 2.0).min(own.x0);
                 }
             }
-            let base = middle_of(text.letters.iter().map(|letter| letter.anchor.y).collect());
+            let base = text.base;
             let y0 = (base - OVER * x_height).min(own.y0 - 2.0);
             let y1 = (base + UNDER * x_height).max(own.y1 + 2.0);
             let px = |value: f64, most: u32| value.clamp(0.0, f64::from(most)) as u32;
@@ -250,8 +278,19 @@ fn side_at(strip: Strip, sheet: &Sheet, at: Pos2) -> Option<(Side, Box64)> {
     best.map(|(_, _, side, bounds)| (side, bounds))
 }
 
+/// The places the person has to look at, each by its line and its number there: letters by their place in the line, after them
+/// the ink that is left over, then the characters without ink.
+fn stops(sheet: &Sheet) -> Vec<(usize, usize)> {
+    let of = |(at, line): (usize, &Line)| {
+        let letters = line.letters.len();
+        let open = line.letters.iter().enumerate().filter(|(_, letter)| letter.is_open()).map(|(place, _)| place);
+        open.chain(letters..letters + line.left.len() + line.missing.len()).map(move |place| (at, place)).collect::<Vec<_>>()
+    };
+    sheet.lines.iter().enumerate().flat_map(of).collect()
+}
+
 pub fn count_doubtful(sheet: &Sheet) -> usize {
-    sheet.lines.iter().flat_map(|line| line.letters.iter()).filter(|letter| doubtful(letter.doubt)).count()
+    stops(sheet).len()
 }
 
 impl Page {
@@ -267,18 +306,33 @@ impl Page {
         (self.field, self.naming, self.drag, self.marked, self.doubt) = (None, None, None, None, None);
     }
 
+    /// After a line was typed: the lines can have other numbers.
+    pub fn follow(&mut self, sheet: u64, before: &State, now: &State) {
+        if self.sheet != Some(sheet) {
+            return;
+        }
+        let to = |line: usize| {
+            let (old, new) = (before.place(sheet)?, now.place(sheet)?);
+            now.line_at(new, before.point_of(old, line)?)
+        };
+        let field = |field: Option<Field>| field.and_then(|field| Some(Field { line: to(field.line)?, ..field }));
+        let place = |place: Option<(usize, usize)>| place.and_then(|(line, at)| Some((to(line)?, at)));
+        (self.field, self.naming) = (field(self.field.take()), field(self.naming.take()));
+        (self.marked, self.doubt) = (place(self.marked), place(self.doubt));
+    }
+
+    /// Whether the field of a line is open and nothing is in it.
+    pub fn is_in_empty_line(&self) -> bool {
+        self.field.as_ref().is_some_and(|field| field.words.is_empty())
+    }
+
     pub fn is_typing(&self) -> bool {
         self.field.is_some() || self.naming.is_some()
     }
 
-    /// Goes to the next doubtful letter, or to the one before.
+    /// Goes to the next doubtful place, or to the one before.
     pub fn next_doubtful(&mut self, sheet: &Sheet, back: bool) {
-        let all: Vec<(usize, usize)> = sheet
-            .lines
-            .iter()
-            .enumerate()
-            .flat_map(|(at, line)| line.letters.iter().enumerate().filter(|(_, letter)| doubtful(letter.doubt)).map(move |(place, _)| (at, place)))
-            .collect();
+        let all = stops(sheet);
         let next = match self.doubt {
             Some(now) if back => all.iter().rev().find(|place| **place < now).or(all.last()),
             Some(now) => all.iter().find(|place| **place > now).or(all.first()),
@@ -310,6 +364,8 @@ impl Page {
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("page"));
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
         let alone = state.reading.ink(scan).is_some_and(|ink| ink.alone);
+        // The first empty field says what to do, unless one is open, which says it itself.
+        let first = sheet.lines.iter().position(|line| line.typed.is_none() && extent(line).is_some()).filter(|_| !alone && self.field.is_none());
         let room = vec2(rect.width() - 2.0 * EDGE, rect.height());
         let (strips, high) = strips(sheet, (page.ink.width(), page.ink.height()), alone, rect.left() + EDGE, room);
         ScrollArea::vertical().id_salt(("page", sheet.id)).auto_shrink(false).show_viewport(&mut child, |ui, _| {
@@ -331,13 +387,18 @@ impl Page {
                 for (at, line) in strip.lines(sheet) {
                     self.boxes(ui, *strip, at, line);
                 }
-                self.act(ui, *strip, &strips, sheet, &|at| page.to_scan(at), work);
+                self.act(ui, *strip, alone, &strips, sheet, &|at| page.to_scan(at), work);
                 for (at, line) in strip.lines(sheet).filter(|_| alone || strip.line.is_some()) {
-                    let waiting = typed.iter().rev().find(|(own, _)| *own == at).map(|(_, text)| text.as_deref());
                     if self.field.as_ref().is_some_and(|field| field.line == at) {
-                        self.type_in(ui, whole, &strips, state, scan, sheet, work);
-                    } else {
-                        names(ui, *strip, line, waiting.flatten());
+                        self.type_in(ui, *strip, alone, state, scan, sheet, work);
+                        continue;
+                    }
+                    let doubt = self.doubt.filter(|(line, _)| *line == at).map(|(_, place)| place);
+                    match typed.iter().rev().find(|(own, _)| *own == at).map(|(_, text)| text.as_deref()) {
+                        Some(Some(text)) => written(ui, *strip, line, text),
+                        Some(None) => empty(ui, *strip, line, ""),
+                        None if line.typed.is_some() => names(ui, *strip, line, doubt),
+                        None => empty(ui, *strip, line, if first == Some(at) { HINT } else { "" }),
                     }
                 }
                 self.name_in(ui, *strip, sheet, &|at| page.to_scan(at), work);
@@ -373,10 +434,18 @@ impl Page {
             let place = strip.place(letter.bounds);
             if self.marked == Some((number, at)) || self.doubt == Some((number, at)) {
                 marked = Some(place);
-            } else if doubtful(letter.doubt) {
+            } else if letter.is_open() {
                 doubts.push(place);
             } else {
                 ui.painter().rect_stroke(place, 0.0, Stroke::new(1.0, look.hand.gamma_multiply(0.5)), StrokeKind::Middle);
+            }
+        }
+        for (at, left) in (line.letters.len()..).zip(line.left.iter()) {
+            let place = strip.place(*left);
+            if self.doubt == Some((number, at)) {
+                marked = Some(place);
+            } else {
+                doubts.push(place);
             }
         }
         // Over the boxes beside them.
@@ -388,7 +457,8 @@ impl Page {
         }
     }
 
-    fn act(&mut self, ui: &mut Ui, strip: Strip, strips: &[Strip], page: &Sheet, to_scan: &dyn Fn(Point) -> Point, work: &mut Work) {
+    #[allow(clippy::too_many_arguments, reason = "one strip among the others, and what is done in it")]
+    fn act(&mut self, ui: &mut Ui, strip: Strip, alone: bool, strips: &[Strip], page: &Sheet, to_scan: &dyn Fn(Point) -> Point, work: &mut Work) {
         let sheet = page.id;
         let id = ui.scope_id().with(("line", sheet, strip.line));
         let own = ui.interact(strip.rect.with_max_y(strip.rect.bottom() + NAMES), id, Sense::click_and_drag());
@@ -398,12 +468,25 @@ impl Page {
             WidgetInfo::labeled(egui::Role::Button, true, label)
         });
         let in_strip = |at: &Pos2| strip.rect.expand(NEAR).contains(*at);
-        if let Some(at) = own.hover_pos().filter(in_strip).filter(|_| self.drag.is_none()) {
-            match side_at(strip, page, at) {
-                Some((Side::Left | Side::Right, _)) => ui.set_cursor_icon(CursorIcon::ResizeHorizontal),
-                Some(_) => ui.set_cursor_icon(CursorIcon::ResizeVertical),
-                None if letter_at(strip, page, strip.to_page(at)).is_none() => ui.set_cursor_icon(CursorIcon::Crosshair),
-                None => ui.set_cursor_icon(CursorIcon::Text),
+        // The field under the pointer, or the letter that stands alone over it.
+        let field_at = |at: Pos2| {
+            let fields = || strip.lines(page).filter(|(_, line)| strip.line.is_some() || (alone && goes_by_text(line)));
+            let over = |line: &Line| alone && extent(line).is_some_and(|own| own.contains(strip.to_page(at)));
+            let under = fields().find(|(_, line)| strip.field(line).is_some_and(|place| place.contains(at)));
+            under.or_else(|| fields().filter(|(_, line)| over(line)).min_by(|(_, a), (_, b)| a.bounds.area().total_cmp(&b.bounds.area())))
+        };
+        if let Some(at) = own.hover_pos().filter(|_| self.drag.is_none()) {
+            let inside = in_strip(&at);
+            let icon = match side_at(strip, page, at).filter(|_| inside) {
+                Some((Side::Left | Side::Right, _)) => Some(CursorIcon::ResizeHorizontal),
+                Some(_) => Some(CursorIcon::ResizeVertical),
+                None if field_at(at).is_some() => Some(CursorIcon::Text),
+                None if !inside => None,
+                None if letter_at(strip, page, strip.to_page(at)).is_none() => Some(CursorIcon::Crosshair),
+                None => Some(CursorIcon::Text),
+            };
+            if let Some(icon) = icon {
+                ui.set_cursor_icon(icon);
             }
         }
         if own.drag_started_by(egui::PointerButton::Primary)
@@ -450,10 +533,12 @@ impl Page {
         }
         if own.clicked() {
             (self.marked, self.naming) = (None, None);
-            let at = own.interact_pointer_pos().and_then(|at| letter_at(strip, page, strip.to_page(at)));
-            if let Some((at, line)) = strip.line.and_then(|at| Some((at, page.lines.get(at)?))) {
+            let at = own.interact_pointer_pos();
+            let of_strip = strip.line.and_then(|at| Some((at, page.lines.get(at)?)));
+            if let Some((at, line)) = of_strip.or_else(|| field_at(at?)) {
                 self.open(at, line, work, sheet);
-            } else if let Some((at, letter)) = at {
+            } else if let Some((at, letter)) = at.and_then(|at| letter_at(strip, page, strip.to_page(at))) {
+                self.shown_in = strip.line;
                 self.name(at, letter, page);
             }
         }
@@ -520,59 +605,79 @@ impl Page {
         let waiting = work.typed(sheet);
         let words = match waiting.as_slice() {
             [(_, Some(text))] if self.field.as_ref().is_some_and(|field| field.line == at) => text.clone(),
-            _ => line.typed.clone().unwrap_or_else(|| line.text.clone()),
+            _ => line.typed.clone().unwrap_or_default(),
         };
         self.field = Some(Field { line: at, before: words.clone(), words });
     }
 
     #[allow(clippy::too_many_arguments, reason = "the field of one line and where it leads to")]
-    fn type_in(&mut self, ui: &mut Ui, whole: Rect, strips: &[Strip], state: &State, scan: usize, sheet: &Sheet, work: &mut Work) {
+    fn type_in(&mut self, ui: &mut Ui, strip: Strip, alone: bool, state: &State, scan: usize, sheet: &Sheet, work: &mut Work) {
         let Some(field) = &mut self.field else { return };
-        let place = Rect::from_min_max(pos2(whole.left(), whole.bottom() - FIELD - 1.0), pos2(whole.right(), whole.bottom() - 1.0));
-        let Some(typed) = field_in_place(ui, place, &format!("Line {}", field.line + 1), &mut field.words) else { return };
-        let (at, changed) = (field.line, field.words != field.before);
-        let text = Some(field.words.trim().to_owned()).filter(|text| !text.is_empty());
-        // Return and Tab confirm a line as it is, too.
+        let Some(place) = sheet.lines.get(field.line).and_then(|line| strip.field(line)) else {
+            self.field = None;
+            return;
+        };
+        let hint = if alone { "" } else { HINT };
+        let Some(typed) = field_in_place_or(ui, place, &format!("Line {}", field.line + 1), hint, &mut field.words) else { return };
+        let (at, text) = (field.line, field.words.trim());
         if typed != Typed::Left
-            && (changed || typed != Typed::Away)
+            && text != field.before.trim()
             && let Some(point) = state.point_of(scan, at)
         {
-            work.ask(Job::Type(sheet.id, point, text));
+            work.ask(Job::Type(sheet.id, point, Some(text.to_owned()).filter(|text| !text.is_empty())));
         }
-        let here = strips.iter().position(|strip| strip.line == Some(at));
+        let mut lines = sheet.lines.iter().enumerate().filter(|(_, line)| extent(line).is_some() && (!alone || goes_by_text(line)));
         let next = match typed {
-            Typed::Entered | Typed::Next => here.and_then(|here| strips.get(here + 1)),
-            Typed::Previous => here.and_then(|here| strips.get(here.checked_sub(1)?)),
+            Typed::Entered | Typed::Next => lines.find(|(own, _)| *own > at),
+            Typed::Previous => lines.rfind(|(own, _)| *own < at),
             Typed::Away | Typed::Left => None,
         };
         self.field = None;
-        if let Some((next, line)) = next.and_then(|next| Some((next.line?, sheet.lines.get(next.line?)?))) {
+        if let Some((next, line)) = next {
             self.open(next, line, work, sheet.id);
             self.reveal = Some(next);
         }
     }
 }
 
-fn names(ui: &Ui, strip: Strip, line: &Line, waiting: Option<&str>) {
+/// The field of a line without text, and the names that letters of it were given by hand.
+fn empty(ui: &Ui, strip: Strip, line: &Line, hint: &str) {
+    let look = Look::of(ui);
+    let Some(place) = strip.field(line) else { return };
+    ui.painter().rect(place, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+    if !line.letters.is_empty() {
+        names(ui, strip, line, None);
+    } else if !hint.is_empty() {
+        let small = FontId::proportional(size::SMALL);
+        ui.painter().text(pos2(place.left() + 6.0, place.center().y), Align2::LEFT_CENTER, hint, small, look.quiet);
+    }
+}
+
+/// What was typed for a line while its letters are still looked for.
+fn written(ui: &Ui, strip: Strip, line: &Line, text: &str) {
+    let Some(own) = extent(line) else { return };
+    let (place, small) = (strip.place(own), FontId::proportional(size::SMALL));
+    let (at, align) = if strip.line.is_some() { (place.left(), Align2::LEFT_CENTER) } else { (place.center().x, Align2::CENTER_CENTER) };
+    ui.painter().text(pos2(at, strip.below(own) + NAMES / 2.0), align, text, small, Look::of(ui).quiet);
+}
+
+/// `doubt` is the place in the line that the arrows came to.
+fn names(ui: &Ui, strip: Strip, line: &Line, doubt: Option<usize>) {
     let look = Look::of(ui);
     let Some(own) = extent(line) else { return };
-    let middle = strip.below(own) + 8.0;
+    let middle = strip.below(own) + NAMES / 2.0;
     let small = FontId::proportional(size::SMALL);
-    if let Some(text) = waiting {
-        let left = strip.place(own).left();
-        ui.painter().text(pos2(left, middle), Align2::LEFT_CENTER, text, small, look.quiet);
-        return;
-    }
     let bold = font_as(ui, Face::Bold, size::SMALL);
     let shown = |letter: &Letter| !letter.name.is_empty();
     for letter in line.letters.iter().filter(|letter| shown(letter)) {
         let at = pos2(strip.to_window(letter.anchor).x, middle);
-        let (font, colour) = if doubtful(letter.doubt) { (bold.clone(), look.warn) } else { (small.clone(), look.quiet) };
+        let (font, colour) = if letter.is_open() { (bold.clone(), look.warn) } else { (small.clone(), look.quiet) };
         ui.painter().text(at, Align2::CENTER_CENTER, &letter.name, font, colour);
     }
     // Typed, but not found on the page.
-    if !line.missing.is_empty() {
-        let right = strip.place(own).right() + 8.0;
-        ui.painter().text(pos2(right, middle), Align2::LEFT_CENTER, line.missing.join(" "), bold, look.warn);
+    let mut right = strip.place(own).right() + 8.0;
+    for (at, missing) in (line.letters.len() + line.left.len()..).zip(&line.missing) {
+        let colour = if doubt == Some(at) { look.hold } else { look.warn };
+        right = ui.painter().text(pos2(right, middle), Align2::LEFT_CENTER, missing, bold.clone(), colour).right() + 4.0;
     }
 }

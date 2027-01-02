@@ -5,7 +5,7 @@
 //! |---|---|
 //! | The files as pages | [`pages_of`] |
 //! | What was done on them before | [`kept_pages`], left aside with `fresh` |
-//! | Lines, letters and their names | [`glyphcraft_scan::reading`], with the fonts of [`crate::compare_fonts`] |
+//! | Lines, and the letters of those with a text | [`glyphcraft_scan::reading`], pages side by side |
 //! | Which drawings are taken | [`drawn::at_start`], or as told |
 //! | Outlines | [`outlines`] |
 //! | Into the font | [`add_traced::add`] |
@@ -14,15 +14,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
-use glyphcraft_geom::{Affine, BezPath, Point};
+use glyphcraft_geom::{Affine, BezPath, Point, Rect};
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, sniff};
 use glyphcraft_io_pdf::{PdfError, looks_like_pdf, render_pdf_page};
 use glyphcraft_scan::drawn::{self, Choice, Drawn, MOST_AT_START};
-use glyphcraft_scan::reading::{Place, Reading};
-use glyphcraft_scan::scripts::Script;
+use glyphcraft_scan::reading::{Line, Place, Reading};
 use glyphcraft_scan::{Kind, Picture, ends, outline, tidy};
 use serde_json::{Map, Value, json};
 
@@ -34,7 +33,6 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{At, OutlineNumbers, OutlineWork, OwnOutline, PageWork, Shape, plain_path};
 
 use crate::EngineError;
-use crate::compare_fonts::{self, Letters};
 use crate::kept_pages::{self, KeptPage};
 use crate::page_work::{self, Numbers};
 use crate::params::Params;
@@ -49,6 +47,8 @@ const MAX_NAMED: usize = 5;
 /// Most examples of a letter that become drawings.
 const MAX_DRAWINGS: usize = 32;
 const THREADS: usize = 6;
+/// Most pictures of pages held at once that are still to be read.
+const TOGETHER: usize = 12;
 /// How often the threads hear of a cancel.
 const LOOK: Duration = Duration::from_millis(50);
 
@@ -59,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Trace Pages",
             [],
             None,
-            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), script?: \"latin\" | \"greek\" | \"cyrillic\" | \"hebrew\" (default: latin; the letters that are suggested where nothing is typed), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), computerFonts?: bool (default true: compare with the fonts on this computer too), fresh?: bool (default false: a page whose work the font keeps is read with what was set, typed, repaired and chosen on it, and what is given here goes before that; true: that work is left aside and replaced; without it nothing is read when the font keeps one of the pages as the other kind)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters, keptWork?: true (it was read with the work the font kept), changed?: true (the file is another one than that work was done on)}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
+            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first; a line of it for each line of the page, or running text; letters are found only in lines that have a text, given here or kept), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), fresh?: bool (default false: a page whose work the font keeps is read with what was set, typed, repaired and chosen on it, and what is given here goes before that; true: that work is left aside and replaced; without it nothing is read when the font keeps one of the pages as the other kind)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters, keptWork?: true (it was read with the work the font kept), changed?: true (the file is another one than that work was done on), untyped?: [{line, x, y, width, height}] (the lines without a text, in the order of reading, with their places from the top left of the page in the units of the file)}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
             has_doc,
             trace_pages
         )
@@ -139,13 +139,7 @@ pub(super) fn numbers_of(kept: &OutlineNumbers) -> (outline::Settings, f64) {
 
 /// Ink on white paper.
 pub(super) fn ink_of(image: &Rgba8) -> std::result::Result<Picture, String> {
-    let dark = |pixel: &[u8]| {
-        let &[r, g, b, a] = pixel else { return 0 };
-        let a = u32::from(a);
-        let [r, g, b] = [r, g, b].map(|c| (u32::from(c) * a + 255 * (255 - a)) / 255);
-        255 - ((77 * r + 150 * g + 29 * b) >> 8).min(255) as u8
-    };
-    Picture::new(image.width, image.height, image.pixels.chunks_exact(4).map(dark).collect()).map_err(|e| e.to_string())
+    Picture::of_colours(image.width, image.height, &image.pixels).map_err(|e| e.to_string())
 }
 
 /// The pages of a file, one after the other, each with the size of a pixel in the units of the file: pixels, or points of a PDF.
@@ -178,6 +172,9 @@ fn scan_error(e: glyphcraft_scan::Error) -> EngineError {
         other => EngineError::Io(other.to_string()),
     }
 }
+
+/// A page that waits to be read: its file, its number in it, the size of a pixel, the checksum, and the work on it.
+type Waiting<'a> = (&'a str, usize, f64, String, Option<Arc<PageWork>>);
 
 /// What one letter became: its drawings with their pictures, or why there are none.
 type Traced = std::result::Result<Vec<(BezPath, Drawn)>, String>;
@@ -237,9 +234,52 @@ pub(super) fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, 
     Ok(out)
 }
 
-fn script_of(p: &Params) -> Result<Option<Script>> {
-    let Some(id) = p.opt_str("script")? else { return Ok(None) };
-    page_work::script_of(id).map(Some).ok_or_else(|| p.bad(format!("`script` is \"latin\", \"greek\", \"cyrillic\" or \"hebrew\", not \"{id}\"")))
+/// A page that is to be read.
+pub(super) struct ToRead<'a> {
+    pub picture: Picture,
+    /// The letter its file is called after.
+    pub called: Option<String>,
+    /// What the font keeps of it.
+    pub work: Option<&'a PageWork>,
+    pub invert: Option<bool>,
+    pub text: Option<&'a str>,
+}
+
+/// Reads pages side by side, each as another one of the `empty` reading; `None` for a page without text.
+pub(super) fn read_beside(empty: &Reading, pages: Vec<ToRead<'_>>) -> Result<Vec<std::result::Result<Option<Reading>, glyphcraft_scan::Error>>> {
+    let pages: Vec<Mutex<Option<ToRead<'_>>>> = pages.into_iter().map(|page| Mutex::new(Some(page))).collect();
+    let read = beside(pages.len(), "Reading pages", |n, cancel| {
+        let ToRead { picture, called, work, invert, text } = pages.get(n)?.lock().unwrap_or_else(PoisonError::into_inner).take()?;
+        let size = (picture.width(), picture.height());
+        let (mut page, ink) = work.map(|work| page_work::settings(work, size)).unwrap_or_default();
+        page.invert = invert.or(page.invert);
+        let mut reading = empty.clone();
+        let read = || {
+            let scan = reading.add_called(picture, called.as_deref(), page, ink, cancel)?;
+            if let Some(work) = work {
+                reading.restore(scan, &page_work::before(work, size), cancel)?;
+            }
+            if let Some(text) = text {
+                reading.paste(scan, text, cancel)?;
+            }
+            Ok(())
+        };
+        Some(match read() {
+            Ok(()) => Ok(Some(reading)),
+            Err(glyphcraft_scan::Error::NoText) => Ok(None),
+            Err(e) => Err(e),
+        })
+    })?;
+    Ok(read.into_iter().map(|one| one.flatten().unwrap_or(Err(glyphcraft_scan::Error::BadSetting("the page could not be read")))).collect())
+}
+
+/// The place of a line on its scan, from the top left, for a pixel of `unit`.
+fn place_of_line(reading: &Reading, scan: usize, line: &Line, unit: f64) -> Option<[f64; 4]> {
+    let page = reading.page(scan)?;
+    let bounds = line.bounds;
+    let corners = [(bounds.x0, bounds.y0), (bounds.x1, bounds.y0), (bounds.x0, bounds.y1), (bounds.x1, bounds.y1)];
+    let around = corners.iter().map(|corner| page.to_scan(Point::from(*corner))).map(|at| Rect::from_points(at, at)).reduce(|a, b| a.union(b))?;
+    Some([around.x0, around.y0, around.width(), around.height()].map(|v| (v * unit * 10.0).round() / 10.0))
 }
 
 /// What the font keeps of the numbers of outlines: those that are not as at the start.
@@ -325,7 +365,6 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         }
         return Err(p.bad(page_work::other_kind(&named, kind)));
     }
-    let script = script_of(&p)?.or_else(|| first.and_then(|work| page_work::script_of(&work.script))).unwrap_or(Script::Latin);
     let texts = texts(&p)?;
     let empty = Map::new();
     let for_all = given(&p, v.as_object().unwrap_or(&empty))?;
@@ -360,77 +399,68 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     };
 
     let cancel: &dyn Fn() -> bool = &crate::work::cancelled;
-    let own: Option<Letters> = compare_fonts::of_font(font, &master.id, script);
     let mut reading = Reading::new(kind);
-    if p.bool_or("computerFonts", true)? {
-        let others = compare_fonts::on_computer(script, kind, cancel);
-        compare_fonts::hand_to(&mut reading, own.iter().chain(others.iter()));
-    } else {
-        compare_fonts::hand_to(&mut reading, own.iter());
-    }
-    if let Some((x_height, capitals)) = compare_fonts::heights(font, &master.id) {
+    if let Some((x_height, capitals)) = page_work::heights(font, &master.id) {
         reading.for_font(x_height, capitals);
     }
+    let empty_reading = reading.clone();
     let data = GlyphData::new().map_err(|e| EngineError::Io(e.to_string()))?;
     let mut sources: Vec<(String, usize, f64)> = Vec::new();
     let mut sums: Vec<String> = Vec::new();
     let invert = p.get("invert").map(|_| p.bool_or("invert", false)).transpose()?;
     // For each page of the reading, the work on it that the font keeps.
     let mut works: Vec<Option<Arc<PageWork>>> = Vec::new();
-    // The number in the reading of each page of the files; none for an empty one.
-    let (mut numbers, mut empty_pages): (Vec<Option<usize>>, Vec<Value>) = (Vec::new(), Vec::new());
+    let mut empty_pages: Vec<Value> = Vec::new();
+    let mut count = 0usize;
+    let mut waiting: Vec<(Waiting<'_>, ToRead<'_>)> = Vec::new();
+    let mut read = |waiting: &mut Vec<(Waiting<'_>, ToRead<'_>)>| -> Result<()> {
+        let (waited, pages): (Vec<_>, Vec<_>) = waiting.drain(..).unzip();
+        for ((file, n, unit, sum, work), read) in waited.into_iter().zip(read_beside(&empty_reading, pages)?) {
+            match read.map_err(scan_error)? {
+                Some(one) => reading.append(one).map_err(scan_error)?,
+                // An empty page of a book keeps the others.
+                None => {
+                    empty_pages.push(json!({"file": file, "page": n + 1}));
+                    continue;
+                }
+            }
+            sources.push((file.to_owned(), n + 1, unit));
+            sums.push(sum);
+            works.push(work);
+        }
+        Ok(())
+    };
     for (file, stored) in files.iter().zip(&stored) {
         pages_of(s, file, |n, picture, unit, sum| {
-            if numbers.len() >= MAX_PAGES {
+            if count >= MAX_PAGES {
                 return Err(p.bad(format!("more than {MAX_PAGES} pages")));
             }
-            let called = compare_fonts::letter_of_file(&data, std::path::Path::new(file)).filter(|_| n == 0);
             let work = kept.get(&(stored.clone(), n + 1)).map(|page| &page.work);
-            let size = (picture.width(), picture.height());
-            let (mut page, ink) = work.map(|work| page_work::settings(work, size)).unwrap_or_default();
-            page.invert = invert.or(page.invert);
-            match reading.add_called(picture, called.as_deref(), page, ink, cancel) {
-                Ok(scan) => {
-                    if let Some(work) = work {
-                        reading.restore(scan, &page_work::before(work, size), cancel).map_err(scan_error)?;
-                    }
-                    numbers.push(Some(scan));
-                }
-                // An empty page of a book keeps the others.
-                Err(glyphcraft_scan::Error::NoText) => {
-                    numbers.push(None);
-                    empty_pages.push(json!({"file": file, "page": n + 1}));
-                    return Ok(());
-                }
-                Err(e) => return Err(scan_error(e)),
-            }
-            sources.push(((*file).to_owned(), n + 1, unit));
-            sums.push(sum.to_owned());
-            works.push(work.cloned());
-            Ok(())
+            let called = page_work::letter_of_file(&data, std::path::Path::new(file)).filter(|_| n == 0);
+            let text = texts.get(count).and_then(Option::as_deref);
+            waiting.push(((file, n, unit, sum.to_owned(), work.cloned()), ToRead { picture, called, work: work.map(Arc::as_ref), invert, text }));
+            count += 1;
+            if waiting.len() >= TOGETHER { read(&mut waiting) } else { Ok(()) }
         })?;
     }
-    // A page that was read later can have given the letters of an earlier one other names.
-    for (scan, work) in works.iter().enumerate() {
-        if let Some((work, size)) = work.as_deref().zip(reading.size(scan)) {
-            reading.name_as(scan, &page_work::before(work, size), cancel);
-        }
-    }
-    crate::work::check()?;
+    read(&mut waiting)?;
     if sources.is_empty() {
         return Err(scan_error(glyphcraft_scan::Error::NoText));
-    }
-    for (scan, text) in numbers.iter().zip(&texts) {
-        if let (Some(scan), Some(text)) = (scan, text) {
-            reading.paste(*scan, text, cancel).map_err(scan_error)?;
-        }
     }
 
     let examples = reading.examples();
     let wanted = |name: &str| only.as_ref().is_none_or(|only| only.contains(&name));
     let letters: Vec<(&String, &Vec<Place>)> = examples.iter().filter(|(name, _)| wanted(name)).collect();
     if letters.is_empty() {
-        return Err(p.bad("no letter of the pages has a name: give `text`, or fonts to compare with"));
+        if !examples.is_empty() {
+            return Err(p.bad("none of the letters in `only` is on the pages"));
+        }
+        let lines = |(scan, (file, page, _)): (usize, &(String, usize, f64))| {
+            let name = std::path::Path::new(file).file_name().unwrap_or_default().to_string_lossy();
+            format!("{name}, page {page}: {} lines", reading.lines(scan).len())
+        };
+        let named: Vec<String> = sources.iter().enumerate().take(MAX_NAMED).map(lines).collect();
+        return Err(p.bad(format!("no line of the pages has a text: give `text` ({})", named.join("; "))));
     }
     let before = Earlier::of(&reading, &works, kind, &examples);
     let choices = beside(letters.len(), "Choosing drawings", |n, cancel| {
@@ -559,7 +589,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
             x_height: chosen_height,
             not_in_turn: kind == Kind::Handwriting && !options.in_turn,
         };
-        page_work::of(&reading, scan, script, sums.get(scan)?, (taken.iter().chain(others()).cloned(), &numbers), outlines).map(Arc::new)
+        page_work::of(&reading, scan, sums.get(scan)?, (taken.iter().chain(others()).cloned(), &numbers), outlines).map(Arc::new)
     };
     let pages: Vec<Scanned> = sources
         .iter()
@@ -574,10 +604,18 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         .collect();
     let mut reply = add_traced::add(s, &p, drawings, &pages, &options)?;
     if let Some(reply) = reply.as_object_mut() {
-        let pages = sources.iter().enumerate().map(|(scan, (file, page, _))| {
+        let pages = sources.iter().enumerate().map(|(scan, (file, page, unit))| {
             let lines = reading.lines(scan);
             let letters: usize = lines.iter().map(|line| line.letters.len()).sum();
             let mut told = json!({"file": file, "page": page, "lines": lines.len(), "letters": letters});
+            let untyped = lines.iter().enumerate().filter(|(_, line)| line.typed.is_none()).filter_map(|(n, line)| {
+                let [x, y, width, height] = place_of_line(&reading, scan, line, *unit)?;
+                Some(json!({"line": n + 1, "x": x, "y": y, "width": width, "height": height}))
+            });
+            let untyped: Vec<Value> = untyped.collect();
+            if let Some(told) = told.as_object_mut().filter(|_| !untyped.is_empty()) {
+                told.insert("untyped".into(), untyped.into());
+            }
             if let (Some(work), Some(told)) = (works.get(scan).and_then(Option::as_ref), told.as_object_mut()) {
                 told.insert("keptWork".into(), true.into());
                 if work.sum.is_some() && work.sum.as_ref() != sums.get(scan) {

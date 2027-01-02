@@ -106,13 +106,13 @@ impl Bits {
     }
 
     /// The part for which `keep` holds, and the rest.
-    fn parted(&self, keep: impl Fn(usize, usize) -> bool) -> (Option<Bits>, Option<Bits>) {
+    pub fn parted(&self, keep: impl Fn(usize, usize) -> bool) -> (Option<Bits>, Option<Bits>) {
         let (kept, rest): (Vec<_>, Vec<_>) = self.pixels().partition(|&(x, y)| keep(x, y));
         (Bits::from_pixels(&kept), Bits::from_pixels(&rest))
     }
 
     /// Ink per column.
-    fn columns(&self) -> Vec<f64> {
+    pub fn columns(&self) -> Vec<f64> {
         let mut out = vec![0.0; self.w];
         for (x, _) in self.pixels() {
             if let Some(c) = out.get_mut(x - self.x) {
@@ -154,6 +154,12 @@ pub(crate) struct Atom {
 impl Atom {
     fn found(bits: Bits, cut: Option<(f64, f64)>) -> Atom {
         Atom { bits, cut, whole: false, name: None, marked: false, foot: None }
+    }
+
+    /// Cut at the column `x`, as if the cut had been found with the line.
+    pub fn parted(&self, x: usize) -> Option<[Atom; 2]> {
+        let (left, right) = self.bits.parted(|at, _| at < x);
+        Some([Atom::found(left?, self.cut), Atom::found(right?, Some(stroke_middle(&self.bits, x)))])
     }
 
     /// A letter made by the person.
@@ -384,6 +390,19 @@ impl Row {
         Some((x0 as f64, self.atoms.iter().map(|a| a.bits.right()).fold(0.0, f64::max)))
     }
 
+    /// The widths of the words from left to right, in x-heights: groups of ink between gaps wider than `gap`.
+    pub fn words(&self, gap: f64) -> Vec<f64> {
+        let mut ends: Vec<(f64, f64)> = Vec::new();
+        for (atom, before) in self.atoms.iter().zip(&self.gaps) {
+            let (x0, x1) = (atom.bits.x as f64, atom.bits.right());
+            match ends.last_mut().filter(|_| *before <= gap) {
+                Some(word) => *word = (word.0.min(x0), word.1.max(x1)),
+                None => ends.push((x0, x1)),
+            }
+        }
+        ends.into_iter().map(|(x0, x1)| ((x1 - x0) / self.x_height).max(0.0)).collect()
+    }
+
     /// How far `x` is outside the ink of the line, in pixels.
     pub fn beside(&self, x: f64) -> f64 {
         self.extent().map_or(0.0, |(x0, x1)| (x0 - x).max(x - x1).max(0.0))
@@ -500,6 +519,21 @@ impl Row {
 
     pub fn remove(&mut self, first: usize, last: usize) {
         self.replace(first, last, Vec::new());
+    }
+
+    /// The same line with other pieces.
+    pub fn with(&self, atoms: Vec<Atom>) -> Row {
+        let mut row = Row { atoms, ..Row::empty(self.base, self.x_height, self.joined) };
+        row.look_again();
+        row
+    }
+
+    /// How ink of this line looks as a letter.
+    pub fn seen(&self, bits: &Bits) -> Candidate {
+        let (x0, x1) = (bits.x as f64, bits.right());
+        let middle = (x0 + x1) / 2.0;
+        let look = look(bits.pixels(), middle, self.base.at(middle), self.x_height);
+        Candidate { first: 0, last: 0, look, width: (x1 - x0) / self.x_height, x0, x1, cost: 0.0 }
     }
 
     /// Two letters of the pieces, parted at `x` or at the thinnest place near the middle.

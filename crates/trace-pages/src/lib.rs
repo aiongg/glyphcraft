@@ -4,7 +4,6 @@
 mod add;
 mod board;
 mod drawings;
-mod fonts;
 mod letters;
 mod numbers;
 mod outlines;

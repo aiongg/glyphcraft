@@ -1,6 +1,7 @@
 //! Plain operations on a picture as a field of floats, rows from the top.
 
 use crate::Picture;
+use crate::threads::each_band;
 
 #[derive(Clone)]
 pub(crate) struct Field {
@@ -60,10 +61,10 @@ impl Field {
         let mut out = Field::new(w, self.h, 0.0);
         let step = self.w as f64 / w as f64;
         let last = self.w as isize - 1;
-        for y in 0..self.h {
+        each_band(&mut out.v, w, 8 + step as usize, |y, row| {
             let at = |x: isize| self.get(x.clamp(0, last.max(0)), y as isize);
-            for x in 0..w {
-                let value = if step > 1.0 {
+            for (x, out) in row.iter_mut().enumerate() {
+                *out = if step > 1.0 {
                     let (from, to) = (x as f64 * step, (x + 1) as f64 * step);
                     let mut sum = 0.0;
                     let mut i = from.floor() as isize;
@@ -81,20 +82,26 @@ impl Field {
                     let (a, b, c, d) = (at(i - 1), at(i), at(i + 1), at(i + 2));
                     b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
                 };
-                out.set(x, y, value);
             }
-        }
+        });
         out
     }
 
     /// Rows and columns swapped.
     pub fn turned(&self) -> Field {
+        // So many columns at once stay near each other in memory.
+        const BESIDE: usize = 16;
         let mut out = Field::new(self.h, self.w, 0.0);
-        for y in 0..self.h {
-            for x in 0..self.w {
-                out.set(y, x, self.get(x as isize, y as isize));
+        let h = self.h.max(1);
+        each_band(&mut out.v, BESIDE * h, 2, |n, rows| {
+            for (y, from) in self.v.chunks(self.w.max(1)).enumerate() {
+                for (x, value) in from.iter().skip(n * BESIDE).take(BESIDE).enumerate() {
+                    if let Some(to) = rows.get_mut(x * h + y) {
+                        *to = *value;
+                    }
+                }
             }
-        }
+        });
         out
     }
 
@@ -132,14 +139,15 @@ impl Field {
         let sum: f32 = kernel.iter().sum();
         kernel.iter_mut().for_each(|k| *k /= sum);
         let pass = |from: &Field| {
-            let mut out = Field::new(from.w, from.h, 0.0);
-            for (row, target) in from.v.chunks(from.w.max(1)).zip(out.v.chunks_mut(from.w.max(1))) {
+            let (mut out, w) = (Field::new(from.w, from.h, 0.0), from.w.max(1));
+            each_band(&mut out.v, w, kernel.len(), |y, target| {
+                let Some(row) = from.v.chunks(w).nth(y) else { return };
                 for (x, t) in target.iter_mut().enumerate() {
                     let first = x as isize - radius;
                     let skip = (-first).max(0) as usize;
                     *t = kernel.iter().skip(skip).zip(row.iter().skip(first.max(0) as usize)).map(|(k, v)| k * v).sum();
                 }
-            }
+            });
             out
         };
         pass(&pass(self).turned()).turned()
@@ -184,13 +192,14 @@ pub(crate) fn cubic(picture: &Picture, x: f64, y: f64) -> f32 {
 pub(crate) fn extreme(field: &Field, radius: usize, largest: bool) -> Field {
     let pick = |a: f32, b: f32| if largest { a.max(b) } else { a.min(b) };
     let pass = |from: &Field| {
-        let mut out = Field::new(from.w, from.h, 0.0);
-        for (row, target) in from.v.chunks(from.w.max(1)).zip(out.v.chunks_mut(from.w.max(1))) {
+        let (mut out, w) = (Field::new(from.w, from.h, 0.0), from.w.max(1));
+        each_band(&mut out.v, w, 2 * radius + 1, |y, target| {
+            let Some(row) = from.v.chunks(w).nth(y) else { return };
             for (x, t) in target.iter_mut().enumerate() {
                 let near = row.iter().skip(x.saturating_sub(radius)).take(x.min(radius) + radius + 1);
                 *t = near.copied().reduce(pick).unwrap_or(0.0);
             }
-        }
+        });
         out
     };
     pass(&pass(field).turned()).turned()

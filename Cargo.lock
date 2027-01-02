@@ -3790,13 +3790,11 @@ dependencies = [
  "glyphcraft-model",
  "glyphcraft-pathops",
  "glyphcraft-scan",
- "glyphcraft-shaping",
  "glyphcraft-spacing",
  "glyphcraft-testkit",
  "glyphcraft-tools",
  "serde",
  "serde_json",
- "skrifa 0.48.0",
  "unicode-normalization",
 ]
 

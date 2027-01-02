@@ -5,7 +5,7 @@
 //! input of the window that asked, as eframe does for the root window. From there on it is the same as ⌘V of a keyboard.
 
 use egui::{Context, Event, FullOutput, Key, Plugin, RawInput, ViewportCommand, ViewportId};
-use glyphcraft_kit::clip::{keep_pairs, not_for_fields};
+use glyphcraft_kit::clip::{keep_awaited, not_for_fields};
 
 /// Answers the paste requests of the windows that are drawn within another one's frame.
 struct Pastes {
@@ -58,7 +58,7 @@ impl Plugin for Pastes {
             let taken = input.events.extract_if(.., |event| matches!(event, Event::Paste(text) if not_for_fields(text)));
             self.held.extend(taken.map(|event| (here, event)));
         }
-        keep_pairs(ctx, here, &mut input.events);
+        keep_awaited(ctx, here, &mut input.events);
         if here == ViewportId::ROOT {
             // A window that closed has no more input to put it into.
             self.asked.retain(|at| input.viewports.contains_key(at));

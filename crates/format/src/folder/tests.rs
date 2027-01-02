@@ -46,7 +46,7 @@ fn full() -> Font {
         work: work.map(Arc::new),
         ..ScanPage::default()
     };
-    let plain = PageWork { script: "latin".into(), ..PageWork::default() };
+    let plain = PageWork { angle: Some(2.0), ..PageWork::default() };
     font.scans = Arc::new(vec![page("Page 1", "a.png", Some(work())), page("page 1", "b.png", Some(plain)), page("plain", "c.png", None)]);
     font
 }
@@ -58,7 +58,7 @@ fn work() -> PageWork {
         y,
         typed: typed.map(Into::into),
         read: read.map(Into::into),
-        joined: if typed.is_some() { vec![[1, 2], [4, 6]] } else { Vec::new() },
+        joined: typed.map(|_| vec![[1, 2], [4, 6]]),
     };
     let change = |change, to: Option<(f64, f64)>, name: Option<&str>| LetterChange {
         x: 0.5,
@@ -70,7 +70,7 @@ fn work() -> PageWork {
     };
     let mut work = PageWork {
         kind: Writing::Handwriting,
-        script: "latin".into(),
+        script: Some("latin".into()),
         angle: Some(-1.5),
         invert: Some(true),
         threshold: Some(0.4),
