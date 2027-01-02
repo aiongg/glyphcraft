@@ -147,9 +147,10 @@ fn untouched(reading: &Reading, scan: usize, earlier: &PageWork) -> Option<PageW
         if examples.get(name).is_some_and(|places| places.iter().any(|place| place.0 == scan)) {
             return false;
         }
-        // `a.sc` is an a in the text.
-        let chars = name.find('.').filter(|at| *at > 0).and_then(|at| name.get(..at)).unwrap_or(name);
-        let says = |line: &&LineWork| line.text().is_some_and(|text| text.split_whitespace().collect::<String>().contains(chars));
+        // `1.osf` is a 1 in the text, and `a.sc`, a small capital, an A.
+        let (chars, form) = name.find('.').filter(|at| *at > 0).and_then(|at| name.split_at_checked(at)).unwrap_or((name, ""));
+        let chars = if form.starts_with(".sc") { chars.to_uppercase() } else { chars.to_owned() };
+        let says = |line: &&LineWork| line.text().is_some_and(|text| text.split_whitespace().collect::<String>().contains(&chars));
         let (lost, there): (Vec<&LineWork>, Vec<&LineWork>) = earlier.lines.iter().filter(says).partition(|line| is_unplaced(line));
         let of_name = earlier.letters.iter().filter(|one| one.name == name).flat_map(|one| &one.examples);
         if !lost.is_empty() || of_name.copied().any(is_left) {
