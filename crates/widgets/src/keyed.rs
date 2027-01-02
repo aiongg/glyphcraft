@@ -14,6 +14,8 @@ use glyphcraft_kit::{Now, Value, gap, size};
 
 use crate::fields::{EXACT, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};
 
+/// How wide the room for the arrows is before the text, `scrub::ROOM_WORDS` in the font of a field.
+const ROOM_WIDE: f32 = 13.0;
 /// The most letters of a link.
 const MOST: usize = 256;
 
@@ -142,7 +144,7 @@ impl Keyed {
             field = field.color_ranges(move |text| vec![ColorRange::new(0..text.len(), ink)]);
         }
         if self.mixed {
-            let room = width - self.icon.map_or(0.0, |_| size::ICON + gap::xs()) - scrub::ARROWS - 2.0 * INSET;
+            let room = width - self.icon.map_or(0.0, |_| size::ICON + gap::xs()) - ROOM_WIDE - 2.0 * INSET;
             let range = self.range.map(|range| several::in_field(ui, range, 1, "", room));
             field = field.placeholder(range.unwrap_or_else(|| SEVERAL_SHORT.to_owned()));
         }

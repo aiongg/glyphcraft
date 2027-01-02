@@ -81,11 +81,13 @@ fn whole(several: Several, decimals: usize, unit: &str) -> String {
     }
 }
 
-/// `(480–620)`, or `(480–…)` where that doesn't fit, or `(…)`. No number is cut.
+/// `(40–60%)`, or `(40–60)` where that doesn't fit, or `(40–…)`, or `(…)`. No number is cut.
 fn fitted(several: Several, decimals: usize, unit: &str, fits: impl Fn(&str) -> bool) -> String {
-    let all = format!("({})", whole(several, decimals, unit));
-    if fits(&all) {
-        return all;
+    for unit in [unit, ""] {
+        let all = format!("({})", whole(several, decimals, unit));
+        if fits(&all) {
+            return all;
+        }
     }
     let (least, most) = ends(several, decimals);
     let apart = if several.least < 0.0 { " " } else { "" };
@@ -121,10 +123,12 @@ mod tests {
     /// without a number. A range is never read as a number that was typed.
     #[test]
     fn a_range_is_written_by_one_rule() {
-        let cases: [(&[f64], usize, &str, usize, &str); 11] = [
+        let cases: [(&[f64], usize, &str, usize, &str); 13] = [
             (&[620.0, 480.0, 500.0], 1, "", 99, "(480–620)"),
             (&[33.333, 66.666], 1, "", 99, "(33.3–66.7)"),
             (&[40.0, 60.0], 0, "%", 99, "(40–60%)"),
+            (&[40.0, 60.0], 0, "%", 7, "(40–60)"),
+            (&[40.0, 60.0], 0, "%", 6, "(40–…)"),
             (&[-20.0, 40.0], 1, "", 99, "(-20 – 40)"),
             (&[-20.0, -5.5], 1, "°", 99, "(-20 – -5.5°)"),
             (&[80.01, 80.04], 1, "", 99, "(80.01–80.04)"),

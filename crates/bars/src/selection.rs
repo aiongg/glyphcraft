@@ -65,7 +65,7 @@ use Field::{
     Nothing, Slant, Stays, Subtract, UnlinkAllNodes, Upright, W, X, Y,
 };
 
-const PLACE: &Group<Field> = &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::two(79.0, W, H), Column::tall(24.0, Lock)];
+const PLACE: &Group<Field> = &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::two(82.0, W, H), Column::tall(24.0, Lock)];
 const TURN: &Group<Field> = &[Column::two(75.0, Angle, Slant)];
 const FLIP: &Group<Field> = &[Column::two(24.0, FlipH, FlipV)];
 const ALIGN: &Group<Field> = &[Column::two(82.0, Across, Upright)];
@@ -74,7 +74,7 @@ const NAMED: [&Group<Field>; 5] = [PLACE, TURN, FLIP, ALIGN, &[Column::two(140.0
 
 /// The same for anchors alone, with the switch All Masters after their place.
 const ANCHOR_PLACE: &Group<Field> =
-    &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::tall(24.0, Every), Column::two(79.0, W, H), Column::tall(24.0, Lock)];
+    &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::tall(24.0, Every), Column::two(82.0, W, H), Column::tall(24.0, Lock)];
 const ANCHOR: [&Group<Field>; 5] = [ANCHOR_PLACE, TURN, FLIP, ALIGN, &[Column::two(140.0, Name, Nothing)]];
 const ANCHORS: [&Group<Field>; 4] = [ANCHOR_PLACE, TURN, FLIP, ALIGN];
 

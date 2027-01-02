@@ -55,8 +55,8 @@ const SPACING: &[(&str, [&str; 4])] = &[
 
 /// The columns of a line: its name, its height, its overshoot.
 const NAME: f32 = 108.0;
-const HEIGHT: f32 = 62.0;
-const ZONE: f32 = 52.0;
+const HEIGHT: f32 = 66.0;
+const ZONE: f32 = 66.0;
 const ROW: f32 = 28.0;
 fn rows_wide() -> f32 {
     NAME + HEIGHT + ZONE + 2.0 * gap::s()
@@ -65,7 +65,7 @@ fn rows_wide() -> f32 {
 const DRAWING: f32 = 180.0;
 /// The columns of a stem, and its drawing.
 const STEM_NAME: f32 = 140.0;
-const STEM_WIDTH: f32 = 64.0;
+const STEM_WIDTH: f32 = 66.0;
 fn stem_rows_wide() -> f32 {
     size::control() + STEM_NAME + STEM_WIDTH + size::control() + 3.0 * gap::s()
 }

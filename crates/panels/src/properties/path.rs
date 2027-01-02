@@ -8,7 +8,7 @@ use glyphcraft_kit::controls::{check, icon_button};
 use glyphcraft_kit::engine::model::nib::{self, Kind};
 use glyphcraft_kit::engine::model::node_width::{self, Pen};
 use glyphcraft_kit::engine::model::{Dimension, Family, Layer, Path, Shape, ShapeAttrs, width_points};
-use glyphcraft_kit::{Cx, Now, Ui, Value, json, size};
+use glyphcraft_kit::{Cx, Now, Ui, Value, gap, json, size};
 use glyphcraft_tools::node_facts::between_lines;
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
 use glyphcraft_widgets::fields::Num;
@@ -202,7 +202,9 @@ fn stroke(ui: &mut Ui, paths: &[&Path], whole: bool, last: &Widths, set: &dyn Fn
         }
         // Without a height of its own the pen is as high as it is wide.
         let (height, follows) = if height == Now::One(None) { (width, width.one().is_some()) } else { (height, false) };
-        if let Some(new) = field("Stroke Height", height).icon("heights").follows(follows).entered(ui, NUMBER) {
+        // Its icon takes a part of the width, and a range needs the whole.
+        let room = if height.several().is_some() { NUMBER + size::ICON + gap::xs() } else { NUMBER };
+        if let Some(new) = field("Stroke Height", height).icon("heights").follows(follows).entered(ui, room) {
             set("path.setStroke", json!({"height": new}));
         }
         add(ui);

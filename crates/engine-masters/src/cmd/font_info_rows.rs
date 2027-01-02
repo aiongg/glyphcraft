@@ -481,10 +481,11 @@ fn shared(mut values: impl Iterator<Item = f64>) -> Option<f64> {
     values.all(|v| v.to_bits() == first.to_bits()).then_some(first)
 }
 
-/// [`shared`], and how far apart the values are when they differ.
-fn told(values: impl Iterator<Item = f64> + Clone) -> (Option<f64>, Option<Several>) {
-    let value = shared(values.clone());
-    (value, if value.is_none() { Several::of(values.map(Some)) } else { None })
+/// [`shared`], and how far apart the values are when they differ. A target without a value counts as 0 in the first and as
+/// none in the second.
+fn told(values: impl Iterator<Item = Option<f64>> + Clone) -> (Option<f64>, Option<Several>) {
+    let value = shared(values.clone().map(Option::unwrap_or_default));
+    (value, if value.is_none() { Several::of(values) } else { None })
 }
 
 /// The coordinates of the targets on each axis. The Exports tab reads its static targets and shows
@@ -508,7 +509,7 @@ fn axes(font: &Font, scope: Scope, targets: &[usize]) -> Value {
         .take(MAX_SHOWN)
         .enumerate()
         .map(|(i, a)| {
-            let (value, range) = told(over.iter().filter_map(|t| location(*t)).map(|l| l.design(&font.axes, i)));
+            let (value, range) = told(over.iter().filter_map(|t| location(*t)).map(|l| Some(l.design(&font.axes, i))));
             json!({"name": a.name, "tag": a.tag, "value": value, "range": range, "mixed": value.is_none() && !over.is_empty()})
         })
         .collect()
@@ -525,9 +526,9 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
         .take(metric_limit)
         .enumerate()
         .map(|(at, def)| {
-            let value = |m: &&glyphcraft_model::Master| m.metric_values.on(def.id).copied().unwrap_or_default();
-            let (position, heights) = told(chosen.iter().map(|m| value(m).pos));
-            let (zone, zones) = told(chosen.iter().map(|m| value(m).over));
+            let value = |m: &&glyphcraft_model::Master| m.metric_values.on(def.id).copied();
+            let (position, heights) = told(chosen.iter().map(|m| Some(value(m)?.pos)));
+            let (zone, zones) = told(chosen.iter().map(|m| Some(value(m)?.over)));
             let angle = def.kind == metric::ITALIC_ANGLE;
             json!({
                 "index": at, "kind": def.kind, "name": def.name, "label": def.name.clone().unwrap_or_else(|| category_label(&def.kind).to_string()),
@@ -544,7 +545,7 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
         .take(stem_limit)
         .enumerate()
         .map(|(at, def)| {
-            let (value, range) = told(chosen.iter().map(|m| m.stem_values.on(def.id).copied().unwrap_or_default()));
+            let (value, range) = told(chosen.iter().map(|m| m.stem_values.on(def.id).copied()));
             json!({"index": at, "name": def.name, "horizontal": def.horizontal, "scope": def.filter.clone().unwrap_or_default(), "value": value, "range": range, "mixed": value.is_none()})
         })
         .collect();
@@ -554,7 +555,7 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
         .take(MAX_SHOWN)
         .enumerate()
         .map(|(at, n)| {
-            let (value, range) = told(chosen.iter().map(|m| m.number_values.on(n.id).copied().unwrap_or_default()));
+            let (value, range) = told(chosen.iter().map(|m| m.number_values.on(n.id).copied()));
             json!({"index": at, "name": n.name, "value": value, "range": range, "mixed": value.is_none()})
         })
         .collect();
