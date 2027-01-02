@@ -67,8 +67,8 @@ struct Running {
 /// The letter in view, traced with the numbers of the window.
 #[derive(Default)]
 pub struct Trial {
-    bench: Arc<Bench>,
-    store: Rc<RefCell<Option<Arc<dyn AssetStore>>>>,
+    /// The files of the font, and what was read and drawn of it.
+    at_hand: Rc<RefCell<Option<(Arc<dyn AssetStore>, Arc<Bench>)>>>,
     /// One at a time; what was asked for meanwhile comes after it.
     running: Option<Running>,
     /// What `seen` is the answer to.
@@ -174,10 +174,18 @@ impl Trial {
         if self.answered.as_ref() == Some(&ask) {
             return;
         }
-        let Some(store) = self.store.borrow().clone() else {
-            let store = Rc::clone(&self.store);
+        let Some((store, bench)) = self.at_hand.borrow().clone() else {
+            let at_hand = Rc::clone(&self.at_hand);
             cx.look(move |session, _, _| {
-                *store.borrow_mut() = Some(session.assets());
+                let store = session.assets();
+                let Ok(doc) = session.doc_mut() else { return None };
+                let kept = doc.ext::<OnBench>().map(|kept| Arc::clone(&kept.0));
+                let bench = kept.unwrap_or_else(|| {
+                    let new = Arc::<Bench>::default();
+                    doc.set_ext(OnBench(Arc::clone(&new)));
+                    new
+                });
+                *at_hand.borrow_mut() = Some((store, bench));
                 None
             });
             ui.ctx().request_repaint();
@@ -186,7 +194,7 @@ impl Trial {
         let (send, made) = channel();
         let token = work::Token::new();
         self.running = Some(Running { ask: ask.clone(), token: Arc::clone(&token), made, since: Instant::now() });
-        let (font, bench) = (Arc::clone(font), Arc::clone(&self.bench));
+        let font = Arc::clone(font);
         let (ctx, viewport) = (ui.ctx().clone(), ui.ctx().viewport_id());
         beside(move || {
             let seen = catch_panic_in(NAME, || work::with(token, None, || trace(&font, store.as_ref(), &bench, &ask)));
@@ -228,8 +236,12 @@ impl Trial {
         self.running.is_none() && self.answered.is_some()
     }
 
-    pub fn bench(&self) -> Arc<Bench> {
-        Arc::clone(&self.bench)
+    /// The window closes.
+    pub fn rest(&self) {
+        self.stop();
+        if let Some((_, bench)) = self.at_hand.borrow().as_ref() {
+            bench.rest();
+        }
     }
 
     /// Why the letter in view gives no outline.
@@ -253,7 +265,7 @@ impl Trial {
     }
 
     /// Stops what is being worked out.
-    pub fn stop(&self) {
+    fn stop(&self) {
         if let Some(running) = &self.running {
             running.token.cancel();
         }
@@ -323,7 +335,7 @@ impl Trial {
 
 /// Runs `change` beside the window, as one step of Undo. Of Trace Image alone each master is a command of its own, so that one
 /// whose scan is missing is left out and the others are traced.
-pub fn go(cx: &Cx<'_>, bench: Arc<Bench>, ran: Vec<Step>, change: Value, about: &About, before: Arc<Font>) {
+pub fn go(cx: &Cx<'_>, ran: Vec<Step>, change: Value, about: &About, before: Arc<Font>) {
     let batches: Vec<Value> = match change.get("steps").and_then(Value::as_array).filter(|_| ran.len() == 1) {
         Some(steps) => {
             steps.iter().map(|step| json!({"label": change.get("label"), "steps": [step], "everyMaster": change.get("everyMaster")})).collect()
@@ -331,9 +343,15 @@ pub fn go(cx: &Cx<'_>, bench: Arc<Bench>, ran: Vec<Step>, change: Value, about: 
         None => vec![change],
     };
     let run = move |session: &mut BaseSession| {
-        session.doc_mut()?.set_ext(OnBench(bench));
+        // Rerun opens no window that would have made one.
+        let doc = session.doc_mut()?;
+        if doc.ext::<OnBench>().is_none() {
+            doc.set_ext(OnBench(Arc::default()));
+        }
         let done = run(session, &batches);
-        session.doc_mut()?.remove_ext::<OnBench>();
+        if let Some(bench) = session.doc()?.ext::<OnBench>() {
+            bench.0.rest();
+        }
         done
     };
     let (letters, layer) = (about.letters.clone(), about.layer.clone());

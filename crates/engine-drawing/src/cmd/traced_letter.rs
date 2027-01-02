@@ -9,8 +9,8 @@
 //! With the numbers that were kept this gives the outline Trace Pages made. A letter that is no average is traced from the image where
 //! its page is missing, or where its mask or an adjustment is another one than Trace Pages gave it.
 //!
-//! Reading pages takes long and tracing does not, so a [`Bench`] holds what was read and drawn. The numbers are units of the font
-//! either way.
+//! Reading pages takes long and tracing does not, so a [`Bench`] holds what was read and drawn while the font is open. It counts as
+//! long as the pages, the work on them and their files are the same. The numbers are units of the font either way.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
@@ -49,6 +49,8 @@ const SAME_PLACE: f64 = 1e-5;
 const SAME_PIXEL: f64 = 1.0;
 /// Most bytes of the pictures a [`Bench`] holds.
 const MOST_HELD: usize = 256 << 20;
+/// Most pixels of the pages, and bytes of the pictures, that a [`Bench`] holds while no window needs them.
+const MOST_RESTING: usize = 64 << 20;
 /// How often a wait for pages looks whether it is still wanted.
 const WAIT: Duration = Duration::from_millis(20);
 /// Ink from which on a pixel counts for the middle of a letter.
@@ -160,7 +162,7 @@ pub struct Bench {
     letters: Mutex<HashMap<(String, String, bool), Held>>,
 }
 
-/// The [`Bench`] of a window, kept with the document while the command runs.
+/// The [`Bench`] of a document, kept with it from the first window on.
 pub struct Shared(pub Arc<Bench>);
 
 struct Held {
@@ -173,6 +175,8 @@ struct Held {
 #[derive(Clone, PartialEq)]
 struct Basis {
     image: Image,
+    /// The version of its file.
+    file: Option<u64>,
     steps: Vec<Step>,
     cap_height: f64,
     grid: f64,
@@ -180,19 +184,39 @@ struct Basis {
     page: Option<(ReadAs, Option<At>)>,
 }
 
-/// A page with the work on it, compared only by what it is read with.
+/// A page with the work on it and the version of its file, compared only by what its letters are drawn with.
 #[derive(Clone)]
-struct ReadAs(KeptPage);
+struct ReadAs(KeptPage, Option<u64>);
+
+impl ReadAs {
+    fn of(source: &Source<'_>, master: &str, page: KeptPage) -> ReadAs {
+        let version = version_of(source, master, &page.file);
+        ReadAs(page, version)
+    }
+}
+
+fn version_of(source: &Source<'_>, master: &str, file: &str) -> Option<u64> {
+    source.store.version(&source.store.on_layer(master, file))
+}
+
+/// How far handwriting is tidied: all letters, and those that differ from them.
+fn tidied(work: &PageWork) -> (Option<f64>, Vec<(&str, Option<At>, Option<f64>)>) {
+    let all = work.outlines.all.tidy;
+    let own = work.outlines.own.iter().filter_map(|own| Some((own.name.as_str(), own.example, own.numbers.as_ref()?.tidy)));
+    (all, own.filter(|(.., tidy)| *tidy != all).collect())
+}
 
 impl PartialEq for ReadAs {
     fn eq(&self, other: &ReadAs) -> bool {
         let (a, b): (&PageWork, &PageWork) = (&self.0.work, &other.0.work);
-        self.0.is_same(&other.0)
+        self.1 == other.1
+            && self.0.is_same(&other.0)
             && self.0.set == other.0.set
             && (Arc::ptr_eq(&self.0.work, &other.0.work)
                 || (a.kind, &a.script, &a.sum, a.angle, a.invert) == (b.kind, &b.script, &b.sum, b.angle, b.invert)
                     && (a.threshold, a.smallest_dot) == (b.threshold, b.smallest_dot)
-                    && (&a.lines, &a.changes, &a.letters) == (&b.lines, &b.changes, &b.letters))
+                    && (&a.lines, &a.changes, &a.letters) == (&b.lines, &b.changes, &b.letters)
+                    && tidied(a) == tidied(b))
     }
 }
 
@@ -515,6 +539,25 @@ fn called(file: &str) -> &str {
 }
 
 impl Bench {
+    /// Lets go of what is large, when no window needs it any more.
+    pub fn rest(&self) {
+        self.pages.clear();
+        let size = |read: &Read| {
+            let sizes = read.pages.iter().filter_map(|(_, scan, _)| read.reading.size((*scan)?));
+            sizes.map(|(width, height)| width as usize * height as usize).sum::<usize>()
+        };
+        // A thread that still reads was told to stop, and keeps nothing then.
+        if let Ok(mut read) = self.read.try_lock()
+            && read.as_ref().is_some_and(|read| size(read) > MOST_RESTING)
+        {
+            *read = None;
+        }
+        let mut letters = hold(&self.letters);
+        if letters.values().map(|held| held.inked.picture.ink().len()).sum::<usize>() > MOST_RESTING {
+            letters.clear();
+        }
+    }
+
     /// The pages that were read. Another thread can be reading them at the moment: a cancel ends the wait.
     fn held(&self) -> Tried<MutexGuard<'_, Option<Arc<Read>>>> {
         loop {
@@ -533,7 +576,7 @@ impl Bench {
     /// that of the letter, or when one called `name` can be on it.
     fn seat(&self, source: &Source<'_>, master: &str, on: &OnPage, name: Option<&str>) -> Tried<Seat> {
         let read = self.read(source, master, &on.page, name)?;
-        let here = ReadAs(on.page.clone());
+        let here = ReadAs::of(source, master, on.page.clone());
         let (scan, unit) = read.pages.iter().find(|(page, ..)| *page == here).and_then(|(_, scan, unit)| Some(((*scan)?, *unit))).ok_or_else(lost)?;
         let (Some(size), Some(page), Some(at)) = (read.reading.size(scan), read.reading.page(scan), on.at) else { return Err(lost()) };
         let at = page.from_scan(page_work::place(at, size));
@@ -545,8 +588,9 @@ impl Bench {
         let needs = |one: &ReadAs| one.0.is_same(page) || name.is_some_and(|name| mentions(&one.0.work, name));
         // The sizes of the letters and the pen are those of the whole book.
         let beside = |one: &KeptPage| one.is_same(page) || page.set.is_some() && one.set == page.set && page_work::kind_of(&one.work) == kind;
-        let mut every: Vec<ReadAs> = kept_pages::all(source.font).into_iter().map(|(one, _)| one).filter(beside).map(ReadAs).collect();
-        every.sort_by(|ReadAs(a), ReadAs(b)| (&a.file, a.page).cmp(&(&b.file, b.page)));
+        let pages = kept_pages::all(source.font).into_iter().map(|(one, _)| one).filter(beside);
+        let mut every: Vec<ReadAs> = pages.map(|one| ReadAs::of(source, master, one)).collect();
+        every.sort_by(|ReadAs(a, _), ReadAs(b, _)| (&a.file, a.page).cmp(&(&b.file, b.page)));
         let bytes_of = |one: &ReadAs| {
             let file = &one.0.file;
             source.store.read(&source.store.on_layer(master, file)).map_err(|e| unreadable(format!("{}: {e}", called(file))))
@@ -595,7 +639,7 @@ impl Bench {
         }
         let mut pages = Vec::with_capacity(all.len());
         for (one, bytes) in all {
-            let ReadAs(KeptPage { file, page: number, work, .. }) = &one;
+            let ReadAs(KeptPage { file, page: number, work, .. }, _) = &one;
             let lost = |why: String| Untraced::Unreadable(format!("{}: {why}", called(file)));
             let decoded = super::image::decode_page(&bytes, *number, MAX_PIXELS).map_err(lost)?;
             let picture = trace_pages::ink_of(&decoded.image).map_err(lost)?;
@@ -612,7 +656,7 @@ impl Bench {
             pages.push((one, scan, decoded.units_per_pixel));
         }
         // A page that was read later can have given the letters of an earlier one other names.
-        for (ReadAs(page), scan, _) in &pages {
+        for (ReadAs(page, _), scan, _) in &pages {
             if let Some((scan, size)) = scan.and_then(|scan| Some((scan, reading.size(scan)?))) {
                 reading.name_as(scan, &page_work::before(&page.work, size), cancel);
             }
@@ -731,10 +775,11 @@ pub fn trace(source: &Source<'_>, glyph: &Glyph, layer: &Layer, picture: &Layer,
         let from_page = on.as_ref().filter(|_| average || wanted.kept && wanted.average.is_none());
         let basis = Basis {
             image: image.clone(),
+            file: image.path.as_deref().and_then(|file| version_of(source, &layer.master, file)),
             steps: scan_view::steps(font, image),
             cap_height: cap_height(font, &layer.master),
             grid: grid(font),
-            page: from_page.map(|on| (ReadAs(on.page.clone()), on.at)),
+            page: from_page.map(|on| (ReadAs::of(source, &layer.master, on.page.clone()), on.at)),
         };
         let key = (glyph.name.clone(), layer.id.clone(), average);
         let step = basis.grid;

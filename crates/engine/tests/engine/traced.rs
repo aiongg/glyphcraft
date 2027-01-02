@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_compile::{Options, compile_ttf};
-use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, Shape};
+use glyphcraft_engine::{Session, traced_letter};
 use glyphcraft_engine_base::scan_view;
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, to_png};
@@ -367,7 +367,7 @@ fn a_letter_traced_again_stays_on_its_scan_and_its_numbers_go_to_its_page() {
 }
 
 /// If this breaks, tracing a letter again with nothing changed gives another outline than the one Trace Pages made: the average of other
-/// prints, a neighbour's ink, or handwriting that is not tidied.
+/// prints, a neighbour's ink, or handwriting that is not tidied; or a scan that was replaced is traced as it was.
 #[test]
 fn a_letter_traced_again_with_nothing_changed_is_the_same() {
     let outlines = |s: &Session| -> Vec<(String, Vec<String>)> {
@@ -389,9 +389,17 @@ fn a_letter_traced_again_with_nothing_changed_is_the_same() {
         let was = outlines(&s);
         assert!(was.len() > 4, "{kind}: {was:?}");
         let glyphs: Vec<&String> = was.iter().map(|(name, _)| name).collect();
-        let answer = run(&mut s, "glyph.autotraceImage", json!({"glyphs": glyphs, "keptNumbers": true, "existing": "replace"}));
-        assert_eq!(answer["skipped"], json!([]), "{kind}");
-        assert_eq!(outlines(&s), was, "{kind}");
+        let again = json!({"glyphs": glyphs, "keptNumbers": true, "existing": "replace"});
+        s.doc_mut().unwrap().set_ext(traced_letter::Shared(Arc::default()));
+        for from in ["the file", "what was read before"] {
+            let answer = run(&mut s, "glyph.autotraceImage", again.clone());
+            assert_eq!(answer["skipped"], json!([]), "{kind}, from {from}");
+            assert_eq!(outlines(&s), was, "{kind}, from {from}");
+        }
+        // What was read before no longer counts when the file is another one.
+        std::fs::write(&file, to_png(&Rgba8 { width: 20, height: 20, pixels: vec![255; 1600] }).unwrap()).unwrap();
+        let blank = s.execute("glyph.autotraceImage", &again);
+        assert!(blank.as_ref().map_or(true, |answer| answer["skipped"].as_array().unwrap().len() == was.len()), "{kind}: {blank:?}");
     }
 }
 

@@ -27,6 +27,9 @@ const MOST_OF_WIDTH: f64 = 0.8;
 /// only touch leave a notch.
 const OVERLAP: f64 = 0.03;
 
+/// The height at which letters meet is a whole number of these shares of the x-height, so that one more example doesn't change every letter.
+const HEIGHT_STEPS: f64 = 50.0;
+
 /// The height at which the letters taken meet, over the baseline in x-heights: the middle one of all cuts.
 pub fn height(reading: &Reading, choices: &[Choice], cancel: &dyn Fn() -> bool) -> Result<Option<f64>, Error> {
     let mut all = Vec::new();
@@ -40,7 +43,7 @@ pub fn height(reading: &Reading, choices: &[Choice], cancel: &dyn Fn() -> bool) 
     }
     all.retain(|height: &f64| height.is_finite());
     all.sort_by(f64::total_cmp);
-    Ok(all.get(all.len() / 2).copied())
+    Ok(all.get(all.len() / 2).map(|height| (height * HEIGHT_STEPS).round() / HEIGHT_STEPS))
 }
 
 /// `drawn` with both cuts at `height` (in x-heights) and the ink near them bent there.

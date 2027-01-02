@@ -62,25 +62,32 @@ impl Unread {
     }
 }
 
-/// Reads scans, and keeps the last one: a page is large, and many letters lie on it. Work on several letters goes page by page.
+/// Reads scans, and keeps the last one while its file stays as it is: a page is large, and many letters lie on it. Work on several
+/// letters goes page by page.
 #[derive(Default)]
-pub struct Pages(Mutex<Option<(String, u32, Opened)>>);
+pub struct Pages(Mutex<Option<(Named, Opened)>>);
+
+/// A file as the store names it, its version there, and the page.
+type Named = (String, Option<u64>, u32);
 
 impl Pages {
     /// Page `page`, from 1, of `file` as the store names it ([`AssetStore::on_layer`]).
     pub fn open(&self, store: &dyn AssetStore, file: &str, page: u32) -> std::result::Result<Opened, Unread> {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((name, at, opened)) = held.as_ref()
-            && name == file
-            && *at == page
-        {
+        let named = (file.to_owned(), store.version(file), page);
+        if let Some((_, opened)) = held.as_ref().filter(|(name, _)| *name == named) {
             return Ok(opened.clone());
         }
         // Two of them do not fit into memory side by side.
         *held = None;
         let opened = read(store, file, page)?;
-        *held = Some((file.to_owned(), page, opened.clone()));
+        *held = Some((named, opened.clone()));
         Ok(opened)
+    }
+
+    /// Lets go of the page.
+    pub fn clear(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 

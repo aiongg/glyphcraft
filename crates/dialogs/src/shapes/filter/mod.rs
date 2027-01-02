@@ -21,7 +21,6 @@ use glyphcraft_kit::engine::cmd::filter::corners_alike;
 use glyphcraft_kit::engine::dialog::filters::first_values;
 use glyphcraft_kit::engine::interp_cache::{InterpCache, SessionInterpExt as _};
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
-use glyphcraft_kit::engine::traced_letter::Shared as OnBench;
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::state::Drawing;
 use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
@@ -352,11 +351,7 @@ impl FilterWindow {
             let same = if add { [0.0, 0.0] } else { now.map_or([0.0, 0.0], |(thick, thin)| [thick, thin]) };
             (weights, same)
         });
-        let bench = self.steps.iter().any(|step| step.kind == Kind::Trace).then(|| self.trial.bench());
         cx.work(move |session, _, _| {
-            if let (Some(bench), Ok(doc)) = (bench, session.doc_mut()) {
-                doc.set_ext(OnBench(bench));
-            }
             let read = |session: &mut Session, weights: Option<Weights>| {
                 let change = weights.map_or_else(|| change.clone(), |weights| with_weights(&change, weights));
                 let answer = show(session, name, &change)?;
@@ -378,9 +373,6 @@ impl FilterWindow {
                 Err(e) => session.cancel().and_then(|()| session.begin(name)).and(Err(e)),
             };
             shown.borrow_mut().outcome = outcome.unwrap_or_else(|e| Outcome { refused: Some(reason(&plain(&e))), ..Outcome::default() });
-            if let Ok(doc) = session.doc_mut() {
-                doc.remove_ext::<OnBench>();
-            }
             None
         });
     }
@@ -392,7 +384,7 @@ impl FilterWindow {
             self.trial.lay(cx, doc.id, false);
             self.remember();
             let change = self.change(about, &doc.font, usize::MAX);
-            trace::go(cx, self.trial.bench(), self.steps.clone(), change, about, Arc::clone(&doc.font));
+            trace::go(cx, self.steps.clone(), change, about, Arc::clone(&doc.font));
             return;
         }
         let (Some(about), Some(before)) = (&self.about, self.shown.borrow().before.clone()) else { return };
@@ -636,7 +628,7 @@ impl FilterWindow {
     /// Puts the letters back, and what was selected in the open one.
     fn give_up(&mut self, cx: &Cx<'_>) {
         let Some(about) = self.about.take() else { return };
-        self.trial.stop();
+        self.trial.rest();
         self.trial.lay(cx, about.doc, false);
         cx.work(move |session, desk, stand| {
             if session.interaction().is_some()

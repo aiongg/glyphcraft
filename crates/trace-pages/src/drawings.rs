@@ -25,10 +25,6 @@ use crate::work::{State, beside};
 
 /// Most degrees between the directions into and out of a node for it to be smooth: handles lie on whole units.
 const SMOOTH: f64 = 3.0;
-/// The pen is taken in steps of this share of the type height, so that one more example doesn't change every letter.
-const PEN_STEPS: f64 = 500.0;
-/// The height at which joined letters meet, in steps of this share of the x-height, for the same reason.
-const MEET_STEPS: f64 = 50.0;
 
 /// What all letters of a handwriting have in common; nothing for print.
 #[derive(Clone, Copy, Default)]
@@ -165,9 +161,7 @@ impl Drawings {
             self.running.remove(&task);
             match (task, made) {
                 (Task::Hand, made) => {
-                    let hand = if let Some(Made::Hand(hand)) = made { hand } else { Hand::default() };
-                    let pen = hand.pen.map(|pen| (pen * PEN_STEPS).round().max(1.0) / PEN_STEPS);
-                    self.hand = Some((key, Hand { pen, meet: hand.meet.map(|height| (height * MEET_STEPS).round() / MEET_STEPS) }));
+                    self.hand = Some((key, if let Some(Made::Hand(hand)) = made { hand } else { Hand::default() }));
                 }
                 (Task::Rooms, made) => self.rooms = Some((key, if let Some(Made::Rooms(rooms)) = made { Some(rooms) } else { None })),
                 (Task::Pictures(name), made) => {
