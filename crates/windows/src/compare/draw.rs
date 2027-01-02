@@ -2,7 +2,7 @@
 
 use egui::{Align2, Color32, FontId, Painter, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::letters::fill;
-use glyphcraft_kit::{Look, size, unsorted};
+use glyphcraft_kit::{Label, Look, size};
 use kurbo::Shape as _;
 
 use super::data::{ANCHORS, GlyphRow, Made, anchors_of};
@@ -121,10 +121,10 @@ pub fn missing(painter: &Painter, rect: Rect, color: Color32) {
 }
 
 /// The button with an arrow to the left or right, at `rect`; `tip` names it.
-pub fn arrow(ui: &mut Ui, id: egui::Id, rect: Rect, to_right: bool, tip: &str) -> Response {
+pub fn arrow(ui: &mut Ui, id: egui::Id, rect: Rect, to_right: bool, tip: &Label<'_>) -> Response {
     let look = Look::of(ui);
     let response = ui.interact(rect, id, Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip.shown()));
     let ground = if response.hovered() { look.hover } else { look.paper };
     let edge = if response.has_focus() { Stroke::new(2.0, look.hold) } else { Stroke::new(1.0, look.edge) };
     ui.painter().rect(rect, size::RADIUS - 1.0, ground, edge, StrokeKind::Inside);
@@ -134,10 +134,10 @@ pub fn arrow(ui: &mut Ui, id: egui::Id, rect: Rect, to_right: bool, tip: &str) -
     let ink = Stroke::new(1.4, look.text);
     ui.painter().line_segment([middle - vec2(5.0 * way, 0.0), tip_at], ink);
     ui.painter().line(vec![tip_at + vec2(-3.5 * way, -3.5), tip_at, tip_at + vec2(-3.5 * way, 3.5)], ink);
-    response.on_hover_text(tip)
+    response.on_hover_text(tip.shown())
 }
 
-/// A line of words, cut where it doesn't fit, with all of it under the pointer when it is long.
-pub fn line(ui: &Ui, rect: Rect, words: &str, color: Color32) {
-    glyphcraft_kit::controls::words_in(ui, rect, unsorted(words), FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
+/// A line of words, cut where it doesn't fit.
+pub fn line<'l>(ui: &Ui, rect: Rect, words: impl Into<Label<'l>>, color: Color32) {
+    glyphcraft_kit::controls::words_in(ui, rect, words, FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
 }

@@ -9,7 +9,7 @@ use egui::{Align2, Color32, Event, FontId, Key, Rect, Response, Role, ScrollArea
 use glyphcraft_kit::controls::{Face, button_if, icon_button, text_or, words, words_as_in, words_in};
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::engine::settings::{COLOR_LABELS, LABEL_NAMES, MAX_NAME_CHARS};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Value, Way, fill, gap, json, ours, size, t};
 use glyphcraft_widgets::color_pick::{fitted, hex, parse};
 use glyphcraft_widgets::glyph_cell::label_color;
 
@@ -82,7 +82,8 @@ impl Colors {
         // Return closes it. From what the window system sent: a field of the picker takes the key out of the events.
         let entered = ui.input(|input| input.raw.events.iter().any(|event| matches!(event, Event::Key { key: Key::Enter, pressed: true, .. })));
         let mut open = true;
-        let popover = ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(clear)).anchor(swatch, Bind::bound(&mut open));
+        let popover =
+            ColorPopover::new(t("Change Color"), Bind::given(now)).picker(|picker| picker.alpha(clear)).anchor(swatch, Bind::bound(&mut open));
         let shown = fitted(ui, swatch, popover).show(ui);
         for event in shown.events.iter() {
             let Some(picked) = event.value().copied() else { continue };
@@ -149,7 +150,7 @@ impl Colors {
             let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0 + size::row(ROW) * rows as f32), Sense::hover());
             for (side, part) in stems.chunks(rows.max(1)).enumerate() {
                 let min = whole.min + vec2(side as f32 * (half + between), 0.0);
-                let rect = Rect::from_min_size(min, vec2(half, whole.height()));
+                let rect = Way::of(whole).rect(Rect::from_min_size(min, vec2(half, whole.height())));
                 let mut list = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("colors", side)));
                 self.half(&mut list, cx, rect, part, (&colors, &inks));
             }
@@ -173,13 +174,14 @@ impl Colors {
         let wide = (ui.available_width() - gap::l()) / 2.0;
         let high = (wide * 0.6).clamp(100.0, 220.0);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0 + high), Sense::hover());
+        let way = Way::of(rect);
         for (at, (name, ink)) in ["Light", "Dark"].into_iter().zip(inks).enumerate() {
             let left = rect.left() + at as f32 * (wide + gap::l());
-            let title = Rect::from_min_size(pos2(left, rect.top()), vec2(wide, 20.0));
-            words_as_in(ui, title, unsorted(name), Face::Bold, size::WORDS, look.text, Align2::CENTER_CENTER);
-            let canvas = Rect::from_min_size(pos2(left, rect.top() + 24.0), vec2(wide, high));
+            let title = way.rect(Rect::from_min_size(pos2(left, rect.top()), vec2(wide, 20.0)));
+            words_as_in(ui, title, name, Face::Bold, size::WORDS, look.text, Align2::CENTER_CENTER);
+            let canvas = way.rect(Rect::from_min_size(pos2(left, rect.top() + 24.0), vec2(wide, high)));
             let response = ui.interact(canvas, ui.scope_id().with(("canvas", at)), Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("{name} canvas")));
+            response.widget_info(|| WidgetInfo::labeled(Role::Image, true, fill!("{name} canvas", name = Label::from(name)).shown()));
             ui.painter().rect_filled(canvas, 7.0, ink.canvas);
             sample::paint(ui, cx, &mut self.sample, canvas, ink);
             ui.painter().rect_stroke(canvas, 7.0, look.rule(), StrokeKind::Inside);
@@ -189,13 +191,16 @@ impl Colors {
     /// A half of the list: a column Light and a column Dark with a square swatch per color, the name, and the arrow that
     /// takes back what was changed.
     fn half(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, stems: &[(String, String)], (colors, inks): (&[&Value], &[Ink; 2])) {
-        let look = Look::of(ui);
+        let (look, way) = (Look::of(ui), Way::of(rect));
+        let small = |words: &str| ui.painter().layout_no_wrap(words.to_owned(), FontId::proportional(size::SMALL), look.quiet).size().x.ceil();
+        let wide = small(t("Light")).max(small(t("Dark"))).max(COLUMN);
         for (at, name) in ["Light", "Dark"].into_iter().enumerate() {
-            let head = Rect::from_min_size(rect.min + vec2(at as f32 * (COLUMN + 6.0), 0.0), vec2(COLUMN, 25.0));
-            words_in(ui, head, unsorted(name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
+            let head = Rect::from_min_size(rect.min + vec2(at as f32 * (wide + 6.0), 0.0), vec2(wide, 25.0));
+            words_in(ui, way.rect(head), name, FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
         }
         ui.painter().hline(rect.x_range(), rect.top() + 25.5, look.rule());
         for (at, (stem, name)) in stems.iter().enumerate() {
+            let name = ours(name);
             let row = Rect::from_min_size(rect.min + vec2(0.0, 26.0 + size::row(ROW) * at as f32), vec2(rect.width(), size::row(ROW)));
             ui.painter().hline(row.x_range(), row.bottom() - 0.5, look.rule());
             let mut changed = Vec::new();
@@ -205,26 +210,27 @@ impl Colors {
                 if one.get("isSet").and_then(Value::as_bool) == Some(true) {
                     changed.push(id.clone());
                 }
-                let cell = Rect::from_min_size(row.min + vec2(side as f32 * (COLUMN + 6.0), 0.0), vec2(COLUMN, size::row(ROW)));
-                let square = Rect::from_center_size(cell.center(), vec2(SWATCH, SWATCH));
+                let cell = Rect::from_min_size(row.min + vec2(side as f32 * (wide + 6.0), 0.0), vec2(wide, size::row(ROW)));
+                let square = Rect::from_center_size(way.pos(cell.center()), vec2(SWATCH, SWATCH));
                 let response = ui.interact(square.expand(4.0), ui.scope_id().with(&id), Sense::click());
-                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}, {column}")));
+                let whole = format!("{name}, {}", t(column));
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &whole));
                 // What lets light through stands on the canvas of its mode.
                 let ground = inks.get(side).map_or(look.paper, |ink| ink.canvas);
                 ui.painter().rect_filled(square, 4.0, ground);
                 ui.painter().rect_filled(square, 4.0, self.now(&id, text(one, "value")));
                 ui.painter().rect_stroke(square, 4.0, look.rule(), StrokeKind::Inside);
-                let response = response.on_hover_text(format!("{name}, {column}"));
+                let response = response.on_hover_text(whole);
                 self.pick_at(ui, cx, &id, text(one, "value"), true, &response);
             }
-            let left = row.left() + 2.0 * (COLUMN + 6.0);
+            let left = row.left() + 2.0 * (wide + 6.0);
             let label = Rect::from_min_max(pos2(left, row.top()), pos2(row.right() - size::control(), row.bottom()));
-            words(ui, label, unsorted(name), look.text);
+            words(ui, way.rect(label), &name, look.text);
             if !changed.is_empty() {
                 let place = Rect::from_min_max(pos2(label.right(), row.top()), row.max);
-                let mut back = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("back", stem)));
+                let mut back = ui.new_child(UiBuilder::new().max_rect(way.rect(place)).id_salt(("back", stem)));
                 back.add_space((size::row(ROW) - size::control()) / 2.0);
-                if icon_button(&mut back, "reset", glyphcraft_kit::fill!("Reset {name}", name), true) {
+                if icon_button(&mut back, "reset", fill!("Reset {name}", name), true) {
                     self.leave();
                     for id in changed {
                         set(cx, id, Value::Null);
@@ -247,14 +253,15 @@ fn labels(ui: &mut Ui, cx: &Cx<'_>, all: &[Value]) {
     let column = (ui.available_width() - 2.0 * between) / 3.0;
     let high = size::control() + gap::s();
     let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0 * high), Sense::hover());
+    let way = Way::of(whole);
     for (at, (color, id)) in (0u8..).zip(COLOR_LABELS.into_iter().zip(LABEL_NAMES)) {
         let place = vec2(f32::from(at / 4) * (column + between), f32::from(at % 4) * high);
         let cell = Rect::from_min_size(whole.min + place, vec2(column, size::control()));
-        ui.painter().circle_filled(pos2(cell.left() + 9.0, cell.center().y), 9.0, label_color(ColorLabel::Index(at)));
-        let room = Rect::from_min_max(pos2(cell.left() + 18.0 + gap::m(), cell.top()), cell.max);
+        ui.painter().circle_filled(way.pos(pos2(cell.left() + 9.0, cell.center().y)), 9.0, label_color(ColorLabel::Index(at)));
+        let room = way.rect(Rect::from_min_max(pos2(cell.left() + 18.0 + gap::m(), cell.top()), cell.max));
         let value = all.iter().find(|one| text(one, "id") == id).map_or("", |one| text(one, "value"));
         let mut field = ui.new_child(UiBuilder::new().max_rect(room).id_salt(id));
-        if let Some(name) = text_or(&mut field, glyphcraft_kit::fill!("{color} Label", color), value, unsorted(color), MAX_NAME_CHARS, room.width()) {
+        if let Some(name) = text_or(&mut field, fill!("{color} Label", color = Label::from(color)), value, color, MAX_NAME_CHARS, room.width()) {
             set(cx, id, json!(name));
         }
     }

@@ -6,9 +6,9 @@ use std::collections::{BTreeSet, HashSet};
 use egui::{Align2, FontId, Key, Modifiers, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{Face, fresh, icon_button, words_as, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::{Label, Look, Way, fill, gap, own, size, t, way};
 
-use crate::draw::{Pen, under};
+use crate::draw::{Pen, under, wide};
 use crate::model::Member;
 
 pub const HEAD: f32 = 38.0;
@@ -41,30 +41,43 @@ impl Column {
     }
 
     /// The heading of a column with its count and buttons.
-    pub fn head(ui: &mut Ui, rect: Rect, title: &str, count: usize, can_remove: bool) -> (bool, bool) {
+    pub fn head(ui: &mut Ui, rect: Rect, title: &'static str, count: usize, can_remove: bool) -> (bool, bool) {
         let look = Look::of(ui);
         under(ui, rect);
         let inner = rect.shrink2(vec2(gap::m(), 0.0));
-        words_as(ui, inner, unsorted(title), Face::Bold, look.text);
-        let wide = ui.painter().layout_no_wrap(title.to_owned(), FontId::proportional(size::WORDS), look.text).size().x;
-        let count_at = inner.with_min_x(inner.left() + wide + gap::m());
-        words_in(ui, count_at, unsorted(&count.to_string()), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+        let way = Way::of(inner);
+        words_as(ui, inner, title, Face::Bold, look.text);
+        let count_at = inner.with_min_x(inner.left() + wide(ui, t(title)) + gap::m());
+        words_in(ui, way.rect(count_at), own(count.to_string()), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
         let buttons =
             Rect::from_min_max(pos2(inner.right() - 2.0 * size::control() - gap::xs(), inner.center().y - size::control() / 2.0), inner.max);
         let (mut add, mut remove) = (false, false);
-        ui.scope_builder(UiBuilder::new().max_rect(buttons.with_max_y(inner.center().y + size::control() / 2.0)), |ui| {
+        let buttons = way.rect(buttons.with_max_y(inner.center().y + size::control() / 2.0));
+        ui.scope_builder(UiBuilder::new().max_rect(buttons), |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap::xs();
-                add = icon_button(ui, "plus", glyphcraft_kit::fill!("Add to {title}", title), true) && fresh(ui);
-                remove = icon_button(ui, "minus", glyphcraft_kit::fill!("Take out of {title}", title), can_remove) && fresh(ui);
+                add = icon_button(ui, "plus", fill!("Add to {title}", title = Label::from(title)), true) && fresh(ui);
+                remove = icon_button(ui, "minus", fill!("Take out of {title}", title = Label::from(title)), can_remove) && fresh(ui);
             });
         });
         (add, remove)
     }
 
-    /// `rtl`: the glyphs run from the right. `taken`: glyphs an earlier rule takes, which are pale.
-    pub fn show(&mut self, ui: &mut Ui, rect: Rect, title: &str, members: &[Member], taken: &[String], rtl: bool, pen: Pen<'_>) -> Option<Did> {
+    /// `rtl`: the glyphs run from the right, which they also do where the window is read that way. `taken`: glyphs an earlier
+    /// rule takes, which are pale.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        title: &'static str,
+        members: &[Member],
+        taken: &[String],
+        rtl: bool,
+        pen: Pen<'_>,
+    ) -> Option<Did> {
         self.chosen.retain(|at| *at < members.len());
+        let from_right = rtl || way::from_right();
         let mut did = None;
         let count = members.iter().map(|m| if m.is_edge() { 0 } else { m.count }).sum();
         let head = Rect::from_min_size(rect.min, vec2(rect.width(), size::row(HEAD)));
@@ -111,9 +124,10 @@ impl Column {
                             if self.chosen.contains(member) {
                                 ui.painter().rect_filled(place.expand2(vec2(gap::xs(), 0.0)), size::RADIUS, look.chosen);
                             }
-                            let words = if group.is_edge() { group.group.clone() } else { format!("{}  {}", group.group, group.count) };
-                            let align = if rtl { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-                            words_in(ui, place, unsorted(&words), FontId::proportional(size::WORDS), look.hold, align);
+                            let words = if group.is_edge() { group.name() } else { own(format!("{}  {}", group.name(), group.count)) };
+                            // The side is turned once more where the window is read from the right.
+                            let align = if rtl && !way::from_right() { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
+                            words_in(ui, place, words, FontId::proportional(size::WORDS), look.hold, align);
                             if response.clicked() || response.secondary_clicked() {
                                 clicked = Some((*member, response.secondary_clicked()));
                             }
@@ -121,7 +135,7 @@ impl Column {
                         }
                         Line::Glyphs(glyphs) => {
                             for (column, (member, name)) in glyphs.iter().enumerate() {
-                                let x = if rtl { all.right() - gap::m() - (column + 1) as f32 * CELL } else { start + column as f32 * CELL };
+                                let x = if from_right { all.right() - gap::m() - (column + 1) as f32 * CELL } else { start + column as f32 * CELL };
                                 let place = Rect::from_min_size(pos2(x, y), vec2(CELL, CELL));
                                 let response = ui.interact(place, id.with(("glyph", from.to_bits(), column)), Sense::click());
                                 if self.chosen.contains(member) {

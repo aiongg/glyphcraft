@@ -16,7 +16,7 @@ use glyphcraft_kit::engine::imagery::ImageFormat;
 use glyphcraft_kit::engine::links::{Facts, Link, Trouble};
 use glyphcraft_kit::engine::model::FileStore;
 use glyphcraft_kit::state::PictureAt;
-use glyphcraft_kit::{Cx, Look, Part, Slow, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Slow, Value, Way, count, gap, icons, json, own, size};
 use glyphcraft_widgets::links::{Which, relink, told};
 use glyphcraft_widgets::picture_file::{File, Pictures};
 
@@ -54,15 +54,15 @@ struct Row {
 }
 
 impl Row {
-    fn name(&self) -> &str {
-        Some(self.link.name()).filter(|name| !name.is_empty()).unwrap_or("No File")
+    fn name(&self) -> Label<'_> {
+        match self.link.name() {
+            "" => "No File".into(),
+            name => own(name),
+        }
     }
 
-    fn used_by(&self) -> String {
-        match self.glyphs {
-            1 => "1 glyph".to_owned(),
-            n => format!("{n} glyphs"),
-        }
+    fn used_by(&self) -> Label<'static> {
+        count!(self.glyphs, "{n} glyph", "{n} glyphs")
     }
 
     fn is_wrong(&self) -> bool {
@@ -271,8 +271,9 @@ impl Part for Links {
                 return;
             }
             let Some(row) = view.rows.get(view.chosen) else { return nothing(ui, all) };
-            let left = Rect::from_min_size(all.min, vec2(left::WIDTH, all.height()));
-            let right = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
+            let way = Way::of(all);
+            let left = way.rect(Rect::from_min_size(all.min, vec2(left::WIDTH, all.height())));
+            let right = way.rect(Rect::from_min_max(pos2(all.left() + left::WIDTH, all.top()), all.max));
             ui.push_id(doc.id, |ui| {
                 // The chosen one first: its glyphs wait for it.
                 right::show(ui, cx, right, &view, row, (&self.small, &mut self.large), &mut deeds);
@@ -345,7 +346,7 @@ impl Links {
             }
             Deed::Relink(at) => {
                 let Some(row) = view.rows.get(at) else { return };
-                let (link, name, kept) = (row.link.id.clone(), row.name().to_owned(), Rc::clone(&self.view));
+                let (link, name, kept) = (row.link.id.clone(), row.name().shown().to_owned(), Rc::clone(&self.view));
                 view.choose(at);
                 view.words.clear();
                 relink(cx, Which::Link(link), &name, move |path, words| {

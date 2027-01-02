@@ -11,7 +11,7 @@ use glyphcraft_kit::dialog::{Button, Dialog, Given};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::cmd::font_view::{font_filters, stored_filters};
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, Room, Value, gap, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Room, Value, Way, count, gap, json, own, plain, size, way};
 use glyphcraft_widgets::Beside;
 
 use crate::draw::{Pen, under};
@@ -40,7 +40,7 @@ struct Group {
 
 pub struct Picker {
     pub target: Target,
-    title: String,
+    title: &'static str,
     rtl: bool,
     ticked: BTreeSet<String>,
     chosen: BTreeSet<String>,
@@ -140,9 +140,9 @@ impl Picker {
     pub fn new(target: Target, rtl: bool) -> Picker {
         let left = (target == Target::Before) != rtl;
         let title = match target {
-            Target::Changes => "Add Glyphs that Change".to_owned(),
-            _ if left => "Add Glyphs on the Left".to_owned(),
-            _ => "Add Glyphs on the Right".to_owned(),
+            Target::Changes => "Add Glyphs that Change",
+            _ if left => "Add Glyphs on the Left",
+            _ => "Add Glyphs on the Right",
         };
         Picker { target, title, rtl, ticked: BTreeSet::new(), chosen: BTreeSet::new(), words: String::new(), last: None }
     }
@@ -153,14 +153,8 @@ impl Picker {
         let about = format!("{target:?} {rtl}");
         let fresh_groups = read.get(ui, cx, &about, move |session| groups(session, target, rtl));
         let buttons = vec![Button::cancel(), Button::action("Add").ready(!self.ticked.is_empty() || !self.chosen.is_empty())];
-        let dialog = Dialog {
-            key: "contextual-glyphs",
-            title: unsorted(self.title.clone()),
-            question: false,
-            aside: false,
-            room: Room::Size([760.0, 580.0]),
-            buttons,
-        };
+        let dialog =
+            Dialog { key: "contextual-glyphs", title: self.title.into(), question: false, aside: false, room: Room::Size([760.0, 580.0]), buttons };
         let empty = Rc::new(Ok(Vec::new()));
         let found = fresh_groups.or_else(|| read.last(cx)).unwrap_or(empty);
         let all: &[GroupRow] = found.as_ref().as_ref().map_or(&[], Vec::as_slice);
@@ -203,19 +197,21 @@ impl Picker {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high + size::row(ROW)), Sense::hover());
         let left = Rect::from_min_size(rect.min, vec2(LEFT.min(rect.width() / 2.0), high));
         let right = Rect::from_min_max(pos2(left.right() + gap::m(), rect.top()), pos2(rect.right(), left.bottom()));
+        let way = Way::of(rect);
         if self.target == Target::Changes {
             self.glyphs(ui, left.union(right), pen);
         } else {
-            ui.painter().vline(left.right() + gap::s(), left.y_range(), look.rule());
-            ui.scope_builder(UiBuilder::new().max_rect(left), |ui| self.groups_at_left(ui, all, pen));
-            self.glyphs(ui, right, pen);
+            ui.painter().vline(way.x(left.right() + gap::s()), left.y_range(), look.rule());
+            ui.scope_builder(UiBuilder::new().max_rect(way.rect(left)), |ui| self.groups_at_left(ui, all, pen));
+            self.glyphs(ui, way.rect(right), pen);
         }
         let foot = Rect::from_min_max(pos2(rect.left(), left.bottom() + gap::s()), rect.max);
         under(ui, Rect::from_min_max(rect.min, pos2(rect.right(), left.bottom() + gap::xs())));
-        let count = self.picked(cx, all);
-        let glyphs: usize = count.iter().filter(|m| !m.is_edge()).map(|m| m.count).sum();
-        let edges = count.iter().filter(|m| m.is_edge()).map(|m| format!(", {}", m.group)).collect::<String>();
-        words_in(ui, foot, unsorted(format!("{glyphs} glyphs{edges}")), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+        let picked = self.picked(cx, all);
+        let glyphs: usize = picked.iter().filter(|m| !m.is_edge()).map(|m| m.count).sum();
+        let glyphs = count!(glyphs, "{n} glyph", "{n} glyphs");
+        let edges = picked.iter().filter(|m| m.is_edge()).map(|m| format!(", {}", m.name())).collect::<String>();
+        words_in(ui, foot, own(format!("{glyphs}{edges}")), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
     }
 
     fn groups_at_left(&mut self, ui: &mut Ui, all: &[GroupRow], pen: Pen<'_>) {
@@ -240,26 +236,36 @@ impl Picker {
                     let key = key_of(group);
                     let sample = group.member.glyphs.first().map(String::as_str);
                     let sample = sample_of(&group.member.group, pen).or(sample);
-                    self.group_row(ui, &key, &group.member.group, Some(group.member.count), true, sample, pen);
+                    self.group_row(ui, &key, group.member.name(), Some(group.member.count), true, sample, pen);
                 }
             }
         });
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn group_row(&mut self, ui: &mut Ui, key: &str, label: &str, count: Option<usize>, can: bool, sample: Option<&str>, pen: Pen<'_>) {
-        let look = Look::of(ui);
+    fn group_row<'l>(
+        &mut self,
+        ui: &mut Ui,
+        key: &str,
+        label: impl Into<Label<'l>>,
+        count: Option<usize>,
+        can: bool,
+        sample: Option<&str>,
+        pen: Pen<'_>,
+    ) {
+        let (look, label) = (Look::of(ui), label.into());
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::click());
         let on = self.ticked.contains(key);
         if can && response.hovered() {
             ui.painter().rect_filled(rect, size::RADIUS, look.hover);
         }
         let color = if can { look.text } else { look.pale };
+        let way = Way::of(rect);
         let tick =
             Rect::from_center_size(pos2(rect.left() + gap::xs() + size::control() / 2.0, rect.center().y), vec2(size::control(), size::control()));
         let mut turned = can && response.clicked();
-        ui.scope_builder(UiBuilder::new().max_rect(tick).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-            ui.add_enabled_ui(can, |ui| turned |= check_box(ui, unsorted(label), on).is_some());
+        ui.scope_builder(UiBuilder::new().max_rect(way.rect(tick)).layout(way::from_start(egui::Align::Center)), |ui| {
+            ui.add_enabled_ui(can, |ui| turned |= check_box(ui, &label, on).is_some());
         });
         // The edge of a word: a line beside the letters, on the side where it stands.
         if let Some(side) = match key {
@@ -267,21 +273,22 @@ impl Picker {
             "end" => Some(1.0),
             _ => None,
         } {
-            let middle = pos2(rect.left() + 45.0, rect.center().y);
+            let middle = way.pos(pos2(rect.left() + 45.0, rect.center().y));
             let stroke = egui::Stroke::new(1.5, color);
             ui.painter().vline(middle.x + side * 7.0, middle.y - 8.0..=middle.y + 6.0, stroke);
             ui.painter().hline(middle.x - 7.0..=middle.x + 7.0, middle.y + 6.0, stroke);
         }
         if let Some(sample) = sample {
-            pen.glyph(ui, Rect::from_min_size(pos2(rect.left() + 32.0, rect.top()), vec2(26.0, size::row(ROW))), sample, 20.0, look.ink);
+            let place = Rect::from_min_size(pos2(rect.left() + 32.0, rect.top()), vec2(26.0, size::row(ROW)));
+            pen.glyph(ui, way.rect(place), sample, 20.0, look.ink);
         }
         let name = Rect::from_min_max(pos2(rect.left() + 64.0, rect.top()), pos2(rect.right() - 36.0, rect.bottom()));
-        words_in(ui, name, unsorted(label), FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
+        words_in(ui, way.rect(name), &label, FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
         if let Some(count) = count {
             words_in(
                 ui,
                 rect.shrink2(vec2(gap::s(), 0.0)),
-                unsorted(&count.to_string()),
+                own(count.to_string()),
                 FontId::proportional(size::SMALL),
                 look.quiet,
                 Align2::RIGHT_CENTER,
@@ -293,7 +300,6 @@ impl Picker {
     }
 
     fn glyphs(&mut self, ui: &mut Ui, rect: Rect, pen: Pen<'_>) {
-        let look = Look::of(ui);
         let field = Rect::from_min_size(rect.min, vec2(rect.width(), size::control()));
         ui.scope_builder(UiBuilder::new().max_rect(field), |ui| {
             search(ui, "Find Glyph", &mut self.words, false, rect.width());
@@ -348,7 +354,7 @@ pub(crate) fn found<'a>(font: &'a Font, typed: &str) -> Vec<&'a str> {
 }
 
 /// Glyphs as cells that scroll, only the rows in view drawn. Gives the place of the one clicked and where its first
-/// row in view starts; `scroll` moves it.
+/// row in view starts; `scroll` moves it. `rtl`: they run from the right, as they do where the window is read that way.
 pub(crate) fn grid(
     ui: &mut Ui,
     body: Rect,
@@ -360,6 +366,8 @@ pub(crate) fn grid(
 ) -> (Option<usize>, f32) {
     let look = Look::of(ui);
     let columns = columns(body.width());
+    // Where the window is read from the right, `way` below turns them.
+    let rtl = rtl && !way::from_right();
     let mut clicked = None;
     let mut offset = 0.0;
     ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
@@ -373,11 +381,12 @@ pub(crate) fn grid(
             offset = seen.start as f32 * CELL;
             for row in seen {
                 let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), CELL), Sense::hover());
+                let way = Way::of(line);
                 for column in 0..columns {
                     let at = row * columns + column;
                     let Some(name) = names.get(at) else { break };
                     let shown = if rtl { columns - 1 - column } else { column };
-                    let place = Rect::from_min_size(pos2(line.left() + shown as f32 * CELL, line.top()), vec2(CELL, CELL));
+                    let place = way.rect(Rect::from_min_size(pos2(line.left() + shown as f32 * CELL, line.top()), vec2(CELL, CELL)));
                     let response = ui.interact(place, ui.scope_id().with(("pick", at)), Sense::click());
                     let on = is_chosen(at, name);
                     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, *name));
@@ -435,7 +444,7 @@ impl One {
         let mut enter = false;
         if fresh(ui) {
             ui.input_mut(|input| {
-                let (ahead, back) = if rtl { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowRight, Key::ArrowLeft) };
+                let (ahead, back) = if rtl || way::from_right() { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowRight, Key::ArrowLeft) };
                 for (key, by) in [(ahead, 1), (back, -1), (Key::ArrowDown, across as isize), (Key::ArrowUp, -(across as isize))] {
                     if input.consume_key(Modifiers::NONE, key) {
                         step += by;
@@ -472,7 +481,7 @@ impl One {
         }
         let foot = Rect::from_min_max(pos2(rect.left(), body.bottom() + gap::s()), rect.max);
         let mut new = false;
-        ui.scope_builder(UiBuilder::new().max_rect(foot).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(foot).layout(way::from_start(egui::Align::Center)), |ui| {
             new = button(ui, "New Alternate") && fresh(ui);
         });
         if new {
@@ -482,10 +491,10 @@ impl One {
     }
 }
 
-fn heading(ui: &mut Ui, name: &str) {
+fn heading(ui: &mut Ui, name: &'static str) {
     let color = Look::of(ui).text;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::hover());
-    words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), unsorted(name), FontId::proportional(size::SMALL), color, Align2::LEFT_CENTER);
+    words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), name, FontId::proportional(size::SMALL), color, Align2::LEFT_CENTER);
 }
 
 fn key_of(group: &Group) -> String {

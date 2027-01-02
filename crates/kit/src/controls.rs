@@ -729,6 +729,14 @@ pub fn list_row(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, chosen:
     (rect.shrink2(vec2(gap::s(), 0.0)), response)
 }
 
+/// How much wider the widest of `names` is in the language of the window than in English: a place that fits the English grows by it.
+pub fn longer(ui: &Ui, names: &[Label<'_>]) -> f32 {
+    let wide = |words: &str| ui.painter().layout_no_wrap(words.to_owned(), FontId::proportional(size::WORDS), egui::Color32::PLACEHOLDER).size().x;
+    let widest = |(shown, english): (f32, f32), name: &Label<'_>| (shown.max(wide(name.shown())), english.max(wide(name.english())));
+    let (shown, english) = names.iter().fold((0.0, 0.0), widest);
+    (shown - english).max(0.0).ceil()
+}
+
 /// One line of words at the start of `rect`, cut with … where it doesn't fit. The `rect` of this and of the functions below is where
 /// the line stands on the screen; `align` is for a window that reads from the left, and they turn it themselves.
 pub fn words<'l>(ui: &Ui, rect: Rect, text: impl Into<Label<'l>>, colour: egui::Color32) {

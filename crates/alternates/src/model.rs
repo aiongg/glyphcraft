@@ -1,10 +1,12 @@
 //! A rule as the window shows it, read from the answer of `font.features.rules`.
 
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Value, json};
+use glyphcraft_kit::{Label, Value, fill, json, ours, own};
 
 pub const START: &str = "<start>";
 pub const END: &str = "<end>";
+/// The groups the window offers in every font. Each is a class with this name in the code.
+const READY: [&str; 4] = ["Uppercase", "Lowercase", "Figures", "Punctuation"];
 
 /// Which columns a rule fills: something on both sides, only before it (After) or only behind it (Before).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -32,7 +34,7 @@ impl Form {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Member {
     pub text: String,
-    /// What a group is called; empty for a single glyph.
+    /// What a group is called, in English; empty for a single glyph.
     pub group: String,
     pub glyphs: Vec<String>,
     pub count: usize,
@@ -51,6 +53,12 @@ impl Member {
 
     pub fn is_edge(&self) -> bool {
         self.text == START || self.text == END
+    }
+
+    /// The name of a group as it shows: those of the app in the language of the window, those of the font as they are.
+    pub fn name(&self) -> Label<'_> {
+        let ready = self.text.strip_prefix('@').is_some_and(|class| READY.contains(&class));
+        if ready || self.is_edge() { ours(&self.group) } else { own(&self.group) }
     }
 }
 
@@ -268,50 +276,42 @@ impl Rule {
     }
 
     /// The name it was given, or one made from what it says: `Dashes between Uppercase`.
-    pub fn title(&self, font: &Font) -> String {
+    pub fn title(&self, font: &Font) -> Label<'_> {
         if let Some(name) = &self.name {
-            return name.clone();
+            return own(name);
         }
         let word =
             |glyph: &str| character(font, glyph).filter(|c| !c.is_control() && !c.is_whitespace()).map_or_else(|| glyph.to_owned(), String::from);
         if !self.fits {
             let all: Vec<String> = self.places.iter().flatten().filter_map(|place| place.first()).map(|glyph| word(glyph)).collect();
-            return if all.is_empty() { "Rule by Hand".to_owned() } else { all.join(" ") };
+            return if all.is_empty() { "Rule by Hand".into() } else { own(all.join(" ")) };
         }
         if self.changes.is_empty() {
-            return "New Rule".to_owned();
+            return "New Rule".into();
         }
         let dashes = self.changes.iter().all(|(from, _)| character(font, from).is_some_and(|c| matches!(c, '-' | '‐'..='―')));
-        let changes = match self.changes.as_slice() {
-            [(one, _)] => word(one),
-            _ if dashes => "Dashes".to_owned(),
-            more => first_three(more.iter().take(3).map(|(from, _)| word(from)), more.len()),
+        let changes: Label<'_> = match self.changes.as_slice() {
+            [(one, _)] => own(word(one)),
+            _ if dashes => "Dashes".into(),
+            more => own(first_three(more.iter().take(3).map(|(from, _)| word(from)), more.len())),
         };
-        let context = |members: &[Member]| {
-            let groups: Vec<&str> = members.iter().filter(|m| !m.is_glyph()).map(|m| m.group.as_str()).collect();
-            if !groups.is_empty() {
-                return groups.join(" and ");
-            }
-            first_three(members.iter().take(3).flat_map(|m| m.glyphs.first()).map(|g| word(g)), members.len())
-        };
-        let (side, members) = match self.form {
-            Form::Between if self.before == self.after => ("between", &self.before),
-            Form::Between => ("beside", &self.before),
-            Form::After => ("after", &self.before),
-            Form::Before => ("before", &self.after),
+        let context = |members: &[Member]| -> Label<'static> {
+            let groups = members.iter().filter(|m| !m.is_glyph()).map(|m| m.name().whole());
+            groups
+                .reduce(|first, second| fill!("{first} and {second}", first, second))
+                .unwrap_or_else(|| own(first_three(members.iter().take(3).flat_map(|m| m.glyphs.first()).map(|g| word(g)), members.len())))
         };
         if self.form != Form::After && self.after.iter().any(|m| m.text == END) && self.before.is_empty() {
-            return format!("{changes} at End of Word");
+            return fill!("{changes} at End of Word", changes);
         }
         // A new rule has one side filled before the other.
-        let (side, members) = match (self.form, self.before.is_empty(), self.after.is_empty()) {
-            (Form::Between, true, false) => ("before", &self.after),
-            (Form::Between, false, true) => ("after", &self.before),
-            _ => (side, members),
-        };
-        if members.is_empty() {
-            return changes;
+        let (before, after) = (context(&self.before), context(&self.after));
+        match (self.form, self.before.is_empty(), self.after.is_empty()) {
+            (Form::Between, true, true) | (Form::After, true, _) | (Form::Before, _, true) => changes,
+            (Form::Before, _, false) | (Form::Between, true, false) => fill!("{changes} before {letters}", changes, letters = after),
+            (Form::After, false, _) | (Form::Between, false, true) => fill!("{changes} after {letters}", changes, letters = before),
+            (Form::Between, false, false) if self.before == self.after => fill!("{changes} between {letters}", changes, letters = before),
+            (Form::Between, false, false) => fill!("{changes} beside {letters}", changes, letters = before),
         }
-        format!("{changes} {side} {}", context(members))
     }
 }

@@ -5,7 +5,7 @@
 use egui::{RichText, ScrollArea, Ui};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::io::SaveFormat;
-use glyphcraft_kit::{Asked, FontsInFile, Label, Look, Value, gap, json, ours, own, size, told, told_as};
+use glyphcraft_kit::{Asked, FontsInFile, Label, Look, Value, gap, json, ours, own, size, told_as};
 
 use crate::app::App;
 use crate::dialog::given;

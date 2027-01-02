@@ -9,7 +9,7 @@ use std::sync::Arc;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
 use glyphcraft_kit::letters::BezPath;
-use glyphcraft_kit::{Value, json, plain};
+use glyphcraft_kit::{Label, Value, count, fill, json, ours, own, plain};
 use kurbo::{Affine, Shape as _};
 
 /// The most fonts side by side.
@@ -63,13 +63,50 @@ impl Column {
     }
 }
 
+/// What a row or a cell says, as it is kept: the language may change while the window is open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Words {
+    /// Out of the font.
+    Own(String),
+    /// A word of the app.
+    Ours(String),
+    Groups(String),
+    Instance(String),
+    Master(String),
+    Stem(String),
+    /// One number of a version, where the fonts agree in the other.
+    Major(u32),
+    Minor(u32),
+}
+
+impl Words {
+    /// In the language of the window.
+    pub fn label(&self) -> Label<'_> {
+        match self {
+            Words::Own(words) => own(words),
+            Words::Ours(words) => ours(words),
+            Words::Groups(name) => fill!("Groups of {name}", name),
+            Words::Instance(name) => fill!("Instance {name}", name),
+            Words::Master(name) => fill!("Master {name}", name),
+            Words::Stem(number) => fill!("Stem {number}", number),
+            Words::Major(number) => fill!("Major {number}", number = number.to_string()),
+            Words::Minor(number) => fill!("Minor {number}", number = format!("{number:03}")),
+        }
+    }
+
+    /// For a file.
+    pub fn english(&self) -> String {
+        self.label().english().to_owned()
+    }
+}
+
 /// A row of values: one for each column.
 pub struct Row {
     /// Tells the rows of a section apart.
     pub id: String,
-    pub label: String,
+    pub label: Words,
     /// The text of each column; `None` where the font has no such value.
-    pub cells: Vec<Option<String>>,
+    pub cells: Vec<Option<Words>>,
     /// For each column the first one with the same value.
     pub same: Vec<usize>,
     /// The letters of a kerning pair in each column, with the value.
@@ -239,7 +276,7 @@ pub fn make(columns: Vec<Column>) -> Result<Made, String> {
         };
         if category == "kerning" {
             let (first, second) = (text(one, "first"), text(one, "second"));
-            row.label = format!("{}  {}", short(first), short(second));
+            row.label = Words::Own(format!("{}  {}", short(first), short(second)));
             row.pairs = (0..columns.len())
                 .zip(&values)
                 .map(|(at, value)| {
@@ -268,14 +305,17 @@ fn merge_version(rows: &mut Vec<Row>) {
     let (major_cells, minor_cells) = (cells(major), cells(minor));
     let takes: Vec<Value> = major.into_iter().chain(minor).filter_map(|at| rows.get(at)).flat_map(|row| row.takes.clone()).collect();
     let Some(columns) = rows.get(at).map(|row| row.cells.len()) else { return };
-    let number = |cells: &Option<Vec<Option<String>>>, column: usize| cells.as_ref()?.get(column)?.as_ref()?.parse::<u32>().ok();
+    let number = |cells: &Option<Vec<Option<Words>>>, column: usize| match cells.as_ref()?.get(column)?.as_ref()? {
+        Words::Own(words) => words.parse::<u32>().ok(),
+        _ => None,
+    };
     // A number that is the same in all fonts has no row of its own.
-    let text: Vec<Option<String>> = (0..columns)
+    let text: Vec<Option<Words>> = (0..columns)
         .map(|column| {
             Some(match (number(&major_cells, column), number(&minor_cells, column)) {
-                (Some(major), Some(minor)) => format!("{major}.{minor:03}"),
-                (Some(major), None) => format!("Major {major}"),
-                (None, Some(minor)) => format!("Minor {minor:03}"),
+                (Some(major), Some(minor)) => Words::Own(format!("{major}.{minor:03}")),
+                (Some(major), None) => Words::Major(major),
+                (None, Some(minor)) => Words::Minor(minor),
                 (None, None) => return None,
             })
         })
@@ -285,7 +325,7 @@ fn merge_version(rows: &mut Vec<Row>) {
         rows.remove(minor.max(at));
     }
     if let Some(row) = rows.get_mut(at) {
-        (row.label, row.cells, row.same, row.takes) = ("Version".to_owned(), text, same, takes);
+        (row.label, row.cells, row.same, row.takes) = (Words::Ours("Version".to_owned()), text, same, takes);
     }
 }
 
@@ -338,7 +378,7 @@ fn glyphs(columns: &[Column], mut others: HashMap<String, Vec<&'static str>>) ->
             // drawings and the places differ by design: there what is shown is compared.
             if columns.len() > 2 {
                 for (kind, same) in same.iter_mut().enumerate() {
-                    let words: Vec<String> = columns.iter().map(|column| shown(column, name, kind)).collect();
+                    let words: Vec<String> = columns.iter().map(|column| shown(column, name, kind).english().to_owned()).collect();
                     let alike = |a: usize, b: usize| {
                         if styles.get(a) != styles.get(b) {
                             return words.get(a) == words.get(b);
@@ -359,8 +399,8 @@ fn glyphs(columns: &[Column], mut others: HashMap<String, Vec<&'static str>>) ->
 }
 
 /// The chosen value of a glyph in the font of a column, as a family shows it.
-pub fn shown(of: &Column, name: &str, value: usize) -> String {
-    let Some((glyph, layer)) = of.layer(name) else { return String::new() };
+pub fn shown(of: &Column, name: &str, value: usize) -> Label<'static> {
+    let Some((glyph, layer)) = of.layer(name) else { return own("") };
     let paths = || paths(layer).count();
     let parts = || {
         let names = parts(layer).filter_map(|shape| match shape {
@@ -372,13 +412,12 @@ pub fn shown(of: &Column, name: &str, value: usize) -> String {
     let words = match value {
         OUTLINE => match paths() {
             0 => String::new(),
-            1 => "1 path".to_owned(),
-            count => format!("{count} paths"),
+            count => return count!(count, "{n} path", "{n} paths"),
         },
         WIDTH => number(layer.width),
         SIDES => bearings(of, glyph, layer).map_or_else(String::new, |(left, right)| format!("{} · {}", number(left), number(right))),
         COMPONENTS => match parts() {
-            parts if parts.is_empty() && paths() > 0 => "Paths".to_owned(),
+            parts if parts.is_empty() && paths() > 0 => return "Paths".into(),
             parts => parts,
         },
         ANCHORS => anchors_of(layer).iter().map(|anchor| anchor.0).collect::<Vec<_>>().join(", "),
@@ -392,7 +431,7 @@ pub fn shown(of: &Column, name: &str, value: usize) -> String {
         }
         _ => String::new(),
     };
-    if words.is_empty() { "–".to_owned() } else { words }
+    own(if words.is_empty() { "–".to_owned() } else { words })
 }
 
 pub fn paths(layer: &Layer) -> impl Iterator<Item = &Shape> {
@@ -471,7 +510,7 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 }
 
 /// The name of a row as Font Info has it; a key of a font table is written out as words.
-fn label_of(category: &str, key: &str, label: &str) -> String {
+fn label_of(category: &str, key: &str, label: &str) -> Words {
     let name = match label {
         "copyrights" => "Copyright",
         "designers" => "Designer",
@@ -486,19 +525,26 @@ fn label_of(category: &str, key: &str, label: &str) -> String {
         other => other,
     };
     match category {
-        "kerningGroup" => format!("Groups of {key}"),
-        "instance" => format!("Instance {name}"),
-        "master" => format!("Master {name}"),
-        "feature" => {
-            let mut letters = name.chars();
-            letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
-        }
+        "kerningGroup" => Words::Groups(key.to_owned()),
+        "instance" => Words::Instance(name.to_owned()),
+        "master" => Words::Master(name.to_owned()),
+        "feature" => Words::Own(capital(name)),
         _ => {
-            let name = name.strip_prefix("openType").map_or_else(|| name.to_owned(), spaced);
-            let mut letters = name.chars();
-            letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+            let words = capital(&name.strip_prefix("openType").map_or_else(|| name.to_owned(), spaced));
+            // A stem without a name is called by its number; names of stems and of numbers are the font's.
+            let number = words.strip_prefix("Stem ").filter(|_| key.starts_with("stem:#"));
+            match number {
+                Some(number) => Words::Stem(number.to_owned()),
+                None if key.starts_with("stem:") || key.starts_with("number:") => Words::Own(words),
+                None => Words::Ours(words),
+            }
         }
     }
+}
+
+fn capital(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
 /// `HheaCaretOffset` as `Hhea Caret Offset`: a space before a capital that starts a word.
@@ -519,7 +565,7 @@ fn spaced(key: &str) -> String {
 }
 
 /// A value as it is read.
-fn said(category: &str, key: &str, value: &Value) -> String {
+fn said(category: &str, key: &str, value: &Value) -> Words {
     let words = match category {
         "kerning" => number(value.as_f64().unwrap_or_default()),
         "kerningGroup" => {
@@ -533,17 +579,35 @@ fn said(category: &str, key: &str, value: &Value) -> String {
             },
             None => plain_value(value),
         },
-        "master" => place(value.get("location")),
-        "instance" => place(value.get("location")),
+        "master" | "instance" => match place(value.get("location")) {
+            Some(place) => place,
+            None => return Words::Ours("Yes".to_owned()),
+        },
         "feature" => text(value, "code").split_whitespace().take(120).collect::<Vec<_>>().join(" "),
         "fontInfo" if key == "date" => value.as_str().map_or_else(|| plain_value(value), date),
-        _ => plain_value(value),
+        _ => match yes_or_no(value) {
+            Some(word) => return Words::Ours(word.to_owned()),
+            None => plain_value(value),
+        },
     };
     // One line: stored lists have line breaks and tabs.
     let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    match words.char_indices().nth(MOST_LETTERS) {
+    Words::Own(match words.char_indices().nth(MOST_LETTERS) {
         Some((end, _)) => format!("{}…", words.get(..end).unwrap_or_default()),
         None => words,
+    })
+}
+
+/// The word for a value that is on or off, alone or as that of one custom parameter.
+fn yes_or_no(value: &Value) -> Option<&'static str> {
+    match value {
+        Value::Bool(on) => Some(if *on { "Yes" } else { "No" }),
+        Value::Array(all) => match all.as_slice() {
+            [one] => yes_or_no(one),
+            _ => None,
+        },
+        Value::Object(map) if map.contains_key("name") => map.get("value").and_then(yes_or_no),
+        _ => None,
     }
 }
 
@@ -553,14 +617,14 @@ pub fn number(value: f64) -> String {
     words.replace('-', "−")
 }
 
-/// Where a master or an instance lies: `wght 400`.
-fn place(location: Option<&Value>) -> String {
+/// Where a master or an instance lies: `wght 400`. `None` in a font without axes.
+fn place(location: Option<&Value>) -> Option<String> {
     let axes = match location {
         Some(Value::Object(map)) => map.iter().map(|(tag, at)| format!("{tag} {}", plain_value(at))).collect::<Vec<_>>(),
         Some(Value::Array(all)) => all.iter().map(plain_value).collect(),
         _ => Vec::new(),
     };
-    if axes.is_empty() { "Yes".to_owned() } else { axes.join(", ") }
+    (!axes.is_empty()).then(|| axes.join(", "))
 }
 
 /// `2026-12-28 21:40:00 +0000` as `28 Dec 2026, 21:40`; anything else as it is.

@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::{button, check};
 use glyphcraft_kit::look::{DARK, LIGHT};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::themes::{ThemeAsk, Themes, Tile, ask};
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::{Label, Look, fill, gap, ours, own, size, t, way};
 
 use super::line;
 
@@ -21,7 +21,7 @@ pub fn show(ui: &mut Ui) {
         ui.spacing_mut().item_spacing = vec2(gap::s(), gap::s());
         for dark in [false, true] {
             let (heading, chosen) = if dark { ("Dark", &themes.dark) } else { ("Light", &themes.light) };
-            ui.label(egui::RichText::new(heading).strong().color(Look::of(ui).text));
+            ui.label(egui::RichText::new(t(heading)).strong().color(Look::of(ui).text));
             ui.horizontal_wrapped(|ui| {
                 for theme in themes.tiles.iter() {
                     let Some(look) = (if dark { theme.dark } else { theme.light }) else { continue };
@@ -30,7 +30,7 @@ pub fn show(ui: &mut Ui) {
                         ask(ui.ctx(), ThemeAsk::Pick { id: theme.id.clone(), dark });
                     }
                     if theme.added {
-                        context_menu(ui, &response, unsorted(&theme.name), |ui| {
+                        context_menu(ui, &response, name_of(theme), |ui| {
                             if menu_row(ui, "Remove Theme", true) {
                                 ask(ui.ctx(), ThemeAsk::Remove(theme.id.clone()));
                             }
@@ -44,7 +44,7 @@ pub fn show(ui: &mut Ui) {
         }
     });
     line(ui);
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), egui::Layout::left_to_right(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), way::from_start(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap::xl();
         if button(ui, "Add Theme…") {
             ask(ui.ctx(), ThemeAsk::Add);
@@ -55,11 +55,17 @@ pub fn show(ui: &mut Ui) {
     });
 }
 
+/// A theme from a file keeps the name it has there.
+fn name_of(theme: &Tile) -> Label<'_> {
+    if theme.added { own(&theme.name) } else { ours(&theme.name) }
+}
+
 /// A small window in the colors of `look`: title bar, tools, the letter on the canvas, a panel with its words and button.
 fn tile(ui: &mut Ui, theme: &Tile, look: Look, dark: bool, on: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(CELL, Sense::click());
-    let name = format!("{} Theme {}", if dark { "Dark" } else { "Light" }, theme.name);
-    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name.clone()));
+    let name = name_of(theme);
+    let whole = if dark { fill!("Dark Theme {name}", name) } else { fill!("Light Theme {name}", name) };
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, whole.shown()));
     let own = Look::of(ui);
     if on {
         ui.painter().rect_filled(rect, 8.0, own.chosen);
@@ -87,7 +93,7 @@ fn tile(ui: &mut Ui, theme: &Tile, look: Look, dark: bool, on: bool) -> Response
     }
     painter.rect_filled(Rect::from_min_size(pos2(left, picture.bottom() - 11.0), vec2(16.0, 7.0)), 2.0, look.fill);
     painter.rect_stroke(picture, 5.0, own.rule(), StrokeKind::Outside);
-    let mut job = egui::text::LayoutJob::simple(theme.name.clone(), FontId::proportional(size::SMALL), own.text, CELL.x - 4.0);
+    let mut job = egui::text::LayoutJob::simple(name.shown().to_owned(), FontId::proportional(size::SMALL), own.text, CELL.x - 4.0);
     job.halign = Align::Center;
     job.wrap.max_rows = 2;
     let words = ui.fonts_mut(|fonts| fonts.layout_job(job));

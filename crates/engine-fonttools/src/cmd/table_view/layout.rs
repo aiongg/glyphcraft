@@ -298,8 +298,11 @@ fn features(list: skrifa::raw::tables::layout::FeatureList<'_>) -> Vec<(String, 
     out
 }
 
-fn count(n: usize, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+fn contextual_rules(n: usize) -> String {
+    match n {
+        1 => "1 contextual rule".to_owned(),
+        _ => format!("{n} contextual rules"),
+    }
 }
 
 pub(super) fn substitution(face: &Face<'_>) -> std::result::Result<View, String> {
@@ -320,7 +323,7 @@ pub(super) fn substitution(face: &Face<'_>) -> std::result::Result<View, String>
         }
         room = room.saturating_sub(rules.pics.len());
         view.capped |= rules.capped;
-        let words = if unsaid > 0 { count(unsaid, "contextual rule") } else { String::new() };
+        let words = if unsaid > 0 { contextual_rules(unsaid) } else { String::new() };
         view.push(key, feature_name(&tag), tag, Entry { text: words, pics: rules.pics, ..Entry::default() });
     }
     Ok(view)

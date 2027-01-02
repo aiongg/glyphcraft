@@ -153,5 +153,8 @@ pub(super) fn glyphs(face: &Face<'_>) -> std::result::Result<View, String> {
 }
 
 fn count_layers(n: usize) -> String {
-    format!("{n} layer{}", if n == 1 { "" } else { "s" })
+    match n {
+        1 => "1 layer".to_owned(),
+        _ => format!("{n} layers"),
+    }
 }

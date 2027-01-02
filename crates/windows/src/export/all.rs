@@ -7,7 +7,7 @@ use glyphcraft_kit::aside::Watch;
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::{Cx, Value, json, plain};
 
-use super::after::files;
+use super::after::said;
 use super::carry::{Done, Fonts, fonts_into};
 use super::choices::Choices;
 use super::problems::Checked;
@@ -81,8 +81,8 @@ pub(crate) fn export_all(session: &mut Session, count: impl FnOnce(usize)) -> Re
         }
         left_out = left_out.or_else(|| done.said.into_iter().find(|one| one.left_out).map(|one| (one.about, one.words)));
     }
-    let left_out = left_out.map(|(name, why)| format!(". Left out: {name}, {why}")).unwrap_or_default();
-    Ok(format!("Exported {}{left_out}", files(from.len())))
+    let left_out = left_out.map(|(name, why)| format!("{name}, {why}"));
+    Ok(said(from.len(), left_out.as_deref()))
 }
 
 /// The row Export All. The foot of the window says how far it is.

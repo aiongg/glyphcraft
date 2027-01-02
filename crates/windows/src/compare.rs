@@ -9,10 +9,11 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use egui::{Rect, Ui, UiBuilder, pos2, vec2};
+use egui::text::LayoutJob;
+use egui::{Align, Rect, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, t};
+use glyphcraft_kit::{Cx, FilePick, Label, Look, Part, Room, Value, Way, gap, json, own, plain, size, t, told, way};
 
 mod body;
 mod data;
@@ -152,8 +153,8 @@ pub struct Compare {
     last: bool,
     /// The saved file of the one open font, while it stands in the second column by itself.
     saved: Option<PathBuf>,
-    /// What taking from each of the first two columns is called.
-    tips: [String; 2],
+    /// What taking from each of the first two columns is called, made for each frame.
+    tips: [Label<'static>; 2],
 }
 
 impl Default for Compare {
@@ -177,7 +178,7 @@ impl Default for Compare {
             recalled: false,
             last: false,
             saved: None,
-            tips: Default::default(),
+            tips: [own(""), own("")],
         }
     }
 }
@@ -221,8 +222,9 @@ impl Part for Compare {
         self.compare(ui);
 
         let all = ui.available_rect_before_wrap().expand(gap::m());
-        let left = Rect::from_min_size(all.min, vec2(LEFT, all.height()));
-        let main = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
+        let way = Way::of(all);
+        let left = way.rect(Rect::from_min_size(all.min, vec2(LEFT, all.height())));
+        let main = way.rect(Rect::from_min_max(pos2(all.left() + LEFT, all.top()), all.max));
         let mut deeds = Vec::new();
         self.tips = head::take_words(self);
         let made = self.made.as_ref().map(|(_, made)| Rc::clone(made));
@@ -430,9 +432,11 @@ impl Compare {
         }
         let look = Look::of(ui);
         let font = egui::FontId::proportional(size::WORDS);
-        let galley = ui.painter().layout(words, font, look.warn, (rect.width() - 2.0 * gap::l()).max(1.0));
+        let mut job = LayoutJob::simple(told(&words), font, look.warn, (rect.width() - 2.0 * gap::l()).max(1.0));
+        job.halign = if way::from_right() { Align::Max } else { Align::Min };
+        let galley = ui.painter().layout_job(job);
         let top = rect.bottom() - galley.size().y.min(rect.height() / 2.0) - gap::m();
-        ui.painter().with_clip_rect(rect).galley(pos2(rect.left() + gap::l(), top), galley, look.warn);
+        ui.painter().with_clip_rect(rect).galley(Way::of(rect).pos(pos2(rect.left() + gap::l(), top)), galley, look.warn);
         rect.with_max_y(top - gap::s())
     }
 
@@ -556,8 +560,8 @@ impl Compare {
             .sides
             .iter()
             .map(|side| {
-                let (name, detail) = head::names(self, side);
-                format!("{name} {detail}")
+                let (name, version, master) = head::names(self, side);
+                format!("{name} {} · {master}", version.english())
             })
             .collect();
         // As the window shows them.

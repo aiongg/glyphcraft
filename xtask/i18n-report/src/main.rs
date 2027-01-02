@@ -217,6 +217,9 @@ fn is_window(krate: &str) -> bool {
     !toolkit_free && layers::classify(krate) == Some(layers::Class::Layer(layers::UI_MIN_LAYER))
 }
 
+/// Files of the engine whose literals the window shows as names: what the window Tables calls the fields of a font file.
+const SHOWN_AS_NAMES: &[&str] = &["cmd/table_view/"];
+
 fn source_files(crates: &[Crate]) -> Vec<Source> {
     let mut out = Vec::new();
     for (krate, folder) in crates {
@@ -373,7 +376,10 @@ impl List {
         let mut in_english: HashSet<String> = HashSet::new();
         let mut words = Vec::new();
         let mut drawn = Vec::new();
-        for (at, texts) in each(&files, |source, file| sources::read(&source.krate, file, &known, is_window(&source.krate))) {
+        for (at, texts) in each(&files, |source, file| {
+            let window = is_window(&source.krate) || SHOWN_AS_NAMES.iter().any(|folder| source.inner.starts_with(folder));
+            sources::read(&source.krate, file, &known, window)
+        }) {
             let Some(source) = files.get(at) else { continue };
             let file = source.path.strip_prefix(root).unwrap_or(&source.path).to_string_lossy().replace('\\', "/");
             in_english.extend(texts.in_english);

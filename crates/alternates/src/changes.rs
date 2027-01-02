@@ -8,7 +8,7 @@ use egui::{Align2, FontId, Key, Modifiers, Rect, ScrollArea, Sense, Ui, UiBuilde
 use glyphcraft_kit::controls::{button, fresh, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Look, gap, icons, size, unsorted};
+use glyphcraft_kit::{Look, Way, gap, icons, own, size, t, way};
 use glyphcraft_widgets::fields::{self, Cursor};
 
 use crate::column::{Column, HEAD};
@@ -62,6 +62,8 @@ impl Changes {
 
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, changes: &[(String, Option<String>)], rtl: bool, pen: Pen<'_>) -> Option<Did> {
         self.chosen.retain(|at| *at < changes.len());
+        // They run as the rule is read, and as the window is.
+        let rtl = rtl || way::from_right();
         let mut did = None;
         let head = Rect::from_min_size(rect.min, vec2(rect.width(), size::row(HEAD)));
         let (add, remove) = Column::head(ui, head, "Changes", changes.len(), !self.chosen.is_empty());
@@ -129,7 +131,7 @@ impl Changes {
         did
     }
 
-    /// One glyph, an arrow and what it becomes. From right to left the arrow points left.
+    /// One glyph, an arrow and what it becomes. With `rtl` they stand from the right and the arrow points left.
     #[allow(clippy::too_many_arguments)]
     fn pair(&mut self, ui: &mut Ui, place: Rect, at: usize, from: &str, to: Option<&str>, rtl: bool, pen: Pen<'_>) -> Option<Did> {
         let look = Look::of(ui);
@@ -147,7 +149,7 @@ impl Changes {
         pen.glyph(ui, cell(left), from, EM, look.ink);
         let arrow = Rect::from_min_size(pos2(left + CELL, place.top()), vec2(28.0, size::row(ROW)));
         let arrow = if rtl { Rect::from_center_size(pos2(2.0 * place.center().x - arrow.center().x, arrow.center().y), arrow.size()) } else { arrow };
-        words_in(ui, arrow, if rtl { "←" } else { "→" }, FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+        words_in(ui, arrow, own(if rtl { "←" } else { "→" }), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
         let mut did = None;
         let mut x = left + CELL + 28.0;
         let anchor;
@@ -158,7 +160,7 @@ impl Changes {
             x += CELL;
             let chevron = Rect::from_center_size(cell(x).left_center() + vec2(if rtl { CELL - 8.0 } else { 8.0 }, 0.0), vec2(20.0, 20.0));
             let turn = ui.interact(chevron, id.with("other"), Sense::click());
-            turn.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Other Glyphs"));
+            turn.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Other Glyphs")));
             icons::paint(ui.painter(), chevron.center(), "chevron-down", size::ICON, look.icon);
             response.clone().on_hover_text(to);
             anchor = Some(turn.union(response));
@@ -171,7 +173,7 @@ impl Changes {
                 }
                 pen.glyph(ui, spot, name, EM, look.ink);
                 let under = Rect::from_center_size(pos2(spot.center().x, spot.bottom() + NAME / 2.0), vec2(APART, NAME));
-                words_in(ui, under, unsorted(name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
+                words_in(ui, under, own(name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
                 if response.clicked() {
                     did = Some(Did::Set(at, name.clone()));
                 }
@@ -179,7 +181,7 @@ impl Changes {
             }
             let plus = cell(x);
             let response = ui.interact(plus, id.with("plus"), Sense::click());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Add Alternate"));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Add Alternate")));
             if response.hovered() {
                 ui.painter().rect_filled(plus.shrink(6.0), size::RADIUS, look.hover);
             }
@@ -197,8 +199,8 @@ impl Changes {
         }
         let mut open = true;
         let mut done = false;
-        let under_it = anchor.rect.left_bottom() + vec2(0.0, gap::xs());
-        let popover = Popover::new("Alternates".to_owned(), Bind::bound(&mut open)).at_point(under_it).id_salt(("alternates", at));
+        let under_it = Way::of(anchor.rect).pos(anchor.rect.left_bottom()) + vec2(0.0, gap::xs());
+        let popover = Popover::new(t("Alternates").to_owned(), Bind::bound(&mut open)).at_point(under_it).id_salt(("alternates", at));
         let _ = popover.show(ui, |ui, _| {
             let naming = self.naming.as_ref().is_some_and(|(row, _)| *row == at);
             if !naming {

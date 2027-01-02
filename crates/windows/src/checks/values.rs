@@ -7,7 +7,7 @@ use egui::{FontId, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, 
 use glyphcraft_kit::controls::{Typed, field_in_place, words, words_in};
 use glyphcraft_kit::engine::model::{Font, Instance};
 use glyphcraft_kit::letters::fill;
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, Way, gap, json, own, size};
 use glyphcraft_widgets::blocks::Sample;
 use glyphcraft_widgets::{Asked, sample_word};
 
@@ -79,7 +79,7 @@ fn location(font: &Font, instance: &Instance) -> BTreeMap<String, f64> {
 }
 
 /// The value the font has for a style now, where it is one of its parameters.
-fn own(font: &Font, value: &StyleValue) -> Option<f64> {
+fn set_now(font: &Font, value: &StyleValue) -> Option<f64> {
     let own = font.instances.get(value.instance?)?.params.get_spelled(value.param.as_deref()?)?;
     own.as_num().map(|number| number.as_f64()).or_else(|| own.as_str()?.trim().parse().ok()).filter(|value| value.is_finite())
 }
@@ -117,25 +117,19 @@ impl Values {
         let written = |color: egui::Color32| if pale { look.quiet } else { color };
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
 
-        let now = own(font, one).unwrap_or(one.value);
+        let now = set_now(font, one).unwrap_or(one.value);
         // A style held against others is right with their value, any other one is wrong until its value is another.
         let bad = row.unit.is_some() && if kind.right.is_empty() { now == one.value } else { now != one.expected };
 
-        let name = rect.with_max_x(rect.left() + NAME);
+        let (name, way) = (rect.with_max_x(rect.left() + NAME), Way::of(rect));
         match row.field {
             Some(field) => {
-                let (top, low) = name.split_top_bottom_at_fraction(0.5);
-                words_in(
-                    ui,
-                    top.with_max_y(top.bottom() - 1.0),
-                    unsorted(&one.style),
-                    FontId::proportional(size::WORDS),
-                    written(look.text),
-                    egui::Align2::LEFT_BOTTOM,
-                );
-                words_in(ui, low.with_min_y(low.top() + 1.0), unsorted(field), FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_TOP);
+                let (top, low) = way.rect(name).split_top_bottom_at_fraction(0.5);
+                let top = top.with_max_y(top.bottom() - 1.0);
+                words_in(ui, top, own(&one.style), FontId::proportional(size::WORDS), written(look.text), egui::Align2::LEFT_BOTTOM);
+                words_in(ui, low.with_min_y(low.top() + 1.0), own(field), FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_TOP);
             }
-            None => words(ui, name, unsorted(&one.style), written(look.text)),
+            None => words(ui, way.rect(name), own(&one.style), written(look.text)),
         }
 
         let field = Rect::from_center_size(pos2(rect.right() - FIELD / 2.0, rect.center().y), vec2(FIELD, size::control()));
@@ -143,10 +137,10 @@ impl Values {
         if let Some(word) = one.instance.and_then(|at| self.word(ui, cx, font, at)) {
             let scale = (f64::from(EM) / word.em).min(f64::from(room.width() - 6.0) / word.width.max(1.0)).max(0.0) as f32;
             let foot = room.center().y + EM * 0.2;
+            let across = way.rect(Rect::from_min_size(room.min, vec2(6.0 + word.width as f32 * scale, room.height()))).x_range();
             for (x, path) in &word.letters {
-                fill(ui.painter(), path, pos2(room.left() + 3.0 + *x as f32 * scale, foot), scale, faint(look.ink));
+                fill(ui.painter(), path, pos2(across.min + 3.0 + *x as f32 * scale, foot), scale, faint(look.ink));
             }
-            let across = egui::Rangef::new(room.left(), room.left() + 6.0 + word.width as f32 * scale);
             // The line itself, as thick or as low as the style has it.
             match one.field.as_str() {
                 "underlineThickness" => {
@@ -161,6 +155,7 @@ impl Values {
             }
         }
 
+        let field = way.rect(field);
         let key = format!("{} {} {}", kind.check, one.field, one.style);
         let shown = now.to_string();
         let ink = written(if bad { look.bad } else { look.text });
@@ -170,14 +165,14 @@ impl Values {
             if response.has_focus() {
                 super::left::ring(ui, rect);
             }
-            words(ui, field.shrink2(vec2(9.0, 0.0)), unsorted(&shown), ink);
+            words(ui, field.shrink2(vec2(9.0, 0.0)), own(&shown), ink);
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 deeds.push(Deed::Exports);
             }
             return;
         };
         if let Some((_, typed)) = self.typing.as_mut().filter(|typing| typing.0 == key) {
-            let Some(ended) = field_in_place(ui, field, unsorted(&one.style), typed) else { return };
+            let Some(ended) = field_in_place(ui, field, own(&one.style), typed) else { return };
             let value = typed.trim().replace(',', ".").parse::<f64>().ok().filter(|value| value.is_finite() && *value != now);
             self.typing = None;
             if let Some(value) = value.filter(|_| ended != Typed::Left) {
@@ -188,7 +183,7 @@ impl Values {
         let response = ui.interact(field, ui.scope_id().with(&key), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, format!("{} {shown}", one.style)));
         ui.painter().rect(field, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-        words(ui, field.shrink2(vec2(9.0, 0.0)), unsorted(&shown), ink);
+        words(ui, field.shrink2(vec2(9.0, 0.0)), own(&shown), ink);
         // Tab goes from field to field, and each takes what is typed at once.
         if response.clicked() || response.gained_focus() {
             self.typing = Some((key, shown));

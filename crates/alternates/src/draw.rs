@@ -1,8 +1,8 @@
 //! Glyphs of the font as the window draws them.
 
-use egui::{Color32, Rect, Ui};
+use egui::{Color32, FontId, Rect, Ui};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::{Cx, Look, unsorted};
+use glyphcraft_kit::{Cx, Look, own, size};
 
 /// The font of the window and the master in view.
 #[derive(Clone, Copy)]
@@ -22,9 +22,9 @@ impl<'a> Pen<'a> {
         if self.cx.letters.drawn_width(self.doc, name, self.master, em) > 0.0 {
             self.cx.letters.paint_middle(ui.painter(), self.doc, name, self.master, rect, em, color);
         } else {
-            let font = egui::FontId::proportional(glyphcraft_kit::size::SMALL);
+            let font = FontId::proportional(size::SMALL);
             let quiet = Look::of(ui).quiet;
-            glyphcraft_kit::controls::words_in(ui, rect, unsorted(name), font, quiet, egui::Align2::CENTER_CENTER);
+            glyphcraft_kit::controls::words_in(ui, rect, own(name), font, quiet, egui::Align2::CENTER_CENTER);
         }
     }
 
@@ -50,6 +50,11 @@ impl<'a> Pen<'a> {
     pub fn width<'n>(&self, letters: impl Iterator<Item = &'n str>, em: f32) -> f32 {
         letters.map(|name| self.advance(name, em)).sum()
     }
+}
+
+/// How wide words of the window are on one line.
+pub fn wide(ui: &Ui, words: &str) -> f32 {
+    ui.painter().layout_no_wrap(words.to_owned(), FontId::proportional(size::WORDS), Color32::PLACEHOLDER).size().x
 }
 
 /// A thin line under `rect`.

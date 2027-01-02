@@ -1,11 +1,9 @@
 //! The left of the window Links: a row for each file, and Copy All to Font Folder.
 
-use egui::{
-    Align, Align2, FontId, Key, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2,
-};
+use egui::{Align, Align2, FontId, Key, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, button_if, fresh, words_as_in, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Look, gap, icons, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Way, gap, icons, size, way};
 use glyphcraft_widgets::blocks::stop;
 use glyphcraft_widgets::picture_file::Pictures;
 
@@ -19,17 +17,17 @@ const FOOT: f32 = 46.0;
 
 /// `reads`: whether pictures may be read now.
 pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, pictures: &mut Pictures, reads: bool, deeds: &mut Vec<Deed>) {
-    let look = Look::of(ui);
-    ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
+    let (look, way) = (Look::of(ui), Way::of(rect));
+    ui.painter().vline(way.x(rect.right() - 0.5), rect.y_range(), look.rule());
     let low = rect.bottom() - size::row(FOOT);
 
     let foot = Rect::from_min_max(pos2(rect.left() + gap::m(), low), pos2(rect.right() - gap::m(), rect.bottom()));
-    let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).id_salt("foot").layout(Layout::left_to_right(Align::Center)));
+    let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).id_salt("foot").layout(way::from_start(Align::Center)));
     if button_if(&mut foot, "Copy All to Font Folder", view.has_place && view.rows.iter().any(Row::can_copy)) {
         deeds.push(Deed::CopyAll);
     }
 
-    let rows = Rect::from_min_max(rect.min, pos2(rect.right() - 1.0, low));
+    let rows = way.rect(Rect::from_min_max(rect.min, pos2(rect.right() - 1.0, low)));
     let mut ui = ui.new_child(UiBuilder::new().max_rect(rows).id_salt("files"));
     let keys = stop(&ui, ui.scope_id().with("keys"), rows);
     let mut to = None;
@@ -57,7 +55,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, pictures: &mut Pi
             }
             let response = ui.interact(rect, ui.scope_id().with(&row.link.id), Sense::click());
             let now = view.chosen == at;
-            response.widget_info(|| WidgetInfo::selected(Role::Button, true, now, row.name()));
+            response.widget_info(|| WidgetInfo::selected(Role::Button, true, now, row.name().shown()));
             if now {
                 ui.painter().rect_filled(rect, size::RADIUS, look.soft);
             } else if response.hovered() {
@@ -69,7 +67,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, pictures: &mut Pi
             let file = row.file(view.seen.map_or(0, |seen| seen.0), SMALL);
             let drawn = if row.is_drawn() { pictures.get_if(ui, cx, &file, reads) } else { None };
             file_row(ui, rect, row, drawn.map(|drawn| drawn.0).as_ref());
-            context_menu(ui, &response, unsorted(row.name()), |ui| menu(ui, view, at, row, deeds));
+            context_menu(ui, &response, row.name(), |ui| menu(ui, view, at, row, deeds));
             if response.clicked() {
                 (to, took) = (Some(at), true);
             }
@@ -84,8 +82,9 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, view: &View, pictures: &mut Pi
 }
 
 fn file_row(ui: &Ui, rect: Rect, row: &Row, picture: Option<&TextureHandle>) {
-    let look = Look::of(ui);
-    let frame = Rect::from_min_size(pos2(rect.left() + gap::s(), rect.center().y - PICTURE / 2.0), vec2(PICTURE, PICTURE));
+    let (look, way) = (Look::of(ui), Way::of(rect));
+    let first = Rect::from_min_size(pos2(rect.left() + gap::s(), rect.center().y - PICTURE / 2.0), vec2(PICTURE, PICTURE));
+    let frame = way.rect(first);
     ui.painter().rect_filled(frame, 4.0, look.paper);
     match picture {
         Some(picture) => {
@@ -101,14 +100,15 @@ fn file_row(ui: &Ui, rect: Rect, row: &Row, picture: Option<&TextureHandle>) {
     }
     ui.painter().rect_stroke(frame, 4.0, Stroke::new(1.0, look.edge), StrokeKind::Inside);
 
-    let mut words = rect.with_min_x(frame.right() + 10.0).with_max_x(rect.right() - gap::s());
+    let mut words = rect.with_min_x(first.right() + 10.0).with_max_x(rect.right() - gap::s());
     if row.is_wrong() {
-        icons::paint(ui.painter(), pos2(words.right() - size::ICON / 2.0, rect.center().y), "warning", size::ICON, look.warn);
+        icons::paint(ui.painter(), way.pos(pos2(words.right() - size::ICON / 2.0, rect.center().y)), "warning", size::ICON, look.warn);
         words.max.x -= size::ICON + gap::s();
     }
     let middle = rect.center().y;
-    words_as_in(ui, words.with_max_y(middle), unsorted(row.name()), Face::Bold, size::WORDS, look.text, Align2::LEFT_BOTTOM);
-    words_in(ui, words.with_min_y(middle + 2.0), unsorted(&row.used_by()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
+    let words = way.rect(words);
+    words_as_in(ui, words.with_max_y(middle), row.name(), Face::Bold, size::WORDS, look.text, Align2::LEFT_BOTTOM);
+    words_in(ui, words.with_min_y(middle + 2.0), row.used_by(), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
 }
 
 fn menu(ui: &mut Ui, view: &View, at: usize, row: &Row, deeds: &mut Vec<Deed>) {

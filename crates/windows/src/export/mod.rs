@@ -25,7 +25,7 @@ use glyphcraft_kit::controls::{or_return, words};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::{Cx, Look, Part, Value, fill, gap, json, own, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Part, Value, count, fill, gap, json, own, plain, size, t};
 use glyphcraft_widgets::blocks::{from_to, ring_part, turning};
 use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs};
@@ -254,12 +254,12 @@ impl Export {
             && let Some((first, font)) = elsewhere.first().zip(cx.font())
         {
             let buttons = vec![Button::new("Install Anyway", Role::Aside), Button::action("Cancel")];
-            let title = format!("{} is already installed", font.family_name);
+            let title = fill!("{family} is already installed", family = font.family_name);
             let from = installed.clone().unwrap_or_else(|| "?".to_owned());
             let to = fill!("{number} Test", number = version(font.version_major, font.version_minor));
             let more = elsewhere.len().saturating_sub(1);
             let told = if more > 0 { format!("{first} +{more}") } else { first.clone() };
-            let asked = Dialog::question("testInstalled", unsorted(title), QUESTION, buttons);
+            let asked = Dialog::question("testInstalled", title, QUESTION, buttons);
             answer = match cx.dialog(ui, &asked, |ui| from_to(ui, own(&from), &to, own(&told))) {
                 Given::Button(at) => Some(at == 0),
                 Given::Closed => Some(false),
@@ -313,16 +313,17 @@ impl Export {
         // Whether the family is installed from elsewhere is asked before, so an installation waits for the whole answer.
         let known = self.page != FONTS || (checked.known && !(install && checked.checking));
         let job = self.job(cx, styles, variable).filter(|_| !running && there && known && !checked.stops && count.is_some_and(|count| count > 0));
-        let s = if count == Some(1) { "" } else { "s" };
         let label = match count.filter(|count| *count > 0) {
-            Some(count) if install => format!("Install {count} Font{s}"),
-            Some(count) => format!("Export {count} File{s}"),
-            None if install => "Install".to_owned(),
-            None => "Export".to_owned(),
+            Some(count) if install => count!(count, "Install {n} Font", "Install {n} Fonts"),
+            Some(count) => count!(count, "Export {n} File", "Export {n} Files"),
+            None if install => Label::from("Install"),
+            None => Label::from("Export"),
         };
         let stops = !running || self.running.borrow().as_ref().is_some_and(|running| running.stops());
-        let buttons =
-            [FooterButton::new("Cancel", DialogRole::Cancel).enabled(stops), FooterButton::new(label, DialogRole::Accept).enabled(job.is_some())];
+        let buttons = [
+            FooterButton::new(t("Cancel"), DialogRole::Cancel).enabled(stops),
+            FooterButton::new(label.shown().to_owned(), DialogRole::Accept).enabled(job.is_some()),
+        ];
         let fonts = self.page == FONTS;
         let picked = fit::foot(ui, |ui| {
             let footer = FooterBar::buttons(buttons.clone()).show_footer_leading(ui, |ui, _| {
@@ -360,7 +361,7 @@ impl Export {
         let Some(running) = running.as_ref() else { return };
         match running.due() {
             Ok(()) => {
-                under_way(ui, &running.words(), running.share());
+                under_way(ui, own(running.words()), running.share());
                 ui.ctx().request_repaint_after(LOOK);
             }
             Err(left) => ui.ctx().request_repaint_after(left),
@@ -369,7 +370,7 @@ impl Export {
 }
 
 /// A ring, which turns while nobody knows how far the work is, and its words.
-fn under_way(ui: &mut Ui, words: &str, share: Option<f32>) {
+fn under_way<'l>(ui: &mut Ui, words: impl Into<Label<'l>>, share: Option<f32>) {
     let (place, _) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
     match share {
         Some(share) => ring_part(ui, place.center(), 0.0, share),
@@ -379,12 +380,13 @@ fn under_way(ui: &mut Ui, words: &str, share: Option<f32>) {
     say(ui, words);
 }
 
-fn say(ui: &mut Ui, text: &str) {
+fn say<'l>(ui: &mut Ui, text: impl Into<Label<'l>>) {
+    let text = text.into();
     let ink = Look::of(ui).text;
-    let wide = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size::WORDS), ink).size().x.ceil() + 1.0;
+    let wide = ui.painter().layout_no_wrap(text.shown().to_owned(), FontId::proportional(size::WORDS), ink).size().x.ceil() + 1.0;
     let (row, response) = ui.allocate_exact_size(vec2(wide.min(ui.available_width()), size::control()), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
-    words(ui, row, unsorted(text), ink);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text.shown()));
+    words(ui, row, &text, ink);
 }
 
 impl Part for Export {

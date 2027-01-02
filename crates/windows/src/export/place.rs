@@ -3,9 +3,9 @@
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
-use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, vec2};
+use egui::{Align, FontId, Rect, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::{button, words};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, own, plain, size, t, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, Way, count, gap, json, own, plain, size, t, way};
 use glyphcraft_widgets::blocks::{Tabs, folder_path};
 
 use super::Export;
@@ -53,15 +53,24 @@ pub fn folders(folder: &str) -> Vec<String> {
     if names.is_empty() { vec![folder.to_owned()] } else { names }
 }
 
-/// A row with something at its left and buttons at its right end; `left` gets the room between.
+/// The width of a column of `names`: `least`, which has room for them in English, or more in a language that needs it.
+pub fn column(ui: &Ui, least: f32, names: &[&'static str]) -> f32 {
+    let ink = Look::of(ui).text;
+    let wide = |name: &&'static str| ui.painter().layout_no_wrap(t(name).to_owned(), FontId::proportional(size::WORDS), ink).size().x;
+    let widest = names.iter().map(wide).fold(0.0, f32::max);
+    if widest > least { widest.ceil() + gap::s() } else { least }
+}
+
+/// A row with something at its start and buttons at its end; `left` gets the room between.
 pub fn ends(ui: &mut Ui, right: impl FnOnce(&mut Ui), left: impl FnOnce(&mut Ui)) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-    let mut end = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("end").layout(Layout::right_to_left(Align::Center)));
+    let way = Way::of(rect);
+    let mut end = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("end").layout(way::from_end(Align::Center)));
     right(&mut end);
-    let used = end.min_rect();
+    let used = way.rect(end.min_rect());
     let room =
         if used.width() > 0.0 { Rect::from_min_max(rect.min, egui::pos2((used.left() - gap::m()).max(rect.left()), rect.bottom())) } else { rect };
-    let mut start = ui.new_child(UiBuilder::new().max_rect(room).id_salt("start").layout(Layout::left_to_right(Align::Center)));
+    let mut start = ui.new_child(UiBuilder::new().max_rect(way.rect(room)).id_salt("start").layout(way::from_start(Align::Center)));
     left(&mut start);
 }
 
@@ -96,7 +105,7 @@ impl Export {
                     folder_path(ui, &names, own(&told), !there, room);
                 } else if tested > 0 {
                     let (rect, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
-                    words(ui, rect, unsorted(format!("{tested} test font{} installed", if tested == 1 { "" } else { "s" })), Look::of(ui).quiet);
+                    words(ui, rect, count!(tested, "{n} test font installed", "{n} test fonts installed"), Look::of(ui).quiet);
                 }
             },
         );

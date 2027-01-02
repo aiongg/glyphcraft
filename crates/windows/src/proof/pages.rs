@@ -7,10 +7,10 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use egui::{
-    Align2, Color32, ColorImage, CursorIcon, FontId, Key, Modifiers, Rect, ScrollArea, Sense, TextureHandle, TextureOptions, Ui, UiBuilder, pos2,
-    vec2,
+    Align, Align2, Color32, ColorImage, CursorIcon, FontId, Key, Layout, Modifiers, Rect, ScrollArea, Sense, TextureHandle, TextureOptions, Ui,
+    UiBuilder, pos2, vec2,
 };
-use glyphcraft_kit::{Look, Value, size};
+use glyphcraft_kit::{Look, Value, Way, fill, size, told};
 
 use super::Made;
 
@@ -59,8 +59,8 @@ impl Pages {
         let Some(made) = made.filter(|made| made.pages > 0) else {
             if !why.is_empty() {
                 let wide = (rect.width() - 2.0 * SIDE).max(1.0);
-                let mut job = egui::text::LayoutJob::simple(why.to_owned(), FontId::proportional(size::WORDS), look.quiet, wide);
-                job.halign = egui::Align::Center;
+                let mut job = egui::text::LayoutJob::simple(told(why), FontId::proportional(size::WORDS), look.quiet, wide);
+                job.halign = Align::Center;
                 let galley = ui.painter().layout_job(job);
                 ui.painter().galley(pos2(rect.center().x, rect.center().y - galley.size().y / 2.0), galley, look.quiet);
             }
@@ -86,7 +86,8 @@ impl Pages {
         let density = f64::from(pixels) / f64::from(wide);
         let mut in_view = 0;
         let mut missing = None;
-        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("scroll"));
+        // A page that is wider than the view grows to the right, where the scroll area counts it.
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("scroll").layout(Layout::top_down(Align::Min)));
         // Letters are judged on these pages: no edge of them fades into the ground.
         child.spacing_mut().scroll.fade.strength = 0.0;
         let mut scroll = ScrollArea::both().id_salt(("proof pages", sheet)).auto_shrink(false).max_height(rect.height());
@@ -105,7 +106,7 @@ impl Pages {
                 let corner = pos2(all.left() + (across - page.x) / 2.0, all.top() + TOP + at as f32 * step);
                 let place = Rect::from_min_size(corner, page);
                 let response = ui.interact(place, ui.scope_id().with(("page", at)), Sense::hover());
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Page {}", at + 1)));
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, fill!("Page {number}", number = at + 1).shown()));
                 let shadow = egui::epaint::Shadow { offset: [0, 1], blur: 5, spread: 0, color: Color32::from_black_alpha(50) };
                 ui.painter().add(shadow.as_shape(place, 0.0));
                 // Paper is white in every appearance.
@@ -124,7 +125,8 @@ impl Pages {
                             ui.painter().image(texture.id(), place, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                         }
                         Err(why) => {
-                            ui.painter().text(place.center(), Align2::CENTER_CENTER, why, FontId::proportional(size::WORDS), Color32::DARK_GRAY);
+                            let font = FontId::proportional(size::WORDS);
+                            ui.painter().text(place.center(), Align2::CENTER_CENTER, told(why), font, Color32::DARK_GRAY);
                         }
                     }
                 }
@@ -139,7 +141,7 @@ impl Pages {
         let words = format!("{} / {count}", in_view + 1);
         let galley = ui.painter().layout_no_wrap(words, FontId::proportional(13.0), Color32::WHITE);
         let size = galley.size() + vec2(18.0, 6.0);
-        let badge = Rect::from_min_size(rect.right_bottom() - vec2(18.0, 14.0) - size, size);
+        let badge = Way::of(rect).rect(Rect::from_min_size(rect.right_bottom() - vec2(18.0, 14.0) - size, size));
         ui.painter().rect_filled(badge, glyphcraft_kit::size::RADIUS, Color32::from_rgb(0x3b, 0x40, 0x46));
         ui.painter().galley(badge.min + vec2(9.0, 3.0), galley, Color32::WHITE);
     }

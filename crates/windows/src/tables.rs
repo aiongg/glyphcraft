@@ -11,7 +11,7 @@ use egui::{Align, Align2, FontId, Layout, Rect, RichText, ScrollArea, Ui, UiBuil
 use glyphcraft_kit::controls::{Face, button, icon_button, icon_toggle, list_row, search, words_as_in, words_in};
 use glyphcraft_kit::engine::LastExport;
 use glyphcraft_kit::menu::{menu_line, menu_row, menu_words};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, own, size, t, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, Way, fill, gap, json, own, size, t, told, way};
 
 mod asked;
 mod names;
@@ -88,14 +88,14 @@ impl Part for Tables {
             });
             let middle = Rect::from_center_size(all.center(), vec2(420.0_f32.min(all.width()), 90.0));
             ui.scope_builder(UiBuilder::new().max_rect(middle).layout(Layout::top_down(Align::Center)), |ui| {
-                ui.label(RichText::new("Choose a font file (.ttf, .otf, .woff2)").size(size::WORDS).color(look.quiet));
+                ui.label(RichText::new(t("Choose a font file (.ttf, .otf, .woff2)")).size(size::WORDS).color(look.quiet));
                 if button(ui, "Choose File…") {
                     choose(cx, Rc::clone(&self.files), false);
                 }
                 let last = self.exported.borrow().clone();
                 if let Some(last) = last {
                     let name = last.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                    if button(ui, glyphcraft_kit::fill!("Show {name}, Exported Last", name)) {
+                    if button(ui, fill!("Show {name}, Exported Last", name)) {
                         set(&self.files, false, &last);
                         ui.ctx().request_repaint();
                     }
@@ -107,15 +107,17 @@ impl Part for Tables {
         let asked = self.asked(&first, second.as_ref());
         let got = self.view.get(ui, cx, "tables.view", &asked);
         let width = if all.width() < 760.0 { LIST_NARROW } else { LIST };
-        let left = Rect::from_min_size(all.min, vec2(width, all.height()));
-        let right = Rect::from_min_max(pos2(left.right() + gap::l(), all.top() + gap::m()), all.max - vec2(gap::l(), 0.0));
+        let way = Way::of(all);
+        let edge = all.left() + width;
+        let left = way.rect(Rect::from_min_size(all.min, vec2(width, all.height())));
+        let right = way.rect(Rect::from_min_max(pos2(edge + gap::l(), all.top() + gap::m()), all.max - vec2(gap::l(), 0.0)));
         ui.painter().rect_filled(left, 0.0, look.band);
-        ui.painter().vline(left.right(), left.y_range(), look.rule());
+        ui.painter().vline(way.x(edge), left.y_range(), look.rule());
 
         if let Some(got) = got.as_deref() {
             self.list(ui, left, got);
         }
-        ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::top_down(Align::Min)), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(right).layout(way::layout(Layout::top_down(Align::Min))), |ui| {
             ui.set_clip_rect(right.expand(2.0).intersect(ui.clip_rect()));
             self.bar(ui, cx, &first, second.as_ref(), got.as_deref());
             ui.add_space(gap::s());
@@ -123,13 +125,13 @@ impl Part for Tables {
             let answer = match &got.answer {
                 Ok(answer) => answer,
                 Err(why) => {
-                    ui.label(RichText::new("This is not a font that can be read.").size(size::WORDS).color(look.warn));
-                    ui.add(egui::Label::new(RichText::new(why).size(size::SMALL).color(look.quiet)).wrap());
+                    ui.label(RichText::new(t("This is not a font that can be read.")).size(size::WORDS).color(look.warn));
+                    ui.add(egui::Label::new(RichText::new(told(why)).size(size::SMALL).color(look.quiet)).wrap());
                     return;
                 }
             };
             if let Some(error) = answer.get("error").and_then(Value::as_str) {
-                ui.add(egui::Label::new(RichText::new(error).size(size::WORDS).color(look.warn)).truncate());
+                ui.add(egui::Label::new(RichText::new(told(error)).size(size::WORDS).color(look.warn)).truncate());
             }
             // An answer about the table chosen before is not drawn.
             if got.params.get("table").and_then(Value::as_str) != Some(self.table.as_str()) {
@@ -204,15 +206,15 @@ impl Tables {
             ui.ctx().request_repaint();
         }
         let area = left.shrink2(vec2(gap::s(), gap::s()));
-        ui.scope_builder(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(area).layout(way::layout(Layout::top_down(Align::Min))), |ui| {
             ScrollArea::vertical().id_salt("tables").auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for &(tag, length) in &rows {
                     let chosen = tag == self.table;
                     let (rect, response) = list_row(ui, ("table", tag), chosen, 28.0);
                     let name = names::plain(tag);
-                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, if name.is_empty() { tag } else { name }));
-                    let inner = rect.shrink2(vec2(gap::s(), 0.0));
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, if name.is_empty() { tag } else { t(name) }));
+                    let (inner, way) = (rect.shrink2(vec2(gap::s(), 0.0)), Way::of(rect));
                     // A narrow list leaves the sizes out, for the names to be whole.
                     let sized = rect.width() > LIST_NARROW;
                     let tag_at = inner.right() - if sized { 92.0 } else { 36.0 };
@@ -221,13 +223,13 @@ impl Tables {
                     let tagged = Rect::from_min_max(pos2(tag_at, inner.top()), inner.max);
                     let face = if chosen { Face::Bold } else { Face::Plain };
                     if name.is_empty() {
-                        words_as_in(ui, named, unsorted(tag), face, size::WORDS, look.text, Align2::LEFT_CENTER);
+                        words_as_in(ui, way.rect(named), own(tag), face, size::WORDS, look.text, Align2::LEFT_CENTER);
                     } else {
-                        words_as_in(ui, named, unsorted(name), face, size::WORDS, look.text, Align2::LEFT_CENTER);
-                        words_in(ui, tagged, unsorted(tag), font, look.quiet, Align2::LEFT_CENTER);
+                        words_as_in(ui, way.rect(named), name, face, size::WORDS, look.text, Align2::LEFT_CENTER);
+                        words_in(ui, way.rect(tagged), own(tag), font, look.quiet, Align2::LEFT_CENTER);
                     }
                     if sized {
-                        words_in(ui, inner, unsorted(&bytes(length)), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+                        words_in(ui, inner, own(bytes(length)), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
                     }
                     if response.clicked() {
                         self.choose_table(tag);
@@ -270,7 +272,7 @@ impl Tables {
                     }
                 }
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.with_layout(way::from_end(Align::Center), |ui| {
                 if icon_toggle(ui, "script", "Every value as it stands in the file", self.raw) {
                     self.raw = !self.raw;
                 }
@@ -300,7 +302,7 @@ impl Tables {
             menu_words(ui, if second { "Second file" } else { "File" }, own(format!("{name}   {weight}")), width, |ui| {
                 for path in &recent {
                     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                    if menu_row(ui, unsorted(&name), true) {
+                    if menu_row(ui, own(&name), true) {
                         picked = Some(Some(path.clone()));
                     }
                 }
@@ -314,9 +316,9 @@ impl Tables {
             });
             if faces.len() > 1 {
                 let now = faces.get(shown.face).copied().unwrap_or_default();
-                menu_words(ui, "Font in the collection", unsorted(now), width.min(160.0), |ui| {
+                menu_words(ui, "Font in the collection", own(now), width.min(160.0), |ui| {
                     for (at, name) in faces.iter().enumerate() {
-                        if menu_row(ui, unsorted(*name), true) {
+                        if menu_row(ui, own(*name), true) {
                             face = Some(at);
                         }
                     }

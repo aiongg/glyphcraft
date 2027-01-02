@@ -1,9 +1,9 @@
 //! The left of the window Checks: what is checked, the four counts that are switches, and a row for each kind of problem.
 
-use egui::{Align, Align2, Color32, FontId, Key, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align, Align2, Color32, FontId, Key, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{button_if, fresh, icon_button, pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Look, all_unsorted, gap, icons, size, unsorted};
+use glyphcraft_kit::{Look, Way, gap, icons, ours, own, size, t, told_as, way};
 use glyphcraft_widgets::blocks::{Tabs, ring_part, stop};
 
 use super::found::{ERROR, Kind, Missed, WARNING};
@@ -62,10 +62,11 @@ impl Left<'_> {
     pub fn show(self, ui: &mut Ui, rect: Rect, deeds: &mut Vec<Deed>) {
         let look = Look::of(ui);
         ui.painter().rect_filled(rect, 0.0, look.band);
-        ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
+        let way = Way::of(rect);
+        ui.painter().vline(way.x(rect.right() - 0.5), rect.y_range(), look.rule());
 
         let top = Rect::from_min_size(rect.min + vec2(gap::m(), gap::m()), vec2(rect.width() - 2.0 * gap::m(), size::control()));
-        let mut row = ui.new_child(UiBuilder::new().max_rect(top).id_salt("top").layout(Layout::left_to_right(Align::Center)));
+        let mut row = ui.new_child(UiBuilder::new().max_rect(top).id_salt("top").layout(way::from_start(Align::Center)));
         row.spacing_mut().item_spacing.x = gap::s();
         self.top(&mut row, deeds);
 
@@ -76,14 +77,14 @@ impl Left<'_> {
         ui.painter().hline(rect.x_range(), high, look.rule());
         ui.painter().hline(rect.x_range(), low, look.rule());
         let rows = Rect::from_min_max(pos2(rect.left(), high + 1.0), pos2(rect.right() - 1.0, low.max(high + 1.0)));
-        self.rows(ui, rows, deeds);
+        self.rows(ui, way.rect(rows), deeds);
 
         let foot = Rect::from_min_max(pos2(top.left(), low), pos2(top.right(), rect.bottom()));
-        let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).id_salt("foot").layout(Layout::left_to_right(Align::Center)));
+        let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).id_salt("foot").layout(way::from_start(Align::Center)));
         if !self.kinds.is_empty() && button_if(&mut foot, "Repair All…", self.repairs) {
             deeds.push(Deed::RepairAll);
         }
-        foot.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        foot.with_layout(way::from_end(Align::Center), |ui| {
             if icon_button(ui, "export", "Save Report…", self.saves) {
                 deeds.push(Deed::Save);
             }
@@ -91,11 +92,11 @@ impl Left<'_> {
     }
 
     fn top(&self, ui: &mut Ui, deeds: &mut Vec<Deed>) {
-        let names: Vec<String> = RANGES.iter().map(|one| one.0.to_owned()).collect();
+        let names = RANGES.map(|one| one.0);
         // What the two switches and the icon leave of the row.
         let switches = 2.0 * (size::ICON + 2.0 * gap::s()) + 4.0;
         let width = ui.available_width() - switches - size::control() - 2.0 * gap::s();
-        if let Some(at) = pick(ui, "Range", self.range, &all_unsorted(&names), width) {
+        if let Some(at) = pick(ui, "Range", self.range, &names, width) {
             deeds.push(Deed::Range(at));
         }
         let off: &[usize] = if self.can_select { &[] } else { &[1] };
@@ -111,13 +112,13 @@ impl Left<'_> {
             }
             None => {
                 let tip = if self.stale { "Check Again: The font changed" } else { "Check Again" };
-                let place = Rect::from_min_size(ui.cursor().min, vec2(size::control(), size::control()));
+                let (way, from) = (Way::of(ui.available_rect_before_wrap()), way::next(ui).x);
                 if icon_button(ui, "refresh", tip, true) {
                     deeds.push(Deed::Again);
                 }
                 if self.stale {
                     let look = Look::of(ui);
-                    let at = pos2(place.right() - 4.0, ui.max_rect().center().y - 7.0);
+                    let at = pos2(way.x(from + size::control() - 4.0), ui.max_rect().center().y - 7.0);
                     ui.painter().circle(at, 3.5, look.unsaved, Stroke::new(1.0, look.band));
                 }
             }
@@ -127,6 +128,7 @@ impl Left<'_> {
     fn chips(&self, ui: &mut Ui, rect: Rect, deeds: &mut Vec<Deed>) {
         let look = Look::of(ui);
         let font = FontId::proportional(size::WORDS);
+        let way = Way::of(rect);
         let mut left = rect.left();
         for (at, name) in ["Errors", "Warnings", "Hints", "Ignored"].into_iter().enumerate() {
             let count = self.counts.and_then(|counts| counts.get(at).copied());
@@ -137,22 +139,23 @@ impl Left<'_> {
             let chip = Rect::from_min_size(pos2(from, rect.top()), vec2(width, size::row(CHIP)));
             left = chip.right() + gap::xs();
             let can = count.is_some_and(|count| count > 0);
-            let response = ui.interact(chip, ui.scope_id().with(("count", at)), if can { Sense::click() } else { Sense::hover() });
-            response.widget_info(|| WidgetInfo::selected(Role::CheckBox, can, on, name));
+            let shown = way.rect(chip);
+            let response = ui.interact(shown, ui.scope_id().with(("count", at)), if can { Sense::click() } else { Sense::hover() });
+            response.widget_info(|| WidgetInfo::selected(Role::CheckBox, can, on, t(name)));
             if on {
-                ui.painter().rect_filled(chip, size::RADIUS, ground(&look));
+                ui.painter().rect_filled(shown, size::RADIUS, ground(&look));
             } else if can && response.hovered() {
-                ui.painter().rect_filled(chip, size::RADIUS, look.hover);
+                ui.painter().rect_filled(shown, size::RADIUS, look.hover);
             }
             let (icon, ink) = if at == IGNORED { ("eye-off", look.quiet) } else { sign(u8::try_from(at).unwrap_or(u8::MAX), &look) };
             let ink = if can { ink } else { look.pale };
-            icons::paint(ui.painter(), pos2(chip.left() + gap::s() + SIGN / 2.0, chip.center().y), icon, SIGN, ink);
+            icons::paint(ui.painter(), way.pos(pos2(chip.left() + gap::s() + SIGN / 2.0, chip.center().y)), icon, SIGN, ink);
             let place = chip.with_min_x(chip.left() + gap::s() + SIGN + 5.0);
-            words_in(ui, place, unsorted(&words), font.clone(), if on { look.text } else { look.quiet }, Align2::LEFT_CENTER);
+            words_in(ui, way.rect(place), own(&words), font.clone(), if on { look.text } else { look.quiet }, Align2::LEFT_CENTER);
             if response.has_focus() {
-                ring(ui, chip);
+                ring(ui, shown);
             }
-            if response.on_hover_text(name).clicked() {
+            if response.on_hover_text(t(name)).clicked() {
                 deeds.push(Deed::Turn(at));
             }
         }
@@ -188,7 +191,7 @@ impl Left<'_> {
                     continue;
                 }
                 let response = ui.interact(row, ui.scope_id().with(&kind.check), Sense::click());
-                response.widget_info(|| WidgetInfo::selected(Role::Button, true, now == Some(at), &kind.label));
+                response.widget_info(|| WidgetInfo::selected(Role::Button, true, now == Some(at), ours(&kind.label).shown()));
                 if now == Some(at) {
                     ui.painter().rect_filled(row, size::RADIUS, ground(&look));
                 } else if response.hovered() {
@@ -198,7 +201,7 @@ impl Left<'_> {
                     ring(ui, row);
                 }
                 self.row(ui, row.shrink2(vec2(9.0, 0.0)), kind);
-                context_menu(ui, &response, unsorted(&kind.label), |ui| menu(ui, kind, deeds));
+                context_menu(ui, &response, ours(&kind.label), |ui| menu(ui, kind, deeds));
                 if response.clicked() {
                     (to, took) = (Some(at), true);
                 }
@@ -213,32 +216,20 @@ impl Left<'_> {
                 let leads = missed.error.is_some();
                 let sense = if leads { Sense::click() } else { Sense::hover() };
                 let response = ui.interact(row, ui.scope_id().with(("missed", at)), sense);
-                response.widget_info(|| WidgetInfo::labeled(Role::Button, leads, format!("{}, {}", missed.name, missed.why)));
+                let (name, why) = (ours(&missed.name), told_as(&missed.why));
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, leads, format!("{name}, {why}")));
                 if leads && response.hovered() {
                     ui.painter().rect_filled(row, size::RADIUS, look.hover);
                 }
                 if response.has_focus() {
                     ring(ui, row);
                 }
-                let inner = row.shrink2(vec2(9.0, 0.0));
-                icons::paint(ui.painter(), pos2(inner.left() + SIGN / 2.0, row.center().y), "minus", SIGN, look.quiet);
-                let words = inner.with_min_x(inner.left() + SIGN + 9.0);
-                words_in(
-                    ui,
-                    words.with_max_y(row.center().y),
-                    unsorted(&missed.name),
-                    FontId::proportional(size::WORDS),
-                    look.quiet,
-                    Align2::LEFT_BOTTOM,
-                );
-                words_in(
-                    ui,
-                    words.with_min_y(row.center().y),
-                    unsorted(&missed.why),
-                    FontId::proportional(size::SMALL),
-                    look.quiet,
-                    Align2::LEFT_TOP,
-                );
+                let (inner, way) = (row.shrink2(vec2(9.0, 0.0)), Way::of(row));
+                icons::paint(ui.painter(), way.pos(pos2(inner.left() + SIGN / 2.0, row.center().y)), "minus", SIGN, look.quiet);
+                let words = way.rect(inner.with_min_x(inner.left() + SIGN + 9.0));
+                let middle = row.center().y;
+                words_in(ui, words.with_max_y(middle), name, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_BOTTOM);
+                words_in(ui, words.with_min_y(middle), why, FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
                 if response.clicked()
                     && let Some(error) = &missed.error
                 {
@@ -263,13 +254,14 @@ impl Left<'_> {
             0 => ("eye-off", look.quiet, look.quiet, kind.ignored()),
             open => (icon, ink, look.text, open),
         };
-        icons::paint(ui.painter(), pos2(row.left() + SIGN / 2.0, row.center().y), icon, SIGN, ink);
+        let way = Way::of(row);
+        icons::paint(ui.painter(), way.pos(pos2(row.left() + SIGN / 2.0, row.center().y)), icon, SIGN, ink);
         let font = FontId::proportional(size::WORDS);
         let count = count.to_string();
         let wide = ui.painter().layout_no_wrap(count.clone(), font.clone(), look.quiet).size().x;
-        words_in(ui, row, unsorted(&count), font.clone(), look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, row, own(&count), font.clone(), look.quiet, Align2::RIGHT_CENTER);
         let name = Rect::from_min_max(pos2(row.left() + SIGN + 9.0, row.top()), pos2(row.right() - wide - gap::s(), row.bottom()));
-        words_in(ui, name, unsorted(&kind.label), font, text, Align2::LEFT_CENTER);
+        words_in(ui, way.rect(name), ours(&kind.label), font, text, Align2::LEFT_CENTER);
     }
 }
 
@@ -290,7 +282,7 @@ fn menu(ui: &mut Ui, kind: &Kind, deeds: &mut Vec<Deed>) {
 fn progress(ui: &mut Ui, part: f32) -> bool {
     let look = Look::of(ui);
     let (place, response) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Stop Checking"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, t("Stop Checking")));
     if response.hovered() {
         ui.painter().rect_filled(place, size::RADIUS, look.hover);
     }
@@ -298,5 +290,5 @@ fn progress(ui: &mut Ui, part: f32) -> bool {
     if response.has_focus() {
         ring(ui, place);
     }
-    response.on_hover_text("Stop Checking").clicked()
+    response.on_hover_text(t("Stop Checking")).clicked()
 }

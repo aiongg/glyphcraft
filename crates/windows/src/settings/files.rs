@@ -3,13 +3,13 @@
 use std::path::Path;
 
 use egui::{CornerRadius, Rect, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::controls::{button, icon_button, words};
-use glyphcraft_kit::{Cx, FilePick, Look, Value, gap, icons, json, size, unsorted};
+use glyphcraft_kit::controls::{button, icon_button, longer, words};
+use glyphcraft_kit::{Cx, FilePick, Label, Look, Value, Way, fill, gap, icons, json, own, size};
 
 use super::{row, set, setting, switch, text};
 
 const AUTOHINT: &str = "export.ttfAutohintBinary";
-/// The widest the program's frame is, and the room of Choose… and the space before it.
+/// The widest the program's frame is, and the room of Choose… in English and the space before it.
 const PROGRAM: f32 = 400.0;
 const CHOOSE: f32 = 100.0;
 
@@ -19,9 +19,10 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value]) {
     row(ui, "Opened fonts", size::control(), |ui| {
         switch(ui, cx, all, "Keep Components in Place", "user.disableAutomaticAlignmentForImportedFiles");
     });
-    row(ui, "ttfautohint", size::control(), |ui| {
+    row(ui, own("ttfautohint"), size::control(), |ui| {
         let path = setting(all, AUTOHINT).map_or("", |one| text(one, "value")).trim();
-        program(ui, path, (ui.available_width() - CHOOSE - size::control()).min(PROGRAM));
+        let choose = CHOOSE + longer(ui, &["Choose…".into()]);
+        program(ui, path, (ui.available_width() - choose - size::control()).min(PROGRAM));
         if button(ui, "Choose…") {
             let pick = FilePick { saves: false, title: "ttfautohint".to_owned(), kinds: Vec::new(), name: None };
             cx.pick_files(pick, |cx, paths| {
@@ -41,20 +42,21 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, all: &[Value]) {
 fn program(ui: &mut Ui, path: &str, wide: f32) {
     let look = Look::of(ui);
     let (rect, response) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
-    let name = if path.is_empty() { "None".to_owned() } else { folders(Path::new(path)) };
+    let name: Label<'_> = if path.is_empty() { "None".into() } else { own(folders(Path::new(path))) };
     let wrong = !path.is_empty() && !runs(Path::new(path));
-    let said = if wrong { "can't be run, " } else { "" };
-    response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("ttfautohint {said}{name}")));
+    let said = if wrong { fill!("ttfautohint can't be run, {name}", name) } else { fill!("ttfautohint {name}", name) };
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, said.shown()));
     ui.painter().rect_stroke(rect, CornerRadius::from(size::RADIUS), look.rule(), StrokeKind::Inside);
     let mark = pos2(rect.left() + gap::s() + size::ICON / 2.0, rect.center().y);
-    icons::paint(ui.painter(), mark, "code", size::ICON, look.icon);
+    let way = Way::of(rect);
+    icons::paint(ui.painter(), way.pos(mark), "code", size::ICON, look.icon);
     let mut right = rect.right() - gap::s();
     if wrong {
-        icons::paint(ui.painter(), pos2(right - size::ICON / 2.0, rect.center().y), "warning", size::ICON, look.warn);
+        icons::paint(ui.painter(), way.pos(pos2(right - size::ICON / 2.0, rect.center().y)), "warning", size::ICON, look.warn);
         right -= size::ICON + gap::s();
     }
     let room = Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::s(), rect.top()), pos2(right, rect.bottom()));
-    words(ui, room, unsorted(&name), look.text);
+    words(ui, way.rect(room), name, look.text);
     if !path.is_empty() {
         response.on_hover_text(path);
     }

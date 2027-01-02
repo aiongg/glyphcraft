@@ -19,7 +19,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, text_shaper};
 use glyphcraft_kit::state::Features;
-use glyphcraft_kit::{Cx, Direction as Way, FilePick, Part, Room, Value, gap, json, plain, t};
+use glyphcraft_kit::{Cx, Direction as Way, FilePick, Part, Room, Value, gap, json, plain, t, way};
 use glyphcraft_textlayout::layout::{LENGTH_RANGE, Options, layout};
 use glyphcraft_textlayout::preview::base_is_rtl;
 use glyphcraft_textlayout::{Direction, Item, MAX_PREVIEW_ITEMS, Shaping, Text, tag};
@@ -265,8 +265,9 @@ impl Part for Proof {
         }
 
         let all = ui.available_rect_before_wrap().expand(gap::m());
-        let left = Rect::from_min_size(all.min, vec2(LEFT.min(all.width()), all.height()));
-        let right = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
+        let (wide, turned) = (LEFT.min(all.width()), way::Way::of(all));
+        let left = turned.rect(Rect::from_min_size(all.min, vec2(wide, all.height())));
+        let right = turned.rect(Rect::from_min_max(pos2(all.left() + wide, all.top()), all.max));
 
         self.face.get_or_insert_with(|| face(ui));
         self.fill_text(cx);

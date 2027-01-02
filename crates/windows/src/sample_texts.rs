@@ -4,10 +4,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use egui::{Align, Align2, FontId, Key, Layout, Modifiers, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
-use glyphcraft_engine_core::sample_strings::as_text;
+use egui::{Align, Align2, FontId, Key, Modifiers, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use glyphcraft_engine_core::sample_strings::{as_text, default_groups};
 use glyphcraft_kit::controls::{Typed, field_in_place, fresh, icon_button, words, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, text_shaper};
@@ -15,7 +15,7 @@ use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::state::Features;
-use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Value, Way, gap, json, ours, own, plain, size, t, told_as, way};
 use glyphcraft_textlayout::layout::{Options, layout};
 use glyphcraft_textlayout::preview::base_is_rtl;
 use glyphcraft_textlayout::{Charmap, Direction, LENGTH_RANGE, MAX_ITEMS, PreviewShaper, Shaping, Text, parse_with, tag};
@@ -60,6 +60,7 @@ struct Rows {
 
 #[derive(Default)]
 struct Told {
+    /// Kept in English.
     words: String,
     /// The list to show after a list was added or removed.
     show: Option<usize>,
@@ -127,7 +128,20 @@ const STEP_AT_EDGE: f32 = 6.0;
 struct Entry {
     of: Of,
     name: String,
-    texts: Vec<String>,
+    /// It came with the app, not from the person.
+    ready: bool,
+}
+
+impl Entry {
+    fn label(&self) -> Label<'_> {
+        if self.ready { ours(&self.name) } else { own(&self.name) }
+    }
+}
+
+/// Whether the app gave a list of ready texts that name.
+fn is_ready_name(name: &str) -> bool {
+    static READY: OnceLock<Vec<String>> = OnceLock::new();
+    READY.get_or_init(|| default_groups().into_iter().map(|group| group.name).collect()).iter().any(|ready| ready == name)
 }
 
 impl SampleTexts {
@@ -212,8 +226,11 @@ impl SampleTexts {
         };
         let name = |list: &Value| list.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
         let groups: Vec<&Value> = groups.get("groups").and_then(Value::as_array).into_iter().flatten().collect();
-        let ready: Vec<Entry> =
-            groups.iter().enumerate().map(|(at, group)| Entry { of: Of::Group(at), name: name(group), texts: Vec::new() }).collect();
+        let ready = groups.iter().enumerate().map(|(at, group)| {
+            let name = name(group);
+            Entry { of: Of::Group(at), ready: is_ready_name(&name), name }
+        });
+        let ready: Vec<Entry> = ready.collect();
         let all_words: Vec<&Value> = words.get("lists").and_then(Value::as_array).into_iter().flatten().collect();
         let flag = |list: &Value, key: &str| list.get(key).and_then(Value::as_bool) == Some(true);
         let offered = |list: &&&Value| {
@@ -226,7 +243,7 @@ impl SampleTexts {
             .filter(offered)
             .map(|list| {
                 let id = list.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
-                Entry { of: Of::Words(id), name: name(list), texts: Vec::new() }
+                Entry { of: Of::Words(id), name: name(list), ready: flag(list, "builtIn") }
             })
             .collect();
         // What is chosen is there, else the first list.
@@ -242,13 +259,14 @@ impl SampleTexts {
 
         let all = ui.max_rect();
         let wide = if all.width() < 560.0 { NARROW_LISTS } else { LISTS };
+        let way = Way::of(all);
         let left = Rect::from_min_size(all.min, vec2(wide, all.height()));
         let right = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
         // The texts first: a field there gives its text back before a click in the lists shows other ones.
         if let Some(texts) = texts {
-            self.texts(ui, cx, right.shrink2(vec2(20.0, 14.0)), &texts);
+            self.texts(ui, cx, way.rect(right).shrink2(vec2(20.0, 14.0)), &texts);
         }
-        self.column(ui, cx, left, (&ready, &languages), changed);
+        self.column(ui, cx, way.rect(left), (&ready, &languages), changed);
     }
 
     /// Reads the letters of the font, and which word lists it can show, when the font or the lists changed.
@@ -278,7 +296,7 @@ impl SampleTexts {
     /// The lists, a line, the languages, and + and − at the foot.
     fn column(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, (ready, languages): (&[Entry], &[Entry]), changed: bool) {
         let look = Look::of(ui);
-        ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
+        ui.painter().vline(Way::of(rect).x(rect.right() - 0.5), rect.y_range(), look.rule());
         let above = Rect::from_min_max(rect.min + vec2(gap::s(), gap::m()), pos2(rect.right() - gap::s(), rect.bottom() - size::row(FOOT)));
         let mut scrolled = ui.new_child(UiBuilder::new().max_rect(above).id_salt("sample lists"));
         ScrollArea::vertical().id_salt("sample lists").auto_shrink(false).show(&mut scrolled, |ui| {
@@ -310,7 +328,7 @@ impl SampleTexts {
             }
         });
         let foot = Rect::from_min_max(pos2(above.left(), above.bottom()), pos2(above.right(), rect.bottom()));
-        let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).id_salt("sample foot").layout(Layout::left_to_right(Align::Center)));
+        let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).id_salt("sample foot").layout(way::from_start(Align::Center)));
         if icon_button(&mut foot, "plus", "Add a list", true) {
             self.typing = None;
             self.run(cx, "settings.addSampleStringGroup", json!({}), true);
@@ -333,9 +351,10 @@ impl SampleTexts {
     fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, entry: &Entry, held: &mut Sorted) {
         let look = Look::of(ui);
         let on = entry.of == self.chosen;
+        let label = entry.label();
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(LIST_ROW)), Sense::click_and_drag());
         held.row(rect, &response);
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &entry.name));
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label.shown()));
         if on {
             ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
         } else if response.hovered() {
@@ -352,7 +371,7 @@ impl SampleTexts {
                 Some(_) => {
                     let name = name.clone();
                     self.naming = None;
-                    if !name.trim().is_empty() && name != entry.name {
+                    if !name.trim().is_empty() && name != label.shown() {
                         self.run(cx, "settings.renameSampleStringGroup", json!({ "group": at, "name": name }), false);
                     }
                 }
@@ -360,7 +379,7 @@ impl SampleTexts {
             }
             return;
         }
-        words(ui, room, unsorted(&entry.name), look.text);
+        words(ui, room, &label, look.text);
         if response.clicked() && !on {
             self.chosen = entry.of.clone();
             self.typing = None;
@@ -368,11 +387,11 @@ impl SampleTexts {
         }
         if let Of::Group(at) = entry.of {
             if response.double_clicked() {
-                self.naming = Some((at, entry.name.clone()));
+                self.naming = Some((at, label.shown().to_owned()));
             }
             context_menu(ui, &response, "List", |ui| {
                 if menu_row(ui, "Rename", true) {
-                    self.naming = Some((at, entry.name.clone()));
+                    self.naming = Some((at, label.shown().to_owned()));
                 }
             });
         }
@@ -382,10 +401,10 @@ impl SampleTexts {
     fn texts(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, texts: &[String]) {
         let look = Look::of(ui);
         let mut top = rect.top();
-        let told = self.told.borrow().words.clone();
+        let told = told_as(&self.told.borrow().words);
         if !told.is_empty() {
             let line = Rect::from_min_size(rect.min, vec2(rect.width(), size::control()));
-            words(ui, line, unsorted(&told), look.warn);
+            words(ui, line, &told, look.warn);
             top = line.bottom();
         }
         let mut inside = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(pos2(rect.left(), top), rect.max)).id_salt("sample texts"));
@@ -414,7 +433,7 @@ impl SampleTexts {
                     grabbed = Some(at);
                 }
                 ui.painter().hline(row.x_range(), row.bottom() - 0.5, look.rule());
-                let said = if at < texts.len() { written } else { "New text" };
+                let said = if at < texts.len() { written } else { t("New text") };
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, said));
                 if let Some((typed, words_)) = &mut self.typing
                     && *typed == at

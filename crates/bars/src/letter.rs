@@ -7,7 +7,7 @@ use std::rc::Rc;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::message::{self, Tone};
-use glyphcraft_kit::{Cx, Label, Part, Tool, Ui, Value, fill, json, own, plain, told, way};
+use glyphcraft_kit::{Cx, Label, Part, Tool, Ui, Value, fill, json, plain, told, way};
 use glyphcraft_widgets::acting::{self, chosen};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::ending::ending_note;

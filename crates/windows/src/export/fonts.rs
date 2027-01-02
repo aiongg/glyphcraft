@@ -6,7 +6,7 @@ use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Layout, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::{Face, check, check_box, pick, words, words_as};
 use glyphcraft_kit::engine::model::{Font, cid};
-use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, icons, json, own, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Value, Way, fill, gap, icons, json, own, size, t, way};
 use glyphcraft_widgets::blocks::{OptionPicture, StyleRow, StyleRows, Tabs};
 use glyphcraft_widgets::code_place::show_exports;
 use glyphcraft_widgets::files_in::is_icon_set;
@@ -16,7 +16,7 @@ use super::choices::COLOR_FORMATS;
 use super::problems::Checked;
 use super::styles::{Style, Variable};
 
-/// The list at the left, and the distance to what stands beside it.
+/// The list at the start, and the distance to what stands beside it.
 const LIST: f32 = 300.0;
 const BESIDE: f32 = 28.0;
 /// The columns of the formats, and the rows of the options with their pictures at the end.
@@ -40,23 +40,24 @@ pub(super) struct Count {
 }
 
 /// The name of a part with its box and how many fonts it has. Gives the new state of the box.
-fn heading(ui: &mut Ui, name: &str, count: usize, on: Option<bool>, end: impl FnOnce(&mut Ui)) -> Option<bool> {
+fn heading<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, count: usize, on: Option<bool>, end: impl FnOnce(&mut Ui)) -> Option<bool> {
+    let name = name.into();
     let mut turned = None;
     super::place::ends(ui, end, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(gap::m());
         if let Some(on) = on {
-            turned = check_box(ui, unsorted(name), on);
+            turned = check_box(ui, &name, on);
             ui.add_space(gap::s());
         }
         let look = Look::of(ui);
         let bold = glyphcraft_kit::controls::font_as(ui, Face::Bold, size::WORDS);
-        let width = ui.painter().layout_no_wrap(name.to_owned(), bold, look.text).size().x.ceil() + 1.0;
+        let width = ui.painter().layout_no_wrap(name.shown().to_owned(), bold, look.text).size().x.ceil() + 1.0;
         let (rect, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
-        words_as(ui, rect, unsorted(name), Face::Bold, look.text);
+        words_as(ui, rect, &name, Face::Bold, look.text);
         ui.add_space(gap::s());
         let (rect, _) = ui.allocate_exact_size(vec2(size::CODE, size::control()), Sense::hover());
-        words(ui, rect, unsorted(&count.to_string()), look.quiet);
+        words(ui, rect, own(count.to_string()), look.quiet);
     });
     ui.add_space(gap::s());
     turned
@@ -68,12 +69,12 @@ fn columns(ui: &mut Ui, on: bool, left: impl FnOnce(&mut Ui), right: impl FnOnce
             ui.disable();
         }
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        ui.allocate_ui_with_layout(vec2(LIST, 0.0), Layout::top_down(Align::Min), |ui| {
+        ui.allocate_ui_with_layout(vec2(LIST, 0.0), way::layout(Layout::top_down(Align::Min)), |ui| {
             ui.set_width(LIST);
             left(ui);
         });
         ui.add_space(BESIDE);
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), 0.0), Layout::top_down(Align::Min), right);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 0.0), way::layout(Layout::top_down(Align::Min)), right);
     });
 }
 
@@ -83,66 +84,73 @@ type Format<'a> = Option<(&'a str, &'a mut bool, bool)>;
 /// A row of formats behind the sign of what they are for.
 fn formats(ui: &mut Ui, icon: &str, row: [Format<'_>; 2]) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-    let look = Look::of(ui);
-    icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, look.quiet);
+    let (look, way) = (Look::of(ui), Way::of(rect));
+    icons::paint(ui.painter(), way.pos(rect.left_center() + vec2(size::ICON / 2.0, 0.0)), icon, size::ICON, look.quiet);
     let mut left = rect.left() + size::ICON + gap::m() + 2.0;
     for (name, on, free) in row.into_iter().flatten() {
         let place = rect.with_min_x(left).with_max_x(left + COLUMN);
-        let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt((icon, name)).layout(Layout::left_to_right(Align::Center)));
+        let mut cell = ui.new_child(UiBuilder::new().max_rect(way.rect(place)).id_salt((icon, name)).layout(way::from_start(Align::Center)));
         if free {
-            if let Some(now) = check(&mut cell, unsorted(name), *on) {
+            if let Some(now) = check(&mut cell, own(name), *on) {
                 *on = now;
             }
         } else {
             cell.disable();
-            let _ = check(&mut cell, unsorted(name), false);
+            let _ = check(&mut cell, own(name), false);
         }
         left += COLUMN;
     }
     ui.add_space(gap::xs());
 }
 
-pub(super) fn option(ui: &mut Ui, name: &str, on: &mut bool, picture: Option<OptionPicture>) {
+pub(super) fn option<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, on: &mut bool, picture: Option<OptionPicture>) {
     option_of(ui, name, on, "", picture);
 }
 
 /// [`option`] with what it is about in gray after its name.
-fn option_of(ui: &mut Ui, name: &str, on: &mut bool, about: &str, picture: Option<OptionPicture>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), size::row(OPTION)), Sense::hover());
-    let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)));
-    if let Some(now) = check(&mut row, unsorted(name), *on) {
+fn option_of<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, on: &mut bool, about: &str, picture: Option<OptionPicture>) {
+    let (name, room) = (name.into(), ui.available_width());
+    let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(room), size::row(OPTION)), Sense::hover());
+    let way = Way::of(rect);
+    let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name.english()).layout(way::from_start(Align::Center)));
+    if let Some(now) = check(&mut row, &name, *on) {
         *on = now;
     }
+    let used = way.rect(row.min_rect()).right();
+    // A name too long for its room moves the picture on.
+    let right = if picture.is_some() { rect.right().max((used + PICTURE).min(rect.left() + room)) } else { rect.right() };
     if !about.is_empty() {
-        let left = row.min_rect().right() + gap::m();
-        let end = if picture.is_some() { rect.right() - PICTURE } else { rect.right() };
-        words(ui, rect.with_min_x(left).with_max_x(end.max(left)), unsorted(about), Look::of(ui).quiet);
+        let left = used + gap::m();
+        let end = if picture.is_some() { right - PICTURE } else { right };
+        words(ui, way.rect(rect.with_min_x(left).with_max_x(end.max(left))), own(about), Look::of(ui).quiet);
     }
     if let Some(picture) = picture {
-        let mut end = ui.new_child(UiBuilder::new().max_rect(rect).id_salt((name, "picture")).layout(Layout::right_to_left(Align::Center)));
+        let place = way.rect(rect.with_max_x(right));
+        let mut end = ui.new_child(UiBuilder::new().max_rect(place).id_salt((name.english(), "picture")).layout(way::from_end(Align::Center)));
         picture.show(&mut end);
     }
 }
 
 /// The color tables of the static fonts: which are written, and the palette the SVG table holds.
 fn color_tables(ui: &mut Ui, palettes: usize, format: &mut usize, palette: &mut usize) {
-    let mut row = |name: &str, now: usize, choices: &[String]| {
+    let names = super::place::column(ui, NAMED, &["Tables", "SVG Colors"]);
+    let mut row = |name: &'static str, now: usize, choices: &[Label<'static>]| {
         let (rect, _) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), size::row(OPTION)), Sense::hover());
-        let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name).layout(Layout::left_to_right(Align::Center)));
+        let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name).layout(way::from_start(Align::Center)));
         row.spacing_mut().item_spacing.x = 0.0;
-        let (place, _) = row.allocate_exact_size(vec2(NAMED, size::control()), Sense::hover());
+        let (place, _) = row.allocate_exact_size(vec2(names, size::control()), Sense::hover());
         let text = Look::of(&row).text;
-        words(&mut row, place, unsorted(name), text);
+        words(&row, place, name, text);
         let width = row.available_width();
-        pick(&mut row, unsorted(name), now, &all_unsorted(choices), width)
+        pick(&mut row, name, now, choices, width)
     };
-    let formats = COLOR_FORMATS.map(|one| one.0.to_owned());
+    let formats = COLOR_FORMATS.map(|one| Label::from(one.0));
     if let Some(at) = row("Tables", *format, &formats) {
         *format = at;
     }
     // COLR alone holds every palette.
     if palettes > 1 && COLOR_FORMATS.get(*format).is_some_and(|one| one.1 != "colr") {
-        let names: Vec<String> = (1..=palettes).map(|at| format!("Palette {at}")).collect();
+        let names: Vec<Label<'static>> = (1..=palettes).map(|at| fill!("Palette {at}", at)).collect();
         if let Some(at) = row("SVG Colors", (*palette).min(palettes - 1), &names) {
             *palette = at;
         }
@@ -152,18 +160,18 @@ fn color_tables(ui: &mut Ui, palettes: usize, format: &mut usize, palette: &mut 
 /// The options that are needed seldom, closed at first.
 fn more(ui: &mut Ui, open: &mut bool, options: impl FnOnce(&mut Ui)) {
     let (rect, response) = ui.allocate_exact_size(vec2(OPTIONS.min(ui.available_width()), size::row(OPTION)), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *open, "More"));
-    let look = Look::of(ui);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *open, t("More")));
+    let (look, way) = (Look::of(ui), Way::of(rect));
     let icon = if *open { "chevron-down" } else { "chevron-right" };
-    icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, look.quiet);
-    words(ui, rect.with_min_x(rect.left() + size::ICON + gap::s()), "More", look.text);
+    icons::paint(ui.painter(), way.pos(rect.left_center() + vec2(size::ICON / 2.0, 0.0)), icon, size::ICON, look.quiet);
+    words(ui, way.rect(rect.with_min_x(rect.left() + size::ICON + gap::s())), "More", look.text);
     if response.clicked() {
         *open = !*open;
     }
     if *open {
         ui.horizontal_top(|ui| {
             ui.add_space(size::ICON + gap::s());
-            ui.vertical(options);
+            ui.with_layout(way::layout(Layout::top_down(Align::Min)), options);
         });
     }
 }
@@ -336,7 +344,7 @@ impl Export {
         let several = !variable.is_empty();
         let on = self.fixed(variable);
         let edit = |ui: &mut Ui| {
-            if Button::new("Edit…").variant(Variant::GHOST).show(ui).clicked() {
+            if Button::new(t("Edit…")).variant(Variant::GHOST).show(ui).clicked() {
                 show_exports(ui, cx);
             }
         };
@@ -442,11 +450,12 @@ impl Export {
                 formats(ui, "language", [Some(("WOFF2", woff2, web)), Some(("WOFF", woff, web))]);
                 ui.add_space(gap::s());
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-                let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("curves").layout(Layout::left_to_right(Align::Center)));
+                let mut row = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("curves").layout(way::from_start(Align::Center)));
                 {
                     let ui = &mut row;
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    let (rect, _) = ui.allocate_exact_size(vec2(CURVES, size::control()), Sense::hover());
+                    let name = super::place::column(ui, CURVES, &["Curves"]);
+                    let (rect, _) = ui.allocate_exact_size(vec2(name, size::control()), Sense::hover());
                     words(ui, rect, "Curves", Look::of(ui).text);
                     if let Some(at) = Tabs::new("Curves", &["TrueType", "PostScript"], usize::from(!choices.truetype)).fitted().show(ui) {
                         choices.truetype = at == 0;

@@ -3,11 +3,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Align, Layout, ScrollArea, Ui, vec2};
+use egui::{Align, ScrollArea, Ui, vec2};
 use glyphcraft_kit::controls::{button, button_if, search};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, t};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, fill, gap, json, plain, size, t, told, way};
 use glyphcraft_widgets::blocks::segments;
+
 /// The kinds of entries to show, each with the engine's name.
 const STATES: [(&str, &str); 3] = [("All", "all"), ("Installed", "installed"), ("Not Installed", "notInstalled")];
 /// The entries drawn; the search finds the rest.
@@ -73,7 +74,7 @@ impl Extensions {
             let version = if installed { words("installedVersion") } else { words("version") };
             let by = [words("vendor"), version].into_iter().filter(|one| !one.is_empty()).collect::<Vec<_>>().join(", ");
             ui.label(egui::RichText::new(by).size(size::SMALL).color(look.quiet));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.with_layout(way::from_end(Align::Center), |ui| {
                 if installed {
                     if button(ui, "Remove") {
                         self.act(cx, "pluginManager.remove", json!({ "id": id }));
@@ -96,7 +97,7 @@ impl Extensions {
                 }
             });
         });
-        for (words, ink) in [(words("description"), look.quiet), (words("lastError"), look.bad)] {
+        for (words, ink) in [(words("description").to_owned(), look.quiet), (told(words("lastError")), look.bad)] {
             if !words.is_empty() {
                 ui.add(egui::Label::new(egui::RichText::new(words).size(size::SMALL).color(ink)).wrap());
             }
@@ -128,29 +129,29 @@ impl Part for Extensions {
             });
         }
         ui.add_space(gap::m());
-        let (told, said) = {
+        let (answer, said) = {
             let view = self.view.borrow();
             (view.told.clone(), view.words.clone())
         };
         let look = Look::of(ui);
         if !said.is_empty() {
-            ui.add(egui::Label::new(egui::RichText::new(said).size(size::WORDS).color(look.warn)).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(told(&said)).size(size::WORDS).color(look.warn)).wrap());
         }
-        let entries: Vec<&Value> = told.as_ref().and_then(|told| told.get("entries")?.as_array()).into_iter().flatten().collect();
+        let entries: Vec<&Value> = answer.as_ref().and_then(|answer| answer.get("entries")?.as_array()).into_iter().flatten().collect();
         let height = (ui.available_height() - size::control() - gap::m()).max(size::control());
         ScrollArea::vertical().id_salt("extensions").auto_shrink(false).max_height(height).show(ui, |ui| {
-            if told.is_some() && entries.is_empty() {
-                ui.label(egui::RichText::new("No extensions.").size(size::WORDS).color(look.quiet));
+            if answer.is_some() && entries.is_empty() {
+                ui.label(egui::RichText::new(t("No extensions.")).size(size::WORDS).color(look.quiet));
             }
             for (at, entry) in entries.iter().take(ENTRIES).enumerate() {
                 ui.push_id(at, |ui| self.entry(ui, cx, entry));
             }
             let more = entries.len().saturating_sub(ENTRIES);
             if more > 0 {
-                ui.label(egui::RichText::new(format!("{more} more")).size(size::WORDS).color(look.quiet));
+                ui.label(egui::RichText::new(fill!("{more} more", more).shown()).size(size::WORDS).color(look.quiet));
             }
         });
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), way::from_start(Align::Center), |ui| {
             if button(ui, "Install from File…") {
                 self.install_file(cx);
             }

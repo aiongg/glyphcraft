@@ -6,7 +6,7 @@ use egui::{Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::lost_kerning::{tells_pairs_apart, tells_pairs_left_out};
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, sentence, size};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, sentence, size, t};
 use glyphcraft_widgets::blocks::{Drawn, PROBLEM_ROW, ProblemHit, ProblemRow, ProblemRows};
 use glyphcraft_widgets::code_place::show_code;
 
@@ -54,8 +54,8 @@ enum Leads {
     Code(Value),
     /// The list of the empty glyphs.
     Empty,
-    /// A list of these glyphs under this title.
-    Glyphs(String, Vec<String>),
+    /// A list of these glyphs under how many they are and what is said of them.
+    Glyphs(String, String, Vec<String>),
     /// The list of the marks without a place.
     Marks,
     /// The list of the kerning pairs left out, of all these warnings, and whether it is that of glyphs in different files.
@@ -104,11 +104,21 @@ fn place(warning: &str) -> usize {
     SEEN.iter().position(|words| warning.contains(words)).unwrap_or(SEEN.len())
 }
 
-/// What a warning of the engine is about where that is no glyph, and what it says in a few words. All of it stands under the
-/// pointer.
-pub fn short(warning: &str) -> (String, String) {
-    let quoted = || warning.split('`').nth(1).unwrap_or_default().to_owned();
-    let told = |name: &str, words: &str| (name.to_owned(), words.to_owned());
+/// A warning of the engine in a few words.
+#[derive(Default)]
+pub struct Short {
+    /// What it is about where that is no glyph.
+    pub name: String,
+    /// `name` is a text of the app in English, and no name out of the font.
+    pub named_by_app: bool,
+    /// In English.
+    pub words: String,
+}
+
+/// A warning of the engine in a few words. All of it stands under the pointer.
+pub fn short(warning: &str) -> Short {
+    let quoted = || warning.split('`').nth(1).unwrap_or_default();
+    let told = |name: &str, words: &str| Short { name: name.to_owned(), named_by_app: false, words: words.to_owned() };
     if warning.contains(FOLDS) {
         return told("", "Masters don’t match");
     }
@@ -122,52 +132,73 @@ pub fn short(warning: &str) -> (String, String) {
         return told("", "Two anchors for one mark");
     }
     if warning.contains(NOT_BETWEEN) {
-        return (quoted(), "Masters don’t match".to_owned());
+        return told(quoted(), "Masters don’t match");
     }
     if warning.contains(NOT_IN_FONT) {
-        return (quoted(), "Names what the font doesn’t have".to_owned());
+        return told(quoted(), "Names what the font doesn’t have");
     }
     if warning.contains(RENAMED) {
         return told("", "Name changed in the font file");
     }
     if let Some((_, rest)) = warning.split_once("PostScript hint settings (") {
         let about = rest.split_once("): ").map_or(rest, |(_, about)| about);
-        let short = if rest.contains("zones.tooTall") { "zone too large".to_owned() } else { head(about) };
-        return (String::new(), format!("Hints: {short}"));
+        let why = if rest.contains("zones.tooTall") { "zone too large".to_owned() } else { head(about) };
+        let message = format!("Hints: {why}");
+        return told("", &message);
     }
-    let (about, rest) = subject(warning);
+    let (about, named_by_app, rest) = subject(warning);
     if about == AUTOHINT || rest.starts_with("the stem analysis failed") || rest.contains("cannot be used for the stem analysis") {
         let name = if about == AUTOHINT { String::new() } else { about };
-        return (name, autohint(rest));
+        let why = autohint_lacks(rest);
+        let message = format!("Autohint: {why}");
+        return Short { name, named_by_app, words: message };
     }
-    (about, head(rest))
+    Short { name: about, named_by_app, words: head(rest) }
 }
 
 const AUTOHINT: &str = "PostScript autohinting";
+const INSTRUCTIONS: &str = "control instructions";
 
-/// What a warning is about, when it begins with that, and what it says of it: `glyph `x`: why`, `control instructions, line 3: why`.
-fn subject(warning: &str) -> (String, &str) {
+/// What a row about the feature code is called, in English: by the name somebody gave that part of the code, where it has one.
+fn note(name: Option<&str>, line: Option<&str>) -> String {
+    match (name, line) {
+        (Some(name), Some(line)) => format!("{name}, line {line}"),
+        (Some(name), None) => name.to_owned(),
+        (None, Some(line)) => format!("Features, line {line}"),
+        (None, None) => "Features".to_owned(),
+    }
+}
+
+/// What a warning is about, when it begins with that, whether the app named it, and what the warning says of it: `glyph `x`: why`,
+/// `control instructions, line 3: why`.
+fn subject(warning: &str) -> (String, bool, &str) {
     const KINDS: [&str; 5] = ["glyph ", "instance ", "master ", "feature ", ""];
     let named = KINDS.iter().find_map(|kind| {
         let (name, rest) = warning.strip_prefix(kind)?.strip_prefix('`')?.split_once('`')?;
         let rest = rest.strip_prefix(": ").or_else(|| rest.strip_prefix(' '))?;
-        Some((name.to_owned(), rest))
+        Some((name.to_owned(), false, rest))
     });
     if let Some(named) = named {
         return named;
     }
-    for (kind, name) in [("control instructions", "Control instructions"), ("feature code", "Features"), (AUTOHINT, AUTOHINT)] {
+    for kind in [INSTRUCTIONS, "feature code", AUTOHINT] {
         if let Some((line, rest)) = warning.strip_prefix(kind).and_then(|rest| rest.split_once(": "))
             && (line.is_empty() || line.starts_with(", line ") || line == " is not possible")
         {
-            return (if line.starts_with(',') { format!("{name}{line}") } else { name.to_owned() }, rest);
+            let said = match (kind, line.strip_prefix(", line ")) {
+                (INSTRUCTIONS, Some(line)) => format!("Control instructions, line {line}"),
+                (INSTRUCTIONS, None) => "Control instructions".to_owned(),
+                (AUTOHINT, _) => AUTOHINT.to_owned(),
+                (_, line) => note(None, line),
+            };
+            return (said, true, rest);
         }
     }
-    (String::new(), warning)
+    (String::new(), false, warning)
 }
 
 /// What the autohinter lacks.
-fn autohint(why: &str) -> String {
+fn autohint_lacks(why: &str) -> String {
     let words = [
         ("no horizontal standard stem", "no horizontal stem set"),
         ("no vertical standard stem", "no vertical stem set"),
@@ -176,8 +207,7 @@ fn autohint(why: &str) -> String {
         ("standard stems cannot be used", "stem widths can’t be used"),
         ("stem analysis", "zones only"),
     ];
-    let found = words.iter().find(|(part, _)| why.contains(part)).map(|(_, words)| (*words).to_owned());
-    format!("Autohint: {}", found.unwrap_or_else(|| head(why)))
+    words.iter().find(|(part, _)| why.contains(part)).map_or_else(|| head(why), |(_, words)| (*words).to_owned())
 }
 
 /// The first part of a sentence, up to its reason.
@@ -217,15 +247,19 @@ fn about_glyph(glyph: Option<&str>) -> Leads {
     glyph.map_or(Leads::Nowhere, |glyph| Leads::Glyph(glyph.to_owned()))
 }
 
-fn glyphs(count: usize) -> String {
-    format!("{count} glyph{}", if count == 1 { "" } else { "s" })
+/// `12 glyphs`, or `12 hinted glyphs`.
+fn said(count: usize, hinted: bool) -> String {
+    match hinted {
+        true => format!("{count} hinted glyph{}", if count == 1 { "" } else { "s" }),
+        false => format!("{count} glyph{}", if count == 1 { "" } else { "s" }),
+    }
 }
 
-/// One row about several glyphs that leads to their list; `kind` stands before "glyphs" and ends in a space, or is empty.
-fn several(font: &Font, bad: bool, kind: &str, words: &str, names: Vec<String>) -> Problem {
-    let count = glyphs(names.len()).replacen(' ', &format!(" {kind}"), 1);
+/// One row about several glyphs that leads to their list. `hinted`: it says that these are hinted ones.
+fn several(font: &Font, bad: bool, hinted: bool, words: &str, names: Vec<String>) -> Problem {
+    let count = said(names.len(), hinted);
     let row = ProblemRow { leads: true, named_by_app: true, ..row(font, bad, None, &count, words, "") };
-    Problem { leads: Leads::Glyphs(format!("{count}: {words}"), names), row, settles: Settles::Nothing }
+    Problem { leads: Leads::Glyphs(count, words.to_owned(), names), row, settles: Settles::Nothing }
 }
 
 /// The rows that say the same of different glyphs, as one row with their number and one button.
@@ -260,7 +294,7 @@ fn grouped(font: &Font, problems: Vec<Problem>) -> Vec<Problem> {
         let mut seen = BTreeSet::new();
         names.retain(|name| seen.insert(name.clone()));
         let Some(first) = rows.first() else { continue };
-        let mut one = several(font, first.row.bad, "", &first.row.words, names.clone());
+        let mut one = several(font, first.row.bad, false, &first.row.words, names.clone());
         one.row.button = first.row.button;
         one.settles = match first.settles {
             Settles::LeavingOut(_) => Settles::LeavingOut(names),
@@ -291,16 +325,17 @@ fn error(font: &Font, without: &BTreeSet<String>, error: &Value) -> Problem {
         _ => full.clone(),
     };
     let code = error.get("entry").is_some_and(Value::is_object);
-    let name = match kind {
-        "axis" => word(error, "axis").unwrap_or_default().to_owned(),
-        "file" => word(error, "file").unwrap_or_default().to_owned(),
+    let (name, named_by_app) = match kind {
+        "axis" => (word(error, "axis").unwrap_or_default().to_owned(), false),
+        "file" => (word(error, "file").unwrap_or_default().to_owned(), false),
         "features" if code => {
-            let name = error.get("entry").and_then(|entry| word(entry, "name")).filter(|name| !name.is_empty()).unwrap_or("Features");
-            error.get("line").and_then(Value::as_u64).map_or_else(|| name.to_owned(), |line| format!("{name}, line {line}"))
+            let name = error.get("entry").and_then(|entry| word(entry, "name")).filter(|name| !name.is_empty());
+            let line = error.get("line").and_then(Value::as_u64).map(|line| line.to_string());
+            (note(name, line.as_deref()), name.is_none() || line.is_some())
         }
-        _ => String::new(),
+        _ => (String::new(), false),
     };
-    let mut row = row(font, true, glyph, &name, &words, &full);
+    let mut row = ProblemRow { named_by_app, ..row(font, true, glyph, &name, &words, &full) };
     let leads = if glyph.is_none() && code { Leads::Code(error.clone()) } else { about_glyph(glyph) };
     row.leads = !matches!(leads, Leads::Nowhere);
     // One that is left out and still needed is a part of another glyph.
@@ -395,8 +430,8 @@ impl Export {
                 if warning.contains(FOLDS) && glyph.is_some_and(|glyph| self.without.contains(glyph)) {
                     continue;
                 }
-                let (name, words) = short(warning);
-                let mut row = row(font, false, glyph, &name, &words, &sentence(warning));
+                let Short { name, named_by_app, words } = short(warning);
+                let mut row = ProblemRow { named_by_app, ..row(font, false, glyph, &name, &words, &sentence(warning)) };
                 let settles = match glyph.filter(|_| warning.contains(FOLDS)) {
                     Some(glyph) => {
                         row.button = Some("Leave Out");
@@ -413,8 +448,8 @@ impl Export {
         if let Some(Ok(found)) = answer.as_deref() {
             let mut at = out.problems.iter().take_while(|one| one.row.bad).count();
             // With Autohint on, every hinted glyph gets new hinting, changed or not.
-            for (key, noun, one, many) in
-                [("lost", "", "Loses its hinting", "Lose their hinting"), ("replaced", "hinted ", "Gets new hinting", "All get new hinting")]
+            for (key, hinted, one, many) in
+                [("lost", false, "Loses its hinting", "Lose their hinting"), ("replaced", true, "Gets new hinting", "All get new hinting")]
             {
                 let names: Vec<String> = found
                     .get("hinting")
@@ -424,7 +459,7 @@ impl Export {
                     .collect();
                 if !names.is_empty() {
                     let words = if names.len() == 1 { one } else { many };
-                    out.problems.insert(at, several(font, false, noun, words, names));
+                    out.problems.insert(at, several(font, false, hinted, words, names));
                     at += 1;
                 }
             }
@@ -462,7 +497,7 @@ impl Export {
             Leads::Glyph(name) => return self.opened.glyph(cx, name),
             Leads::Code(error) => return show_code(ui, cx, error),
             Leads::Empty => cx.font().map(|font| Listed::empty(font, &checked.empty)),
-            Leads::Glyphs(title, names) => cx.font().map(|font| Listed::glyphs(font, title.clone(), names)),
+            Leads::Glyphs(title, about, names) => cx.font().map(|font| Listed::glyphs(font, title.clone(), about.clone(), names)),
             Leads::Marks => cx.font().map(|font| Listed::marks(font, &checked.marks)),
             Leads::Kerning(apart, warnings) => {
                 let warnings = warnings.iter().map(String::as_str);
@@ -482,7 +517,7 @@ impl Export {
         let (place, response) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
         let place = Rect::from_center_size(place.center(), vec2(size::ICON, size::ICON));
         if checked.stops {
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Show what stops the export"));
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, t("Show what stops the export")));
             icons::paint(ui.painter(), place.center(), "error", size::ICON, Look::of(ui).bad);
             if let Some(at) = checked.problems.iter().position(|one| one.row.bad)
                 && response.clicked()

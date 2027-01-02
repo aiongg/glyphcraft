@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Font, Instance};
-use glyphcraft_kit::{Value, json, plain, sentence};
+use glyphcraft_kit::{Value, count, fill, json, plain, sentence, t, told};
 
 /// What good fonts have as well: what is usual with several masters and what is a matter of taste. The marks in the letter
 /// leave the same ones out.
@@ -83,8 +83,42 @@ pub enum Shows {
         metrics: bool,
         /// The field of Font Info › Font a name record comes from.
         name: Option<&'static str>,
-        words: String,
+        words: Says,
     },
+}
+
+/// What a row says of a problem.
+#[derive(Debug)]
+pub enum Says {
+    App(&'static str),
+    /// How many ligatures have no carets.
+    NoCarets(usize),
+    /// A zone without a metric line, by its two heights.
+    NoMetric(f64, f64),
+    /// A message of the engine in English, with the marks around its names.
+    Engine(String),
+}
+
+impl Says {
+    /// The words in the language of the window.
+    pub fn shown(&self) -> String {
+        match self {
+            Says::App(words) => t(words).to_owned(),
+            Says::NoCarets(n) => count!(*n, "{n} ligature without carets", "{n} ligatures without carets").shown().to_owned(),
+            Says::NoMetric(low, high) => fill!("No metric line in {low}–{high}", low, high).shown().to_owned(),
+            Says::Engine(words) => translated(words).unwrap_or_else(|| sentence(&bare(words))),
+        }
+    }
+}
+
+/// A message of the engine in the language of the window; `None` where it has none for it, and in English.
+fn translated(words: &str) -> Option<String> {
+    Some(told(words)).filter(|shown| shown != words)
+}
+
+/// A message without the marks around its names.
+fn bare(words: &str) -> String {
+    words.replace('`', "")
 }
 
 /// Why a problem is ignored.
@@ -99,7 +133,7 @@ pub struct Why {
 /// One thing a person repairs.
 pub struct Unit {
     pub shows: Shows,
-    /// What the check says of it, in full.
+    /// What the check says of it, in full: English, with the engine's marks around names, by which the catalogs know it.
     pub told: String,
     pub ignored: Option<Why>,
 }
@@ -111,6 +145,11 @@ impl Unit {
             Shows::Glyph(spot) => Some(&spot.glyph),
             _ => None,
         }
+    }
+
+    /// What the check says of it, in the language of the window.
+    pub fn said(&self) -> String {
+        translated(&self.told).unwrap_or_else(|| bare(&self.told))
     }
 }
 
@@ -358,7 +397,7 @@ pub fn kinds(report: &Value, labels: &HashMap<&str, &str>, font: &Font, ignored:
                 let masters = entry.get("master").and_then(Value::as_str).map(str::to_owned).into_iter().collect();
                 Shows::Glyph(Spot { glyph: glyph.clone(), masters, ..Spot::default() })
             }
-            None => Shows::Words { master: None, style: String::new(), metrics: false, name: None, words: "Whole font".to_owned() },
+            None => Shows::Words { master: None, style: String::new(), metrics: false, name: None, words: Says::App("Whole font") },
         };
         let why = Why { reason: word(entry, "reason").to_owned(), date: word(entry, "date").to_owned(), glyph: glyph.clone() };
         let at = of_check(&mut kinds, check);
@@ -483,12 +522,12 @@ fn one(result: &Value, styles: &Styles<'_>, told: &str) -> One {
     let whole = |key: &str| data(key).unwrap_or_default();
     // The words of the engine are for a report; a row has room for a few.
     let words = match word(result, "code") {
-        "lacks-smart-dropout" => "Not switched on in prep".to_owned(),
-        "no-carets" => format!("{} ligatures without carets", whole("ligatures")),
-        "zone-without-metric" => format!("No metric line in {}–{}", whole("bottom"), whole("top")),
-        _ => short(told),
+        "lacks-smart-dropout" => Says::App("Not switched on in prep"),
+        "no-carets" => Says::NoCarets(whole("ligatures") as usize),
+        "zone-without-metric" => Says::NoMetric(whole("bottom"), whole("top")),
+        _ => Says::Engine(short(told)),
     };
-    let key = format!("{} {} {words}", master.as_deref().unwrap_or_default(), style.as_deref().unwrap_or_default());
+    let key = format!("{} {} {words:?}", master.as_deref().unwrap_or_default(), style.as_deref().unwrap_or_default());
     let metrics = field.is_some_and(|field| {
         let field = field.to_ascii_lowercase();
         ["ascen", "descen", "linegap"].iter().any(|part| field.contains(part))
@@ -517,16 +556,16 @@ fn name_field(id: u64) -> Option<&'static str> {
     })
 }
 
-/// A message without the engine's ids and the marks around its names: masters by their names, kerning groups as groups.
+/// A message without the engine's ids: masters by their names, kerning groups as groups.
 fn readable(message: &str, font: &Font) -> String {
     let mut words = message.to_owned();
     for master in font.masters.iter() {
-        words = words.replace(&format!("`{}`", master.id), &master.name);
+        words = words.replace(&format!("`{}`", master.id), &format!("`{}`", master.name));
     }
     for start in ["`public.kern1.", "`public.kern2.", "`@MMK_L_", "`@MMK_R_"] {
-        words = words.replace(start, "@");
+        words = words.replace(start, "`@");
     }
-    words.replace('`', "")
+    words
 }
 
 /// What stands on a row whose start names the master or the style: the first sentence without that name and without what
@@ -534,8 +573,7 @@ fn readable(message: &str, font: &Font) -> String {
 fn short(told: &str) -> String {
     let first = told.split_once(". ").map_or(told, |(first, _)| first).trim_end_matches('.');
     let first = first.split_once(", so ").map_or(first, |(what, _)| what);
-    let rest = first.strip_prefix("In master ").and_then(|rest| rest.split_once(", ")).map_or(first, |(_, rest)| rest);
-    sentence(rest)
+    first.strip_prefix("In master ").and_then(|rest| rest.split_once(", ")).map_or(first, |(_, rest)| rest).to_owned()
 }
 
 /// A side of a kerning pair as a person knows it.

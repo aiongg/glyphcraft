@@ -4,10 +4,10 @@ use egui::{Align2, Color32, FontId, Key as Press, Modifiers, Rect, ScrollArea, U
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, fresh, icon_button, keys_free, list_row, words_as, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Look, gap, icons, size, unsorted};
+use glyphcraft_kit::{Label, Look, Way, gap, icons, own, size, t};
 
 use crate::change::Key;
-use crate::draw::{Pen, under};
+use crate::draw::{Pen, under, wide};
 use crate::model::{END, Member, Rule};
 
 pub const HEAD: f32 = 44.0;
@@ -57,20 +57,26 @@ impl List {
         under(ui, head);
         let inner = head.shrink2(vec2(gap::m(), 0.0));
         let words = inner.with_min_x(inner.left() + FOLD);
-        words_as(ui, words, "Contextual Alternates", Face::Bold, look.text);
-        let heading = ui.painter().layout_no_wrap("Contextual Alternates".to_owned(), FontId::proportional(size::WORDS), look.text);
-        let count = words.with_min_x(words.left() + heading.size().x + gap::m() + gap::xs());
+        let way = Way::of(head);
+        let number = rows.len().to_string();
+        let (heading, apart) = (Label::from("Contextual Alternates"), gap::m() + gap::xs());
+        // A longer heading than the English one leaves the number and the button their room.
+        let room = words.width() - size::control() - gap::xs() - wide(ui, &number) - apart;
+        let room = room.max(wide(ui, heading.english()));
+        let long = wide(ui, heading.shown());
+        words_as(ui, way.rect(if long > room { words.with_max_x(words.left() + room) } else { words }), &heading, Face::Bold, look.text);
+        let count = words.with_min_x(words.left() + long.min(room) + apart);
         let chevron = if self.folded { "chevron-right" } else { "chevron-down" };
-        icons::paint(ui.painter(), pos2(inner.left() + FOLD / 2.0 - gap::xs(), inner.center().y), chevron, 10.0, look.icon);
+        icons::paint(ui.painter(), way.pos(pos2(inner.left() + FOLD / 2.0 - gap::xs(), inner.center().y)), chevron, 10.0, look.icon);
         let title = head.with_max_x(inner.right() - size::control() - gap::s());
-        let fold = ui.interact(title, ui.scope_id().with("fold"), egui::Sense::click());
-        fold.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Fold Contextual Alternates"));
+        let fold = ui.interact(way.rect(title), ui.scope_id().with("fold"), egui::Sense::click());
+        fold.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Fold Contextual Alternates")));
         if fold.clicked() && fresh(ui) {
             self.folded = !self.folded;
         }
-        words_in(ui, count, unsorted(&rows.len().to_string()), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, way.rect(count), own(number), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
         let plus = Rect::from_center_size(pos2(inner.right() - size::control() / 2.0, inner.center().y), vec2(size::control(), size::control()));
-        ui.scope_builder(UiBuilder::new().max_rect(plus), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(way.rect(plus)), |ui| {
             if icon_button(ui, "plus", "New Rule", true) && fresh(ui) {
                 did = Some(Did::New);
             }
@@ -100,7 +106,7 @@ impl List {
                     let (place, response) = list_row(ui, ("rule", at), is, size::row(ROW));
                     places.push(response.rect);
                     let title = row.rule.title(&pen.doc.font);
-                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, is, &title));
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, is, title.shown()));
                     if is && std::mem::take(&mut self.reveal) {
                         response.scroll_to_me(None);
                     }
@@ -115,14 +121,14 @@ impl List {
                         self.keys = true;
                     }
                     if response.double_clicked() {
-                        self.renaming = Some((row.key.clone(), title.clone()));
+                        self.renaming = Some((row.key.clone(), title.shown().to_owned()));
                     }
                     if response.drag_started() {
                         self.dragged = Some(at);
                     }
                     context_menu(ui, &response, "Rule", |ui| {
                         if menu_row(ui, "Rename", true) {
-                            self.renaming = Some((row.key.clone(), title.clone()));
+                            self.renaming = Some((row.key.clone(), title.shown().to_owned()));
                         }
                         if menu_row(ui, "Duplicate", true) {
                             did = Some(Did::Duplicate(row.key.clone()));
@@ -169,9 +175,10 @@ impl List {
         did
     }
 
-    fn row(&mut self, ui: &mut Ui, place: Rect, at: usize, row: &Row<'_>, title: &str, pen: Pen<'_>) -> Option<Did> {
+    fn row(&mut self, ui: &mut Ui, place: Rect, at: usize, row: &Row<'_>, title: &Label<'_>, pen: Pen<'_>) -> Option<Did> {
         let look = Look::of(ui);
         let rule = row.rule;
+        let way = Way::of(place);
         let left = place.left() + 20.0;
         let picture = Rect::from_min_max(pos2(left, place.top() + 2.0), pos2(place.right() - size::ICON - gap::xs(), place.top() + 40.0));
         let (ink, pale) = if rule.active { (look.ink, look.quiet) } else { (look.pale, look.pale) };
@@ -181,14 +188,17 @@ impl List {
         // Beside the picture; on the line of the name while there is nothing to picture.
         let middle = if letters.is_empty() { name.center().y } else { place.top() + 26.0 };
         let number = Rect::from_center_size(pos2(place.left() + 10.0, middle), vec2(20.0, 16.0));
-        words_in(ui, number, unsorted(&(at + 1).to_string()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
-        pen.row(ui, picture, &letters, EM);
+        words_in(ui, way.rect(number), own((at + 1).to_string()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        // The letters stand at the beginning of their room, each where it is in the word.
+        let wide = pen.width(letters.iter().map(|(name, _)| *name), EM) + 2.0;
+        pen.row(ui, if way.turns() { way.rect(picture.with_max_x((picture.left() + wide).min(picture.right()))) } else { picture }, &letters, EM);
+        let name = way.rect(name);
         let mut did = None;
         match &mut self.renaming {
             Some((key, words)) if key == row.key => match field_in_place(ui, name, "Name", words) {
                 Some(Typed::Left) => self.renaming = None,
                 Some(_) => {
-                    if words.trim() != title {
+                    if words.trim() != title.shown() {
                         did = Some(Did::Rename(row.key.clone(), words.trim().to_owned()));
                     }
                     self.renaming = None;
@@ -197,10 +207,10 @@ impl List {
             },
             _ => {
                 let color = if rule.active { look.text } else { look.quiet };
-                words_in(ui, name, unsorted(title), FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
+                words_in(ui, name, title, FontId::proportional(size::WORDS), color, Align2::LEFT_CENTER);
             }
         }
-        let sign = pos2(place.right() - size::ICON / 2.0, place.center().y - gap::xs());
+        let sign = way.pos(pos2(place.right() - size::ICON / 2.0, place.center().y - gap::xs()));
         if !rule.never.is_empty() {
             icons::paint(ui.painter(), sign, "warning", size::ICON, look.bad);
         } else if !rule.fits {

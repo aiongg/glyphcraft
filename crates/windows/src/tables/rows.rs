@@ -8,10 +8,10 @@ use std::rc::Rc;
 use egui::{Align2, Color32, FontId, Rect, ScrollArea, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::letters::BezPath;
-use glyphcraft_kit::{Look, Value, gap, size, unsorted};
+use glyphcraft_kit::{Look, Value, Way, gap, size, told, told_as};
 
 use super::asked::Got;
-use super::views::{Looked, color, items, paint, text, width_of};
+use super::views::{Looked, color, items, lines, paint, text, width_of};
 
 /// The height of a chip and the points of an em in it.
 const CHIP: f32 = 50.0;
@@ -31,7 +31,7 @@ const COLOR: f32 = 28.0;
 const PAGE: usize = 600;
 const PAGES: usize = 16;
 
-/// A chip: where it stands in its row, and which picture of which file it shows.
+/// A chip: where it stands in its row, counted from the left, and which picture of which file it shows.
 struct Chip {
     at: Vec2,
     wide: f32,
@@ -160,7 +160,7 @@ impl Rows {
             self.lay(looked, answer, full);
             ui.set_height(self.total);
             let look = Look::of(ui);
-            let corner = ui.max_rect().min;
+            let (corner, way) = (ui.max_rect().min, Way::of(ui.max_rect()));
             let items = items(looked.got);
             let first = self.rows.partition_point(|row| row.top + row.high < seen.top());
             // Whether a glyph that is seen has no outline yet, and the glyphs from there on that have none.
@@ -171,7 +171,7 @@ impl Rows {
                 }
                 let place = Rect::from_min_size(corner + vec2(0.0, row.top), vec2(full, row.high));
                 if row.top <= seen.bottom() {
-                    name(ui, &look, place, item);
+                    name(ui, &look, way.rect(place), item);
                 }
                 for chip in &row.chips {
                     let top = row.top + AROUND + chip.at.y;
@@ -191,18 +191,13 @@ impl Rows {
                         }
                     }
                     if is_seen {
-                        self.chip(
-                            ui,
-                            looked,
-                            Rect::from_min_size(place.min + vec2(0.0, AROUND) + chip.at, vec2(chip.wide, CHIP)),
-                            pic,
-                            looked.upm(chip.side),
-                        );
+                        let rect = Rect::from_min_size(place.min + vec2(0.0, AROUND) + chip.at, vec2(chip.wide, CHIP));
+                        self.chip(ui, looked, way.rect(rect), pic, looked.upm(chip.side));
                     }
                 }
                 for after in row.after.iter().filter(|_| row.top <= seen.bottom()) {
                     let said = SIDES.get(after.side).and_then(|side| item.get(*side)).map_or("", |cell| text(cell, "text"));
-                    draw_after(ui, &look, place.min + vec2(0.0, AROUND), after, said);
+                    draw_after(ui, &look, way, place.min + vec2(0.0, AROUND), after, said);
                 }
             }
             if lacks {
@@ -267,25 +262,27 @@ fn across(room: f32) -> usize {
 fn name(ui: &Ui, look: &Look, place: Rect, item: &Value) {
     ui.painter().hline(place.x_range(), place.bottom(), look.rule());
     let label = Rect::from_min_size(place.min + vec2(0.0, AROUND), vec2(names_room(place.width()) - gap::s(), CHIP));
-    let painter = ui.painter().with_clip_rect(label.intersect(ui.clip_rect()));
-    let galley = painter.layout(text(item, "label").to_owned(), FontId::proportional(size::WORDS), look.text, label.width());
+    let way = Way::of(place);
+    let painter = ui.painter().with_clip_rect(way.rect(label).intersect(ui.clip_rect()));
+    let galley = lines(ui, told(text(item, "label")), look.text, label.width());
     let tag = text(item, "tag");
     let tagged = if tag.is_empty() { 0.0 } else { 14.0 };
     let above = label.center().y - (galley.size().y + tagged) / 2.0;
     let below = above + galley.size().y;
-    painter.galley(pos2(label.left(), above), galley, look.text);
-    painter.text(pos2(label.left(), below), Align2::LEFT_TOP, tag, FontId::proportional(size::SMALL), look.quiet);
+    painter.galley(way.pos(pos2(label.left(), above)), galley, look.text);
+    painter.text(way.pos(pos2(label.left(), below)), way.anchor(Align2::LEFT_TOP), tag, FontId::proportional(size::SMALL), look.quiet);
 }
 
-fn draw_after(ui: &Ui, look: &Look, corner: egui::Pos2, after: &After, said: &str) {
+/// What stands after the chips of a file in a row that begins at `corner`, counted from the left; `way` is that of the rows.
+fn draw_after(ui: &Ui, look: &Look, way: Way, corner: egui::Pos2, after: &After, said: &str) {
     let at = corner + after.at;
     if !said.is_empty() {
         let rect = Rect::from_min_max(pos2(at.x, at.y + 15.0), pos2((corner.x + after.right).max(at.x), at.y + 35.0));
-        words_in(ui, rect, unsorted(said), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, way.rect(rect), told_as(said), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
     }
     let across = across(after.right - after.at.x);
     for (nth, color) in after.colors.iter().enumerate() {
         let corner = pos2(at.x + (nth % across) as f32 * COLOR, at.y + 14.0 + (nth / across) as f32 * COLOR);
-        ui.painter().rect(Rect::from_min_size(corner, vec2(22.0, 22.0)), 3.0, *color, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+        ui.painter().rect(way.rect(Rect::from_min_size(corner, vec2(22.0, 22.0))), 3.0, *color, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     }
 }

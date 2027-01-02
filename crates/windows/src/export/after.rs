@@ -4,13 +4,13 @@ use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Face, or_return, words_as};
 use glyphcraft_kit::engine::lost_kerning::{tells_pairs_apart, tells_pairs_left_out};
-use glyphcraft_kit::{Cx, Look, gap, icons, own, sentence, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Way, count, gap, icons, own, sentence, size, t, told};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows, StyleRow, StyleRows, folder_path};
 
 use super::carry::{Done, Said};
 use super::listed::{Listed, Lost};
 use super::place::{ends, folders};
-use super::problems::{empty_row, kerning_row, named, row, short};
+use super::problems::{Short, empty_row, kerning_row, named, row, short};
 use super::{Export, ID};
 
 const SHOW: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in Folder" };
@@ -32,21 +32,27 @@ fn size_words(bytes: u64) -> String {
     }
 }
 
-pub(super) fn files(count: usize) -> String {
-    format!("{count} file{}", if count == 1 { "" } else { "s" })
+/// How many files an export wrote, and `why` something was left out of them, in English.
+pub(super) fn said(count: usize, why: Option<&str>) -> String {
+    match why {
+        Some(why) => format!("Exported {count} file{}. Left out: {why}", if count == 1 { "" } else { "s" }),
+        None => format!("Exported {count} file{}", if count == 1 { "" } else { "s" }),
+    }
 }
 
 /// The first line: a sign, what happened in bold, and the folder at the end.
-fn title(ui: &mut Ui, good: bool, words: &str, folder: &str) {
+fn title<'l>(ui: &mut Ui, good: bool, words: impl Into<Label<'l>>, folder: &str) {
+    let words = words.into();
     ends(
         ui,
         |ui| folder_path(ui, &folders(folder), own(folder), false, ui.available_width() * 0.6),
         |ui| {
             let look = Look::of(ui);
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
+            let way = Way::of(rect);
             let (icon, ink) = if good { ("check", look.good) } else { ("error", look.bad) };
-            icons::paint(ui.painter(), rect.left_center() + vec2(size::ICON / 2.0, 0.0), icon, size::ICON, ink);
-            words_as(ui, rect.with_min_x(rect.left() + size::ICON + gap::s()), unsorted(words), Face::Bold, look.text);
+            icons::paint(ui.painter(), way.pos(rect.left_center() + vec2(size::ICON / 2.0, 0.0)), icon, size::ICON, ink);
+            words_as(ui, way.rect(rect.with_min_x(rect.left() + size::ICON + gap::s())), &words, Face::Bold, look.text);
         },
     );
     ui.add_space(gap::m());
@@ -58,17 +64,20 @@ pub(super) fn tell(cx: &Cx<'_>, done: &Done, installed: bool) {
         let about = if one.about.is_empty() { one.glyph.as_deref().unwrap_or_default() } else { &one.about };
         [about, &one.words].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(", ")
     });
-    let left_out = left_out.map(|words| format!(". Left out: {words}")).unwrap_or_default();
     if installed {
-        return cx.say(format!("The fonts are installed{left_out}"));
+        let said = match left_out {
+            Some(why) => format!("The fonts are installed. Left out: {why}"),
+            None => "The fonts are installed".to_owned(),
+        };
+        return cx.say(said);
     }
     let folder = done.folder.clone();
-    cx.say_with(format!("Exported {}{left_out}", files(done.count())), SHOW, move |cx| cx.show_in_folder(&folder));
+    cx.say_with(said(done.count(), left_out.as_deref()), SHOW, move |cx| cx.show_in_folder(&folder));
 }
 
 impl Export {
     pub(super) fn after(&self, ui: &mut Ui, cx: &Cx<'_>, done: &Done) -> Left {
-        title(ui, true, &files(done.count()), &done.folder);
+        title(ui, true, count!(done.count(), "{n} file", "{n} files"), &done.folder);
         let rows: Vec<StyleRow<'_>> = done
             .written
             .iter()
@@ -99,18 +108,24 @@ impl Export {
             }
             for one in done.said.iter().filter(|one| !tells_pairs(one)) {
                 let whole = sentence(&one.words);
-                let (name, words) = match one.words.replace('`', "") {
-                    words if !one.left_out => Some(short(&one.words)).filter(|told| !told.1.is_empty()).unwrap_or((String::new(), words)),
-                    words if words.is_empty() => (String::new(), "Left out".to_owned()),
-                    words => (String::new(), format!("Left out: {words}")),
+                let told = match one.words.replace('`', "") {
+                    words if !one.left_out => {
+                        Some(short(&one.words)).filter(|told| !told.words.is_empty()).unwrap_or(Short { words, ..Short::default() })
+                    }
+                    why if why.is_empty() => Short { words: "Left out".to_owned(), ..Short::default() },
+                    why => {
+                        let said = format!("Left out: {why}");
+                        Short { words: said, ..Short::default() }
+                    }
                 };
-                let name = if name.is_empty() { one.about.clone() } else { name };
+                let (name, named_by_app, words) =
+                    if told.name.is_empty() { (one.about.clone(), false, told.words) } else { (told.name, told.named_by_app, told.words) };
                 let glyph = one.glyph.as_deref().filter(|name| font.glyph(name).is_some()).or_else(|| named(font, &one.words));
                 let full = if one.about.is_empty() { whole } else { format!("{}: {whole}", one.about) };
                 // The same of several places is one row.
                 match said.iter_mut().find(|row| row.glyph.as_deref() == glyph && row.name == name && row.words == words) {
                     Some(row) => row.full = format!("{}\n{full}", row.full),
-                    None => said.push(row(font, false, glyph, &name, &words, &full)),
+                    None => said.push(ProblemRow { named_by_app, ..row(font, false, glyph, &name, &words, &full) }),
                 }
             }
             if let Some(ProblemHit::Open(at)) = ProblemRows::new(&said).show(ui, Drawn::of(cx)) {
@@ -124,7 +139,7 @@ impl Export {
             }
         }
         ui.add_space(gap::l());
-        let buttons = [FooterButton::new("Close", DialogRole::Cancel), FooterButton::new(SHOW, DialogRole::Accept)];
+        let buttons = [FooterButton::new(t("Close"), DialogRole::Cancel), FooterButton::new(t(SHOW), DialogRole::Accept)];
         let picked = FooterBar::buttons(buttons).show_footer(ui).picked;
         match or_return(ui, picked, Some(1)) {
             Some(0) => {
@@ -142,9 +157,9 @@ impl Export {
     pub(super) fn failed(&self, ui: &mut Ui, cx: &Cx<'_>, why: &str) -> Left {
         let whole = !why.contains(NOT_UNDONE);
         title(ui, false, if whole { "No file was changed" } else { "The export failed" }, &self.choices.folder);
-        ui.add(egui::Label::new(egui::RichText::new(why).size(size::WORDS).color(Look::of(ui).text)).wrap());
+        ui.add(egui::Label::new(egui::RichText::new(told(why)).size(size::WORDS).color(Look::of(ui).text)).wrap());
         ui.add_space(gap::l());
-        let buttons = [FooterButton::new("Close", DialogRole::Cancel), FooterButton::new("Back", DialogRole::Accept)];
+        let buttons = [FooterButton::new(t("Close"), DialogRole::Cancel), FooterButton::new(t("Back"), DialogRole::Accept)];
         let picked = FooterBar::buttons(buttons).show_footer(ui).picked;
         match or_return(ui, picked, Some(1)) {
             Some(0) => {

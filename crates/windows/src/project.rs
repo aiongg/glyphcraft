@@ -4,14 +4,23 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Align, Layout, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{button, button_if, check, icon_button, number, text};
+use glyphcraft_kit::controls::{button, button_if, check, icon_button, longer, number, text};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, t, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, count, gap, json, plain, size, t, told, way};
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::side_list::{self, Did, Item};
 
 /// The width of the list of instances.
 const LIST: f32 = 280.0;
+/// The buttons under it.
+const DUPLICATE: &str = "Duplicate";
+const TAKE: &str = "Take from Font";
+
+/// The width of the list where its buttons have longer words than in English.
+fn list_wide(ui: &Ui) -> f32 {
+    LIST + longer(ui, &[DUPLICATE.into()]) + longer(ui, &[TAKE.into()])
+}
+
 /// The room of the sentences and the buttons at the foot.
 fn foot_high() -> f32 {
     2.0 * size::control() + 2.0 * gap::m()
@@ -23,7 +32,7 @@ struct View {
     told: Option<Value>,
     /// The chosen entries, by their place in the list.
     chosen: Vec<usize>,
-    /// What the last command said.
+    /// What the last command said, in English.
     words: String,
     failed: bool,
 }
@@ -84,8 +93,10 @@ fn said(command: &str, reply: &Value) -> String {
         let written = reply.get("written").and_then(Value::as_u64).unwrap_or(0);
         let folder = reply.get("destination").and_then(Value::as_str).unwrap_or_default();
         let left = reply.get("skipped").and_then(Value::as_array).map_or(0, Vec::len);
-        let left = if left > 0 { format!(", {left} left out") } else { String::new() };
-        return format!("{written} file{} written to {folder}{left}", if written == 1 { "" } else { "s" });
+        return match left {
+            0 => format!("{written} file{} written to {folder}", if written == 1 { "" } else { "s" }),
+            _ => format!("{written} file{} written to {folder}, {left} left out", if written == 1 { "" } else { "s" }),
+        };
     }
     reply.get("warnings").and_then(Value::as_array).and_then(|all| all.first()?.as_str()).unwrap_or_default().to_owned()
 }
@@ -131,7 +142,7 @@ impl Part for ExportProject {
             return;
         };
         let height = (ui.available_height() - foot_high()).max(0.0);
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), height), way::layout(Layout::top_down(Align::Min)), |ui| {
             ui.set_min_height(height);
             self.body(ui, cx, &told);
         });
@@ -142,7 +153,7 @@ impl Part for ExportProject {
 impl ExportProject {
     fn none(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let look = Look::of(ui);
-        ui.label(egui::RichText::new("No export project is open.").size(size::WORDS).color(look.quiet));
+        ui.label(egui::RichText::new(t("No export project is open.")).size(size::WORDS).color(look.quiet));
         ui.add_space(gap::s());
         ui.horizontal(|ui| {
             if button(ui, "New Project") {
@@ -162,7 +173,7 @@ impl ExportProject {
         if !view.words.is_empty() {
             let look = Look::of(ui);
             let ink = if view.failed { look.bad } else { look.quiet };
-            ui.add(egui::Label::new(egui::RichText::new(&view.words).size(size::WORDS).color(ink)).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(told(&view.words)).size(size::WORDS).color(ink)).wrap());
         }
     }
 
@@ -190,19 +201,21 @@ impl ExportProject {
                         }
                     }
                 });
-                ui.add(egui::Label::new(egui::RichText::new(value.as_deref().unwrap_or("None")).size(size::WORDS)).truncate());
+                ui.add(egui::Label::new(egui::RichText::new(value.as_deref().unwrap_or(t("None"))).size(size::WORDS)).truncate());
             });
         }
         ui.add_space(gap::m());
         let height = ui.available_height().max(0.0);
         ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(vec2(LIST, height), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(LIST);
+            let wide = list_wide(ui);
+            ui.allocate_ui_with_layout(vec2(wide, height), way::layout(Layout::top_down(Align::Min)), |ui| {
+                ui.set_width(wide);
                 self.list(ui, cx, told);
             });
             let (rule, _) = ui.allocate_exact_size(vec2(gap::l(), height), Sense::hover());
             ui.painter().vline(rule.center().x, rule.y_range(), Look::of(ui).rule());
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| self.fields(ui, cx, told));
+            let fields = way::layout(Layout::top_down(Align::Min));
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), height), fields, |ui| self.fields(ui, cx, told));
         });
     }
 
@@ -227,10 +240,10 @@ impl ExportProject {
             if icon_button(ui, "minus", "Remove the instance", !chosen.is_empty()) {
                 act(cx, &view, "project.removeInstances", json!({ "instances": chosen }), Some(Vec::new()));
             }
-            if button_if(ui, "Duplicate", !chosen.is_empty()) {
+            if button_if(ui, DUPLICATE, !chosen.is_empty()) {
                 act(cx, &view, "project.duplicateInstances", json!({ "instances": chosen }), None);
             }
-            if button(ui, "Take from Font") {
+            if button(ui, TAKE) {
                 act(cx, &view, "project.revertInstances", json!({}), Some(Vec::new()));
             }
         });
@@ -275,8 +288,8 @@ impl ExportProject {
                 }
             });
             if chosen.len() > 1 {
-                let words = format!("{} instances chosen", chosen.len());
-                ui.label(egui::RichText::new(words).size(size::WORDS).color(Look::of(ui).quiet));
+                let words = count!(chosen.len(), "{n} instance chosen", "{n} instances chosen");
+                ui.label(egui::RichText::new(words.shown()).size(size::WORDS).color(Look::of(ui).quiet));
                 return;
             }
             form::row(ui, "Style Name", |ui| {
@@ -290,7 +303,7 @@ impl ExportProject {
                     break;
                 }
                 form::row(ui, name, |ui| {
-                    if let Some(value) = number(ui, unsorted(name), first.get(key).and_then(Value::as_f64), true, 80.0) {
+                    if let Some(value) = number(ui, name, first.get(key).and_then(Value::as_f64), true, 80.0) {
                         change(json!({ key: value.round().clamp(1.0, most) as u64 }));
                     }
                 });
@@ -320,7 +333,7 @@ impl ExportProject {
         if let Some(why) = why {
             let mut letters = why.chars();
             let why: String = letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect());
-            ui.label(egui::RichText::new(why).size(size::WORDS).color(Look::of(ui).warn));
+            ui.label(egui::RichText::new(glyphcraft_kit::told(&why)).size(size::WORDS).color(Look::of(ui).warn));
         }
         self.words(ui);
         ui.add_space(gap::s());
@@ -343,7 +356,7 @@ impl ExportProject {
                     *slot = on;
                 }
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.with_layout(way::from_end(Align::Center), |ui| {
                 let chosen: Vec<&str> =
                     [("truetype", outlines[0]), ("cff", outlines[1])].iter().filter_map(|(name, on)| on.then_some(*name)).collect();
                 let ready = stop.is_none() && saved && !chosen.is_empty();

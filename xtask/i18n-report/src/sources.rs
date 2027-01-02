@@ -330,8 +330,8 @@ impl Reader<'_> {
             Role::Name => self.name(text, line),
             role => {
                 self.message(Kind::Message, &[Piece::Text(text.to_owned())], role, line);
-                let looks_drawn = self.window && role == Role::Unsaid && text.starts_with(|c: char| c.is_ascii_uppercase()) && has_word(text, 3);
-                if looks_drawn && !is_message(text, role) && !english::kept(text) && !is_one_word_key(text) {
+                let looks_drawn = self.window && role == Role::Unsaid && starts_like_a_name(text) && has_word(text, 3);
+                if looks_drawn && (!is_message(text, role) || is_title(text)) && !english::kept(text) && !is_one_word_key(text) {
                     self.add_name(Kind::Perhaps, text.trim_end_matches('…'), line);
                 }
             }
@@ -736,8 +736,19 @@ fn is_fragment(text: &str) -> bool {
 }
 
 /// `FontInfo`: the name of a type or a key.
+/// `Weight`, `x-Height`.
+fn starts_like_a_name(text: &str) -> bool {
+    let first = text.split_once('-').filter(|(letter, _)| letter.len() == 1).map_or(text, |(_, rest)| rest);
+    first.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
+/// `Guides of the Font`: every longer word has a capital, so it is a name, however many small words it has.
+fn is_title(text: &str) -> bool {
+    text.contains(' ') && text.split_whitespace().filter(|word| word.len() > 3).all(|word| word.starts_with(|c: char| c.is_uppercase()))
+}
+
 fn is_one_word_key(text: &str) -> bool {
-    !text.contains(' ') && text.chars().skip(1).any(|c| c.is_ascii_uppercase())
+    !text.contains(' ') && !text.contains('-') && text.chars().skip(1).any(|c| c.is_ascii_uppercase())
 }
 
 impl<'ast> Visit<'ast> for Reader<'_> {

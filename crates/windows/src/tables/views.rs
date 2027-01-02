@@ -1,10 +1,13 @@
 //! The views of a table: heights on letters, a tile for each glyph or pair, a row for each feature or class, and plain
 //! names with their values. Only what is seen is drawn.
 
-use egui::{Align2, Color32, FontId, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use std::sync::Arc;
+
+use egui::text::LayoutJob;
+use egui::{Align, Align2, Color32, FontId, Galley, Layout, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::{Look, Value, gap, size, unsorted};
+use glyphcraft_kit::{Look, Value, Way, gap, own, size, t, told, told_as, way};
 use kurbo::Shape as _;
 
 use super::asked::Got;
@@ -63,6 +66,13 @@ pub fn paint<'g>(ui: &Ui, outline: &impl Fn(&str) -> Option<&'g BezPath>, painte
     }
 }
 
+/// Words on as many lines as they need in `width`. They are drawn from the place where a line begins to read, turned by its [`Way`].
+pub fn lines(ui: &Ui, words: String, color: Color32, width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple(words, FontId::proportional(size::WORDS), color, width);
+    job.halign = if way::from_right() { Align::Max } else { Align::Min };
+    ui.painter().layout_job(job)
+}
+
 pub fn width_of(pic: &Value) -> f32 {
     number(pic.get("w")).max(0.0)
 }
@@ -80,7 +90,7 @@ pub fn show(ui: &mut Ui, looked: &Looked<'_>, listed: &mut Rows) -> Option<usize
             (_, true) => "Nothing differs.",
             _ => "Nothing in this table.",
         };
-        ui.label(RichText::new(why).size(size::WORDS).color(Look::of(ui).quiet));
+        ui.label(RichText::new(t(why)).size(size::WORDS).color(Look::of(ui).quiet));
         return None;
     }
     let mut from = None;
@@ -92,7 +102,7 @@ pub fn show(ui: &mut Ui, looked: &Looked<'_>, listed: &mut Rows) -> Option<usize
         _ => {}
     }
     if answer.get("capped").and_then(Value::as_bool) == Some(true) {
-        ui.label(RichText::new("The table holds more than is shown.").size(size::SMALL).color(Look::of(ui).warn));
+        ui.label(RichText::new(t("The table holds more than is shown.")).size(size::SMALL).color(Look::of(ui).warn));
     }
     from
 }
@@ -149,11 +159,11 @@ fn tile(ui: &Ui, looked: &Looked<'_>, rect: Rect, item: &Value, sides: bool) {
         ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.5, look.bad), StrokeKind::Inside);
     }
     let halves: &[(usize, &str)] = if looked.two { &[(0, "a"), (1, "b")] } else { &[(0, "a")] };
-    let each = rect.width() / halves.len() as f32;
+    let (each, way) = (rect.width() / halves.len() as f32, Way::of(rect));
     for &(side, key) in halves {
-        let half = Rect::from_min_size(rect.min + vec2(side as f32 * each, 0.0), vec2(each, rect.height()));
+        let half = way.rect(Rect::from_min_size(rect.min + vec2(side as f32 * each, 0.0), vec2(each, rect.height())));
         let Some(cell) = item.get(key) else {
-            words_in(ui, half, "–", FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+            words_in(ui, half, own("–"), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
             continue;
         };
         if let Some(pic) = cell.get("pics").and_then(|pics| pics.get(0)) {
@@ -174,15 +184,15 @@ fn tile(ui: &Ui, looked: &Looked<'_>, rect: Rect, item: &Value, sides: bool) {
             }
             paint(ui, &|key| got.glyphs.get(key), &painter, pic, at, scale);
         }
-        let (value, sub) = (text(cell, "text"), text(cell, "sub"));
-        let below = [value, sub].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" · ");
+        let (value, sub) = (text(cell, "text"), told(text(cell, "sub")));
+        let below = [value, sub.as_str()].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" · ");
         let line = Rect::from_min_size(pos2(half.left() + 3.0, half.bottom() - 17.0), vec2(half.width() - 6.0, 13.0));
-        words_in(ui, line, unsorted(&below), FontId::proportional(size::SMALL), if differs { look.bad } else { look.quiet }, Align2::CENTER_CENTER);
+        words_in(ui, line, own(below), FontId::proportional(size::SMALL), if differs { look.bad } else { look.quiet }, Align2::CENTER_CENTER);
     }
     // A pair is told by its letters; its name stands under the pointer.
     if !matches!(looked.table, "GPOS" | "kern") {
         let line = Rect::from_min_size(pos2(rect.left() + 3.0, rect.bottom() - 32.0), vec2(rect.width() - 6.0, 15.0));
-        words_in(ui, line, unsorted(text(item, "label")), FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
+        words_in(ui, line, own(text(item, "label")), FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
     }
 }
 
@@ -202,7 +212,7 @@ fn fields(ui: &mut Ui, looked: &Looked<'_>) {
                 .map(|&(side, name)| {
                     let words = item.get(name).map_or("–", |cell| text(cell, "text"));
                     let color = if differs && side > 0 { look.bad } else { look.text };
-                    ui.painter().layout(words.to_owned(), FontId::proportional(size::WORDS), color, room)
+                    lines(ui, words.to_owned(), color, room)
                 })
                 .collect();
             let high = galleys.iter().map(|galley| galley.size().y + 12.0).fold(30.0, f32::max);
@@ -211,13 +221,15 @@ fn fields(ui: &mut Ui, looked: &Looked<'_>) {
                 continue;
             }
             ui.painter().hline(rect.x_range(), rect.bottom(), look.rule());
-            let tag = text(item, "tag");
-            let label = if tag.is_empty() { text(item, "label").to_owned() } else { format!("{}, {tag}", text(item, "label")) };
+            let way = Way::of(rect);
+            // The tag is the language of a name. A field the app has no name for is called as in the format.
+            let (label, tag) = (told(text(item, "label")), told(text(item, "tag")));
+            let label = if tag.is_empty() { label } else { format!("{label}, {tag}") };
             let named = Rect::from_min_size(rect.min, vec2(names - gap::s(), 30.0));
-            words_in(ui, named, unsorted(&label), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+            words_in(ui, way.rect(named), own(label), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
             for (at, galley) in galleys.into_iter().enumerate() {
                 let corner = pos2(rect.left() + names + at as f32 * (room + gap::s()), rect.top() + (30.0 - 15.0) / 2.0);
-                ui.painter().galley(corner, galley, look.text);
+                ui.painter().galley(way.pos(corner), galley, look.text);
             }
         }
     });
@@ -238,8 +250,8 @@ fn chart(ui: &mut Ui, looked: &Looked<'_>) {
             // Where two charts beside each other would leave the letters no room, one stands over the other.
             let stacked = looked.two && full < 600.0;
             let wide = if stacked { full } else { (full - gap::s() * (columns.len() - 1) as f32) / columns.len() as f32 };
-            let layout = if stacked { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Min) };
-            ui.with_layout(layout, |ui| {
+            let layout = if stacked { Layout::top_down(Align::Min) } else { Layout::left_to_right(Align::Min) };
+            ui.with_layout(way::layout(layout), |ui| {
                 ui.spacing_mut().item_spacing.x = gap::s();
                 for &(side, name) in columns {
                     let (rect, _) = ui.allocate_exact_size(vec2(wide, CHART), Sense::hover());
@@ -266,23 +278,28 @@ fn chart(ui: &mut Ui, looked: &Looked<'_>) {
                     ui.painter().hline(rect.x_range(), rect.bottom(), look.rule());
                     let font = FontId::proportional(size::WORDS);
                     let value = |name: &str| item.get(name).map_or("–", |cell| text(cell, "text"));
-                    words_in(ui, rect, unsorted(text(item, "label")), font.clone(), look.text, Align2::LEFT_CENTER);
+                    let way = Way::of(rect);
                     let differs = item.get("differs").and_then(Value::as_bool) == Some(true);
-                    if looked.two {
+                    let room = if looked.two {
                         let second = Rect::from_min_max(pos2(rect.right() - rect.width() * 0.22, rect.top()), rect.max);
                         let first = second.translate(vec2(-second.width() - gap::s(), 0.0));
-                        words_in(ui, first, unsorted(value("a")), font.clone(), look.text, Align2::RIGHT_CENTER);
-                        words_in(ui, second, unsorted(value("b")), font, if differs { look.bad } else { look.text }, Align2::RIGHT_CENTER);
+                        words_in(ui, way.rect(first), own(value("a")), font.clone(), look.text, Align2::RIGHT_CENTER);
+                        let color = if differs { look.bad } else { look.text };
+                        words_in(ui, way.rect(second), own(value("b")), font.clone(), color, Align2::RIGHT_CENTER);
+                        first.left() - gap::s()
                     } else {
-                        words_in(ui, rect, unsorted(value("a")), font, look.text, Align2::RIGHT_CENTER);
-                    }
+                        words_in(ui, rect, own(value("a")), font.clone(), look.text, Align2::RIGHT_CENTER);
+                        let wide = ui.painter().layout_no_wrap(value("a").to_owned(), font.clone(), look.text).size().x;
+                        rect.right() - wide - gap::xs()
+                    };
+                    words_in(ui, way.rect(rect.with_max_x(room)), told_as(text(item, "label")), font, look.text, Align2::LEFT_CENTER);
                 }
             });
         }
     });
 }
 
-/// The heights as lines on letters of the font, their names at the left and their values at the right.
+/// The heights as lines on letters of the font, their names at the left and their values at the right, in every language.
 fn heights(ui: &Ui, got: &Got, rect: Rect, cell: &Value, upm: f32) {
     let look = Look::of(ui);
     ui.painter().rect_filled(rect, size::RADIUS, look.paper);
@@ -305,9 +322,11 @@ fn heights(ui: &Ui, got: &Got, rect: Rect, cell: &Value, upm: f32) {
     }
     if let Some(pic) = cell.get("pics").and_then(|pics| pics.get(0)) {
         // Between the names and the values where there is room.
-        let room = (rect.width() - 160.0).max(40.0);
+        let wide = |name: &str| painter.layout_no_wrap(told(name), FontId::proportional(size::SMALL), look.quiet).size().x;
+        let names = lines.iter().map(|line| wide(line.0) + 20.0).fold(118.0, f32::max);
+        let room = (rect.width() - (names + 42.0)).max(40.0);
         let letters = scale.min(room / width_of(pic).max(1.0));
-        let x = rect.left() + 118.0 + (room - width_of(pic) * letters).max(0.0) / 2.0;
+        let x = rect.left() + names + (room - width_of(pic) * letters).max(0.0) / 2.0;
         paint(ui, &|key| got.glyphs.get(key), &painter, pic, pos2(x, base), letters);
     }
     // Each name stands above its line; those that would lie on each other move down.
@@ -315,12 +334,16 @@ fn heights(ui: &Ui, got: &Got, rect: Rect, cell: &Value, upm: f32) {
     order.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut free = rect.top();
     for (name, value) in order {
-        let above = y(value) - 16.0;
-        let top = if above >= free { above } else { (y(value) + 2.0).max(free) };
-        let top = top.min(rect.bottom() - 15.0);
-        free = top + 14.0;
         let font = FontId::proportional(size::SMALL);
-        painter.text(pos2(rect.left() + 10.0, top), Align2::LEFT_TOP, name, font.clone(), look.quiet);
-        painter.text(pos2(rect.right() - 10.0, top), Align2::RIGHT_TOP, value.to_string().replace('-', "−"), font, look.text);
+        let number = painter.layout_no_wrap(value.to_string().replace('-', "−"), font.clone(), look.text);
+        let name = painter.layout_no_wrap(told(name), font, look.quiet);
+        // Letters of another script can be higher than the numbers: the name goes up by that, to stay off the line.
+        let more = (name.size().y - number.size().y).max(0.0);
+        let above = y(value) - 16.0;
+        let (top, up) = if above - more >= free { (above, more) } else { ((y(value) + 2.0).max(free), 0.0) };
+        let top = top.min(rect.bottom() - 15.0 - more);
+        free = top - up + 14.0 + more;
+        painter.galley(pos2(rect.left() + 10.0, top - up), name, look.quiet);
+        painter.galley(pos2(rect.right() - 10.0 - number.size().x, top), number, look.text);
     }
 }

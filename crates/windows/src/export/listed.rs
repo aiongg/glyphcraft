@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
-use egui::{Rect, Sense, Ui, vec2};
+use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Face, or_return, words_as};
 use glyphcraft_kit::engine::lost_kerning::{pairs_left_out, tells_pairs_apart, tells_pairs_left_out};
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, Value, gap, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, gap, own, size, t, told, told_as};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows};
 
 use super::Export;
@@ -17,7 +17,9 @@ use super::problems::row;
 const SEEN: usize = 9;
 
 pub struct Listed {
+    /// In English, as the next one: how many there are, and what is said of all of them, which can be nothing.
     title: String,
+    about: String,
     rows: Vec<ProblemRow>,
 }
 
@@ -79,23 +81,24 @@ impl<'w> Lost<'w> {
 
 impl Listed {
     pub fn empty(font: &Font, glyphs: &[String]) -> Listed {
-        Listed::glyphs(font, empty_words(glyphs.len()), glyphs)
+        Listed::glyphs(font, empty_words(glyphs.len()), String::new(), glyphs)
     }
 
     /// One row for each glyph.
-    pub fn glyphs(font: &Font, title: String, glyphs: &[String]) -> Listed {
+    pub fn glyphs(font: &Font, title: String, about: String, glyphs: &[String]) -> Listed {
         let one = |name: &String| ProblemRow { bare: true, ..row(font, false, Some(name), "", "", "") };
-        Listed { title, rows: glyphs.iter().map(one).collect() }
+        Listed { title, about, rows: glyphs.iter().map(one).collect() }
     }
 
     /// One row for each letter and mark of `marks`, as the check of the export gives them.
     pub fn marks(font: &Font, marks: &[Value]) -> Listed {
         let one = |entry: &Value| {
             let word = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
-            let missing = format!("{}: no {} on {}", word("mark"), word("anchor"), word("on"));
+            let (mark, anchor, letter) = (word("mark"), word("anchor"), word("on"));
+            let missing = format!("{mark}: no {anchor} on {letter}");
             row(font, false, Some(word("glyph")), "", &missing, "")
         };
-        Listed { title: marks_words(marks.len()), rows: marks.iter().map(one).collect() }
+        Listed { title: marks_words(marks.len()), about: String::new(), rows: marks.iter().map(one).collect() }
     }
 
     /// The pairs of `lost`, under the glyph or group each of them lacks, or under the first of two in different files.
@@ -115,7 +118,7 @@ impl Listed {
         if lost.more > 0 {
             rows.push(ProblemRow { bare: true, words: format!("+{}", lost.more), ..ProblemRow::default() });
         }
-        Listed { title: lost.words(), rows }
+        Listed { title: lost.words(), about: String::new(), rows }
     }
 }
 
@@ -123,7 +126,8 @@ impl Export {
     /// The list; gives whether it stays.
     pub(super) fn list(&self, ui: &mut Ui, cx: &Cx<'_>, listed: &Listed) -> bool {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-        words_as(ui, Rect::from_min_max(rect.min, rect.max), unsorted(&listed.title), Face::Bold, Look::of(ui).text);
+        let title = if listed.about.is_empty() { told_as(&listed.title) } else { own(format!("{}: {}", told(&listed.title), told(&listed.about))) };
+        words_as(ui, rect, title, Face::Bold, Look::of(ui).text);
         ui.add_space(gap::m());
         if let Some(ProblemHit::Open(at)) = ProblemRows::new(&listed.rows).seen(SEEN).show(ui, Drawn::of(cx))
             && let Some(name) = listed.rows.get(at).and_then(|row| row.glyph.as_deref())
@@ -131,7 +135,7 @@ impl Export {
             self.opened.glyph(cx, name);
         }
         ui.add_space(gap::l());
-        let picked = FooterBar::buttons([FooterButton::new("Back", DialogRole::Accept)]).show_footer(ui).picked;
+        let picked = FooterBar::buttons([FooterButton::new(t("Back"), DialogRole::Accept)]).show_footer(ui).picked;
         or_return(ui, picked, Some(0)).is_none()
     }
 }

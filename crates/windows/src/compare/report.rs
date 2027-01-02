@@ -1,9 +1,10 @@
-//! The list of all differences as a file to send on: a web page, Markdown or plain text, by the ending of its name.
+//! The list of all differences as a file to send on: a web page, Markdown or plain text, by the ending of its name. It is in
+//! English whatever language the window is in.
 
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::data::{self, GLYPHS, KINDS, Made, SECTIONS};
+use super::data::{self, GLYPHS, KINDS, Made, SECTIONS, Words};
 
 /// What a cell says of a font that lacks the value.
 const NONE: &str = "–";
@@ -27,7 +28,8 @@ fn tables(made: &Made, names: &[String], on: [bool; 6]) -> Vec<Table> {
             let rows = made.rows.get(section).into_iter().flatten();
             let rows = rows
                 .map(|row| {
-                    std::iter::once(row.label.clone()).chain(row.cells.iter().map(|cell| cell.clone().unwrap_or_else(|| NONE.to_owned()))).collect()
+                    let cells = row.cells.iter().map(|cell| cell.as_ref().map_or_else(|| NONE.to_owned(), Words::english));
+                    std::iter::once(row.label.english()).chain(cells).collect()
                 })
                 .collect();
             (head, rows)
@@ -54,13 +56,13 @@ fn glyph_rows(made: &Made, on: [bool; 6]) -> Vec<Vec<String>> {
             }
             let classes = glyph.same.get(kind);
             let cells = made.columns.iter().enumerate().map(|(at, column)| {
-                let words = data::shown(column, &glyph.name, kind);
+                let words = data::shown(column, &glyph.name, kind).english().to_owned();
                 if words.is_empty() {
                     return NONE.to_owned();
                 }
                 // Two drawings can have the same number of paths, and two places of anchors the same names.
                 let other = classes.and_then(|classes| classes.get(at)).is_some_and(|class| *class != 0);
-                let as_first = made.columns.first().is_some_and(|first| data::shown(first, &glyph.name, kind) == words);
+                let as_first = made.columns.first().is_some_and(|first| data::shown(first, &glyph.name, kind).english() == words);
                 if other && as_first { format!("{words}, changed") } else { words }
             });
             rows.push(row(name, cells.collect()));

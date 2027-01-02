@@ -2,13 +2,12 @@
 //! two sides of a kerning pair, a row for each value of a style, and a row of words for everything else.
 
 use egui::{
-    Align, Align2, Color32, FontId, Key, Layout, Painter, Rect, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2,
-    vec2,
+    Align, Align2, Color32, FontId, Key, Painter, Rect, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use glyphcraft_kit::controls::{Face, button, font_as, fresh, icon_button, words, words_as_in, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Look, gap, icons, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Way, count, fill, gap, icons, ours, own, size, t, way};
 use glyphcraft_widgets::blocks::stop;
 use kurbo::Shape as _;
 use std::collections::BTreeSet;
@@ -142,8 +141,9 @@ pub fn show(
     let mut to = None;
     if keys.as_ref().is_some_and(|keys| keys.has) && fresh(&ui) {
         let last = hand.units.len().saturating_sub(1);
-        let [right, left, down, up, home, end] =
-            ui.input(|input| [Key::ArrowRight, Key::ArrowLeft, Key::ArrowDown, Key::ArrowUp, Key::Home, Key::End].map(|key| input.num_presses(key)));
+        let [right, left, down, up, home, end] = ui.input(|input| {
+            [Key::ArrowRight, Key::ArrowLeft, Key::ArrowDown, Key::ArrowUp, Key::Home, Key::End].map(|key| input.num_presses(way::key(key)))
+        });
         if right + left + down + up + home + end > 0 {
             let next = match now {
                 None => 0,
@@ -169,16 +169,16 @@ pub fn show(
     let mut took = false;
     ScrollArea::vertical().auto_shrink(false).max_height(area.height()).show_viewport(&mut ui, |ui, view| {
         ui.set_height(total);
-        let start = ui.max_rect().min + vec2(SIDE, 0.0);
+        let (start, way) = (ui.max_rect().min + vec2(SIDE, 0.0), Way::of(ui.max_rect()));
         let (from, until) = (view.min.y, view.max.y);
         if let Some(to) = to {
-            ui.scroll_to_rect(hand.place(to).translate(start.to_vec2()).expand(GAP), None);
+            ui.scroll_to_rect(way.rect(hand.place(to).translate(start.to_vec2())).expand(GAP), None);
         }
         let card = Card { cx, font: &doc.font, kind, look };
         for (grid, pair) in [(&cards, false), (&pairs, true)] {
             for place in grid.seen(from, until) {
                 let Some((index, unit)) = grid.units.get(place).and_then(|at| Some((*at, kind.units.get(*at)?))) else { continue };
-                let rect = grid.place(place).translate(start.to_vec2());
+                let rect = way.rect(grid.place(place).translate(start.to_vec2()));
                 let response = ui.interact(rect, ui.scope_id().with(("unit", index)), Sense::click());
                 let name = card.name(unit);
                 let marked = marks.units.contains(&index);
@@ -198,11 +198,12 @@ pub fn show(
                 let mut clicked = response.clicked();
                 if let Some(glyph) = unit.glyph().filter(|_| unit.ignored.is_none() && response.contains_pointer()) {
                     let eye = Rect::from_min_size(pos2(rect.right() - 27.0, rect.top() + 3.0), vec2(size::control(), size::control()));
+                    let eye = Way::of(rect).rect(eye);
                     let over = ui.interact(eye, ui.scope_id().with(("eye", index)), Sense::click());
-                    over.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Ignore {glyph}")));
+                    over.widget_info(|| WidgetInfo::labeled(Role::Button, true, fill!("Ignore {glyph}", glyph).shown()));
                     let ink = if over.hovered() { look.text } else { look.quiet };
                     icons::paint(ui.painter(), eye.center(), "eye-off", size::ICON, ink);
-                    if over.on_hover_text("Ignore…").clicked() {
+                    if over.on_hover_text(t("Ignore…")).clicked() {
                         clicked = false;
                         deeds.push(ignore(kind, vec![glyph.to_owned()]));
                     }
@@ -215,7 +216,7 @@ pub fn show(
                 response.on_hover_ui(|ui| tip(ui, unit));
             }
         }
-        let row_at = |top: f32, high: f32, at: usize| Rect::from_min_size(start + vec2(0.0, top + at as f32 * high), vec2(room, high));
+        let row_at = |top: f32, high: f32, at: usize| way.rect(Rect::from_min_size(start + vec2(0.0, top + at as f32 * high), vec2(room, high)));
         for at in seen(styles_top, size::row(values::ROW), styles.len(), from, until) {
             let Some(row) = styles.get(at) else { continue };
             let pale = row.unit.and_then(|at| kind.units.get(at)).is_some_and(|unit| unit.ignored.is_some());
@@ -267,13 +268,13 @@ struct Chosen<'a> {
 }
 
 impl Chosen<'_> {
-    /// The menu of a unit counts for all that are chosen; on one that isn't, it chooses that one.
+    /// The menu of a unit counts for all that are chosen; on one that isn't, it chooses that one. `name` is as it shows.
     fn menu(&self, ui: &mut Ui, response: &egui::Response, name: &str, index: usize, order: &Rc<Vec<usize>>, deeds: &mut Vec<Deed>) {
         let marked = self.marks.units.contains(&index);
         if response.secondary_clicked() && !marked {
             deeds.push(Deed::Mark { unit: index, how: How::Alone, order: Rc::clone(order) });
         }
-        context_menu(ui, response, unsorted(name), |ui| self.rows(ui, if marked { None } else { Some(index) }, deeds));
+        context_menu(ui, response, own(name), |ui| self.rows(ui, if marked { None } else { Some(index) }, deeds));
     }
 
     fn rows(&self, ui: &mut Ui, alone: Option<usize>, deeds: &mut Vec<Deed>) {
@@ -287,11 +288,11 @@ impl Chosen<'_> {
         // A repair of some glyphs needs each of them to be a problem of a glyph; else it is for the whole kind.
         let in_glyphs = !glyphs.is_empty() && open.iter().all(|unit| unit.glyph().is_some());
         if kind.repairable && !open.is_empty() {
-            let words = match glyphs.len() {
-                n if in_glyphs && n > 1 => format!("Repair {n} Glyphs…"),
-                _ => "Repair…".to_owned(),
+            let words: Label<'_> = match glyphs.len() {
+                n if in_glyphs && n > 1 => count!(n, "Repair {n} Glyph…", "Repair {n} Glyphs…"),
+                _ => "Repair…".into(),
             };
-            if menu_row(ui, unsorted(&words), true) {
+            if menu_row(ui, words, true) {
                 deeds.push(if in_glyphs { Deed::RepairIn(kind.check.clone(), glyphs.clone()) } else { Deed::Repair(kind.check.clone()) });
             }
         }
@@ -302,11 +303,11 @@ impl Chosen<'_> {
         menu_line(ui);
         if !open.is_empty() {
             submenu(ui, "Ignore", |ui| {
-                let words = match glyphs.len() {
-                    0 | 1 => "For This Glyph…".to_owned(),
-                    n => format!("For These {n} Glyphs…"),
+                let words: Label<'_> = match glyphs.len() {
+                    0 | 1 => "For This Glyph…".into(),
+                    n => count!(n, "For {n} Glyph…", "For These {n} Glyphs…"),
                 };
-                if menu_row(ui, unsorted(&words), !glyphs.is_empty()) {
+                if menu_row(ui, words, !glyphs.is_empty()) {
                     deeds.push(ignore(kind, glyphs.clone()));
                 }
                 if menu_row(ui, "For the Font…", true) {
@@ -340,9 +341,9 @@ fn tip(ui: &mut Ui, unit: &Unit) {
             .filter(|one| !one.is_empty())
             .collect::<Vec<_>>()
             .join("\n"),
-        None => unit.told.clone(),
+        None => unit.said(),
     };
-    ui.label(if words.is_empty() { "Ignored".to_owned() } else { words });
+    ui.label(if words.is_empty() { t("Ignored").to_owned() } else { words });
 }
 
 fn head(ui: &mut Ui, rect: Rect, kind: &Kind, shown: &[usize], deeds: &mut Vec<Deed>) {
@@ -350,7 +351,7 @@ fn head(ui: &mut Ui, rect: Rect, kind: &Kind, shown: &[usize], deeds: &mut Vec<D
     let inner = rect.shrink2(vec2(SIDE, 0.0));
     let unsolved = shown.iter().filter_map(|at| kind.units.get(*at)).filter(|unit| unit.ignored.is_none()).count();
     let open = unsolved > 0;
-    let mut row = ui.new_child(UiBuilder::new().max_rect(inner).id_salt("head").layout(Layout::right_to_left(Align::Center)));
+    let mut row = ui.new_child(UiBuilder::new().max_rect(inner).id_salt("head").layout(way::from_end(Align::Center)));
     row.spacing_mut().item_spacing.x = gap::s();
     if icon_button(&mut row, "eye-off", "Ignore…", open) {
         deeds.push(ignore(kind, Vec::new()));
@@ -359,16 +360,18 @@ fn head(ui: &mut Ui, rect: Rect, kind: &Kind, shown: &[usize], deeds: &mut Vec<D
         deeds.push(Deed::Repair(kind.check.clone()));
     }
     let (icon, ink) = sign(kind.severity, &look);
-    icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, inner.center().y), icon, size::ICON, ink);
+    let way = Way::of(inner);
+    icons::paint(ui.painter(), way.pos(pos2(inner.left() + size::ICON / 2.0, inner.center().y)), icon, size::ICON, ink);
     let font = font_as(ui, Face::Bold, size::TITLE);
     // The number is the one at the left: what is ignored counts only where there is nothing else.
     let count = if open { unsolved } else { shown.len() }.to_string();
     let wide = |words: &str, font: FontId| ui.painter().layout_no_wrap(words.to_owned(), font, look.text).size().x.ceil();
     let counted = wide(&count, FontId::proportional(size::WORDS));
     let left = inner.left() + size::ICON + gap::m();
-    let end = (left + wide(&kind.label, font) + 1.0).min(row.min_rect().left() - 2.0 * gap::m() - counted).max(left);
-    words_as_in(ui, inner.with_min_x(left).with_max_x(end), unsorted(&kind.label), Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
-    words(ui, inner.with_min_x(end + gap::m()), unsorted(&count), look.quiet);
+    let label = ours(&kind.label);
+    let end = (left + wide(label.shown(), font) + 1.0).min(way.rect(row.min_rect()).left() - 2.0 * gap::m() - counted).max(left);
+    words_as_in(ui, way.rect(inner.with_min_x(left).with_max_x(end)), label, Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
+    words(ui, way.rect(inner.with_min_x(end + gap::m())), own(&count), look.quiet);
 }
 
 impl Card<'_, '_> {
@@ -385,30 +388,31 @@ impl Card<'_, '_> {
     }
 
     /// The master a problem is in, or how many have it. All of them need no words.
-    fn masters(&self, ids: &[String]) -> String {
+    fn masters(&self, ids: &[String]) -> Label<'static> {
         match ids {
-            [] => String::new(),
-            [one] => self.master(one),
-            all if all.len() >= self.font.masters.len() => String::new(),
-            some => format!("{} masters", some.len()),
+            [] => own(""),
+            [one] => own(self.master(one)),
+            all if all.len() >= self.font.masters.len() => own(""),
+            some => count!(some.len(), "{n} master", "{n} masters"),
         }
     }
 
+    /// What a unit is called, as it shows.
     fn name(&self, unit: &Unit) -> String {
         match &unit.shows {
-            Shows::Glyph(spot) => [spot.glyph.clone(), self.masters(&spot.masters)].join(" ").trim_end().to_owned(),
+            Shows::Glyph(spot) => format!("{} {}", spot.glyph, self.masters(&spot.masters)).trim_end().to_owned(),
             Shows::Pair { sides, .. } => sides.each_ref().map(|side| side_name(side)).join(" "),
             Shows::Style(value) => value.style.clone(),
-            Shows::Words { words, .. } => words.clone(),
+            Shows::Words { words, .. } => words.shown(),
         }
     }
 
     /// The glyph name or the pair, and under it the master.
     fn named(&self, ui: &Ui, rect: Rect, unit: &Unit, name: &str, masters: &[String]) {
         let line = |top: f32| Rect::from_min_size(pos2(rect.left() + 6.0, top), vec2(rect.width() - 12.0, 16.0));
-        words_in(ui, line(rect.top()), unsorted(name), FontId::proportional(size::WORDS), self.ink(unit, self.look.text), Align2::CENTER_CENTER);
+        words_in(ui, line(rect.top()), own(name), FontId::proportional(size::WORDS), self.ink(unit, self.look.text), Align2::CENTER_CENTER);
         let masters = self.masters(masters);
-        words_in(ui, line(rect.top() + 16.0), unsorted(&masters), FontId::proportional(size::SMALL), self.look.quiet, Align2::CENTER_CENTER);
+        words_in(ui, line(rect.top() + 16.0), masters, FontId::proportional(size::SMALL), self.look.quiet, Align2::CENTER_CENTER);
     }
 
     /// Draws a letter as large as fits `rect` with `free` around it, in the middle, and small letters as small as they are beside
@@ -456,7 +460,7 @@ impl Card<'_, '_> {
         {
             // What isn't drawn yet is a pale letter of the window.
             let place = drawing.shrink(FREE);
-            words_in(ui, place, unsorted(&letter.to_string()), FontId::proportional(BLANK), self.faint(unit, self.look.pale), Align2::CENTER_CENTER);
+            words_in(ui, place, own(letter.to_string()), FontId::proportional(BLANK), self.faint(unit, self.look.pale), Align2::CENTER_CENTER);
         }
         self.named(ui, rect.with_min_y(drawing.bottom()), unit, glyph, masters);
     }
@@ -499,6 +503,7 @@ impl Card<'_, '_> {
     fn words(&self, ui: &mut Ui, rect: Rect, index: usize, unit: &Unit, chosen: &Chosen<'_>, order: &Rc<Vec<usize>>, deeds: &mut Vec<Deed>) {
         let Shows::Words { master, style, metrics, name: field, words: told } = &unit.shows else { return };
         let name = master.as_ref().map_or_else(|| style.clone(), |id| self.master(id));
+        let (told, way) = (told.shown(), Way::of(rect));
         let response = ui.interact(rect, ui.scope_id().with(("told", index)), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name} {told}").trim_start()));
         let marked = chosen.marks.units.contains(&index);
@@ -512,11 +517,11 @@ impl Card<'_, '_> {
         let mut from = rect.left();
         if !name.is_empty() {
             let wide = NAME.min(rect.width() * NAME_PART);
-            words(ui, rect.with_max_x(from + wide - gap::s()), unsorted(&name), self.ink(unit, self.look.text));
+            words(ui, way.rect(rect.with_max_x(from + wide - gap::s())), own(&name), self.ink(unit, self.look.text));
             from += wide;
         }
         let ink = if name.is_empty() { self.look.text } else { self.look.quiet };
-        words(ui, rect.with_min_x(from), unsorted(told), self.ink(unit, ink));
+        words(ui, way.rect(rect.with_min_x(from)), own(told), self.ink(unit, ink));
         chosen.menu(ui, &response, &name, index, order, deeds);
         if response.clicked() && !response.double_clicked() {
             deeds.push(click(ui, &response, index, order));

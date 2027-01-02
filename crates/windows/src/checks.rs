@@ -5,9 +5,10 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use egui::{Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
+use egui::text::LayoutJob;
+use egui::{Align, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, t, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Label, Look, Part, Room, Value, Way, count, fill, gap, json, ours, plain, size, t, told, way};
 use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, warning};
 use glyphcraft_widgets::code_place::{show_code, show_exports, show_master, show_metrics, show_name, show_names};
 use glyphcraft_widgets::fields::{Cursor, typing_lines};
@@ -45,8 +46,8 @@ struct Plan {
     /// What the repair does and where, one entry for each kind of change.
     steps: Vec<(String, Vec<String>)>,
     skipped: usize,
-    /// What the button says is done.
-    verb: &'static str,
+    /// The repair, which the button names; empty for several.
+    fix: String,
     /// The name of the check, when it is one.
     title: String,
     glyphs: Rc<Vec<Repaired>>,
@@ -190,8 +191,9 @@ impl Part for Checks {
         }
 
         let all = ui.available_rect_before_wrap().expand(gap::m());
-        let left = Rect::from_min_size(all.min, vec2(left::WIDTH, all.height()));
-        let right = Rect::from_min_max(pos2(left.right(), all.top()), all.max);
+        let way = Way::of(all);
+        let left = way.rect(Rect::from_min_size(all.min, vec2(left::WIDTH, all.height())));
+        let right = way.rect(Rect::from_min_max(pos2(all.left() + left::WIDTH, all.top()), all.max));
         let mut deeds = Vec::new();
         ui.push_id(doc.id, |ui| {
             let state = self.state.borrow();
@@ -283,10 +285,12 @@ fn said(ui: &Ui, rect: Rect, words: &str) -> Rect {
         return rect;
     }
     let look = Look::of(ui);
-    let galley =
-        ui.painter().layout(words.to_owned(), egui::FontId::proportional(size::WORDS), look.warn, (rect.width() - 2.0 * places::SIDE).max(1.0));
+    let width = (rect.width() - 2.0 * places::SIDE).max(1.0);
+    let mut job = LayoutJob::simple(told(words), egui::FontId::proportional(size::WORDS), look.warn, width);
+    job.halign = if way::from_right() { Align::Max } else { Align::Min };
+    let galley = ui.painter().layout_job(job);
     let top = rect.bottom() - galley.size().y - gap::m();
-    ui.painter().galley(pos2(rect.left() + places::SIDE, top), galley, look.warn);
+    ui.painter().galley(Way::of(rect).pos(pos2(rect.left() + places::SIDE, top)), galley, look.warn);
     rect.with_max_y(top - gap::s())
 }
 
@@ -551,8 +555,8 @@ impl Checks {
                         let at = glyphs.iter().position(seen).unwrap_or(0);
                         let mut fixes = list(&reply, "planned").map(|one| word(one, "fix"));
                         let first = fixes.next().unwrap_or_default();
-                        let verb = if fixes.all(|fix| fix == first) { repair_verb(first) } else { "Repair" };
-                        state.plan = Some(Plan { asked, steps, skipped: list(&reply, "skipped").count(), verb, title, glyphs: Rc::new(glyphs), at });
+                        let fix = if fixes.all(|fix| fix == first) { first.to_owned() } else { String::new() };
+                        state.plan = Some(Plan { asked, steps, skipped: list(&reply, "skipped").count(), fix, title, glyphs: Rc::new(glyphs), at });
                     }
                 }
                 Err(e) => state.words = plain(&e),
@@ -564,11 +568,7 @@ impl Checks {
     /// 23.6.1 Repair.
     fn ask_repair(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(plan) = self.state.borrow().plan.clone() else { return };
-        let words = match plan.glyphs.len() {
-            0 => plan.verb.to_owned(),
-            n => format!("{} {n}", plan.verb),
-        };
-        let buttons = vec![Button::cancel(), Button::action(unsorted(words))];
+        let buttons = vec![Button::cancel(), Button::action(repair_words(&plan.fix, plan.glyphs.len()))];
         let em = cx.font().map_or(1000.0, |font| f64::from(font.units_per_em));
         let mut taken = None;
         let given = cx.dialog(ui, &Dialog::new("repair", "Repair", 400.0, buttons), |ui| {
@@ -578,17 +578,17 @@ impl Checks {
             let font_wide = plan.steps.iter().filter(|step| step.1.is_empty()).map(|step| step.0.as_str());
             let title = if plan.title.is_empty() {
                 let of = |step: &&(String, Vec<String>)| shown.is_some_and(|shown| step.1.contains(&shown.name));
-                plan.steps.iter().filter(of).map(|step| step.0.as_str()).collect::<Vec<_>>().join(", ")
+                plan.steps.iter().filter(of).map(|step| told(&step.0)).collect::<Vec<_>>().join(", ")
             } else {
-                plan.title.clone()
+                ours(&plan.title).shown().to_owned()
             };
             ScrollArea::vertical().id_salt("font wide").max_height(80.0).show(ui, |ui| {
                 font_wide.for_each(|what| {
-                    ui.add(egui::Label::new(RichText::new(what).color(look.text)).wrap());
+                    ui.add(egui::Label::new(RichText::new(told(what)).color(look.text)).wrap());
                 });
             });
             if let Some(shown) = shown {
-                let what: Vec<&str> = plan.steps.iter().filter(|step| step.1.contains(&shown.name)).map(|step| step.0.as_str()).collect();
+                let what: Vec<String> = plan.steps.iter().filter(|step| step.1.contains(&shown.name)).map(|step| told(&step.0)).collect();
                 ui.add(egui::Label::new(RichText::new(title).strong().color(look.text)).wrap()).on_hover_text(what.join("\n"));
                 if shown.drawing.is_some() && (!shown.same_outline || shown.spacing) {
                     marked_pair(ui, &shown.before, &shown.after);
@@ -601,10 +601,7 @@ impl Checks {
                 taken = glyph_choice(ui, &choices, plan.at, em);
             }
             if plan.skipped > 0 {
-                quiet(
-                    ui,
-                    &format!("{} left as it is.", several(plan.skipped, "problem")).replace("problems left as it is", "problems left as they are"),
-                );
+                quiet(ui, count!(plan.skipped, "{n} problem left as it is.", "{n} problems left as they are.").shown());
             }
         });
         if let Some(at) = taken
@@ -636,12 +633,13 @@ impl Checks {
                     read.on_hover_text(name);
                 }
                 warning(ui, "Problem");
-                let on = match ignoring.glyphs.len() {
-                    0 => ", in the whole font".to_owned(),
-                    1 => String::new(),
-                    n => format!(", in {n} glyphs"),
+                let check = ours(&ignoring.label);
+                let words = match ignoring.glyphs.len() {
+                    0 => fill!("{check}, in the whole font", check),
+                    1 => check,
+                    n => count!(n, "{check}, in {n} glyph", "{check}, in {n} glyphs", check),
                 };
-                ui.add(egui::Label::new(RichText::new(format!("{}{on}", ignoring.label)).color(Look::of(ui).text)).wrap());
+                ui.add(egui::Label::new(RichText::new(words.shown()).color(Look::of(ui).text)).wrap());
             });
             let width = ui.available_width();
             typing_lines(ui, "Reason", &mut ignoring.reason, "Reason", 3, &ignoring.cursor, width);
@@ -701,49 +699,52 @@ fn quoted(words: &str) -> String {
         .collect()
 }
 
-/// What a repair would change: what is done, and the glyphs it is done in; empty when nothing.
-/// The action of the repair `fix`, as its button says it before the number of glyphs.
-fn repair_verb(fix: &str) -> &'static str {
-    match fix {
-        "removeGlyphs" => "Don't Export",
-        "clearGlyph" => "Clear",
-        "useProductionNames" => "Rename on Export",
-        "setGdefClasses" => "Make Base Glyphs",
-        "updateGlyphInfo" => "Reset Unicode of",
-        "removeCodepoints" => "Remove Unicode of",
-        "addMandatoryGlyphs" | "addAnchors" => "Add",
-        "addDefaultLanguagesystem" | "addScriptLanguagesystem" => "Add Language System",
-        "autohint" => "Autohint",
-        "decomposeComponents" => "Decompose",
-        "flattenComponents" => "Flatten",
-        "removeDuplicateComponents" | "removeDuplicateContours" | "removeDuplicateAnchors" | "deleteTinyContours" => "Delete in",
-        "removeOverlap" => "Remove Overlap in",
-        "tidyPaths" => "Tidy",
-        "correctPathDirection" => "Turn Paths in",
-        "snapToMetric" | "snapHandles" => "Snap",
-        "convertCurveType" => "Convert",
-        "eraseOpenCorners" => "Trim",
-        "addExtremes" => "Add Extremes to",
-        "addInflections" => "Add Inflections to",
-        "closePaths" => "Close Paths in",
-        "roundCoordinates" => "Round",
-        "alignHandles" => "Align Handles in",
-        "setSmooth" => "Make Smooth in",
-        "harmonize" => "Harmonize",
-        "setStartPoint" => "Set Start Points in",
-        "cleanKerning" => "Delete Pairs",
-        "dropTables" | "dropAxis" => "Remove",
-        "updateMetrics" => "Set Metrics of",
-        "sortZones" => "Sort Zones",
-        "realignComponents" => "Realign",
-        "zeroMarkWidths" => "Set Width to 0 in",
-        "reorderFeatures" => "Reorder Features",
-        "matchMasters" | "fixCompatibility" => "Match Masters of",
-        "syncFamilyValues" | "syncStyleLinking" | "syncVersion" | "syncVerticalMetrics" => "Synchronize",
-        _ => "Repair",
-    }
+/// What the button of the repair `fix` says for `n` glyphs; without a number where it is the font as a whole that is repaired.
+fn repair_words(fix: &str, n: usize) -> Label<'static> {
+    let (alone, counted) = match fix {
+        "removeGlyphs" => ("Don't Export", fill!("Don't Export {n}", n)),
+        "clearGlyph" => ("Clear", fill!("Clear {n}", n)),
+        "useProductionNames" => ("Rename on Export", fill!("Rename on Export {n}", n)),
+        "setGdefClasses" => ("Make Base Glyphs", fill!("Make Base Glyphs {n}", n)),
+        "updateGlyphInfo" => ("Reset Unicode of", fill!("Reset Unicode of {n}", n)),
+        "removeCodepoints" => ("Remove Unicode of", fill!("Remove Unicode of {n}", n)),
+        "addMandatoryGlyphs" | "addAnchors" => ("Add", fill!("Add {n}", n)),
+        "addDefaultLanguagesystem" | "addScriptLanguagesystem" => ("Add Language System", fill!("Add Language System {n}", n)),
+        "autohint" => ("Autohint", fill!("Autohint {n}", n)),
+        "decomposeComponents" => ("Decompose", fill!("Decompose {n}", n)),
+        "flattenComponents" => ("Flatten", fill!("Flatten {n}", n)),
+        "removeDuplicateComponents" | "removeDuplicateContours" | "removeDuplicateAnchors" | "deleteTinyContours" => {
+            ("Delete in", fill!("Delete in {n}", n))
+        }
+        "removeOverlap" => ("Remove Overlap in", fill!("Remove Overlap in {n}", n)),
+        "tidyPaths" => ("Tidy", fill!("Tidy {n}", n)),
+        "correctPathDirection" => ("Turn Paths in", fill!("Turn Paths in {n}", n)),
+        "snapToMetric" | "snapHandles" => ("Snap", fill!("Snap {n}", n)),
+        "convertCurveType" => ("Convert", fill!("Convert {n}", n)),
+        "eraseOpenCorners" => ("Trim", fill!("Trim {n}", n)),
+        "addExtremes" => ("Add Extremes to", fill!("Add Extremes to {n}", n)),
+        "addInflections" => ("Add Inflections to", fill!("Add Inflections to {n}", n)),
+        "closePaths" => ("Close Paths in", fill!("Close Paths in {n}", n)),
+        "roundCoordinates" => ("Round", fill!("Round {n}", n)),
+        "alignHandles" => ("Align Handles in", fill!("Align Handles in {n}", n)),
+        "setSmooth" => ("Make Smooth in", fill!("Make Smooth in {n}", n)),
+        "harmonize" => ("Harmonize", fill!("Harmonize {n}", n)),
+        "setStartPoint" => ("Set Start Points in", fill!("Set Start Points in {n}", n)),
+        "cleanKerning" => ("Delete Pairs", fill!("Delete Pairs {n}", n)),
+        "dropTables" | "dropAxis" => ("Remove", fill!("Remove {n}", n)),
+        "updateMetrics" => ("Set Metrics of", fill!("Set Metrics of {n}", n)),
+        "sortZones" => ("Sort Zones", fill!("Sort Zones {n}", n)),
+        "realignComponents" => ("Realign", fill!("Realign {n}", n)),
+        "zeroMarkWidths" => ("Set Width to 0 in", fill!("Set Width to 0 in {n}", n)),
+        "reorderFeatures" => ("Reorder Features", fill!("Reorder Features {n}", n)),
+        "matchMasters" | "fixCompatibility" => ("Match Masters of", fill!("Match Masters of {n}", n)),
+        "syncFamilyValues" | "syncStyleLinking" | "syncVersion" | "syncVerticalMetrics" => ("Synchronize", fill!("Synchronize {n}", n)),
+        _ => ("Repair", fill!("Repair {n}", n)),
+    };
+    if n == 0 { alone.into() } else { counted }
 }
 
+/// What a repair would change: what is done, and the glyphs it is done in; empty when nothing.
 fn planned(reply: &Value, report: Option<&Value>) -> Vec<(String, Vec<String>)> {
     let mut steps: Vec<(String, BTreeSet<String>)> = Vec::new();
     for one in list(reply, "planned") {
@@ -781,10 +782,6 @@ fn save(cx: &Cx<'_>, state: Rc<RefCell<State>>, report: Rc<Value>) {
         state.borrow_mut().words = reply.err().map(|e| plain(&e)).unwrap_or_default();
         None
     });
-}
-
-fn several(count: usize, what: &str) -> String {
-    format!("{count} {what}{}", if count == 1 { "" } else { "s" })
 }
 
 fn quiet(ui: &mut Ui, words: &str) {

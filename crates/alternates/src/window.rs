@@ -8,9 +8,9 @@ use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Align2, Color32, FontId, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{Face, check, fresh, icon_button, words_as, words_in};
+use glyphcraft_kit::controls::{Face, check, fresh, icon_button, longer, words_as, words_in};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Part, Value, Way, fill, gap, icons, json, own, plain, size, t, told_as, way};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::blocks::segments;
 use glyphcraft_widgets::code_place::{RuleAsked, show_code, take_rule_asked};
@@ -18,7 +18,7 @@ use glyphcraft_widgets::code_place::{RuleAsked, show_code, take_rule_asked};
 use crate::change::{Came, Coming, Draft, FEATURE, Key, run, step};
 use crate::changes::{self, Changes, alternates};
 use crate::column::{self, Column};
-use crate::draw::{Pen, before as line_before, under};
+use crate::draw::{Pen, before as line_before, under, wide};
 use crate::list::{self, List, Row};
 use crate::model::{Form, Member, Rule};
 use crate::past::{Holds, Past, newest};
@@ -441,15 +441,18 @@ impl Alternates {
     /// The name, the form and the switch of the chosen rule. Gives the height it took.
     fn header(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, rule: &Rule, found: &[Rule], pen: Pen<'_>) -> f32 {
         let look = Look::of(ui);
-        let controls = 320.0;
+        let forms: [Label<'_>; 3] = ["Between".into(), "After".into(), "Before".into()];
+        let forms_wide = 200.0 + forms.len() as f32 * longer(ui, &forms);
+        let controls = 120.0 + forms_wide + longer(ui, &["Active".into()]);
         let two = rect.width() < controls + 190.0;
         let height = if two { size::row(HEADER) + size::control() + gap::s() } else { size::row(HEADER) };
         let head = Rect::from_min_size(rect.min, vec2(rect.width(), height));
         ui.painter().rect_filled(head, 0.0, look.pane);
         under(ui, head);
+        let way = Way::of(rect);
         let title = Rect::from_min_size(rect.min, vec2(if two { rect.width() } else { rect.width() - controls }, size::row(HEADER)))
             .shrink2(vec2(gap::l(), 0.0));
-        words_as(ui, title, unsorted(&rule.title(&pen.doc.font)), Face::Bold, look.text);
+        words_as(ui, way.rect(title), rule.title(&pen.doc.font), Face::Bold, look.text);
         let line = if two {
             Rect::from_min_size(
                 pos2(rect.left() + gap::m(), rect.top() + size::row(HEADER) - gap::xs()),
@@ -459,18 +462,17 @@ impl Alternates {
             Rect::from_min_max(pos2(rect.right() - controls, rect.top()), pos2(rect.right() - gap::m(), rect.top() + size::row(HEADER)))
         };
         let (mut form, mut active, mut show) = (None, None, false);
-        ui.scope_builder(UiBuilder::new().max_rect(line).layout(Layout::right_to_left(Align::Center)), |ui| {
+        ui.scope_builder(UiBuilder::new().max_rect(way.rect(line)).layout(way::from_end(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = gap::m();
             if rule.fits {
                 show = icon_button(ui, "code", "Show in Features", rule.id.is_some()) && fresh(ui);
             }
             // A box takes all the room it is given.
-            let words = ui.painter().layout_no_wrap("Active".to_owned(), FontId::proportional(size::WORDS), look.text).size().x.ceil();
-            let room = vec2(words + size::ICON + 2.0 * gap::s(), size::control());
+            let room = vec2(wide(ui, t("Active")).ceil() + size::ICON + 2.0 * gap::s(), size::control());
             active = ui.allocate_ui(room, |ui| check(ui, "Active", rule.active)).inner.filter(|_| fresh(ui));
             if rule.fits {
                 let now = Form::ALL.iter().position(|f| *f == rule.form).unwrap_or(0);
-                let picked = segments(ui, "Form", now, &["Between", "After", "Before"], 200.0);
+                let picked = segments(ui, "Form", now, &forms, forms_wide);
                 form = picked.filter(|_| fresh(ui)).and_then(|at| Form::ALL.get(at).copied()).filter(|f| *f != rule.form);
             }
         });
@@ -511,12 +513,13 @@ impl Alternates {
         });
         let Some((number, other, can)) = first else { return };
         let inner = rect.shrink2(vec2(gap::m(), 0.0));
-        icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, inner.center().y), "warning", size::ICON, look.bad);
+        let way = Way::of(rect);
+        icons::paint(ui.painter(), way.pos(pos2(inner.left() + size::ICON / 2.0, inner.center().y)), "warning", size::ICON, look.bad);
         let words = inner.with_min_x(inner.left() + size::ICON + gap::s());
         words_in(
             ui,
-            words,
-            glyphcraft_kit::fill!("Never used, rule {number} is first", number),
+            way.rect(words),
+            fill!("Never used, rule {number} is first", number),
             FontId::proportional(size::WORDS),
             look.text,
             Align2::LEFT_CENTER,
@@ -524,8 +527,9 @@ impl Alternates {
         let Some((key, id)) = self.chosen.clone().zip(rule.id.clone()).filter(|_| can) else { return };
         let buttons = inner.shrink2(vec2(0.0, (inner.height() - size::control()) / 2.0));
         let mut pressed = false;
-        ui.scope_builder(UiBuilder::new().max_rect(buttons).layout(Layout::right_to_left(Align::Center)), |ui| {
-            pressed = Button::new(format!("Move Above {number}")).variant(Variant::PRIMARY).show(ui).clicked() && fresh(ui);
+        ui.scope_builder(UiBuilder::new().max_rect(buttons).layout(way::from_end(Align::Center)), |ui| {
+            let label = fill!("Move Above {number}", number).shown().to_owned();
+            pressed = Button::new(label).variant(Variant::PRIMARY).show(ui).clicked() && fresh(ui);
         });
         if pressed {
             let params = json!({"id": id, "above": other});
@@ -533,7 +537,7 @@ impl Alternates {
         }
     }
 
-    /// Left, Changes and Right.
+    /// Left, Changes and Right: the sides of the letter, which every language has in this order.
     fn columns(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect, rule: &Rule, found: &[Rule], pen: Pen<'_>) {
         let rtl = rule.is_rtl(&pen.doc.font);
         // The model is in the order of the code; from right to left what stands before is at the right.
@@ -709,10 +713,15 @@ fn by_hand(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, rule: &Rule, pen: Pen<'_>) {
     let em = em * ((rect.width() - arrow - 2.0 * gap::l()) / (first + second).max(1.0)).min(1.0);
     let scale = em / 44.0;
     let left = picture.center().x - (first * scale + arrow + second * scale) / 2.0;
-    let at = |x: f32, width: f32| Rect::from_min_size(pos2(x, picture.top()), vec2(width + 2.0, PICTURE));
+    // What it becomes stands after what it was; the letters of each keep their order.
+    let way = Way::of(picture);
+    let at = |x: f32, width: f32| {
+        let place = way.rect(Rect::from_min_size(pos2(x, picture.top()), vec2(width, PICTURE)));
+        place.with_max_x(place.right() + 2.0)
+    };
     pen.row(ui, at(left, first * scale), &one, em);
     let sign = Rect::from_min_size(pos2(left + first * scale, picture.top()), vec2(arrow, PICTURE));
-    words_in(ui, sign, "→", FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
+    words_in(ui, way.rect(sign), own(if way.turns() { "←" } else { "→" }), FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
     pen.row(ui, at(sign.right(), second * scale), &two, em);
 
     let code_at = Rect::from_min_size(pos2(rect.left(), picture.bottom()), vec2(rect.width(), CODE));
@@ -731,8 +740,8 @@ fn by_hand(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, rule: &Rule, pen: Pen<'_>) {
     ui.interact(code_at, ui.scope_id().with("code"), Sense::hover()).on_hover_text(&rule.code);
 
     let buttons = Rect::from_min_size(pos2(rect.left(), code_at.bottom() + gap::s()), vec2(rect.width() - gap::m(), size::control()));
-    ui.scope_builder(UiBuilder::new().max_rect(buttons).layout(Layout::right_to_left(Align::Center)), |ui| {
-        if Button::new("Edit in Features…".to_owned()).show(ui).clicked() && fresh(ui) {
+    ui.scope_builder(UiBuilder::new().max_rect(Way::of(rect).rect(buttons)).layout(way::from_end(Align::Center)), |ui| {
+        if Button::new(t("Edit in Features…").to_owned()).show(ui).clicked() && fresh(ui) {
             code(ui, cx, rule);
         }
     });
@@ -765,7 +774,7 @@ impl Part for Alternates {
         let found: &[Rule] = match answer.as_ref() {
             Ok(found) => found,
             Err(problem) => {
-                words_in(ui, rect.shrink(gap::l()), unsorted(problem), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+                words_in(ui, rect.shrink(gap::l()), told_as(problem), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
                 return;
             }
         };
@@ -787,8 +796,9 @@ impl Part for Alternates {
         let narrow = rect.width() < 760.0;
         let left = rect.with_max_x(rect.left() + if narrow { LIST_NARROW } else { LIST });
         let right = rect.with_min_x(left.right() + 1.0);
-        self.listed(ui, cx, left, found, pen);
-        ui.painter().vline(left.right() + 0.5, rect.y_range(), look.rule());
+        let way = Way::of(rect);
+        self.listed(ui, cx, way.rect(left), found, pen);
+        ui.painter().vline(way.x(left.right() + 0.5), rect.y_range(), look.rule());
 
         let rows = rows(found, &self.drafts);
         let place = self.chosen.as_ref().and_then(|key| rows.iter().position(|(of, _)| of == key));
@@ -810,14 +820,14 @@ impl Part for Alternates {
         drop(rows);
         let shown = self.shown.as_ref().filter(|(key, _)| Some(key) == self.chosen.as_ref()).map(|(_, rule)| rule.clone());
         match shown {
-            Some(rule) => self.one(ui, cx, right, &rule, found, pen),
+            Some(rule) => self.one(ui, cx, way.rect(right), &rule, found, pen),
             None if empty => {
-                let middle = right.center();
+                let middle = way.pos(right.center());
                 let words = Rect::from_center_size(middle - vec2(0.0, 20.0), vec2(right.width(), 20.0));
                 words_in(ui, words, "No Rules", FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
                 let button = Rect::from_center_size(middle + vec2(0.0, 12.0), vec2(100.0, size::control()));
                 ui.scope_builder(UiBuilder::new().max_rect(button).layout(Layout::top_down(Align::Center)), |ui| {
-                    if Button::new("New Rule".to_owned()).variant(Variant::PRIMARY).show(ui).clicked() && fresh(ui) {
+                    if Button::new(t("New Rule").to_owned()).variant(Variant::PRIMARY).show(ui).clicked() && fresh(ui) {
                         let key = self.draft(Rule::new(), None, None);
                         self.choose(key);
                     }

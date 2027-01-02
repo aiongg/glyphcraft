@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use egui::{Align2, FontId, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Look, Value, gap, icons, size, unsorted};
+use glyphcraft_kit::{Look, Value, Way, gap, icons, own, size, t, told};
 
 use super::asked::Got;
 
@@ -16,12 +16,12 @@ pub fn show(ui: &mut Ui, got: Option<&Got>, find: &str, open: &mut BTreeSet<Stri
     let answer = match &got.answer {
         Ok(answer) => answer,
         Err(why) => {
-            ui.add(egui::Label::new(RichText::new(why).size(size::WORDS).color(look.warn)).wrap());
+            ui.add(egui::Label::new(RichText::new(told(why)).size(size::WORDS).color(look.warn)).wrap());
             return;
         }
     };
     if let Some(why) = answer.get("error").and_then(Value::as_str) {
-        ui.add(egui::Label::new(RichText::new(why).size(size::WORDS).color(look.warn)).truncate());
+        ui.add(egui::Label::new(RichText::new(told(why)).size(size::WORDS).color(look.warn)).truncate());
     }
     let two = got.params.get("other").is_some();
     let rows: Vec<&Value> = answer.get("rows").and_then(Value::as_array).into_iter().flatten().collect();
@@ -33,7 +33,7 @@ pub fn show(ui: &mut Ui, got: Option<&Got>, find: &str, open: &mut BTreeSet<Stri
         } else {
             "The bytes of this table have no names here."
         };
-        ui.label(RichText::new(why).size(size::WORDS).color(look.quiet));
+        ui.label(RichText::new(t(why)).size(size::WORDS).color(look.quiet));
         return;
     }
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -52,18 +52,19 @@ pub fn show(ui: &mut Ui, got: Option<&Got>, find: &str, open: &mut BTreeSet<Stri
                 }
                 ui.painter().hline(rect.x_range(), rect.bottom(), look.rule());
                 let depth = row.get("depth").and_then(Value::as_u64).unwrap_or(0).min(40) as f32;
+                let way = Way::of(rect);
                 let left = rect.left() + depth * gap::l();
                 if flag("hasChildren") {
                     let arrow = if flag("open") { "chevron-down" } else { "chevron-right" };
-                    icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, rect.center().y), arrow, 12.0, look.icon);
+                    icons::paint(ui.painter(), way.pos(pos2(left + size::ICON / 2.0, rect.center().y)), arrow, 12.0, look.icon);
                 }
                 let start = if flag("hasChildren") || depth > 0.0 { left + size::ICON + gap::xs() } else { left };
                 let wide = rect.width();
                 let value_at = (rect.left() + wide * if two { 0.34 } else { 0.4 }).max(start + 80.0);
                 let other_at = rect.left() + wide * 0.67;
                 let font = FontId::proportional(size::WORDS);
-                let cell = |from: f32, to: f32| Rect::from_min_max(pos2(from, rect.top()), pos2(to.max(from), rect.bottom()));
-                let write = |ui: &Ui, place: Rect, words: &str, color| words_in(ui, place, unsorted(words), font.clone(), color, Align2::LEFT_CENTER);
+                let cell = |from: f32, to: f32| way.rect(Rect::from_min_max(pos2(from, rect.top()), pos2(to.max(from), rect.bottom())));
+                let write = |ui: &Ui, place: Rect, words: &str, color| words_in(ui, place, own(words), font.clone(), color, Align2::LEFT_CENTER);
                 write(ui, cell(start, value_at - gap::s()), text("name"), look.text);
                 if two {
                     write(ui, cell(value_at, other_at - gap::s()), text("value"), look.text);

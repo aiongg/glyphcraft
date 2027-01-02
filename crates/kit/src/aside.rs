@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use glyphcraft_engine::{EngineError, Session, work};
 
 use crate::cx::Cx;
+use crate::tongue::t;
 
 /// After this long it is shown how far the work is.
 pub const SAY: Duration = Duration::from_secs(1);
@@ -61,11 +62,11 @@ impl Watch {
         (done, self.of.load(Ordering::Relaxed).max(done))
     }
 
-    /// "Exporting 4 / 11"; a single file is not counted.
+    /// "Exporting 4 / 11", as it shows; a single file is not counted.
     pub fn words(&self) -> String {
         match self.now() {
-            (_, 0 | 1) => self.name.to_owned(),
-            (done, of) => format!("{} {done} / {of}", self.name),
+            (_, 0 | 1) => t(self.name).to_owned(),
+            (done, of) => format!("{} {done} / {of}", t(self.name)),
         }
     }
 

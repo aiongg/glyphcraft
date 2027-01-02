@@ -6,12 +6,13 @@ use std::rc::Rc;
 
 use craft::keymap::{Chord, Key as FrameKey, Mods};
 use craft::ui::runtime::keys;
-use egui::{Align, Align2, Event, FontId, Key, Layout, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::controls::{icon_button, search, words, words_in};
+use egui::{Align, Align2, Event, FontId, Key, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use glyphcraft_kit::controls::{icon_button, longer, search, words, words_in};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::menu::{menu_row, menu_words};
-use glyphcraft_kit::{Cx, FilePick, Label, Look, Value, fill, gap, json, key_sets, ours, own, plain, size, t, unsorted};
+use glyphcraft_kit::tongue::{self, Tongue};
+use glyphcraft_kit::{Cx, FilePick, Label, Look, Value, Way, fill, gap, json, key_sets, ours, own, plain, size, t, told, way};
 use glyphcraft_widgets::blocks::{moved_keys, segments};
 use glyphcraft_widgets::{Asked, asked};
 
@@ -39,6 +40,7 @@ struct Taken {
 
 #[derive(Default)]
 struct Told {
+    /// Kept in English.
     words: String,
     taken: Option<Taken>,
     /// The set that waits for a yes, because it replaces keys of the person's own.
@@ -53,10 +55,10 @@ enum KeySet {
 }
 
 impl KeySet {
-    fn name(self) -> &'static str {
+    fn name(self) -> Label<'static> {
         match self {
-            KeySet::Default => "Default",
-            KeySet::DesignCraft => "DesignCraft",
+            KeySet::Default => "Default".into(),
+            KeySet::DesignCraft => own("DesignCraft"),
         }
     }
 
@@ -124,18 +126,21 @@ impl Shortcuts {
             self.told.borrow_mut().words.clear();
         }
         ui.add_space(gap::s());
-        let told = self.told.borrow().words.clone();
-        if !told.is_empty() {
-            ui.add(egui::Label::new(egui::RichText::new(told).size(size::WORDS).color(look.warn)).wrap());
+        let words = told(&self.told.borrow().words);
+        if !words.is_empty() {
+            ui.add(egui::Label::new(egui::RichText::new(words).size(size::WORDS).color(look.warn)).wrap());
         }
         let rows: Option<&Vec<Value>> = answer.as_ref().and_then(|answer| answer.get("shortcuts")?.as_array());
-        let rows: Option<Vec<&Value>> = rows.map(|found| match self.shown {
-            0 => found.iter().collect(),
-            1 => shown(found, 1),
-            _ => found.iter().filter(|row| clashing.contains(&key_of(row))).collect(),
+        let rows: Option<Vec<&Value>> = rows.map(|found| {
+            let found = self.with_shown_names(found, all);
+            match self.shown {
+                0 => found,
+                1 => found.into_iter().filter(|row| changed(row)).collect(),
+                _ => found.into_iter().filter(|row| clashing.contains(&key_of(row))).collect(),
+            }
         });
         if rows.as_ref().is_some_and(Vec::is_empty) {
-            let none = if self.shown == 0 { "No command found." } else { "None." };
+            let none = if self.shown == 0 { t("No command found.") } else { t("None.") };
             ui.label(egui::RichText::new(none).size(size::WORDS).color(look.quiet));
         }
         let rows = rows.unwrap_or_default();
@@ -147,17 +152,28 @@ impl Shortcuts {
         });
     }
 
+    /// What the engine found, which knows the English names, and the rows of `all` whose name as it shows has the words.
+    fn with_shown_names<'v>(&self, found: &'v [Value], all: &'v [Value]) -> Vec<&'v Value> {
+        let words = self.find.to_lowercase();
+        if words.is_empty() || tongue::with(Tongue::is_english) {
+            return found.iter().collect();
+        }
+        let known: HashSet<String> = found.iter().map(key_of).collect();
+        all.iter().filter(|row| name_of(row).shown().to_lowercase().contains(&words) || known.contains(&key_of(row))).collect()
+    }
+
     /// Find, the three views, the set, and the two files.
     fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>, all: &[Value], clashes: usize) {
-        let narrow = ui.available_width() < 600.0;
+        let names: [Label<'_>; 3] = ["All".into(), "Changed".into(), fill!("Clashes  {count}", count = clashes)];
+        let more = names.len() as f32 * longer(ui, &names);
+        let narrow = ui.available_width() - more < 600.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap::s();
             search(ui, "Find command", &mut self.find, false, if narrow { 110.0 } else { 180.0 });
-            let names: [Label<'_>; 3] = ["All".into(), "Changed".into(), fill!("Clashes  {count}", count = clashes)];
-            if let Some(at) = segments(ui, "Show", self.shown, &names, 228.0) {
+            if let Some(at) = segments(ui, "Show", self.shown, &names, 228.0 + more) {
                 self.shown = at;
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.with_layout(way::from_end(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = gap::xs();
                 if icon_button(ui, "export", "Save Set…", true) {
                     self.pick(cx, true, "Save Shortcuts", "settings.exportShortcuts");
@@ -167,9 +183,9 @@ impl Shortcuts {
                 }
                 let width = ui.available_width().min(160.0);
                 if width >= 60.0 {
-                    menu_words(ui, "Start From", unsorted(set_of(all)), width, |ui| {
+                    menu_words(ui, "Start From", set_of(all), width, |ui| {
                         for set in [KeySet::Default, KeySet::DesignCraft] {
-                            if menu_row(ui, unsorted(set.name()), true) {
+                            if menu_row(ui, set.name(), true) {
                                 self.start_from(cx, set);
                             }
                         }
@@ -181,6 +197,7 @@ impl Shortcuts {
 
     fn row(&mut self, ui: &mut Ui, cx: &Cx<'_>, row: &Value, clashes: bool) {
         let look = Look::of(ui);
+        let name = name_of(row);
         let command = text(row, "command");
         let params = row.get("params").cloned().unwrap_or(Value::Null);
         let key = key_of(row);
@@ -197,12 +214,12 @@ impl Shortcuts {
         }
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
 
+        let way = Way::of(rect);
         let section = text(row, "section");
         let (menu, path) = section.split_once(" › ").unwrap_or((section, ""));
-        let label = text(row, "label");
-        let name = match path {
-            "" => label.to_owned(),
-            path => format!("{path} › {label}"),
+        let whole = match path {
+            "" => name.shown().to_owned(),
+            path => path.split(" › ").map(|part| ours(part).shown().to_owned()).chain([name.shown().to_owned()]).collect::<Vec<_>>().join(" › "),
         };
         let shortcut = text(row, "display");
         let caps = caps(shortcut);
@@ -210,13 +227,15 @@ impl Shortcuts {
         let at_menu = rect.left() + (rect.width() * 0.55).min(rect.width() - buttons_wide() - 190.0);
         let keys = Rect::from_min_max(pos2((keys_right - 120.0).max(at_menu + 66.0), rect.top()), pos2(keys_right, rect.bottom()));
         let named = Rect::from_min_max(pos2(rect.left() + gap::s(), rect.top()), pos2(at_menu - gap::s(), rect.bottom()));
-        words(ui, named, unsorted(&name), look.text);
+        words(ui, way.rect(named), own(whole), look.text);
         let menu_room = Rect::from_min_max(pos2(at_menu, rect.top()), pos2(keys.left() - gap::xs(), rect.bottom()));
-        words(ui, menu_room, unsorted(menu), look.quiet);
+        words(ui, way.rect(menu_room), ours(menu), look.quiet);
 
+        let place = Rect::from_min_max(pos2(keys.right() + gap::s(), rect.top() + (size::row(ROW) - size::control()) / 2.0), rect.max);
+        let (keys, place) = (way.rect(keys), way.rect(place));
         let press = if fixed { Sense::hover() } else { Sense::click() };
         let response = ui.interact(keys, ui.scope_id().with(("keys", &key, fixed)), press);
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, !fixed, format!("Keys of {label}")));
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, !fixed, fill!("Keys of {label}", label = name).shown()));
         if recording {
             ui.painter().rect_filled(keys, size::RADIUS, look.soft);
             words_in(ui, keys, "Press keys…", FontId::proportional(size::WORDS), look.hold, Align2::CENTER_CENTER);
@@ -234,17 +253,15 @@ impl Shortcuts {
         if response.clicked() {
             self.recording = (!recording).then(|| key.clone());
             self.chosen = Some(key.clone());
-            label.trim_end_matches('…').clone_into(&mut self.recorded);
+            text(row, "label").trim_end_matches('…').clone_into(&mut self.recorded);
             self.told.borrow_mut().words.clear();
         }
         // The buttons show on the row under the pointer and on the chosen one.
         if fixed || !(under || chosen) {
             return;
         }
-        let place = Rect::from_min_max(pos2(keys.right() + gap::s(), rect.top() + (size::row(ROW) - size::control()) / 2.0), rect.max);
-        let mut buttons = ui.new_child(UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Min)).id_salt(("row", &key)));
+        let mut buttons = ui.new_child(UiBuilder::new().max_rect(place).layout(way::from_start(Align::Min)).id_salt(("row", &key)));
         buttons.spacing_mut().item_spacing.x = gap::xs();
-        let changed = row.get("customized").and_then(Value::as_bool).unwrap_or(false);
         let mut of = json!({ "command": command });
         if !params.is_null() {
             insert(&mut of, "params", params);
@@ -252,7 +269,7 @@ impl Shortcuts {
         if !shortcut.is_empty() && icon_button(&mut buttons, "close", "Remove the shortcut", true) {
             self.run(cx, "settings.removeShortcut", of.clone());
         }
-        if changed && icon_button(&mut buttons, "reset", "Reset to the start value", true) {
+        if changed(row) && icon_button(&mut buttons, "reset", "Reset to the start value", true) {
             self.run(cx, "settings.resetShortcut", of);
         }
     }
@@ -335,8 +352,8 @@ impl Shortcuts {
         let Some(set) = self.told.borrow().starting else { return };
         let buttons = vec![Button::cancel(), Button::action("Replace")];
         let given = cx.dialog(ui, &Dialog::new("replaceShortcuts", "Replace Your Shortcuts", QUESTION, buttons), |ui| {
-            let said = format!("{} replaces the shortcuts you changed. Save them first with Save Set to keep them.", set.name());
-            ui.add(egui::Label::new(said).wrap());
+            let said = fill!("{set} replaces the shortcuts you changed. Save them first with Save Set to keep them.", set = set.name());
+            ui.add(egui::Label::new(said.shown()).wrap());
         });
         if given == Given::Nothing {
             return;
@@ -378,10 +395,10 @@ impl Shortcuts {
         let Some(taken) = self.told.borrow().taken.clone() else { return };
         let buttons = vec![Button::cancel(), Button::action("Use Here")];
         let keys = spoken(&taken.shortcut);
-        let title = format!("{keys} is already in use");
-        let given = cx.dialog(ui, &Dialog::question("shortcutInUse", unsorted(title), IN_USE, buttons), |ui| {
+        let title = fill!("{keys} is already in use", keys);
+        let given = cx.dialog(ui, &Dialog::question("shortcutInUse", title, IN_USE, buttons), |ui| {
             let others: Vec<String> = taken.others.iter().map(|name| ours(name).shown().to_owned()).collect();
-            moved_keys(ui, &keys, own(others.join(", ")), ours(&taken.name));
+            moved_keys(ui, &keys, own(others.join(", ")), called(Some(&taken.params), &taken.name));
         });
         if given == Given::Nothing {
             return;
@@ -454,9 +471,13 @@ fn chord(key: Key, held: egui::Modifiers) -> String {
     out
 }
 
+/// Whether the person gave the command its keys.
+fn changed(row: &Value) -> bool {
+    row.get("customized").and_then(Value::as_bool).unwrap_or(false)
+}
+
 /// The rows of this view: all, those the user changed, or those whose keys another command has as well.
 fn shown(all: &[Value], view: usize) -> Vec<&Value> {
-    let changed = |row: &Value| row.get("customized").and_then(Value::as_bool).unwrap_or(false);
     match view {
         1 => all.iter().filter(|row| changed(row)).collect(),
         2 => {
@@ -486,8 +507,18 @@ fn key_of(row: &Value) -> String {
     format!("{} {params}", text(row, "command"))
 }
 
+/// What the command of a row is called.
+fn name_of(row: &Value) -> Label<'_> {
+    called(row.get("params"), text(row, "label"))
+}
+
+/// What a command is called. One with parameters runs a macro or a module, which has the name somebody gave it.
+fn called<'a>(params: Option<&Value>, label: &'a str) -> Label<'a> {
+    if params.is_some_and(|params| !params.is_null()) { own(label) } else { ours(label) }
+}
+
 /// The name of the set the keys are those of.
-fn set_of(all: &[Value]) -> &'static str {
+fn set_of(all: &[Value]) -> Label<'static> {
     let changed: Vec<&Value> = shown(all, 1);
     if changed.is_empty() {
         return KeySet::Default.name();
@@ -496,7 +527,7 @@ fn set_of(all: &[Value]) -> &'static str {
     let known: HashMap<&str, &str> = of_a_set.as_array().into_iter().flatten().map(|one| (text(one, "command"), text(one, "shortcut"))).collect();
     match changed.iter().all(|row| known.get(text(row, "command")) == Some(&text(row, "shortcut"))) {
         true => KeySet::DesignCraft.name(),
-        false => "Your Own",
+        false => "Your Own".into(),
     }
 }
 
@@ -520,14 +551,15 @@ fn caps(shortcut: &str) -> Vec<String> {
     out
 }
 
-/// The keys as keycaps, at the right of `room`.
+/// The keys as keycaps, at the end of `room`. They keep the order they are written in, also from the right.
 fn keycaps(ui: &Ui, room: Rect, caps: &[String], ink: egui::Color32, bad: bool) {
     let look = Look::of(ui);
     let painter = ui.painter();
-    let mut right = room.right();
-    for cap in caps.iter().rev() {
-        let galley = painter.layout_no_wrap(cap.clone(), FontId::proportional(size::WORDS), ink);
-        let wide = (galley.size().x + 10.0).max(CAP);
+    let laid = caps.iter().map(|cap| painter.layout_no_wrap(cap.clone(), FontId::proportional(size::WORDS), ink));
+    let laid: Vec<_> = laid.map(|galley| ((galley.size().x + 10.0).max(CAP), galley)).collect();
+    let all = laid.iter().map(|(wide, _)| wide + gap::xs()).sum::<f32>() - gap::xs();
+    let mut right = if way::from_right() { room.left() + all } else { room.right() };
+    for (wide, galley) in laid.into_iter().rev() {
         let rect = Rect::from_min_size(pos2(right - wide, room.center().y - CAP / 2.0), vec2(wide, CAP));
         let edge = if bad { look.bad } else { look.edge };
         painter.rect(rect, 5.0, look.paper, Stroke::new(1.0, edge), StrokeKind::Inside);
