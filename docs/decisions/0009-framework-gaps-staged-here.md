@@ -6,7 +6,7 @@ organisation.
 ## Context
 
 The window is built on the craft framework from craft-libs, pinned to one commit
-(`8f2543c6`). The window needs pieces the framework does not have: a highlight hook and
+(`01bbda05`). The window needs pieces the framework does not have: a highlight hook and
 caret access on text fields, an Up/Down stepper on number fields, open-URL and reveal-in-file-manager calls, and a runner that
 knows the monitors and holds back keys typed while a window opens.
 

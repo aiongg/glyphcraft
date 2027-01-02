@@ -92,19 +92,19 @@ glyphcraft-io-pdf = { path = "crates/io-pdf" }
 
 # The Craft suite's shared libraries (MIT OR Apache-2.0), pinned to one commit of craft-libs.
 # Bump the rev in its own commit, with the gate (docs/decisions/0008-shared-suite-libraries.md).
-craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
+craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8" }
 # The settings store of config.toml, for the headless settings folder of `glyphcraft-engine` (no egui).
-craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
+craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8" }
 # Agents in the open window, for `glyphcraft-host`: their settings, folders, the launcher's switch and how the command
 # line tool finds the window (no egui).
-craft-control = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083", features = ["agents"] }
+craft-control = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8", features = ["agents"] }
 # The client that signs in to an open window, for the command line tool (no egui without its feature `ui`).
-craft-automation = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
+craft-automation = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8" }
 # The craft framework through its facade (`craft::ui::…`), for the crates of the window. The egui and winit
 # `[patch.crates-io]` below must equal `craft::egui_fork::REV` at this rev.
-craft = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083", default-features = false }
+craft = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8", default-features = false }
 # Embeds the optional translation catalogs (build dependency of `glyphcraft-i18n`).
-craft-i18n-build = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
+craft-i18n-build = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8" }
 
 # foundation (all MIT OR Apache-2.0 unless noted)
 kurbo = { version = "0.13", features = ["serde"] }
@@ -118,8 +118,8 @@ base64 = "0.22"
 # `preserve_order` for everybody: if only the CLI asked for it, a build of the app and one of both would compile the engine anew.
 toml = { version = "1", features = ["preserve_order"] }
 # Curve booleans for overlap removal (MIT OR Apache-2.0). See docs/plans/M3.md › M3.6. The source
-# is the copy in vendor/linesweeper (`[patch.crates-io]` below), with a step limit and two repairs.
-linesweeper = "0.5"
+# is the copy in vendor/linesweeper, with a step limit and two repairs.
+linesweeper = { path = "vendor/linesweeper" }
 # Unicode compatibility decomposition (NFKD) for PostScript strings in CFF (MIT OR Apache-2.0).
 unicode-normalization = "0.1"
 # Regular expressions for glyph search and smart filters (MIT OR Apache-2.0), with size limits.
@@ -183,28 +183,28 @@ eframe = { version = "0.37", default-features = false }
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
 
 [patch.crates-io]
-# linesweeper 0.5.0 with a step limit in its sweep and two repairs of wrong results
-# (vendor/linesweeper/VENDORED.md).
-linesweeper = { path = "vendor/linesweeper" }
+# craft-pathops, which draws craft's icons, needs craft-libs' own copy of linesweeper. Our path operations use the copy in
+# vendor/linesweeper by its path. Same rev as the craft crates above.
+linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8" }
 # The egui and winit forks that craft is built with (`craft::egui_fork`).
-ecolor = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-emath = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-epaint = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui-winit = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_glow = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_extras = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_system_font_provider = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-eframe = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_demo_lib = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_inspection = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui_extras = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui_system_font_provider = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui_demo_lib = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui_inspection = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "b760984a9ed185e0ad3458b5f958f03a05a4cc61" }
 # On Windows craft-ui builds craft-pdf with its content streams, which need craft-libs' own copy of hayro-syntax. Same rev as
 # the craft crates above.
-hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

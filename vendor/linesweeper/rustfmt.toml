@@ -1,0 +1,2 @@
+# The source stays as published, so that it can be compared with a new release.
+disable_all_formatting = true

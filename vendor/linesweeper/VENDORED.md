@@ -2,8 +2,8 @@
 
 The source of [linesweeper](https://github.com/jneem/linesweeper) 0.5.0 as published on crates.io
 (commit 824b0791a750f7b27b8edcbb6c6244d0e629875e), by Joe Neeman, under MIT OR Apache-2.0
-(`LICENSE-MIT`, `LICENSE-APACHE`). `[patch.crates-io]` in the workspace's `Cargo.toml` puts it in
-place of the published crate.
+(`LICENSE-MIT`, `LICENSE-APACHE`). The workspace's `Cargo.toml` names it by its path for
+`crates/pathops`. craft's own path operations use the copy of craft-libs (`[patch.crates-io]`).
 
 ## The changes
 
@@ -44,12 +44,14 @@ The files changed are `src/lib.rs`, `src/topology.rs`, `src/curve/mod.rs` and
 `src/sweep/sweep_line.rs`; each says so in its first line. `Cargo.toml` is the published manifest
 without the parts that are not carried: examples, tests, benchmarks, their fixtures and snapshots,
 and the dev-dependencies. The unit tests inside `src/` therefore do not build here; the tests of
-the step limit are in `crates/pathops` (`boolean.rs`, module `hangs`).
+the step limit are in `crates/pathops` (`boolean.rs`, module `hangs`). `rustfmt.toml` keeps
+`cargo fmt` from changing the files.
 
 ## Taking a new release
 
 If the release ends such a sweep by itself and has both repairs (run the `hangs` and
-`exact_fill_tests` tests of `crates/pathops` against it), delete this folder and its lines in the
-workspace's `Cargo.toml` (`exclude` and `[patch.crates-io]`), and run `cargo update -p linesweeper`.
+`exact_fill_tests` tests of `crates/pathops` against it), delete this folder and its line under
+`exclude` in the workspace's `Cargo.toml`, name the release there in place of the path, and run
+`cargo update -p linesweeper`.
 If not, replace the files with the release's and make the changes again. Measure either with
 `cargo xtask overlap`, `cargo xtask overlap --check` and the random-path test.

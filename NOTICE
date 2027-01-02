@@ -109,7 +109,8 @@ icons of Font Awesome Free (CC BY 4.0); handbook/LICENSES.txt beside the pages s
 
 vendor/linesweeper is the source of linesweeper 0.5.0 (https://github.com/jneem/linesweeper) by Joe
 Neeman, MIT OR Apache-2.0, changed to stop its sweep at a step limit; its licence texts are in the
-same folder, and vendor/linesweeper/VENDORED.md lists the changes.
+same folder, and vendor/linesweeper/VENDORED.md lists the changes. The craft libraries below use their
+own changed copy of it, from the same git commit as they.
 
 craft-atomic, the Craft suite's atomic file writer, and craft-print, its system print spooler, are
 fetched from git (https://github.com/storytold/craft-libs, at the commit pinned in Cargo.toml)
