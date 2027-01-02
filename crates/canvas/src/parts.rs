@@ -5,7 +5,7 @@ use glyphcraft_geom::{Segment, segments};
 use glyphcraft_kit::engine::cmd::layer_display::{Placeholder, State, canvas_outline, state};
 use glyphcraft_kit::engine::model::{Component, Shape as Part};
 use glyphcraft_kit::letters::{BezPath, fill, is_styled};
-use glyphcraft_kit::{Look, Tool, gap, size};
+use glyphcraft_kit::{Look, Tool, count, fill, gap, size};
 use glyphcraft_tools::{Selection, placeholder_box};
 
 use crate::open::{Open, clear};
@@ -119,7 +119,8 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection, row: Option
         let color = if chosen { look.hand } else { look.text };
         let galley = painter.layout_no_wrap(own.glyph.chars().take(60).collect(), FontId::proportional(size::SMALL), color);
         // With the link on: its sign, and in how many other glyphs a change is made too.
-        let more = linked.map(|count| painter.layout_no_wrap(format!("in {count} more"), FontId::proportional(size::SMALL), color));
+        let more = linked.map(|others| count!(others, "in {n} more", "in {n} more"));
+        let more = more.map(|more| painter.layout_no_wrap(more.shown().to_owned(), FontId::proportional(size::SMALL), color));
         let sign = more.as_ref().map_or(0.0, |more| more.size().x + size::ICON + gap::s());
         // Above the handles of the box around it, and in sight while the shape is.
         let place = Align2::RIGHT_BOTTOM.anchor_size(corner - vec2(0.0, 12.0), galley.size() + vec2(sign, 0.0));
@@ -218,11 +219,11 @@ fn component(painter: &Painter, open: &Open<'_>, own: &Component, how: State, ch
         painter.line_segment([a, c], stroke);
         painter.line_segment([b, d], stroke);
         let words = match why {
-            Placeholder::Empty => format!("{} is empty", own.glyph),
-            Placeholder::Missing => format!("{} is missing", own.glyph),
-            Placeholder::Circular => format!("{} contains this letter", own.glyph),
+            Placeholder::Empty => fill!("{glyph} is empty", glyph = own.glyph),
+            Placeholder::Missing => fill!("{glyph} is missing", glyph = own.glyph),
+            Placeholder::Circular => fill!("{glyph} contains this letter", glyph = own.glyph),
         };
-        painter.text(d, Align2::LEFT_BOTTOM, words, FontId::proportional(size::SMALL), color);
+        painter.text(d, Align2::LEFT_BOTTOM, words.shown(), FontId::proportional(size::SMALL), color);
     } else if let Ok(path) = open.doc.font.component_outline(own, &open.layer.master) {
         painter.extend(open.lines(&path, stroke));
     }

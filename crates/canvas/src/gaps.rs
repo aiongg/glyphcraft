@@ -10,7 +10,7 @@ use glyphcraft_kit::controls::{Face, font_as};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::link::with_linked_metrics;
 use glyphcraft_kit::state::{Camera, Mode, Tab};
-use glyphcraft_kit::{Caret, Cx, Label, Place, TWO_MASTERS, TabId, fill, gap, icons, json, scrub, size, spell};
+use glyphcraft_kit::{Caret, Cx, Label, Place, TWO_MASTERS, TabId, fill, gap, icons, json, scrub, size, spell, t, told};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Lock, Locks, Side as OfKerning, locked_pair, locks};
 use glyphcraft_spacing::{Field, Scope, derives_metrics_with, effective_key, glyph_metric, in_sync_with, outline_sidebearings};
 use glyphcraft_widgets::fields::{Cursor, Num, trimmed};
@@ -251,7 +251,7 @@ fn set_by(doc: &DocState, letter: &Letter, field: Field) -> Option<(Option<Strin
     let width = if letter.stands() { Field::VertWidth } else { Field::Width };
     // Components set the sides and the width of a line, not those of a column.
     if !letter.stands() && derives_metrics_with(&doc.font, behind::data(), glyph, layer) {
-        return Some((Some("auto".to_owned()), "Its components set its sides".to_owned(), false));
+        return Some((Some(t("auto").to_owned()), "Its components set its sides".to_owned(), false));
     }
     let key = |field: Field| {
         effective_key(glyph, layer, field).map(|(scope, text)| {
@@ -588,8 +588,8 @@ impl Gaps {
             let resize = if pill.beside.is_some() { CursorIcon::ResizeVertical } else { CursorIcon::ResizeHorizontal };
             let response = response.on_hover_cursor(if free { resize } else { CursorIcon::Default });
             let response = match &cell.hold {
-                Hold::Set(words, _) => response.on_hover_text(words),
-                Hold::Off(words) => response.on_hover_text(*words),
+                Hold::Set(words, _) => response.on_hover_text(told(words)),
+                Hold::Off(words) => response.on_hover_text(told(words)),
                 Hold::Free(_) => response,
             };
             if typed == Some(cell.part) {

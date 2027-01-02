@@ -11,7 +11,7 @@ use glyphcraft_kit::engine::interp::labels::{bracket_label, partly_overlap};
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::{Component, LayerSide, Shape};
 use glyphcraft_kit::message::{Tone, at};
-use glyphcraft_kit::{Tool, json};
+use glyphcraft_kit::{Tool, fill, json};
 
 use crate::hand::LockedCut;
 use crate::open::{Open, selected_place};
@@ -44,7 +44,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, cut: Option<&LockedCut>) {
         at(ui, letter, room, Tone::Warn, &words, None);
     } else if let Some((id, name)) = idle_hints(&open).filter(|_| cx.is_on(HINTS)) {
         let words = format!("These hints won’t be exported. The font takes those of {name}.");
-        if at(ui, letter, room, Tone::Warn, &words, Some(&format!("Show {name}"))) {
+        if at(ui, letter, room, Tone::Warn, &words, Some(fill!("Show {name}", name).shown())) {
             cx.desk(move |desk, stand| desk.show_letter_master(stand, &id));
         }
     } else if !accent(ui, page, &open) && !ui.input(|input| input.pointer.is_decidedly_dragging()) {

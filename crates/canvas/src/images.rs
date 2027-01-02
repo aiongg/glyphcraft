@@ -7,7 +7,7 @@ use egui::epaint::Vertex;
 use egui::{Align2, Color32, FontId, Id, Pos2, Rect, Shape, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2};
 use glyphcraft_kit::engine::model::{self, Image, Layer, LayerSide};
 use glyphcraft_kit::engine::scan_view::{self, Look};
-use glyphcraft_kit::size;
+use glyphcraft_kit::{size, t};
 use glyphcraft_tools::image::ImageGeom;
 use glyphcraft_widgets::scans::{File, Have, Page as Read, Scans, Shown, Slot, quad};
 use kurbo::Affine;
@@ -187,8 +187,11 @@ fn mark(ui: &Ui, open: &Open<'_>, at: Pos2, format: Option<&str>) {
             painter.line_segment([rect.right_top(), rect.left_bottom()], stroke);
         }
     }
-    let words =
-        if format.is_some() { "This kind of picture isn\u{2019}t drawn" } else { "The file of this picture is missing or can\u{2019}t be read" };
+    let words = if format.is_some() {
+        t("This kind of picture isn\u{2019}t drawn")
+    } else {
+        t("The file of this picture is missing or can\u{2019}t be read")
+    };
     if ui.rect_contains_pointer(rect) && !ui.input(|input| input.pointer.any_down()) {
         egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("picture"), rect).show(|ui| ui.label(words));
     }

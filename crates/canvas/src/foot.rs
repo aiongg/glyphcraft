@@ -1,10 +1,10 @@
 //! 19.1.6 Foot of a tab: the preview, the features, the direction and the zoom.
 
-use egui::{Align, Layout, Rect, UiBuilder, vec2};
-use glyphcraft_kit::controls::{icon_toggle, pick};
+use egui::{Align, Rect, UiBuilder, vec2};
+use glyphcraft_kit::controls::{icon_toggle, longer, pick};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::Camera;
-use glyphcraft_kit::{Cx, Direction, Ui, all_unsorted, gap, json};
+use glyphcraft_kit::{Cx, Direction, Label, Ui, gap, json, way};
 use glyphcraft_widgets::asked;
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::pixels;
@@ -40,12 +40,14 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     ui.painter().rect_filled(rect, 0.0, look.frame);
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
     let inner = rect.shrink2(vec2(gap::s(), 0.0));
-    let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
+    let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(way::from_start(Align::Center)).id_salt("foot"));
     // What the row takes without its menus, as it was in the last frame.
     let id = row.id().with("beside the menus");
     let beside: f32 = ui.data(|data| data.get_temp(id)).unwrap_or(0.0);
     let in_pixels = cx.is_on(pixels::SWITCH) && !cx.stand.preview_out;
-    let mut menus = FEATURES + DIRECTION;
+    let names = ["Automatic", "Left to Right", "Right to Left", "Top to Bottom"].map(Label::from);
+    let direction = DIRECTION + longer(&row, &names);
+    let mut menus = FEATURES + direction;
     if icon_toggle(&mut row, "eye", "Show Preview", cx.is_on(PREVIEW)) {
         cx.row(PREVIEW);
     }
@@ -65,12 +67,11 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     features.show(&mut row, cx, FEATURES * share);
     let ways = [Direction::Automatic, Direction::LeftToRight, Direction::RightToLeft, Direction::TopToBottom];
     let now = cx.tab().and_then(|tab| ways.iter().position(|way| *way == tab.direction)).unwrap_or(0);
-    let names = ["Automatic", "Left to Right", "Right to Left", "Top to Bottom"].map(str::to_owned);
-    if let Some(way) = pick(&mut row, "Direction", now, &all_unsorted(&names), DIRECTION * share).and_then(|at| ways.get(at)).copied() {
+    if let Some(way) = pick(&mut row, "Direction", now, &names, direction * share).and_then(|at| ways.get(at)).copied() {
         cx.change_tab(move |tab| tab.direction = way);
     }
     boxes(&mut row, page);
-    let mut end = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)).id_salt("foot.end"));
+    let mut end = ui.new_child(UiBuilder::new().max_rect(inner).layout(way::from_end(Align::Center)).id_salt("foot.end"));
     glyphcraft_kit::controls::caption(&mut end, "%");
     let sign = end.min_rect();
     let zoom = Num::new("Zoom", page.camera.scale * 100.0).decimals(0).held(sign).between(camera::LEAST * 100.0, camera::MOST * 100.0).grows();

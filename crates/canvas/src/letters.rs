@@ -6,7 +6,7 @@ use glyphcraft_components::undrawn::{layer_or_stand_in, nearest_drawn};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Glyph, Layer, LayerSide, Shape};
 use glyphcraft_kit::faces::{self, Face};
-use glyphcraft_kit::{DraggedLine, gap, icons, size, unsorted};
+use glyphcraft_kit::{DraggedLine, gap, icons, own, size, t};
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::{color_letters, color_paint};
 
@@ -144,7 +144,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
         } else {
             (across.center() + vec2(gap::m(), 0.0), Align2::LEFT_CENTER)
         };
-        painter.text(at, align, "Type, or double-click a glyph at the left", FontId::proportional(size::WORDS), page.look.quiet);
+        painter.text(at, align, t("Type, or double-click a glyph at the left"), FontId::proportional(size::WORDS), page.look.quiet);
     }
     if typing {
         cursor(ui, page);
@@ -435,7 +435,7 @@ fn master_names(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, (bottom, de
         if room.width() < 12.0 || whole.iter().any(|other| other.expand2(vec2(APART, 0.0)).intersects(room)) {
             continue;
         }
-        glyphcraft_kit::controls::words_in(ui, room, unsorted(&master.name), small(), page.look.quiet, Align2::CENTER_TOP);
+        glyphcraft_kit::controls::words_in(ui, room, own(&master.name), small(), page.look.quiet, Align2::CENTER_TOP);
     }
 }
 
@@ -541,8 +541,8 @@ fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) -> 
 
 /// A glyph the font doesn't have: its character, pale, or its name in an empty box.
 fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f32, f32)) {
-    let own = behind::character(name).map(String::from);
-    let text = own.or_else(|| behind::data().map(|data| data.name_to_text(name))).filter(|text| !text.is_empty() && !text.contains(char::is_control));
+    let text = behind::character(name).map(String::from).or_else(|| behind::data().map(|data| data.name_to_text(name)));
+    let text = text.filter(|text| !text.is_empty() && !text.contains(char::is_control));
     if let Some(text) = text {
         let mut characters = text.chars();
         let one = characters.next().filter(|_| characters.next().is_none());
@@ -555,7 +555,7 @@ fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f3
     }
     let rect = rect.shrink2(vec2(2.0, rect.height() * 0.2));
     ui.painter().rect_stroke(rect, 2.0, page.look.rule(), egui::StrokeKind::Inside);
-    glyphcraft_kit::controls::words_in(ui, rect, unsorted(name), FontId::proportional(size::SMALL), page.look.quiet, Align2::CENTER_CENTER);
+    glyphcraft_kit::controls::words_in(ui, rect, own(name), FontId::proportional(size::SMALL), page.look.quiet, Align2::CENTER_CENTER);
 }
 
 /// The line in hand can be dragged by the left edge of the page: onto another tab the line moves there.
@@ -578,7 +578,7 @@ pub(crate) fn edge(ui: &Ui, page: &Page<'_>) {
         return;
     }
     let response = ui.interact(own, ui.scope_id().with("edge"), egui::Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
-    let response = response.on_hover_text("Drag the line onto another tab");
+    let response = response.on_hover_text(t("Drag the line onto another tab"));
     response.dnd_set_drag_payload(DraggedLine(tab.id, line));
     if response.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);

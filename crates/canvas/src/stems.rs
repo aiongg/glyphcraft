@@ -4,7 +4,7 @@
 use egui::{Align2, Color32, CursorIcon, FontId, Key, Pos2, Rect, Sense, Stroke, Ui, Vec2, vec2};
 use glyphcraft_kit::controls::{field_escape, fresh};
 use glyphcraft_kit::engine::model::Shape;
-use glyphcraft_kit::{Tool, Value, json, size};
+use glyphcraft_kit::{Tool, Value, fill, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
 
@@ -111,7 +111,7 @@ impl Stems {
                 continue;
             };
             let response = ui.interact(rect, ui.scope_id().with(("stem", index)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Text);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Stem {words}")));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fill!("Stem {width}", width = words).shown()));
             number(ui, page, rect, &words, color, response.hovered());
             if response.clicked() {
                 self.typed = Some(Typed {
@@ -127,7 +127,7 @@ impl Stems {
                 ui.ctx().request_repaint();
             }
             if let Some(near) = stem.get("nearest").and_then(Value::as_f64) {
-                response.on_hover_text(format!("Font Info has a stem of {}", trimmed(near, 1)));
+                response.on_hover_text(fill!("Font Info has a stem of {width}", width = trimmed(near, 1)).shown());
             }
         }
         for counter in list("counters") {

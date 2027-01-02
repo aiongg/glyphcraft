@@ -1,8 +1,8 @@
 //! 22.2.17 Preview: the strip below the canvas in a window of its own. It follows the tab the window of the font shows.
 
-use egui::{Align, Layout, UiBuilder, vec2};
+use egui::{Align, UiBuilder, vec2};
 use glyphcraft_kit::state::Camera;
-use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
+use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size, way};
 
 use crate::{Page, features, foot, plan, strip};
 
@@ -49,7 +49,7 @@ impl Part for Alone {
             ui.painter().rect_filled(foot, 0.0, look.frame);
             ui.painter().hline(foot.x_range(), foot.top() + 0.5, look.rule());
             let inner = foot.shrink2(vec2(gap::s(), 0.0));
-            let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
+            let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(way::from_start(Align::Center)).id_salt("foot"));
             foot::preview_controls(&mut row, cx, doc, &mut self.strip.styled, 1.0);
         });
     }

@@ -6,7 +6,7 @@ use glyphcraft_kit::controls::name_in;
 use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, rows};
 use glyphcraft_kit::engine::model::backgrounds::SHAPE_NAME;
 use glyphcraft_kit::state::{Drawing, Tab};
-use glyphcraft_kit::{Cx, Front, Look, gap, icons, size, theme};
+use glyphcraft_kit::{Cx, Front, Label, Look, Way, count, gap, icons, own, size, t, theme, told, told_as};
 
 use glyphcraft_tools::side_view;
 use glyphcraft_widgets::isolate;
@@ -39,24 +39,25 @@ pub(crate) fn ground(page: &Page<'_>) -> Option<Color32> {
 
 /// The name of the version, color drawing or other layer that is open instead of the master's drawing, and the range or
 /// place it is for where its name is another.
-fn version(cx: &Cx<'_>) -> Option<(String, Option<String>)> {
+fn version(cx: &Cx<'_>) -> Option<(Label<'static>, Option<String>)> {
     let id = cx.layer().filter(|layer| cx.master() != Some(layer))?;
     let row = rows(cx.font()?, cx.tab()?.open_letter()?).into_iter().find(|row| row.id == id)?;
     // A color drawing is called what its row in Layers is, not after the drawing it was made from.
     let (name, range) = match row.color {
-        Some(ColorEntry::Full { .. }) => ("Color".to_owned(), None),
-        Some(ColorEntry::Svg { .. }) => ("SVG".to_owned(), None),
-        Some(ColorEntry::Palette { label, .. } | ColorEntry::IColor { label, .. }) => (label, None),
+        Some(ColorEntry::Full { .. }) => (Label::from("Color"), None),
+        Some(ColorEntry::Svg { .. }) => (own("SVG"), None),
+        Some(ColorEntry::Palette { label, .. }) => (told_as(&label), None),
+        Some(ColorEntry::IColor { label, .. }) => (own(label), None),
         // A drawing of an alternate shape goes by the name a person gave the shape, else by its range alone.
         None => match row.brace.or(row.bracket) {
-            Some(range) => (shape_name(cx, id).unwrap_or_default(), Some(range)),
-            None => (row.name, None),
+            Some(range) => (own(shape_name(cx, id).unwrap_or_default()), Some(range)),
+            None => (own(row.name), None),
         },
     };
-    let range = range.filter(|range| !range.is_empty() && *range != name);
+    let range = range.filter(|range| !range.is_empty() && *range != name.english());
     match (name.is_empty(), range) {
         (false, range) => Some((name, range)),
-        (true, range) => range.map(|range| (range, None)),
+        (true, range) => range.map(|range| (own(range), None)),
     }
 }
 
@@ -92,7 +93,7 @@ pub(crate) fn follow_alone(page: &Page<'_>) {
 }
 
 /// What the bar says: whether something is open alone, and the drawing that is open instead of the master's.
-fn shown(page: &Page<'_>) -> (bool, Option<(String, Option<String>)>) {
+fn shown(page: &Page<'_>) -> (bool, Option<(Label<'static>, Option<String>)>) {
     if page.cx.tab().is_none() || page.cx.types_line() {
         return (false, None);
     }
@@ -115,8 +116,8 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
     }
 }
 
-fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bool, Option<(String, Option<String>)>)) {
-    let look = Look::of(ui);
+fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bool, Option<(Label<'static>, Option<String>)>)) {
+    let (look, way) = (Look::of(ui), Way::of(rect));
     let (fill, ink) = if isolated { (look.good, look.paper) } else { (look.band, look.text) };
     let quiet = ink.gamma_multiply(0.8);
     ui.painter().rect_filled(rect, 0.0, look.paper);
@@ -128,18 +129,20 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
     let _ = ui.interact(rect, Id::unique("editing"), Sense::click_and_drag());
 
     let chevron = |ui: &Ui, x: &mut f32| {
-        icons::paint(ui.painter(), pos2(*x + 4.0, rect.center().y), "chevron-right", 10.0, quiet);
+        icons::paint(ui.painter(), way.pos(pos2(*x + 4.0, rect.center().y)), "chevron-right", 10.0, quiet);
         *x += 8.0 + gap::s();
     };
     let plain = |ui: &Ui, x: &mut f32, words: &str, color: Color32| {
-        let at = ui.painter().text(pos2(*x, rect.center().y), Align2::LEFT_CENTER, short(words), FontId::proportional(size::WORDS + 1.0), color);
-        *x = at.right() + gap::s();
+        let galley = ui.painter().layout_no_wrap(short(words), FontId::proportional(size::WORDS + 1.0), color);
+        let place = Align2::LEFT_CENTER.anchor_size(pos2(*x, rect.center().y), galley.size());
+        ui.painter().galley(way.rect(place).min, galley, color);
+        *x = place.right() + gap::s();
     };
     let mut x = rect.left() + gap::m();
     let inside = tab.inside();
     if !isolated {
-        let done = button(ui, "Done", pos2(rect.right() - gap::m(), rect.center().y), Align2::RIGHT_CENTER, (ink, look.paper));
-        if done.clone().on_hover_text("Back to the master").clicked() {
+        let done = button(ui, "Done", way.pos(pos2(rect.right() - gap::m(), rect.center().y)), way.anchor(Align2::RIGHT_CENTER), (ink, look.paper));
+        if done.clone().on_hover_text(t("Back to the master")).clicked() {
             cx.change_tab(|tab| tab.open_drawing(Drawing::default()));
         }
         x += gap::xs();
@@ -148,17 +151,17 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
         let drawn = cx.layer().zip(cx.font()).zip(cx.tab().and_then(|tab| tab.open_letter()));
         let kept = drawn.and_then(|((id, font), letter)| font.glyph(letter)?.layers.iter().find(|layer| layer.id == id));
         if !kept.is_some_and(|layer| layer.is_version()) {
-            plain(ui, &mut x, "Editing", quiet);
+            plain(ui, &mut x, t("Editing"), quiet);
         }
         let font = FontId::proportional(size::WORDS + 1.0);
         let wide = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), ink).size().x;
         // The name gives way to the range, which stays whole.
         let after = range.as_deref().map_or(0.0, |range| wide(range) + gap::m());
-        let room = (done.rect.left() - gap::m() - after - x).max(0.0);
+        let room = (way.rect(done.rect).left() - gap::m() - after - x).max(0.0);
         let place = Rect::from_min_size(pos2(x, rect.top()), vec2(wide(&name).min(room), rect.height()));
-        name_in(ui, place, &name, font.clone(), ink, Align2::LEFT_CENTER);
+        name_in(ui, way.rect(place), &name, font.clone(), ink, Align2::LEFT_CENTER);
         if wide(&name) > room {
-            ui.interact(place, Id::unique("editing name"), Sense::hover()).on_hover_text(&name);
+            ui.interact(way.rect(place), Id::unique("editing name"), Sense::hover()).on_hover_text(name.shown());
         }
         x = place.right() + gap::m();
         if let Some(range) = range {
@@ -167,20 +170,21 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
         return;
     }
     let back = Rect::from_min_size(pos2(x, rect.center().y - BUTTON / 2.0), vec2(BUTTON, BUTTON));
-    let press = ui.interact(back, Id::unique("out of isolation"), Sense::click());
-    press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Back"));
+    let shown = way.rect(back);
+    let press = ui.interact(shown, Id::unique("out of isolation"), Sense::click());
+    press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Back")));
     if press.hovered() {
-        ui.painter().rect_filled(back, size::RADIUS, ink.gamma_multiply(0.18));
+        ui.painter().rect_filled(shown, size::RADIUS, ink.gamma_multiply(0.18));
     }
-    icons::paint(ui.painter(), back.center(), "move-left", size::ICON, ink);
-    if press.on_hover_text("Back (Esc)").clicked() {
+    icons::paint(ui.painter(), shown.center(), "move-left", size::ICON, ink);
+    if press.on_hover_text(t("Back (Esc)")).clicked() {
         cx.change_tab(|tab| {
             tab.go_out();
         });
     }
     x = back.right() + gap::s();
 
-    let alone = tab.alone().map(|alone| alone.name.clone());
+    let alone = tab.alone().map(|alone| told(&alone.name));
     // The names of the components that are open, the innermost last; each but the last is a way back.
     let last = inside.len().saturating_sub(1);
     for (steps, part) in inside.iter().enumerate() {
@@ -189,7 +193,7 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
         }
         if steps == last && alone.is_none() {
             plain(ui, &mut x, &part.glyph, ink);
-        } else if word(ui, &part.glyph, &mut x, rect, (quiet, ink)) {
+        } else if word(ui, &own(&part.glyph), &mut x, rect, (quiet, ink)) {
             cx.change_tab(move |tab| {
                 tab.go_outside(steps.saturating_add(1));
                 tab.leave_alone();
@@ -204,7 +208,7 @@ fn bar(ui: &mut Ui, rect: Rect, cx: &Cx<'_>, tab: &Tab, (isolated, version): (bo
     }
     let uses = tab.shown.uses.as_ref().filter(|(name, _)| alone.is_none() && inside.last().is_some_and(|part| part.glyph == *name));
     if let Some((name, many)) = uses {
-        let words = if *many == 1 { "Component, used in 1 glyph".to_owned() } else { format!("Component, used in {many} glyphs") };
+        let words = count!(*many, "Component, used in {n} glyph", "Component, used in {n} glyphs");
         x += gap::xs();
         if word(ui, &words, &mut x, rect, (quiet, ink)) {
             let name = name.clone();
@@ -223,10 +227,11 @@ fn short(words: &str) -> String {
 }
 
 /// A button at `at`, in its own fill and color of words.
-fn button(ui: &Ui, words: &str, at: Pos2, side: Align2, (fill, color): (Color32, Color32)) -> Response {
+fn button(ui: &Ui, name: &'static str, at: Pos2, side: Align2, (fill, color): (Color32, Color32)) -> Response {
+    let words = t(name);
     let galley = ui.painter().layout_no_wrap(words.to_owned(), FontId::proportional(size::WORDS), color);
     let rect = side.anchor_size(at, vec2(galley.size().x + 2.0 * gap::m(), BUTTON));
-    let response = ui.interact(rect, Id::unique(("editing", words.to_owned())), Sense::click());
+    let response = ui.interact(rect, Id::unique(("editing", name)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
     ui.painter().rect_filled(rect, size::RADIUS, fill);
     if response.hovered() {
@@ -236,13 +241,15 @@ fn button(ui: &Ui, words: &str, at: Pos2, side: Align2, (fill, color): (Color32,
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The name of a level at `x`, which moves behind it; `true` when it was clicked.
-fn word(ui: &Ui, name: &str, x: &mut f32, bar: Rect, (color, over): (Color32, Color32)) -> bool {
+/// The name of a level at `x` from the start of the bar on, which moves behind it; `true` when it was clicked.
+fn word(ui: &Ui, name: &Label<'_>, x: &mut f32, bar: Rect, (color, over): (Color32, Color32)) -> bool {
     let galley = ui.painter().layout_no_wrap(short(name), FontId::proportional(size::WORDS + 1.0), Color32::PLACEHOLDER);
     let rect = Rect::from_min_size(pos2(*x, bar.top()), vec2(galley.size().x, bar.height()));
     *x = rect.right() + gap::s();
-    let response = ui.interact(rect, Id::unique(("editing level", name.to_owned(), rect.left() as i64)), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let id = Id::unique(("editing level", name.english().to_owned(), rect.left() as i64));
+    let rect = Way::of(bar).rect(rect);
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name.shown()));
     let color = if response.hovered() { over } else { color };
     let at = pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
     if response.hovered() {

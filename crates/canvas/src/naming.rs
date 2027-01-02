@@ -8,7 +8,7 @@ use glyphcraft_geom::{BezPath, Point, Shape as _};
 use glyphcraft_kit::controls::{field_escape, fresh};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, LayerSide};
-use glyphcraft_kit::{gap, json, size};
+use glyphcraft_kit::{Way, fill, gap, json, size, t};
 use glyphcraft_tools::side_view;
 
 use crate::hand::Held;
@@ -143,7 +143,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
             .font(FontId::proportional(size::WORDS))
             .background_color(look.paper)
             .text_color(look.text)
-            .hint_text("Name of the anchor")
+            .hint_text(t("Name of the anchor"))
             // Tab takes a suggestion.
             .lock_focus(true)
             .char_limit(MOST);
@@ -153,9 +153,11 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
         ui.painter().rect_stroke(place, 5.0, egui::Stroke::new(1.0, look.hold), egui::StrokeKind::Inside);
         let mut y = place.bottom() + gap::xs();
         if bad {
-            let words = format!("Already has an anchor {}", naming.text.trim());
+            let words = fill!("Already has an anchor {name}", name = naming.text.trim());
             let painter = ui.painter().with_clip_rect(sheet);
-            painter.text(pos2(place.left(), y + ROW / 2.0), Align2::LEFT_CENTER, words, FontId::proportional(size::SMALL), look.bad);
+            let words = painter.layout(words.shown().to_owned(), FontId::proportional(size::SMALL), look.bad, place.width());
+            let row = Rect::from_min_size(pos2(place.left(), y), vec2(place.width(), ROW));
+            painter.galley(Way::of(row).anchor(Align2::LEFT_CENTER).align_size_within_rect(words.size(), row).min, words, look.bad);
             y += ROW;
         }
         let room = Rect::from_min_size(pos2(place.left(), y), vec2(place.width(), list));
@@ -173,17 +175,18 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
                 } else if response.hovered() {
                     ui.painter().rect_filled(rect, 5.0, look.hover.gamma_multiply(0.5));
                 }
+                let way = Way::of(rect);
                 let square = Rect::from_center_size(pos2(rect.left() + gap::xs() + PICTURE / 2.0, rect.center().y), vec2(PICTURE, PICTURE));
                 small_letter(
                     ui,
                     page,
-                    square,
+                    way.rect(square),
                     letter.as_ref().and_then(|(doc, path)| Some((*doc, path.as_ref()?))),
                     &open.master.id,
                     (*from_left, *from_top),
                 );
-                let start = pos2(square.right() + gap::s(), rect.center().y);
-                ui.painter().text(start, Align2::LEFT_CENTER, *name, FontId::proportional(size::WORDS), look.text);
+                let start = way.pos(pos2(square.right() + gap::s(), rect.center().y));
+                ui.painter().text(start, way.anchor(Align2::LEFT_CENTER), *name, FontId::proportional(size::WORDS), look.text);
                 if response.clicked() {
                     taken_name = Some((*name).to_owned());
                 }

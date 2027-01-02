@@ -26,7 +26,7 @@ use glyphcraft_kit::engine::preview_shapers::{FeatureSummary, PreviewPlace, code
 use glyphcraft_kit::engine::{DocState, Session, feature_name, language_name, script_name};
 use glyphcraft_kit::menu::{menu_check, menu_line, menu_row, menu_words};
 use glyphcraft_kit::state::Features;
-use glyphcraft_kit::{Cx, Look, icons, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, icons, json, ours, own, plain, size, told};
 use glyphcraft_textlayout::PreviewShaper;
 use glyphcraft_textlayout::shape::{LIVE, is_by_script};
 use glyphcraft_textlayout::shaping::Tag;
@@ -58,8 +58,8 @@ pub(crate) struct Compiled {
     pub marks: Arc<HashSet<String>>,
     /// The font as it was compiled, where its code says where accents stand.
     placed: Option<Arc<Font>>,
-    /// The features that replace, space or move letters: tag and name.
-    features: Vec<(String, String)>,
+    /// The features that replace, space or move letters: the tag, and the name the font itself gives.
+    features: Vec<(String, Option<String>)>,
     /// Script and language, by their tags.
     languages: Vec<(String, String)>,
     /// What is wrong with the code.
@@ -300,16 +300,18 @@ impl Shaped {
         let compiled = self.now(cx);
         let known = compiled.as_ref().map(|compiled| compiled.features.as_slice()).unwrap_or_default();
         let mut words: Vec<&str> = known.iter().map(|(tag, _)| tag.as_str()).filter(|tag| on.on.iter().any(|on| on == tag)).collect();
-        words.extend(on.language.as_ref().map(|(_, language)| language_name(language).unwrap_or(language)));
-        let words = if words.is_empty() { "Features".to_owned() } else { words.join(", ") };
-        menu_words(ui, "Features", unsorted(&words), width, |ui| rows(ui, cx, on, compiled.as_deref()));
+        let language = on.language.as_ref().map(|(_, language)| named(language_name(language), language));
+        words.extend(language.as_ref().map(Label::shown));
+        let words = if words.is_empty() { Label::from("Features") } else { own(words.join(", ")) };
+        menu_words(ui, "Features", words, width, |ui| rows(ui, cx, on, compiled.as_deref()));
         if let Some(words) = self.changed.words(ui, cx) {
             changed_sign(ui, &words);
         }
         if let Some(words) = compiled.as_ref().and_then(|compiled| compiled.wrong.as_deref()) {
+            let words = told(words);
             let (place, sign) = ui.allocate_exact_size(egui::vec2(size::ICON, size::control()), egui::Sense::hover());
             icons::paint(ui.painter(), place.center(), "warning", size::ICON, Look::of(ui).bad);
-            sign.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, words));
+            sign.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &words));
             sign.on_hover_text(words);
         }
     }
@@ -328,8 +330,9 @@ fn rows(ui: &mut Ui, cx: &Cx<'_>, on: &Features, compiled: Option<&Compiled>) {
         menu_row(ui, if compiled.wrong.is_some() { "The code has errors" } else { "The font has no features" }, false);
     }
     for (tag, name) in &compiled.features {
-        let words = if name.is_empty() { tag.clone() } else { format!("{tag}  {name}") };
-        if menu_check(ui, unsorted(&words), Some(on.on.contains(tag))) {
+        let name = name.as_deref().map(own).or_else(|| feature_name(tag).map(ours)).filter(|name| !name.is_empty());
+        let words = name.map_or_else(|| own(tag), |name| own(format!("{tag}  {name}")));
+        if menu_check(ui, words, Some(on.on.contains(tag))) {
             let tag = tag.clone();
             cx.change_tab(move |tab| tab.features.turn(&tag));
         }
@@ -341,17 +344,20 @@ fn rows(ui: &mut Ui, cx: &Cx<'_>, on: &Features, compiled: Option<&Compiled>) {
         let (script, language) = (named(script_name(&pair.0), &pair.0), named(language_name(&pair.1), &pair.1));
         // The script only where one language stands in several.
         let several = compiled.languages.iter().filter(|other| other.1 == pair.1).count() > 1;
-        let words = if several { format!("{language} ({script})") } else { language };
+        let words = if several { own(format!("{language} ({script})")) } else { language };
         let chosen = on.language.as_ref() == Some(pair);
-        if menu_check(ui, unsorted(&words), Some(chosen)) {
+        if menu_check(ui, words, Some(chosen)) {
             let next = (!chosen).then(|| pair.clone());
             cx.change_tab(move |tab| tab.features.language = next);
         }
     }
 }
 
-fn named(name: Option<&str>, tag: &str) -> String {
-    name.unwrap_or(tag).to_owned()
+fn named<'a>(name: Option<&'static str>, tag: &'a str) -> Label<'a> {
+    match name {
+        Some(name) => ours(name),
+        None => own(tag),
+    }
 }
 
 fn text(tag: Tag) -> String {
@@ -393,9 +399,11 @@ fn compiled(session: &mut Session, of: u64, master: &str, before: Compiled) -> C
             Ok(Ok(made)) => {
                 if !made.left_out.is_empty() {
                     let more = made.left_out.len().saturating_sub(NAMED);
-                    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
                     let names = made.left_out.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
-                    wrong = wrong.map(|wrong| format!("{wrong}\nUntil it is repaired the lines are set without {names}{more}."));
+                    wrong = wrong.map(|wrong| match more {
+                        0 => format!("{wrong}\nUntil it is repaired the lines are set without {names}."),
+                        _ => format!("{wrong}\nUntil it is repaired the lines are set without {names} and {more} more."),
+                    });
                 }
                 (Some(made.shaper), made.features)
             }
@@ -431,7 +439,7 @@ impl Compiled {
                     }
                 }
             } else if self.features.len() < MOST && !self.features.iter().any(|(known, _)| *known == tag) {
-                let name = own_name(&tag).or_else(|| feature_name(&tag).map(str::to_owned)).unwrap_or_default();
+                let name = own_name(&tag);
                 self.features.push((tag, name));
             }
         }

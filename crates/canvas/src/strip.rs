@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use egui::{Align2, Color32, CursorIcon, FontId, Id, Mesh, Painter, Rect, Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::Tab;
-use glyphcraft_kit::{Caret, Direction, Look, Place, TabId, Tool, gap};
+use glyphcraft_kit::{Caret, Direction, Look, Place, TabId, Tool, Way, gap, t, told};
 use glyphcraft_widgets::pixels::{self, Pixels, Want};
 use glyphcraft_widgets::styled::{Choices, Item, Shows, Styled, Text};
 
@@ -121,7 +121,7 @@ impl Strip {
             (self.middle, self.along) = (middle, 0.0);
         }
         let response = ui.interact(letters, ui.scope_id().with("strip"), Sense::click_and_drag());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Preview"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, t("Preview")));
         if response.dragged() {
             self.along += response.drag_delta().x;
         }
@@ -265,8 +265,9 @@ impl Strip {
         let (sheet, texture) = self.pixels.show(ui, cx, wants, sizes, grid)?;
         if let Some(fault) = &sheet.fault {
             let width = (room.width() - 2.0 * BEFORE).max(1.0);
-            let words = painter.layout(fault.clone(), FontId::proportional(NUMBER), look.bad, width);
-            painter.galley(room.left_top() + vec2(BEFORE, gap::m()), words, look.bad);
+            let words = painter.layout(told(fault), FontId::proportional(NUMBER), look.bad, width);
+            let place = Way::of(room).rect(Rect::from_min_size(room.left_top() + vec2(BEFORE, gap::m()), words.size()));
+            painter.galley(place.min, words, look.bad);
             return None;
         }
 

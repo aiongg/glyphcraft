@@ -5,7 +5,7 @@ use std::sync::Arc;
 use egui::{Align2, Event, FontId, Id, Key, Ui, vec2};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::{Line, Mode, Tab};
-use glyphcraft_kit::{Caret, Cx, Front, Place, Value, clip, gap, json, plain, size};
+use glyphcraft_kit::{Caret, Cx, Front, Place, Value, clip, gap, json, plain, size, t};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use glyphcraft_widgets::copied_glyphs;
 use glyphcraft_widgets::pair_context::PairContext;
@@ -308,8 +308,8 @@ pub(crate) fn changed(ui: &Ui, page: &Page<'_>) {
     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
 }
 
-fn sides_words(name: &str, value: f64) -> String {
-    format!("{name} {value}")
+fn sides_words(name: &'static str, value: f64) -> String {
+    format!("{} {value}", t(name))
 }
 
 /// In columns these are ↑ and ↓, the sides are top and bottom, and an upright pair takes the vertical kerning.

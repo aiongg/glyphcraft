@@ -588,7 +588,7 @@ impl Part for Canvas {
             });
         }
         let response = ui.interact(room, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Canvas"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, glyphcraft_kit::t("Canvas")));
         if has_keys(&response) {
             // A menu that closes gives the keyboard back to what it was opened on; the tools take keys only while nothing has it.
             response.surrender_focus();

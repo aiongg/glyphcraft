@@ -5,7 +5,7 @@ use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::interp::labels::{layer_title, special_label};
 use glyphcraft_kit::engine::model::{Layer, LayerSide, Path, Shape as Part, width_points};
 use glyphcraft_kit::menu::{context_menu, menu_row, menu_row_why, menu_under};
-use glyphcraft_kit::{Look, Tool, Value, gap, json, size};
+use glyphcraft_kit::{Look, Tool, Value, gap, json, size, told};
 use glyphcraft_tools::{Item, Selection};
 use glyphcraft_widgets::Asked;
 
@@ -150,8 +150,8 @@ impl Faults {
             // With any tool but Select the click is the tool's: the Pen sets its node where the mark is.
             let sense = if cx.tool() == Tool::Select { Sense::click_and_drag() } else { Sense::hover() };
             let response = ui.interact(Rect::from_center_size(mark, vec2(14.0, 14.0)), ui.scope_id().with(("mistake", index)), sense);
-            let message = found.get("message").and_then(Value::as_str).unwrap_or_default();
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, message));
+            let message = told(found.get("message").and_then(Value::as_str).unwrap_or_default());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &message));
             let painter = ui.painter();
             painter.line_segment([at, mark], Stroke::new(1.0, color.gamma_multiply(0.6)));
             painter.circle(mark, if response.hovered() { MARK + 1.5 } else { MARK }, color, Stroke::new(1.0, look.paper));
@@ -290,7 +290,8 @@ fn bar(ui: &mut Ui, open: &Open<'_>, unlike: &Unlike, (color, ink): (Color32, Co
     let (look, room) = (&open.page.look, open.page.room);
     let (left, right) = crate::behind::sides(open);
     let (left, right) = (open.at(left, 0.0).x, open.at(right, 0.0).x);
-    let galley = ui.painter().layout_no_wrap(unlike.words.clone(), FontId::proportional(size::SMALL), ink);
+    let words = told(&unlike.words);
+    let galley = ui.painter().layout_no_wrap(words.clone(), FontId::proportional(size::SMALL), ink);
     let said = open.page.em(open.row) >= ROOMY && galley.size().x + 2.0 * gap::s() < room.width();
     // The highest of the letter's heights, its drawing and its anchors.
     let drawn = open.outline().map_or(f64::MIN, |path| kurbo::Shape::bounding_box(&*path).y1);
@@ -312,7 +313,7 @@ fn bar(ui: &mut Ui, open: &Open<'_>, unlike: &Unlike, (color, ink): (Color32, Co
         let Some(empty) = &unlike.empty else { return };
         // With drags: else the press would also begin one on the canvas below.
         let response = ui.interact(place.expand(2.0), ui.scope_id().with("unlike.go"), Sense::click_and_drag());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &unlike.words));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
         if response.hovered() {
             ui.painter().hline(place.x_range(), place.bottom(), Stroke::new(1.0, ink));
         }
@@ -322,7 +323,7 @@ fn bar(ui: &mut Ui, open: &Open<'_>, unlike: &Unlike, (color, ink): (Color32, Co
     }
     let near = Rect::from_x_y_ranges(bar.x_range(), bar.top() - BAR..=bar.bottom() + BAR).intersect(room);
     if ui.rect_contains_pointer(near) && !ui.input(|input| input.pointer.any_down()) {
-        egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("unlike"), near).show(|ui| ui.label(&unlike.words));
+        egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("unlike"), near).show(|ui| ui.label(words));
     }
 }
 
@@ -364,19 +365,14 @@ fn sentence(open: &Open<'_>, cause: &Value) -> String {
     };
     let own = if own == open.layer.id { "here".to_owned() } else { format!("in {}", name(own)) };
     let other = name(first_alike(open, other));
-    let counted = |what: &str| {
-        let (count, others) = number("count").zip(number("others"))?;
-        let (count, others) = if turned { (others, count) } else { (count, others) };
-        Some(format!("{count} {what}{} {own}, {others} in {other}", if count == 1 { "" } else { "s" }))
-    };
-    let shape = match number("shape").filter(|_| open.layer.shapes.len() > 1) {
-        Some(shape) => format!(", shape {}", shape.saturating_add(1)),
-        None => String::new(),
-    };
+    let counts = number("count").zip(number("others")).map(|(count, others)| if turned { (others, count) } else { (count, others) });
+    let shape = number("shape").filter(|_| open.layer.shapes.len() > 1).map(|shape| shape.saturating_add(1));
     let said = match id("cause") {
         "empty" => Some(format!("Empty {own} or in {other}, but not in both")),
-        "paths" => counted("shape"),
-        "components" if number("count") != number("others") => counted("component"),
+        "paths" => counts.map(|(count, others)| format!("{count} shape{} {own}, {others} in {other}", if count == 1 { "" } else { "s" })),
+        "components" if number("count") != number("others") => {
+            counts.map(|(count, others)| format!("{count} component{} {own}, {others} in {other}", if count == 1 { "" } else { "s" }))
+        }
         "components" => {
             let parts = |id: &str| -> Vec<&str> {
                 let layer = open.glyph.layers.iter().find(|layer| layer.id == id);
@@ -391,9 +387,15 @@ fn sentence(open: &Open<'_>, cause: &Value) -> String {
                 None => format!("Other components {own} than in {other}"),
             })
         }
-        "nodes" => counted("node").map(|words| format!("{words}{shape}")),
+        "nodes" => counts.map(|(count, others)| match shape {
+            Some(shape) => format!("{count} node{} {own}, {others} in {other}, shape {shape}", if count == 1 { "" } else { "s" }),
+            None => format!("{count} node{} {own}, {others} in {other}", if count == 1 { "" } else { "s" }),
+        }),
         "kinds" => Some(format!("Component {own} or in {other}, drawn shape in the other")),
-        "types" => Some(format!("Lines and curves {own} differ from {other}{shape}")),
+        "types" => Some(match shape {
+            Some(shape) => format!("Lines and curves {own} differ from {other}, shape {shape}"),
+            None => format!("Lines and curves {own} differ from {other}"),
+        }),
         "order" => Some(format!("Other order of shapes {own} than in {other}")),
         "anchors" => Some(format!("Other anchors {own} than in {other}")),
         _ => None,

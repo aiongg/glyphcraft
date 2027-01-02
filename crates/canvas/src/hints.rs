@@ -4,7 +4,7 @@
 use egui::{Align2, FontId, Painter, Pos2, Rect, Stroke, pos2};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::cmd::layer_display::vertical_span;
-use glyphcraft_kit::{Value, json, size};
+use glyphcraft_kit::{Value, json, size, told};
 use glyphcraft_tools::View;
 use glyphcraft_tools::hint_drag::{End, HintKind, HintMark, HintMarks};
 use glyphcraft_widgets::Asked;
@@ -100,7 +100,7 @@ pub(crate) fn labels(ui: &egui::Ui, open: &Open<'_>, marks: &HintMarks, chosen: 
         };
         painter.text(rect.center(), Align2::CENTER_CENTER, words, FontId::proportional(size::SMALL), ink);
         if !hint.warnings.is_empty() && ui.rect_contains_pointer(rect) && !ui.input(|input| input.pointer.any_down()) {
-            let words = hint.warnings.iter().map(|words| plain(words)).collect::<Vec<_>>().join("\n");
+            let words = hint.warnings.iter().map(|words| told(plain(words))).collect::<Vec<_>>().join("\n");
             egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with(("hint", hint.index)), rect).show(|ui| ui.label(words));
         }
         // The two ends: a filled one follows a node.

@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_geom::Point;
-use glyphcraft_kit::{Cx, Tool, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, Tool, Value, gap, json, plain, size, t};
 use glyphcraft_tools::{Overlay, OverlayKind};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
@@ -132,7 +132,7 @@ pub(crate) fn add_buttons(ui: &Ui, page: &Page<'_>, stretches: &[Stretch]) {
         let room = Rect::from_min_size(pos2(stretch.place.right() + gap::xs(), stretch.place.center().y - ADD / 2.0), vec2(ADD, ADD));
         // It takes the drag too, else the press would reach Measure below, whose new line takes the button away.
         let response = ui.interact(room, ui.scope_id().with(("add dimension", at)), Sense::click_and_drag());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Add Dimension"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Add Dimension")));
         let ground = if response.hovered() { look.hover } else { look.paper };
         painter.rect(room, size::RADIUS, ground, Stroke::new(1.0, look.edge), StrokeKind::Inside);
         let (center, ink) = (room.center(), Stroke::new(1.4, look.text));
