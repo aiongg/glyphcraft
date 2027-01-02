@@ -48,8 +48,15 @@ enum Of {
     Words(String),
 }
 
-/// A row in the letters of the font: its em, and each outline with its place in font units.
-type Letters = (u16, Vec<(Arc<BezPath>, [f64; 2])>);
+/// A row in the letters of the font, in font units.
+struct Letters {
+    em: u16,
+    length: f64,
+    /// Whether the text itself reads from the right.
+    rtl: bool,
+    /// Each outline with its place.
+    drawn: Vec<(Arc<BezPath>, [f64; 2])>,
+}
 
 /// The rows that were set, and the font, its revision and the master they were set in.
 #[derive(Default)]
@@ -600,16 +607,20 @@ impl SampleTexts {
     /// The text in the letters of the font; where the font lacks one of them, in the app's own.
     fn letters(&mut self, ui: &Ui, cx: &Cx<'_>, row: Rect, written: &str) {
         let painter = ui.painter().with_clip_rect(row.intersect(ui.clip_rect()));
-        let ink = Look::of(ui).text;
+        let (ink, way) = (Look::of(ui).text, Way::of(row));
         if let Some(set) = self.kept(ui, cx, written) {
-            let scale = LETTERS / f32::from(set.0.max(1));
-            for (path, [x, y]) in &set.1 {
-                fill(&painter, path, pos2(row.left() + *x as f32 * scale, row.top() + size::row(ROW) * 0.72 - *y as f32 * scale), scale, ink);
+            let scale = LETTERS / f32::from(set.em.max(1));
+            // In a window read from the right, a text that is longer than the row still shows its beginning.
+            let wide = set.length as f32 * scale;
+            let wide = if set.rtl { wide } else { wide.min(row.width()) };
+            let left = way.rect(row.with_max_x(row.left() + wide)).left();
+            for (path, [x, y]) in &set.drawn {
+                fill(&painter, path, pos2(left + *x as f32 * scale, row.top() + size::row(ROW) * 0.72 - *y as f32 * scale), scale, ink);
             }
             return;
         }
         let shown = as_text(written).replace('\n', " ");
-        painter.text(row.left_center(), Align2::LEFT_CENTER, shown, FontId::proportional(20.0), ink);
+        painter.text(way.pos(row.left_center()), way.anchor(Align2::LEFT_CENTER), shown, FontId::proportional(20.0), ink);
     }
 
     /// The row as it was set, or set now.
@@ -655,14 +666,15 @@ impl SampleTexts {
             ..Options::default()
         };
         let laid = layout(font, master, &text, &options).ok()?;
+        let length = laid.lines.first().map_or(0.0, |line| line.length);
         // A line from right to left ends at 0.
-        let start = if rtl { laid.lines.first().map_or(0.0, |line| line.length) } else { 0.0 };
+        let start = if rtl { length } else { 0.0 };
         let glyphs = laid.placed.iter().flat_map(|placed| {
             let more = placed.extra.iter().map(|(glyph, x, y)| (glyph, *x, *y));
             placed.glyph.iter().map(|glyph| (glyph, placed.x, placed.y)).chain(more)
         });
-        let letters: Vec<_> = glyphs.filter_map(|(glyph, x, y)| Some((cx.letters.outline(doc, glyph, master)?, [x + start, y]))).collect();
-        letters.iter().any(|(path, _)| !path.elements().is_empty()).then_some((font.units_per_em, letters))
+        let drawn: Vec<_> = glyphs.filter_map(|(glyph, x, y)| Some((cx.letters.outline(doc, glyph, master)?, [x + start, y]))).collect();
+        drawn.iter().any(|(path, _)| !path.elements().is_empty()).then_some(Letters { em: font.units_per_em, length, rtl, drawn })
     }
 
     /// Runs a command on the lists; `shows` when the reply names the list to show.

@@ -4,6 +4,7 @@
 use egui::{Align2, FontId, Key, Rangef, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, fresh, words, words_in};
 use glyphcraft_kit::tongue::{Label, own};
+use glyphcraft_kit::way::as_it_is;
 use glyphcraft_kit::{Look, Way, count, gap, size};
 
 use super::pick_list::{BOX, tick};
@@ -78,6 +79,8 @@ struct Columns {
     named: bool,
     note: f32,
     value: f32,
+    /// Some pairs are the same as a group, which stands behind the right glyph.
+    equal: bool,
 }
 
 impl<'a> PairRows<'a> {
@@ -133,6 +136,7 @@ impl<'a> PairRows<'a> {
             named: self.named,
             note: if self.pairs.iter().enumerate().any(noted) { size::LABEL } else { 0.0 },
             value: if self.pairs.iter().any(|pair| matches!(pair.kern, Kern::To(..))) { size::NUMBERS } else { size::CODE },
+            equal: self.pairs.iter().any(|pair| !pair.same_as.is_empty()),
         };
         let step = self.ticks.is_none().then_some(row);
         let mut paper = Paper { name: "pairs", height, total: count as f32 * row + 2.0 * pad, step, bare: self.bare, ..Paper::default() };
@@ -253,7 +257,15 @@ fn draw(ui: &Ui, place: Rect, pair: &PairRow, note: &Label<'_>, columns: &Column
     rest.min.x += size::PAIR + gap::m();
     before_after(ui, way.rect(rest.with_min_x(rest.right() - columns.value)), was, then);
     rest.max.x -= columns.value + gap::s();
-    let mut cut = false;
+    let names = way.rect(rest);
+    // `T o = @o` keeps its order, or the group would stand beside the left glyph.
+    if columns.equal { as_it_is(|| names_and_note(ui, names, pair, note, columns)) } else { names_and_note(ui, names, pair, note, columns) }
+}
+
+/// The names of the two glyphs in `place`, and the group or the note behind them; `true` when one had to be cut.
+fn names_and_note(ui: &Ui, place: Rect, pair: &PairRow, note: &Label<'_>, columns: &Columns) -> bool {
+    let (look, way) = (Look::of(ui), Way::of(place));
+    let (mut rest, mut cut) = (place, false);
     if columns.note > 0.0 {
         let beside = rest.with_min_x(rest.right() - columns.note);
         rest.max.x = beside.left() - gap::s();

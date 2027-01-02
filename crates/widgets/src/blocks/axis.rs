@@ -222,7 +222,7 @@ impl<'a> MapRows<'a> {
             ui.spacing_mut().item_spacing = vec2(0.0, gap::s());
             let (heads, _) = ui.allocate_exact_size(vec2(map_rows_wide(), size::control() - gap::xs()), Sense::hover());
             let way = Way::of(heads);
-            words(ui, way.rect(heads.with_max_x(heads.left() + size::FIELD)), "Internal", look.quiet);
+            words(ui, way.rect(heads.with_max_x(heads.left() + size::FIELD + ARROW - gap::xs())), "Internal", look.quiet);
             words(ui, way.rect(heads.with_min_x(heads.left() + size::FIELD + ARROW)), "External", look.quiet);
             let reveal = hand.chosen.filter(|_| hand.revealed != hand.chosen && !hand.drags());
             ScrollArea::vertical().auto_shrink([false, true]).max_height(ui.available_height()).show(ui, |ui| {
