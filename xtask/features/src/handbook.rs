@@ -1,5 +1,6 @@
 //! `cargo handbook <folder>`: builds the handbook (docs/handbook) with mdBook into `<folder>/handbook`, where the app looks
-//! for it beside itself. mdBook empties the folder it writes to.
+//! for it beside itself. The pages of another language stand in `docs/handbook/<code>` with a `SUMMARY.md` of their own, as the
+//! English ones in `src`, and go to `handbook/<code>`. mdBook empties the folder it writes to.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -12,8 +13,35 @@ pub fn build(root: &Path, args: &[&str]) -> Result<(), String> {
     let [folder] = args else { return Err("usage: cargo handbook <folder>: the folder the app is in".to_owned()) };
     let out = std::path::absolute(folder).map_err(|e| format!("{folder}: {e}"))?.join("handbook");
     let book = root.join("docs/handbook");
-    let status = Command::new("mdbook").arg("build").arg(&book).arg("--dest-dir").arg(&out).status();
-    match status {
+    // English first: mdBook empties the folder that holds the others.
+    write(&book, "src", "en", &out)?;
+    for code in languages(&book)? {
+        write(&book, &code, &code, &out.join(&code))?;
+    }
+    println!("handbook: {}", out.display());
+    Ok(())
+}
+
+/// The languages besides English that have pages, by code.
+fn languages(book: &Path) -> Result<Vec<String>, String> {
+    let fail = |e: std::io::Error| format!("{}: {e}", book.display());
+    let mut codes = Vec::new();
+    for entry in std::fs::read_dir(book).map_err(fail)? {
+        let entry = entry.map_err(fail)?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name != "src" && entry.path().join("SUMMARY.md").is_file() {
+            codes.push(name);
+        }
+    }
+    codes.sort();
+    Ok(codes)
+}
+
+/// Builds the pages in the folder `source` of the book. mdBook turns the pages round by the language.
+fn write(book: &Path, source: &str, language: &str, out: &Path) -> Result<(), String> {
+    let mut mdbook = Command::new("mdbook");
+    mdbook.arg("build").arg(book).arg("--dest-dir").arg(out).env("MDBOOK_BOOK__SRC", source).env("MDBOOK_BOOK__LANGUAGE", language);
+    match mdbook.status() {
         Ok(status) if status.success() => {}
         Ok(status) => return Err(format!("mdbook: {status}")),
         Err(e) => return Err(format!("mdbook did not start ({e}): install it with `cargo install mdbook`")),
@@ -29,23 +57,21 @@ pub fn build(root: &Path, args: &[&str]) -> Result<(), String> {
     }
     let licenses = out.join("LICENSES.txt");
     std::fs::copy(book.join("LICENSES.txt"), &licenses).map_err(|e| format!("{}: {e}", licenses.display()))?;
-    list_headings(&book, &out)?;
-    println!("handbook: {}", out.display());
-    Ok(())
+    list_headings(&book.join(source), out)
 }
 
 /// The pages in the order of the contents.
-fn contents(book: &Path) -> Result<Vec<String>, String> {
-    let path = book.join("src/SUMMARY.md");
+fn contents(source: &Path) -> Result<Vec<String>, String> {
+    let path = source.join("SUMMARY.md");
     let summary = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(summary.lines().filter_map(|line| Some(line.split_once("](")?.1.split_once(".md)")?.0.to_owned())).collect())
 }
 
 /// `headings.txt`, which the search of the menu Help reads: a line for each page with its name, title and headings.
-fn list_headings(book: &Path, out: &Path) -> Result<(), String> {
+fn list_headings(source: &Path, out: &Path) -> Result<(), String> {
     let mut list = String::new();
-    for page in contents(book)? {
-        let path = book.join("src").join(format!("{page}.md"));
+    for page in contents(source)? {
+        let path = source.join(format!("{page}.md"));
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         list.push_str(&page);
         for line in text.lines() {
@@ -64,7 +90,7 @@ fn list_headings(book: &Path, out: &Path) -> Result<(), String> {
 pub(crate) fn check(root: &Path, numbers: &BTreeSet<String>) -> Result<usize, Vec<String>> {
     let book = root.join("docs/handbook");
     let fail = |e: String| vec![e];
-    let pages: BTreeSet<String> = contents(&book).map_err(fail)?.into_iter().collect();
+    let pages: BTreeSet<String> = contents(&book.join("src")).map_err(fail)?.into_iter().collect();
     let path = book.join("pages.toml");
     let table: toml::Table = std::fs::read_to_string(&path)
         .map_err(|e| e.to_string())

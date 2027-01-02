@@ -29,3 +29,8 @@ Rules:
 - A translation that nobody who speaks the language has read is listed in `drafts/<language>/glyphcraft.tsv`: its
   context and English source text, one row each.
 - What is never translated: [decision 0011](../docs/decisions/0011-interface-languages.md).
+
+The handbook is translated page by page, not through the catalogs: the pages of a language stand in
+`docs/handbook/<language>` with a `SUMMARY.md` that lists them, under the file names of the English ones in
+`docs/handbook/src`. `cargo handbook` builds them all, and the app opens the page in its language, or the English one
+where the language has none.
