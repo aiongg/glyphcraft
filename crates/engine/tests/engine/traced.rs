@@ -622,8 +622,6 @@ fn together(dir: &std::path::Path) -> (Value, Value) {
     let (mut params, mut second) = with_work(dir);
     std::fs::copy(dir.join("page.png"), dir.join("second.png")).unwrap();
     second["lines"][0]["typed"] = json!("the second page");
-    second["set"] = json!("together");
-    params["pages"][0]["work"]["set"] = json!("together");
     params["pages"].as_array_mut().unwrap().push(json!({"file": dir.join("second.png"), "work": second}));
     (params, second)
 }
@@ -634,8 +632,8 @@ fn kept(s: &Session, file: &str) -> Option<Value> {
     all.into_iter().find(|(page, _)| page.file.ends_with(file)).map(|(page, _)| serde_json::to_value(&*page.work).unwrap())
 }
 
-/// If this breaks, everything that was typed and corrected on a page is gone when none of the examples chosen is on it, or when its last
-/// letter is deleted while another page of the same reading goes on.
+/// If this breaks, everything that was typed and corrected on a page is gone when none of the examples chosen is on it, or Undo does not
+/// bring it back after its last letter was deleted.
 #[test]
 fn the_work_on_a_page_without_a_letter_stays_with_the_pages_it_was_read_with() {
     for file in ["Rest.glyphcraft", "RestFolder.glyphcraft", "Rest.glyphs", "Rest.ufo"] {
@@ -658,7 +656,10 @@ fn the_work_on_a_page_without_a_letter_stays_with_the_pages_it_was_read_with() {
         run(&mut s, "glyph.addTraced", params);
         assert_eq!(traced_page(&mut s, "b")["work"], second, "{file}");
         run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["b"]}));
-        assert_eq!(kept(&s, "second.png").as_ref(), Some(&second), "{file}: after its last letter");
+        assert_eq!(kept(&s, "second.png"), None, "{file}: it goes with its last letter");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(kept(&s, "second.png").as_ref(), Some(&second), "{file}: after Undo");
+        run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["b"]}));
         run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["a"]}));
         assert!(s.font().unwrap().scans.is_empty(), "{file}");
     }

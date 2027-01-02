@@ -42,20 +42,6 @@ pub fn kind_of(work: &PageWork) -> Kind {
     }
 }
 
-/// The label of each of the pages that were read together, told by the checksum of its file, its number, and the label it came with from
-/// the font: that one stays, and a new page joins the first of them. None for a single new page. The order of the pages counts for nothing.
-pub fn sets_of<'a>(pages: impl IntoIterator<Item = (&'a str, usize, Option<&'a str>)>) -> Vec<Option<String>> {
-    let pages: Vec<_> = pages.into_iter().collect();
-    let common = pages.iter().filter_map(|(.., set)| *set).min().map(str::to_owned).or_else(|| set_of(&pages));
-    pages.iter().map(|(.., set)| set.map(str::to_owned).or_else(|| common.clone())).collect()
-}
-
-fn set_of(pages: &[(&str, usize, Option<&str>)]) -> Option<String> {
-    let mut all: Vec<String> = pages.iter().map(|(sum, page, _)| format!("{sum}#{page}")).collect();
-    all.sort();
-    (all.len() > 1).then(|| crate::links::sum_of(all.join("\n").as_bytes()).chars().take(12).collect())
-}
-
 /// Why pages are not read with others: each of them was read as the other kind than `kind`.
 pub fn other_kind(pages: &[String], kind: Kind) -> String {
     let was = if kind == Kind::Print { "handwriting" } else { "print" };
@@ -120,7 +106,7 @@ pub fn of(
     reading: &Reading,
     scan: usize,
     script: Script,
-    (set, sum): (Option<&str>, &str),
+    sum: &str,
     (choices, numbers): (impl IntoIterator<Item = Choice>, &Numbers),
     outlines: OutlineWork,
 ) -> Option<PageWork> {
@@ -155,7 +141,6 @@ pub fn of(
     Some(PageWork {
         kind: if print { Writing::Print } else { Writing::Handwriting },
         script: script_id(script).to_owned(),
-        set: set.map(str::to_owned),
         sum: Some(sum.to_owned()),
         angle: page.angle,
         invert: page.invert,

@@ -675,7 +675,7 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
             source = Arc::new(keyed);
         }
         crate::assets::carry_image_paths(Arc::make_mut(&mut source), &from.images, &ImageBase::of(into));
-        if let Some(apart) = source.scans_apart(&into.font) {
+        if let Some(apart) = source.scans_apart(&into.font, None) {
             source = Arc::new(apart);
         }
     }

@@ -114,7 +114,7 @@ impl TracePages {
             let own = Source::of(&back.page);
             if !self.state.sheets.iter().any(|sheet| sheet.source.is(&own)) {
                 // The pages it was read with: the averages are made of all of them.
-                let with = |page: &&Kept| back.page.work.set.is_some() && page.work.set == back.page.work.set && !Source::of(page).is(&own);
+                let with = |page: &&Kept| back.page.set.is_some() && page.set == back.page.set && !Source::of(page).is(&own);
                 sources.push(own.clone());
                 for page in kept.iter().filter(with) {
                     let source = Source::of(page);
@@ -137,7 +137,7 @@ impl TracePages {
             return;
         }
         let bring = Bring { kept: Arc::clone(&kept), only };
-        let begun = sources.first().filter(|_| empty).and_then(|source| bring.of(source)).and_then(|work| page_work::script_of(&work.script));
+        let begun = sources.first().filter(|_| empty).and_then(|source| bring.of(source)).and_then(|page| page_work::script_of(&page.work.script));
         let script = begun.or_else(|| self.work.script()).unwrap_or(self.state.script);
         let (fonts, group) = (Fonts::gather(ui, cx, script), self.work.group());
         if empty || !only {
@@ -171,7 +171,7 @@ impl TracePages {
     fn numbers(&self) -> Numbers {
         let mut numbers = self.picks.numbers(&self.state);
         let sheets = &self.state.sheets;
-        let together = |page: &&Kept| page.work.set.is_some() && sheets.iter().any(|sheet| sheet.set == page.work.set);
+        let together = |page: &&Kept| page.set.is_some() && sheets.iter().any(|sheet| sheet.set == page.set);
         for page in self.kept.iter().filter(together) {
             let source = Source::of(page);
             if !sheets.iter().any(|sheet| sheet.source.is(&source)) {
@@ -194,6 +194,10 @@ impl TracePages {
             match done.result {
                 Ok((state, show)) => {
                     if state.version == self.state.version {
+                        // Nothing came of it, which is no step of Undo.
+                        if let Some(note) = done.note {
+                            self.fault = Some((done.group, note));
+                        }
                         continue;
                     }
                     let opened = self.opens.contains(&done.group);
@@ -220,9 +224,9 @@ impl TracePages {
                         self.sheet = Some(sheet);
                     }
                     if let (Job::Add(source, _, bring), Some(sheet)) = (&done.job, show)
-                        && let Some(work) = bring.of(source).cloned()
+                        && let Some(page) = bring.of(source).cloned()
                     {
-                        self.bring(sheet, &work);
+                        self.bring(sheet, &page.work);
                     }
                 }
                 Err(why) if why.is_empty() => self.page.forget(),

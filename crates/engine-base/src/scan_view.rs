@@ -10,14 +10,14 @@
 //!
 //! A scan counts its pixels from the top left, an image its own units from the bottom left: pixels, or points for a PDF.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use glyphcraft_color::{AssetError, AssetStore};
 use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, flatten};
 use glyphcraft_imagery::{Rgba8, to_png};
-use glyphcraft_model::{Adjustment, AdjustmentKind, Font, Image, Layer, LayerSide, Renamed, Transform, is_ufo_family};
+use glyphcraft_model::{Adjustment, AdjustmentKind, Font, Image, Layer, LayerSide, Renamed, ScanPage, Transform, is_ufo_family};
 use glyphcraft_scan::adjust::{Lies, MAX_PART, Part, Scan, Step, Straighten};
 
 pub use crate::cmd::image::PDF_PIXELS_PER_POINT;
@@ -599,6 +599,13 @@ impl Finished {
                 *slot = image;
             }
         }
+        // So are the scans of its pages that it holds itself.
+        let packed = |file: &String| file.starts_with(crate::links::PACKED);
+        let held = out.scans.iter().filter_map(|page| page.file.clone()).filter(packed).collect::<BTreeSet<_>>();
+        let held = held.into_iter().filter_map(|file| Some((before.files.0.get(&file).cloned()?, file)));
+        let held: HashMap<String, String> =
+            held.map(|(bytes, file)| (crate::links::hold(&mut out, &file, &bytes), file)).map(|(now, file)| (file, now)).collect();
+        crate::kept_pages::rewrite_files(&mut out, |file| held.get(file).cloned());
         out
     }
 }
@@ -707,7 +714,7 @@ impl crate::DocState {
 /// Puts the images of `from` where `font` has those of `made`, with the files and the adjustments they need. A page both have is that
 /// of `from` with `theirs`, else that of `font`; the work on a page is that of `font` either way, which is the later one.
 fn put_back(font: &mut Font, made: &[(Spot, Image)], from: &Font, theirs: bool) {
-    let works = crate::kept_pages::all(font);
+    let works = font.traced();
     // A file holds its numbers rounded.
     let near = |a: &Image, b: &Image| {
         let (a, b) = (a.transform.affine().as_coeffs(), b.transform.affine().as_coeffs());
@@ -743,21 +750,24 @@ fn put_back(font: &mut Font, made: &[(Spot, Image)], from: &Font, theirs: bool) 
             *slot = image.clone();
         }
     }
-    for page in from.pages_at_rest().into_iter().filter(|_| theirs) {
-        let here = pages.iter().position(|one| one.file == page.file && one.page == page.page);
-        if let Some(own) = here.and_then(|at| pages.get_mut(at)) {
-            *own = page.clone();
-        } else if pages.iter().all(|one| one.id != page.id) {
-            pages.push(page.clone());
-        }
+    if theirs {
+        let name = |page: &ScanPage| (page.file.clone(), page.page);
+        let resting: HashSet<_> = from.pages_at_rest().map(name).collect();
+        pages.retain(|page| !page.resting || !resting.contains(&name(page)));
     }
     if pages != *font.scans {
         font.scans = Arc::new(pages);
     }
-    for (page, _) in works {
-        font.set_work(&page.file, page.page, &page.work);
-    }
+    crate::kept_pages::bring_resting(font, from);
+    font.set_traced(&works);
     font.drop_unused_scans();
+    if theirs {
+        let places: HashMap<&str, usize> = from.scans.iter().enumerate().map(|(at, page)| (page.id.as_str(), at)).collect();
+        let place = |page: &ScanPage| places.get(page.id.as_str()).copied().unwrap_or(usize::MAX);
+        if !font.scans.is_sorted_by_key(place) {
+            Arc::make_mut(&mut font.scans).sort_by_key(place);
+        }
+    }
     // A picture several letters show stays while one of them still does.
     let named: BTreeSet<String> = made.iter().filter_map(|(spot, _)| held_file(font, font.glyph(&spot.0)?, spot)).collect();
     let unused: Vec<String> = pictures.into_iter().filter(|key| !named.contains(key) && !from.files.0.contains_key(key)).collect();

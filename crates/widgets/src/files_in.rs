@@ -147,6 +147,8 @@ pub struct Kept {
     pub held: Option<Arc<[u8]>>,
     /// The page of a PDF, from 0.
     pub index: usize,
+    /// The same on all pages that were read together.
+    pub set: Option<String>,
     pub work: Arc<PageWork>,
     /// Its file can be found.
     pub there: bool,
@@ -183,7 +185,7 @@ fn kept_as(session: &Session, page: KeptPage) -> Kept {
     let held = session.font().ok().filter(|font| is_packed(&font.files, &page.file)).and_then(|font| font.files.0.get(&page.file).cloned());
     let file = session.asset_file(&page.file).filter(|_| held.is_none());
     let there = held.is_some() || file.as_deref().is_some_and(Path::is_file);
-    Kept { file: file.unwrap_or_else(|| page.file.into()), held, index: page.page.saturating_sub(1) as usize, work: page.work, there }
+    Kept { file: file.unwrap_or_else(|| page.file.into()), held, index: page.page.saturating_sub(1) as usize, set: page.set, work: page.work, there }
 }
 
 fn kept_in(session: &Session) -> Arc<Vec<Kept>> {

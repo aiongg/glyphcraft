@@ -129,7 +129,7 @@ fn the_work_on_a_jpeg_page_follows_it_into_the_png_file() {
     let mut font = glyphcraft_io_ufo::ufo::read(&ufo()).unwrap();
     let work = json!({"kind": "print", "script": "latin", "lines": [{"x": 0.5, "y": 0.7, "typed": "a"}]});
     let work = std::sync::Arc::new(serde_json::from_value::<PageWork>(work).unwrap());
-    let page = ScanPage { id: "one".into(), file: None, page: None, adjustments: Vec::new(), work: Some(work.clone()) };
+    let page = ScanPage { id: "one".into(), work: Some(work.clone()), ..ScanPage::default() };
     font.scans = std::sync::Arc::new(vec![page]);
     {
         let mut glyph = font.glyphs.get_mut("a").unwrap();

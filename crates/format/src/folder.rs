@@ -133,7 +133,7 @@ pub fn is_stale(path: &str, texts: &Texts) -> bool {
         && if path.starts_with(KERNING) || path.starts_with(FEATURES) {
             texts.own.contains(path)
         } else {
-            path != MAIN && !texts.unread.contains(path)
+            path != MAIN && !texts.unread.contains_key(path)
         }
 }
 
@@ -152,8 +152,8 @@ pub struct Texts {
     /// All others.
     users: BTreeSet<String>,
     /// The files of [`SCANS`] the font was opened without ([`Texts::with_work`]). They can hold an evening of work, so no save removes one
-    /// or writes over it.
-    unread: BTreeSet<String>,
+    /// or writes over it. Each with the id of its page, where that can be read.
+    unread: BTreeMap<String, Option<String>>,
 }
 
 impl Texts {
@@ -164,7 +164,7 @@ impl Texts {
         let read = Spelled::new(there.iter().map(String::as_str).filter(|path| reads(path)));
         let own: BTreeSet<String> = read.meant(&named).into_values().map(str::to_string).collect();
         there.retain(|path| !own.contains(path));
-        Texts { own, users: there, unread: BTreeSet::new() }
+        Texts { own, users: there, unread: BTreeMap::new() }
     }
 
     /// Notes which of `files`, those of [`SCANS`], the font is read without: they cannot be read, are of no page the `main` file has, or
@@ -174,7 +174,7 @@ impl Texts {
         let pages = font.as_ref().and_then(|font| font.get("scans")?.as_array()).map(Vec::as_slice).unwrap_or_default();
         let ids: HashSet<&str> = pages.iter().filter_map(|page| page.get("id")?.as_str()).collect();
         let Works { bad, earlier, .. } = Works::of(files, |id| ids.contains(id));
-        self.unread = bad.into_iter().chain(earlier).collect();
+        self.unread = bad.into_iter().chain(earlier).map(|path| (path.clone(), page_of(files, &path))).collect();
         self
     }
 
@@ -399,15 +399,21 @@ fn write_scans(font: &mut Font, texts: &Texts, out: &mut Out) -> Result<(), Form
     let ids: Vec<String> = pages.iter().filter(|page| page.work.is_some()).map(|page| page.id.clone()).collect();
     let files = glyph_files(&ids.iter().map(String::as_str).collect::<Vec<_>>());
     let works = pages.iter_mut().filter_map(|page| page.work.take());
+    let taken: HashSet<String> = texts.unread.keys().map(|path| folded(path)).collect();
     for ((id, work), file) in ids.into_iter().zip(works).zip(files) {
         let mut value = serde_json::to_value(&*work).map_err(encode)?;
         if let Some(fields) = value.as_object_mut() {
-            fields.insert(PAGE_KEY.into(), id.into());
+            fields.insert(PAGE_KEY.into(), id.clone().into());
         }
-        let taken: HashSet<String> = texts.unread.iter().map(|path| folded(path)).collect();
+        // After every file of this page that stays: whoever repairs one of them has not made it the later work.
+        let number = |(path, page): (&String, &Option<String>)| match page {
+            Some(page) => (*page == id).then(|| file_number(path, &id)),
+            None => number_after(path, &file),
+        };
+        let first = texts.unread.iter().filter_map(number).max().map_or(1, |highest| highest + 1);
         let free = |path: &String| !taken.contains(&folded(path)) && !out.files.contains_key(path);
-        let paths = std::iter::once(format!("{SCANS}{file}.json")).chain((2..).map(|n| format!("{SCANS}{file}.{n}.json")));
-        let path = paths.into_iter().find(free).unwrap_or_default();
+        let named = |n: u64| if n == 1 { format!("{SCANS}{file}.json") } else { format!("{SCANS}{file}.{n}.json") };
+        let path = (first..).map(named).find(free).unwrap_or_default();
         out.json(path, &value)?;
     }
     Ok(())
@@ -419,6 +425,12 @@ fn page_work(files: &Files, path: &str) -> Option<(String, PageWork)> {
     let Value::String(id) = value.as_object_mut()?.remove(PAGE_KEY)? else { return None };
     let work: PageWork = serde_json::from_value(value).ok()?;
     work.check().is_ok().then_some((id, work))
+}
+
+/// The id of the page a file of [`SCANS`] is of, whatever its work is.
+fn page_of(files: &Files, path: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(text(files, path).ok()??).ok()?;
+    Some(value.get(PAGE_KEY)?.as_str()?.to_owned())
 }
 
 /// The files of [`SCANS`], told apart.
@@ -437,7 +449,7 @@ impl Works {
     /// can have repaired since.
     fn of(files: &Files, is_page: impl Fn(&str) -> bool) -> Works {
         let mut out = Works::default();
-        let mut of_page: BTreeMap<String, Vec<(u32, &String, PageWork)>> = BTreeMap::new();
+        let mut of_page: BTreeMap<String, Vec<(u64, &String, PageWork)>> = BTreeMap::new();
         for path in files.keys().filter(|path| path.starts_with(SCANS)) {
             match page_work(files, path).filter(|(id, _)| is_page(id)) {
                 Some((id, work)) => {
@@ -458,17 +470,24 @@ impl Works {
     }
 }
 
+/// The highest number in the name of a file of [`SCANS`]. A higher one is no number of ours.
+const MAX_NUMBER: u64 = 1_000_000;
+
 /// Which of the names [`write_scans`] gives files of the page `id` this one is, from 1; 0 for any other.
-fn file_number(path: &str, id: &str) -> u32 {
-    let names = glyph_files(&[id]);
-    let stem = path.strip_prefix(SCANS).and_then(|name| name.strip_suffix(".json"));
-    let after = names.first().and_then(|name| stem?.strip_prefix(name.as_str()));
-    if after == Some("") {
-        return 1;
-    }
+fn file_number(path: &str, id: &str) -> u64 {
+    let of_name = glyph_files(&[id]).first().and_then(|name| number_after(path, name));
     // A page whose name differs from that of another one in its capitals alone has a longer one.
-    let number = after.and_then(|rest| rest.strip_prefix('.')).or_else(|| Some(stem?.rsplit_once('.')?.1));
-    number.and_then(|number| number.parse().ok()).unwrap_or(0)
+    let after_any = || path.strip_suffix(".json")?.rsplit_once('.')?.1.parse().ok().filter(|number| *number <= MAX_NUMBER);
+    of_name.or_else(after_any).unwrap_or(0)
+}
+
+/// The number of a file of the page whose first one is `name`, from 1. `None` for a file of another page.
+fn number_after(path: &str, name: &str) -> Option<u64> {
+    let (stem, name) = (folded(path.strip_prefix(SCANS)?.strip_suffix(".json")?), folded(name));
+    match stem.strip_prefix(name.as_str())? {
+        "" => Some(1),
+        rest => rest.strip_prefix('.')?.parse().ok().filter(|number| *number <= MAX_NUMBER),
+    }
 }
 
 /// Puts the work of the files of [`SCANS`] on the pages of `font`. A file that cannot be read keeps no font from opening.

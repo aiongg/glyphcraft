@@ -33,7 +33,7 @@ use glyphcraft_model::{At, OutlineNumbers, OutlineWork, OwnOutline, PageWork, Sh
 
 use crate::EngineError;
 use crate::compare_fonts::{self, Letters};
-use crate::kept_pages;
+use crate::kept_pages::{self, KeptPage};
 use crate::page_work::{self, Numbers};
 use crate::params::Params;
 
@@ -270,17 +270,17 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`files` names 1 to {MAX_FILES} files")));
     }
     let font = s.font()?;
-    let mut kept: HashMap<(String, usize), Arc<PageWork>> = HashMap::new();
+    let mut kept: HashMap<(String, usize), KeptPage> = HashMap::new();
     if !p.bool_or("fresh", false)? {
         for (page, _) in kept_pages::all(font) {
             let number = usize::try_from(page.page).unwrap_or(usize::MAX);
-            kept.insert((plain_path(&page.file).to_owned(), number), page.work);
+            kept.insert((plain_path(&page.file).to_owned(), number), page);
         }
     }
     let stored = files.iter().map(|file| Ok(plain_path(&add_traced::stored_path(s, file)?).to_owned())).collect::<Result<Vec<String>>>()?;
     // The settings of the first page that was worked on are those of all pages, as in the window.
     let first = stored.iter().find_map(|file| kept.iter().filter(|((own, _), _)| own == file).min_by_key(|((_, page), _)| *page));
-    let first = first.map(|(_, work)| Arc::clone(work));
+    let first = first.map(|(_, page)| Arc::clone(&page.work));
     let kind = match p.opt_str("kind")? {
         None => first.as_deref().map_or(Kind::Print, page_work::kind_of),
         Some("print") => Kind::Print,
@@ -290,8 +290,8 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     let first = first.as_deref();
     // Read as the other kind, a page would lose what was chosen and set on it.
     let mut others: Vec<(usize, usize)> = Vec::new();
-    for ((file, page), work) in &kept {
-        if let Some(at) = stored.iter().position(|own| own == file).filter(|_| page_work::kind_of(work) != kind) {
+    for ((file, page), own) in &kept {
+        if let Some(at) = stored.iter().position(|own| own == file).filter(|_| page_work::kind_of(&own.work) != kind) {
             others.push((at, *page));
         }
     }
@@ -366,7 +366,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
                 return Err(p.bad(format!("more than {MAX_PAGES} pages")));
             }
             let called = compare_fonts::letter_of_file(&data, std::path::Path::new(file)).filter(|_| n == 0);
-            let work = kept.get(&(stored.clone(), n + 1));
+            let work = kept.get(&(stored.clone(), n + 1)).map(|page| &page.work);
             let size = (picture.width(), picture.height());
             let (mut page, ink) = work.map(|work| page_work::settings(work, size)).unwrap_or_default();
             page.invert = invert.or(page.invert);
@@ -491,13 +491,6 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("no letter could be traced"));
     }
     let options = Options { space: rooms.map(|rooms| rooms.space() * x_height), ..options };
-    let sets = page_work::sets_of(
-        sources
-            .iter()
-            .zip(&sums)
-            .zip(&works)
-            .map(|(((_, page, _), sum), work)| (sum.as_str(), *page, work.as_deref().and_then(|work| work.set.as_deref()))),
-    );
     // The numbers of single letters go with each of their drawings. What was set for letters that are not traced this time stays.
     let own_outlines = |scan: usize| -> Vec<OwnOutline> {
         let Some((size, page)) = reading.size(scan).zip(reading.page(scan)) else { return Vec::new() };
@@ -541,11 +534,10 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     let traced: HashSet<&str> = taken.iter().map(|choice| choice.name.as_str()).collect();
     let others = || before.choices.values().filter(|choice| !traced.contains(choice.name.as_str()));
     let mut numbers = before.numbers.clone();
-    for work in kept.values() {
-        let is_read = works.iter().flatten().any(|own| Arc::ptr_eq(own, work));
-        if !is_read && work.set.is_some() && sets.contains(&work.set) {
-            numbers.elsewhere(work);
-        }
+    let is_read = |page: &KeptPage| works.iter().flatten().any(|own| Arc::ptr_eq(own, &page.work));
+    let sets: HashSet<&String> = kept.values().filter(|page| is_read(page)).filter_map(|page| page.set.as_ref()).collect();
+    for page in kept.values().filter(|page| !is_read(page) && page.set.as_ref().is_some_and(|set| sets.contains(set))) {
+        numbers.elsewhere(&page.work);
     }
     let work = |scan: usize| {
         let outlines = OutlineWork {
@@ -554,8 +546,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
             x_height: chosen_height,
             not_in_turn: kind == Kind::Handwriting && !options.in_turn,
         };
-        let set = sets.get(scan).and_then(Option::as_deref);
-        page_work::of(&reading, scan, script, (set, sums.get(scan)?), (taken.iter().chain(others()).cloned(), &numbers), outlines).map(Arc::new)
+        page_work::of(&reading, scan, script, sums.get(scan)?, (taken.iter().chain(others()).cloned(), &numbers), outlines).map(Arc::new)
     };
     let pages: Vec<Scanned> = sources
         .iter()

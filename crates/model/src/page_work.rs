@@ -31,9 +31,6 @@ pub struct PageWork {
     pub kind: Writing,
     /// The script of the letters, in small letters.
     pub script: String,
-    /// The same on all pages that were read together: their letters have common averages.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub set: Option<String>,
     /// The checksum of the file when it was read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sum: Option<String>,
@@ -250,12 +247,12 @@ impl PageWork {
         }
         let of_lines = self.lines.iter().flat_map(|line| [&line.typed, &line.read]).flatten();
         let names = self.changes.iter().filter_map(|one| one.name.as_ref()).chain(self.letters.iter().map(|one| &one.name));
-        let texts = of_lines.chain(names).chain(self.outlines.own.iter().map(|one| &one.name)).chain(&self.set).chain([&self.script]);
+        let texts = of_lines.chain(names).chain(self.outlines.own.iter().map(|one| &one.name)).chain([&self.script]);
         if texts.fold(0usize, |sum, text| sum.saturating_add(text.len())) > MAX_PAGE_TEXT {
             return Err(format!("its texts are longer than {MAX_PAGE_TEXT} bytes"));
         }
-        if !named(&self.script) || [&self.set, &self.sum].into_iter().flatten().any(|one| !named(one)) {
-            return Err("its script, its set or its checksum is empty or too long".into());
+        if !named(&self.script) || self.sum.as_deref().is_some_and(|sum| !named(sum)) {
+            return Err("its script or its checksum is empty or too long".into());
         }
         let shares = [self.threshold, self.smallest_dot];
         if self.angle.is_some_and(|angle| !(angle.abs() <= 180.0)) || shares.iter().flatten().any(|v| !(0.0..=1.0).contains(v)) {
@@ -298,8 +295,14 @@ impl PageWork {
 
 /// Reads what is there, whatever it is: what is no work within the limits is [`PageWork::damaged`]. The text is taken as it stands first,
 /// since a number too large or a nesting too deep would end the reading of the whole font.
-pub(crate) fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Arc<PageWork>>, D::Error> {
+pub fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Arc<PageWork>>, D::Error> {
     let text = Box::<RawValue>::deserialize(d)?;
     let work = serde_json::from_str::<PageWork>(text.get()).ok().filter(|work| work.check().is_ok());
     Ok(Some(Arc::new(work.unwrap_or_else(|| PageWork { damaged: true, ..PageWork::default() }))))
+}
+
+/// Reads the label of a set ([`crate::ScanPage::set`]); what is none within the limits is left out.
+pub fn lenient_set<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let text = Box::<RawValue>::deserialize(d)?;
+    Ok(serde_json::from_str::<String>(text.get()).ok().filter(|set| !set.is_empty() && set.len() <= MAX_NAME_LEN))
 }

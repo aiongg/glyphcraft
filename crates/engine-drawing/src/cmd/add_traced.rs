@@ -9,7 +9,7 @@
 //! | The pictures' files | [`crate::own_pictures`] |
 //! | All of it as one step of Undo | [`add`] |
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -19,7 +19,7 @@ use glyphcraft_imagery::ImageFormat;
 use glyphcraft_model::glyphdata::{GlyphData, code_point_name};
 use glyphcraft_model::{
     Adjustment, AdjustmentKind, Anchor, FileStore, Font, Glyph, Image, Layer, LayerSide, MAX_ADJUSTMENTS, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN,
-    MAX_OUTLINE_ELEMENTS, Mask, PageWork, Path, ScanPage, Shape, Transform, insert_by_sort_key,
+    MAX_OUTLINE_ELEMENTS, Mask, PageOf, PageWork, Path, ScanPage, Shape, Traced, Transform, insert_by_sort_key, plain_path,
 };
 use glyphcraft_pathops::contours_from_bez;
 use glyphcraft_scan::drawn::Lying;
@@ -528,9 +528,17 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
         }
     }
     let pages = held.as_slice();
+    // All pages that are open are one set from now on, with those each of them was read together with before.
+    let has_work = pages.iter().any(|page| page.work.is_some());
+    let open = pages.iter().filter(|_| has_work).map(|page| Ok((plain_path(&stored_path(s, &page.file)?).to_owned(), page.page)));
+    let open: Vec<PageOf> = open.collect::<Result<_>>()?;
+    let of = font.scanned();
+    let on_open = font.scans.iter().zip(&of).filter(|(_, at)| at.as_ref().is_some_and(|at| open.contains(at)));
+    let labels: BTreeSet<String> = on_open.filter_map(|(page, _)| page.set.clone()).collect();
+    let set = labels.first().cloned().or_else(|| if has_work { set_of(pages) } else { None });
     // The work on a page none of whose letters comes now still goes to the records the font has of it.
-    let works = pages.iter().filter_map(|page| Some((page, page.work.as_ref()?)));
-    let works: Vec<_> = works.map(|(page, work)| Ok((page, stored_path(s, &page.file)?, work))).collect::<Result<_>>()?;
+    let works = open.iter().zip(pages).filter_map(|(at, page)| Some((at.clone(), Traced { set: set.clone(), work: Some(page.work.clone()?) })));
+    let works: HashMap<PageOf, Traced> = works.collect();
 
     // A UFO holds its pictures. Beside another font they are files, written before the font names them.
     let in_ufo = s.active().is_some_and(|doc| crate::assets::ImageBase::of(doc).in_ufo);
@@ -562,6 +570,12 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
         let mut new: Vec<Glyph> = Vec::new();
         let mut used: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
         let mut paths_of = paths.into_iter();
+        if font.pages_at_rest().next().is_some() {
+            let of = font.scanned();
+            let again = |(page, at): (&ScanPage, &Option<PageOf>)| page.resting && at.as_ref().is_some_and(|at| works.contains_key(at));
+            let kept = font.scans.iter().zip(&of).filter(|one| !again(*one)).map(|(page, _)| page.clone()).collect();
+            font.scans = Arc::new(kept);
+        }
         records(font, &mut links, pages);
         for mut job in jobs {
             let behind = job.behind.take().and_then(|(image, shown)| match shown {
@@ -613,18 +627,27 @@ pub fn add(s: &mut Session, p: &Params, drawings: Vec<Drawing>, pages: &[Scanned
         if options.in_turn {
             turn(font, &letters);
         }
-        for (page, file, work) in &works {
-            if !font.set_work(file, page.page, work) {
-                rest(font, file, page.page, work);
+        if set.is_some() {
+            let of = font.scanned();
+            let joins = |(page, at): (&mut ScanPage, &Option<PageOf>)| {
+                if at.as_ref().is_some_and(|at| open.contains(at)) || page.set.as_ref().is_some_and(|set| labels.contains(set)) {
+                    page.set.clone_from(&set);
+                }
+            };
+            Arc::make_mut(&mut font.scans).iter_mut().zip(&of).for_each(joins);
+        }
+        // A record whose letters were all traced anew is none of its page any more.
+        font.drop_unused_scans();
+        for at in font.set_traced(&works) {
+            if let Some(traced) = works.get(&at) {
+                rest(font, at, traced.clone());
             }
         }
-        // A page stays without a letter when one that was read together with it has some.
         font.drop_unused_scans();
-        for (page, file, work) in &works {
-            if !font.set_work(file, page.page, work) {
-                let why = "no letter of the font has its scan behind it";
-                not_kept.push(json!({"file": page.file, "page": page.page, "reason": why}));
-            }
+        let there = font.traced();
+        for (at, page) in open.iter().zip(pages).filter(|(at, page)| page.work.is_some() && !there.contains_key(*at)) {
+            let why = "no letter of the font has its scan behind it";
+            not_kept.push(json!({"file": page.file, "page": at.1, "reason": why}));
         }
         Ok(())
     })?;
@@ -733,12 +756,18 @@ fn records(font: &mut Font, links: &mut BTreeMap<usize, Image>, pages: &[Scanned
     }
 }
 
-/// Gives `font` a record of a page no letter lies on, with the work on it.
-fn rest(font: &mut Font, file: &str, page: u32, work: &Arc<PageWork>) {
-    let number = Some(page).filter(|page| *page > 1);
-    let id = crate::scan_view::new_id(font, &Image { path: Some(file.to_owned()), page: number, ..Image::default() });
-    let file = Some(glyphcraft_model::plain_path(file).to_owned());
-    Arc::make_mut(&mut font.scans).push(ScanPage { id, file, page: number, adjustments: Vec::new(), work: Some(Arc::clone(work)) });
+/// Gives `font` a record of a page no letter lies on, which stays while one lies on another page of its set.
+fn rest(font: &mut Font, (file, page): PageOf, Traced { set, work }: Traced) {
+    let page = Some(page).filter(|page| *page > 1);
+    let id = crate::scan_view::new_id(font, &Image { path: Some(file.clone()), page, ..Image::default() });
+    Arc::make_mut(&mut font.scans).push(ScanPage { id, file: Some(file), page, set, resting: true, work, ..ScanPage::default() });
+}
+
+/// The label of pages that are read together for the first time, told by their files and numbers in whatever order. None for a single one.
+fn set_of(pages: &[Scanned]) -> Option<String> {
+    let mut all: Vec<String> = pages.iter().map(|page| format!("{}#{}", page.sum.as_ref().unwrap_or(&page.file), page.page)).collect();
+    all.sort();
+    (all.len() > 1).then(|| crate::links::sum_of(all.join("\n").as_bytes()).chars().take(12).collect())
 }
 
 /// Those of `letters` that have alternates take turns, beside the glyphs that do already.

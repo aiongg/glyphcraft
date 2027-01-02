@@ -41,6 +41,8 @@ fn full() -> Font {
     let page = |id: &str, file: &str, work: Option<PageWork>| ScanPage {
         id: id.into(),
         file: Some(file.into()),
+        set: work.is_some().then(|| "2027-01-01".into()),
+        resting: id == "page 1",
         work: work.map(Arc::new),
         ..ScanPage::default()
     };
@@ -69,7 +71,6 @@ fn work() -> PageWork {
     let mut work = PageWork {
         kind: Writing::Handwriting,
         script: "latin".into(),
-        set: Some("2027-01-01".into()),
         angle: Some(-1.5),
         invert: Some(true),
         threshold: Some(0.4),
@@ -287,4 +288,26 @@ fn of_two_files_of_one_page_the_later_one_counts_and_both_stay() {
     let saved = write(&font, &texts).unwrap();
     assert!(!is_stale(&path, &texts) && !saved.contains_key(&path), "the earlier file stays as it is");
     assert_eq!(saved.get(&later), both.get(&later));
+}
+
+/// Red when new work on a page goes to a file before one that stays: that one would take its place once somebody repaired it.
+#[test]
+fn new_work_goes_after_every_file_of_its_page_that_stays() {
+    let font = full();
+    let files = write(&font, &Texts::default()).unwrap();
+    let path = files.keys().find(|path| path.starts_with(SCANS)).unwrap().clone();
+    let good = files[&path].clone();
+    let other = String::from_utf8(good.clone()).unwrap().replace("\"lines\"", "\"lines\": 7, \"was\"").into_bytes();
+    // One with the marks of a merge has no page to be read, and the other has one with lines that are none.
+    for bad in [b"<<<<<<< ours\n{}".to_vec(), other] {
+        let (second, fifth) = (path.replace(".json", ".2.json"), path.replace(".json", ".5.json"));
+        let there: Files = [(path.clone(), good.clone()), (second.clone(), bad.clone()), (fifth.clone(), bad)].into();
+        let texts = Texts::default().with_work(&files[MAIN], &there);
+        let saved = write(&font, &texts).unwrap();
+        assert_eq!(saved.get(&path.replace(".json", ".6.json")), Some(&good));
+        assert!(!is_stale(&second, &texts) && !is_stale(&fifth, &texts) && is_stale(&path, &texts));
+        let mut after = saved.clone();
+        after.extend([(second, good.clone()), (fifth, good.clone())]);
+        assert!(read(&after, false).unwrap().0 == font, "a repaired file is the earlier work");
+    }
 }

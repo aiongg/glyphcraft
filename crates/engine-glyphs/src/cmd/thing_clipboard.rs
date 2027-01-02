@@ -74,7 +74,7 @@ pub(super) fn copy(s: &Session, p: &Params) -> Result<Option<Value>> {
         let image = image_of(r.layer, t.side).ok_or_else(|| super::image::no_image(p, &t))?;
         clip.format = PICTURE_FORMAT.into();
         let on: HashSet<&str> = image.scan.as_deref().into_iter().collect();
-        clip.scan = s.copied_scans(font, &on).into_iter().find(|page| on.contains(page.id.as_str()));
+        clip.scan = s.copied_scans(font, &on).pop();
         clip.file = super::image::file_of(s, &t)?.and_then(|stored| s.asset_file(&stored)).map(|file| file.to_string_lossy().into_owned());
         let mut carrier = Layer::new("", 0.0);
         carrier.info.image = Some(image.clone());
@@ -207,7 +207,7 @@ pub(super) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
     carrier.info.image = picture;
     let files = s.bring_packed(std::iter::once(&mut carrier));
     let mut pages: Vec<ScanPage> = clip.scan.into_iter().collect();
-    s.bring_scans(&mut pages, std::iter::once(&mut carrier));
+    s.bring_scans(&mut pages, &Default::default(), std::iter::once(&mut carrier));
     let picture = carrier.info.image.take();
     let (pasted, left) = s.edit("Paste", |font| {
         let pasted = t.edit_layer(font, |l| {

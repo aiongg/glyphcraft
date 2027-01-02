@@ -192,7 +192,7 @@ pub fn take_back(written: &[(PathBuf, Arc<[u8]>)]) {
     }
 }
 
-/// Before `font` is written with its image paths told from the folder of `to`: its pictures in [`folder`] go to its own
+/// Before `font` is written with its image paths told from the folder of `to`: its pictures and scans in [`folder`] go to its own
 /// folder for images ([`beside`]), in `writes`, and it names them there. So do those in the font's folder when it is one, its
 /// paths were told from `from`, and it goes to another folder.
 pub fn carry(font: &mut Font, from: Option<&Path>, to: &Path, writes: &mut Writes) -> Result<()> {
@@ -204,31 +204,37 @@ pub fn carry(font: &mut Font, from: Option<&Path>, to: &Path, writes: &mut Write
     let Some(base) = base else { return Ok(()) };
     let mut placing = Placing::beside(to, writes);
     let mut placed: HashMap<PathBuf, String> = HashMap::new();
+    let mut place = |path: &str| -> Result<Option<String>> {
+        let Some(file) = crate::assets::normalize(&base.join(path)).filter(|file| holds(file) || in_old(file)) else { return Ok(None) };
+        if !placed.contains_key(&file) {
+            // One that is gone stays a path that leads nowhere, which the font shows as missing.
+            let read = || crate::io::read_file(&file);
+            let Ok(bytes) = (if holds(&file) { file_access::unguarded(read) } else { read() }) else { return Ok(None) };
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("image.png");
+            let new = placing.put(name, &Arc::from(bytes))?;
+            let new = std::path::absolute(&new).ok().and_then(|new| crate::assets::relative_to(new.to_str()?, None, &base));
+            placed.extend(new.map(|new| (file.clone(), new)));
+        }
+        Ok(placed.get(&file).cloned())
+    };
     for i in 0..font.glyphs.len() {
         let Some(glyph) = font.glyphs.as_arcs().get(i).cloned() else { continue };
         let mut renames = HashMap::new();
         for layer in &glyph.layers {
             for path in crate::assets::images_of(layer).into_iter().filter_map(|image| image.path.as_deref()) {
-                let Some(file) = crate::assets::normalize(&base.join(path)).filter(|file| holds(file) || in_old(file)) else { continue };
-                if !placed.contains_key(&file) {
-                    // One that is gone stays a path that leads nowhere, which the font shows as missing.
-                    let read = || crate::io::read_file(&file);
-                    let Ok(bytes) = (if holds(&file) { file_access::unguarded(read) } else { read() }) else { continue };
-                    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("image.png");
-                    let new = placing.put(name, &Arc::from(bytes))?;
-                    let Some(new) = std::path::absolute(&new).ok().and_then(|new| crate::assets::relative_to(new.to_str()?, None, &base)) else {
-                        continue;
-                    };
-                    placed.insert(file.clone(), new);
-                }
-                if let Some(new) = placed.get(&file) {
-                    renames.insert((layer.master.clone(), path.to_owned()), new.clone());
+                if let Some(new) = place(path)? {
+                    renames.insert((layer.master.clone(), path.to_owned()), new);
                 }
             }
         }
         drop(glyph);
         crate::image_carry::rename(font, i, &renames);
     }
+    let mut moved: HashMap<String, String> = HashMap::new();
+    for path in font.scans.iter().filter_map(|page| page.file.as_deref()) {
+        moved.extend(place(path)?.map(|new| (path.to_owned(), new)));
+    }
+    crate::kept_pages::rewrite_paths(font, |path| moved.get(path).cloned());
     placing.finish(writes)
 }
 

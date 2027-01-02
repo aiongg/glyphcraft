@@ -66,12 +66,10 @@ pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, numbers: 
         }
         all.push(one);
     }
-    let sets = page_work::sets_of(state.sheets.iter().map(|sheet| (&*sheet.sum, sheet.source.index + 1, sheet.set.as_deref())));
     let work = |scan: usize, sheet: &Sheet| {
         let here = |name: &str| state.examples.get(name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
         let outlines = outlines.kept(!hand, sheet.id, state.reading.size(scan)?, here);
-        let set = sets.get(scan).and_then(Option::as_deref);
-        page_work::of(&state.reading, scan, state.script, (set, &sheet.sum), (drawings.choices().cloned(), numbers), outlines)
+        page_work::of(&state.reading, scan, state.script, &sheet.sum, (drawings.choices().cloned(), numbers), outlines)
     };
     let page = |(scan, sheet): (usize, &Sheet)| {
         let adjustments: Vec<Value> = state.reading.steps(scan).iter().map(adjustment).collect();

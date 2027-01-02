@@ -49,8 +49,8 @@ pub struct Bring {
 }
 
 impl Bring {
-    pub fn of(&self, source: &Source) -> Option<&Arc<PageWork>> {
-        self.kept.iter().find(|page| Source::of(page).is(source)).map(|page| &page.work)
+    pub fn of(&self, source: &Source) -> Option<&Kept> {
+        self.kept.iter().find(|page| Source::of(page).is(source))
     }
 }
 
@@ -348,6 +348,7 @@ fn words(error: &Error) -> String {
 
 fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, String> {
     let gone = || "That page was removed".to_owned();
+    let as_before = state.version;
     let version = VERSIONS.fetch_add(1, Ordering::Relaxed);
     state.version = version;
     let mut reading = Reading::clone(&state.reading);
@@ -366,12 +367,14 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
                 if bring.only {
                     return Err(format!("{} is missing", source.name()));
                 }
+                state.version = as_before;
                 return Ok(Made { state, show: None, next: None, note: None });
             };
             if stop() {
                 return Err(String::new());
             }
-            let work = bring.of(source);
+            let kept = bring.of(source);
+            let work = kept.map(|page| &page.work);
             if work.and_then(|work| work.sum.as_deref()).is_some_and(|sum| *sum != *scanned.sum) {
                 note = Some(format!("{} has changed", source.name()));
             }
@@ -391,6 +394,7 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
             let letter = glyph_data().filter(|_| source.index == 0).and_then(|data| compare_fonts::letter_of_file(data, &source.file));
             // Read as the other kind, it would lose what was chosen and set on it.
             if work.is_some_and(|work| page_work::kind_of(work) != reading.kind()) {
+                state.version = as_before;
                 return Ok(Made { state, show: None, next, note: Some(page_work::other_kind(&[source.name()], reading.kind())) });
             }
             let size = (scanned.picture.width(), scanned.picture.height());
@@ -409,7 +413,7 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
                     let id = version;
                     let (name, small, picture) = (source.name().into(), scanned.small, scanned.picture);
                     let (source, unit, sum) = (Arc::new(source.clone()), scanned.unit, scanned.sum);
-                    let set = work.and_then(|work| work.set.clone());
+                    let set = kept.and_then(|page| page.set.clone());
                     state.sheets.push(Sheet { id, name, source, unit, sum, set, small, picture, lines: Arc::default(), drawn: version, before });
                     show = Some(id);
                 }

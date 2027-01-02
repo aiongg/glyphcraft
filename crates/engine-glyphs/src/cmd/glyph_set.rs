@@ -7,7 +7,7 @@
 
 pub use glyphcraft_engine_base::cmd::glyph_set::*;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::recipe::{self, Recipe};
@@ -597,6 +597,9 @@ pub(super) struct GlyphClip {
     /// The pages with adjustments that the images of all of them lie on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scans: Vec<ScanPage>,
+    /// The whole paths of the files those images name, for a paste into a font in another folder.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    files: BTreeMap<String, String>,
 }
 
 impl GlyphClip {
@@ -833,7 +836,7 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
     let all = || glyphs.iter().chain(&parts).flat_map(|copied| &copied.glyph.layers);
     let images = all().flat_map(|layer| [LayerSide::Foreground, LayerSide::Background].into_iter().filter_map(|side| layer.image_on(side)));
     let on: HashSet<&str> = images.filter_map(|image| image.scan.as_deref()).collect();
-    let scans = s.copied_scans(font, &on);
+    let (scans, files) = (s.copied_scans(font, &on), s.copied_paths(all()));
     let clip = GlyphClip {
         format: GLYPHS_FORMAT.into(),
         version: GLYPHS_VERSION,
@@ -850,6 +853,7 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         glyphs,
         parts,
         scans,
+        files,
     };
     let text = serde_json::to_string(&clip).map_err(|e| crate::EngineError::Internal(format!("copied glyphs could not be written: {e}")))?;
     let mut out = json!({"json": text, "glyphs": names});
@@ -1149,8 +1153,8 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
     };
     let mut clip = decode(p, text)?;
     let images = s.bring_packed(clip.all_mut().flat_map(|c| &mut c.glyph.layers));
-    let mut scans = std::mem::take(&mut clip.scans);
-    s.bring_scans(&mut scans, clip.all_mut().flat_map(|c| &mut c.glyph.layers));
+    let (mut scans, files) = (std::mem::take(&mut clip.scans), std::mem::take(&mut clip.files));
+    s.bring_scans(&mut scans, &files, clip.all_mut().flat_map(|c| &mut c.glyph.layers));
     clip.scans = scans;
     let font = s.font()?;
     let mut kept: Vec<String> = Vec::new();
@@ -1632,8 +1636,8 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     let text = glyphs_text(&p)?.ok_or_else(|| p.bad("give the copied glyphs (what edit.copy returns for `glyphs`) as `json` or `text`"))?;
     let mut clip = decode(&p, text)?;
     let images = s.bring_packed(clip.all_mut().flat_map(|c| &mut c.glyph.layers));
-    let mut scans = std::mem::take(&mut clip.scans);
-    s.bring_scans(&mut scans, clip.all_mut().flat_map(|c| &mut c.glyph.layers));
+    let (mut scans, files) = (std::mem::take(&mut clip.scans), std::mem::take(&mut clip.files));
+    s.bring_scans(&mut scans, &files, clip.all_mut().flat_map(|c| &mut c.glyph.layers));
     clip.scans = scans;
     let data = s.glyph_data()?;
     let font = s.font()?;

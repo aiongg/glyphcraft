@@ -9,9 +9,9 @@
 //! | a save made the finished pictures | [`gather`] and [`mark`] leave such records in what it writes |
 //! | the file is written | [`for_file`] makes the text of them |
 //!
-//! The text is a list with a page each: its file, told as the paths of images are, its page, the work, and for each glyph its pictures with
-//! the place of the letter on the page. A page without a letter, read together with one that has some, is there without glyphs. The work on
-//! a page goes with the last letter of all the pages that were read together.
+//! The text is a list with a page each: its file, told as the paths of images are, its page, the label of the pages it was read together
+//! with, the work, and for each glyph its pictures with the place of the letter on the page. A page at rest ([`ScanPage::resting`]) is there
+//! without glyphs. Work that is damaged takes nothing else of its page along.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::Point;
 use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{At, Font, Image, LayerSide, PageWork, ScanPage, plain_path, share};
+use glyphcraft_model::{At, Font, Image, LayerSide, PageOf, PageWork, ScanPage, Traced, plain_path, share};
 use serde::{Deserialize, Serialize};
 
 use crate::links::Linked;
@@ -38,6 +38,8 @@ pub struct KeptPage {
     pub file: String,
     /// From 1.
     pub page: u32,
+    /// The same on all pages that were read together.
+    pub set: Option<String>,
     pub work: Arc<PageWork>,
 }
 
@@ -48,14 +50,35 @@ impl KeptPage {
     }
 }
 
+/// A page with what the font keeps of it. Its work can have been damaged.
+#[derive(Clone)]
+struct Page {
+    file: String,
+    page: u32,
+    traced: Traced,
+}
+
+impl Page {
+    fn at(&self) -> PageOf {
+        (plain_path(&self.file).to_owned(), self.page)
+    }
+
+    fn kept(self) -> Option<KeptPage> {
+        Some(KeptPage { file: self.file, page: self.page, set: self.traced.set, work: self.traced.work? })
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Entry {
     file: String,
     #[serde(default = "first", skip_serializing_if = "is_first")]
     page: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "glyphcraft_model::page_work::lenient_set")]
+    set: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     glyphs: BTreeMap<String, Vec<Picture>>,
-    work: Arc<PageWork>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "glyphcraft_model::page_work::lenient")]
+    work: Option<Arc<PageWork>>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -82,19 +105,27 @@ fn read(text: &str) -> (Vec<Entry>, bool) {
     let list = if text.len() > MAX_TEXT { None } else { serde_json::from_str::<Vec<&serde_json::value::RawValue>>(text).ok() };
     let Some(list) = list else { return (Vec::new(), true) };
     let count = list.len();
-    let good = |entry: &Entry| entry.page > 0 && !entry.file.is_empty() && entry.work.check().is_ok();
-    let pages: Vec<Entry> = list.into_iter().take(MAX_PAGES).filter_map(|one| serde_json::from_str(one.get()).ok()).filter(good).collect();
-    let lost = pages.len() != count;
+    let good = |entry: &Entry| entry.page > 0 && !entry.file.is_empty();
+    let mut pages: Vec<Entry> = list.into_iter().take(MAX_PAGES).filter_map(|one| serde_json::from_str(one.get()).ok()).filter(good).collect();
+    let mut lost = pages.len() != count;
+    for entry in &mut pages {
+        if entry.work.as_ref().is_some_and(|work| work.damaged) {
+            (entry.work, lost) = (None, true);
+        }
+    }
+    // Without work a page still says which ones it was read together with.
+    pages.retain(|entry| entry.work.is_some() || (entry.set.is_some() && !entry.glyphs.is_empty()));
     (pages, lost)
 }
 
 /// Ids for records that name their scan, the same ones each time a font with the same pages is saved or read: by the name of the file and
 /// its page, and not by its folder, which changes when the font is saved elsewhere. Scans of one name in several folders take theirs in the
 /// order of their checksums. In the order of `pages`; none is one of `taken`.
-fn ids_of(pages: &[KeptPage], mut taken: HashSet<String>) -> Vec<String> {
-    let name = |page: &KeptPage| plain_path(&page.file).rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
+fn ids_of(pages: &[Page], mut taken: HashSet<String>) -> Vec<String> {
+    let name = |page: &Page| plain_path(&page.file).rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
     let mut order: Vec<usize> = (0..pages.len()).collect();
-    order.sort_by_cached_key(|at| pages.get(*at).map(|page| (name(page), page.page, page.work.sum.clone(), plain_path(&page.file).to_owned())));
+    let sum = |page: &Page| page.traced.work.as_ref().and_then(|work| work.sum.clone());
+    order.sort_by_cached_key(|at| pages.get(*at).map(|page| (name(page), page.page, sum(page), plain_path(&page.file).to_owned())));
     let mut out = vec![String::new(); pages.len()];
     for at in order {
         let (Some(page), Some(slot)) = (pages.get(at), out.get_mut(at)) else { continue };
@@ -106,9 +137,9 @@ fn ids_of(pages: &[KeptPage], mut taken: HashSet<String>) -> Vec<String> {
     out
 }
 
-fn record(id: String, page: KeptPage) -> ScanPage {
-    let KeptPage { file, page, work } = page;
-    ScanPage { id, file: Some(file), page: Some(page).filter(|page| *page > 1), adjustments: Vec::new(), work: Some(work) }
+fn record(id: String, page: Page, resting: bool) -> ScanPage {
+    let Page { file, page, traced: Traced { set, work } } = page;
+    ScanPage { id, file: Some(file), page: Some(page).filter(|page| *page > 1), set, resting, work, ..ScanPage::default() }
 }
 
 /// Makes records of the pages under the key of a font that was just read, and says so when some of them cannot be read.
@@ -149,20 +180,24 @@ pub fn read_in(font: &mut Font, warnings: &mut Vec<String>) {
             }
         }
     }
-    let mut used: HashSet<usize> = found.iter().map(|(.., page, _)| *page).collect();
-    let sets: HashSet<&str> = used.iter().filter_map(|at| pages.get(*at)?.work.set.as_deref()).collect();
-    let together = |page: &Entry| page.work.set.as_deref().is_some_and(|set| sets.contains(set));
-    used.extend(pages.iter().enumerate().filter(|(_, page)| together(page)).map(|(at, _)| at));
-    let (places, kept): (Vec<usize>, Vec<KeptPage>) = pages
+    let used: HashSet<usize> = found.iter().map(|(.., page, _)| *page).collect();
+    let sets: HashSet<&str> = used.iter().filter_map(|at| pages.get(*at)?.set.as_deref()).collect();
+    // One whose glyphs are gone is gone with them.
+    let rests = |page: &Entry| page.glyphs.is_empty() && page.set.as_deref().is_some_and(|set| sets.contains(set));
+    let (places, kept): (Vec<usize>, Vec<Page>) = pages
         .iter()
         .enumerate()
-        .filter(|(at, _)| used.contains(at))
-        .map(|(at, page)| (at, KeptPage { file: page.file.clone(), page: page.page, work: Arc::clone(&page.work) }))
+        .filter(|(at, page)| used.contains(at) || rests(page))
+        .map(|(at, page)| {
+            let traced = Traced { set: page.set.clone(), work: page.work.clone() };
+            (at, Page { file: page.file.clone(), page: page.page, traced })
+        })
         .unzip();
     let ids = ids_of(&kept, font.scans.iter().map(|page| page.id.clone()).collect());
-    let records: HashMap<usize, String> = places.into_iter().zip(ids.iter().cloned()).collect();
+    let records: HashMap<usize, String> = places.iter().copied().zip(ids.iter().cloned()).collect();
     if !kept.is_empty() {
-        Arc::make_mut(&mut font.scans).extend(ids.into_iter().zip(kept).map(|(id, page)| record(id, page)));
+        let new = places.iter().zip(ids).zip(kept).map(|((at, id), page)| record(id, page, !used.contains(at)));
+        Arc::make_mut(&mut font.scans).extend(new);
     }
     for (glyph, layer, side, page, at) in found {
         if let Some(mut glyph) = font.glyphs.get_mut(&glyph)
@@ -182,6 +217,10 @@ pub fn for_file(font: &Font, written: &Font) -> Option<Font> {
         return None;
     }
     let resting = at_rest(font, &spots);
+    let entry = |page: Page| {
+        let (file, page, Traced { set, work }) = (plain_path(&page.file).to_owned(), page.page, page.traced);
+        Entry { file, page, set, glyphs: BTreeMap::new(), work }
+    };
     let mut pages: Vec<Entry> = Vec::new();
     for ((glyph, layer, side), mut page, at) in spots {
         let image_in = |font: &Font| {
@@ -192,26 +231,26 @@ pub fn for_file(font: &Font, written: &Font) -> Option<Font> {
         // The picture is the scan itself, and lies in the file under another name, with other bytes.
         if was != path && plain_path(&page.file) == was {
             page.file.clone_from(&path);
-            Arc::make_mut(&mut page.work).sum = None;
+            if let Some(work) = &mut page.traced.work {
+                Arc::make_mut(work).sum = None;
+            }
         }
         let picture = Picture { picture: path, master, background: side == LayerSide::Background, at };
-        let file = plain_path(&page.file);
-        let entry = match pages.iter().position(|own| own.page == page.page && own.file == file) {
+        let at = match pages.iter().position(|own| own.page == page.page && own.file == plain_path(&page.file)) {
             Some(own) => own,
             None => {
-                pages.push(Entry { file: file.to_owned(), page: page.page, glyphs: BTreeMap::new(), work: page.work });
+                pages.push(entry(page));
                 pages.len() - 1
             }
         };
-        if let Some(entry) = pages.get_mut(entry) {
+        if let Some(entry) = pages.get_mut(at) {
             let own = entry.glyphs.entry(glyph).or_default();
             if !own.contains(&picture) {
                 own.push(picture);
             }
         }
     }
-    let plain = |page: KeptPage| Entry { file: plain_path(&page.file).to_owned(), page: page.page, glyphs: BTreeMap::new(), work: page.work };
-    pages.extend(resting.into_iter().map(plain));
+    pages.extend(resting.into_iter().map(entry));
     pages.sort_by(|a, b| (&a.file, a.page).cmp(&(&b.file, b.page)));
     let text = serde_json::to_string(&pages).ok()?;
     let mut out = written.clone();
@@ -255,29 +294,37 @@ fn place(image: &Image) -> Option<At> {
 
 /// The page an image lies on, when the font keeps the work on it, and where the letter is on that page.
 pub fn of_image(font: &Font, image: &Image) -> Option<(KeptPage, Option<At>)> {
-    let record = font.scan_of(image)?;
-    let work = Arc::clone(record.work.as_ref()?);
+    let (page, at) = page_of(font.scan_of(image)?, image)?;
+    Some((page.kept()?, at))
+}
+
+/// The page of `image`, which lies on that of `record`, and the place of the letter there.
+fn page_of(record: &ScanPage, image: &Image) -> Option<(Page, Option<At>)> {
+    let traced = Traced { set: record.set.clone(), work: record.work.clone() };
     let path = image.path.as_deref()?;
     Some(match &record.file {
         // A letter that was traced again names the scan itself.
-        Some(file) if plain_path(file) != plain_path(path) => (KeptPage { file: file.clone(), page: record.page.unwrap_or(1), work }, image.at),
-        _ => (KeptPage { file: path.to_owned(), page: image.page.unwrap_or(1), work }, image.at.or_else(|| place(image))),
+        Some(file) if plain_path(file) != plain_path(path) => (Page { file: file.clone(), page: record.page.unwrap_or(1), traced }, image.at),
+        _ => (Page { file: path.to_owned(), page: image.page.unwrap_or(1), traced }, image.at.or_else(|| place(image))),
     })
 }
 
 /// An image on a page: its glyph, the id of its layer, and the side.
 type Spot = (String, String, LayerSide);
 
-/// The images that lie on a page whose work the font keeps.
-fn spots(font: &Font) -> Vec<(Spot, KeptPage, Option<At>)> {
-    if font.scans.iter().all(|page| page.work.is_none()) {
+/// The images that lie on a page Trace Pages knows.
+fn spots(font: &Font) -> Vec<(Spot, Page, Option<At>)> {
+    let traced = font.scans.iter().filter(|page| page.work.is_some() || page.set.is_some());
+    let records: HashMap<&str, &ScanPage> = traced.map(|page| (page.id.as_str(), page)).collect();
+    if records.is_empty() {
         return Vec::new();
     }
     let mut out = Vec::new();
     for glyph in font.glyphs.iter() {
         for layer in glyph.layers.iter().filter(|layer| !layer.exports_image()) {
             for (side, image) in SIDES.into_iter().filter_map(|side| Some((side, layer.image_on(side)?))) {
-                if let Some((page, at)) = of_image(font, image) {
+                let record = image.scan.as_deref().and_then(|id| records.get(id));
+                if let Some((page, at)) = record.and_then(|record| page_of(record, image)) {
                     out.push(((glyph.name.clone(), layer.id.clone(), side), page, at));
                 }
             }
@@ -286,42 +333,43 @@ fn spots(font: &Font) -> Vec<(Spot, KeptPage, Option<At>)> {
     out
 }
 
-/// The pages without a letter whose work the font keeps, since they were read together with one of `spots`.
-fn at_rest(font: &Font, spots: &[(Spot, KeptPage, Option<At>)]) -> Vec<KeptPage> {
-    let sets: HashSet<&str> = spots.iter().filter_map(|(_, page, _)| page.work.set.as_deref()).collect();
-    let mut out: Vec<KeptPage> = Vec::new();
-    for page in font.pages_at_rest() {
-        let (Some(file), Some(work)) = (&page.file, &page.work) else { continue };
-        let page = KeptPage { file: file.clone(), page: page.page.unwrap_or(1), work: Arc::clone(work) };
-        let is_there = spots.iter().map(|(_, own, _)| own).chain(&out).any(|own| own.is_same(&page));
-        if !is_there && page.work.set.as_deref().is_some_and(|set| sets.contains(set)) {
+/// The pages at rest with work that were read together with one of `spots`.
+fn at_rest(font: &Font, spots: &[(Spot, Page, Option<At>)]) -> Vec<Page> {
+    let sets: HashSet<&str> = spots.iter().filter_map(|(_, page, _)| page.traced.set.as_deref()).collect();
+    let mut there: HashSet<PageOf> = spots.iter().map(|(_, page, _)| page.at()).collect();
+    let mut out: Vec<Page> = Vec::new();
+    for page in font.pages_at_rest().filter(|page| page.work.is_some() && page.set.as_deref().is_some_and(|set| sets.contains(set))) {
+        let Some(file) = page.file.clone() else { continue };
+        let page = Page { file, page: page.page.unwrap_or(1), traced: Traced { set: page.set.clone(), work: page.work.clone() } };
+        if there.insert(page.at()) {
             out.push(page);
         }
     }
     out
 }
 
-/// Every page whose work the font keeps, with the names of the glyphs on it. A page without one has none.
+/// Every page whose work the font keeps, with the names of the glyphs on it. A page at rest has none.
 pub fn all(font: &Font) -> Vec<(KeptPage, Vec<String>)> {
-    let mut out: Vec<(KeptPage, Vec<String>)> = Vec::new();
+    let mut out: Vec<(Page, Vec<String>)> = Vec::new();
+    let mut places: HashMap<PageOf, usize> = HashMap::new();
     let spots = spots(font);
     let resting = at_rest(font, &spots);
     for ((glyph, ..), page, _) in spots {
-        match out.iter_mut().find(|(own, _)| own.is_same(&page)) {
+        let at = *places.entry(page.at()).or_insert(out.len());
+        match out.get_mut(at) {
             Some((_, glyphs)) if glyphs.last() == Some(&glyph) => {}
             Some((_, glyphs)) => glyphs.push(glyph),
             None => out.push((page, vec![glyph])),
         }
     }
     out.extend(resting.into_iter().map(|page| (page, Vec::new())));
-    out
+    out.into_iter().filter_map(|(page, glyphs)| Some((page.kept()?, glyphs))).collect()
 }
 
 /// What [`mark`] puts into the font once it has its finished pictures.
 pub struct Gathered {
-    spots: Vec<(Spot, KeptPage, Option<At>)>,
-    /// The pages without a letter.
-    resting: Vec<KeptPage>,
+    spots: Vec<(Spot, Page, Option<At>)>,
+    resting: Vec<Page>,
 }
 
 /// Notes which images lie on which pages, before finished pictures take their place.
@@ -364,62 +412,90 @@ pub fn mark(font: &mut Font, gathered: Gathered) {
     if gathered.spots.is_empty() {
         return;
     }
-    let mut pages: BTreeMap<(String, u32), Arc<PageWork>> = BTreeMap::new();
-    for page in gathered.spots.iter().map(|(_, page, _)| page).chain(&gathered.resting) {
-        pages.entry((plain_path(&page.file).to_owned(), page.page)).or_insert_with(|| Arc::clone(&page.work));
+    let mut pages: BTreeMap<PageOf, (Traced, bool)> = BTreeMap::new();
+    let on_images = gathered.spots.iter().map(|(_, page, _)| (page, false));
+    for (page, resting) in on_images.chain(gathered.resting.iter().map(|page| (page, true))) {
+        pages.entry(page.at()).or_insert_with(|| (page.traced.clone(), resting));
     }
-    let pages: Vec<KeptPage> = pages.into_iter().map(|((file, page), work)| KeptPage { file, page, work }).collect();
+    let (pages, resting): (Vec<Page>, Vec<bool>) =
+        pages.into_iter().map(|((file, page), (traced, resting))| (Page { file, page, traced }, resting)).unzip();
     let ids = ids_of(&pages, HashSet::new());
-    let of: HashMap<(String, u32), String> = pages.iter().zip(&ids).map(|(page, id)| ((page.file.clone(), page.page), id.clone())).collect();
+    let of: HashMap<PageOf, String> = pages.iter().zip(&ids).map(|(page, id)| (page.at(), id.clone())).collect();
     for ((glyph, layer, side), page, at) in gathered.spots {
         if let Some(mut glyph) = font.glyphs.get_mut(&glyph)
             && let Some(image) = glyph.layers.iter_mut().find(|own| own.id == layer).and_then(|layer| layer.image_on_mut(side))
         {
-            (image.scan, image.at) = (of.get(&(plain_path(&page.file).to_owned(), page.page)).cloned(), at);
+            (image.scan, image.at) = (of.get(&page.at()).cloned(), at);
         }
     }
-    font.scans = Arc::new(ids.into_iter().zip(pages).map(|(id, page)| record(id, page)).collect());
+    font.scans = Arc::new(ids.into_iter().zip(pages).zip(resting).map(|((id, page), resting)| record(id, page, resting)).collect());
 }
 
-/// Gives `font` the work that the file of a document, `disk`, has on pages where `base`, the file as it was read before, has another or
-/// none. The adjustments and masks of `font` stay.
-pub fn take_work(font: &mut Font, disk: &Font, base: &Font) {
-    let before = all(base);
-    let mut news = false;
-    for (page, _) in all(disk) {
-        if before.iter().any(|(own, _)| own.is_same(&page) && own.work == page.work) {
-            continue;
-        }
-        news = true;
-        if font.set_work(&page.file, page.page, &page.work) {
-            continue;
-        }
-        // One with letters comes with them.
-        let rests = |own: &&ScanPage| own.file.as_deref().map(plain_path) == Some(plain_path(&page.file)) && own.page.unwrap_or(1) == page.page;
-        if let Some(own) = disk.pages_at_rest().into_iter().find(rests).filter(|own| font.scans.iter().all(|there| there.id != own.id)) {
-            Arc::make_mut(&mut font.scans).push(own.clone());
-        }
+/// After `next` was put together from `cur`, the font of a document, and `disk`, its file, which both come from `base`: gives each page the
+/// work on it that changed since. That of the file counts where both did. Where the file has none any more it is gone here too, unless it
+/// was changed here; what stays so is told. The adjustments and masks of `next` stay.
+pub fn merge_work(next: &mut Font, cur: &Font, disk: &Font, base: &Font) -> Vec<String> {
+    let [own, theirs, before] = [cur, disk, base].map(Font::traced);
+    let mut stays = Vec::new();
+    let mut want: HashMap<PageOf, Traced> = HashMap::new();
+    for at in own.keys().chain(theirs.keys()).chain(before.keys()).collect::<HashSet<_>>() {
+        // One that lost its letters here comes back with those of the file.
+        let own = own.get(at).or_else(|| theirs.get(at)).cloned().unwrap_or_default();
+        let [theirs, before] = [&theirs, &before].map(|all| all.get(at).cloned().unwrap_or_default());
+        let now = if theirs == before || own == theirs {
+            own
+        } else if theirs.work.is_some() {
+            theirs
+        } else if own == before || own.work.is_none() {
+            Traced { set: theirs.set.or(own.set), work: None }
+        } else {
+            stays.push(at.clone());
+            own
+        };
+        want.insert(at.clone(), now);
     }
-    if news {
-        font.drop_unused_scans();
+    if want.is_empty() {
+        return Vec::new();
+    }
+    next.set_traced(&want);
+    bring_resting(next, disk);
+    bring_resting(next, cur);
+    next.set_traced(&want);
+    if next.pages_at_rest().any(|page| page.work.is_none()) {
+        Arc::make_mut(&mut next.scans).retain(|page| !page.resting || page.work.is_some());
+    }
+    next.drop_unused_scans();
+    stays.sort();
+    let name = |(file, page): PageOf| if page > 1 { format!("{file} (page {page})") } else { file };
+    stays
+        .into_iter()
+        .map(|at| format!("the work in Trace Pages on {} is gone from the file, and stays here, where it was changed", name(at)))
+        .collect()
+}
+
+/// [`Font::take_resting`], with the scans that `from` holds itself.
+pub fn bring_resting(font: &mut Font, from: &Font) {
+    for at in font.take_resting(from) {
+        let Some(file) = font.scans.get(at).and_then(|page| page.file.clone()) else { continue };
+        let Some(bytes) = from.files.0.get(&file).filter(|_| file.starts_with(crate::links::PACKED)) else { continue };
+        let held = crate::links::hold(font, &file, bytes);
+        if held != file
+            && let Some(page) = Arc::make_mut(&mut font.scans).get_mut(at)
+        {
+            page.file = Some(held);
+        }
     }
 }
 
-/// After the images of the file `old` were pointed at `new`: the records that name it go along.
-pub fn follow_link(font: &mut Font, old: &str, new: &str) {
-    rewrite_paths(font, |file| (plain_path(file) == plain_path(old)).then(|| new.to_owned()));
+/// After the images of `link` were pointed at the file `new`: the records that name it go along.
+pub fn follow_link(font: &mut Font, link: &crate::links::Link, new: &str) {
+    rewrite_files(font, |file| link.records.iter().any(|own| own == file).then(|| new.to_owned()));
 }
 
 impl Session {
-    /// The pages of `font`, the one of the active document, for a clipboard: those with the ids `on`, and the ones without a letter that
-    /// were read together with them. Their scans are told by whole paths.
+    /// The pages of `font`, the one of the active document, with the ids `on`, for a clipboard. Their scans are told by whole paths.
     pub fn copied_scans(&self, font: &Font, on: &HashSet<&str>) -> Vec<ScanPage> {
-        let set = |page: &ScanPage| page.work.as_ref().and_then(|work| work.set.clone());
         let mut out: Vec<ScanPage> = font.scans.iter().filter(|page| on.contains(page.id.as_str())).cloned().collect();
-        let sets: HashSet<String> = out.iter().filter_map(set).collect();
-        let together =
-            font.pages_at_rest().into_iter().filter(|page| !on.contains(page.id.as_str()) && set(page).is_some_and(|set| sets.contains(&set)));
-        out.extend(together.cloned());
         for page in &mut out {
             if let Some(full) = page.file.as_deref().and_then(|file| self.whole_path(file)) {
                 page.file = Some(full);
@@ -428,18 +504,57 @@ impl Session {
         out
     }
 
-    /// Before the copied `layers` come into the font of the active document: tells the scans of their `pages` ([`Session::copied_scans`]) as
-    /// it does, and gives those an id of their own whose id another page has here.
-    pub fn bring_scans<'l>(&self, pages: &mut [ScanPage], layers: impl Iterator<Item = &'l mut glyphcraft_model::Layer>) {
+    /// The whole paths of the images of copied `layers` that are files on disk, by the paths they have in the active document.
+    pub fn copied_paths<'l>(&self, layers: impl Iterator<Item = &'l glyphcraft_model::Layer>) -> BTreeMap<String, String> {
+        let store = self.assets();
+        let mut out = BTreeMap::new();
+        for layer in layers {
+            for path in crate::assets::images_of(layer).into_iter().filter_map(|image| image.path.as_deref()) {
+                // One that lies in the font goes another way ([`Session::bring_packed`], [`crate::image_carry`]).
+                if !out.contains_key(path)
+                    && !crate::links::is_inside(&store.on_layer(&layer.master, path))
+                    && let Some(full) = self.whole_path(path)
+                {
+                    out.insert(path.to_owned(), full);
+                }
+            }
+        }
+        out
+    }
+
+    /// Before the copied `layers` come into the font of the active document: tells their files on disk, `paths`
+    /// ([`Session::copied_paths`]), and those of their `pages` ([`Session::copied_scans`]) as it does, and gives those pages an id of
+    /// their own whose id another page has here.
+    pub fn bring_scans<'l>(
+        &self,
+        pages: &mut [ScanPage],
+        paths: &BTreeMap<String, String>,
+        layers: impl Iterator<Item = &'l mut glyphcraft_model::Layer>,
+    ) {
         let Ok(font) = self.font() else { return };
+        let mut layers: Vec<&mut glyphcraft_model::Layer> = layers.collect();
+        // As the font names them already.
+        let here: HashMap<String, &str> = if paths.is_empty() && pages.iter().all(|page| page.file.is_none()) {
+            HashMap::new()
+        } else {
+            crate::links::named_files(font).into_iter().filter_map(|own| Some((self.whole_path(own)?, own))).collect()
+        };
+        let tell = |full: &str| here.get(full).map(|own| (*own).to_owned()).or_else(|| self.stored_image_path(full));
+        for image in layers.iter_mut().flat_map(|layer| crate::assets::images_mut(layer)) {
+            let Some((path, full)) = image.path.as_ref().and_then(|path| Some((path, paths.get(path)?))) else { continue };
+            if self.whole_path(path).as_ref() != Some(full)
+                && let Some(told) = tell(full)
+            {
+                image.path = Some(told);
+            }
+        }
         for page in pages.iter_mut() {
-            let Some(file) = page.file.clone().filter(|file| !file.starts_with(crate::links::PACKED)) else { continue };
-            let here = font.scans.iter().filter_map(|own| own.file.as_ref()).find(|own| self.whole_path(own).is_some_and(|own| own == file));
-            if let Some(told) = here.cloned().or_else(|| self.stored_image_path(&file)) {
+            let file = page.file.as_deref().filter(|file| !file.starts_with(crate::links::PACKED));
+            if let Some(told) = file.and_then(tell) {
                 page.file = Some(plain_path(&told).to_owned());
             }
         }
-        font.part_scans(pages, layers);
+        font.part_scans(pages, layers.into_iter());
     }
 
     /// The absolute path of a scan on disk that the active document names.
@@ -451,10 +566,15 @@ impl Session {
     }
 }
 
-/// Gives the scans that records name the paths `rewrite` makes of them; `None` keeps one. Returns how many changed.
+/// Gives the scans on disk that records name the paths `rewrite` makes of them; `None` keeps one. Returns how many changed.
 pub(crate) fn rewrite_paths(font: &mut Font, rewrite: impl Fn(&str) -> Option<String>) -> usize {
+    rewrite_files(font, |file| if file.starts_with(crate::links::PACKED) { None } else { rewrite(file) })
+}
+
+/// [`rewrite_paths`] for those the font holds too.
+pub fn rewrite_files(font: &mut Font, rewrite: impl Fn(&str) -> Option<String>) -> usize {
     let new = |page: &ScanPage| {
-        let file = page.file.as_deref().filter(|file| !file.starts_with(crate::links::PACKED))?;
+        let file = page.file.as_deref()?;
         rewrite(file).map(|new| plain_path(&new).to_owned()).filter(|new| new != file)
     };
     let changed: Vec<(usize, String)> = font.scans.iter().enumerate().filter_map(|(at, page)| Some((at, new(page)?))).collect();

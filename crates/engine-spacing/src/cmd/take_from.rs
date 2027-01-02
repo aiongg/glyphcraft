@@ -67,7 +67,7 @@ fn for_document(then: Arc<Font>, from: &ImageBase, into: &crate::DocState) -> Ar
     let mut out = copy.unwrap_or_else(|| Font::clone(&then));
     carry_image_paths(&mut out, from, &ImageBase::of(into));
     super::paste_scale::keep_masks(&mut out, &into.font);
-    Arc::new(out.scans_apart(&into.font).unwrap_or(out))
+    Arc::new(out.scans_apart(&into.font, None).unwrap_or(out))
 }
 
 /// The other font, its axes numbered as in the document, and whether it is the document's own at another time.

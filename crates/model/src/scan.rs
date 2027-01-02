@@ -11,6 +11,9 @@
 //!
 //! Whoever moves an image goes through [`Image::place`], which takes its mask along.
 
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
 use glyphcraft_geom::{Affine, BezPath, Point, Shape as _};
 use serde::{Deserialize, Serialize};
 
@@ -136,7 +139,7 @@ impl Mask {
 pub struct ScanPage {
     pub id: String,
     /// The scan, told as the paths of images are, where the images on this page are finished pictures of it, or where no image lies on it
-    /// ([`Font::drop_unused_scans`]). Else they name it.
+    /// ([`ScanPage::resting`]). Else they name it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     /// The page of a PDF that `file` is, from 1; the first one where there is none.
@@ -145,30 +148,46 @@ pub struct ScanPage {
     /// The first one applied comes first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adjustments: Vec<Adjustment>,
+    /// The same on all pages that were read together in Trace Pages: their letters have common averages, and they are opened together.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::page_work::lenient_set")]
+    pub set: Option<String>,
+    /// No image lay on it when its work came into the font. It stays while an image lies on another page of its `set`
+    /// ([`Font::drop_unused_scans`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resting: bool,
     /// What was done with it in Trace Pages.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::page_work::lenient")]
-    pub work: Option<std::sync::Arc<crate::PageWork>>,
+    pub work: Option<Arc<crate::PageWork>>,
+}
+
+/// A page of a scan: its file as [`plain_path`] tells it, and its number from 1.
+pub type PageOf = (String, u32);
+
+/// What Trace Pages keeps of a page, the same in every record of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Traced {
+    pub set: Option<String>,
+    pub work: Option<Arc<crate::PageWork>>,
 }
 
 impl ScanPage {
     /// Whether it says nothing of its page.
     pub fn is_empty(&self) -> bool {
-        self.adjustments.is_empty() && self.work.is_none()
+        self.adjustments.is_empty() && self.work.is_none() && self.set.is_none()
     }
 
     pub fn adjustment(&self, id: u32) -> Option<&Adjustment> {
         self.adjustments.iter().find(|one| one.id == id)
     }
 
-    /// Whether both name their scan, and not the same page of the same one.
-    fn is_of_another(&self, other: &ScanPage) -> bool {
-        let (Some(own), Some(file)) = (&self.file, &other.file) else { return false };
-        plain_path(own) != plain_path(file) || self.page.unwrap_or(1) != other.page.unwrap_or(1)
+    /// The page that `file` and `page` name.
+    fn named_page(&self) -> Option<PageOf> {
+        Some((plain_path(self.file.as_deref()?).to_owned(), self.page.unwrap_or(1)))
     }
 
-    /// The label of the pages it was read together with.
-    fn set(&self) -> Option<&str> {
-        self.work.as_ref().filter(|work| !work.damaged)?.set.as_deref()
+    /// What Trace Pages keeps of it, when that is not damaged.
+    fn traced(&self) -> Traced {
+        Traced { set: self.set.clone(), work: self.work.clone().filter(|work| !work.damaged) }
     }
 
     /// An id none of the adjustments has.
@@ -297,6 +316,11 @@ impl Image {
         })
     }
 
+    /// The page it shows.
+    fn page_of(&self) -> Option<PageOf> {
+        Some((plain_path(self.path.as_deref()?).to_owned(), self.page.unwrap_or(1)))
+    }
+
     /// Whether the image shows the same page of the same file.
     pub fn same_page(&self, other: &Image) -> bool {
         self.path.is_some() && self.path == other.path && self.page.unwrap_or(1) == other.page.unwrap_or(1)
@@ -398,14 +422,26 @@ impl Font {
         }
     }
 
-    /// The ids that those of `from`, pages of another font, need here, where a page of another scan has theirs: that of the record this
-    /// font has of their page, else a free one.
-    fn ids_apart(&self, from: &[ScanPage]) -> std::collections::HashMap<String, String> {
-        let clashes = |page: &&ScanPage| self.scans.iter().any(|own| own.id == page.id && own.is_of_another(page));
-        let mut taken: std::collections::HashSet<String> = self.scans.iter().chain(from).map(|page| page.id.clone()).collect();
-        let mut out = std::collections::HashMap::new();
-        for page in from.iter().filter(clashes) {
-            let known = self.scans.iter().find(|own| own.file.is_some() && !own.is_of_another(page)).map(|own| own.id.clone());
+    /// The ids that the records `from` of another font need here, where a record of another page has theirs: that of the one this font has
+    /// of their page with the same adjustments, else a free one. `of` are the pages of `from`. One that `base`, the font both come from,
+    /// has under the same id is the same record.
+    fn ids_apart(&self, from: &[ScanPage], of: &[Option<PageOf>], base: Option<&Font>) -> HashMap<String, String> {
+        let own = self.scanned();
+        let own: Vec<(&ScanPage, &Option<PageOf>)> = self.scans.iter().zip(&own).collect();
+        let before = base.map(Font::scanned).unwrap_or_default();
+        let before: HashMap<&str, &PageOf> =
+            base.iter().flat_map(|base| base.scans.iter()).zip(&before).filter_map(|(page, at)| Some((page.id.as_str(), at.as_ref()?))).collect();
+        let mut taken: HashSet<String> = self.scans.iter().chain(from).map(|page| page.id.clone()).collect();
+        let mut out = HashMap::new();
+        for (page, at) in from.iter().zip(of) {
+            let Some(at) = at else { continue };
+            let clashes = own.iter().any(|(one, there)| one.id == page.id && there.as_ref().is_some_and(|there| there != at));
+            if !clashes || before.get(page.id.as_str()) == Some(&at) {
+                continue;
+            }
+            // A finished picture has its adjustments in it, and is on no page of the scan itself.
+            let alike = |one: &ScanPage| one.adjustments == page.adjustments && (one.resting || one.file.is_some() == page.file.is_some());
+            let known = own.iter().find(|(one, there)| there.as_ref() == Some(at) && alike(one)).map(|(one, _)| one.id.clone());
             let id = known.or_else(|| (2..).map(|n| format!("{}-{n}", page.id)).find(|id| !taken.contains(id))).unwrap_or_default();
             taken.insert(id.clone());
             out.insert(page.id.clone(), id);
@@ -413,35 +449,39 @@ impl Font {
         out
     }
 
-    /// Before `layers` of another font come in, whose pages are `pages`: gives those pages ids of their own where this font has a page of
-    /// another scan under theirs, and the images on them with it. The scans of `pages` are told as this font tells its own.
+    /// Before `layers` of another font come in, whose pages are `pages`: gives those pages ids of their own where this font has another
+    /// page under theirs, and the images on them with it. The scans of both are told as this font tells its own.
     pub fn part_scans<'l>(&self, pages: &mut [ScanPage], layers: impl Iterator<Item = &'l mut Layer>) {
-        let ids = self.ids_apart(pages);
-        if ids.is_empty() {
-            return;
-        }
+        let mut images: Vec<&mut Image> = layers.flat_map(Layer::images_mut).filter(|image| image.scan.is_some()).collect();
+        let on = |page: &ScanPage| images.iter().filter(|image| image.scan.as_ref() == Some(&page.id)).find_map(|image| image.page_of());
+        let of: Vec<Option<PageOf>> = pages.iter().map(|page| page.named_page().or_else(|| on(page))).collect();
+        let ids = self.ids_apart(pages, &of, None);
         for page in pages {
             if let Some(id) = ids.get(&page.id) {
                 page.id = id.clone();
             }
         }
-        for image in layers.flat_map(Layer::images_mut) {
+        for image in &mut images {
             if let Some(id) = image.scan.as_ref().and_then(|scan| ids.get(scan)) {
                 image.scan = Some(id.clone());
             }
         }
     }
 
-    /// This font with [`Font::part_scans`] done for `into`, which takes glyphs of it. `None` where nothing changes.
-    pub fn scans_apart(&self, into: &Font) -> Option<Font> {
-        let ids = into.ids_apart(&self.scans);
+    /// This font with [`Font::part_scans`] done for `into`, which takes glyphs of it. `None` where nothing changes. `base` is the font both
+    /// come from, where there is one.
+    pub fn scans_apart(&self, into: &Font, base: Option<&Font>) -> Option<Font> {
+        if self.scans.is_empty() || into.scans.is_empty() {
+            return None;
+        }
+        let ids = into.ids_apart(&self.scans, &self.scanned(), base);
         if ids.is_empty() {
             return None;
         }
         let mut out = self.clone();
         let named = |glyph: &crate::Glyph| images(glyph).any(|(.., image)| image.scan.as_ref().is_some_and(|scan| ids.contains_key(scan)));
         let names: Vec<String> = self.glyphs.iter().filter(|glyph| named(glyph)).map(|glyph| glyph.name.clone()).collect();
-        for page in std::sync::Arc::make_mut(&mut out.scans) {
+        for page in Arc::make_mut(&mut out.scans) {
             if let Some(id) = ids.get(&page.id) {
                 page.id = id.clone();
             }
@@ -457,24 +497,21 @@ impl Font {
         Some(out)
     }
 
-    /// The records with work that no image lies on.
-    pub fn pages_at_rest(&self) -> Vec<&ScanPage> {
-        let rests = |page: &&ScanPage| page.file.is_some() && page.work.is_some();
-        if !self.scans.iter().any(|page| rests(&page)) {
-            return Vec::new();
+    /// The pages images lie on, by the ids of their records, each with the scan its first image names.
+    fn on_images(&self) -> HashMap<&str, Option<(&str, u32)>> {
+        let mut out: HashMap<&str, Option<(&str, u32)>> = HashMap::new();
+        for (.., image) in self.glyphs.iter().flat_map(|glyph| images(glyph)) {
+            let Some(id) = image.scan.as_deref() else { continue };
+            let at = image.path.as_deref().map(|path| (path, image.page.unwrap_or(1)));
+            let own = out.entry(id).or_insert(at);
+            *own = own.or(at);
         }
-        let used = self.used_scans();
-        self.scans.iter().filter(rests).filter(|page| !used.contains(page.id.as_str())).collect()
+        out
     }
 
-    /// The ids of pages that images name.
-    fn used_scans(&self) -> std::collections::HashSet<&str> {
-        self.glyphs.iter().flat_map(|glyph| images(glyph)).filter_map(|(.., image)| image.scan.as_deref()).collect()
-    }
-
-    /// After glyphs of another font came in, whose pages are `from`: takes the pages their images lie on, and those at rest that were read
-    /// together with them. A page this font has already stays as it is here, and an image whose page neither has lies on none. Where the
-    /// same id can be another page there, [`Font::part_scans`] comes first.
+    /// After glyphs of another font came in, whose pages are `from`: takes the pages their images lie on. A page this font has already stays
+    /// as it is here, and an image whose page neither has lies on none. Where the same id can be another page there, [`Font::part_scans`]
+    /// comes first.
     pub fn take_scans(&mut self, from: &[ScanPage]) {
         let sides = [LayerSide::Foreground, LayerSide::Background];
         let of = |glyph: &crate::Glyph, known: &[ScanPage]| -> Vec<String> {
@@ -488,19 +525,8 @@ impl Font {
         let mut pages = Vec::clone(&self.scans);
         for id in &missing {
             let page = from.iter().find(|page| page.id == *id).cloned();
-            let page = page.map(|page| ScanPage { work: page.work.filter(|work| !work.damaged), ..page });
+            let page = page.map(|page| ScanPage { work: page.work.filter(|work| !work.damaged), resting: false, ..page });
             pages.extend(page.filter(|page| !page.is_empty()));
-        }
-        let sets: std::collections::HashSet<String> = pages.iter().skip(self.scans.len()).filter_map(ScanPage::set).map(str::to_owned).collect();
-        if !sets.is_empty() {
-            let own: std::collections::HashSet<(String, u32)> = self.scanned().into_iter().flatten().collect();
-            for page in from.iter().filter(|page| page.set().is_some_and(|set| sets.contains(set))) {
-                let Some(file) = page.file.as_deref() else { continue };
-                let is_there = |one: &ScanPage| one.id == page.id || (one.file.is_some() && !one.is_of_another(page));
-                if !pages.iter().any(is_there) && !own.contains(&(plain_path(file).to_owned(), page.page.unwrap_or(1))) {
-                    pages.push(page.clone());
-                }
-            }
         }
         let lost: Vec<String> = self.glyphs.iter().filter(|glyph| !of(glyph, &pages).is_empty()).map(|glyph| glyph.name.clone()).collect();
         for name in lost {
@@ -512,66 +538,98 @@ impl Font {
             }
         }
         if pages.len() != self.scans.len() {
-            self.scans = std::sync::Arc::new(pages);
+            self.scans = Arc::new(pages);
             self.share_work();
         }
     }
 
-    /// The file and the page each record of [`Font::scans`] is of. `None` for one that names no file and has no image.
-    fn scanned(&self) -> Vec<Option<(String, u32)>> {
-        let mut of: std::collections::HashMap<&str, (&str, u32)> = std::collections::HashMap::new();
-        for (.., image) in self.glyphs.iter().flat_map(|glyph| images(glyph)) {
-            if let (Some(id), Some(path)) = (image.scan.as_deref(), image.path.as_deref()) {
-                of.entry(id).or_insert((path, image.page.unwrap_or(1)));
+    /// The pages without an image that the font keeps for their work. That is absent where its file cannot be read.
+    pub fn pages_at_rest(&self) -> impl Iterator<Item = &ScanPage> {
+        self.scans.iter().filter(|page| page.resting && page.file.is_some())
+    }
+
+    /// Takes the pages at rest of `from`, another state of this font, that were read together with one an image lies on here, and that
+    /// this font has no record of. Gives the places of their records.
+    pub fn take_resting(&mut self, from: &Font) -> std::ops::Range<usize> {
+        let end = self.scans.len();
+        if from.pages_at_rest().next().is_none() {
+            return end..end;
+        }
+        let used = self.on_images();
+        let sets: HashSet<&str> =
+            self.scans.iter().filter(|page| used.contains_key(page.id.as_str())).filter_map(|page| page.set.as_deref()).collect();
+        let mut there: HashSet<PageOf> = self.scanned().into_iter().flatten().collect();
+        let mut taken: HashSet<String> = self.scans.iter().map(|page| page.id.clone()).collect();
+        let mut new = Vec::new();
+        for page in from.pages_at_rest().filter(|page| page.set.as_deref().is_some_and(|set| sets.contains(set))) {
+            if page.named_page().is_some_and(|at| there.insert(at)) {
+                let ids = std::iter::once(page.id.clone()).chain((2..).map(|n| format!("{}-{n}", page.id)));
+                let id = ids.into_iter().find(|id| !taken.contains(id)).unwrap_or_default();
+                taken.insert(id.clone());
+                new.push(ScanPage { id, ..page.clone() });
             }
         }
-        let mut out = Vec::with_capacity(self.scans.len());
-        for page in self.scans.iter() {
-            let at = match &page.file {
-                Some(file) => Some((file.as_str(), page.page.unwrap_or(1))),
-                None => of.get(page.id.as_str()).copied(),
-            };
-            out.push(at.map(|(file, page)| (plain_path(file).to_owned(), page)));
+        if !new.is_empty() {
+            Arc::make_mut(&mut self.scans).extend(new);
+        }
+        end..self.scans.len()
+    }
+
+    /// The page each record of [`Font::scans`] is of. `None` for one that names no file and has no image.
+    pub fn scanned(&self) -> Vec<Option<PageOf>> {
+        if self.scans.is_empty() {
+            return Vec::new();
+        }
+        let of = self.on_images();
+        let on = |page: &ScanPage| of.get(page.id.as_str()).copied().flatten().map(|(file, page)| (plain_path(file).to_owned(), page));
+        self.scans.iter().map(|page| page.named_page().or_else(|| on(page))).collect()
+    }
+
+    /// What Trace Pages keeps of each page.
+    pub fn traced(&self) -> HashMap<PageOf, Traced> {
+        let mut out: HashMap<PageOf, Traced> = HashMap::new();
+        for (page, at) in self.scans.iter().zip(self.scanned()) {
+            if let Some(at) = at.filter(|_| page.set.is_some() || page.work.is_some()) {
+                let (own, now) = (out.entry(at).or_default(), page.traced());
+                (own.set, own.work) = (own.set.take().or(now.set), own.work.take().or(now.work));
+            }
         }
         out
     }
 
-    /// Has all records of one page hold the same work: that of the first one that has some.
+    /// Has all records of one page hold the same work and the same set: those of the first one that has some.
     pub fn share_work(&mut self) {
-        if self.scans.len() < 2 || self.scans.iter().all(|page| page.work.is_none()) {
-            return;
+        if self.scans.len() > 1 && self.scans.iter().any(|page| page.set.is_some() || page.work.is_some()) {
+            self.set_traced(&self.traced());
         }
+    }
+
+    /// Gives every record of each of the pages `all` what is there for it. Returns the pages the font has no record of.
+    pub fn set_traced(&mut self, all: &HashMap<PageOf, Traced>) -> Vec<PageOf> {
         let of = self.scanned();
-        let mut first = std::collections::HashMap::new();
-        for (page, at) in self.scans.iter().zip(&of) {
-            if let (Some(at), Some(work)) = (at, &page.work) {
-                first.entry(at).or_insert_with(|| std::sync::Arc::clone(work));
+        let same = |page: &ScanPage, now: &Traced| {
+            page.set == now.set
+                && match (&page.work, &now.work) {
+                    (Some(own), Some(work)) => Arc::ptr_eq(own, work),
+                    (own, work) => own.is_none() && work.is_none(),
+                }
+        };
+        let now = |at: &Option<PageOf>| at.as_ref().and_then(|at| all.get(at));
+        let news: Vec<(usize, &Traced)> = (self.scans.iter().zip(&of).enumerate())
+            .filter_map(|(n, (page, at))| now(at).filter(|now| !same(page, now)).map(|now| (n, now)))
+            .collect();
+        if !news.is_empty() {
+            let pages = Arc::make_mut(&mut self.scans);
+            for (n, now) in news {
+                if let Some(page) = pages.get_mut(n) {
+                    (page.set, page.work) = (now.set.clone(), now.work.clone());
+                }
             }
         }
-        let works: Vec<_> = of.iter().map(|at| first.get(at.as_ref()?).cloned()).collect();
-        self.set_works(works);
-    }
-
-    /// Gives every record of the page `page` of `file` this work. False where the font has none.
-    pub fn set_work(&mut self, file: &str, page: u32, work: &std::sync::Arc<crate::PageWork>) -> bool {
-        let here = |at: &Option<(String, u32)>| at.as_ref().is_some_and(|(own, number)| own == plain_path(file) && *number == page);
-        let works: Vec<_> = self.scanned().iter().map(|at| here(at).then(|| std::sync::Arc::clone(work))).collect();
-        let any = works.iter().any(Option::is_some);
-        self.set_works(works);
-        any
-    }
-
-    /// Puts each work into the record at its place; `None` leaves that one as it is.
-    fn set_works(&mut self, works: Vec<Option<std::sync::Arc<crate::PageWork>>>) {
-        let new = |page: &ScanPage, work: &Option<std::sync::Arc<crate::PageWork>>| match (work, &page.work) {
-            (Some(work), Some(own)) => !std::sync::Arc::ptr_eq(work, own),
-            (work, None) => work.is_some(),
-            (None, _) => false,
-        };
-        if self.scans.iter().zip(&works).any(|(page, work)| new(page, work)) {
-            let pages = std::sync::Arc::make_mut(&mut self.scans).iter_mut().zip(works);
-            pages.filter(|(_, work)| work.is_some()).for_each(|(page, work)| page.work = work);
-        }
+        let there: HashSet<&PageOf> = of.iter().flatten().collect();
+        let mut missing: Vec<PageOf> = all.keys().filter(|at| !there.contains(at)).cloned().collect();
+        missing.sort();
+        missing
     }
 
     /// Has every image of the glyphs an edit changed hold what one of its layer can; `before` is the font it was made from.
@@ -583,15 +641,14 @@ impl Font {
     /// | has values of its own | it keeps those for an adjustment of its page with the same id and of the same kind |
     /// | lies on a page without adjustments | it lies on none |
     ///
-    /// A page that lost its last image is forgotten, unless it was read together with one that has an image ([`Font::drop_unused_scans`]).
+    /// A page that lost its last image is forgotten ([`Font::drop_unused_scans`]).
     pub fn settle_scans(&mut self, before: &Font) -> Result<(), String> {
         let there = |page: &ScanPage, one: &Adjustment| {
             let now = self.scans.iter().find(|now| now.id == page.id);
             now.and_then(|now| now.adjustment(one.id)).is_some_and(|now| now.kind.same_kind(&one.kind))
         };
         // An adjustment that is gone can have values in glyphs the edit left alone.
-        let all = !std::sync::Arc::ptr_eq(&self.scans, &before.scans)
-            && before.scans.iter().any(|page| page.adjustments.iter().any(|one| !there(page, one)));
+        let all = !Arc::ptr_eq(&self.scans, &before.scans) && before.scans.iter().any(|page| page.adjustments.iter().any(|one| !there(page, one)));
         let pages = |glyph: &crate::Glyph| -> Vec<String> { images(glyph).filter_map(|(.., image)| image.scan.clone()).collect() };
         let mut settled = Vec::new();
         let mut settle = |glyph: &crate::Glyph| -> Result<(), String> {
@@ -601,11 +658,14 @@ impl Font {
             }
             Ok(())
         };
+        let resting: HashSet<&str> = self.scans.iter().filter(|page| page.resting).map(|page| page.id.as_str()).collect();
+        // Whether a page lost an image, or one at rest got one.
         let mut left = false;
         for (glyph, was) in self.glyphs.changed_since(&before.glyphs) {
-            if let Some(was) = was.filter(|_| !self.scans.is_empty()) {
+            if !self.scans.is_empty() {
                 let now = pages(glyph);
-                left |= pages(was).iter().any(|page| !now.contains(page));
+                left |= was.is_some_and(|was| pages(was).iter().any(|page| !now.contains(page)));
+                left |= now.iter().any(|page| resting.contains(page.as_str()));
             }
             if !all {
                 settle(glyph)?;
@@ -624,31 +684,9 @@ impl Font {
             }
         }
         if left {
-            self.name_scans(before);
             self.drop_unused_scans();
         }
         Ok(())
-    }
-
-    /// Has the records with work that lost their last image since `before` name their scan.
-    fn name_scans(&mut self, before: &Font) {
-        if self.scans.iter().all(|page| page.work.is_none() || page.file.is_some()) {
-            return;
-        }
-        let was: std::collections::HashMap<&str, (String, u32)> =
-            before.scans.iter().zip(before.scanned()).filter_map(|(page, at)| Some((page.id.as_str(), at?))).collect();
-        let now = self.scanned();
-        let lost = self.scans.iter().zip(&now).enumerate().filter(|(_, (page, at))| at.is_none() && page.work.is_some());
-        let lost: Vec<(usize, (String, u32))> = lost.filter_map(|(n, (page, _))| Some((n, was.get(page.id.as_str())?.clone()))).collect();
-        if lost.is_empty() {
-            return;
-        }
-        let pages = std::sync::Arc::make_mut(&mut self.scans);
-        for (n, (file, number)) in lost {
-            if let Some(page) = pages.get_mut(n) {
-                (page.file, page.page) = (Some(file), Some(number).filter(|number| *number > 1));
-            }
-        }
     }
 
     /// `image` of `layer` as [`Font::settle_scans`] leaves it; `None` where that is as it is.
@@ -680,30 +718,48 @@ impl Font {
         Ok((now != *image).then_some(now))
     }
 
-    /// Forgets the pages no image lies on. The work on one that was read together with a page that has an image stays, in one record: their
-    /// letters have common averages, and the pages are opened together.
+    /// Forgets the pages no image lies on. One at rest stays while an image lies on a page of its set, and is at rest no more when one
+    /// lies on itself.
     pub fn drop_unused_scans(&mut self) {
         if self.scans.is_empty() {
             return;
         }
-        let used = self.used_scans();
-        let is_used = |page: &ScanPage| used.contains(page.id.as_str());
-        if self.scans.iter().all(is_used) {
+        if self.scans.iter().any(|page| page.resting) {
+            self.share_work();
+        }
+        let used = self.on_images();
+        if self.scans.iter().all(|page| !page.resting && used.contains_key(page.id.as_str())) {
             return;
         }
         let of = self.scanned();
-        let on_images = || self.scans.iter().zip(&of).filter(|(page, _)| is_used(page));
-        let sets: std::collections::HashSet<&str> = on_images().filter_map(|(page, _)| page.set()).collect();
-        let mut there: std::collections::HashSet<&(String, u32)> = on_images().filter_map(|(_, at)| at.as_ref()).collect();
+        let on_images = || self.scans.iter().zip(&of).filter(|(page, _)| used.contains_key(page.id.as_str()));
+        let sets: HashSet<&str> = on_images().filter_map(|(page, _)| page.set.as_deref()).collect();
+        let mut there: HashSet<&PageOf> = on_images().filter_map(|(_, at)| at.as_ref()).collect();
+        // The pages at rest that got finished pictures. The images on any other are the scan itself, and name it.
+        let resting: HashMap<&str, Option<PageOf>> = self.pages_at_rest().map(|page| (page.id.as_str(), page.named_page())).collect();
+        let picture = |image: &Image| {
+            let id = image.scan.as_ref()?;
+            resting.get(id.as_str()).is_some_and(|scan| image.page_of() != *scan).then(|| id.clone())
+        };
+        let pictures: HashSet<String> = self.glyphs.iter().flat_map(|glyph| images(glyph)).filter_map(|(.., image)| picture(image)).collect();
         let mut kept = Vec::with_capacity(self.scans.len());
         for (page, at) in self.scans.iter().zip(&of) {
-            let of_a_set = || page.file.is_some() && page.set().is_some_and(|set| sets.contains(set));
-            if is_used(page) || (of_a_set() && at.as_ref().is_some_and(|at| there.insert(at))) {
-                kept.push(page.clone());
+            match used.get(page.id.as_str()) {
+                Some(_) if page.resting => {
+                    let (file, number) = if pictures.contains(&page.id) { (page.file.clone(), page.page) } else { (None, None) };
+                    kept.push(ScanPage { file, page: number, resting: false, ..page.clone() });
+                }
+                Some(_) => kept.push(page.clone()),
+                None => {
+                    let rests = page.resting && page.set.as_deref().is_some_and(|set| sets.contains(set));
+                    if rests && at.as_ref().is_some_and(|at| there.insert(at)) {
+                        kept.push(page.clone());
+                    }
+                }
             }
         }
-        if kept.len() != self.scans.len() {
-            self.scans = std::sync::Arc::new(kept);
+        if kept != *self.scans {
+            self.scans = Arc::new(kept);
         }
     }
 
@@ -712,7 +768,9 @@ impl Font {
         let damaged = |page: &ScanPage| page.work.as_ref().is_some_and(|work| work.damaged);
         let ids: Vec<String> = self.scans.iter().filter(|page| damaged(page)).map(|page| page.id.clone()).collect();
         if !ids.is_empty() {
-            std::sync::Arc::make_mut(&mut self.scans).iter_mut().filter(|page| damaged(page)).for_each(|page| page.work = None);
+            let pages = Arc::make_mut(&mut self.scans);
+            pages.retain(|page| !(page.resting && damaged(page)));
+            pages.iter_mut().filter(|page| damaged(page)).for_each(|page| page.work = None);
         }
         ids
     }
@@ -756,9 +814,9 @@ pub(crate) fn write_scans<S: serde::Serializer>(pages: &[ScanPage], to: S) -> Re
 
 /// The pages, each work with the first of its records alone.
 pub fn written_once(pages: &[ScanPage]) -> impl Iterator<Item = std::borrow::Cow<'_, ScanPage>> {
-    let mut written = std::collections::HashSet::new();
+    let mut written = HashSet::new();
     pages.iter().map(move |page| match &page.work {
-        Some(work) if !written.insert(std::sync::Arc::as_ptr(work)) => std::borrow::Cow::Owned(ScanPage { work: None, ..page.clone() }),
+        Some(work) if !written.insert(Arc::as_ptr(work)) => std::borrow::Cow::Owned(ScanPage { work: None, ..page.clone() }),
         _ => std::borrow::Cow::Borrowed(page),
     })
 }
@@ -768,13 +826,16 @@ pub(crate) fn check_scans(pages: &[ScanPage]) -> Result<(), String> {
     if pages.len() > MAX_SCANS {
         return Err(format!("more than {MAX_SCANS} pages have adjustments"));
     }
-    let mut ids = std::collections::HashSet::with_capacity(pages.len());
+    let mut ids = HashSet::with_capacity(pages.len());
     for page in pages {
         if page.id.is_empty() || page.id.len() > crate::MAX_NAME_LEN || !ids.insert(page.id.as_str()) {
             return Err("a page with adjustments has no id of its own".into());
         }
         if page.page == Some(0) || page.file.as_deref() == Some("") {
             return Err("a page of a scan names no file or no page".into());
+        }
+        if page.set.as_ref().is_some_and(|set| set.is_empty() || set.len() > crate::MAX_NAME_LEN) {
+            return Err("the pages a page was read together with have no label, or a long one".into());
         }
         check_adjustments(&page.adjustments)?;
         if let Some(work) = page.work.as_ref().filter(|work| !work.damaged) {
@@ -858,11 +919,7 @@ mod tests {
             let mut glyph = crate::Glyph::new("a");
             glyph.layers.push(layer);
             let page = ScanPage { id: "page".into(), adjustments: vec![one(1, kinds[0]), one(2, kinds[1])], ..ScanPage::default() };
-            Font {
-                glyphs: crate::GlyphTable::from_glyphs(vec![std::sync::Arc::new(glyph)]),
-                scans: std::sync::Arc::new(vec![page]),
-                ..Font::new("Scans")
-            }
+            Font { glyphs: crate::GlyphTable::from_glyphs(vec![Arc::new(glyph)]), scans: Arc::new(vec![page]), ..Font::new("Scans") }
         };
         let own = |font: &Font| font.glyph("a").unwrap().layers[0].info.image.as_ref().unwrap().own.iter().map(|own| own.id).collect::<Vec<_>>();
         let before = font([AdjustmentKind::Invert, levels(0.1)], Vec::new());
@@ -873,7 +930,7 @@ mod tests {
         // The page loses the one the letter has a value for, and the edit leaves the letter alone.
         let before = now;
         let mut now = before.clone();
-        std::sync::Arc::make_mut(&mut now.scans)[0].adjustments.pop();
+        Arc::make_mut(&mut now.scans)[0].adjustments.pop();
         now.settle_scans(&before).unwrap();
         assert!(own(&now).is_empty());
     }

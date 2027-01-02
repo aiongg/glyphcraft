@@ -947,8 +947,7 @@ pub(super) fn prepare(
 /// The images of `font` that name a file `held` holds itself and this one doesn't.
 fn still_packed<'f>(font: &Font, held: &'f Font) -> impl Iterator<Item = (&'f String, &'f Arc<[u8]>)> {
     let named: std::collections::BTreeSet<&str> = if crate::links::has_packed(&held.files) {
-        let images = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of);
-        images.filter_map(|image| image.path.as_deref()).filter(|path| path.starts_with(crate::links::PACKED)).collect()
+        crate::links::named_files(font).into_iter().filter(|path| path.starts_with(crate::links::PACKED)).collect()
     } else {
         Default::default()
     };
@@ -962,8 +961,7 @@ fn all_carried(p: &Params, font: &Font, held: &Font, images: &Images<'_>) -> Res
     if images.to.is_none() {
         return Ok(());
     }
-    let inside = font.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(crate::assets::images_of);
-    let inside = inside.filter_map(|image| image.path.as_deref()).find(|path| crate::links::is_packed(&font.files, path)).map(str::to_owned);
+    let inside = crate::links::named_files(font).into_iter().find(|path| crate::links::is_packed(&font.files, path)).map(str::to_owned);
     match inside.or_else(|| still_packed(font, held).next().map(|(path, _)| path.clone())) {
         Some(path) => Err(p.bad(format!("the image `{}` cannot be saved beside the font", path.trim_start_matches(crate::links::PACKED)))),
         None => Ok(()),

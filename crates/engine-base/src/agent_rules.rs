@@ -252,6 +252,7 @@ impl<'a> Places<'a> {
             let images = glyph.layers.iter().flat_map(crate::assets::images_of);
             places.images.extend(images.filter_map(|image| image.path.as_deref()).filter(|p| !crate::assets::is_network_or_device(p)));
         }
+        places.images.extend(font.scans.iter().filter_map(|page| page.file.as_deref()).filter(|p| !crate::assets::is_network_or_device(p)));
         // Prefixes, classes, features and the masters' own code.
         places.code.extend(feature_code(font));
         places.params(&font.info.params);
