@@ -188,7 +188,7 @@ fn what_is_added_to_every_weight_is_added_to_those_of_the_chosen_letters() {
 /// Saves a set of one Remove Overlap with `scope`, as the Actions window does, and returns it as read back.
 fn saved_set(s: &mut Session, name: &str, scope: Value) -> Value {
     let dir = glyphcraft_testkit::temp_dir("macro-scope");
-    let path = dir.join(format!("{name}.fcmacro"));
+    let path = dir.join(format!("{name}.gcmacro"));
     let steps = json!([{"command": MIRROR, "params": {"glyphs": {"$arg": "glyphs"}, "layer": {"$chosen": "layer"}}},
         {"command": "path.removeOverlap", "params": {"glyphs": {"$arg": "glyphs"}, "layers": {"$arg": "layers"}}}]);
     let mut params = json!({"name": name, "steps": steps, "path": path, "replace": true});

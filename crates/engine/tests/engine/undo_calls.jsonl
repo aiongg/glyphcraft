@@ -724,7 +724,7 @@
 {"run":["script.run",{"args":{"count":2,"name":"x.alt"},"macro":{"args":{"count":{"default":2,"max":5,"min":1,"type":"int"},"name":{"type":"string"}},"steps":[{"command":"glyph.newGlyph","params":{"name":{"$arg":"name"}}}],"title":"Make Glyph"}}]}
 {"run":["script.runActionSet",{"glyphs":["A"],"set":[{"command":"spacing.setWidth","params":{"glyphs":{"$arg":"glyphs"},"value":610}}]}]}
 {"run":["script.runText",{"first":2,"header":{"title":"Panel"},"last":4,"text":"glyph.newGlyph {\"name\": \"one\"}\nglyph.newGlyph {\"name\": \"two\"}\n\nrun --cmd glyph.newGlyph --params '{\"name\": \"three\"}' --cmd glyph.newGlyph --params '{\"name\": \"four\"}'"}]}
-{"run":["script.saveActionSet",{"name":"behind","path":"$TMP/behind.fcmacro","steps":[{"command":"path.assignBackground","params":{"font":"document:3","glyphs":["A"]}}]}]}
+{"run":["script.saveActionSet",{"name":"behind","path":"$TMP/behind.gcmacro","steps":[{"command":"path.assignBackground","params":{"font":"document:3","glyphs":["A"]}}]}]}
 {"run":["segmentComponent.add",{"glyph":"box","segments":[[0,1]],"segmentGlyph":"_segment.peak"}],"on":"parts"}
 {"run":["segmentComponent.decompose",{"glyph":"box"}],"on":"parts","after":[["segmentComponent.add",{"glyph":"box","segments":[[0,1]],"segmentGlyph":"_segment.peak"}]]}
 {"run":["segmentComponent.setGlyph",{"glyph":"box","segmentComponents":[0],"segmentGlyph":"_segment.dip"}],"on":"parts","after":[["segmentComponent.add",{"glyph":"box","segments":[[0,1]],"segmentGlyph":"_segment.peak"}],["glyph.newGlyph",{"name":"_segment.dip"}],["path.addPath",{"glyph":"_segment.dip","closed":false,"nodes":[{"x":0,"y":0},{"x":100,"y":-40},{"x":200,"y":0}]}]]}

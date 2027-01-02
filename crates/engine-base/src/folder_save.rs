@@ -158,9 +158,7 @@ pub(crate) fn replace_file(path: &Path, files: &UfoFiles, keep: &mut dyn FnMut()
     let mut created = Created::default();
     created.folder(&temp)?;
     let mut batch = glyphcraft_format::Batch::default();
-    // The main file first: an agent may write it only into a folder without files.
-    let is_main = |rel: &str| rel == glyphcraft_format::folder::MAIN;
-    for (rel, bytes) in files.iter().filter(|(rel, _)| is_main(rel)).chain(files.iter().filter(|(rel, _)| !is_main(rel))) {
+    for (rel, bytes) in files {
         step();
         let target = safe_join(&temp, rel)?;
         if let Some(folder) = target.parent() {

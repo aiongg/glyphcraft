@@ -291,7 +291,7 @@ fn plugin_manager_list_gives_links_languages_downloads_and_failures() {
     std::fs::create_dir_all(data.join("Modules")).unwrap();
     std::fs::create_dir_all(data.join("Macros")).unwrap();
     std::fs::write(data.join("Modules").join("broken.wasm"), b"\0asm nonsense").unwrap();
-    std::fs::write(data.join("Macros").join("broken.fcmacro"), b"{").unwrap();
+    std::fs::write(data.join("Macros").join("broken.gcmacro"), b"{").unwrap();
     std::fs::write(data.join("Modules").join("square.wasm"), &bytes).unwrap();
     extensions::poll_folders(s.extensions_mut());
     s.extensions_mut().note_module_error(ID, "it failed on A");
@@ -314,7 +314,7 @@ fn plugin_manager_list_gives_links_languages_downloads_and_failures() {
     assert_eq!(local["screenshot"].as_str().map(PathBuf::from), Some(shelf.join("local.png")));
     let failed: Vec<(&str, &str)> =
         listed["failed"].as_array().unwrap().iter().map(|f| (f["file"].as_str().unwrap(), f["kind"].as_str().unwrap())).collect();
-    assert_eq!(failed, [("broken.wasm", "module"), ("broken.fcmacro", "macro")]);
+    assert_eq!(failed, [("broken.wasm", "module"), ("broken.gcmacro", "macro")]);
     assert_eq!(run(&mut s, "pluginManager.list", json!({"language": "de", "query": "quadrat"}))["count"], 1, "the search reads the shown language");
     assert!(err(&mut s, "pluginManager.list", json!({"language": "x".repeat(65)})).contains("language"));
     assert_no_password(&s, &[&report, &listed]);
@@ -428,11 +428,11 @@ fn a_macro_with_another_checksum_is_updated_unless_the_user_changed_it() {
     https_index(&mut s);
     let (one, two, three) = (macro_file("Tighten"), macro_file("Tighten more"), macro_file("Tighten most"));
     let mut net = Net::default();
-    net.put("tighten.fcmacro", one.clone());
-    net.put_index(&[macro_entry("tighten", "1", "tighten.fcmacro", &one)]);
+    net.put("tighten.gcmacro", one.clone());
+    net.put_index(&[macro_entry("tighten", "1", "tighten.gcmacro", &one)]);
     net.sync(&mut s);
     extension_sync::install(&mut s, "tighten", None, &|url, max| net.fetch(url, max)).unwrap();
-    let file = data.join("Macros").join("tighten.fcmacro");
+    let file = data.join("Macros").join("tighten.gcmacro");
     assert_eq!(net.sync(&mut s)["updates"], json!([]), "the same file is no update");
 
     // A new session reads what was installed from the folder.
@@ -441,8 +441,8 @@ fn a_macro_with_another_checksum_is_updated_unless_the_user_changed_it() {
     extensions::poll_folders(s.extensions_mut());
     assert_eq!(s.extensions().macros.len(), 1, "the record is not listed as a macro");
     https_index(&mut s);
-    net.put("tighten.fcmacro", two.clone());
-    net.put_index(&[macro_entry("tighten", "2", "tighten.fcmacro", &two)]);
+    net.put("tighten.gcmacro", two.clone());
+    net.put_index(&[macro_entry("tighten", "2", "tighten.gcmacro", &two)]);
     let report = net.sync(&mut s);
     let update = &report["updates"][0];
     assert_eq!(
@@ -456,8 +456,8 @@ fn a_macro_with_another_checksum_is_updated_unless_the_user_changed_it() {
     let mine = macro_file("My own tightening");
     std::fs::write(&file, &mine).unwrap();
     extensions::poll_folders(s.extensions_mut());
-    net.put("tighten.fcmacro", three.clone());
-    net.put_index(&[macro_entry("tighten", "3", "tighten.fcmacro", &three)]);
+    net.put("tighten.gcmacro", three.clone());
+    net.put_index(&[macro_entry("tighten", "3", "tighten.gcmacro", &three)]);
     let report = net.sync(&mut s);
     let update = &report["updates"][0];
     assert_eq!((update["edited"].as_bool(), update["automatic"].as_bool(), update["installed"].as_bool()), (Some(true), Some(false), Some(false)));
@@ -494,23 +494,23 @@ fn an_update_with_an_address_that_is_refused_is_reported() {
 #[test]
 fn a_macro_with_an_extensions_id_as_its_title_is_the_users_own() {
     let (mut s, data, _shelf) = setup("macro-titles");
-    let mine = data.join("Macros").join("mine.fcmacro");
+    let mine = data.join("Macros").join("mine.gcmacro");
     std::fs::create_dir_all(data.join("Macros")).unwrap();
     std::fs::write(&mine, macro_file("tighten")).unwrap();
     extensions::poll_folders(s.extensions_mut());
     https_index(&mut s);
     let theirs = macro_file("Tighten all");
     let mut net = Net::default();
-    net.put("tighten.fcmacro", theirs.clone());
-    net.put_index(&[macro_entry("tighten", "1", "tighten.fcmacro", &theirs)]);
+    net.put("tighten.gcmacro", theirs.clone());
+    net.put_index(&[macro_entry("tighten", "1", "tighten.gcmacro", &theirs)]);
     net.sync(&mut s);
 
     let listed = run(&mut s, "pluginManager.list", json!({}));
     let row = |id: &str| listed["entries"].as_array().unwrap().iter().find(|e| e["id"] == id).cloned().unwrap_or_else(|| panic!("{id}: {listed}"));
-    assert_eq!((&row("tighten")["installed"], &row("mine.fcmacro")["installed"]), (&json!(false), &json!(true)), "{listed}");
+    assert_eq!((&row("tighten")["installed"], &row("mine.gcmacro")["installed"]), (&json!(false), &json!(true)), "{listed}");
     let e = err(&mut s, "pluginManager.remove", json!({"id": "tighten"}));
-    assert!(e.contains("mine.fcmacro") && mine.exists(), "{e}");
-    run(&mut s, "pluginManager.remove", json!({"id": "mine.fcmacro"}));
+    assert!(e.contains("mine.gcmacro") && mine.exists(), "{e}");
+    run(&mut s, "pluginManager.remove", json!({"id": "mine.gcmacro"}));
     assert!(!mine.exists());
 }
 
@@ -532,7 +532,7 @@ fn a_sync_stops_at_the_download_cap_and_counts_what_is_left() {
     let (one, two) = (macro_file("One"), macro_file("Two"));
     let count = extension_sync::MAX_SYNC_DOWNLOADS + 3;
     let entries = |version: &str, bytes: &[u8]| -> Vec<Value> {
-        (0..count).map(|i| macro_entry(&format!("m{i}"), version, &format!("m{i}.fcmacro"), bytes)).collect()
+        (0..count).map(|i| macro_entry(&format!("m{i}"), version, &format!("m{i}.gcmacro"), bytes)).collect()
     };
     let mut net = Net::default();
     net.put_index(&entries("1", &one));
@@ -543,7 +543,7 @@ fn a_sync_stops_at_the_download_cap_and_counts_what_is_left() {
     }
     net.put_index(&entries("2", &two));
     for i in 0..count {
-        net.put(&format!("m{i}.fcmacro"), two.clone());
+        net.put(&format!("m{i}.gcmacro"), two.clone());
     }
     net.asked.borrow_mut().clear();
     let report = net.sync(&mut s);
@@ -568,11 +568,11 @@ fn an_index_reaches_no_other_modules_file_and_nothing_outside_the_folder() {
     let climb = macro_file("Climb");
     net.put("tool.wasm", bytes.clone());
     net.put("other.wasm", mine.clone());
-    net.put("climb.fcmacro", climb.clone());
+    net.put("climb.gcmacro", climb.clone());
     net.put_index(&[
         entry(ID, "1", "tool.wasm", &bytes, None),
         entry("org.test.liar", "2", "other.wasm", &mine, None),
-        macro_entry("../../climb", "1", "climb.fcmacro", &climb),
+        macro_entry("../../climb", "1", "climb.gcmacro", &climb),
         entry("org.test.disk", "1", &format!("file://{}", path.display()), &mine, None),
     ]);
     https_index(&mut s);
@@ -595,7 +595,7 @@ fn an_index_reaches_no_other_modules_file_and_nothing_outside_the_folder() {
     assert!(e.contains("network"), "{e}");
     assert_eq!(modules_on_disk(&data), wanted);
     let outside = data.parent().unwrap();
-    assert!(!outside.join("climb.fcmacro").exists() && !data.join("climb.fcmacro").exists());
+    assert!(!outside.join("climb.gcmacro").exists() && !data.join("climb.gcmacro").exists());
 }
 
 #[test]
@@ -619,16 +619,16 @@ fn the_index_list_is_logged_without_its_password() {
 fn a_confined_request_installs_modules_and_no_macros() {
     let (mut s, data, shelf) = setup("indexes-confined-macro");
     let (program, square) = (macro_file("Mine"), module(ID, "1"));
-    std::fs::write(shelf.join("mine.fcmacro"), &program).unwrap();
+    std::fs::write(shelf.join("mine.gcmacro"), &program).unwrap();
     std::fs::write(shelf.join("square.wasm"), &square).unwrap();
     let index = shelf.join("index.json");
-    write_index(&index, vec![macro_entry("org.test.mine", "1", "mine.fcmacro", &program)]);
+    write_index(&index, vec![macro_entry("org.test.mine", "1", "mine.gcmacro", &program)]);
     let roots = AutomationRoots::new(Some(&shelf), Some(&shelf)).unwrap().unwrap();
     run(&mut s, "pluginManager.reloadIndexes", json!({"indexes": [index.display().to_string()]}));
     confine(Some(&roots), || {
         for (command, params) in [
-            ("plugin.installFromFile", json!({"path": shelf.join("mine.fcmacro")})),
-            ("plugin.installFromFile", json!({"dataBase64": base64::engine::general_purpose::STANDARD.encode(&program), "name": "mine.fcmacro"})),
+            ("plugin.installFromFile", json!({"path": shelf.join("mine.gcmacro")})),
+            ("plugin.installFromFile", json!({"dataBase64": base64::engine::general_purpose::STANDARD.encode(&program), "name": "mine.gcmacro"})),
             ("pluginManager.install", json!({"id": "org.test.mine"})),
         ] {
             let e = err(&mut s, command, params);
@@ -653,12 +653,12 @@ fn an_index_a_confined_request_names_lists_no_file_outside() {
     let mut pictured = entry("org.test.pictured", "1", "in.wasm", &bytes, None);
     pictured["screenshot"] = json!(data.join("outside.png"));
     let program = macro_file("Mine");
-    std::fs::write(shelf.join("mine.fcmacro"), &program).unwrap();
+    std::fs::write(shelf.join("mine.gcmacro"), &program).unwrap();
     let index = shelf.join("index.json");
     write_index(
         &index,
         vec![
-            macro_entry("org.test.macro", "1", "mine.fcmacro", &program),
+            macro_entry("org.test.macro", "1", "mine.gcmacro", &program),
             entry("org.test.in", "1", "in.wasm", &bytes, None),
             entry("org.test.out", "1", &format!("file://{}", outside.display()), &bytes, None),
             pictured,
@@ -680,7 +680,7 @@ fn an_index_a_confined_request_names_lists_no_file_outside() {
 fn a_confined_request_gives_no_index_with_macros() {
     let (mut s, _data, shelf) = setup("indexes-confined-fetched");
     let (program, square) = (macro_file("Mine"), module(ID, "1"));
-    let entries = [macro_entry("org.test.macro", "1", "mine.fcmacro", &program), entry(ID, "1", "square.wasm", &square, None)];
+    let entries = [macro_entry("org.test.macro", "1", "mine.gcmacro", &program), entry(ID, "1", "square.wasm", &square, None)];
     let index = json!({"format": "glyphcraft.extensions", "version": 1, "entries": entries});
     let given = json!({"fetched": [base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&index).unwrap())]});
     https_index(&mut s);

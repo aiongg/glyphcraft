@@ -263,8 +263,10 @@ fn the_texts_of_the_main_file_are_read_whole() {
     let mut font = full();
     Arc::make_mut(&mut font.features).features[3].code = "a\r\ninclude(\n/outside/x.fea)".into();
     let files = write(&font, &Texts::default()).unwrap();
-    assert!(strings(&files[MAIN]).unwrap().unwrap().contains(&font.features.features[3].code));
-    assert!(strings(&files["glyphs/n.json"]).is_none());
+    let dir = std::env::temp_dir();
+    let roots = crate::access::AutomationRoots::new(Some(&dir), Some(&dir)).unwrap();
+    let why = crate::access::confine(roots.as_ref(), || crate::includes::check(&dir.join("no such font").join(MAIN), &files[MAIN])).unwrap_err();
+    assert!(why.to_string().contains("include(/outside/x.fea)"), "{why}");
 }
 
 /// Red when earlier work on a page takes the place of later work, or a save deletes one of two files of a page.

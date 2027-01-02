@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Install Plug-in from File",
             [],
             None,
-            "{path?: path to a .wasm module or a .fcmacro macro, dataBase64?: the file's bytes in place of path, name?: its file name in the Modules or Macros folder, replace?: bool} validate a module (manifest, ABI version, no imports, limits) or a macro, copy it into the Modules or Macros folder and turn it on at once, with no relaunch. A module whose id is installed already is replaced only with replace: true, and keeps its file name unless `name` gives another. With only `name`, turn on a module file that is already in the Modules folder (one copied there by hand). Without a Modules or Macros folder (the web build), the module or macro is installed for this session only → {kind: \"filter\" | \"reporter\" | \"check\" | \"script\" | \"format\" | \"macro\", id?, name?, version?, file?, path?, enabled: true, replaced: bool, warning?}",
+            "{path?: path to a .wasm module or a .gcmacro macro, dataBase64?: the file's bytes in place of path, name?: its file name in the Modules or Macros folder, replace?: bool} validate a module (manifest, ABI version, no imports, limits) or a macro, copy it into the Modules or Macros folder and turn it on at once, with no relaunch. A module whose id is installed already is replaced only with replace: true, and keeps its file name unless `name` gives another. With only `name`, turn on a module file that is already in the Modules folder (one copied there by hand). Without a Modules or Macros folder (the web build), the module or macro is installed for this session only → {kind: \"filter\" | \"reporter\" | \"check\" | \"script\" | \"format\" | \"macro\", id?, name?, version?, file?, path?, enabled: true, replaced: bool, warning?}",
             always,
             install_from_file
         )
@@ -180,7 +180,7 @@ fn install(s: &mut Session, p: &Params, source: Source, name: Option<&str>, repl
     } else if named.is_some_and(macros::is_macro_file) || source.bytes.first() == Some(&b'{') {
         install_macro(s, p, &source.bytes, named, replace, None)
     } else {
-        Err(p.bad("not a module (a .wasm file) or a macro (a .fcmacro file)"))
+        Err(p.bad("not a module (a .wasm file) or a macro (a .gcmacro file)"))
     }
 }
 

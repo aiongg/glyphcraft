@@ -545,7 +545,7 @@ fn a_saved_action_set_keeps_no_document_number() {
     let world = World::new("set-number");
     let mut s = world.open(as_it_is);
     std::fs::create_dir_all(world.out()).unwrap();
-    let path = FsPath::new(&world.out()).join("numbered.fcmacro").display().to_string();
+    let path = FsPath::new(&world.out()).join("numbered.gcmacro").display().to_string();
     let number = |at: usize| doc_ref::id_in(&world.refs[at]).unwrap();
     let forms: [fn(Value) -> Value; 7] = [
         |step| step,
@@ -576,7 +576,7 @@ fn a_saved_action_set_refuses_a_list_of_other_documents() {
     let world = World::new("set-list");
     let mut s = world.open(as_it_is);
     std::fs::create_dir_all(world.out()).unwrap();
-    let path = FsPath::new(&world.out()).join("closing.fcmacro").display().to_string();
+    let path = FsPath::new(&world.out()).join("closing.gcmacro").display().to_string();
     let number = |at: usize| doc_ref::id_in(&world.refs[at]).unwrap();
     for (ids, refused) in [(vec![number(OWN)], false), (vec![number(OWN), number(SECOND)], true)] {
         let step = json!({"command": "file.close", "params": {"discard": ids}});
@@ -593,7 +593,7 @@ fn a_saved_action_set_names_its_font() {
     let world = World::new("set-file");
     let mut s = world.open(as_it_is);
     std::fs::create_dir_all(world.out()).unwrap();
-    let path = FsPath::new(&world.out()).join("behind.fcmacro").display().to_string();
+    let path = FsPath::new(&world.out()).join("behind.gcmacro").display().to_string();
     let step = json!({"command": "path.assignBackground", "params": {"font": world.refs[SECOND], "glyphs": ["A"]}});
     run(&mut s, "script.saveActionSet", json!({"name": "behind", "path": path, "steps": [step]}));
     let kept = std::fs::read_to_string(&path).unwrap();

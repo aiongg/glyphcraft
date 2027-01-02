@@ -407,7 +407,7 @@ to a paid licence and EULA, not read) are recalled or deduced.
    in `glyphcraft_tools::bitmap_driver`.
 6. **Action sets and command stability.** A saved action set is a list of command ids with parameters,
    so command ids and parameter names become a file format. Needs a versioning rule.
-   **M13 pass (D8):** action sets are macros: JSON `.fcmacro` files with a format version; command ids and parameter names follow decision 0004 item 8 (aliases for renames); a run checks every step before running any.
+   **M13 pass (D8):** action sets are macros: JSON `.gcmacro` files with a format version; command ids and parameter names follow decision 0004 item 8 (aliases for renames); a run checks every step before running any.
 7. **Shared editing.** Conflict policy (last writer wins per glyph layer, or operation merging),
    permissions, and whether undo is per client. Fontra's pages do not describe theirs.
    **Decided 2026-10-11 (`docs/plans/M13.md` § 7 question 4):** not in 1.0; Server Info is kept as the `app.info` query.

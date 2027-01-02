@@ -18,7 +18,7 @@ runs-in-the-browser rules and bring a large unsandboxed surface.
   that needs logic is a script module, or an external program on the CLI, the control channel or
   MCP, in any language that can write JSON.
 - **Macros are the saved form of a command sequence** (open decision D8). A macro is one JSON
-  `.fcmacro` file: `format`, `version` (the file format's; a reader refuses a newer one), `title`,
+  `.gcmacro` file: `format`, `version` (the file format's; a reader refuses a newer one), `title`,
   `description`, `args`, `requires` (module ids) and `steps` (command id and parameters). A value
   `{"$arg": "name"}` in a step's parameters takes an argument's value. There are no conditionals or
   loops. Format version 2 lets a step use an earlier step's result: `{"$step": n, "pointer": …}`.

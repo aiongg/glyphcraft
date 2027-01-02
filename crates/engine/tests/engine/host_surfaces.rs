@@ -67,7 +67,7 @@ fn a_macro_read_as_text_parses_to_the_same_steps() {
     ]);
     let mut m = macro_of("Make", steps);
     m["args"] = json!({"name": {"type": "string", "default": "x.alt"}});
-    with_macros(&mut s, &[("Make.fcmacro", m)]);
+    with_macros(&mut s, &[("Make.gcmacro", m)]);
     let out = s.query("script.readText", &json!({"macro": "Make"})).unwrap();
     assert_eq!((&out["lines"], &out["header"]["title"]), (&json!(3), &json!("Make")));
     let parsed = s.query("script.parseText", &json!({"text": out["text"], "header": out["header"]})).unwrap();

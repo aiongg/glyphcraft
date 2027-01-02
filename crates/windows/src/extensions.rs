@@ -51,7 +51,7 @@ impl Extensions {
 
     fn install_file(&self, cx: &Cx<'_>) {
         let (view, asked) = (Rc::clone(&self.view), self.asked.clone().unwrap_or_else(|| json!({})));
-        let kinds = vec![("Extensions".to_owned(), vec!["wasm", "fcmacro"])];
+        let kinds = vec![("Extensions".to_owned(), vec!["wasm", "gcmacro"])];
         let pick = FilePick { saves: false, title: "Install from File".to_owned(), kinds, name: None };
         cx.pick(pick, move |session, path| {
             let result = session.execute("plugin.installFromFile", &json!({ "path": path }));

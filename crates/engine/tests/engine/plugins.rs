@@ -132,19 +132,19 @@ fn files_that_failed_to_load_are_removed_by_the_name_they_are_listed_under() {
     let macros = data.join("Macros");
     std::fs::create_dir_all(macros.join("Tools")).unwrap();
     std::fs::create_dir_all(modules(&data)).unwrap();
-    std::fs::write(macros.join("Tools/bad.fcmacro"), b"not a macro").unwrap();
+    std::fs::write(macros.join("Tools/bad.gcmacro"), b"not a macro").unwrap();
     std::fs::write(modules(&data).join("broken.wasm"), b"\0asm junk").unwrap();
     // A macro that loads and has the failed file's path as its title is another one.
-    let titled = json!({"format": "glyphcraft.macro", "version": 1, "title": "Tools/bad.fcmacro", "steps": []});
-    std::fs::write(macros.join("good.fcmacro"), titled.to_string()).unwrap();
+    let titled = json!({"format": "glyphcraft.macro", "version": 1, "title": "Tools/bad.gcmacro", "steps": []});
+    std::fs::write(macros.join("good.gcmacro"), titled.to_string()).unwrap();
     extensions::poll_folders(s.extensions_mut());
 
     let failed = |s: &mut Session| -> Vec<String> {
         let listed = run(s, "pluginManager.list", json!({}));
         listed["failed"].as_array().unwrap().iter().map(|f| f["file"].as_str().unwrap().to_string()).collect()
     };
-    assert_eq!(failed(&mut s), ["broken.wasm", "Tools/bad.fcmacro"]);
-    for (file, kind, place) in [("Tools/bad.fcmacro", "macro", macros.clone()), ("broken.wasm", "module", modules(&data))] {
+    assert_eq!(failed(&mut s), ["broken.wasm", "Tools/bad.gcmacro"]);
+    for (file, kind, place) in [("Tools/bad.gcmacro", "macro", macros.clone()), ("broken.wasm", "module", modules(&data))] {
         let out = run(&mut s, "pluginManager.remove", json!({"id": file}));
         assert_eq!((out["id"].as_str(), out["kind"].as_str()), (Some(file), Some(kind)), "{out}");
         let moved = PathBuf::from(out["movedTo"].as_str().unwrap());
@@ -153,7 +153,7 @@ fn files_that_failed_to_load_are_removed_by_the_name_they_are_listed_under() {
         assert!(!failed(&mut s).iter().any(|f| f == file));
         assert!(err(&mut s, "pluginManager.remove", json!({"id": "../broken.wasm"})).contains("no module or macro"));
     }
-    assert!(macros.join("good.fcmacro").exists());
+    assert!(macros.join("good.gcmacro").exists());
     extensions::poll_folders(s.extensions_mut());
     assert!(failed(&mut s).is_empty());
 }

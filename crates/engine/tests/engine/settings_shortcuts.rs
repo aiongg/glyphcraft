@@ -116,7 +116,7 @@ fn an_import_names_the_commands_that_are_not_there_and_never_drops_a_kept_shortc
     let problems = r["problems"].as_array().unwrap();
     assert!(problems.len() == 1 && problems[0].as_str().unwrap().contains("`no.such`"), "{r}");
 
-    let one = json!([{"command": "script.run", "params": {"macro": "Gone.fcmacro"}, "shortcut": "Cmd+Alt+Shift+K"}]);
+    let one = json!([{"command": "script.run", "params": {"macro": "Gone.gcmacro"}, "shortcut": "Cmd+Alt+Shift+K"}]);
     run(&mut s, "settings.importShortcuts", json!({ "shortcuts": one }));
     let before = s.settings().clone();
     let full: Vec<Value> = (0..glyphcraft_engine::shortcuts::MAX_CUSTOM).map(|i| json!({"command": format!("x.c{i}"), "shortcut": ""})).collect();
@@ -150,7 +150,7 @@ fn exported_settings_text_applies_to_another_session() {
 fn a_confined_request_imports_no_shortcut_of_a_macro_file() {
     use glyphcraft_engine::file_access::{AutomationRoots, confine};
     let dir = scratch("confined");
-    let set = json!([{"command": "script.run", "params": {"macro": dir.join("x.fcmacro")}, "shortcut": "Cmd+Alt+E"}, {"command": "edit.undo", "shortcut": "Cmd+Alt+U"}]);
+    let set = json!([{"command": "script.run", "params": {"macro": dir.join("x.gcmacro")}, "shortcut": "Cmd+Alt+E"}, {"command": "edit.undo", "shortcut": "Cmd+Alt+U"}]);
     let file = dir.join("keys.json");
     std::fs::write(&file, json!({"shortcuts": set}).to_string()).unwrap();
     let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap().unwrap();

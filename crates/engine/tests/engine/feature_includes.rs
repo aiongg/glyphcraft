@@ -476,14 +476,14 @@ fn a_save_elsewhere_does_not_tell_of_a_folder_outside() {
             std::fs::create_dir_all(dir.parent().unwrap().join("away")).unwrap();
         }
         let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap().unwrap();
-        // The new file would include one by a path that climbs, which an agent does not write.
+        // The new file would have an include, which an agent does not add.
         let reply = confine(Some(&roots), || s.execute("file.saveAs", &json!({"path": dir.join("next/Font.glyphcraft")})));
         assert!(!dir.join("next/Font.glyphcraft").exists());
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
         reply.unwrap_err().to_string()
     };
     let without = saved(false);
-    assert!(without.contains("include one outside the folder"), "{without}");
+    assert!(without.contains("adds no include"), "{without}");
     assert_eq!(saved(true), without);
 }
 
@@ -520,7 +520,7 @@ fn a_save_elsewhere_does_not_tell_what_became_of_the_folder_the_font_was_in() {
         reply
     };
     let before = saved("folder");
-    assert!(before.1.contains("include one outside the folder: ../moved/rules.fea"), "{before:?}");
+    assert!(before.1.contains("include(../moved/rules.fea)"), "{before:?}");
     for state in ["nothing", "file", "link", "link to nothing"] {
         assert_eq!(saved(state), before, "{state}");
     }
@@ -1095,8 +1095,10 @@ fn files_of_a_folder_that_may_not_be_read_are_named_after_a_save_elsewhere() {
     let (mut s, dir) = including("includes-unread", "rules.fea");
     let to = dir.parent().unwrap().join("moved");
     std::fs::create_dir_all(&to).unwrap();
+    // The font there has the include already, so an agent may save over it.
+    std::fs::copy(dir.join("Font.glyphcraft"), to.join("Font.glyphcraft")).unwrap();
     let roots = AutomationRoots::new(Some(&to), Some(&to)).unwrap().unwrap();
-    let reply = confine(Some(&roots), || run(&mut s, "file.saveAs", json!({"path": to.join("Font.glyphcraft")})));
+    let reply = confine(Some(&roots), || run(&mut s, "file.saveAs", json!({"path": to.join("Font.glyphcraft"), "force": true})));
     assert_eq!(reply["includedFilesLeft"][0]["include"], "rules.fea", "{reply}");
     assert!(!to.join("rules.fea").exists());
     std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();

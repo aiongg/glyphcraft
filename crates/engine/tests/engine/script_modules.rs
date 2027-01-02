@@ -238,7 +238,7 @@ fn menu_row(s: &mut Session) -> Value {
 fn the_script_menu_greys_a_script_until_allowed_and_passes_targets() {
     let mut s = Session::with_document();
     install_returning(&mut s, &["glyph.newGlyph"], &json!({"steps": []}));
-    s.extensions_mut().put_macro("zz.fcmacro".into(), Default::default());
+    s.extensions_mut().put_macro("zz.gcmacro".into(), Default::default());
 
     assert_eq!(menu_row(&mut s)["enabled"], json!(false));
 

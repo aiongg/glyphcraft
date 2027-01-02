@@ -501,6 +501,102 @@ pub(crate) fn byte_order_mark(text: &str) -> usize {
     if text.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 }
 }
 
+/// Most bytes the paths of one text may have together in [`included_paths`]: one that is not closed goes on to the next `)`,
+/// so many of them have much of the text each.
+const MAX_PATH_TEXT: usize = 1 << 20;
+
+/// The path of every `include( )` in `text`, for one who has to judge a text without knowing what will be made of it: in
+/// comments and strings too, and where a line's leading `#` is taken off. Also those that are there only once a text is
+/// prepared for a compile: the names of glyphs come in the place of each `$[…]`, so that one can give the word or its
+/// beginning, and a block up to an `#endif` can go. `None` when there are more than [`MAX_PATH_TEXT`] bytes of them.
+pub fn included_paths(text: &str) -> Option<BTreeSet<String>> {
+    let mut found = BTreeSet::new();
+    if !text.contains("include") && !text.contains("$[") {
+        return Some(found);
+    }
+    add_paths(text, &mut found)?;
+    if text.contains('#') {
+        let bare: Vec<&str> = text.split(['\n', '\r']).map(|line| line.strip_prefix('#').unwrap_or(line)).collect();
+        add_paths(&bare.join("\n"), &mut found)?;
+    }
+    Some(found)
+}
+
+fn add_paths(text: &str, found: &mut BTreeSet<String>) -> Option<()> {
+    let mut left = MAX_PATH_TEXT;
+    for open in path_starts(text.as_bytes()) {
+        let path = text.get(open + 1..).and_then(|rest| rest.split(')').next()).unwrap_or_default();
+        left = left.checked_sub(path.len())?;
+        if !path.trim().is_empty() {
+            found.insert(path.trim().to_string());
+        }
+    }
+    Some(())
+}
+
+/// Where the parentheses of [`included_paths`] open. From the end to the start: what follows each place is known then, and
+/// the time taken grows only with the length of the text.
+fn path_starts(bytes: &[u8]) -> BTreeSet<usize> {
+    let mut found = BTreeSet::new();
+    let mut add = |at: usize| {
+        if bytes.get(at) == Some(&b'(') {
+            found.insert(at);
+        }
+    };
+    // What comes next but for white space and comments: after this byte, after the end of its line, after the next `e`.
+    let (mut next, mut line, mut word) = (bytes.len(), bytes.len(), bytes.len());
+    // Each `]`: what comes next after it, and the `]` of the brackets around it. `end` is the one that closes brackets
+    // opened here; `double` and `single` are what `end` is after the next quote of each kind.
+    let mut closed: Vec<(usize, Option<usize>)> = Vec::new();
+    let (mut end, mut double, mut single) = (None, None, None);
+    for (at, &b) in bytes.iter().enumerate().rev() {
+        let before = bytes.get(..at).unwrap_or_default();
+        let after = bytes.get(at + 1..).unwrap_or_default();
+        match b {
+            b'e' => {
+                if before.ends_with(b"includ") {
+                    add(next);
+                }
+                word = next;
+            }
+            b'f' => {
+                let sign = before.strip_suffix(b"endi").and_then(|rest| rest.iter().rfind(|&&b| !is_space(b)));
+                if sign == Some(&b'#') {
+                    add(line);
+                }
+            }
+            b']' => {
+                let rest_of_word = (1..b"include".len()).any(|from| b"include".get(from..).is_some_and(|rest| after.starts_with(rest)));
+                closed.push((if rest_of_word { word } else { next }, end));
+                end = Some(closed.len() - 1);
+            }
+            b'[' => {
+                let token = end.and_then(|n| closed.get(n)).copied();
+                if let Some((follows, _)) = token.filter(|_| before.ends_with(b"$")) {
+                    add(follows);
+                }
+                end = token.and_then(|(_, around)| around);
+            }
+            b'"' | b'\'' => {
+                let quote = if b == b'"' { &mut double } else { &mut single };
+                let unquoted = std::mem::replace(&mut end, *quote);
+                // An escaped one opens a quote, but closes none.
+                if before.iter().rev().take_while(|&&b| b == b'\\').count() % 2 == 0 {
+                    *quote = unquoted;
+                }
+            }
+            _ => {}
+        }
+        match b {
+            b'\n' | b'\r' => line = next,
+            b'#' => next = line,
+            _ if is_space(b) => {}
+            _ => next = at,
+        }
+    }
+    found
+}
+
 /// The include statements of `text`: the path with surrounding white space trimmed, and the
 /// statement's byte range. Comments, strings and the paths themselves are skipped. `include`
 /// counts wherever fea-rs reads it as the keyword, whatever stands before it: its error recovery
@@ -520,6 +616,8 @@ pub(crate) fn include_statements(text: &str, view: View) -> Vec<(&str, Range<usi
     };
     // Where the last name that ends in `include` has that word.
     let mut keyword: Option<usize> = None;
+    // The first `)` behind the last parenthesis that was no keyword's.
+    let mut close = 0;
     let mut lexemes = Lexemes::new(text, view);
     while let Some((lexeme, range)) = lexemes.next() {
         match lexeme {
@@ -532,7 +630,10 @@ pub(crate) fn include_statements(text: &str, view: View) -> Vec<(&str, Range<usi
             // Not the keyword to fea-rs: what follows is read as code, not as a path.
             Lexeme::Punct(b'(') => {
                 if let Some(start) = keyword.take() {
-                    push(start, range.end..lexemes.run(range.end, |b| b != b')'));
+                    if close < range.end {
+                        close = lexemes.run(range.end, |b| b != b')');
+                    }
+                    push(start, range.end..close);
                 }
             }
             Lexeme::Path => {
@@ -626,5 +727,35 @@ mod tests {
         let text = "a# include(b.fea) \n c\" include(d.fea)";
         assert_eq!(include_statements(text, View::Parsed).len(), 2);
         assert_eq!(include_statements(text, View::Written).len(), 0);
+    }
+
+    /// Red when an agent kept to a folder can hide an include from the check of what it writes.
+    #[test]
+    fn included_paths_count_wherever_they_stand() {
+        let paths = |text: &str| included_paths(text).map(Vec::from_iter);
+        let hidden = [
+            "# include(a.fea)",
+            "name \"include(a.fea)\";",
+            "include #\n(a.fea)",
+            "include\u{b}\n# one\n  # two (b.fea)\r\n( a.fea )",
+            "#include\n#(a.fea)",
+            "# disabled\r\n#include\r\n#(a.fea);",
+            "include\n#ifdef VARIABLE\nx\n#endif\n(a.fea);",
+            "$[x] #ifdef VARIABLE\nx\n#endif\n(a.fea);",
+            "[$[name == \"include\"](a.fea)]",
+            "[$[name == \"inc\"]lude(a.fea)]",
+            "[in$[name == \"clude\"] (a.fea)]",
+            "[$[name == \"]\\\"]\" and class in [a b]]e # x\n(a.fea)]",
+            "# it's $[ one \"\n[$[name == 'include'](a.fea)]",
+        ];
+        for text in hidden {
+            assert_eq!(paths(text), Some(vec!["a.fea".to_string()]), "{text}");
+        }
+        assert_eq!(paths("pos [a b] (wght=400:10) [$[a] b] (wght=400:1) $[a] $[b]; included (x) # ifdef\n(y)"), Some(Vec::new()));
+        // Each in time that grows with the text alone.
+        assert_eq!(included_paths(&"xinclude(".repeat(1 << 18)), None);
+        for text in ["include#", "include#\n#", "$[", "]lude", "$[\"\\'", "#\n", "# endif"] {
+            assert_eq!(paths(&format!("{}include", text.repeat(1 << 18))), Some(Vec::new()), "{text}");
+        }
     }
 }

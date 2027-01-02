@@ -277,7 +277,7 @@ the reference app; the M13 packages follow the secondary references' public docu
 | M13 editing | curve tension, Tunni lines and G2 or G3 harmonizing; ink traps, corner helpers, geometry helpers (Make Parallel, Space Points, Make Arc, Slice Along Guide); stem detection and the four stem filters with dialogs; the Thickness tool with per-node stroke widths exported by a variable-width stroker; Revert Glyph, Copy Layer to Layer, Paste After, Compare Layers; Detect Composites and Detect Component on an outline matcher |
 | M13 glyph data | anchor and automatic-layer expressions that follow width, metric, guide, zone and parameter changes; Show Dependencies and the Related Glyphs section; stored selections and a reference font behind the edited glyph; status definitions with a canvas tint |
 | M13 files | export profiles (OpenType PS, OpenType TT, Web, user profiles) with one staged write, and glyph artwork as SVG, PDF or PNG; the three-way external-change review on window focus; Filter by Encoding File, Rename Glyphs by Name List, Compare Fonts in List; PFM and AFM metrics import; UFO 1 sources open (converted to UFO 3); EPS outlines read through a fixed PostScript subset (Import Outlines accepts them); SFD and SFDir import in `crates/io-sfd` (not yet reachable from File › Open or the CLI) |
-| M13 automation | the Command Console (command and run-style lines, completion, history, log); the `.fcmacro` format with eight script commands; the `glyphcraft://` URL scheme; MCP permissions (`--read-only`, `--allow`, `--deny`), five workflow prompts, resources, completion and logging; file confinement for MCP and the control channel (below) |
+| M13 automation | the Command Console (command and run-style lines, completion, history, log); the `.gcmacro` format with eight script commands; the `glyphcraft://` URL scheme; MCP permissions (`--read-only`, `--allow`, `--deny`), five workflow prompts, resources, completion and logging; file confinement for MCP and the control channel (below) |
 
 **Automation file confinement.** `glyphcraft-cli mcp` takes `--automation-read-root DIR` and
 `--automation-write-root DIR`; the desktop app's control channel takes the same flags or the
@@ -1482,7 +1482,7 @@ on, so the engine track, where oracles prove correctness, goes first.
   - Files: export profiles and glyph artwork; the external-change review; Filter by Encoding
     File, Rename Glyphs by Name List and Compare Fonts in List; PFM and AFM metrics import;
     UFO 1 (`io-ufo`); EPS outlines (`io-svg`); SFD import (`crates/io-sfd`, opened by File › Open).
-  - Automation: the Command Console, the `.fcmacro` format and the Script commands, the
+  - Automation: the Command Console, the `.gcmacro` format and the Script commands, the
     `glyphcraft://` URL scheme, MCP permissions, prompts, resources, completion and logging.
   Secondary-reference features follow public documentation; each choice of ours is a guess on
   its row.
@@ -1841,8 +1841,8 @@ on, so the engine track, where oracles prove correctness, goes first.
   (`canvas::images::cells::space_center`), and colour glyphs drawn from `canvas::color::cell_color` in place of their
   filled outline; the colour path's vector drawings turn with an upside-down preview. M13.74 the Macro Panel editor
   under the Command Console's input line: one step per line in the console's syntax, Run All and Run Selection as
-  one `script.run` macro each, Open… and Save… as `.fcmacro` files, and Record appending the recorded steps
-  (`macroPanel.*`, `shell::macro_editor`). M13.76 install leftovers: File › Open… lists `.wasm` modules and `.fcmacro`
+  one `script.run` macro each, Open… and Save… as `.gcmacro` files, and Record appending the recorded steps
+  (`macroPanel.*`, `shell::macro_editor`). M13.76 install leftovers: File › Open… lists `.wasm` modules and `.gcmacro`
   macros and installs one chosen there through the drop's code (`app::dropped::open_as_install`); in the browser a
   file the chooser reads installs from its bytes, a macro installs for the session without a Macros folder, and
   `app::web_store` keeps what was installed in the page's localStorage (at most 64 files, 4 Mi characters) and

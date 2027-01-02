@@ -85,7 +85,7 @@ as a user, or in a container, that can reach only those files.
   - `file.changedOnDisk` leaves out a font of which any file lies outside, and `file.save` of such a font always needs
     `force`, without saying whether anything changed.
   - `file.listVersions` and `file.revertTo` are refused for a font whose file lies outside.
-- While a root is set, a request installs no macro (`plugin.installFromFile` of a `.fcmacro` file, or one from an index): a
+- While a root is set, a request installs no macro (`plugin.installFromFile` of a `.gcmacro` file, or one from an index): a
   person would run it as their own. A script module can be installed. An index that a request names, or gives the content of
   (`fetched`), lists no macros.
 - A link in an open document that points outside the read root is treated as a missing file when
@@ -141,8 +141,11 @@ undone steps or over text typed in a field the person has not left.
 in feature code or in a custom parameter that holds code, no Import Font or Import Master source, whether its row is on or
 off. This holds for links inside the folder too, and for a Save As into another folder that would make a link lead
 somewhere else. The person adds links. An agent can't open, import or copy from a font whose links lead outside the
-folder. Nor does it write a file that includes one outside it (an absolute path there, or one that climbs with `..`),
-unless the file at that place already has that include. Files a refused command already wrote stay; a refused batch
+folder. Nor does it write a file with an include that the file at that place doesn't have yet, wherever the include leads:
+so a Save As, a copy or a conversion of a font with includes is refused where it makes new files that would have them. An
+include counts wherever it stands, also in a comment, in notes, in a name or in ordinary text such as `include (fi, fl)`,
+because such text can become feature code; the reply says where it stands. A JSON file with the same key twice in one object
+is refused. Files a refused command already wrote stay; a refused batch
 puts its files back.
 
 Links are judged after every command, and after every step of a batch. Somebody who can already put symlinks into the

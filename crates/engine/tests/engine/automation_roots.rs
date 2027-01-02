@@ -339,19 +339,19 @@ fn macro_text_does_not_run_and_a_macro_file_outside_the_read_root_is_not_read_un
     let file =
         json!({"format": "glyphcraft.macro", "version": 1, "title": "Make", "steps": [{"command": "glyph.newGlyph", "params": {"name": "made"}}]});
     for d in ["in", "outside"] {
-        std::fs::write(base.join(d).join("Make.fcmacro"), file.to_string()).unwrap();
+        std::fs::write(base.join(d).join("Make.gcmacro"), file.to_string()).unwrap();
     }
     let mut s = Session::with_document();
     confine(Some(&roots), || {
         let e = refused(&mut s, "script.runText", json!({ "text": text }));
         assert!(e.contains("cannot be checked against the automation roots"), "{e}");
         assert!(!base.join("outside/Leak.glyphs").exists(), "nothing is written outside the write root");
-        let e = refused(&mut s, "script.readText", json!({"macro": base.join("outside/Make.fcmacro")}));
+        let e = refused(&mut s, "script.readText", json!({"macro": base.join("outside/Make.gcmacro")}));
         assert!(e.contains("outside the read root"), "{e}");
-        let read = run(&mut s, "script.readText", json!({"macro": base.join("in/Make.fcmacro")}));
+        let read = run(&mut s, "script.readText", json!({"macro": base.join("in/Make.gcmacro")}));
         assert_eq!(read["header"]["title"], "Make");
     });
-    run(&mut s, "script.readText", json!({"macro": base.join("outside/Make.fcmacro")}));
+    run(&mut s, "script.readText", json!({"macro": base.join("outside/Make.gcmacro")}));
     let _ = std::fs::remove_dir_all(base);
 }
 

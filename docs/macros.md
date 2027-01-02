@@ -11,7 +11,7 @@ can be a filter module ([`plugins.md`](plugins.md)).
 
 ## A first macro
 
-Save this as `Clean Up Outlines.fcmacro` in the Macros folder:
+Save this as `Clean Up Outlines.gcmacro` in the Macros folder:
 
 ```json
 {
@@ -34,13 +34,13 @@ edited. The same file runs from the command line, named by its path:
 
 ```sh
 glyphcraft-cli run --in MyFont.glyphs \
-  --cmd script.run --params '{"macro": "Clean Up Outlines.fcmacro", "glyphs": ["a", "b", "c"]}' \
+  --cmd script.run --params '{"macro": "Clean Up Outlines.gcmacro", "glyphs": ["a", "b", "c"]}' \
   --save MyFont.glyphs
 ```
 
 ## The file format
 
-A macro file is UTF-8 JSON of at most 4 MiB, with the extension `.fcmacro`.
+A macro file is UTF-8 JSON of at most 4 MiB, with the extension `.gcmacro`.
 
 | Key | Required | What it holds |
 |---|---|---|
@@ -177,8 +177,8 @@ references. In macro text `n` counts the steps of the lines run.
 
 | `macro` | Example |
 |---|---|
-| a macro of the Macros folder: its path there, with or without `.fcmacro`, or its title | `{"macro": "Cleanup/Clean Up Outlines"}` |
-| the path of a `.fcmacro` file | `{"macro": "/work/macros/mark.fcmacro"}` |
+| a macro of the Macros folder: its path there, with or without `.gcmacro`, or its title | `{"macro": "Cleanup/Clean Up Outlines"}` |
+| the path of a `.gcmacro` file | `{"macro": "/work/macros/mark.gcmacro"}` |
 | the macro itself, where `format` and `version` may be left out | `{"macro": {"steps": [{"command": "glyph.setTags", "params": {"glyphs": ["a"], "tags": ["done"]}}]}}` |
 
 Its other parameters are `args` (an object of argument values), `glyphs`, `layers`, `chosen`
@@ -229,7 +229,7 @@ from any surface: the menus, the Command Console, MCP, the control channel. Quer
 and view commands, undo and redo are left out.
 
 `script.recordMacro {"action": "stop", "name": "My Steps"}` ends the recording and writes it as
-`My Steps.fcmacro` in the Macros folder; without `name` it returns the macro without writing it.
+`My Steps.gcmacro` in the Macros folder; without `name` it returns the macro without writing it.
 `{"action": "cancel"}` drops the recording.
 
 A target that was the current choice as its command ran (the chosen glyphs, the layer and weight in hand, the chosen
@@ -270,7 +270,7 @@ folder when it is missing and shows it.
 - A file that cannot be read appears greyed out; `script.reloadScripts` returns its error.
 - The app checks the folder when it gains focus and every 5 seconds while it has focus.
   `script.reloadScripts` reads it again at once. No relaunch is needed.
-- `plugin.installFromFile` with a `.fcmacro` file copies it into the folder. A request that is limited to automation
+- `plugin.installFromFile` with a `.gcmacro` file copies it into the folder. A request that is limited to automation
   roots cannot install a macro ([control protocol](control-protocol.md)).
 
 ## Modules in macros

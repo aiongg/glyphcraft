@@ -115,22 +115,28 @@ fn every_project_command_says_what_it_does_with_unsaved_work() {
 }
 
 #[test]
-fn an_agent_adds_no_link_and_writes_no_include_that_leads_out() {
-    let (inside, outside) = (folder("kept-inside"), folder("kept-outside"));
+fn an_agent_adds_no_link_and_writes_no_include() {
+    let inside = folder("kept-inside");
     let roots = AutomationRoots::for_agents(Some(&inside), Some(&inside), None).unwrap();
     let mut app = App::for_test();
     execute(&mut app, &roots, "file.new", json!({})).unwrap();
     execute(&mut app, &roots, "file.saveAs", json!({"path": inside.join("a.glyphcraft")})).unwrap();
     std::fs::write(inside.join("near.fea"), "# near\n").unwrap();
     execute(&mut app, &roots, "font.features.addPrefix", json!({"name": "near", "code": "include(near.fea);"})).unwrap_err();
-    let text = format!("include({});", outside.join("secret.fea").display());
+    // Notes, names and what is switched off can become code.
+    let text = "# include(near.fea)";
+    execute(&mut app, &roots, "font.features.addPrefix", json!({"name": "near", "code": text})).unwrap_err();
+    execute(&mut app, &roots, "font.features.addFeature", json!({"tag": "ss01", "code": "sub a by b;"})).unwrap();
+    let why = execute(&mut app, &roots, "font.features.setNotes", json!({"kind": "feature", "name": "ss01", "notes": text})).unwrap_err();
+    assert!(format!("{why:?}").contains("include(near.fea) in the feature ss01"), "{why:?}");
+    execute(&mut app, &roots, "font.features.setLabel", json!({"tag": "ss01", "name": text})).unwrap_err();
+    let named = json!({"scope": "font", "name": "Add Prefix", "value": "a include(near.fea);sub a by b;"});
+    execute(&mut app, &roots, "font.customParameters.add", named).unwrap_err();
     Scope::request(Some(Arc::clone(&roots))).run(|| {
-        file_access::write(&inside.join("near.fea"), text.as_bytes()).unwrap_err();
-        file_access::write(&inside.join("near.fea"), b"include(../secret.fea);").unwrap_err();
-        file_access::write(&inside.join("near.fea"), b"include(more.fea);").unwrap();
+        file_access::write(&inside.join("near.fea"), b"include(more.fea);").unwrap_err();
+        file_access::write(&inside.join("near.fea"), b"# include(more.fea);").unwrap_err();
     });
     std::fs::remove_dir_all(inside).unwrap();
-    std::fs::remove_dir_all(outside).unwrap();
 }
 
 #[test]
