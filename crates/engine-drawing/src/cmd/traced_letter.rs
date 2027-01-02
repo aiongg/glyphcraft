@@ -10,7 +10,8 @@
 //! either way.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::Duration;
 
 pub use glyphcraft_color::AssetStore;
 use glyphcraft_geom::{Affine, Point, Vec2};
@@ -45,6 +46,8 @@ const SAME_PLACE: f64 = 1e-5;
 const SAME_PIXEL: f64 = 1.0;
 /// Most bytes of the pictures a [`Bench`] holds.
 const MOST_HELD: usize = 256 << 20;
+/// How often a wait for pages looks whether it is still wanted.
+const WAIT: Duration = Duration::from_millis(20);
 /// Ink from which on a pixel counts for the middle of a letter.
 const INKED: u8 = 128;
 
@@ -412,21 +415,50 @@ fn middle_of(picture: &Picture) -> Option<Vec2> {
     Some(Vec2::new((x0 + x1) as f64 / 2.0, f64::from(picture.height()) - (y0 + y1) as f64 / 2.0))
 }
 
+/// The name of a file without its folders.
+fn called(file: &str) -> &str {
+    plain_path(file).rsplit(['/', '\\']).next().unwrap_or_default()
+}
+
 impl Bench {
+    /// The pages that were read. Another thread can be reading them at the moment: a cancel ends the wait.
+    fn held(&self) -> Tried<MutexGuard<'_, Option<Arc<Read>>>> {
+        loop {
+            match self.read.try_lock() {
+                Ok(held) => return Ok(held),
+                Err(TryLockError::Poisoned(held)) => return Ok(held.into_inner()),
+                Err(TryLockError::WouldBlock) => {
+                    crate::work::check().map_err(unreadable)?;
+                    std::thread::sleep(WAIT);
+                }
+            }
+        }
+    }
+
     /// Reads `page` and the pages it was read together with, as far as a letter called `name` can be on them.
     fn read(&self, source: &Source<'_>, master: &str, page: &KeptPage, name: Option<&str>) -> Tried<Arc<Read>> {
         let kind = page_work::kind_of(&page.work);
         let beside = |one: &KeptPage| {
             page.set.is_some() && one.set == page.set && page_work::kind_of(&one.work) == kind && name.is_none_or(|name| mentions(&one.work, name))
         };
-        let mut all: Vec<ReadAs> =
-            kept_pages::all(source.font).into_iter().map(|(one, _)| one).filter(|one| one.is_same(page) || beside(one)).map(ReadAs).collect();
-        all.sort_by(|ReadAs(a), ReadAs(b)| (&a.file, a.page).cmp(&(&b.file, b.page)));
-        let mut held = hold(&self.read);
-        if let Some(read) = held.as_ref().filter(|read| read.master == master && all.iter().all(|one| read.pages.iter().any(|(own, ..)| own == one)))
-        {
+        let every: Vec<ReadAs> = kept_pages::all(source.font).into_iter().map(|(one, _)| ReadAs(one)).collect();
+        let needed = |one: &ReadAs| one.0.is_same(page) || beside(&one.0);
+        let mut held = self.held()?;
+        let has = |read: &Read, one: &ReadAs| read.pages.iter().any(|(own, ..)| own == one);
+        let before = held.as_ref().filter(|read| read.master == master);
+        if let Some(read) = before.filter(|read| every.iter().filter(|one| needed(one)).all(|one| has(read, one))) {
             return Ok(Arc::clone(read));
         }
+        // The pages of the same book that were read for other letters stay, for the next one.
+        let stays = |one: &ReadAs| page.set.is_some() && one.0.set == page.set && before.is_some_and(|read| has(read, one));
+        let mut all: Vec<(ReadAs, Arc<[u8]>)> = Vec::new();
+        for one in every.iter().filter(|one| needed(one) || stays(one)) {
+            // A file that is missing is told of before any page is read.
+            let file = &one.0.file;
+            let bytes = source.store.read(&source.store.on_layer(master, file)).map_err(|e| unreadable(format!("{}: {e}", called(file))))?;
+            all.push((one.clone(), bytes));
+        }
+        all.sort_by(|(ReadAs(a), _), (ReadAs(b), _)| (&a.file, a.page).cmp(&(&b.file, b.page)));
         // Two books do not fit into memory side by side.
         *held = None;
         let cancel: &dyn Fn() -> bool = &crate::work::cancelled;
@@ -438,11 +470,9 @@ impl Bench {
             reading.for_font(x_height, capitals);
         }
         let mut pages = Vec::with_capacity(all.len());
-        for one in all {
+        for (one, bytes) in all {
             let ReadAs(KeptPage { file, page: number, work, .. }) = &one;
-            let called = plain_path(file).rsplit(['/', '\\']).next().unwrap_or_default();
-            let lost = |why: String| Untraced::Unreadable(format!("{called}: {why}"));
-            let bytes = source.store.read(&source.store.on_layer(master, file)).map_err(|e| lost(e.to_string()))?;
+            let lost = |why: String| Untraced::Unreadable(format!("{}: {why}", called(file)));
             let decoded = super::image::decode_page(&bytes, *number, MAX_PIXELS).map_err(lost)?;
             let picture = trace_pages::ink_of(&decoded.image).map_err(lost)?;
             let size = (picture.width(), picture.height());
@@ -521,13 +551,18 @@ pub struct Answer {
     pub found: Tried<Found>,
 }
 
-/// Traces the image of `picture` for `layer` of `glyph`.
-pub fn trace(source: &Source<'_>, glyph: &Glyph, layer: &Layer, picture: &Layer, wanted: &Wanted) -> Answer {
-    let Some(image) = picture.info.image.as_ref() else {
-        let found = Err(unreadable("the layer has no image"));
-        return Answer { averaged: false, average: false, numbers: Settings::default(), found };
-    };
-    let font = source.font;
+/// What is known of a letter before anything of it is read.
+pub struct Known {
+    on: Option<OnPage>,
+    /// As in [`Answer`].
+    pub averaged: bool,
+    average: bool,
+    pub numbers: Settings,
+    /// The tolerance that goes without saying.
+    usual: f64,
+}
+
+fn known(font: &Font, glyph: &Glyph, layer: &Layer, image: &Image, wanted: &Wanted) -> Known {
     let on = on_page(font, glyph, image);
     let averaged = on.as_ref().is_some_and(|on| on.averaged);
     let average = wanted.average.unwrap_or(wanted.kept && averaged);
@@ -545,6 +580,18 @@ pub fn trace(source: &Source<'_>, glyph: &Glyph, layer: &Layer, picture: &Layer,
         numbers.corners = outline::DEFAULT_CORNERS + 40.0 * (smoothness - trace::DEFAULT_SMOOTHNESS);
     }
     numbers.threshold = wanted.options.threshold;
+    Known { on, averaged, average, numbers, usual }
+}
+
+/// Traces the image of `picture` for `layer` of `glyph`.
+pub fn trace(source: &Source<'_>, glyph: &Glyph, layer: &Layer, picture: &Layer, wanted: &Wanted) -> Answer {
+    let Some(image) = picture.info.image.as_ref() else {
+        let found = Err(unreadable("the layer has no image"));
+        return Answer { averaged: false, average: false, numbers: Settings::default(), found };
+    };
+    let font = source.font;
+    let Known { on, averaged, average, numbers, usual } = known(font, glyph, layer, image, wanted);
+    let smoothness = wanted.options.smoothness;
 
     let found = || -> Tried<Found> {
         if average && on.is_none() {
@@ -633,16 +680,27 @@ fn kept_for(on: &OnPage, average: bool) -> OutlineNumbers {
     on.at.filter(|_| !average).and_then(|at| of(Some(at))).or_else(|| of(None)).unwrap_or(outlines.all)
 }
 
-/// What a window asks for the letter `glyph`: `params` are those of the command.
-pub fn beside(source: &Source<'_>, params: &Value, glyph: &str) -> Result<Answer> {
+/// What a window asks of the letter `glyph`: `params` are those of the command.
+fn asked<'f>(font: &'f Font, params: &Value, glyph: &str) -> Result<(Wanted, &'f Glyph, &'f Layer, &'f Layer)> {
     let p = Params::new(ID, params)?;
     let wanted = Wanted::read(&p, params)?;
-    let (glyph, layer) = source
-        .font
+    let (glyph, layer) = font
         .glyph(glyph)
         .and_then(|own| Some((own, own.layers.iter().find(|layer| Some(&*layer.id) == p.opt_str("layer").ok().flatten())?)))
         .ok_or_else(|| p.bad(format!("no glyph `{glyph}` with this layer")))?;
     let picture = picture_of(glyph, layer, p.opt_str("picture")?).unwrap_or(layer);
+    Ok((wanted, glyph, layer, picture))
+}
+
+/// What a window shows of the letter until [`beside`] has the outline; `None` for one without an image.
+pub fn before(font: &Font, params: &Value, glyph: &str) -> Option<Known> {
+    let (wanted, glyph, layer, picture) = asked(font, params, glyph).ok()?;
+    Some(known(font, glyph, layer, picture.info.image.as_ref()?, &wanted))
+}
+
+/// The outline for a window.
+pub fn beside(source: &Source<'_>, params: &Value, glyph: &str) -> Result<Answer> {
+    let (wanted, glyph, layer, picture) = asked(source.font, params, glyph)?;
     let answer = trace(source, glyph, layer, picture, &wanted);
     crate::work::check()?;
     Ok(answer)

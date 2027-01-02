@@ -7,7 +7,7 @@ use glyphcraft_kit::engine::model::metric;
 use glyphcraft_kit::{Cx, Look, Tool, gap, icons, size};
 use glyphcraft_scan::Kind;
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::traced_numbers::{CORNERS, LEVEL, OFFSET, Shared, Shows, TIDY, TOLERANCE, UPRIGHT};
+use glyphcraft_widgets::traced_numbers::{CORNERS, FIELD, LEVEL, OFFSET, Shared, Shows, TIDY, TOLERANCE, UPRIGHT};
 
 use crate::board::{Board, corner, frame};
 use crate::drawings::Drawings;
@@ -19,7 +19,6 @@ const FOOT: f32 = 30.0;
 /// From one tool to the next, and from one row of the numbers to the next.
 const TOOL: f32 = 29.5;
 const ROW: f32 = 33.5;
-const FIELD: f32 = 108.0;
 /// The x-height in a master that says none.
 const USUAL: f64 = 500.0;
 /// Changes of one field within this many seconds are one step of Undo.

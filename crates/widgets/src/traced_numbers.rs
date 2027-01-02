@@ -4,6 +4,9 @@ use egui::Ui;
 
 use crate::fields::{Cursor, Num};
 
+/// The width of a field with its icon.
+pub const FIELD: f32 = 108.0;
+
 pub struct Number {
     /// What the engine calls it.
     pub key: &'static str,

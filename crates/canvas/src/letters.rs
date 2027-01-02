@@ -48,7 +48,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     if let Some(open) = Open::of(page).filter(|_| !bare) {
         behind::ground(painter, &open);
     }
-    if let Some(open) = Open::of(page).filter(|open| !bare && is_begun(&open.layer)) {
+    if let Some(open) = Open::of(page).filter(|open| !bare && is_begun(&open.layer) && crate::open::traced_over(open).is_none()) {
         // Behind an empty background stands the letter itself.
         let letter = (open.glyph.as_ref(), open.master.id.as_str());
         if open.side == LayerSide::Foreground || !is_drawn(page, doc, letter) {

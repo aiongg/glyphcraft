@@ -258,7 +258,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked, was: &
 }
 
 /// The outline that Trace Image would give this drawing.
-fn traced_over<'a>(open: &Open<'a>) -> Option<&'a Layer> {
+pub(crate) fn traced_over<'a>(open: &Open<'a>) -> Option<&'a Layer> {
     let over = open.page.cx.stand.traced.as_ref()?;
     let here = over.doc == open.doc.id && over.glyph == open.glyph.name.as_str() && over.layer.id == open.layer.id;
     (here && open.side == LayerSide::Foreground).then_some(&*over.layer)

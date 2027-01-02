@@ -10,14 +10,14 @@ use std::time::{Duration, Instant};
 use glyphcraft_kit::cx::Slow;
 use glyphcraft_kit::engine::guard::catch_panic_in;
 use glyphcraft_kit::engine::model::{Font, Layer, Shape};
-use glyphcraft_kit::engine::traced_letter::{self, AssetStore, Bench, Shared as OnBench, Source};
+use glyphcraft_kit::engine::traced_letter::{self, AssetStore, Bench, Known, Shared as OnBench, Source};
 use glyphcraft_kit::engine::{BaseSession, EngineError, work};
 use glyphcraft_kit::state::TracedOver;
-use glyphcraft_kit::{Cx, Ui, Value, json, plain, sentence, size};
+use glyphcraft_kit::{Cx, Ui, Value, json, plain, sentence};
 use glyphcraft_widgets::blocks::{Tabs, line, turning_in_row};
 use glyphcraft_widgets::fields::Cursor;
 use glyphcraft_widgets::form;
-use glyphcraft_widgets::traced_numbers::{CORNERS, LEVEL, Number, OFFSET, SMALLEST_DOT, Shared, Shows, THRESHOLD, TOLERANCE, UPRIGHT};
+use glyphcraft_widgets::traced_numbers::{CORNERS, FIELD, LEVEL, Number, OFFSET, SMALLEST_DOT, Shared, Shows, THRESHOLD, TOLERANCE, UPRIGHT};
 
 use super::kinds::{EXISTING, FROM, IMAGE, Kind, Values};
 use super::steps::{self, Step};
@@ -74,6 +74,8 @@ pub struct Trial {
     /// What `seen` is the answer to.
     answered: Option<Ask>,
     seen: Option<Seen>,
+    /// What is known of the letter until the first answer.
+    before: Option<Known>,
     /// How many prints the average is of, once it was worked out.
     prints: Option<usize>,
     /// What lies over the scan.
@@ -159,6 +161,9 @@ impl Trial {
             params.insert("picture".to_owned(), json!(picture));
         }
         let ask = Ask { glyph: glyph.clone(), layer: about.layer.clone(), params: Value::Object(params), revision };
+        if self.seen.is_none() {
+            self.before = traced_letter::before(font, &ask.params, glyph);
+        }
         if let Some(running) = &self.running {
             // Reading pages again takes long, and serves other numbers as well.
             if !running.ask.is_for_the_same_ink(&ask) {
@@ -263,8 +268,8 @@ impl Trial {
 
     /// The rows of the window.
     pub fn rows(&self, ui: &mut Ui, values: &mut Values, font: &Font, about: &About, all: bool, cursor: &Cursor) {
-        let seen = self.seen.as_ref();
-        if seen.is_some_and(|seen| seen.averaged) && self.prints != Some(1) {
+        let (seen, before) = (self.seen.as_ref(), self.before.as_ref().filter(|_| self.seen.is_none()));
+        if (seen.is_some_and(|seen| seen.averaged) || before.is_some_and(|before| before.averaged)) && self.prints != Some(1) {
             let average = self.prints.map_or_else(|| "Average".to_owned(), |prints| format!("Average of {prints}"));
             let now = usize::from(values.contains_key(FROM));
             if let Some(at) = form::row(ui, "From", |ui| Tabs::new("From", &[&average, "This Image"], now).fitted().show(ui)) {
@@ -279,7 +284,7 @@ impl Trial {
         let of = self.answered.as_ref().map(|ask| ask.glyph.as_str()).unwrap_or_default();
         let mut row = |ui: &mut Ui, number: &'static Number, now: Shared, cursor: Option<Cursor>| {
             let now = values.get(number.key).and_then(Value::as_f64).map_or(now, Shared::One);
-            let shows = Shows { enabled: true, live: true, of, width: size::FIELD, cursor };
+            let shows = Shows { enabled: true, live: true, of, width: FIELD, cursor };
             match form::row(ui, number.label, |ui| number.show(ui, now, &shows)) {
                 Some(Some(value)) => drop(values.insert(number.key, json!(value))),
                 Some(None) => drop(values.remove(number.key)),
@@ -291,9 +296,14 @@ impl Trial {
         row(ui, &SMALLEST_DOT, first(&SMALLEST_DOT), None);
         line(ui);
         let known = |of: fn(&Seen) -> Shared| seen.filter(|seen| seen.tolerance.is_some()).map(of);
-        row(ui, &TOLERANCE, known(|seen| seen.tolerance.map_or(Shared::None, Shared::One)).unwrap_or(Shared::None), None);
-        row(ui, &CORNERS, known(|seen| Shared::One(seen.corners)).unwrap_or_else(|| first(&CORNERS)), None);
-        row(ui, &OFFSET, known(|seen| Shared::One(seen.offset)).unwrap_or_else(|| first(&OFFSET)), None);
+        let usual = |of: fn(&Known) -> Shared| before.map(of);
+        let tolerance = known(|seen| seen.tolerance.map_or(Shared::None, Shared::One));
+        let tolerance = tolerance.or_else(|| usual(|known| known.numbers.tolerance.map_or(Shared::None, Shared::One)));
+        let corners = known(|seen| Shared::One(seen.corners)).or_else(|| usual(|known| Shared::One(known.numbers.corners)));
+        let offset = known(|seen| Shared::One(seen.offset)).or_else(|| usual(|known| Shared::One(known.numbers.offset)));
+        row(ui, &TOLERANCE, tolerance.unwrap_or(Shared::None), None);
+        row(ui, &CORNERS, corners.unwrap_or_else(|| first(&CORNERS)), None);
+        row(ui, &OFFSET, offset.unwrap_or_else(|| first(&OFFSET)), None);
         row(ui, &UPRIGHT, known(|seen| seen.upright).unwrap_or(Shared::None), None);
         row(ui, &LEVEL, known(|seen| seen.level).unwrap_or(Shared::None), None);
         if has_paths(font, about, all) {

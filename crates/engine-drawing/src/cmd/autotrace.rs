@@ -13,6 +13,7 @@ use glyphcraft_pathops::trace;
 use serde_json::{Value, json};
 
 use super::layers::new_layer_id;
+use super::trace_pages::beside;
 use super::traced_letter::{self, Bench, Found, Shared, Source, Untraced, Wanted, picture_of};
 use super::*;
 use crate::EngineError;
@@ -149,22 +150,22 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
     let mut order: Vec<(Option<(&str, Option<u32>)>, usize)> =
         names.iter().enumerate().map(|(at, name)| (page_of(font, name, &layer_id), at)).collect();
     order.sort();
-    crate::work::plan(order.len());
-    for (_, at) in order {
-        crate::work::check()?;
-        let Some(name) = names.get(at) else { continue };
-        crate::work::advance(1, name);
-        let Some(glyph) = font.glyph(name) else { continue };
-        let one = if glyph.info.locked {
-            Err("the glyph is locked".to_string())
-        } else if let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) {
-            let picture = picture_of(glyph, layer, named).unwrap_or(layer);
-            let traced = traced_letter::trace(&source, glyph, layer, picture, &wanted).found;
-            traced.and_then(|found| fits(layer, found, existing)).map_err(Untraced::message)
-        } else {
-            Err("the glyph has no such layer".to_string())
-        };
-        found.push((at, one));
+    let one = |name: &String| {
+        let glyph = font.glyph(name)?;
+        if glyph.info.locked {
+            return Some(Err("the glyph is locked".to_string()));
+        }
+        let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) else { return Some(Err("the glyph has no such layer".to_string())) };
+        let picture = picture_of(glyph, layer, named).unwrap_or(layer);
+        let traced = traced_letter::trace(&source, glyph, layer, picture, &wanted).found;
+        Some(traced.and_then(|found| fits(layer, found, existing)).map_err(Untraced::message))
+    };
+    let made = beside(order.len(), "Tracing", |n, _| one(names.get(order.get(n)?.1)?))?;
+    for ((_, at), made) in order.iter().zip(made) {
+        // `None` within: there is no such glyph.
+        if let Some(made) = made.unwrap_or_else(|| Some(Err("it could not be traced".to_string()))) {
+            found.push((*at, made));
+        }
     }
     found.sort_by_key(|(at, _)| *at);
     for (at, found) in found {

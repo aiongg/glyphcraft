@@ -12,8 +12,10 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::RangeInclusive;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use glyphcraft_geom::{Affine, BezPath, Point};
 use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, sniff};
@@ -36,6 +38,7 @@ use crate::compare_fonts::{self, Letters};
 use crate::kept_pages::{self, KeptPage};
 use crate::page_work::{self, Numbers};
 use crate::params::Params;
+use crate::work::Token;
 
 pub const ID: &str = "file.tracePages";
 
@@ -46,6 +49,8 @@ const MAX_NAMED: usize = 5;
 /// Most examples of a letter that become drawings.
 const MAX_DRAWINGS: usize = 32;
 const THREADS: usize = 6;
+/// How often the threads hear of a cancel.
+const LOOK: Duration = Duration::from_millis(50);
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -179,7 +184,7 @@ type Traced = std::result::Result<Vec<(BezPath, Drawn)>, String>;
 
 /// `work` for each of `count`, on several threads where there are such; an error when the command was cancelled. One that
 /// panics is `None`.
-fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, &dyn Fn() -> bool) -> T + Sync) -> Result<Vec<Option<T>>> {
+pub(super) fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, &dyn Fn() -> bool) -> T + Sync) -> Result<Vec<Option<T>>> {
     crate::work::plan(count);
     let mut out: Vec<Option<T>> = std::iter::repeat_with(|| None).take(count).collect();
     let mut take = |n: usize, one: Option<T>| {
@@ -195,19 +200,20 @@ fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, &dyn Fn() -
         }
         return Ok(out);
     }
-    let (next, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
+    // A thread does not know of the work it does a part of.
+    let (next, token) = (AtomicUsize::new(0), Token::new());
     let (send, done) = mpsc::channel();
     std::thread::scope(|threads| {
         for _ in 0..THREADS.min(count) {
-            let (send, next, stop, work) = (send.clone(), &next, &stop, &work);
+            let (send, next, token, work) = (send.clone(), &next, &token, &work);
             threads.spawn(move || {
-                let cancelled = || stop.load(Ordering::Relaxed);
+                let cancelled = || token.is_cancelled();
                 for _ in 0..count {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     if n >= count || cancelled() {
                         break;
                     }
-                    let one = crate::guard::catch_panic_in(ID, || work(n, &cancelled)).ok();
+                    let one = crate::guard::catch_panic_in(ID, || crate::work::with(Arc::clone(token), None, || work(n, &cancelled))).ok();
                     if send.send((n, one)).is_err() {
                         break;
                     }
@@ -216,10 +222,14 @@ fn beside<T: Send>(count: usize, message: &str, work: impl Fn(usize, &dyn Fn() -
         }
         drop(send);
         // Ends when the last thread does.
-        for (n, one) in &done {
-            take(n, one);
+        loop {
+            match done.recv_timeout(LOOK) {
+                Ok((n, one)) => take(n, one),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
             if crate::work::cancelled() {
-                stop.store(true, Ordering::Relaxed);
+                token.cancel();
             }
         }
     });
