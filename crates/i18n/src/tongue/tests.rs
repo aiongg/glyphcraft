@@ -259,9 +259,11 @@ fn a_template_that_fits_by_chance_changes_no_name() {
          @msg\tClean Up {count}\t{count} aufräumen\n\
          @msg\t{count} of guide {k} removed\t{count} von Linie {k} entfernt\n\
          @msg\t{n} of glyph `{name}`\t{n} der Glyphe `{name}`\n\
-         @msg\tno such file\tdie Datei fehlt\n",
+         @msg\tno such file\tdie Datei fehlt\n\
+         @msg\tglyph not in font\tGlyphe nicht vorhanden\n",
     );
     for (text, shown) in [
+        ("glyph not in font: a.sc", "Glyphe nicht vorhanden: a.sc"),
         ("a.json: step 2: no such file", "a.json: Schritt 2: die Datei fehlt"),
         ("a.json: step Black: no such file", "a.json: step Black: die Datei fehlt"),
         ("a.json: layer at 3: no such file", "a.json: Ebene bei 3: die Datei fehlt"),
@@ -277,6 +279,7 @@ fn a_template_that_fits_by_chance_changes_no_name() {
         ("a.ttf: n is locked", "a.ttf: n ist gesperrt"),
         ("select a glyph first\nno such file", "Zuerst eine Glyphe wählen\ndie Datei fehlt"),
         ("Add SemiBold", "SemiBold hinzufügen"),
+        ("select a glyph first\nAdd SemiBold", "Zuerst eine Glyphe wählen\nSemiBold hinzufügen"),
     ] {
         assert_eq!(plain_text::said(&t, text, None), shown, "{text}");
     }

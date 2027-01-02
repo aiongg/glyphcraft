@@ -322,6 +322,8 @@ enum Whose {
     /// the app. Only the rows of messages count, and of those not the ones that are a name of the app too. One that catches a
     /// name needs two words of its own ([`own_words`]): `Add {name}` fits a file called `Add on.json` too.
     Unknown,
+    /// A line of a text: as [`Whose::Unknown`], but a sentence with one word of its own counts (`{letter} follows {names}.`).
+    Line,
 }
 
 /// The work on one message.
@@ -338,13 +340,15 @@ impl Work<'_> {
     fn translated(&self, text: &str, whose: Whose, depth: usize) -> Option<String> {
         let depth = depth.checked_sub(1)?;
         self.left.set(self.left.get().checked_sub(1)?);
-        if let Some(shown) = self.by_row(text, whose, None, depth) {
+        // `glyph not in font: a.sc`: a row for all of it has to start with the message in front of the colon, where that is one.
+        let head = text.split_once(": ").and_then(|(head, _)| Some((head, self.i18n.message_exact(self.lang, head)?)));
+        if let Some(shown) = self.by_row(text, whose, head.as_ref().map(|(head, shown)| (*head, shown.as_str())), depth) {
             return Some(shown);
         }
         if text.contains('\n') {
-            return self.parts(text, "\n", depth);
+            return self.parts(text, "\n", Whose::Line, depth);
         }
-        if let Some(shown) = self.parts(text, "; ", depth) {
+        if let Some(shown) = self.parts(text, "; ", Whose::Unknown, depth) {
             return Some(shown);
         }
         let (head, why) = text.split_once(": ")?;
@@ -361,7 +365,7 @@ impl Work<'_> {
     fn by_row(&self, text: &str, whose: Whose, head: Option<(&str, &str)>, depth: usize) -> Option<String> {
         let (i18n, lang) = (self.i18n, self.lang);
         let name = name_in(i18n, lang, "", text);
-        if whose == Whose::Unknown && name.is_some() {
+        if matches!(whose, Whose::Unknown | Whose::Line) && name.is_some() {
             return None;
         }
         if let Some(shown) = i18n.message_exact(lang, text).or_else(|| name.map(Cow::into_owned)) {
@@ -406,7 +410,7 @@ impl Work<'_> {
                     wrong.set(wrong.get() || !fits || value.contains(": "));
                     None
                 }),
-                ValueKind::List => self.parts(value, if value.contains("; ") { "; " } else { ", " }, depth),
+                ValueKind::List => self.parts(value, if value.contains("; ") { "; " } else { ", " }, Whose::Unknown, depth),
             };
             Some(format!("{}{}{}", VALUE[0], shown.as_deref().unwrap_or(value), VALUE[1]))
         };
@@ -417,12 +421,12 @@ impl Work<'_> {
 
     /// The parts of `text` that `between` joins, each translated; `None` when it has one part, or the catalogs have nothing for any
     /// of them.
-    fn parts(&self, text: &str, between: &str, depth: usize) -> Option<String> {
+    fn parts(&self, text: &str, between: &str, whose: Whose, depth: usize) -> Option<String> {
         // A list may have one entry.
         if between != ", " && !text.contains(between) {
             return None;
         }
-        let found: Vec<Option<String>> = text.split(between).map(|part| self.translated(part, Whose::Unknown, depth)).collect();
+        let found: Vec<Option<String>> = text.split(between).map(|part| self.translated(part, whose, depth)).collect();
         if found.iter().all(Option::is_none) {
             return None;
         }

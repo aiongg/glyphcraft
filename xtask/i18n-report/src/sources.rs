@@ -705,7 +705,8 @@ fn is_markup(text: &str) -> bool {
 /// Whether `text` is something a program reads: markup, feature code, a line of a file format.
 fn is_code(text: &str) -> bool {
     is_markup(text)
-        || ["::", "//", "=\"", "();", "\t", " = ", "#!", "<?", " -> ", "&&", "%%", ";\n"].iter().any(|sign| text.contains(sign))
+        || text.replace("://", "").contains("//")
+        || ["::", "=\"", "();", "\t", " = ", "#!", "<?", " -> ", "&&", "%%", ";\n"].iter().any(|sign| text.contains(sign))
         || text.starts_with(['#', '@', '/', '-', '.', '[', '<', '%', '*', '&', '|', '\\'])
         || text.trim_end().ends_with([';', '{', '\\'])
 }
@@ -738,8 +739,11 @@ fn is_title(text: &str) -> bool {
     text.contains(' ') && text.split_whitespace().filter(|word| word.len() > 3).all(|word| word.starts_with(|c: char| c.is_uppercase()))
 }
 
+/// Names of weights and widths that look like a key.
+const STYLES: [&str; 5] = ["ExtraLight", "SemiBold", "ExtraBold", "ExtraBlack", "SemiCondensed"];
+
 fn is_one_word_key(text: &str) -> bool {
-    !text.contains(' ') && !text.contains('-') && text.chars().skip(1).any(|c| c.is_ascii_uppercase())
+    !STYLES.contains(&text) && !text.contains(' ') && !text.contains('-') && text.chars().skip(1).any(|c| c.is_ascii_uppercase())
 }
 
 impl<'ast> Visit<'ast> for Reader<'_> {

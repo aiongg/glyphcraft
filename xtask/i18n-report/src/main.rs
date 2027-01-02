@@ -216,8 +216,9 @@ fn is_window(krate: &str) -> bool {
     !toolkit_free && layers::classify(krate) == Some(layers::Class::Layer(layers::UI_MIN_LAYER))
 }
 
-/// Files of the engine whose literals the window shows as names: what the window Tables calls the fields of a font file.
-const SHOWN_AS_NAMES: &[&str] = &["cmd/table_view/"];
+/// Files below the window whose literals it shows as names: what the window Tables calls the fields of a font file, and the
+/// registered names of features, scripts and languages.
+const SHOWN_AS_NAMES: &[&str] = &["cmd/table_view/", "data/tags.rs"];
 
 fn source_files(crates: &[Crate]) -> Vec<Source> {
     let mut out = Vec::new();
