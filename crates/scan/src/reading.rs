@@ -21,6 +21,7 @@ use crate::ink::{self, Ink, TALLEST};
 pub use crate::letters::Side;
 use crate::letters::{Atom, Bits, Candidate, Row, stroke};
 use crate::lines::{Baseline, lines};
+pub use crate::names::Joins;
 use crate::names::{self, Alone, Known, Laid, Model, Named, Names, Runs, Sample, Shape, Slot};
 use crate::page::{self, Page};
 use crate::raster::{Field, distances, each_part};
@@ -243,6 +244,16 @@ impl Lined {
     }
 }
 
+/// A piece that was cut.
+#[derive(Clone, Debug)]
+pub struct CutApart {
+    pub line: usize,
+    /// The letter on the left of the cut, and those on its right.
+    pub letters: [String; 2],
+    /// Before the cut, in pixels of the straight page.
+    pub bounds: Rect,
+}
+
 #[derive(Clone)]
 struct Scan {
     picture: Arc<Picture>,
@@ -258,6 +269,7 @@ struct Scan {
     /// Lines in the order of reading.
     lines: Vec<Lined>,
     repairs: Vec<Repair>,
+    cut_apart: Vec<CutApart>,
 }
 
 impl Scan {
@@ -291,6 +303,7 @@ struct Wanted {
 #[derive(Clone)]
 pub struct Reading {
     kind: Kind,
+    joins: Joins,
     /// The height of the capitals of the font the letters are for, in x-heights.
     capitals: f64,
     names: Names,
@@ -309,12 +322,22 @@ impl Reading {
     pub fn new(kind: Kind) -> Self {
         Reading {
             kind,
+            joins: Joins::default(),
             capitals: crate::forms::USUAL_CAPITALS,
             names: Names::default(),
             shapes: Arc::default(),
             models: BTreeMap::new(),
             scans: Vec::new(),
         }
+    }
+
+    pub fn set_joins(&mut self, joins: Joins) {
+        self.joins = joins;
+    }
+
+    /// The pieces of a page that were cut because they held several letters.
+    pub fn cut_apart(&self, scan: usize) -> &[CutApart] {
+        self.scans.get(scan).map_or(&[], |s| &s.cut_apart)
     }
 
     /// The x-height and the height of the capitals of the font the letters are for: letters that stand alone on a page get
@@ -686,7 +709,19 @@ impl Reading {
             lines.push(Lined { fonts, learned, alone: ink.alone, ..Lined::new(row, word_gap, block) });
         }
         let leftward = names::runs_leftward(lines.iter().map(|l| (&*l.row, l.fonts.as_slice())), &self.names);
-        let mut scan = Scan { picture, page_settings, ink_settings, page, ink: Arc::new(ink), fonts, unlike, called, lines, repairs: Vec::new() };
+        let mut scan = Scan {
+            picture,
+            page_settings,
+            ink_settings,
+            page,
+            ink: Arc::new(ink),
+            fonts,
+            unlike,
+            called,
+            lines,
+            repairs: Vec::new(),
+            cut_apart: Vec::new(),
+        };
         scan.order(leftward);
         Ok(scan)
     }
@@ -801,8 +836,41 @@ impl Reading {
         self.learn(&all, least, true);
     }
 
-    /// Lays one typed line over its pieces.
-    fn lay(&mut self, (scan, line): (usize, usize), early: bool) {
+    /// Cuts the pieces of a typed line that hold several letters, and lays it again.
+    fn cut_touching(&mut self, at: (usize, usize), mut touching: Vec<(usize, usize, usize)>) {
+        // Three letters in one piece need two cuts.
+        for _ in 0..2 {
+            let Some(s) = self.scans.get_mut(at.0) else { return };
+            let Some(l) = s.lines.get_mut(at.1) else { return };
+            let Some(text) = &l.typed else { return };
+            let text = names::typed(text);
+            let fonts: Vec<&Shape> = self.shapes.iter().filter(|x| s.fonts.contains(&x.font)).collect();
+            let known = Known { fonts: &fonts, learned: &self.models };
+            let mut row = (*l.row).clone();
+            let mut cut = false;
+            // From the right, so that the numbers of the others stay.
+            touching.sort_by_key(|t| std::cmp::Reverse(t.0));
+            for &(atom, first, count) in &touching {
+                let Some(run) = text.get(first..first + count) else { continue };
+                let (Some(x), Some(bits)) = (known.parting(&row, atom, run, &mut self.names), row.atoms.get(atom).map(|a| &a.bits)) else { continue };
+                let (p, q) = (s.ink.to_page(bits.x as f64, bits.y as f64), s.ink.to_page(bits.right(), (bits.y + bits.h) as f64));
+                let part = |run: &[names::Typed]| run.iter().map(|t| t.text.as_str()).collect::<String>();
+                let letters = [part(run.get(..1).unwrap_or_default()), part(run.get(1..).unwrap_or_default())];
+                s.cut_apart.push(CutApart { line: at.1, letters, bounds: Rect::from_points(p, q) });
+                row.part(atom, x);
+                cut = true;
+            }
+            if !cut {
+                return;
+            }
+            l.fonts = Arc::new(names::by_fonts(&row, &fonts, &self.names, s.unlike));
+            l.row = Arc::new(row);
+            touching = self.lay(at, false);
+        }
+    }
+
+    /// Lays one typed line over its pieces. Returns those that hold several letters without being a ligature, as in [`Laid`].
+    fn lay(&mut self, (scan, line): (usize, usize), early: bool) -> Vec<(usize, usize, usize)> {
         let alone = self.scans.get(scan).and_then(|s| s.lines.get(line)).filter(|l| l.alone);
         if let Some((row, text)) = alone.and_then(|l| Some((Arc::clone(&l.row), l.typed.clone()?)))
             && let [one] = names::typed(&text).as_slice()
@@ -812,15 +880,16 @@ impl Reading {
         {
             l.row = Arc::new(row);
         }
-        let Some(s) = self.scans.get_mut(scan) else { return };
-        let Some(l) = s.lines.get_mut(line) else { return };
-        let Some(text) = &l.typed else { return };
+        let Some(s) = self.scans.get_mut(scan) else { return Vec::new() };
+        let Some(l) = s.lines.get_mut(line) else { return Vec::new() };
+        let Some(text) = &l.typed else { return Vec::new() };
         let fonts: Vec<&Shape> = self.shapes.iter().filter(|x| s.fonts.contains(&x.font)).collect();
         let known = Known { fonts: &fonts, learned: &self.models };
-        let Laid { letters: named, missing, .. } =
-            names::lay(&l.row, &names::typed(text), l.runs.as_ref(), &mut self.names, &known, !s.ink.joined, early);
+        let Laid { letters: named, missing, touching } =
+            names::lay(&l.row, &names::typed(text), l.runs.as_ref(), &mut self.names, &known, self.joins, s.ink.joined, early);
         (l.named, l.missing) = (named, missing);
         l.letters = Arc::new(letters(&s.ink, &s.page.ink, l, &self.names));
+        touching
     }
 
     /// Lays typed lines again and again, learning their shapes in between.
@@ -833,7 +902,11 @@ impl Reading {
             }
             let mut changed = self.names_of(which);
             for &at in which {
-                self.lay(at, 2 * round < rounds);
+                let touching = self.lay(at, 2 * round < rounds);
+                // Not before the shapes are learned: a cut stays. The round after it learns from the parts.
+                if round + 2 >= rounds {
+                    self.cut_touching(at, touching);
+                }
             }
             changed.extend(self.names_of(which));
             // Names seen once are learned at the end: before, a wrong place would hold itself.

@@ -84,6 +84,12 @@ const NOT_FOUND: f64 = 1.2;
 /// Typed text: cost of a second and third character in one piece.
 const LIGATURE: f64 = 0.22;
 const LIGATURE_SHARE: f64 = 0.15;
+/// Typed text: letters that touch without being a ligature, added to the cost of as many unknown letters, and their width
+/// together differing by the factor e.
+const TOUCHING: f64 = 0.25;
+const TOUCHING_WIDTH: f64 = 0.5;
+/// Such letters are not cut nearer to an end than this, in x-heights.
+const LEAST_PART: f64 = 0.12;
 /// Typed text: a space where the letters are close, and a wide gap where no space was typed.
 const SPACE_TIGHT: f64 = 0.35;
 const SPACE_NARROW: f64 = 0.1;
@@ -857,6 +863,18 @@ impl Runs {
     }
 }
 
+/// Which neighbours in one piece of ink count as one letter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Joins {
+    /// Any two or three.
+    #[default]
+    Any,
+    /// Ligatures.
+    Ligatures,
+    /// Ligatures; other letters in one piece are cut apart.
+    Cut,
+}
+
 /// What typed text can be compared with.
 pub(crate) struct Known<'a> {
     pub fonts: &'a [&'a Shape],
@@ -864,6 +882,38 @@ pub(crate) struct Known<'a> {
 }
 
 impl Known<'_> {
+    /// The usual width of a letter in x-heights.
+    fn width(&self, names: &mut Names, t: &Typed) -> f64 {
+        self.learned.get(&names.number(&t.text)).map_or_else(|| rough_width(&t.text), |m| m.width)
+    }
+
+    /// The column at which a piece is cut that holds all letters of `run`, between the first and the others: where the ink is
+    /// thin and both sides are most like their letters.
+    pub fn parting(&self, row: &Row, atom: usize, run: &[Typed], names: &mut Names) -> Option<usize> {
+        let bits = &row.atoms.get(atom)?.bits;
+        let (first, rest) = run.split_first().filter(|(_, rest)| !rest.is_empty())?;
+        let wide = [self.width(names, first), rest.iter().map(|t| self.width(names, t)).sum::<f64>()];
+        let models = [Some(first), rest.first().filter(|_| rest.len() == 1)].map(|t| self.learned.get(&names.number(&t?.text)));
+        let own = |side: usize, bits: &Bits| {
+            let c = row.seen(bits);
+            let wide = wide.get(side).copied().unwrap_or(1.0);
+            models
+                .get(side)
+                .copied()
+                .flatten()
+                .map_or_else(|| UNKNOWN + TOUCHING_WIDTH * (c.width.max(0.02) / wide.max(0.02)).ln().abs(), |m| m.cost(&c))
+        };
+        let least = (LEAST_PART * row.x_height).ceil() as usize;
+        let columns = bits.columns();
+        let places = columns.iter().enumerate().take(bits.w.saturating_sub(least)).skip(least.max(1));
+        let cost = |(k, ink): (usize, &f64)| {
+            let x = bits.x + k;
+            let (left, right) = bits.parted(|at, _| at < x);
+            Some((ink / row.x_height + own(0, &left?) + own(1, &right?), x))
+        };
+        places.filter_map(cost).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
+    }
+
     /// The cost of a name for every candidate of the row.
     fn costs(&self, row: &Row, name: u32, text: &str) -> Vec<f64> {
         if let Some(model) = self.learned.get(&name) {
@@ -887,17 +937,32 @@ pub(crate) struct Laid {
     pub letters: Vec<Named>,
     /// Typed characters without ink, in the order of reading.
     pub missing: Vec<String>,
+    /// Pieces that hold several letters without being a ligature: the piece, the first of the characters and how many.
+    pub touching: Vec<(usize, usize, usize)>,
 }
 
-/// Lays the typed characters over the line. `early`: shapes are still being learned.
-pub(crate) fn lay(row: &Row, text: &[Typed], runs: Option<&Runs>, names: &mut Names, known: &Known, ligatures: bool, early: bool) -> Laid {
+/// Lays the typed characters over the line. `writing`: its letters are joined, and none of them is a ligature. `early`: shapes
+/// are still being learned.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn lay(
+    row: &Row,
+    text: &[Typed],
+    runs: Option<&Runs>,
+    names: &mut Names,
+    known: &Known,
+    joins: Joins,
+    writing: bool,
+    early: bool,
+) -> Laid {
     let (m, n) = (text.len(), row.atoms.len());
-    let most = if ligatures { 3 } else { 1 };
+    let most = if writing && joins != Joins::Cut { 1 } else { 3 };
     // Names of one, two and three characters from each place on, with their lengths and costs; only one where its length is known.
     let mut costs: BTreeMap<u32, Vec<f64>> = BTreeMap::new();
     let mut named: Vec<(bool, Vec<(usize, u32)>)> = Vec::with_capacity(m);
+    // Letters that can touch: how many, their names and their width together.
+    let mut touching: Vec<Vec<(usize, u32, f64)>> = Vec::with_capacity(m);
     for i in 0..m {
-        let mut list = Vec::new();
+        let (mut list, mut touch) = (Vec::new(), Vec::new());
         let set = runs.and_then(|runs| runs.length(i, m));
         for length in set.map_or(1..=most, |n| n..=n).filter(|n| *n > 0) {
             let Some(run) = text.get(i..i + length) else { break };
@@ -911,10 +976,16 @@ pub(crate) fn lay(row: &Row, text: &[Typed], runs: Option<&Runs>, names: &mut Na
             order.sort_by_key(|t| t.place);
             let name: String = order.iter().map(|t| t.text.as_str()).collect();
             let number = names.number(&name);
-            costs.entry(number).or_insert_with(|| known.costs(row, number, &name));
-            list.push((length, number));
+            let one = length == 1 || set.is_some() || (!writing && (joins == Joins::Any || crate::scripts::is_ligature(&name)));
+            if one {
+                costs.entry(number).or_insert_with(|| known.costs(row, number, &name));
+                list.push((length, number));
+            } else if joins == Joins::Cut {
+                touch.push((length, number, run.iter().map(|t| known.width(names, t)).sum()));
+            }
         }
         named.push((set.is_some(), list));
+        touching.push(touch);
     }
     let edge = |i: usize| row.atoms.get(i).map_or((0.0, 0.0), |a| (a.bits.x as f64, (a.bits.x + a.bits.w) as f64));
     let starts: Vec<usize> = (0..=n).map(|j| row.candidates.partition_point(|c| c.first < j)).collect();
@@ -925,6 +996,7 @@ pub(crate) fn lay(row: &Row, text: &[Typed], runs: Option<&Runs>, names: &mut Na
         Skip,
         Missing,
         Letter { length: usize, candidate: usize, name: u32, own: f64 },
+        Touching { length: usize, candidate: usize, name: u32 },
     }
     let width = n + 1;
     let mut best = vec![(f64::MAX, Move::Start); (m + 1) * width];
@@ -975,6 +1047,13 @@ pub(crate) fn lay(row: &Row, text: &[Typed], runs: Option<&Runs>, names: &mut Na
                     let by = Move::Letter { length, candidate: k, name, own };
                     improve(&mut best, i + length, c.last + 1, cost, by);
                 }
+                if c.first == c.last && row.atoms.get(j).is_some_and(|a| !a.whole && a.name.is_none()) {
+                    for &(length, name, wide) in touching.get(i).into_iter().flatten() {
+                        let off = (c.width.max(0.02) / wide.max(0.02)).ln().abs();
+                        let cost = here + c.cost + gap + UNKNOWN * length as f64 + TOUCHING + TOUCHING_WIDTH * off;
+                        improve(&mut best, i + length, c.last + 1, cost, Move::Touching { length, candidate: k, name });
+                    }
+                }
             }
         }
     }
@@ -998,6 +1077,13 @@ pub(crate) fn lay(row: &Row, text: &[Typed], runs: Option<&Runs>, names: &mut Na
                 out.letters.push(Named { candidate, name, doubt, space: None, chars: Some((i, length)) });
                 places.push(i);
                 j = row.candidates.get(candidate).map_or(0, |c| c.first);
+            }
+            Move::Touching { length, candidate, name } => {
+                i -= length;
+                out.letters.push(Named { candidate, name, doubt: 1.0, space: None, chars: Some((i, length)) });
+                places.push(i);
+                j = row.candidates.get(candidate).map_or(0, |c| c.first);
+                out.touching.push((j, i, length));
             }
         }
     }

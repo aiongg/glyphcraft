@@ -106,13 +106,13 @@ impl Bits {
     }
 
     /// The part for which `keep` holds, and the rest.
-    fn parted(&self, keep: impl Fn(usize, usize) -> bool) -> (Option<Bits>, Option<Bits>) {
+    pub fn parted(&self, keep: impl Fn(usize, usize) -> bool) -> (Option<Bits>, Option<Bits>) {
         let (kept, rest): (Vec<_>, Vec<_>) = self.pixels().partition(|&(x, y)| keep(x, y));
         (Bits::from_pixels(&kept), Bits::from_pixels(&rest))
     }
 
     /// Ink per column.
-    fn columns(&self) -> Vec<f64> {
+    pub fn columns(&self) -> Vec<f64> {
         let mut out = vec![0.0; self.w];
         for (x, _) in self.pixels() {
             if let Some(c) = out.get_mut(x - self.x) {
@@ -496,6 +496,23 @@ impl Row {
         let at = self.atoms.partition_point(|a| place(&a.bits) <= place(&atom.bits));
         self.atoms.insert(at, atom);
         self.look_again();
+    }
+
+    /// How ink of this line looks as a letter.
+    pub fn seen(&self, bits: &Bits) -> Candidate {
+        let (x0, x1) = (bits.x as f64, bits.right());
+        let middle = (x0 + x1) / 2.0;
+        let look = look(bits.pixels(), middle, self.base.at(middle), self.x_height);
+        Candidate { first: 0, last: 0, look, width: (x1 - x0) / self.x_height, x0, x1, cost: 0.0 }
+    }
+
+    /// Cuts the piece `i` at the column `x`, as if the cut had been found with the line.
+    pub fn part(&mut self, i: usize, x: usize) {
+        let Some(a) = self.atoms.get(i) else { return };
+        if let (Some(left), Some(right)) = a.bits.parted(|at, _| at < x) {
+            let halves = vec![Atom::found(left, a.cut), Atom::found(right, Some(stroke_middle(&a.bits, x)))];
+            self.replace(i, i, halves);
+        }
     }
 
     pub fn remove(&mut self, first: usize, last: usize) {

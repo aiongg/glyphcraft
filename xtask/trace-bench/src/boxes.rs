@@ -1,4 +1,4 @@
-//! `--only boxes`: names and boxes of whole pages, each compared with all fonts of the bench, with those a release embeds, and with none.
+//! `--only boxes`: names and boxes of whole pages, each compared with all fonts of the bench, and with none.
 //!
 //! | Text | What the reading is given |
 //! |---|---|
@@ -7,6 +7,9 @@
 //! | all | the whole text pasted |
 //! | kept | the lines as a font keeps them, not typed, as `Reading::restore` takes them |
 //!
+//! Without fonts it is read by three rules, see [`RUNS`]: any neighbours in one piece of ink are one letter; ligatures alone; and
+//! ligatures alone, while other letters in one piece are cut apart.
+//!
 //! A box is right when none of its sides is off by more than [`OFF`] of an x-height. Drawn pages know the true boxes. For a scan they are
 //! those of the run with all fonts and the whole text, so that run is not measured there; `as with fonts` compares with it on every page.
 
@@ -14,8 +17,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use glyphcraft_geom::{Point, Rect};
-use glyphcraft_scan::reading::{Before, Reading, Said};
-use glyphcraft_scan::scripts::Script;
+use glyphcraft_scan::reading::{Before, Joins, Reading, Said};
+use glyphcraft_scan::scripts::{Script, is_ligature};
 use glyphcraft_scan::{Kind, Picture};
 use image::{Rgb, RgbImage};
 
@@ -24,6 +27,14 @@ use crate::pages::{self, Faces, Known, SETS};
 /// In x-heights.
 const OFF: f64 = 0.2;
 const TEXTS: [&str; 4] = ["alone", "six", "all", "kept"];
+/// What each run is called, its fonts and its rule. The first is the measure for scans.
+const RUNS: [(&str, Faces, Joins); 5] = [
+    ("Bench", Faces::Bench, Joins::Any),
+    ("Bench-cut", Faces::Bench, Joins::Cut),
+    ("None", Faces::None, Joins::Any),
+    ("None-ligatures", Faces::None, Joins::Ligatures),
+    ("None-cut", Faces::None, Joins::Cut),
+];
 const TYPED: usize = 6;
 /// Most boxes that are listed and shown of one run.
 const MOST_SHOWN: usize = 60;
@@ -89,6 +100,13 @@ struct Counted {
     names: usize,
     boxes: usize,
     both: usize,
+    /// Where the run that stands for the truth of a scan is wrong itself. Counted as wrong, but a ligature of the page that is two
+    /// letters there:
+    one: usize,
+    /// two letters that only touch, apart as they should be, where the truth has one:
+    apart: usize,
+    /// and counted as right, but two letters that only touch, as one in both.
+    stuck: usize,
     wrong: Vec<Wrong>,
 }
 
@@ -104,12 +122,34 @@ fn count(found: &[Vec<Known>], truth: &[Vec<Known>], skip: usize, x: f64) -> Cou
             out.names += usize::from(named);
             out.boxes += usize::from(boxed);
             out.both += usize::from(named && boxed);
+            let touching = letter.0.chars().count() > 1 && !is_ligature(&letter.0);
+            out.stuck += usize::from(touching && boxed && own.is_some_and(|own| own.0 == letter.0));
+            out.apart += usize::from(touching && !boxed && is_apart(&all, letter, x));
             if !boxed {
+                out.one += usize::from(own.is_some_and(|own| is_one(own, letters, place, x)));
                 out.wrong.push(Wrong { line, place, truth: letter.clone(), found: own.cloned() });
             }
         }
     }
     out
+}
+
+/// Whether the ink of a letter of the truth was found as its single characters.
+fn is_apart(all: &[&Known], letter: &Known, x: f64) -> bool {
+    let inside: Vec<&&Known> = all.iter().filter(|f| letter.1.contains(f.1.center())).collect();
+    let union = inside.iter().map(|f| f.1).reduce(|a, b| a.union(b));
+    inside.len() > 1 && inside.iter().map(|f| f.0.as_str()).collect::<String>() == letter.0 && union.is_some_and(|u| is_same(letter.1, u, x))
+}
+
+/// Whether `own` is a ligature that is the letter `place` of a line of the truth and its neighbours.
+fn is_one(own: &Known, letters: &[Known], place: usize, x: f64) -> bool {
+    let count = own.0.chars().count();
+    is_ligature(&own.0)
+        && (place.saturating_sub(count - 1)..=place).any(|from| {
+            let Some(run) = letters.get(from..from + count) else { return false };
+            let Some(all) = run.iter().map(|l| l.1).reduce(|a, b| a.union(b)) else { return false };
+            run.iter().map(|l| l.0.as_str()).collect::<String>() == own.0 && is_same(all, own.1, x)
+        })
 }
 
 fn given(reading: &Reading, text: &str, which: &str, kept: &Before) -> Result<Reading, String> {
@@ -155,11 +195,17 @@ fn run(input: &Input, out: &Path, fonts: &Path) -> Result<(), String> {
 
     let file = input.name.replace([' ', ','], "-");
     let mut shown: Vec<(String, Vec<Vec<Known>>)> = Vec::new();
-    for faces in [Faces::Bench, Faces::Release, Faces::None] {
+    let mut plain = with_all.clone();
+    let mut with = Faces::Bench;
+    for (faces, which_faces, joins) in RUNS {
         let begun = Instant::now();
-        let plain = if faces == Faces::Bench { with_all.clone() } else { read(faces)? };
+        if which_faces != with {
+            (plain, with) = (read(which_faces)?, which_faces);
+        }
+        plain.set_joins(joins);
         let reading_took = begun.elapsed().as_secs_f64();
-        for which in TEXTS {
+        // Without typed text, and with lines that are kept, the rule changes nothing.
+        for which in TEXTS.into_iter().filter(|t| joins == Joins::Any || matches!(*t, "six" | "all")) {
             let begun = Instant::now();
             let reading = given(&plain, &input.text, which, &kept)?;
             let took = begun.elapsed().as_secs_f64();
@@ -169,16 +215,23 @@ fn run(input: &Input, out: &Path, fonts: &Path) -> Result<(), String> {
             let share = |n: usize, of: usize| 100.0 * n as f64 / of.max(1) as f64;
             let missing: usize = reading.lines(0).iter().map(|l| l.missing.len()).sum();
             println!(
-                "run\t{}\t{faces:?}\t{which}\t{}\t{:.1}\t{:.1}\t{:.1}\t{:.1}\t{missing}\t{reading_took:.1}\t{took:.1}",
+                "run\t{}\t{faces}\t{which}\t{}\t{:.1}\t{:.1}\t{:.1}\t{:.1}\t{missing}\t{reading_took:.1}\t{took:.1}\t{}\t{}\t{}\t{}",
                 input.name,
                 right.letters,
                 share(right.names, right.letters),
                 share(right.boxes, right.letters),
                 share(right.both, right.letters),
                 share(same.boxes, same.letters),
+                right.one,
+                right.apart,
+                right.stuck,
+                reading.cut_apart(0).len(),
             );
+            if which == "all" {
+                cuts(&reading, &format!("{file}-{faces}").to_lowercase(), &found, truth, input, out, x)?;
+            }
             if which == "all" || which == "kept" {
-                let title = format!("{file}-{faces:?}-{which}").to_lowercase();
+                let title = format!("{file}-{faces}-{which}").to_lowercase();
                 list(&title, &right.wrong, truth, x);
                 if !right.wrong.is_empty() {
                     sheet(&input.picture, &right.wrong, &found, x).save(out.join(format!("wrong-{title}.png"))).map_err(|e| e.to_string())?;
@@ -203,6 +256,28 @@ fn list(title: &str, wrong: &[Wrong], truth: &[Vec<Known>], x: f64) {
             .map_or_else(|| "nothing".to_string(), |f| format!("{} off {}", f.0, sides(w.truth.1, f.1).map(|v| format!("{:+.2}", v / x)).join(" ")));
         println!("wrong\t{title}\t{n}\tline {}\t{text}\t{found}", w.line + 1);
     }
+}
+
+/// The pieces that were cut: for each the letters on both sides, and how many of them have the box of the truth. In the picture
+/// the piece is green.
+fn cuts(reading: &Reading, title: &str, found: &[Vec<Known>], truth: &[Vec<Known>], input: &Input, out: &Path, x: f64) -> Result<(), String> {
+    let Some(page) = reading.page(0) else { return Ok(()) };
+    let all: Vec<&Known> = found.iter().flatten().collect();
+    let mut shown = Vec::new();
+    for (n, cut) in reading.cut_apart(0).iter().enumerate() {
+        let (p, q) = (page.to_scan(cut.bounds.origin()), page.to_scan(Point::new(cut.bounds.x1, cut.bounds.y1)));
+        let place = Rect::from_points(p, q);
+        let inside = |k: &&Known| place.inflate(1.0, 1.0).contains(k.1.center());
+        let own: Vec<&Known> = truth.iter().flatten().filter(inside).collect();
+        let right = own.iter().filter(|t| nearest(&all, t.1).is_some_and(|f| f.0 == t.0 && is_same(t.1, f.1, x))).count();
+        let names: String = own.iter().map(|t| t.0.as_str()).collect();
+        println!("cut\t{title}\t{n}\tline {}\t{}|{}\ttruth {names}: {right} of {} right", cut.line + 1, cut.letters[0], cut.letters[1], own.len());
+        shown.push(Wrong { line: cut.line, place: 0, truth: (cut.letters.concat(), place, false), found: None });
+    }
+    if shown.is_empty() {
+        return Ok(());
+    }
+    sheet(&input.picture, &shown, found, x).save(out.join(format!("cut-{title}.png"))).map_err(|e| e.to_string())
 }
 
 /// The first two lines, letter by letter.

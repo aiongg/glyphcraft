@@ -22,6 +22,14 @@ const CYRILLIC: &str = "а б в г д е ё ж з и й к л м н о п р с
     А Б В Г Д Е Ё Ж З И Й К Л М Н О П Р С Т У Ф Х Ц Ч Ш Щ Ъ Ы Ь Э Ю Я І Ї Є №";
 const HEBREW: &str = "א ב ג ד ה ו ז ח ט י כ ך ל מ ם נ ן ס ע פ ף צ ץ ק ר ש ת ־ ׳ ״";
 
+/// What type of a script has as one letter, in the order of reading. Any other letters in one piece of ink only touch.
+const LIGATURES: [(Script, &str); 1] = [(Script::Latin, "ff fi fl ffi ffl fj ffj ft ct st ſt ſi ſl ſſ ſſi ſſl ch ck tz")];
+
+/// Whether several characters are a ligature of one of the scripts.
+pub fn is_ligature(text: &str) -> bool {
+    LIGATURES.iter().any(|(_, all)| all.split_whitespace().any(|l| l == text))
+}
+
 impl Script {
     pub const ALL: [Script; 4] = [Script::Latin, Script::Greek, Script::Cyrillic, Script::Hebrew];
 
