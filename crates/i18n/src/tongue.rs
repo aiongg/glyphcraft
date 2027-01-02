@@ -319,10 +319,11 @@ enum Whose {
     /// The app's: the name of a command or another thing of the app may stand for the whole of it.
     Ours,
     /// Nobody knows, as in a message taken apart at its colon or its commas: `Bold` may be the name of a style or a word of
-    /// the app. Only the rows of messages count, and of those not the ones that are a name of the app too. One that catches a
-    /// name needs two words of its own ([`own_words`]): `Add {name}` fits a file called `Add on.json` too.
+    /// the app, and then it stays. Only the rows of messages count that are surely no name ([`Work::whole_message`]). One that
+    /// catches a name needs two words of its own, too ([`own_words`]): `Add {name}` fits a file called `Add on.json`.
     Unknown,
-    /// A line of a text: as [`Whose::Unknown`], but a sentence with one word of its own counts (`{letter} follows {names}.`).
+    /// A line of a text: as [`Whose::Unknown`], but one word of its own is enough for a sentence with its full stop
+    /// (`{letter} follows {names}.`).
     Line,
 }
 
@@ -341,7 +342,7 @@ impl Work<'_> {
         let depth = depth.checked_sub(1)?;
         self.left.set(self.left.get().checked_sub(1)?);
         // `glyph not in font: a.sc`: a row for all of it has to start with the message in front of the colon, where that is one.
-        let head = text.split_once(": ").and_then(|(head, _)| Some((head, self.i18n.message_exact(self.lang, head)?)));
+        let head = text.split_once(": ").and_then(|(head, _)| Some((head, self.whole_message(head)?)));
         if let Some(shown) = self.by_row(text, whose, head.as_ref().map(|(head, shown)| (*head, shown.as_str())), depth) {
             return Some(shown);
         }
@@ -360,20 +361,30 @@ impl Work<'_> {
         Some(craft::i18n::fmt_plain(self.i18n.t(self.lang, OF_COMMAND), &args))
     }
 
+    /// `text` by its own row, where it is surely a message of the app and no name out of a font or of a file: it has two words
+    /// of its own or more, and the app has no name that reads like it.
+    fn whole_message(&self, text: &str) -> Option<String> {
+        let sure = own_words(text) >= 2 && name_in(self.i18n, self.lang, "", text).is_none();
+        sure.then(|| self.i18n.message_exact(self.lang, text)).flatten()
+    }
+
     /// `text` by one row for all of it. With a `head`, a name in front of the first colon and how it shows, the English of
     /// the row starts with that name, or with a placeholder that caught the name and nothing more.
     fn by_row(&self, text: &str, whose: Whose, head: Option<(&str, &str)>, depth: usize) -> Option<String> {
         let (i18n, lang) = (self.i18n, self.lang);
         let name = name_in(i18n, lang, "", text);
-        if matches!(whose, Whose::Unknown | Whose::Line) && name.is_some() {
-            return None;
+        let exact = i18n.message_exact(lang, text);
+        if whose != Whose::Ours && (name.is_some() || exact.is_some()) {
+            return self.whole_message(text);
         }
-        if let Some(shown) = i18n.message_exact(lang, text).or_else(|| name.map(Cow::into_owned)) {
+        if let Some(shown) = exact.or_else(|| name.map(Cow::into_owned)) {
             return Some(shown);
         }
         // A value that is a sentence, where a name belongs, comes of a template that fits by chance.
         let wrong = Cell::new(false);
         let value = |found: &MessageMatch<'_>, key: &str, value: &str| {
+            // Each line is a message of its own.
+            wrong.set(wrong.get() || value.contains('\n'));
             if let Some((command, name)) = head {
                 let first =
                     |key: &str| found.english.strip_prefix('{').and_then(|rest| rest.strip_prefix(key)).is_some_and(|rest| rest.starts_with("}: "));
@@ -389,7 +400,8 @@ impl Work<'_> {
             let alone = found.captures.len() < 2;
             let is_digits = !alone && value.bytes().all(|b| b.is_ascii_digit());
             let is_name = !is_digits && matches!(kind, ValueKind::Kept | ValueKind::Name | ValueKind::Title);
-            wrong.set(wrong.get() || (whose == Whose::Unknown && is_name && own_words(found.english) < 2));
+            let enough = if whose == Whose::Line && found.english.ends_with('.') { 1 } else { 2 };
+            wrong.set(wrong.get() || (whose != Whose::Ours && is_name && own_words(found.english) < enough));
             let shown = match kind {
                 ValueKind::Kept => {
                     wrong.set(wrong.get() || value.contains(": ") || value.contains("; "));
@@ -401,7 +413,7 @@ impl Work<'_> {
                 ValueKind::Number => number(i18n, value).or_else(|| {
                     // `layer at {at}: {n}` has a note there.
                     if found.english.ends_with(&format!(": {{{key}}}")) {
-                        return self.translated(value, Whose::Ours, depth);
+                        return self.translated(value, Whose::Unknown, depth);
                     }
                     // `Clean Up {count}` is no template for a layer called Clean Up Stems. The engine has `2 links` and quoted keys in
                     // such places too.

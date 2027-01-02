@@ -41,6 +41,10 @@ const GERMAN: &str = "@id\tlanguage.name\tDeutsch\n\
     @msg\trun `{command}` first\tzuerst `{command}` ausführen\n\
     @msg\tthe value {value} is too large\tder Wert ist zu groß\n\
     @msg\tbroken row\n\
+    @msg\tglyph not in font\tGlyphe nicht vorhanden\n\
+    @msg\t{glyph} in {name}\t{glyph} von {name}\n\
+    @msg\t{letter} follows {names}.\t{letter} folgt {names}.\n\
+    @msg\tlayer at {at}: {n}\tEbene bei {at}: {n}\n\
     @msgplural\tthe file has {n} error; nothing was written|the file has {n} errors; nothing was written\tdie Datei hat {n} Fehler; nichts geschrieben|die Datei hat {n} Fehler; es wurde nichts geschrieben\n";
 
 fn i18n(code: &str, text: &str) -> Arc<I18n> {
@@ -129,6 +133,12 @@ fn names_of_the_font_stay_where_they_read_like_ours() {
         ("node: no such file", "node – die Datei fehlt"),
         ("nothing to Bold", "nichts Bold zu machen"),
         ("Bold: the font has no axes", "Bold: Schrift ohne Achsen"),
+        ("glyph not in font: Bold", "Glyphe nicht vorhanden – Bold"),
+        ("glyph not in font: a.sc, Bold", "Glyphe nicht vorhanden – a.sc, Bold"),
+        ("Bold: glyph not in font", "Bold – Glyphe nicht vorhanden"),
+        ("layer at 3: Bold", "Ebene bei 3: Bold"),
+        ("no such file\nBold follows node, Bold.", "die Datei fehlt\nBold folgt node, Bold."),
+        ("no such file\nAdd Bold", "die Datei fehlt\nAdd Bold"),
     ] {
         assert_eq!(t.message(english), german, "{english}");
         let line = german.strip_prefix("die ").map(|rest| format!("Die {rest}"));
@@ -140,6 +150,7 @@ fn names_of_the_font_stay_where_they_read_like_ours() {
     assert_eq!(t.message("Make Arc: the font has no axes"), "Bogen bilden: Schrift ohne Achsen", "a title that is ours");
     assert_eq!(plain_text::said(&t, "path.makeArc: Bold", Some(font)), "Bogen bilden – Bold");
     assert_eq!(t.message("Make Arc: select a glyph first"), "Bogen bilden: zuerst eine Glyphe wählen", "a label that is ours");
+    assert_eq!(plain_text::said(&t, "glyph `Bold` is locked: unlock it to change it", Some(font)), "Die Glyphe „Bold“ ist gesperrt");
     assert_eq!(t.name("Bold"), "Fett", "the word of the app");
 }
 
@@ -279,7 +290,7 @@ fn a_template_that_fits_by_chance_changes_no_name() {
         ("a.ttf: n is locked", "a.ttf: n ist gesperrt"),
         ("select a glyph first\nno such file", "Zuerst eine Glyphe wählen\ndie Datei fehlt"),
         ("Add SemiBold", "SemiBold hinzufügen"),
-        ("select a glyph first\nAdd SemiBold", "Zuerst eine Glyphe wählen\nSemiBold hinzufügen"),
+        ("select a glyph first\nAdd SemiBold", "Zuerst eine Glyphe wählen\nAdd SemiBold"),
     ] {
         assert_eq!(plain_text::said(&t, text, None), shown, "{text}");
     }
