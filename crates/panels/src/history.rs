@@ -68,6 +68,14 @@ impl<'a> Pictures<'a> {
         if let Some(found) = step["about"].as_str().and_then(glyph) {
             return found;
         }
+        if let Some(several) = step["about"].as_array() {
+            let names: Vec<String> =
+                several.iter().filter_map(Value::as_str).filter(|name| font.glyph(name).is_some()).take(3).map(str::to_owned).collect();
+            if !names.is_empty() {
+                let said = names.join(" ");
+                return Picture::Drawn(names, said);
+            }
+        }
         match step["kerned"].as_str() {
             Some(side) => match side.strip_prefix('@') {
                 Some(group) => {
@@ -93,6 +101,11 @@ impl<'a> Pictures<'a> {
         }
         Picture::Drawn(names, words.to_owned())
     }
+}
+
+/// The glyphs a step of a letter changed when they are only ones the letter is made of: a name, or a list of several.
+fn within(step: &Value) -> Vec<&str> {
+    step.as_str().into_iter().chain(step.as_array().into_iter().flatten().filter_map(Value::as_str)).collect()
 }
 
 /// The glyphs of `names` side by side in the middle of `room`.
@@ -128,8 +141,9 @@ pub struct History {
     steps: Vec<Step>,
     /// How many of the oldest steps the app gave up to save memory.
     dropped: u64,
-    /// The font in the file when the steps were asked for.
+    /// The font in the file when the steps were asked for, and the newest step.
     saved: Weak<Font>,
+    newest: Option<u64>,
 }
 
 impl Part for History {
@@ -192,12 +206,14 @@ impl History {
         if self.from.is_some() && ui.input(|input| input.pointer.any_down()) {
             return;
         }
-        // Saving is no new state of the font, but another step has the sign then.
-        if let Some(doc) = cx.doc()
-            && !std::ptr::eq(self.saved.as_ptr(), Arc::as_ptr(&doc.saved))
-        {
-            self.saved = Arc::downgrade(&doc.saved);
-            self.list.forget();
+        // Saving is no new state of the font, but another step has the sign then. Nor is the end of a dialog, whose preview
+        // becomes a step.
+        if let Some(doc) = cx.doc() {
+            let newest = doc.history.undo.last().map(|entry| entry.step);
+            if newest != self.newest || !std::ptr::eq(self.saved.as_ptr(), Arc::as_ptr(&doc.saved)) {
+                (self.saved, self.newest) = (Arc::downgrade(&doc.saved), newest);
+                self.list.forget();
+            }
         }
         let letter = cx.letter_with_steps();
         let whose = letter.map_or(Whose::All, |letter| Whose::Letter(letter.to_owned()));
@@ -224,7 +240,7 @@ impl History {
         let is = |step: &Value, key: &str| step[key].as_bool() == Some(true);
         let mut pictures = Pictures::new(doc);
         let own = json!({ "about": letter });
-        // A step made in a component opened from this letter is about the component.
+        // A step that changed only glyphs this letter is made of is about those.
         let about = |step: &Value| step.get("in").map_or_else(|| own.clone(), |other| json!({ "about": other }));
         self.steps.clear();
         let font_redo = Whose::Letter(letter.clone()).font_redo(doc);
@@ -236,7 +252,7 @@ impl History {
         let again = font_redo.iter().map(|entry| entry.step).chain(redo.iter().filter_map(|step| number(step)));
         let listed = Listed {
             letter: &letter,
-            own: done.iter().filter_map(|step| Some((number(step)?, step["in"].as_str()))).collect(),
+            own: done.iter().filter_map(|step| Some((number(step)?, within(&step["in"])))).collect(),
             rows: live.iter().rev().filter_map(|step| number(step)).chain(again).collect(),
             done: live.len(),
         };

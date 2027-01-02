@@ -230,10 +230,22 @@ has the ids, and gives the numbers for the drawing there is then, without what i
 
 ## History
 
-One history per document, of whole-font snapshots. The reference keeps a history per glyph, with
-font-level edits partly outside it; ours is simpler to reason about and never leaves the font in a
-state no user created. Whether Edit View should offer per-glyph undo on top is open (D4). The
-limit is 10,000 steps; a step costs a few pointers plus the data that changed.
+One history per document, of whole-font snapshots. The limit is 10,000 steps; a step costs a few pointers plus the data that
+changed.
+
+Undo in a letter and in Font Info is a view of that one history (`crates/engine/src/cmd/edit_letter.rs`): `edit.undo` and
+`edit.redo` with `glyph` or `scope` take one of its steps back out of turn, as a new entry on top. A letter has
+
+- the steps that changed the letter itself, of which Undo takes back the letter's own part;
+- the steps made while the letter was open, or in a component opened from it, that changed nothing but the letter and glyphs it was
+  made of then, at any depth, attached corners and caps included. Undo takes back all of such a step. It stays a step of each glyph it
+  changed as well;
+- font-wide steps made while it was open, such as a kerning value.
+
+Undo in a letter never takes later work on another glyph with it. Where a glyph it is made of was changed since, the letter takes
+back its own part alone; a step without such a part is refused, and is taken back in that glyph. A later change of the glyph ends
+the letter's Redo of it. `Session::work_in` says which letter is open; commands of an agent have none, so their steps belong to the
+glyphs they changed.
 
 ## Compiling (L3)
 

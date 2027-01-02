@@ -28,8 +28,7 @@ enum Way {
 struct Next {
     step: u64,
     way: Way,
-    /// The step's name, where the menu says it: with no letter open, or where it was made in a component opened from the
-    /// open letter and another glyph changes.
+    /// The step's name, where the menu says it: with no letter open, or where other glyphs change than the open letter.
     named: Option<String>,
 }
 
@@ -134,7 +133,7 @@ impl App {
         });
         let all = about.2 == Whose::All;
         let own = |step: &Value| {
-            let shown = all || step.get("in").and_then(Value::as_str).is_some();
+            let shown = all || step.get("in").is_some();
             let named = step.get("label").and_then(Value::as_str).filter(|_| shown).map(str::to_owned);
             Some(Next { step: step.get("step")?.as_u64()?, way: Way::Own, named })
         };
@@ -191,9 +190,13 @@ impl App {
     pub(crate) fn font_step_by(&mut self, row: &str) {
         self.note_steps();
         let whose = self.window.steps.about.as_ref().map_or(Whose::All, |about| about.2.clone());
-        let params = match self.window.steps.of(row).map(|next| &next.way) {
+        let next = self.window.steps.of(row);
+        // It changed only glyphs the letter is made of, and one of those was changed again.
+        let of_others = next.is_some_and(|next| next.named.is_some());
+        let params = match next.map(|next| &next.way) {
             Some(Way::Refused(label)) => {
                 let words = match whose {
+                    Whose::Letter(_) if of_others => format!("Other changes came after “{label}”. It is taken back in the Glyphs view."),
                     Whose::Letter(_) => format!("“{label}” changed this letter since. It is taken back in the Glyphs view."),
                     Whose::FontInfo | Whose::All => {
                         // The foot of the font's window, which can lie behind Font Info.

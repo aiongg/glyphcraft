@@ -496,6 +496,7 @@ ref = "Glyphs"
 details = [
   "Each letter has its own steps. ⇧⌘Z redoes.",
   "With no letter open (the *Text* tool, or a click on the empty canvas), ⌘Z takes back what was done last in the tab, typing and changes of the font in their order. The menu names it. *(ours)*",
+  "A command in the letter that changes only glyphs it is made of, such as a filter on é that changes e, is a step of é too: ⌘Z takes it back there. The menu and History name the glyph that changed. What was done to e since stays. *(ours)*",
   "After *Edit Component*, ⌘Z in the letter also takes back what was changed in its components from there, in the order it was done. The menu and History name the letter that changed. *(ours)*",
   "A letter that another took the place of in a line comes back with ⌘Z, with its place and zoom. The font isn’t changed by it. *(ours)*",
   "One change to many letters: ⌘Z in one letter takes back only its part, and ⇧⌘Z there brings back only that part.",

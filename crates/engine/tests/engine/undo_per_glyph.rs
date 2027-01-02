@@ -362,3 +362,194 @@ fn a_step_on_two_letters_taken_back_for_all_comes_back_letter_by_letter() {
     run(&mut s, "edit.undo", json!({"steps": 2}));
     assert_eq!((width(&s, "n"), width(&s, "o")), (n, o));
 }
+
+/// A letter drawn with two glyphs, and one with that letter in it.
+fn composites() -> Session {
+    let mut s = session();
+    for name in ["mark", "nested"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    let nodes = json!([{"x": 0.0, "y": 600.0}, {"x": 90.0, "y": 600.0}, {"x": 90.0, "y": 700.0}]);
+    run(&mut s, "path.addPath", json!({"glyph": "mark", "nodes": nodes}));
+    run(&mut s, "glyph.addComponent", json!({"glyph": "nacute", "component": "mark"}));
+    run(&mut s, "glyph.addComponent", json!({"glyph": "nested", "component": "nacute"}));
+    s
+}
+
+/// One step that gives each of `glyphs` the note `text`, made with `open` open.
+fn note(s: &mut Session, open: Option<&str>, glyphs: &[&str], text: &str) {
+    s.work_in(open);
+    s.edit("Note", |f| {
+        for glyph in glyphs {
+            f.glyph_mut(glyph)?.info.note = text.into();
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// The glyphs with a note, and their notes.
+fn notes(s: &Session) -> Vec<(String, String)> {
+    let all = s.font().unwrap().glyphs.iter().map(|g| (g.name.clone(), g.info.note.clone()));
+    let mut noted: Vec<(String, String)> = all.filter(|(_, note)| !note.is_empty()).collect();
+    noted.sort();
+    noted
+}
+
+/// A step made while a letter was open is the letter's with all it changed when that is only the letter and glyphs it is made of.
+#[test]
+fn a_step_on_the_glyphs_a_letter_is_made_of_is_a_step_of_the_letter_it_was_made_in() {
+    const OPEN: Option<&str> = Some("nacute");
+    const N: Option<&str> = Some("n");
+    type Step<'a> = (Option<&'a str>, &'a [&'a str], &'a str);
+    struct Case<'a> {
+        steps: &'a [Step<'a>],
+        /// The letter Undo is asked in.
+        letter: &'a str,
+        /// The step comes next in the letter.
+        next: bool,
+        /// What `edit.history` says the step changed, where that is not the letter.
+        within: Value,
+        /// The notes after Undo; `None` when Undo refuses.
+        left: Option<&'a [(&'a str, &'a str)]>,
+    }
+    let case = |steps, letter, within, left| Case { steps, letter, next: true, within, left };
+    let none = |steps, letter| Case { steps, letter, next: false, within: Value::Null, left: None };
+    let cases = [
+        case(&[(OPEN, &["n"], "1")], "nacute", json!("n"), Some(&[])),
+        // A component in a component.
+        case(&[(Some("nested"), &["n"], "1")], "nested", json!("n"), Some(&[])),
+        // It is no step of a letter that was not open.
+        none(&[(Some("nested"), &["n"], "1")], "nacute"),
+        none(&[(None, &["n"], "1")], "nacute"),
+        case(&[(OPEN, &["n", "mark"], "1")], "nacute", json!(["mark", "n"]), Some(&[])),
+        case(&[(OPEN, &["nacute", "n"], "1")], "nacute", Value::Null, Some(&[])),
+        // With a glyph the letter is not made of it is a step on many letters.
+        none(&[(OPEN, &["n", "o"], "1")], "nacute"),
+        case(&[(OPEN, &["nacute", "n", "o"], "1")], "nacute", Value::Null, Some(&[("n", "1"), ("o", "1")])),
+        // Later work on the component stays.
+        case(&[(OPEN, &["n"], "1"), (N, &["n"], "2")], "nacute", json!("n"), None),
+        case(&[(OPEN, &["n"], "1"), (Some("nested"), &["n"], "2")], "nacute", json!("n"), None),
+        case(&[(OPEN, &["nacute", "n"], "1"), (N, &["n"], "2")], "nacute", Value::Null, Some(&[("n", "2")])),
+        // Seen from the component it is a step like any other.
+        case(&[(OPEN, &["n", "mark"], "1")], "n", Value::Null, Some(&[("mark", "1")])),
+    ];
+    for (i, case) in cases.iter().enumerate() {
+        let mut s = composites();
+        for (open, glyphs, text) in case.steps {
+            note(&mut s, *open, glyphs, text);
+        }
+        let of = json!({"glyph": case.letter});
+        let before = font(&s);
+        let asked = run(&mut s, "edit.history", of.clone());
+        let label = asked["next"]["label"].as_str().unwrap_or_default();
+        assert_eq!(label.starts_with("Note"), case.next, "case {i}: {label}");
+        if !case.next {
+            continue;
+        }
+        assert_eq!(asked["next"]["in"], case.within, "case {i}");
+        assert_eq!(asked["canUndo"], json!(case.left.is_some()), "case {i}");
+        let Some(left) = case.left else {
+            assert!(s.execute("edit.undo", &of).is_err(), "case {i}");
+            assert_eq!(font(&s), before, "case {i}");
+            continue;
+        };
+        run(&mut s, "edit.undo", of.clone());
+        let left: Vec<(String, String)> = left.iter().map(|(glyph, note)| ((*glyph).to_string(), (*note).to_string())).collect();
+        assert_eq!(notes(&s), left, "case {i}");
+        run(&mut s, "edit.redo", of.clone());
+        assert_eq!(font(&s), before, "case {i}");
+        // For the whole font it is one step.
+        run(&mut s, "edit.undo", of);
+        run(&mut s, "edit.redo", json!({}));
+        assert_eq!(font(&s), before, "case {i}");
+    }
+}
+
+/// A step of a letter on its component that is taken back in the component, or whose component the letter has lost since.
+#[test]
+fn a_step_on_a_component_taken_back_there_is_not_offered_in_the_letter_again() {
+    let mut s = composites();
+    let of = json!({"glyph": "nacute"});
+    let offered = |s: &mut Session| run(s, "edit.history", json!({"glyph": "nacute"}))["next"]["label"] == "Note in n";
+    note(&mut s, Some("nacute"), &["n"], "1");
+    assert!(offered(&mut s));
+    run(&mut s, "edit.undo", json!({"glyph": "n"}));
+    assert!(!offered(&mut s));
+    run(&mut s, "edit.redo", of.clone());
+    assert_eq!(notes(&s), [("n".to_string(), "1".to_string())]);
+    // A new change of the component ends the letter's Redo.
+    run(&mut s, "edit.undo", of.clone());
+    note(&mut s, Some("n"), &["n"], "2");
+    assert_eq!(run(&mut s, "edit.history", of.clone())["canRedo"], false);
+    assert!(s.execute("edit.redo", &of).is_err());
+
+    let mut s = composites();
+    note(&mut s, Some("nacute"), &["n"], "1");
+    s.edit("Empty", |f| {
+        f.glyph_mut("nacute")?.layers[0].shapes.clear();
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "edit.undo", of.clone());
+    assert_eq!((s.font().unwrap().glyph("nacute").unwrap().layers[0].shapes.len(), notes(&s).len()), (2, 1));
+    run(&mut s, "edit.undo", of);
+    assert!(notes(&s).is_empty());
+}
+
+/// Changes of `n` from itself and from `nacute`, with Undo and Redo in both in a mixed order: `nacute` takes back what was done to
+/// `n` from there and nothing else, and what is left of a step for `n` is still there for the whole font.
+#[test]
+fn undo_in_a_letter_never_takes_later_work_on_its_component() {
+    let mut s = composites();
+    let value = |s: &Session| s.font().unwrap().glyph("n").unwrap().info.note.clone();
+    // The notes `n` had, and the letter each was made in.
+    let mut had: Vec<(String, &str)> = vec![(String::new(), "")];
+    let mut seed = 5u64;
+    for turn in 0..300 {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let (before, text) = (value(&s), turn.to_string());
+        let change: Option<(&str, &[&str])> = match (seed >> 33) % 7 {
+            0 => Some(("n", &["n"])),
+            1 => Some(("nacute", &["n"])),
+            2 => Some(("nacute", &["n", "nacute"])),
+            3 => Some(("nacute", &["n", "mark"])),
+            4 => {
+                let _ = s.execute("edit.undo", &json!({"glyph": "n"}));
+                if value(&s) != before {
+                    had.pop();
+                    assert_eq!(value(&s), had.last().unwrap().0, "turn {turn}");
+                }
+                None
+            }
+            5 => {
+                if s.execute("edit.undo", &json!({"glyph": "nacute"})).is_ok() && value(&s) != before {
+                    assert_eq!(had.pop().unwrap().1, "nacute", "turn {turn}");
+                    assert_eq!(value(&s), had.last().unwrap().0, "turn {turn}");
+                }
+                None
+            }
+            _ => {
+                let all = font(&s);
+                if s.execute("edit.undo", &json!({"glyph": "nacute"})).is_ok() {
+                    run(&mut s, "edit.redo", json!({"glyph": "nacute"}));
+                    assert_eq!(font(&s), all, "turn {turn}");
+                }
+                None
+            }
+        };
+        if let Some((open, glyphs)) = change {
+            note(&mut s, Some(open), glyphs, &text);
+            had.push((text, open));
+        }
+    }
+
+    let mut s = composites();
+    note(&mut s, Some("nacute"), &["nacute", "n"], "1");
+    note(&mut s, Some("n"), &["n"], "2");
+    run(&mut s, "edit.undo", json!({"glyph": "nacute"}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(value(&s), "1");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(value(&s), "");
+}

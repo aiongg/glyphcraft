@@ -3,7 +3,7 @@
 //! The history stays one list of fonts. A step taken back out of turn is a new entry on top of it
 //! ([`crate::step_scope::TakeBack`]), so work on other glyphs keeps its place and its Redo.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::filter_steps::FilterChange;
 use crate::glyph_renames::{self, GlyphRenames};
+use crate::interp_cache::with_parts;
 use crate::step_scope::{TakeBack, TakeBackStep, drawn_differently};
 use crate::{DocState, EngineError, HistoryEntry};
 
@@ -25,6 +26,9 @@ pub(super) fn is_whole(e: &HistoryEntry) -> bool {
 fn before_renames(renames: &[Renamed], name: &str) -> String {
     renames.iter().find(|r| r.to == name).map_or_else(|| name.to_string(), |r| r.from.clone())
 }
+
+/// The most glyphs the name of a step says it changed.
+const MAX_NAMED: usize = 3;
 
 /// Whose steps a command asks for.
 #[derive(Clone, Copy)]
@@ -41,18 +45,96 @@ struct Seen {
     before: String,
     /// The entry is one of the steps asked for.
     changed: bool,
-    /// The glyph the entry changed, where it is one of the steps asked for only because it was made in a component opened
-    /// from this letter.
-    inside: Option<String>,
+    /// The glyphs whose part of the entry Undo in the letter takes back, by their names before it: the letter itself first, where
+    /// it is one of them, and those it was made of that were changed from it. Empty for Font Info.
+    parts: Vec<String>,
+}
+
+/// How much of a step stands, as far as one glyph or Font Info has it.
+#[derive(Default)]
+struct Standing {
+    /// [`Seen::parts`] by the names they have at the entry that is looked at, and in the end by those they have now.
+    parts: Vec<String>,
+    /// The first of `parts` is the letter itself.
+    itself: bool,
+    /// The step was taken back as a whole.
+    all: bool,
+    /// The parts taken back one by one.
+    alone: BTreeSet<usize>,
+    /// Those still to come after another part of a step taken back as a whole was brought back.
+    left: BTreeSet<usize>,
+}
+
+impl Standing {
+    fn away(&self) -> BTreeSet<usize> {
+        (0..self.parts.len()).filter(|part| self.is_away(*part)).collect()
+    }
+
+    fn is_away(&self, part: usize) -> bool {
+        self.all || self.alone.contains(&part) || self.left.contains(&part)
+    }
+
+    /// The letter's own part decides where it has one: what is left of the others then is theirs to take back.
+    fn taken(&self) -> bool {
+        if self.itself { self.is_away(0) } else { self.all || (!self.parts.is_empty() && (0..self.parts.len()).all(|part| self.is_away(part))) }
+    }
+
+    fn untouched(&self) -> bool {
+        !self.all && self.alone.is_empty() && self.left.is_empty()
+    }
+
+    /// Notes that `part`, or the whole step, was taken back or, when `redone`, done again. Returns the parts that came or went.
+    fn note(&mut self, part: Option<usize>, redone: bool) -> BTreeSet<usize> {
+        let was = self.away();
+        match (part, redone) {
+            (None, false) => self.all = true,
+            (None, true) => {
+                self.all = false;
+                self.left.clear();
+            }
+            (Some(part), false) => {
+                self.alone.insert(part);
+            }
+            (Some(part), true) => {
+                self.alone.remove(&part);
+                if std::mem::take(&mut self.all) {
+                    self.left = (0..self.parts.len()).collect();
+                }
+                self.left.remove(&part);
+            }
+        }
+        was.symmetric_difference(&self.away()).copied().collect()
+    }
+
+    fn names(&self, parts: &BTreeSet<usize>) -> Vec<String> {
+        parts.iter().filter_map(|part| self.parts.get(*part)).cloned().collect()
+    }
+
+    fn rename(&mut self, renames: &[Renamed]) {
+        for name in &mut self.parts {
+            if let Some(renamed) = renames.iter().find(|r| r.from == *name) {
+                name.clone_from(&renamed.to);
+            }
+        }
+    }
+}
+
+/// An entry that took a step back and can be done again.
+struct Again {
+    step: u64,
+    index: usize,
+    /// The parts it took back that are still away.
+    parts: BTreeSet<usize>,
 }
 
 /// What the history says of a glyph or of Font Info.
 pub(super) struct Own {
     seen: Vec<Seen>,
+    steps: HashMap<u64, Standing>,
     /// The numbers of the steps taken back.
     taken: HashSet<u64>,
-    /// The entries that took one of them back and can be done again, newest last.
-    redo: Vec<(u64, usize)>,
+    /// Newest last.
+    redo: Vec<Again>,
 }
 
 /// `font`, which was current while the images of the document were told from `path`, with its relative image paths as they are now.
@@ -93,15 +175,11 @@ impl Own {
                     }
                     Of::Glyph(_) => e.direct.iter().any(|d| d == name),
                 };
-            // Made in a component opened in this letter: the step is the component's, and this letter's too.
-            let inside = match of {
-                Of::Glyph(_) if !changed && e.takes_back.is_none() && doc.history.through.get(&e.step).is_some_and(|t| t.contains(&before)) => {
-                    e.made_in.clone().filter(|made| *made != before && (is_whole(e) || e.direct.contains(made)))
-                }
-                _ => None,
+            let parts = match of {
+                Of::Glyph(_) if e.takes_back.is_none() => parts_in(doc, e, &before, changed, older),
+                _ => Vec::new(),
             };
-            let changed = changed || inside.is_some();
-            Seen { before, changed, inside }
+            Seen { changed: changed || !parts.is_empty(), before, parts }
         };
         let mut seen = Vec::with_capacity(undo.len().saturating_add(later.len()));
         let mut name = now.clone();
@@ -119,65 +197,121 @@ impl Own {
             seen.push(see(e, name, &after, older, &e.font));
             (name, older) = (after, &e.font);
         }
-        let mut taken = HashSet::new();
-        let mut redo: Vec<(u64, usize)> = Vec::new();
-        let mut own = HashSet::new();
-        let mut inside: HashMap<u64, &str> = HashMap::new();
-        let all = undo.iter().chain(later.iter().rev()).zip(&seen).enumerate().map(|(i, (e, s))| (i, e, s, false));
-        // The redo list again, the way it would be taken back: the newest step first.
-        let again = later.iter().enumerate().filter_map(|(j, e)| {
-            let i = undo.len() + later.len() - 1 - j;
-            Some((i, e, seen.get(i)?, true))
-        });
-        for (i, e, s, back) in all.chain(again) {
-            if !back {
-                if s.changed {
-                    own.insert(e.step);
-                }
-                if let Some(glyph) = &s.inside {
-                    inside.insert(e.step, glyph);
-                }
-            }
-            let (step, glyph, redone) = match &e.takes_back {
-                Some(t) => (t.step, t.glyph.as_ref(), t.redo != back),
-                None if back => (e.step, None, false),
-                None => {
-                    // A new change ends the Redo.
-                    if s.changed {
-                        redo.clear();
-                    }
-                    continue;
-                }
-            };
-            let about = match (glyph, of) {
-                (Some(glyph), Of::Glyph(_)) => inside.get(&step).map_or(*glyph == s.before, |other| glyph == other),
-                (Some(_), Of::Font) => false,
-                (None, Of::Glyph(_)) => true,
-                (None, Of::Font) => own.contains(&step),
-            };
-            if !about {
-                continue;
-            }
-            if redone {
-                taken.remove(&step);
-                redo.retain(|(other, _)| *other != step);
-            } else {
-                // What the glyph took back itself stays the way back.
-                if !taken.insert(step) && glyph.is_none() {
-                    continue;
-                }
-                // What the Glyphs view took back of a glyph, the glyph can bring back too.
-                if glyph.is_some() || matches!(of, Of::Font) || own.contains(&step) {
-                    redo.push((step, i));
-                }
-            }
+        let mut out = Self { seen: Vec::new(), steps: HashMap::new(), taken: HashSet::new(), redo: Vec::new() };
+        for (i, (e, s)) in undo.iter().chain(later.iter().rev()).zip(&seen).enumerate() {
+            out.follow(of, (i, e, s), false);
+            out.rename(&e.renames);
         }
-        Self { seen, taken, redo }
+        // The redo list again, the way it would be taken back: the newest step first.
+        for (j, e) in later.iter().enumerate() {
+            let i = undo.len() + later.len() - 1 - j;
+            let Some(s) = seen.get(i) else { continue };
+            out.rename(&glyph_renames::reversed(&e.renames));
+            out.follow(of, (i, e, s), true);
+        }
+        out.taken = out.steps.iter().filter(|(_, standing)| standing.taken()).map(|(step, _)| *step).collect();
+        out.seen = seen;
+        out
     }
 
-    /// The glyph a step is taken back in when it is this letter's only by way of a component opened here.
-    fn inside_of(&self, index: usize) -> Option<&str> {
-        self.seen.get(index).and_then(|s| s.inside.as_deref())
+    fn rename(&mut self, renames: &[Renamed]) {
+        if !renames.is_empty() {
+            self.steps.values_mut().for_each(|standing| standing.rename(renames));
+        }
+    }
+
+    /// Goes one entry on, or `back` over it.
+    fn follow(&mut self, of: Of, (i, e, s): (usize, &HistoryEntry, &Seen), back: bool) {
+        let (step, glyph, redone) = match &e.takes_back {
+            Some(t) => (t.step, t.glyph.as_ref(), t.redo != back),
+            None if back => (e.step, None, false),
+            None => {
+                if s.changed {
+                    // A new change ends the Redo.
+                    self.redo.clear();
+                    let itself = s.parts.first() == Some(&s.before);
+                    self.steps.insert(e.step, Standing { parts: s.parts.clone(), itself, ..Standing::default() });
+                } else {
+                    self.end_redo_of(&e.direct);
+                }
+                return;
+            }
+        };
+        let known = self.steps.contains_key(&step);
+        let standing = self.steps.entry(step).or_default();
+        let part = match (glyph, of) {
+            (Some(_), Of::Font) => return,
+            (None, Of::Font) if !known => return,
+            (None, _) => None,
+            (Some(glyph), Of::Glyph(_)) => {
+                // The step itself may have been dropped from the history.
+                if standing.parts.is_empty() && *glyph == s.before {
+                    (standing.parts, standing.itself) = (vec![glyph.clone()], true);
+                }
+                let Some(part) = standing.parts.iter().position(|part| part == glyph) else { return };
+                Some(part)
+            }
+        };
+        let stood = !standing.all;
+        let parts = standing.note(part, redone);
+        // What is left of a step that the letter has a part in itself is no Redo of the letter.
+        let (itself, font) = (standing.itself, matches!(of, Of::Font));
+        let counts = |parts: &BTreeSet<usize>| if itself { parts.contains(&0) } else { !parts.is_empty() };
+        if redone {
+            self.redo.retain_mut(|again| {
+                if again.step != step {
+                    return true;
+                }
+                again.parts.retain(|part| !parts.contains(part));
+                !font && counts(&again.parts)
+            });
+        } else if if font { stood } else { counts(&parts) } {
+            self.redo.push(Again { step, index: i, parts });
+        }
+    }
+
+    /// A change of `glyphs` from elsewhere ends the Redo of what was changed in them from here. The letter's own part stays.
+    fn end_redo_of(&mut self, glyphs: &[String]) {
+        let steps = &self.steps;
+        self.redo.retain_mut(|again| {
+            let Some(standing) = steps.get(&again.step) else { return true };
+            let hit = |part: &usize| standing.parts.get(*part).is_some_and(|name| glyphs.contains(name));
+            if !again.parts.iter().any(hit) {
+                return true;
+            }
+            again.parts.retain(|part| standing.itself && *part == 0);
+            !again.parts.is_empty()
+        });
+    }
+
+    /// The glyphs by their names now that the step `step` changed, when it is this letter's only because they were changed from it.
+    fn within(&self, step: u64) -> &[String] {
+        self.steps.get(&step).filter(|standing| !standing.itself).map_or(&[], |standing| &standing.parts)
+    }
+
+    /// The glyphs by their names now whose part of `step` goes when the step is taken back.
+    fn to_undo(&self, step: u64) -> Vec<String> {
+        let Some(standing) = self.steps.get(&step) else { return Vec::new() };
+        standing.names(&(0..standing.parts.len()).filter(|part| !standing.is_away(*part)).collect())
+    }
+
+    fn to_redo(&self, again: &Again) -> Vec<String> {
+        self.steps.get(&again.step).map(|standing| standing.names(&again.parts)).unwrap_or_default()
+    }
+
+    /// What of `parts` of `step` can go without later work on a glyph going with it: all, or the letter's own part alone. An error
+    /// names the glyph in the way where the letter has no part itself.
+    fn free(&self, doc: &DocState, step: u64, mut parts: Vec<String>) -> std::result::Result<Vec<String>, String> {
+        let itself = self.steps.get(&step).is_some_and(|standing| standing.itself);
+        let others = parts.iter().skip(usize::from(itself));
+        match others.into_iter().find(|other| doc.font.glyph(other).is_none() || changed_since(doc, other, step)) {
+            Some(other) if !itself => Err(other.clone()),
+            Some(_) => {
+                parts.truncate(1);
+                Ok(parts)
+            }
+            None => Ok(parts),
+        }
     }
 
     /// The newest of the steps that is not taken back.
@@ -185,6 +319,29 @@ impl Own {
         let undo = doc.history.undo.iter().zip(&self.seen).enumerate().rev();
         undo.filter(|(_, (e, s))| s.changed && !self.taken.contains(&e.step)).map(|(i, _)| i).next()
     }
+}
+
+/// [`Seen::parts`] of a step: `changed` says that the letter called `letter` before it has it anyway, `older` is the font before it.
+///
+/// A step made while the letter was open that changed nothing but the letter and glyphs it was made of then is the letter's with
+/// all it changed, whichever command made it.
+fn parts_in(doc: &DocState, e: &HistoryEntry, letter: &str, changed: bool, older: &Font) -> Vec<String> {
+    let through = || doc.history.through.get(&e.step).is_some_and(|t| t.iter().any(|one| one == letter));
+    let open = e.made_in.as_deref() == Some(letter) || through();
+    if open && !is_whole(e) && e.direct.iter().any(|d| d != letter) {
+        let made_of = with_parts(older, &[letter.to_string()]);
+        if e.direct.iter().all(|d| made_of.contains(d)) {
+            let (mut parts, others): (Vec<String>, Vec<String>) = e.direct.iter().cloned().partition(|d| d == letter);
+            parts.extend(others);
+            return parts;
+        }
+    }
+    if changed {
+        return vec![letter.to_string()];
+    }
+    // Made in a component opened in this letter: the step is the component's, and this letter's too.
+    let made_in = e.made_in.as_ref().filter(|made| open && *made != letter && (is_whole(e) || e.direct.contains(made)));
+    made_in.cloned().into_iter().collect()
 }
 
 /// The parts of a font besides its glyphs, one at a time: those held once, then those shared between fonts. The pages of scans are
@@ -515,23 +672,21 @@ fn one(s: &mut Session, at: usize, of: Of, redoing: bool) -> Result<(Arc<str>, u
         Of::Font => "Font Info".to_string(),
     };
     let own = Own::of(doc, of);
-    let (step, index) = if redoing {
-        *own.redo.last().ok_or_else(|| refuse(format!("nothing to redo in {place}")))?
+    let (step, index, parts) = if redoing {
+        let again = own.redo.last().ok_or_else(|| refuse(format!("nothing to redo in {place}")))?;
+        (again.step, again.index, own.to_redo(again))
     } else {
         let index = own.next_undo(doc).ok_or_else(|| refuse(format!("nothing to undo in {place}")))?;
-        (doc.history.undo.get(index).ok_or_else(gone)?.step, index)
+        let step = doc.history.undo.get(index).ok_or_else(gone)?.step;
+        (step, index, own.to_undo(step))
     };
-    // A step made in a component from here is taken back in the component's glyph.
-    let other = taken_in(doc, &own, step);
-    if let Some(other) = &other
-        && changed_since(doc, other, step, &own)
-    {
-        return Err(refuse(format!("`{other}` was changed since. Undo it in `{other}`.")));
-    }
-    let (of, own) = match &other {
-        Some(other) => (Of::Glyph(other), Own::of(doc, Of::Glyph(other))),
-        None => (of, own),
-    };
+    let parts = own.free(doc, step, parts).map_err(|other| {
+        refuse(match doc.font.glyph(&other) {
+            Some(_) if redoing => format!("`{other}` was changed since"),
+            Some(_) => format!("`{other}` was changed since. Undo it in `{other}`."),
+            None => format!("there is no glyph `{other}` any more"),
+        })
+    })?;
     let source = doc.history.undo.get(index).ok_or_else(gone)?;
     let (label, before_step) = (source.label.clone(), was(doc, index)?);
     let (includes, filters) = (source.includes.clone(), source.filters.clone());
@@ -539,16 +694,11 @@ fn one(s: &mut Session, at: usize, of: Of, redoing: bool) -> Result<(Arc<str>, u
         Of::Font => glyph_renames::reversed(&source.renames).into(),
         Of::Glyph(_) => Arc::default(),
     };
-    let restored = restored(doc, of, &own, index)?
-        .ok_or_else(|| refuse(format!("\"{label}\" cannot be taken back in {place} alone. Undo it on the Glyphs view.")))?;
+    let Put { glyph, whole, restored } = put(doc, of, &own, index, &parts)?;
+    let restored = restored.ok_or_else(|| refuse(format!("\"{label}\" cannot be taken back in {place} alone. Undo it on the Glyphs view.")))?;
     holds(&doc.font, &before_step, &restored)
         .map_err(|why| refuse(format!("\"{label}\" cannot be {} in {place}: {why}", if redoing { "done again" } else { "taken back" })))?;
-    let whole = goes_whole(doc, of, index)?;
     let includes = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?.includes.swap(&includes);
-    let glyph = match of {
-        Of::Glyph(glyph) => Some(glyph.to_string()),
-        Of::Font => None,
-    };
     let take = TakeBackStep {
         label: label.clone(),
         of: TakeBack { step, glyph, redo: redoing, cancels: None, own_redo: redoing, whole },
@@ -564,23 +714,48 @@ fn one(s: &mut Session, at: usize, of: Of, redoing: bool) -> Result<(Arc<str>, u
     Ok((label, step, entry, put))
 }
 
-/// The glyph the step `step` is taken back in, when `own` has it only by way of a component.
-fn taken_in(doc: &DocState, own: &Own, step: u64) -> Option<String> {
-    let at = doc.history.undo.iter().position(|e| e.step == step && e.takes_back.is_none())?;
-    let mut name = own.inside_of(at)?.to_string();
-    for e in doc.history.undo.iter().skip(at) {
-        if let Some(renamed) = e.renames.iter().find(|r| r.from == name) {
-            name.clone_from(&renamed.to);
-        }
-    }
-    Some(name)
+/// Whether `glyph` itself has a change newer than `step` that stands: putting back the older drawing would take it along.
+fn changed_since(doc: &DocState, glyph: &str, step: u64) -> bool {
+    let own = Own::of(doc, Of::Glyph(glyph));
+    own.steps.iter().any(|(newer, standing)| *newer > step && standing.itself && !standing.taken())
 }
 
-/// Whether `glyph` has a change newer than `step` that is none of `own`: putting back the older drawing would take it along.
-fn changed_since(doc: &DocState, glyph: &str, step: u64, own: &Own) -> bool {
-    let of_glyph = Own::of(doc, Of::Glyph(glyph));
-    let entries = doc.history.undo.iter().zip(of_glyph.seen.iter().zip(&own.seen));
-    entries.filter(|(e, (theirs, mine))| e.step > step && theirs.changed && !mine.changed).any(|(e, _)| !of_glyph.taken.contains(&e.step))
+/// What taking back an entry comes to.
+struct Put {
+    /// The glyph it is taken back in; `None` for all the step changed.
+    glyph: Option<String>,
+    /// As [`TakeBack::whole`].
+    whole: bool,
+    /// The font with it, or `None` when it cannot be done without taking other work along.
+    restored: Option<Font>,
+}
+
+/// Takes the entry at `index` back in `parts`, glyphs by their names now that `own` gave for it, or for Font Info.
+fn put(doc: &DocState, of: Of, own: &Own, index: usize, parts: &[String]) -> Result<Put> {
+    match (of, parts) {
+        (Of::Font, _) => Ok(Put { glyph: None, whole: goes_whole(doc, of, index)?, restored: restored(doc, of, own, index)? }),
+        (Of::Glyph(letter), [one]) => {
+            let theirs = (one != letter).then(|| Own::of(doc, Of::Glyph(one)));
+            let of = Of::Glyph(one);
+            let restored = restored(doc, of, theirs.as_ref().unwrap_or(own), index)?;
+            Ok(Put { glyph: Some(one.clone()), whole: goes_whole(doc, of, index)?, restored })
+        }
+        // All of the step that still stands, or all that was taken back with it.
+        (Of::Glyph(_), _) => {
+            let (want, had) = (was(doc, index)?, after(doc, index));
+            let restored = if parts_differ(&want, &had) || !same_names(&want, &had) {
+                reapply(&doc.font, &want, &had, true)
+            } else {
+                let renames = renames_from(doc, index);
+                let mut restored = Font::clone(&doc.font);
+                for glyph in parts {
+                    with_glyph_of(&mut restored, glyph, &want, &renames)?;
+                }
+                Some(restored)
+            };
+            Ok(Put { glyph: None, whole: true, restored })
+        }
+    }
 }
 
 /// `edit.undo` and `edit.redo` with `glyph` or `scope`: `n` steps, all or none.
@@ -643,16 +818,17 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         .rev()
         .filter(|(_, s)| s.changed)
         .take(limit)
-        .map(|(e, s)| {
-            let mut step = json!({"step": e.step, "label": named(doc, &own, e), "takenBack": own.taken.contains(&e.step), "whole": is_whole(e)});
+        .map(|(e, _)| {
+            let mut step =
+                json!({"step": e.step, "label": named(&own, e.step, &e.label), "takenBack": own.taken.contains(&e.step), "whole": is_whole(e)});
             if let Some(step) = step.as_object_mut() {
-                if s.inside.is_some() {
-                    step.insert("in".into(), json!(taken_in(doc, &own, e.step)));
+                if let Some(others) = within_json(&own, e.step) {
+                    step.insert("in".into(), others);
                 }
                 if doc.history.outside.contains(&e.step) {
                     step.insert("byScript".into(), json!(true));
                 }
-                if own.taken.is_empty() && saved_after(doc, e.step) {
+                if own.steps.values().all(Standing::untouched) && saved_after(doc, e.step) {
                     step.insert("saved".into(), json!(true));
                 }
             }
@@ -661,23 +837,21 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         .collect();
     let redo = own.redo.iter().rev().take(limit);
     let redo: Vec<Value> = redo
-        .map(|(step, _)| {
-            let mut json = json!({"step": step, "label": labels.get(step), "byScript": doc.history.outside.contains(step)});
-            if let (Some(other), Some(label), Some(json)) = (taken_in(doc, &own, *step), labels.get(step), json.as_object_mut()) {
-                json.insert("label".into(), json!(format!("{label} in {other}")));
-                json.insert("in".into(), json!(other));
+        .map(|Again { step, .. }| {
+            let label = labels.get(step).map(|label| named(&own, *step, label));
+            let mut json = json!({"step": step, "label": label, "byScript": doc.history.outside.contains(step)});
+            if let (Some(others), Some(json)) = (within_json(&own, *step), json.as_object_mut()) {
+                json.insert("in".into(), others);
             }
             json
         })
         .collect();
     let index = own.next_undo(doc);
     let next = index.and_then(|i| doc.history.undo.get(i));
-    let other = next.and_then(|e| taken_in(doc, &own, e.step));
     let possible = index.zip(next).is_some_and(|(i, e)| {
-        let theirs = other.as_deref().map(|other| (other, Own::of(doc, Of::Glyph(other))));
-        let free = theirs.as_ref().is_none_or(|(other, _)| !changed_since(doc, other, e.step, &own));
-        let (of, own) = theirs.as_ref().map_or((of, &own), |(other, theirs)| (Of::Glyph(other), theirs));
-        free && matches!(restored(doc, of, own, i), Ok(Some(font)) if was(doc, i).is_ok_and(|want| holds(&doc.font, &want, &font).is_ok()))
+        let Ok(parts) = own.free(doc, e.step, own.to_undo(e.step)) else { return false };
+        let Ok(Put { restored: Some(font), .. }) = put(doc, of, &own, i, &parts) else { return false };
+        was(doc, i).is_ok_and(|want| holds(&doc.font, &want, &font).is_ok())
     });
     json!({
         "document": doc.id,
@@ -686,9 +860,9 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         "newest": newest_live(doc),
         "next": next.map(|e| {
             let mut json = next_json(e, newest_live(doc));
-            if let (Some(other), Some(json)) = (&other, json.as_object_mut()) {
-                json.insert("label".into(), json!(named(doc, &own, e)));
-                json.insert("in".into(), json!(other));
+            if let (Some(others), Some(json)) = (within_json(&own, e.step), json.as_object_mut()) {
+                json.insert("label".into(), json!(named(&own, e.step, &e.label)));
+                json.insert("in".into(), others);
             }
             json
         }),
@@ -699,11 +873,21 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
     })
 }
 
-/// The step's name in a letter's own list: a step made in a component says in which glyph.
-fn named(doc: &DocState, own: &Own, e: &HistoryEntry) -> String {
-    match taken_in(doc, own, e.step) {
-        Some(other) => format!("{} in {other}", e.label),
-        None => e.label.to_string(),
+/// The name `label` of a step in a letter's own list: one that changed only glyphs the letter is made of says which.
+fn named(own: &Own, step: u64, label: &str) -> String {
+    match own.within(step) {
+        [] => label.to_string(),
+        others if others.len() > MAX_NAMED => format!("{label} in {} glyphs", others.len()),
+        others => format!("{label} in {}", others.join(", ")),
+    }
+}
+
+/// Those glyphs as the answer of `edit.history` has them: a name, or a list of several.
+fn within_json(own: &Own, step: u64) -> Option<Value> {
+    match own.within(step) {
+        [] => None,
+        [one] => Some(json!(one)),
+        several => Some(json!(several)),
     }
 }
 
@@ -765,8 +949,10 @@ fn cancelled<'a>(entries: impl Iterator<Item = &'a HistoryEntry>) -> (HashSet<(u
             left.remove(&(step, glyph.clone()));
             if out.remove(&(step, None)) && !t.whole {
                 for other in glyphs.get(&step).into_iter().flatten().filter(|other| glyph.as_ref() != Some(*other)) {
-                    out.insert((step, Some(other.clone())));
-                    left.insert((step, Some(other.clone())));
+                    // One that was taken back alone before stays so.
+                    if out.insert((step, Some(other.clone()))) {
+                        left.insert((step, Some(other.clone())));
+                    }
                 }
             }
         }
@@ -785,8 +971,9 @@ pub(super) fn live<'a>(entries: impl Iterator<Item = &'a HistoryEntry> + Clone) 
             continue;
         }
         let taken = |glyph: &str| cancelled.contains(&(e.step, Some(names.first(glyph).to_string())));
-        let alone = e.made_in.as_deref().is_some_and(taken);
-        if !alone && (is_whole(e) || e.direct.is_empty() || e.direct.iter().any(|d| !taken(d))) {
+        // A step with a font-wide change is taken back in the letter it was made in with all it changed.
+        let stands = if is_whole(e) || e.direct.is_empty() { !e.made_in.as_deref().is_some_and(taken) } else { e.direct.iter().any(|d| !taken(d)) };
+        if stands {
             out.insert(e.step);
         }
     }

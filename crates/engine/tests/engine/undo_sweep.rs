@@ -189,6 +189,10 @@ fn glyph_by_glyph(s: &mut Session, doc: u64, before: &[(u64, Value)], after: &[(
         return Ok(());
     }
     for glyph in &glyphs {
+        // The letter that was open takes back the parts of the glyphs it is made of with its own.
+        if s.execute("edit.history", &json!({"glyph": glyph})).map_err(|e| e.to_string())?["next"].is_null() {
+            continue;
+        }
         s.execute("edit.undo", &json!({"glyph": glyph})).map_err(|e| format!("Undo in `{glyph}`: {e}"))?;
     }
     if differs(before, &fonts(s)).contains(&doc) {

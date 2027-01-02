@@ -10,9 +10,9 @@ use glyphcraft_kit::engine::{DocState, HistoryEntry};
 /// The steps of a letter as its History lists them.
 pub struct Listed<'a> {
     pub letter: &'a str,
-    /// Every step of the undo list that is the letter's, taken back or not, and the glyph it was made in when that is a
-    /// component opened from here.
-    pub own: HashMap<u64, Option<&'a str>>,
+    /// Every step of the undo list that is the letter's, taken back or not, and the glyphs it changed when those are only ones
+    /// the letter is made of.
+    pub own: HashMap<u64, Vec<&'a str>>,
     /// The steps of the rows, from the oldest up to the last that Redo brings back.
     pub rows: Vec<u64>,
     /// How many of `rows` stand now.
@@ -27,6 +27,11 @@ impl Listed<'_> {
     /// the saved one must be those of a row and all below it.
     pub fn saved(&self, doc: &DocState) -> Option<usize> {
         let undo = &doc.history.undo;
+        // A step of which one glyph alone was taken back stands in part: no row is that.
+        let several = |step: &u64| self.own.get(step).is_some_and(|within| within.len() > 1);
+        if undo.iter().filter_map(|entry| entry.takes_back.as_ref()).any(|taken| taken.glyph.is_some() && several(&taken.step)) {
+            return None;
+        }
         // The letter's name before each entry of the undo list.
         let mut name = self.letter.to_owned();
         let mut names: Vec<String> = Vec::with_capacity(undo.len());
@@ -85,8 +90,8 @@ impl Listed<'_> {
             }
             return;
         };
-        let made_in = self.own.get(&taken.step).copied().flatten();
-        let about = taken.glyph.as_deref().is_none_or(|glyph| glyph == made_in.unwrap_or(name));
+        let within = self.own.get(&taken.step).map(Vec::as_slice).unwrap_or_default();
+        let about = taken.glyph.as_deref().is_none_or(|glyph| if within.is_empty() { glyph == name } else { within.contains(&glyph) });
         if !about {
             return;
         }
