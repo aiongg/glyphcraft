@@ -339,7 +339,7 @@ fn history(s: &mut Session, p: &Value) -> Result<Value> {
     let mut older = &doc.font;
     let mut redo = Vec::new();
     // What goes along with the step before it is no row of its own.
-    let full = live.is_some().then(|| edit_letter::live(undo.iter().chain(doc.history.redo.iter().rev())));
+    let full = (live.is_some() && !doc.history.redo.is_empty()).then(|| edit_letter::live(undo.iter().chain(doc.history.redo.iter().rev())));
     let own_row = |e: &&HistoryEntry| e.takes_back.is_none() && full.as_ref().is_none_or(|l| l.contains(&e.step));
     for e in doc.history.redo.iter().rev() {
         if redo.len() >= limit {
@@ -362,10 +362,11 @@ fn history(s: &mut Session, p: &Value) -> Result<Value> {
     let redo_count = if live.is_some() { redo.len() } else { doc.history.redo.len() };
     let listed = undo.iter().rev().filter(|e| e.takes_back.is_none());
     let saved = saved_at(doc, listed, doc.history.redo.iter().rev().filter(own_row));
+    let newest = edit_letter::newest_live(doc);
     Ok(json!({
         "document": doc.id,
-        "newest": edit_letter::newest_live(doc),
-        "next": edit_letter::next_of_all(doc),
+        "newest": newest,
+        "next": edit_letter::next_of_all(doc, newest),
         "steps": steps,
         "redo": redo,
         "undoCount": undo.iter().filter(|e| e.takes_back.is_none()).count(),

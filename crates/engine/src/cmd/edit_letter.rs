@@ -190,6 +190,16 @@ impl Event<'_> {
     fn renames(&self) -> Cow<'_, [Renamed]> {
         if self.back { glyph_renames::reversed(&self.entry.renames).into() } else { (&*self.entry.renames).into() }
     }
+
+    /// A step itself, not one that is taken back or done again.
+    fn is_step(&self) -> bool {
+        self.entry.takes_back.is_none() && !self.back
+    }
+
+    /// The step that is taken back or done again.
+    fn takes(&self) -> Option<u64> {
+        if self.back { Some(self.entry.step) } else { self.entry.takes_back.as_ref().map(|t| t.step) }
+    }
 }
 
 /// The history in the order it happened: the undo list, then the redo list as if it was done, and then each of its steps taken back,
@@ -824,8 +834,9 @@ fn put_back<S: AsRef<str>>(reading: &Reading, glyphs: &[S], index: usize) -> Res
     let mut glyphs: HashSet<&str> = glyphs.iter().map(S::as_ref).collect();
     let had = named_as_in(current, &reading.after(index)?, &renames)?;
     let (step, redoing) = event.entry.takes_back.as_ref().map_or((event.entry.step, event.back), |t| (t.step, !t.redo));
-    let now = reading.ledger();
-    if let Some(direct) = now.all_glyphs(step) {
+    if followed(reading, step, &want, &had)
+        && let Some(direct) = reading.ledger().all_glyphs(step)
+    {
         // The others are so already, or this event left them alone.
         let done = |(name, away): &(&str, bool)| {
             let untouched = || want.glyph(name).zip(had.glyph(name)).is_some_and(|(want, had)| same(want, had));
@@ -845,21 +856,38 @@ fn put_back<S: AsRef<str>>(reading: &Reading, glyphs: &[S], index: usize) -> Res
     Ok(out)
 }
 
+/// Whether a glyph that the step did not change itself may differ between `want` and `had`, the fonts of one of its events by the names
+/// now. Most steps have none, and the [`Ledger`] that tells for certain reads the whole history.
+fn followed(reading: &Reading, step: u64, want: &Font, had: &Font) -> bool {
+    let Some((at, event)) = reading.events.iter().enumerate().find(|(_, event)| event.is_step() && event.entry.step == step) else { return false };
+    if !event.entry.renames.is_empty() {
+        return true;
+    }
+    let renames = reading.renames_from(at);
+    let now: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
+    let direct: HashSet<&str> = event.entry.direct.iter().map(|d| now.get(d.as_str()).copied().unwrap_or(d)).collect();
+    want.glyphs.changed_since(&had.glyphs).any(|(glyph, _)| !direct.contains(glyph.name.as_str()))
+}
+
 /// Brings into the glyphs of `font` called `glyphs`, or into all, what followed in them from steps that were taken back or done again
 /// since the event at `index`. They are as they were before it, by the names they have before the event at `end`.
 fn follow_since(reading: &Reading, font: &mut Font, glyphs: Option<&HashSet<&str>>, index: usize, end: usize) -> Result<()> {
+    // The step that is taken back or done again itself moves only now.
+    let own = reading.event(index)?.entry;
+    let own = own.takes_back.as_ref().map_or(own.step, |t| t.step);
+    let older: HashSet<u64> = reading.events.iter().take(index).filter(|event| event.is_step()).map(|event| event.entry.step).collect();
+    if !reading.events.iter().skip(index).filter_map(Event::takes).any(|step| step != own && older.contains(&step)) {
+        return Ok(());
+    }
     let (then, now) = (reading.ledger_before(index), reading.ledger());
     let moved: BTreeSet<u64> = then.away.keys().filter(|key| !now.away.contains_key(key)).map(|key| key.0).collect();
     let moved =
         moved.into_iter().chain(now.away.keys().filter(|key| !then.away.contains_key(key) && then.steps.contains_key(&key.0)).map(|key| key.0));
-    // The step that is taken back or done again itself moves only now.
-    let own = reading.event(index)?.entry;
-    let own = own.takes_back.as_ref().map_or(own.step, |t| t.step);
     let steps: BTreeSet<u64> = moved.filter(|step| *step != own).collect();
     if steps.is_empty() {
         return Ok(());
     }
-    let places = reading.events.iter().enumerate().take(index).filter(|(_, event)| event.entry.takes_back.is_none() && !event.back);
+    let places = reading.events.iter().enumerate().take(index).filter(|(_, event)| event.is_step());
     let places: Vec<(usize, &HistoryEntry)> = places.map(|(at, event)| (at, event.entry)).filter(|(_, e)| steps.contains(&e.step)).collect();
     let (gone, again): (Vec<_>, Vec<_>) = places.into_iter().filter(|(_, e)| !is_whole(e)).partition(|(_, e)| now.is_away(e.step));
     let gone = gone.into_iter().rev().map(|one| (one, true));
@@ -1040,16 +1068,16 @@ pub(super) fn newest_live(doc: &DocState) -> Option<u64> {
     if !has_take_backs(doc) {
         return doc.history.undo.last().map(|e| e.step);
     }
-    next_whole_undo(doc).and_then(|(at, _)| doc.history.undo.get(at)).map(|e| e.step)
+    let live = live(doc.history.undo.iter());
+    doc.history.undo.iter().rev().find(|e| live.contains(&e.step)).map(|e| e.step)
 }
 
 fn next_json(entry: &HistoryEntry, newest: Option<u64>) -> Value {
     json!({"step": entry.step, "label": entry.label.as_ref(), "whole": is_whole(entry), "newest": newest == Some(entry.step)})
 }
 
-/// The step `edit.undo` without `glyph` and `scope` would come to.
-pub(super) fn next_of_all(doc: &DocState) -> Value {
-    let newest = newest_live(doc);
+/// The step `edit.undo` without `glyph` and `scope` would come to; `newest` is [`newest_live`].
+pub(super) fn next_of_all(doc: &DocState, newest: Option<u64>) -> Value {
     let next = newest.and_then(|step| doc.history.undo.iter().rev().find(|e| e.takes_back.is_none() && e.step == step));
     next.map_or(Value::Null, |e| next_json(e, newest))
 }
@@ -1093,6 +1121,7 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         holds(&doc.font, &before, &font).ok()?;
         Some(if own.within(step).is_empty() { Vec::new() } else { parts })
     };
+    let newest = newest_live(doc);
     let index = own.next_undo(doc);
     let next = index.and_then(|i| doc.history.undo.get(i));
     let undoes = index.zip(next).and_then(|(i, e)| comes_to(e.step, i, own.to_undo(e.step), false));
@@ -1114,9 +1143,9 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         "document": doc.id,
         "steps": steps,
         "redo": redo,
-        "newest": newest_live(doc),
+        "newest": newest,
         "next": next.map(|e| {
-            let mut json = next_json(e, newest_live(doc));
+            let mut json = next_json(e, newest);
             let others = if own.within(e.step).is_empty() { Vec::new() } else { own.to_undo(e.step) };
             if let (Some(names), Some(json)) = (names_json(&others), json.as_object_mut()) {
                 json.insert("label".into(), json!(named(&e.label, &others)));
@@ -1297,13 +1326,12 @@ pub(super) fn has_take_backs(doc: &DocState) -> bool {
 
 /// Where the newest step that Undo without `glyph` takes is in the undo list, and whether going down the list to it is right.
 pub(super) fn next_whole_undo(doc: &DocState) -> Option<(usize, bool)> {
-    let live = live(doc.history.undo.iter());
-    let at = doc.history.undo.iter().rposition(|e| live.contains(&e.step))?;
+    let now = Ledger::read(doc.history.undo.iter());
+    let at = doc.history.undo.iter().rposition(|e| now.steps.contains_key(&e.step) && now.stands(e.step))?;
     let step = doc.history.undo.get(at)?.step;
     // Going down the list is right when what is taken back of older steps is the same there and here. Both readings give a glyph the
     // same number, as they begin with the same entries.
     let then = Ledger::read(doc.history.undo.iter().take(at));
-    let now = Ledger::read(doc.history.undo.iter());
     Some((at, then.away_before(step) == now.away_before(step)))
 }
 
@@ -1379,11 +1407,11 @@ pub(super) fn take_whole_step(s: &mut Session, at: usize, index: usize, filters_
     let (label, before_step) = (source.label.clone(), reading.was(index)?);
     let (includes, filters) = (source.includes.clone(), source.filters.clone());
     let refuse = || EngineError::Disabled("edit.undo".into(), format!("\"{label}\" cannot be taken back without other work going with it"));
-    let now = Ledger::read(doc.history.undo.iter());
+    let now = reading.ledger();
     let standing = now.standing(step);
     let (restored, back) = if standing.is_empty() {
         let back: Vec<Renamed> = glyph_renames::reversed(&reading.renames_from(index));
-        (before_wide(&reading, index, &now, &back)?.ok_or_else(refuse)?, back)
+        (before_wide(&reading, index, now, &back)?.ok_or_else(refuse)?, back)
     } else {
         // It is the newest step that stands, so it is the newest in each of its glyphs.
         (restored_glyphs(&reading, &now.names(&standing).ok_or_else(refuse)?, index)?.ok_or_else(refuse)?, Vec::new())
