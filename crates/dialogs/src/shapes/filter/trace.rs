@@ -14,7 +14,7 @@ use glyphcraft_kit::engine::traced_letter::{self, AssetStore, Bench, Shared as O
 use glyphcraft_kit::engine::{BaseSession, EngineError, work};
 use glyphcraft_kit::state::TracedOver;
 use glyphcraft_kit::{Cx, Ui, Value, json, plain, sentence, size};
-use glyphcraft_widgets::blocks::{Tabs, line, turning};
+use glyphcraft_widgets::blocks::{Tabs, line, turning_in_row};
 use glyphcraft_widgets::fields::Cursor;
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::traced_numbers::{CORNERS, LEVEL, Number, OFFSET, SMALLEST_DOT, Shared, Shows, THRESHOLD, TOLERANCE, UPRIGHT};
@@ -257,8 +257,7 @@ impl Trial {
     /// The ring while a scan or the pages are being read.
     pub fn ring(&self, ui: &mut Ui) {
         if self.running.as_ref().is_some_and(|running| running.since.elapsed() >= SAY) {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(size::ICON, size::control()), egui::Sense::hover());
-            turning(ui, rect.center());
+            turning_in_row(ui);
         }
     }
 
