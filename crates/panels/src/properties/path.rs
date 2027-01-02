@@ -122,7 +122,9 @@ fn tip(ui: &mut Ui, paths: &[&Path], now: Option<Kind>, last: &Widths, set: &dyn
         }
         if paths.iter().all(|path| matches!(Kind::of(&path.info.attrs), Kind::Oval | Kind::Flat)) {
             sign(ui, "angle", "Angle", size::ICON);
-            width::angle(ui, Now::of(paths.iter().map(|path| Some(nib::stored(&path.info.attrs).angle))), &|angle| set("path.setStroke", angle));
+            width::angle(ui, "Angle", Now::of(paths.iter().map(|path| Some(nib::stored(&path.info.attrs).angle))), &|angle| {
+                set("path.setStroke", angle)
+            });
         }
     });
 }
@@ -291,7 +293,7 @@ fn widths(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
             set(json!({"clear": true}));
         }
     });
-    row(ui, "angle", "Angle", |ui| width::angle(ui, Now::of(nodes.iter().map(|node| Some(node.2.angle))), &set));
+    row(ui, "angle", "Angle Here", |ui| width::angle(ui, "Angle Here", Now::of(nodes.iter().map(|node| Some(node.2.angle))), &set));
     let rate = |at: usize| Now::of(nodes.iter().map(|node| node.2.rates.get(at).copied()));
     width::rates(ui, [rate(0), rate(1)], &set);
 }

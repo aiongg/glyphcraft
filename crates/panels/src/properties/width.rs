@@ -45,8 +45,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
             run("path.removePenPoints", json!({"widthPoints": [[shape, node, index]]}));
         }
     });
-    row(ui, "angle", "Angle", |ui| {
-        angle(ui, Now::One(Some(chosen.point.pen.angle)), &set);
+    row(ui, "angle", "Angle Here", |ui| {
+        angle(ui, "Angle Here", Now::One(Some(chosen.point.pen.angle)), &set);
         // The share of the path's length before the point.
         let along = path(&chosen.layer.shapes, shape).and_then(|path| width_points::along(&path.resolved(), node, chosen.point.at));
         let place = sign(ui, "arrows-across", "Place on the Path", sign_wide());
@@ -93,9 +93,9 @@ pub(super) fn width(ui: &mut Ui, id: Id, now: [Now; 2], set: &dyn Fn(Value), end
     });
 }
 
-/// The angle's field, after its icon.
-pub(super) fn angle(ui: &mut Ui, now: Now, set: &dyn Fn(Value)) {
-    let field = Num::now("Angle", now).decimals(1).unit("°").between(-MAX_ANGLE, MAX_ANGLE).tip("Angle");
+/// The angle's field, after its icon. The nib's and that of a place on the path show together, so each has its own `name`.
+pub(super) fn angle(ui: &mut Ui, name: &str, now: Now, set: &dyn Fn(Value)) {
+    let field = Num::now(name, now).decimals(1).unit("°").between(-MAX_ANGLE, MAX_ANGLE).tip(name);
     if let Some(new) = field.show(ui, NUMBER) {
         set(json!({"angle": new.clamp(-MAX_ANGLE, MAX_ANGLE)}));
     }
