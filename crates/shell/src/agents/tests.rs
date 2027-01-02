@@ -123,9 +123,18 @@ fn an_agent_adds_no_link_and_writes_no_include() {
     execute(&mut app, &roots, "file.saveAs", json!({"path": inside.join("a.glyphcraft")})).unwrap();
     std::fs::write(inside.join("near.fea"), "# near\n").unwrap();
     execute(&mut app, &roots, "font.features.addPrefix", json!({"name": "near", "code": "include(near.fea);"})).unwrap_err();
+    // Notes, names and what is switched off can become code.
+    let text = "# include(near.fea)";
+    execute(&mut app, &roots, "font.features.addPrefix", json!({"name": "near", "code": text})).unwrap_err();
+    execute(&mut app, &roots, "font.features.addFeature", json!({"tag": "ss01", "code": "sub a by b;"})).unwrap();
+    let why = execute(&mut app, &roots, "font.features.setNotes", json!({"kind": "feature", "name": "ss01", "notes": text})).unwrap_err();
+    assert!(format!("{why:?}").contains("include(near.fea) in the feature ss01"), "{why:?}");
+    execute(&mut app, &roots, "font.features.setLabel", json!({"tag": "ss01", "name": text})).unwrap_err();
+    let named = json!({"scope": "font", "name": "Add Prefix", "value": "a include(near.fea);sub a by b;"});
+    execute(&mut app, &roots, "font.customParameters.add", named).unwrap_err();
     Scope::request(Some(Arc::clone(&roots))).run(|| {
         file_access::write(&inside.join("near.fea"), b"include(more.fea);").unwrap_err();
-        file_access::write(&inside.join("near.fea"), b"# include(more.fea);").unwrap();
+        file_access::write(&inside.join("near.fea"), b"# include(more.fea);").unwrap_err();
     });
     std::fs::remove_dir_all(inside).unwrap();
 }

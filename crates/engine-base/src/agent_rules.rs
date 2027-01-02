@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use crate::settings::UserSettings;
 use glyphcraft_compile::live::feature_code;
+use glyphcraft_format::includes::{Includes, refusal};
 use glyphcraft_model::{Font, Params};
 
 use serde_json::Value;
@@ -40,6 +41,8 @@ pub const PROJECT_KEEPS: &[&str] = &[
     "project.setExportDestination",
     "project.vtp",
 ];
+/// The custom parameters whose value is a name, `;` and feature code.
+const CODE_PARAMS: [&str; 6] = ["Add Class", "Add Prefix", "Add Feature", "Replace Class", "Replace Prefix", "Replace Feature"];
 /// The entries of the settings store that are the app's own record of what was done, not choices of the person.
 const RECORDS: &[&str] = &["file.recentDocuments", "export.keptSettings", "start.chooserPicks", "start.newFont", "filter.last", "filter.lastSteps"];
 
@@ -240,6 +243,8 @@ struct Places<'a> {
     images: Vec<&'a str>,
     paths: Vec<&'a str>,
     code: Vec<&'a str>,
+    /// Everything that is or becomes feature code, whole: what it is part of, the name of that, and the text.
+    texts: Vec<(&'static str, &'a str, &'a str)>,
 }
 
 impl<'a> Places<'a> {
@@ -252,6 +257,17 @@ impl<'a> Places<'a> {
         places.images.extend(font.scans.iter().filter_map(|page| page.file.as_deref()).filter(|p| !crate::assets::is_network_or_device(p)));
         // Prefixes, classes, features and the masters' own code.
         places.code.extend(feature_code(font));
+        let entries = &font.features;
+        for (kind, entries) in [("prefix", &entries.prefixes), ("class", &entries.classes), ("feature", &entries.features)] {
+            for entry in entries {
+                // The notes of a feature can give its names, as code.
+                let labels = entry.labels.iter().map(|label| label.value.as_str());
+                let texts = [entry.code.as_str(), &entry.name, &entry.notes].into_iter().chain(labels);
+                places.texts.extend(texts.map(|text| (kind, entry.name.as_str(), text)));
+            }
+        }
+        let count = entries.prefixes.len().saturating_add(entries.classes.len()).saturating_add(entries.features.len());
+        places.texts.extend(feature_code(font).skip(count).map(|code| ("feature code", "of a master", code)));
         places.params(&font.info.params);
         font.masters.iter().for_each(|master| places.params(&master.params));
         font.instances.iter().for_each(|instance| places.params(&instance.params));
@@ -268,7 +284,8 @@ impl<'a> Places<'a> {
     /// Rows that are off count too: the person ticks them without reading a path.
     fn params(&mut self, params: &'a Params) {
         for param in &params.0 {
-            if glyphcraft_format::includes::CODE_PARAMS.contains(&param.name.as_str()) {
+            if CODE_PARAMS.contains(&param.name.as_str()) {
+                self.texts.extend(param.value.as_str().map(|value| ("custom parameter", param.name.as_str(), value)));
                 self.code.extend(param.value.as_str().map(|v| v.split_once(';').map_or(v, |(_, code)| code)));
             } else {
                 self.paths.extend(crate::linked::source_path(&param.name, &param.value));
@@ -295,13 +312,16 @@ impl<'a> Places<'a> {
         files.into_iter().map(followed).collect()
     }
 
-    /// The includes of the code, by what is written: two can lead to one file. Code with too much in its includes to tell
-    /// them apart counts whole.
-    fn includes(&self) -> BTreeSet<String> {
-        let of = |code: &str| {
-            glyphcraft_fea::included_paths(code).map_or_else(|| vec![code.to_string()], |paths| paths.into_iter().map(str::to_string).collect())
-        };
-        self.code.iter().flat_map(|code| of(code)).collect()
+    /// The includes in the texts, by what is written: two can lead to one file. A text with too much in its includes to
+    /// tell them apart counts whole.
+    fn includes(&self) -> Includes {
+        let mut found = Includes::new();
+        for (kind, name, text) in &self.texts {
+            for path in glyphcraft_fea::included_paths(text).unwrap_or_else(|| BTreeSet::from([text.to_string()])) {
+                found.entry(path).or_insert_with(|| format!("the {kind} {name}"));
+            }
+        }
+        found
     }
 }
 
@@ -315,7 +335,7 @@ pub(crate) enum Owner {
 /// What a font or a project links to.
 pub(crate) struct Linked {
     files: HashSet<PathBuf>,
-    includes: BTreeSet<String>,
+    includes: Includes,
 }
 
 /// What each of them links to.
@@ -352,7 +372,10 @@ pub(crate) fn judge_links(s: &Session, had: &Links, id: &str, stays: &str) -> Re
         let opened = s.opened_links.get(&owner);
         let allowed = |link: &PathBuf| link.is_absolute() && file_access::check_read(link).is_ok();
         if let Some(had) = had.get(&owner).or(opened) {
-            if !now.files.is_subset(&had.files) || !now.includes.is_subset(&had.includes) {
+            if let Some((path, place)) = now.includes.iter().find(|(path, _)| !had.includes.contains_key(*path)) {
+                return Err(refused(id, format!("{}{stays}", refusal(path, place))));
+            }
+            if !now.files.is_subset(&had.files) {
                 return Err(refused(id, format!("an agent adds no link to a file and changes none: the person does{stays}")));
             }
         }
