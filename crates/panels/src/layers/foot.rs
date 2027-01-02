@@ -3,7 +3,7 @@
 use egui::{Align, Layout, vec2};
 use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::menu::{menu_button, menu_button_on, menu_check, menu_line, menu_row, menu_row_why};
-use glyphcraft_kit::{Cx, Look, Ui, gap, message, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Ui, gap, message, size, way};
 
 use super::editor::{self, Editor};
 use super::tree::{Filter, Sort};
@@ -21,11 +21,11 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: Option<&H
         fields(panel, ui, cx, here);
         message::refused(ui, cx, &editor::field_of(here), gap::s());
     }
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::foot()), Layout::right_to_left(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::foot()), way::from_end(Align::Center), |ui| {
         ui.add_space(gap::xs());
         let deletes = here.is_some_and(|here| act::deletion(panel, cx, here).is_some());
         let tip = here.filter(|_| !deletes).map_or("Delete", |here| act::why_not(panel, here));
-        if icon_button(ui, "minus", unsorted(tip), deletes)
+        if icon_button(ui, "minus", tip, deletes)
             && let Some(here) = here
         {
             act::delete(panel, cx, here);
@@ -64,7 +64,7 @@ fn fields(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
     ui.add_space(gap::xs());
     ui.horizontal_top(|ui| {
         ui.add_space(gap::s());
-        ui.vertical(|ui| {
+        ui.with_layout(way::layout(Layout::top_down(Align::Min)), |ui| {
             ui.spacing_mut().item_spacing.y = gap::xs();
             done = editor.show(ui, here);
         });

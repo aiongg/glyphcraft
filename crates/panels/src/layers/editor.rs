@@ -6,7 +6,7 @@ use glyphcraft_kit::controls::{Face, button, button_if, field_row, number, numbe
 use glyphcraft_kit::engine::model::backgrounds::SHAPE_NAME;
 use glyphcraft_kit::engine::model::{Font, PartProperty, Shape};
 use glyphcraft_kit::engine::{BaseSession, Result};
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, message, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Ui, Value, fill, gap, json, message, own, size};
 
 use super::Here;
 use super::act::add_and_open;
@@ -67,15 +67,15 @@ impl Editor {
         Editor::Axis { axis: Some(part.name.clone()), name: part.name.clone(), min: part.bottom_value, max: part.top_value }
     }
 
-    /// What a double click on the row changes.
+    /// What a double click on the row changes. A name of the app starts in English, so that no translation gets into the font.
     pub(super) fn of(here: &Here<'_>, line: &Line<'_>) -> Option<Editor> {
         match (&line.key, &line.what) {
             (
                 Key::Layer(_) | Key::Background(_) | Key::Set(_),
                 What::Drawing(_, Sort::Version | Sort::Background) | What::Background(_) | What::Set(_),
-            ) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
-            (Key::Anchor(..), What::Anchor) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
-            (Key::Shape(..), What::Shape(Shape::Path(_))) => Some(Editor::Name { key: line.key.clone(), name: line.text.clone() }),
+            ) => Some(Editor::Name { key: line.key.clone(), name: line.text.english().to_owned() }),
+            (Key::Anchor(..), What::Anchor) => Some(Editor::Name { key: line.key.clone(), name: line.text.english().to_owned() }),
+            (Key::Shape(..), What::Shape(Shape::Path(_))) => Some(Editor::Name { key: line.key.clone(), name: line.text.english().to_owned() }),
             (Key::Layer(layer), What::Drawing(_, Sort::Between)) => Some(Editor::between(here, Some(layer))),
             (Key::Axis(name), _) => here.glyph.info.parts.iter().find(|part| part.name == *name).map(Editor::axis),
             _ => None,
@@ -137,13 +137,13 @@ impl Editor {
     pub(super) fn show(&mut self, ui: &mut Ui, here: &Here<'_>) -> Option<bool> {
         let new = self.is_new();
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-        words_as(ui, rect, unsorted(self.title()), Face::Bold, Look::of(ui).text);
+        words_as(ui, rect, self.title(), Face::Bold, Look::of(ui).text);
         match self {
             Editor::Name { .. } => return None,
             Editor::Between { at, .. } => {
                 for (axis, value) in here.font.axes.iter().zip(at) {
-                    field_row(ui, unsorted(&axis.name), |ui| {
-                        if let Some(entered) = number(ui, glyphcraft_kit::fill!("{tag} at", tag = axis.tag), *value, true, NUMBER) {
+                    field_row(ui, own(&axis.name), |ui| {
+                        if let Some(entered) = number(ui, fill!("{tag} at", tag = axis.tag), *value, true, NUMBER) {
                             *value = Some(entered);
                         }
                     });
@@ -151,12 +151,12 @@ impl Editor {
             }
             Editor::Alternate { ranges, .. } | Editor::Copy { ranges, .. } => {
                 for (axis, (from, to)) in here.font.axes.iter().zip(ranges) {
-                    field_row(ui, unsorted(&axis.name), |ui| {
-                        if let Some(entered) = number_or_empty(ui, glyphcraft_kit::fill!("{tag} from", tag = axis.tag), *from, true, NUMBER) {
+                    field_row(ui, own(&axis.name), |ui| {
+                        if let Some(entered) = number_or_empty(ui, fill!("{tag} from", tag = axis.tag), *from, true, NUMBER) {
                             *from = entered;
                         }
                         ui.add_space(gap::xs());
-                        if let Some(entered) = number_or_empty(ui, glyphcraft_kit::fill!("{tag} to", tag = axis.tag), *to, true, NUMBER) {
+                        if let Some(entered) = number_or_empty(ui, fill!("{tag} to", tag = axis.tag), *to, true, NUMBER) {
                             *to = entered;
                         }
                     });

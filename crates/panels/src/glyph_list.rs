@@ -2,17 +2,17 @@
 //! otherwise puts it in the place of the open letter. With ⌥ the double click adds it to the line beside the open letter.
 
 use glyphcraft_components::compose::is_mark;
-use glyphcraft_glyphquery::{closeness, exact_glyph};
+use glyphcraft_glyphquery::{closeness, default_filters, exact_glyph};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use egui::{Align, Align2, Color32, CursorIcon, FontId, Layout, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
+use egui::{Align, Align2, Color32, CursorIcon, FontId, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, search_entered, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::menu::{menu_button_on, menu_check, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, icons, json, own, size, unsorted};
+use glyphcraft_kit::{Cx, Front, Label, Look, Part, Tool, Ui, Value, Way, fill, gap, icons, json, ours, own, size, t, way};
 use glyphcraft_widgets::asked::{Answer, COMPARED};
 use glyphcraft_widgets::glyph_menu;
 use glyphcraft_widgets::name_field::put;
@@ -31,8 +31,16 @@ const MOST_ENTRIES: usize = 500;
 struct Entry {
     path: String,
     name: String,
+    /// A filter that a person named.
+    named: bool,
     /// How far it stands under its parent.
     depth: usize,
+}
+
+impl Entry {
+    fn name(&self) -> Label<'_> {
+        if self.named { own(&self.name) } else { ours(&self.name) }
+    }
 }
 
 #[derive(Default)]
@@ -67,7 +75,7 @@ impl Part for GlyphList {
         let (list, foot) = room.split_top_bottom_at_y((room.bottom() - size::foot()).max(room.top()));
         ui.scope_builder(UiBuilder::new().max_rect(list), |ui| self.list(ui, cx));
         ui.painter().hline(foot.x_range(), foot.top() + 0.5, Look::of(ui).rule());
-        let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).layout(Layout::right_to_left(Align::Center)).id_salt("foot"));
+        let mut foot = ui.new_child(UiBuilder::new().max_rect(foot).layout(way::from_end(Align::Center)).id_salt("foot"));
         foot.add_space(gap::xs());
         if icon_button(&mut foot, "plus", "Add Glyphs\u{2026}", cx.doc().is_some()) {
             cx.open(ADD_GLYPHS);
@@ -119,7 +127,7 @@ impl GlyphList {
         // Only with a letter open is there something to add beside.
         let beside = cx.tab().is_some_and(|tab| tab.open_place().is_some()) && cx.tool() != Tool::Text;
         let mac = ui.ctx().os().is_mac();
-        let hint = format!("Double-click: replace · with {}: add", if mac { "⌥" } else { "Alt" });
+        let hint = fill!("Double-click: replace · with {key}: add", key = if mac { "⌥".to_owned() } else { "Alt".to_owned() });
         let mut clicked = None;
         let mut add = None;
         let mut over = false;
@@ -130,9 +138,10 @@ impl GlyphList {
             let marks = self.marks.of(ui, cx, &cells, master);
             for row in cells.chunks(columns) {
                 let (place, _) = ui.allocate_exact_size(vec2(room, side), egui::Sense::hover());
+                let way = Way::of(place);
                 for (column, name) in row.iter().copied().enumerate() {
                     let Some(glyph) = doc.font.glyph(name) else { continue };
-                    let rect = Rect::from_min_size(pos2(place.left() + column as f32 * side, place.top()), vec2(side, side));
+                    let rect = way.rect(Rect::from_min_size(pos2(place.left() + column as f32 * side, place.top()), vec2(side, side)));
                     let chosen = added.as_deref().or(open) == Some(name);
                     let signs = Signs::of(doc, glyph, master).with(marks.get(name));
                     let selected = self.selected.contains(name);
@@ -144,7 +153,7 @@ impl GlyphList {
                         more: &[],
                         nameless: false,
                         signs,
-                        how: beside.then_some(hint.as_str()),
+                        how: beside.then_some(hint.shown()),
                     };
                     let response = cell.show(ui, rect, cx, master);
                     over |= beside && response.hovered();
@@ -241,12 +250,16 @@ impl GlyphList {
         }
     }
 
-    /// The button right of the search field, with the menu of what can be shown.
+    /// The button beside the search field, with the menu of what can be shown.
     fn funnel(&mut self, ui: &mut Ui) {
         let (entries, entry) = (&self.entries, &mut self.entry);
         menu_button_on(ui, "filter", "Which Glyphs", *entry > 0, |ui| {
             for (at, one) in entries.iter().enumerate() {
-                if menu_check(ui, own(format!("{}{}", "    ".repeat(one.depth), one.name)), Some(at == *entry)) {
+                let (name, indent) = (one.name(), "    ".repeat(one.depth));
+                // The indent is at the end of a name that is written from the left in a window read from the right.
+                let after = way::from_right() && !way::line_from_right(&name);
+                let name = if after { format!("{name}{indent}") } else { format!("{indent}{name}") };
+                if menu_check(ui, own(name), Some(at == *entry)) {
                     *entry = at;
                 }
             }
@@ -256,33 +269,29 @@ impl GlyphList {
     /// What is chosen, as `Letter › Latin`, until a click takes it off.
     fn chip(&mut self, ui: &mut Ui) {
         let Some(chosen) = self.entries.get(self.entry).filter(|_| self.entry > 0) else { return };
-        let mut names = vec![chosen.name.as_str()];
+        let mut names = vec![chosen.name()];
         let mut depth = chosen.depth;
         for above in self.entries.iter().take(self.entry).skip(1).rev() {
             if above.depth < depth {
                 depth = above.depth;
-                names.push(above.name.as_str());
+                names.push(above.name());
             }
         }
         names.reverse();
-        let text = names.join(" › ");
+        let text = names.iter().map(Label::shown).collect::<Vec<_>>().join(" › ");
         let look = Look::of(ui);
         let font = FontId::proportional(size::SMALL);
         let beside = 3.0 * gap::s() + size::ICON;
         let wide = ui.painter().layout_no_wrap(text.clone(), font.clone(), look.text).size().x.ceil();
         let (rect, response) = ui.allocate_exact_size(vec2((wide + beside).min(ui.available_width()), size::control()), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Remove Filter {text}")));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fill!("Remove Filter {text}", text).shown()));
         ui.painter().rect_filled(rect, size::RADIUS, if response.hovered() { look.hover } else { look.band });
-        words_in(
-            ui,
-            rect.with_min_x(rect.left() + gap::s()).with_max_x(rect.right() - beside + gap::s()),
-            unsorted(&text),
-            font,
-            look.text,
-            Align2::LEFT_CENTER,
-        );
-        icons::paint(ui.painter(), pos2(rect.right() - gap::s() - size::ICON / 2.0, rect.center().y), "close", size::ICON, look.icon);
-        if response.on_hover_text("Remove Filter").clicked() {
+        let way = Way::of(rect);
+        let room = rect.with_min_x(rect.left() + gap::s()).with_max_x(rect.right() - beside + gap::s());
+        words_in(ui, way.rect(room), own(&text), font, look.text, Align2::LEFT_CENTER);
+        let cross = pos2(rect.right() - gap::s() - size::ICON / 2.0, rect.center().y);
+        icons::paint(ui.painter(), way.pos(cross), "close", size::ICON, look.icon);
+        if response.on_hover_text(t("Remove Filter")).clicked() {
             self.entry = 0;
         }
     }
@@ -298,7 +307,7 @@ impl GlyphList {
             && self.menu_from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value))
         {
             let chosen = self.entries.get(self.entry).map(|entry| entry.path.clone());
-            self.entries = vec![Entry { path: String::new(), name: "All Glyphs".to_owned(), depth: 0 }];
+            self.entries = vec![Entry { path: String::new(), name: "All Glyphs".to_owned(), named: false, depth: 0 }];
             entries(&answer["sidebar"], 0, &mut self.entries);
             self.entry = self.entries.iter().position(|entry| Some(&entry.path) == chosen.as_ref()).unwrap_or(0);
             self.menu_from = Some(answer.value);
@@ -373,7 +382,10 @@ fn entries(list: &Value, depth: usize, out: &mut Vec<Entry>) {
             && item["count"].as_u64() != Some(0)
             && let Some(label) = item["label"].as_str()
         {
-            out.push(Entry { path, name: label.to_owned(), depth });
+            // The app named those it comes with.
+            let ready = || default_filters().iter().any(|filter| filter.name() == label);
+            let named = matches!(item["kind"].as_str(), Some("list" | "smart" | "folder")) && !ready();
+            out.push(Entry { path, name: label.to_owned(), named, depth });
         }
         entries(&item["children"], depth + usize::from(!section), out);
     }

@@ -8,14 +8,14 @@ mod layout;
 use std::collections::HashMap;
 
 use craft::behavior::{Codec, NumberCodec};
-use egui::{Align, Align2, Color32, Key, Layout as Row, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, vec2};
+use egui::{Align, Align2, Color32, Key, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, vec2};
 use glyphcraft_kit::controls::{Face, Typed, field_in_place, font_as, icon_button, words_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Place, Tool, Ui, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Fit, Front, Label, Look, Part, Place, Tool, Ui, Value, fill, gap, json, own, size, t, way};
 use glyphcraft_widgets::NameButton;
 use glyphcraft_widgets::asked::{Answer, Asked, settings_changed};
 use kurbo::{Affine, Shape as _};
@@ -290,7 +290,7 @@ impl Dimensions {
         let Some((_, number)) = order.get(at) else { return };
         let [wide, high] = a::FIELD;
         let room = Rect::from_center_size(number.at + shift + vec2(0.0, a::NUMBER_LINE + 1.0), vec2(wide, high));
-        let name = format!("Target of {} {}", typed.glyph, typed.cut);
+        let name = fill!("Target of {glyph} {cut}", glyph = typed.glyph, cut = typed.cut);
         // The arrow keys step the number, by ten with ⇧, as in every number field.
         let (up, down, far) = ui.input(|input| (input.num_presses(Key::ArrowUp), input.num_presses(Key::ArrowDown), input.modifiers.shift));
         if up != down && glyphcraft_kit::controls::fresh(ui) {
@@ -300,7 +300,7 @@ impl Dimensions {
                 typed.words = glyphcraft_widgets::fields::trimmed(now + (up as f64 - down as f64) * by, 2);
             }
         }
-        let Some(ended) = field_in_place(ui, room, unsorted(&name), &mut typed.words) else { return };
+        let Some(ended) = field_in_place(ui, room, name, &mut typed.words) else { return };
         let next = match ended {
             Typed::Next => Some(at + 1),
             Typed::Previous => at.checked_sub(1),
@@ -322,9 +322,9 @@ impl Dimensions {
         ui.add_space(gap::s());
         ui.horizontal(|ui| {
             let font = egui::FontId::proportional(size::SMALL);
-            let wide = ui.painter().layout_no_wrap("Target".to_owned(), font.clone(), look.text).size().x + 2.0 * gap::m();
+            let wide = ui.painter().layout_no_wrap(t("Target").to_owned(), font.clone(), look.text).size().x + 2.0 * gap::m();
             let (room, response) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::click());
-            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, targets, "Target"));
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, targets, t("Target")));
             if targets || response.hovered() {
                 ui.painter().rect_filled(room, size::RADIUS, if targets { look.chosen } else { look.hover });
             }
@@ -332,7 +332,7 @@ impl Dimensions {
             if response.clicked() {
                 show_targets(cx, targets, !targets);
             }
-            ui.with_layout(Row::right_to_left(Align::Center), |ui| {
+            ui.with_layout(way::from_end(Align::Center), |ui| {
                 if icon_button(ui, "minus", "Remove", self.chosen.is_some())
                     && let Some((glyph, cut)) = self.chosen.take()
                 {
@@ -366,7 +366,7 @@ fn heading(ui: &mut Ui, name: &str) {
     let look = Look::of(ui);
     let (room, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let font = font_as(ui, Face::Bold, size::WORDS);
-    words_in(ui, room.shrink2(vec2(a::PAD, 0.0)), unsorted(name), font, look.text, Align2::LEFT_CENTER);
+    words_in(ui, room.shrink2(vec2(a::PAD, 0.0)), own(name), font, look.text, Align2::LEFT_CENTER);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
 }
 
@@ -484,7 +484,7 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
     let mut did = None;
     let glyph = &cell.letter.glyph;
     let letter = ui.interact(cell.room.translate(shift), ui.scope_id().with(("letter", glyph)), Sense::click_and_drag());
-    letter.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Letter {glyph}")));
+    letter.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fill!("Letter {glyph}", glyph).shown()));
     if letter.drag_started_by(egui::PointerButton::Primary) {
         did = Some(Did::Drag(glyph.clone()));
     } else if letter.double_clicked() {
@@ -499,7 +499,7 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
         let room = Rect::from_min_size(number.at + shift - vec2(across / 2.0, a::NUMBER_LINE / 2.0), vec2(across, high + 2.0));
         let response = ui.interact(room, ui.scope_id().with(("cut", glyph, id)), Sense::click());
         let words = number.cut.thickness.map_or_else(|| "–".to_owned(), text);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Dimension {words} of {glyph}")));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fill!("Dimension {words} of {glyph}", words, glyph).shown()));
         if response.clicked() {
             did = Some(Did::Type(glyph.clone(), id));
         } else if response.secondary_clicked() {
@@ -507,14 +507,14 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
         }
     }
     let letter = if cell.numbers.is_empty() {
-        letter.on_hover_text("No number yet: measure a stroke with the tool Measure, then press + beside the number")
+        letter.on_hover_text(t("No number yet: measure a stroke with the tool Measure, then press + beside the number"))
     } else {
         letter
     };
     // One menu for the letter and its numbers: a right click on a number is inside the letter's room.
     let number = chosen.and_then(|id| cell.numbers.iter().find(|number| number.cut.id == id));
     context_menu(ui, &letter, "Dimensions Letter", |ui| {
-        if menu_row(ui, glyphcraft_kit::fill!("Open {glyph}", glyph), true) {
+        if menu_row(ui, fill!("Open {glyph}", glyph), true) {
             did = Some(Did::Open(glyph.clone()));
         }
         if let Some(number) = number {
@@ -527,8 +527,8 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
                 did = Some(Did::Type(glyph.clone(), id));
             }
             let measured = number.cut.thickness;
-            let label = measured.map_or_else(|| "Use as Target".to_owned(), |value| format!("Use {} as Target", text(value)));
-            if menu_row(ui, unsorted(&label), measured.is_some()) {
+            let label = measured.map_or_else(|| Label::from("Use as Target"), |value| fill!("Use {value} as Target", value = text(value)));
+            if menu_row(ui, label, measured.is_some()) {
                 did = Some(Did::Fill(Some((glyph.clone(), id))));
             }
         } else {
@@ -543,7 +543,7 @@ fn clicks(ui: &mut Ui, cell: &Cell, shift: egui::Vec2, targets: bool, chosen: Op
         {
             did = Some(Did::Delete(glyph.clone(), number.cut.id));
         }
-        if menu_row(ui, glyphcraft_kit::fill!("Remove {glyph}", glyph), true) {
+        if menu_row(ui, fill!("Remove {glyph}", glyph), true) {
             did = Some(Did::Remove(glyph.clone()));
         }
     });

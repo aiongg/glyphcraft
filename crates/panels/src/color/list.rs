@@ -7,7 +7,7 @@ use egui::{Align2, FontId, Pos2, Rect, Response, ScrollArea, Sense, Stroke, Stro
 use glyphcraft_kit::controls::{Typed, field_in_place, fresh, icon_button, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Value, Way, fill, gap, icons, json, own, size, t, way};
 use glyphcraft_widgets::color_pick::{Name, Picker, Rgba, hex, paint_swatch};
 
 use super::Palettes;
@@ -40,7 +40,7 @@ pub(super) struct List {
     picker: Picker,
     /// The palette whose name is being typed.
     renaming: Option<(usize, String)>,
-    /// How far the columns are moved to the left, where they don't all fit.
+    /// How far the columns are moved towards where a row begins, where they don't all fit.
     across: f32,
     /// The palette that showed when the panel was drawn last, to bring a newly chosen one into view.
     showed: Option<usize>,
@@ -65,7 +65,7 @@ pub(super) struct Done {
 
 /// Where the columns lie.
 struct Columns {
-    /// Left edge and width of each, from the left of the list, not moved.
+    /// Left edge and width of each, from the left of the list, not moved, as in a window that reads from the left.
     places: Vec<(f32, f32)>,
     /// The room they are seen in.
     seen: f32,
@@ -114,7 +114,7 @@ impl List {
             .all
             .iter()
             .map(|palette| {
-                let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(palette.name.clone(), font.clone(), egui::Color32::WHITE)).size().x;
+                let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(palette.name.shown().to_owned(), font.clone(), egui::Color32::WHITE)).size().x;
                 let width = (words + 2.0 * gap::s()).clamp(COLUMN, WIDEST);
                 let place = (left, width);
                 left += width + 2.0;
@@ -137,6 +137,7 @@ impl List {
         let whole = columns.places.last().map_or(0.0, |(at, width)| at + width + 2.0);
         if whole > columns.seen && ui.rect_contains_pointer(area) {
             let by = ui.input(|input| input.smooth_scroll_delta().x);
+            let by = if way::from_right() { -by } else { by };
             self.across = (self.across - by).clamp(0.0, whole - columns.seen);
         }
     }
@@ -144,19 +145,20 @@ impl List {
     fn heads(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, columns: &Columns) {
         let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(HEAD)), Sense::hover());
         self.wheel(ui, area, columns);
-        let look = Look::of(ui);
-        let view = Rect::from_min_size(area.min, vec2(columns.seen, size::row(HEAD)));
+        let (look, way) = (Look::of(ui), Way::of(area));
+        let view = way.rect(Rect::from_min_size(area.min, vec2(columns.seen, size::row(HEAD))));
         let outer = ui.clip_rect();
         for (at, (palette, (left, width))) in palettes.all.iter().zip(&columns.places).enumerate() {
-            let rect =
+            let counted =
                 Rect::from_min_size(pos2(area.left() + left - self.across, area.center().y - size::control() / 2.0), vec2(*width, size::control()));
+            let rect = way.rect(counted);
             if !rect.intersects(view) {
                 continue;
             }
             if let Some((renamed, words)) = &mut self.renaming
                 && *renamed == at
             {
-                let place = Rect::from_min_size(rect.min, vec2(width.max(90.0), rect.height()));
+                let place = way.rect(Rect::from_min_size(counted.min, vec2(width.max(90.0), rect.height())));
                 match field_in_place(ui, place, "Name of the Palette", words) {
                     Some(Typed::Left) => self.renaming = None,
                     Some(_) => {
@@ -170,21 +172,14 @@ impl List {
             ui.set_clip_rect(view.intersect(outer));
             let response = ui.interact(rect.intersect(view), ui.scope_id().with(("palette", at)), Sense::click());
             let on = at == palettes.at;
-            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, &palette.name));
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, palette.name.shown()));
             if on {
                 ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
             } else if response.hovered() {
                 ui.painter().rect_filled(rect, size::RADIUS, look.hover);
             }
             let color = if on { look.text } else { look.quiet };
-            words_in(
-                ui,
-                rect.shrink2(vec2(gap::xs(), 0.0)),
-                unsorted(&palette.name),
-                FontId::proportional(size::WORDS),
-                color,
-                Align2::CENTER_CENTER,
-            );
+            words_in(ui, rect.shrink2(vec2(gap::xs(), 0.0)), &palette.name, FontId::proportional(size::WORDS), color, Align2::CENTER_CENTER);
             ui.set_clip_rect(outer);
             self.head_acts(ui, cx, palettes, at, &response);
         }
@@ -193,7 +188,7 @@ impl List {
             pos2(area.right() - size::control() - gap::xs(), area.center().y - size::control() / 2.0),
             vec2(size::control(), size::control()),
         );
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(end));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(way.rect(end)));
         if icon_button(&mut child, "plus", "Add Palette", true) {
             self.add_palette(cx, palettes);
         }
@@ -201,7 +196,7 @@ impl List {
 
     /// The head over the grid, and over no palette: the name of the one that shows, which opens the list of them.
     fn head_of_one(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>) {
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::row(HEAD)), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::row(HEAD)), way::from_start(egui::Align::Center), |ui| {
             ui.add_space(gap::s());
             if let Some(shown) = palettes.all.get(palettes.at) {
                 if let Some((at, words)) = &mut self.renaming {
@@ -216,9 +211,9 @@ impl List {
                     }
                 } else {
                     let button = name_with_arrow(ui, &shown.name, ui.available_width() - size::control() - gap::m());
-                    let _ = Menu::new("Palette".to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| {
+                    let _ = Menu::new(t("Palette").to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| {
                         for (at, palette) in palettes.all.iter().enumerate() {
-                            if menu_check(ui, unsorted(&palette.name), Some(at == palettes.at)) {
+                            if menu_check(ui, &palette.name, Some(at == palettes.at)) {
                                 self.choose(cx, at);
                             }
                         }
@@ -227,7 +222,7 @@ impl List {
                     });
                 }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.with_layout(way::from_end(egui::Align::Center), |ui| {
                 ui.add_space(gap::xs());
                 if icon_button(ui, "plus", "Add Palette", true) {
                     self.add_palette(cx, palettes);
@@ -251,7 +246,7 @@ impl List {
     /// A click chooses a palette, a double click renames it, the other button shows all it can do.
     fn head_acts(&mut self, ui: &mut Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, at: usize, response: &Response) {
         if response.double_clicked() && fresh(ui) {
-            self.renaming = palettes.all.get(at).map(|palette| (at, palette.name.clone()));
+            self.renaming = palettes.all.get(at).map(|palette| (at, palette.name.english().to_owned()));
         } else if response.clicked() && fresh(ui) {
             self.choose(cx, at);
         }
@@ -276,12 +271,12 @@ impl List {
             cx.desk(move |_, stand| stand.color_palette = now);
         };
         if menu_row(ui, "Rename", true) {
-            self.renaming = Some((at, palette.name.clone()));
+            self.renaming = Some((at, palette.name.english().to_owned()));
         }
         if menu_row(ui, "Duplicate", true) {
             let add = json!({"command": "colorPalette.addPalette", "params": palettes.to(json!({"copyFrom": at}))});
             // The command copies the colors; the copy gets its name and background here.
-            let mut like = palettes.to(json!({"palette": count, "name": format!("{} copy", palette.name)}));
+            let mut like = palettes.to(json!({"palette": count, "name": format!("{} copy", palette.name.english())}));
             if let (Some(value), Some(map)) = (background(palette), like.as_object_mut()) {
                 map.insert("background".to_owned(), Value::from(value));
             }
@@ -292,8 +287,10 @@ impl List {
             cx.run("command.batch", json!({"label": "Duplicate Palette", "steps": steps}));
             self.choose(cx, at + 1);
         }
-        for (label, to) in [("Move Left", at.checked_sub(1)), ("Move Right", Some(at + 1).filter(|to| *to < count))] {
-            if menu_row(ui, unsorted(label), to.is_some())
+        // The columns stand from the right in a window that reads from there.
+        let [back, on] = if way::from_right() { ["Move Right", "Move Left"] } else { ["Move Left", "Move Right"] };
+        for (label, to) in [(back, at.checked_sub(1)), (on, Some(at + 1).filter(|to| *to < count))] {
+            if menu_row(ui, label, to.is_some())
                 && let Some(to) = to
             {
                 cx.run("colorPalette.movePalette", palettes.to(json!({"palette": at, "to": to})));
@@ -309,7 +306,7 @@ impl List {
         menu_line(ui);
         let now = background(palette);
         for (value, label) in BACKGROUNDS {
-            if menu_check(ui, unsorted(label), Some(Some(value) == now)) {
+            if menu_check(ui, label, Some(Some(value) == now)) {
                 cx.run("colorPalette.setPalette", palettes.to(json!({"palette": at, "background": value})));
             }
         }
@@ -328,25 +325,26 @@ impl List {
                 let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::hover());
                 self.wheel(ui, area, columns);
                 self.spots.push((area.intersect(ui.clip_rect()), row));
-                let look = Look::of(ui);
+                let (look, way) = (Look::of(ui), Way::of(area));
                 let name = palettes.names.get(row).map(String::as_str).unwrap_or_default();
                 let words =
                     Rect::from_min_max(pos2(area.left() + columns.seen + gap::s(), area.top()), pos2(area.right() - gap::xs(), area.bottom()));
-                let label = if name.is_empty() { format!("Color {}", row + 1) } else { name.to_owned() };
+                let words = way.rect(words);
+                let label = color_label(name, row);
                 let response = ui.interact(words, ui.scope_id().with(("name", row)), Sense::click_and_drag());
-                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, marked == Some(row), &label));
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, marked == Some(row), label.shown()));
                 if marked == Some(row) {
                     ui.painter().rect_filled(area, 0.0, look.chosen);
                 }
-                words_in(ui, words, unsorted(name), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+                words_in(ui, words, own(name), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
                 let response = if name.is_empty() { response } else { response.on_hover_text(name) };
                 // The picker opens at the swatch.
                 self.color_acts(ui, cx, palettes, (palettes.at, row), &response, false, done);
-                let view = Rect::from_min_size(area.min, vec2(columns.seen, size::row(ROW)));
+                let view = way.rect(Rect::from_min_size(area.min, vec2(columns.seen, size::row(ROW))));
                 let outer = ui.clip_rect();
                 for (at, (palette, (left, width))) in palettes.all.iter().zip(&columns.places).enumerate() {
                     let middle = pos2(area.left() + left - self.across + width / 2.0, area.center().y);
-                    let rect = Rect::from_center_size(middle, vec2(SWATCH, SWATCH));
+                    let rect = Rect::from_center_size(way.pos(middle), vec2(SWATCH, SWATCH));
                     let Some(color) = palette.colors.get(row).copied().filter(|_| rect.intersects(view)) else { continue };
                     ui.set_clip_rect(view.intersect(outer));
                     let response = ui.interact(rect.intersect(view), ui.scope_id().with(("swatch", at, row)), Sense::click_and_drag());
@@ -370,9 +368,10 @@ impl List {
             let (across, step) = (across as usize, side + BETWEEN);
             let lines = count.div_ceil(across);
             let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), lines as f32 * step + BETWEEN), Sense::hover());
+            let way = Way::of(area);
             for (row, color) in palette.colors.iter().take(count).enumerate() {
                 let min = area.min + vec2(gap::m() + (row % across) as f32 * step, BETWEEN + (row / across) as f32 * step);
-                let rect = Rect::from_min_size(min, vec2(side, side));
+                let rect = way.rect(Rect::from_min_size(min, vec2(side, side)));
                 if self.reveal == Some(row) {
                     ui.scroll_to_rect(rect, None);
                     self.reveal = None;
@@ -383,8 +382,8 @@ impl List {
                 self.spots.push((rect.expand(BETWEEN / 2.0).intersect(ui.clip_rect()), row));
                 let response = ui.interact(rect, ui.scope_id().with(("cell", row)), Sense::click_and_drag());
                 let name = palettes.names.get(row).map(String::as_str).unwrap_or_default();
-                let label = if name.is_empty() { format!("Color {}", row + 1) } else { name.to_owned() };
-                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, marked == Some(row), &label));
+                let label = color_label(name, row);
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, marked == Some(row), label.shown()));
                 self.swatch(ui, rect, (palettes.at, row), *color, marked == Some(row));
                 let tip = if name.is_empty() { hex(*color) } else { format!("{name}, {}", hex(*color)) };
                 let response = response.on_hover_text(tip);
@@ -493,20 +492,26 @@ fn background(palette: &super::Palette) -> Option<&'static str> {
     }
 }
 
+/// What the color `row` is called: its name in the font, or its number.
+fn color_label(name: &str, row: usize) -> Label<'_> {
+    if name.is_empty() { fill!("Color {number}", number = row + 1) } else { own(name) }
+}
+
 /// The name of a palette as plain words with an arrow after them, the button of the list of palettes.
-fn name_with_arrow(ui: &mut Ui, name: &str, room: f32) -> Response {
+fn name_with_arrow(ui: &mut Ui, name: &Label<'_>, room: f32) -> Response {
     let look = Look::of(ui);
     let font = FontId::proportional(size::WORDS);
-    let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), font.clone(), look.text)).size().x;
+    let words = ui.fonts_mut(|fonts| fonts.layout_no_wrap(name.shown().to_owned(), font.clone(), look.text)).size().x;
     let width = (words + 3.0 * gap::s() + ARROW).min(room).max(size::control());
     let (rect, button) = ui.allocate_exact_size(vec2(width, size::control()), Sense::click());
-    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Palette"));
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Palette")));
     if button.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
     }
     let arrow = pos2(rect.right() - gap::s() - ARROW / 2.0, rect.center().y);
-    icons::paint(ui.painter(), arrow, "chevron-down", ARROW, look.icon);
+    let way = Way::of(rect);
+    icons::paint(ui.painter(), way.pos(arrow), "chevron-down", ARROW, look.icon);
     let inside = Rect::from_min_max(pos2(rect.left() + gap::s(), rect.top()), pos2(arrow.x - ARROW / 2.0 - gap::s(), rect.bottom()));
-    words_in(ui, inside, unsorted(name), font, look.text, Align2::LEFT_CENTER);
-    button.on_hover_text("Palette")
+    words_in(ui, way.rect(inside), name, font, look.text, Align2::LEFT_CENTER);
+    button.on_hover_text(t("Palette"))
 }

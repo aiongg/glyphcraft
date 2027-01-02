@@ -1,9 +1,9 @@
 //! 20.2.6 Picture: the file of the picture behind the letter, and how strongly it is drawn.
 
-use egui::{Align, Event, Layout, Sense, vec2};
+use egui::{Align, Event, Sense, vec2};
 use glyphcraft_kit::controls::{button, words};
 use glyphcraft_kit::state::PictureAt;
-use glyphcraft_kit::{Cx, Look, Ui, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Ui, json, own, size, t, way};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::adjustments::{of, picture};
 use glyphcraft_widgets::blocks::line as rule;
@@ -36,15 +36,15 @@ impl Images {
         let path = image["file"].as_str().or_else(|| image["path"].as_str()).unwrap_or("");
         let end = path.rfind(['/', '\\']);
         let (folder, name) = end.map_or(("", path), |at| (path.get(..at).unwrap_or(""), path.get(at.saturating_add(1)..).unwrap_or(path)));
-        Head::new(if name.is_empty() { "Picture" } else { name }).show(ui, |ui, paper| super::icon(ui, paper, "picture"));
+        Head::new(if name.is_empty() { t("Picture") } else { name }).show(ui, |ui, paper| super::icon(ui, paper, "picture"));
         rule(ui);
         let look = Look::of(ui);
         if !folder.is_empty() {
-            row(ui, "folder", "Folder", |ui| line(ui, &shortened(folder), folder, look.quiet));
+            row(ui, "folder", "Folder", |ui| line(ui, own(shortened(folder)), folder, look.quiet));
         }
         if image["resolved"].as_bool() == Some(false) {
             row(ui, "warning", "Missing File", |ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.with_layout(way::from_end(Align::Center), |ui| {
                     if button(ui, "Relink…") {
                         relink_picture(cx, at.clone());
                     }
@@ -77,8 +77,8 @@ fn shortened(folder: &str) -> String {
 }
 
 /// A line of text that says `all` under the pointer.
-fn line(ui: &mut Ui, text: &str, all: &str, colour: egui::Color32) {
+fn line<'l>(ui: &mut Ui, text: impl Into<Label<'l>>, all: &str, colour: egui::Color32) {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-    words(ui, rect, unsorted(text), colour);
+    words(ui, rect, text, colour);
     response.on_hover_text(all);
 }

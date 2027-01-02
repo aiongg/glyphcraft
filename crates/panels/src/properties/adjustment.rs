@@ -1,21 +1,23 @@
 //! 20.2.6 Picture, one adjustment of it: its numbers, and whether they count for all glyphs of the page or for the open one.
 
 use egui::{Rect, Sense, vec2};
-use glyphcraft_kit::controls::words;
+use glyphcraft_kit::controls::{longer, words};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Adjustment, AdjustmentKind, Glyph, GlyphTable, Image, LayerSide, MOST_TILT, ScanPage};
 use glyphcraft_kit::state::{AdjustmentAt, PictureAt};
-use glyphcraft_kit::{Cx, Look, Ui, Value, fill, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Ui, Value, fill, json, size, t};
 use glyphcraft_widgets::adjustments::{of, picture, sign};
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::blocks::tabs::Tabs;
 use glyphcraft_widgets::fields::Num;
 
-use crate::head::{GAP, Head, plain_row};
+use crate::head::{GAP, Head, from_left, plain_row};
 
 /// The column of the words before the fields, and a field.
 const WORD: f32 = 64.0;
 const FIELD: f32 = 78.0;
+/// The words before the fields, which share a column.
+const WORDS: [&str; 5] = ["Black", "White", "Angle", "Tilt", "Glyphs"];
 /// How far apart black and white stay, in percent.
 const APART: f64 = 1.0;
 
@@ -90,7 +92,7 @@ impl Counted {
 impl Adjustments {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
         let (name, icon) = sign(&chosen.one.kind);
-        Head::new(name).show(ui, |ui, paper| super::icon(ui, paper, icon));
+        Head::new(t(name)).show(ui, |ui, paper| super::icon(ui, paper, icon));
         rule(ui);
         match chosen.one.kind {
             AdjustmentKind::Levels { black, white } => {
@@ -117,7 +119,7 @@ impl Adjustments {
                 let most = MOST_TILT * 100.0;
                 row(ui, "Tilt", |ui, _| {
                     let wide = ((ui.available_width() - GAP) / 2.0).min(FIELD + size::ICON);
-                    for (at, (name, icon)) in [("Tilt Across", "arrows-across"), ("Tilt Down", "arrows-down")].into_iter().enumerate() {
+                    for (at, name, icon) in from_left([(0, "Tilt Across", "arrows-across"), (1, "Tilt Down", "arrows-down")]) {
                         let now = tilt.map(|tilt| tilt * 100.0);
                         let field = Num::new(name, now.get(at).copied().unwrap_or(0.0)).icon(icon).unit("%").decimals(1).between(-most, most);
                         let Some(new) = field.show(ui, wide) else { continue };
@@ -156,10 +158,13 @@ impl Adjustments {
 }
 
 /// A row with a word before its field; `add` gets the place of the word.
-fn row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui, Rect) -> R) -> R {
+fn row<'l, R>(ui: &mut Ui, name: impl Into<Label<'l>>, add: impl FnOnce(&mut Ui, Rect) -> R) -> R {
     plain_row(ui, size::control(), |ui| {
-        let (place, _) = ui.allocate_exact_size(vec2(WORD, size::control()), Sense::hover());
-        words(ui, place, unsorted(name), Look::of(ui).text);
+        // A longer word takes only the room a field leaves.
+        let free = (ui.available_width() - GAP - FIELD - WORD).max(0.0);
+        let word = WORD + longer(ui, &WORDS.map(Label::from)).min(free);
+        let (place, _) = ui.allocate_exact_size(vec2(word, size::control()), Sense::hover());
+        words(ui, place, name, Look::of(ui).text);
         add(ui, place)
     })
 }

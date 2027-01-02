@@ -6,7 +6,7 @@ use std::rc::Rc;
 use glyphcraft_kit::controls::{pick, text as field};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::backgrounds::BACKGROUND_SOURCE;
-use glyphcraft_kit::{Cx, Look, Ui, Value, all_unsorted, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, all_own, fill, icons, json, plain, size, t};
 use glyphcraft_widgets::blocks::line as rule;
 
 use crate::head::{GAP, Head, Letters, row};
@@ -50,7 +50,7 @@ impl Source {
             }
             cx.run("layers.setBackgroundSource", params);
         };
-        let name = layer.info.name.as_deref().filter(|name| !name.trim().is_empty()).unwrap_or("Background");
+        let name = layer.info.name.as_deref().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| t("Background"));
         Head { apart: true, ..Head::new(name) }.show(ui, |ui, paper| {
             Letters::of(cx, &[glyph], &layer.id).paint(ui, cx, paper, Look::of(ui).apart);
         });
@@ -64,14 +64,14 @@ impl Source {
             if let Some(name) = field(ui, "Glyph", &from, ready, width).filter(|name| *name != from) {
                 change("sourceGlyph", &name);
             }
-            let chosen = ui.add_enabled_ui(ready, |ui| pick(ui, "Instance", at, &all_unsorted(&shown), width)).inner;
+            let chosen = ui.add_enabled_ui(ready, |ui| pick(ui, "Instance", at, &all_own(&shown), width)).inner;
             if let Some(name) = chosen.and_then(|at| styles.get(at)) {
                 change("style", name);
             }
             if missing {
                 let (rect, response) = ui.allocate_exact_size(egui::vec2(size::ICON, size::ICON), egui::Sense::hover());
                 icons::paint(ui.painter(), rect.center(), "warning", size::ICON, Look::of(ui).warn);
-                response.on_hover_text(format!("Missing file: {}", text("file")));
+                response.on_hover_text(fill!("Missing file: {file}", file = text("file")).shown());
             }
         });
     }

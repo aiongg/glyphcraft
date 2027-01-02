@@ -15,12 +15,13 @@ use glyphcraft_kit::engine::cmd::transform::{Measured, MetricPoint, stroke_facts
 use glyphcraft_kit::engine::model::{Anchor, Font, Glyph, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::menu::{menu_icon_words, menu_line, menu_method, menu_valued, menu_words};
-use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, fill, gap, json, own, plain, sentence, size, t, told, unsorted};
+use glyphcraft_kit::{Cx, Front, Label, Look, Part, Tool, Ui, Value, fill, gap, json, own, plain, sentence, size, t, told, way};
 
 use glyphcraft_engine_core::field_text::parse_number;
 use glyphcraft_tools::image::ImageGeom;
 use glyphcraft_widgets::fields::{Num, not_zero, trimmed};
 
+use crate::head::from_left;
 use crate::target::{Target, side, with};
 
 /// The square around the nine points and the side of what they lie in; a point and the chosen one.
@@ -226,7 +227,7 @@ impl Part for Transform {
             line(ui, NINE, |ui| {
                 self.nine_points(ui, cx, &origin);
                 ui.add_space(EDGE);
-                ui.vertical(|ui| {
+                ui.with_layout(way::layout(Layout::top_down(Align::Min)), |ui| {
                     ui.set_width((wide - NINE - EDGE).max(FIELD));
                     self.above(ui, cx, &origin, settings.point, on);
                 });
@@ -275,7 +276,7 @@ impl Transform {
         cx.run(command, with(target.params(cx), more));
     }
 
-    /// Right of the nine points: the menu of what stays in place, the two flips and the button for all masters.
+    /// Beside the nine points: the menu of what stays in place, the two flips and the button for all masters.
     fn above(&mut self, ui: &mut Ui, cx: &Cx<'_>, origin: &Value, point: Option<[f64; 2]>, on: bool) {
         ui.spacing_mut().item_spacing = vec2(gap::xs(), gap::xs());
         let clickable = cx.tab().is_some_and(|tab| tab.open_letter().is_some());
@@ -289,13 +290,16 @@ impl Transform {
         });
         ui.horizontal(|ui| {
             let target = Target::of(cx);
-            if icon_button(ui, "flip-horizontal", "Flip Horizontally", on) {
-                self.turn(ui, cx, target.as_ref(), origin, "transform.mirrorHorizontal", json!({}));
+            let flips = [
+                ("flip-horizontal", "Flip Horizontally", "transform.mirrorHorizontal"),
+                ("flip-vertical", "Flip Vertically", "transform.mirrorVertical"),
+            ];
+            for (icon, name, command) in from_left(flips) {
+                if icon_button(ui, icon, name, on) {
+                    self.turn(ui, cx, target.as_ref(), origin, command, json!({}));
+                }
             }
-            if icon_button(ui, "flip-vertical", "Flip Vertically", on) {
-                self.turn(ui, cx, target.as_ref(), origin, "transform.mirrorVertical", json!({}));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.with_layout(way::from_end(Align::Center), |ui| {
                 if icon_toggle(ui, "weights", "All Masters", self.all) {
                     self.all = !self.all;
                     glyphcraft_kit::set_all_masters(ui.ctx(), self.all);
@@ -356,16 +360,20 @@ impl Transform {
                 }
             };
             if two {
+                // Across stands left of up, as x and y do everywhere.
+                let [first, last] = if other.is_some() { from_left(fields) } else { fields };
                 line(ui, size::control(), |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    field(ui, one);
+                    if let Some(at) = first {
+                        field(ui, at);
+                    }
                     ui.add_space(BESIDE);
                     match lock {
                         Some(pair) => this.lock(ui, cx, pair, linked, on, picture.as_deref()),
                         None => ui.add_space(LOCK),
                     }
                     ui.add_space(BESIDE);
-                    if let Some(at) = other {
+                    if let Some(at) = last {
                         field(ui, at);
                     }
                 });
@@ -499,7 +507,8 @@ impl Transform {
         .filter(|base| *base > 0.0);
         let mut tip = t(name).to_owned();
         if let Some(base) = base {
-            tip = format!("{tip}: {} → {}", trimmed(base, 0), trimmed(base * shown / 100.0, 0));
+            let numbers = format!("{} → {}", trimmed(base, 0), trimmed(base * shown / 100.0, 0));
+            tip = fill!("{name}: {numbers}", name = Label::from(name), numbers).shown().to_owned();
         }
         if let Some(gray) = gray {
             tip = format!("{}. {}", t(name), told(gray));
@@ -636,18 +645,18 @@ impl Transform {
     fn method_menu(&self, ui: &mut Ui, cx: &Cx<'_>, target: Option<&Target<'_>>, wide: f32, on: bool) -> Option<Method> {
         let here = cx.master();
         let others: Vec<_> = cx.font().map(|font| font.masters.iter().filter(|m| Some(m.id.as_str()) != here).collect()).unwrap_or_default();
-        let (icon, words) = match &self.method {
-            _ if !on => ("scale-up", "Scale Strokes".to_owned()),
-            Method::Scale => ("scale-up", "Scale Strokes".to_owned()),
-            Method::Medial => ("medial-axis", "Medial Axis".to_owned()),
+        let (icon, words): (&str, Label<'_>) = match &self.method {
+            _ if !on => ("scale-up", "Scale Strokes".into()),
+            Method::Scale => ("scale-up", "Scale Strokes".into()),
+            Method::Medial => ("medial-axis", "Medial Axis".into()),
             Method::With(id) => {
                 let master = cx.font().and_then(|font| font.masters.iter().find(|m| m.id == *id));
-                ("weights-behind", format!("With {}", master.map_or("Another Master", |m| m.name.as_str())))
+                ("weights-behind", master.map_or_else(|| "With Another Master".into(), |master| fill!("With {name}", name = master.name)))
             }
         };
         let picked = Cell::new(None);
         let rows = Cell::new(0);
-        menu_icon_words(ui, "Strokes", icon, unsorted(&words), wide, on, |ui| {
+        menu_icon_words(ui, "Strokes", icon, words, wide, on, |ui| {
             rows.set(rows.get() + 1);
             if menu_method(ui, "scale-up", "Scale Strokes", self.method == Method::Scale, None) {
                 picked.set(Some(0));
@@ -658,7 +667,7 @@ impl Transform {
             for (at, master) in others.iter().enumerate() {
                 let why = unmatched(cx, target, &master.id);
                 let on = self.method == Method::With(master.id.clone());
-                if menu_method(ui, "weights-behind", glyphcraft_kit::fill!("With {name}", name = master.name), on, why.as_deref()) {
+                if menu_method(ui, "weights-behind", fill!("With {name}", name = master.name), on, why.as_deref()) {
                     picked.set(Some(at + 2));
                 }
             }
@@ -678,7 +687,10 @@ impl Transform {
         let tip = if locked { "Unlink" } else { "Link" };
         let (icon, name) = (if locked { "link" } else { "link-broken" }, ["Size", "Strokes", "Serifs"].get(pair).copied().unwrap_or(""));
         let (rect, response) = ui.allocate_exact_size(vec2(LOCK, size::control()), if on { Sense::click() } else { Sense::hover() });
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, format!("{tip}: {name}")));
+        response.widget_info(|| {
+            let words = fill!("{name}: {text}", name = Label::from(tip), text = Label::from(name));
+            egui::WidgetInfo::labeled(egui::Role::Button, on, words.shown())
+        });
         let look = Look::of(ui);
         if on && response.hovered() {
             ui.painter().rect_filled(rect, size::RADIUS, look.hover);
@@ -697,7 +709,7 @@ impl Transform {
                 }
             }
         }
-        response.on_hover_text(tip);
+        response.on_hover_text(t(tip));
     }
 
     /// The nine points of the selection's box. The one that stays in place is filled; all are pale while something else
@@ -714,7 +726,7 @@ impl Transform {
             let middle = square.center() + vec2((at % 3) as f32 - 1.0, (at / 3) as f32 - 1.0) * APART;
             let response = ui.interact(Rect::from_center_size(middle, vec2(APART, APART)), ui.scope_id().with(point), Sense::click());
             let on = chosen == Some(*point);
-            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, *name));
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, t(name)));
             let colour = if on || response.hovered() { look.text } else { pale(look.quiet) };
             ui.painter().circle_filled(middle, if on { CHOSEN } else { POINT }, colour);
             if response.clicked() && fresh(ui) {
@@ -722,7 +734,7 @@ impl Transform {
                 self.chosen = true;
                 cx.run("transform.setOrigin", json!({"mode": "box", "boxPoint": point}));
             }
-            response.on_hover_text(*name);
+            response.on_hover_text(t(name));
         }
     }
 
@@ -762,7 +774,7 @@ impl Transform {
         let width = ui.available_width() - if room { size::control() + gap::xs() } else { 0.0 };
         let master = cx.font().zip(cx.master()).and_then(|(font, id)| Some((font, font.masters.iter().find(|m| m.id == id)?)));
         let picked = Cell::new(None);
-        menu_words(ui, "Center", unsorted(shown), width.max(FIELD), |ui| {
+        menu_words(ui, "Center", shown, width.max(FIELD), |ui| {
             let selection = mode != CLICKED && height.is_none();
             if menu_valued(ui, SELECTION, selection, "") {
                 picked.set(Some(Center::Selection));
@@ -774,7 +786,7 @@ impl Transform {
             menu_line(ui);
             for (metric, name) in HEIGHTS {
                 let value = master.map(|(font, master)| trimmed(metric.height(font, master), 1).replace('-', "−")).unwrap_or_default();
-                if menu_valued(ui, unsorted(name), height == Some(metric), unsorted(&value)) {
+                if menu_valued(ui, name, height == Some(metric), own(value)) {
                     picked.set(Some(Center::Height(metric)));
                 }
             }
@@ -817,9 +829,9 @@ impl Transform {
     }
 }
 
-/// A row `height` high, in from the left edge.
+/// A row `height` high, in from the edge.
 fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), height), way::from_start(Align::Center), |ui| {
         ui.set_min_height(height);
         ui.add_space(EDGE);
         add(ui);
@@ -857,23 +869,28 @@ fn moves(cx: &Cx<'_>, target: &Target<'_>, every: bool, dx: f64, dy: f64) -> Vec
 fn left_out(reply: &Value) -> Option<String> {
     let first = |key: &str| reply.get(key).and_then(Value::as_array).and_then(|list| Some((list.first()?, list.len())));
     let name = |one: &Value| one.get("glyph").and_then(Value::as_str).unwrap_or("").to_owned();
-    let more = |count: usize| if count > 1 { format!(" and {} more", count - 1) } else { String::new() };
+    let why = |one: &Value| sentence(one.get("reason").and_then(Value::as_str).unwrap_or(""));
     if let Some((one, count)) = first("skipped") {
-        let why = one.get("reason").and_then(Value::as_str).unwrap_or("");
-        return Some(format!("Left as it is: {}{}. {}", name(one), more(count), sentence(why)));
+        let (name, why, more) = (name(one), why(one), count.saturating_sub(1));
+        return Some(match more {
+            0 => format!("Left as it is: {name}. {why}"),
+            _ => format!("Left as it is: {name} and {more} more. {why}"),
+        });
     }
     if let Some((one, count)) = first("narrow") {
-        let why = one.get("reason").and_then(Value::as_str).unwrap_or("");
-        return Some(format!("The width stays: {}{}. {}", name(one), more(count), sentence(why)));
+        let (name, why, more) = (name(one), why(one), count.saturating_sub(1));
+        return Some(match more {
+            0 => format!("The width stays: {name}. {why}"),
+            _ => format!("The width stays: {name} and {more} more. {why}"),
+        });
     }
     let (one, count) = first("thinned")?;
-    let share = one.get("share").and_then(Value::as_f64).unwrap_or(0.0);
-    Some(format!(
-        "Strokes changed less than asked, or the outline would bend or cross itself: {} got {} %{}",
-        name(one),
-        trimmed(share * 100.0, 0),
-        more(count)
-    ))
+    let share = trimmed(one.get("share").and_then(Value::as_f64).unwrap_or(0.0) * 100.0, 0);
+    let (name, more) = (name(one), count.saturating_sub(1));
+    Some(match more {
+        0 => format!("Strokes changed less than asked, or the outline would bend or cross itself: {name} got {share} %"),
+        _ => format!("Strokes changed less than asked, or the outline would bend or cross itself: {name} got {share} % and {more} more"),
+    })
 }
 
 /// Why none of the drawings can be blended with the master `other`.

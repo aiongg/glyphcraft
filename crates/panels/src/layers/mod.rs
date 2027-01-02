@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use egui::ScrollArea;
 use glyphcraft_kit::engine::cmd::layers_rows::{LayerRow, panel_rows};
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer};
-use glyphcraft_kit::{Cx, Part, Ui, size};
+use glyphcraft_kit::{Cx, Label, Part, Ui, size};
 use glyphcraft_widgets::Asked;
 
 use editor::Editor;
@@ -23,7 +23,7 @@ use tree::{Filter, Key, Place, Sort};
 
 pub(crate) use act::{batch, color_steps, show_drawing};
 pub(crate) use rows::attached_icon;
-pub(crate) use tree::{attached_name, name_of};
+pub(crate) use tree::{attached_shown, shape_shown};
 
 /// The letters whose open and closed rows are kept.
 const REMEMBERED: usize = 1000;
@@ -132,7 +132,7 @@ impl<'a> Here<'a> {
         self.layer(self.open).is_none_or(|layer| layer.is_master_layer() || layer.info.attrs.axis_rules.is_empty())
     }
 
-    fn name_of(&self, layer: &Layer) -> String {
+    fn name_of(&self, layer: &Layer) -> Label<'static> {
         tree::drawing_name(self.row(&layer.id), layer)
     }
 

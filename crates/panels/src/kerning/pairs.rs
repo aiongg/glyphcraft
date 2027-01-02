@@ -12,7 +12,8 @@ use glyphcraft_kit::controls::{ask_paste, fresh, icon_button, list_row, rename_f
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_button_on, menu_check, menu_line, menu_row};
 use glyphcraft_kit::state::{Front, KernPairs, Tab};
-use glyphcraft_kit::{Cx, Direction as Way, Look, Value, gap, icons, json, plain, size, unsorted};
+use glyphcraft_kit::way::{self, Way};
+use glyphcraft_kit::{Cx, Direction as Reads, Look, Value, count, fill, gap, icons, json, own, plain, size, t};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing};
 use glyphcraft_textlayout::Item;
 use glyphcraft_textlayout::bidi;
@@ -148,7 +149,7 @@ impl Pairs {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, typed: &str) {
         self.read(ui, cx, typed);
         if let Some(master) = &self.follows {
-            ui.label(egui::RichText::new(format!("Kerning follows {master}")).size(size::SMALL).color(Look::of(ui).quiet));
+            ui.label(egui::RichText::new(fill!("Kerning follows {master}", master).shown()).size(size::SMALL).color(Look::of(ui).quiet));
         }
         ui.spacing_mut().item_spacing.y = 0.0;
         let upright = self.direction(cx) == "vertical";
@@ -157,7 +158,7 @@ impl Pairs {
             // The number's column has the arrow of the sorting beside its heading, not over it.
             let arrow = if head.1 == "value" { ARROW + if upright { MARK } else { 0.0 } } else { 0.0 };
             let word = if upright { UPRIGHT.get(at).copied().unwrap_or(head.0) } else { head.0 };
-            *need = wide(ui, name, size::WORDS).max(wide(ui, word, size::SMALL) + arrow) + 2.0;
+            *need = wide(ui, name, size::WORDS).max(wide(ui, t(word), size::SMALL) + arrow) + 2.0;
         }
         self.across = across(ui.available_width(), self.needs).min(self.rows.len().max(1));
         self.headings(ui, upright);
@@ -167,7 +168,7 @@ impl Pairs {
         let foot = size::control() + gap::s();
         let room = (ui.available_height() - foot).max(size::row(ROW));
         if self.rows.is_empty() {
-            let text = if self.total == 0 { "No kerning pairs" } else { "No pair found" };
+            let text = if self.total == 0 { t("No kerning pairs") } else { t("No pair found") };
             ui.add_space(gap::s());
             ui.label(egui::RichText::new(text).color(Look::of(ui).quiet));
         }
@@ -195,13 +196,13 @@ impl Pairs {
         let narrowed = self.shown != 0 || self.matching != 0;
         menu_button_on(ui, "filter", "Filter", narrowed, |ui| {
             for (at, name) in SHOWN.iter().enumerate() {
-                if menu_check(ui, unsorted(*name), Some(self.shown == at)) {
+                if menu_check(ui, *name, Some(self.shown == at)) {
                     self.shown = at;
                 }
             }
             menu_line(ui);
             for (at, (_, name)) in MATCHES.iter().enumerate() {
-                if menu_check(ui, unsorted(*name), Some(self.matching == at)) {
+                if menu_check(ui, *name, Some(self.matching == at)) {
                     self.matching = at;
                 }
             }
@@ -209,7 +210,7 @@ impl Pairs {
                 menu_line(ui);
                 for at in &there {
                     let Some((word, name)) = DIRECTIONS.get(*at) else { continue };
-                    if menu_check(ui, unsorted(*name), Some(*word == now)) && self.direction != *at {
+                    if menu_check(ui, *name, Some(*word == now)) && self.direction != *at {
                         self.direction = *at;
                         self.chosen.clear();
                     }
@@ -265,10 +266,10 @@ impl Pairs {
                     self.row(ui, cx, from, acts);
                 } else {
                     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::hover());
-                    let wide = rect.width() / across as f32;
+                    let (wide, way) = (rect.width() / across as f32, Way::of(rect));
                     for at in from..to {
                         let place = Rect::from_min_size(pos2(rect.left() + (at - from) as f32 * wide, rect.top()), vec2(wide, rect.height()));
-                        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(place).id_salt(("pair cell", at)));
+                        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(way.rect(place)).id_salt(("pair cell", at)));
                         self.row(&mut cell, cx, at, acts);
                     }
                 }
@@ -376,23 +377,24 @@ impl Pairs {
         let look = Look::of(ui);
         ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, look.line));
         let across = self.across.max(1);
-        let wide = rect.width() / across as f32;
+        let (wide, way) = (rect.width() / across as f32, Way::of(rect));
         for nth in 0..across {
             let own = Rect::from_min_size(pos2(rect.left() + nth as f32 * wide, rect.top()), vec2(wide, rect.height()));
             // The sides of a row stand in from its ground.
             let own = if across == 1 { own } else { own.shrink2(vec2(gap::s(), 0.0)) };
-            self.headings_over(ui, own, nth, upright);
+            self.headings_over(ui, way.rect(own), nth, upright);
         }
     }
 
     /// The headings over the column `nth` of pairs.
     fn headings_over(&mut self, ui: &mut Ui, rect: Rect, nth: usize, upright: bool) {
-        let columns = Columns::of(rect).fit(self.needs);
+        let columns = Columns::of(rect).fit(self.needs).turned(rect);
         let look = Look::of(ui);
         for (at, cell) in [columns.left, columns.right, columns.value].into_iter().enumerate() {
             let Some(name) = HEADS.get(at).map(|head| if upright { UPRIGHT.get(at).unwrap_or(&head.0) } else { &head.0 }) else { continue };
+            let (name, way) = (t(*name), Way::of(cell));
             let response = ui.interact(cell, ui.scope_id().with(("head", nth, at)), Sense::click());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
             let sorted = self.sort.filter(|sort| sort.0 == at).map(|sort| sort.1);
             let colour = if sorted.is_some() || response.hovered() { look.text } else { look.quiet };
             let font = FontId::proportional(size::SMALL);
@@ -403,17 +405,18 @@ impl Pairs {
                 Some(_) if at == 2 => cell.with_max_x(cell.right() - arrow),
                 _ => cell,
             };
-            words_in(ui, room, unsorted(*name), font.clone(), colour, align);
+            words_in(ui, way.rect(room), name, font.clone(), colour, align);
             // The sign of vertical kerning, before the heading of its numbers.
             if upright && at == 2 {
-                let word = ui.painter().layout_no_wrap((*name).to_owned(), font.clone(), colour).size().x;
-                icons::paint(ui.painter(), pos2(room.right() - word - MARK / 2.0, room.center().y), "kerning-vertical", MARK - 2.0, colour);
+                let word = ui.painter().layout_no_wrap(name.to_owned(), font.clone(), colour).size().x;
+                let sign = way.pos(pos2(room.right() - word - MARK / 2.0, room.center().y));
+                icons::paint(ui.painter(), sign, "kerning-vertical", MARK - 2.0, colour);
             }
             if let Some(descending) = sorted {
-                let wide = ui.painter().layout_no_wrap((*name).to_owned(), font, colour).size().x;
+                let wide = ui.painter().layout_no_wrap(name.to_owned(), font, colour).size().x;
                 let x = if at == 2 { cell.right() - arrow / 2.0 } else { (cell.left() + wide + arrow).min(cell.right()) };
                 let icon = if descending { "chevron-down" } else { "chevron-up" };
-                icons::paint(ui.painter(), pos2(x, cell.center().y), icon, arrow, colour);
+                icons::paint(ui.painter(), way.pos(pos2(x, cell.center().y)), icon, arrow, colour);
             }
             if response.clicked() && fresh(ui) {
                 // From the smallest, from the largest, in the order of the font.
@@ -432,7 +435,7 @@ impl Pairs {
         let chosen = self.chosen.contains(&sides);
         let (rect, response) = list_row(ui, ("pair", at), chosen, size::row(ROW));
         let look = Look::of(ui);
-        let columns = Columns::of(rect).fit(self.needs);
+        let columns = Columns::of(rect).fit(self.needs).turned(rect);
         let direction = self.direction(cx);
         if let Some((doc, master)) = cx.doc().zip(cx.master()) {
             let glyphs = [pair.glyphs[0].as_deref(), pair.glyphs[1].as_deref()];
@@ -452,7 +455,7 @@ impl Pairs {
         }
         if edited != Some(2) {
             let value = number(pair.value);
-            words_in(ui, columns.value, unsorted(&value), FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
+            words_in(ui, columns.value, own(value), FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
         }
         let mut done = None;
         if let Some(editing) = editing {
@@ -460,10 +463,10 @@ impl Pairs {
                 0 => columns.left,
                 1 => columns.right,
                 // Wider than the column, so that a sum fits.
-                _ => columns.value.with_min_x(columns.value.right() - 62.0),
+                _ => Way::of(columns.value).rect(columns.value.with_min_x(columns.value.right() - 62.0)),
             };
             // A name can be typed also where the column is narrow.
-            let cell = if editing.column < 2 { cell.with_max_x(cell.left() + cell.width().max(80.0)) } else { cell };
+            let cell = if editing.column < 2 { Way::of(cell).rect(cell.with_max_x(cell.left() + cell.width().max(80.0))) } else { cell };
             done = rename_field(ui, cell.shrink2(vec2(0.0, 4.0)), &mut editing.text);
         }
         let on = response.interact_pointer_pos();
@@ -527,14 +530,14 @@ impl Pairs {
             }
             menu_line(ui);
             for (column, side) in sides.iter().enumerate() {
-                if side.starts_with('@') && menu_row(ui, glyphcraft_kit::fill!("Rename {side}", side), editable) {
+                if side.starts_with('@') && menu_row(ui, fill!("Rename {side}", side), editable) {
                     acts.push(Act::Edit(at, column));
                 }
             }
             menu_line(ui);
             let count = font.map_or(0, |font| covered_count(font, direction, sides));
-            let label = format!("Show All {} Pairs in a Line", grouped(count));
-            if menu_row(ui, unsorted(&label), count > 0) {
+            let many = usize::try_from(count).unwrap_or(usize::MAX);
+            if menu_row(ui, count!(many, "Show {n} Pair in a Line", "Show All {n} Pairs in a Line", n = grouped(count)), count > 0) {
                 acts.push(Act::AllInALine(at));
             }
         });
@@ -624,7 +627,7 @@ impl Pairs {
         (self.anchor, self.current) = (at, at);
         if let [Some(left), Some(right)] = &pair.glyphs {
             if self.direction(cx) == "vertical" {
-                cx.change_tab(|tab| tab.direction = Way::TopToBottom);
+                cx.change_tab(|tab| tab.direction = Reads::TopToBottom);
             }
             line::show(cx, vec![left.clone(), right.clone()], 1);
         }
@@ -731,7 +734,7 @@ impl Pairs {
                 Event::Key { key: key @ (Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight), pressed: true, .. } => {
                     let last = self.rows.len().saturating_sub(1);
                     let across = self.across.max(1);
-                    let to = match key {
+                    let to = match way::key(key) {
                         Key::ArrowUp => self.current.checked_sub(across).unwrap_or(self.current),
                         Key::ArrowDown => self.current.saturating_add(across).min(last),
                         Key::ArrowLeft if across > 1 => self.current.saturating_sub(1),
@@ -763,13 +766,13 @@ impl Pairs {
             let room = (ui.available_width() - 2.0 * (size::control() + gap::xs())).max(0.0);
             let (rect, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
             let count = if self.chosen.len() > 1 {
-                format!("{} selected", grouped(self.chosen.len() as u64))
+                count!(self.chosen.len(), "{n} selected", "{n} selected", n = grouped(self.chosen.len() as u64))
             } else if self.rows.len() == self.total {
-                grouped(self.total as u64)
+                own(grouped(self.total as u64))
             } else {
-                format!("{} of {}", grouped(self.rows.len() as u64), grouped(self.total as u64))
+                fill!("{found} of {all}", found = grouped(self.rows.len() as u64), all = grouped(self.total as u64))
             };
-            words(ui, rect.with_min_x(rect.left() + gap::s()), unsorted(&count), Look::of(ui).quiet);
+            words(ui, Way::of(rect).rect(rect.with_min_x(rect.left() + gap::s())), count, Look::of(ui).quiet);
             let editable = self.follows.is_none();
             let pair = self.at_cursor(cx);
             if icon_button(ui, "plus", "Add the Pair at the Cursor", editable && pair.is_some())
@@ -861,10 +864,10 @@ fn all_glyphs(cx: &Cx<'_>, pair: &Pair, direction: &str) {
 /// with the cursor.
 fn way(tab: &Tab, font: &Font) -> usize {
     match tab.direction {
-        Way::LeftToRight => 0,
-        Way::RightToLeft => RIGHT_TO_LEFT,
-        Way::TopToBottom => VERTICAL,
-        Way::Automatic => {
+        Reads::LeftToRight => 0,
+        Reads::RightToLeft => RIGHT_TO_LEFT,
+        Reads::TopToBottom => VERTICAL,
+        Reads::Automatic => {
             let line = tab.lines().get(tab.caret().line).or_else(|| tab.lines().first());
             let letters = line.into_iter().flat_map(|line| &line.letters);
             let mut signs = letters.map(|name| bidi::char_of(font, &Item::Glyph { name: Arc::from(name.as_str()), typed: None }, None));
@@ -877,7 +880,7 @@ fn way(tab: &Tab, font: &Font) -> usize {
 fn directions(cx: &Cx<'_>) -> Vec<usize> {
     let Some(font) = cx.font() else { return vec![0] };
     let kerning = &font.kerning;
-    let columns = cx.tab().is_some_and(|tab| tab.direction == Way::TopToBottom);
+    let columns = cx.tab().is_some_and(|tab| tab.direction == Reads::TopToBottom);
     let has = [!kerning.ltr.is_empty(), !kerning.rtl.is_empty(), !kerning.vertical.is_empty() || columns];
     let there: Vec<usize> = has.into_iter().enumerate().filter_map(|(at, has)| has.then_some(at)).collect();
     if there.is_empty() { vec![0] } else { there }

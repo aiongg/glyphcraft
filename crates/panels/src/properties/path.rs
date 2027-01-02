@@ -14,7 +14,7 @@ use glyphcraft_widgets::blocks::{Tabs, line as rule};
 use glyphcraft_widgets::fields::Num;
 
 use super::{shared, width};
-use crate::head::{GAP, NUMBER, plain_row, row, sign};
+use crate::head::{GAP, NUMBER, from_left, plain_row, row, sign};
 use crate::layers::act::as_one;
 use crate::target::with;
 
@@ -303,7 +303,8 @@ pub(super) fn sides(ui: &mut Ui, now: [Now; 2]) -> Option<(&'static str, f64)> {
     let mut changed = None;
     // The lock and one more button come after them.
     let room = ((ui.available_width() - 2.0 * size::control() - 5.0 * GAP) / 2.0 - size::ICON).clamp(size::control(), NUMBER);
-    for ((icon, name, key), value) in [("stroke-left", "Left Here", "left"), ("stroke-right", "Right Here", "right")].into_iter().zip(now) {
+    let [left, right] = now;
+    for (icon, name, key, value) in from_left([("stroke-left", "Left Here", "left", left), ("stroke-right", "Right Here", "right", right)]) {
         let sign = sign(ui, icon, name, size::ICON);
         if let Some(new) = Num::now(name, value).decimals(1).held(sign).between(0.0, f64::MAX).tip(name).show(ui, room) {
             changed = Some((key, new.max(0.0)));

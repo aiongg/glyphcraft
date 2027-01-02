@@ -9,7 +9,7 @@ use glyphcraft_kit::engine::cmd::same_change::Shown;
 use glyphcraft_kit::engine::model::review::Review;
 use glyphcraft_kit::engine::model::{Component, Font, Layer, Shape, metric};
 use glyphcraft_kit::letters::fill;
-use glyphcraft_kit::{Cx, Look, Ui, size};
+use glyphcraft_kit::{Cx, Look, Ui, Way, size, t};
 
 /// The sign of a cell's link or lock, and the room around it that takes a click.
 const SIGN: f32 = 14.0;
@@ -151,7 +151,7 @@ impl Cell {
             }
         }
 
-        let corner = Rect::from_min_size(rect.right_bottom() - vec2(SIGN + 3.0, SIGN + 3.0), vec2(SIGN, SIGN));
+        let corner = Way::of(rect).rect(Rect::from_min_size(rect.right_bottom() - vec2(SIGN + 3.0, SIGN + 3.0), vec2(SIGN, SIGN)));
         let over = ui.rect_contains_pointer(rect);
         let sign = match (locked, out || self.take) {
             (true, _) => Some(("lock", look.quiet)),
@@ -168,11 +168,11 @@ impl Cell {
         let mut hint = character.map_or_else(|| self.name.clone(), |c| format!("{}  {c}", self.name));
         // Why the link leaves it as it is.
         let why = if locked {
-            Some("Locked")
+            Some(t("Locked"))
         } else if (out || self.take) && glyph.info.review() == Some(Review::Reviewed) {
-            Some("Reviewed")
+            Some(t("Reviewed"))
         } else {
-            out.then_some("Left Out")
+            out.then(|| t("Left Out"))
         };
         if let Some(why) = why {
             hint = format!("{hint}  {why}");

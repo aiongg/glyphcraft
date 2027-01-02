@@ -15,7 +15,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::menu::{menu_button, menu_row};
 use glyphcraft_kit::state::Mode;
-use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Way, gap, size, way};
 
 pub(crate) use glyphcraft_kit::Dragged;
 
@@ -140,6 +140,18 @@ impl Columns {
         self.right.min.x = self.left.right() + gap::xs();
         self
     }
+
+    /// Where they stand in `row` as the window reads. The two sides of the pair keep their order.
+    fn turned(mut self, row: Rect) -> Columns {
+        let way = Way::of(row);
+        if way.turns() {
+            // The left side then stands beside the number, which may need more room than it has in most fonts.
+            self.right.max.x = self.right.right().min(self.value.left() - gap::xs());
+        }
+        let sides = Rect::from_x_y_ranges(self.left.left()..=self.right.right(), row.y_range());
+        let moved = vec2(way.rect(sides).left() - sides.left(), 0.0);
+        Columns { picture: way.rect(self.picture), left: self.left.translate(moved), right: self.right.translate(moved), value: way.rect(self.value) }
+    }
 }
 
 /// The name of the group a glyph is in on the side that faces a pair; `first` is the side of the pair that is read first.
@@ -188,7 +200,7 @@ struct Letters<'a> {
     value: f64,
     direction: &'a str,
     ink: Color32,
-    /// In the middle of the room, else from its left edge.
+    /// In the middle of the room, else at the edge where one begins to read.
     middle: bool,
 }
 
@@ -214,7 +226,13 @@ fn picture(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, em: f
     if !scale.is_finite() || scale <= 0.0 {
         return;
     }
-    let start = if letters.middle { room.center().x - total as f32 * scale / 2.0 } else { room.left() };
+    let start = if letters.middle {
+        room.center().x - total as f32 * scale / 2.0
+    } else if way::from_right() {
+        room.right() - total as f32 * scale
+    } else {
+        room.left()
+    };
     let baseline = room.center().y + em * 0.32;
     // Accents may reach a little beyond the room.
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room.expand(2.0)));
@@ -244,7 +262,7 @@ fn column(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, em: f3
         return;
     }
     let widest = stand[0].0.max(stand[1].0) as f32 * scale;
-    let middle = if letters.middle { room.center().x } else { room.left() + widest / 2.0 };
+    let middle = if letters.middle { room.center().x } else { Way::of(room).x(room.left() + widest / 2.0) };
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room.expand(2.0)));
     let mut y = room.center().y - total as f32 * scale / 2.0;
     for (name, (width, height, origin)) in letters.glyphs.into_iter().zip(stand) {

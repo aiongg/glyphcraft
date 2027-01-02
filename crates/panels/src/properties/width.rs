@@ -10,7 +10,7 @@ use glyphcraft_kit::{Cx, Now, Ui, Value, json, size};
 use glyphcraft_widgets::fields::Num;
 
 use super::path::{path, sides};
-use crate::head::{NUMBER, plain_row, row, sign, sign_wide};
+use crate::head::{NUMBER, from_left, plain_row, row, sign, sign_wide};
 
 /// Sides that differ by less than this are the same width.
 const SAME: f64 = 0.05;
@@ -103,9 +103,11 @@ pub(super) fn angle(ui: &mut Ui, name: &'static str, now: Now, set: &dyn Fn(Valu
 
 /// How the width changes before and after.
 pub(super) fn rates(ui: &mut Ui, now: [Now; 2], set: &dyn Fn(Value)) {
-    let fields = [("rate-before", "Rate Before", "rateBefore"), ("rate-after", "Rate After", "rateAfter")];
+    let [before, after] = now;
+    // The icons show the left and the right half of a stroke.
+    let fields = [("rate-before", "Rate Before", "rateBefore", before), ("rate-after", "Rate After", "rateAfter", after)];
     plain_row(ui, size::control(), |ui| {
-        for ((icon, name, key), value) in fields.into_iter().zip(now) {
+        for (icon, name, key, value) in from_left(fields) {
             let place = sign(ui, icon, name, sign_wide());
             let field = Num::now(name, value).decimals(2).held(place).between(MIN_RATE, MAX_RATE).tip(name);
             if let Some(new) = field.show(ui, NUMBER) {

@@ -8,10 +8,10 @@ mod list;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use egui::{Align, Layout, vec2};
+use egui::{Align, vec2};
 use glyphcraft_kit::controls::{icon_button, icon_toggle};
 use glyphcraft_kit::menu::menu_button;
-use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Value, fill, gap, json, own, size, way};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Rgba, hex, parse};
 
@@ -67,7 +67,8 @@ impl FirstClick {
 
 /// One palette of the answer.
 struct Palette {
-    name: String,
+    /// Its name in the font, or its number.
+    name: Label<'static>,
     light: bool,
     dark: bool,
     colors: Vec<Rgba>,
@@ -148,7 +149,7 @@ impl Color {
     /// List or grid, a new color, and the chosen one away.
     fn foot(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, palettes: &Palettes<'_>, used: Option<usize>, selected: Option<&Selected>) {
         rule(ui);
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::foot()), Layout::right_to_left(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::foot()), way::from_end(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_space(gap::xs());
             // Rename, order, and the light and dark background of the palette that shows.
@@ -219,7 +220,9 @@ fn read(answer: &Value) -> Vec<Palette> {
             let info = told.get(at);
             let flag = |key: &str| info.is_some_and(|info| info[key].as_bool() == Some(true));
             Palette {
-                name: info.and_then(|info| info["name"].as_str()).map_or_else(|| format!("Palette {}", at + 1), str::to_owned),
+                name: info
+                    .and_then(|info| info["name"].as_str())
+                    .map_or_else(|| fill!("Palette {number}", number = at + 1), |name| own(name.to_owned())),
                 light: flag("light"),
                 dark: flag("dark"),
                 colors: colors.as_array().into_iter().flatten().filter_map(Value::as_str).map(parse).collect(),

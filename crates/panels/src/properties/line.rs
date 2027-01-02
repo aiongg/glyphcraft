@@ -1,6 +1,6 @@
 //! 20.2.2 Line of text: the size and the master of the line with the cursor.
 
-use glyphcraft_kit::{Cx, Look, Ui};
+use glyphcraft_kit::{Cx, Look, Ui, all_own, fill};
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::Num;
 
@@ -19,9 +19,9 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
     let own = line.master.as_ref().and_then(|id| font.masters.iter().position(|master| master.id == *id));
     let now = own.or((!font.masters.is_empty()).then_some(0));
     let master = now.and_then(|at| font.masters.get(at)).map_or("", |master| master.id.as_str());
-    let name = format!("Line {}", at.saturating_add(1));
+    let name = fill!("Line {number}", number = at.saturating_add(1));
     let sample = Letters::of(cx, &SAMPLE, master);
-    Head { wide: sample.paper(), ..Head::new(&name) }.show(ui, |ui, paper| sample.paint(ui, cx, paper, Look::of(ui).ink));
+    Head { wide: sample.paper(), ..Head::new(name.shown()) }.show(ui, |ui, paper| sample.paint(ui, cx, paper, Look::of(ui).ink));
     rule(ui);
     row(ui, "font-size", "Size and Master", |ui| {
         if let Some(new) =
@@ -36,7 +36,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
             });
         }
         let names: Vec<&str> = font.masters.iter().map(|master| master.name.as_str()).collect();
-        if let Some(master) = choice(ui, "Line Master", now, &names).and_then(|at| font.masters.get(at)) {
+        if let Some(master) = choice(ui, "Line Master", now, &all_own(&names)).and_then(|at| font.masters.get(at)) {
             let id = master.id.clone();
             cx.change_tab(move |tab| tab.set_master_of(at, &id));
         }

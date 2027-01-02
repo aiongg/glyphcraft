@@ -5,14 +5,14 @@ use glyphcraft_kit::controls::{check, icon_button, words};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap};
 use glyphcraft_kit::engine::model::corner::is_corner;
-use glyphcraft_kit::{Cx, Look, Now, Ui, Value, json, size, unsorted, way};
+use glyphcraft_kit::{Cx, Label, Look, Now, Ui, Value, Way, json, own, size, way};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::acting::run_in_masters;
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
 use glyphcraft_widgets::fields::{Num, SEVERAL, not_zero};
 
 use super::path::SEGMENT;
-use crate::head::{GAP, NUMBER, plain_row, row, sign};
+use crate::head::{GAP, NUMBER, from_left, plain_row, row, sign};
 
 /// *Follow*: the engine's words for the choices, their names and their icons.
 const SIDES: [&str; 4] = ["left", "right", "both", "none"];
@@ -89,7 +89,7 @@ fn name(ui: &mut Ui, icon: &str, part: &Value) {
     rule(ui);
     row(ui, icon, "Shape", |ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::control()), egui::Sense::hover());
-        words(ui, rect, unsorted(part["name"].as_str().unwrap_or(SEVERAL)), Look::of(ui).text);
+        words(ui, rect, part["name"].as_str().map_or_else(|| Label::from(SEVERAL), own), Look::of(ui).text);
     });
 }
 
@@ -103,19 +103,27 @@ fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, brush: &Value) {
         run_in_masters(cx, all, "brush.setRepeat", params);
     };
     let repeat = brush["repeat"].as_bool();
-    plain_row(ui, size::control(), |ui| {
+    let copies = |ui: &mut Ui| {
+        let now = Now::told(brush["copies"].as_f64(), &brush["ranges"]["copies"]);
+        if let Some(copies) = Num::now("Copies", now).decimals(0).tip("Copies").show(ui, NUMBER) {
+            set(true, Some(copies));
+        }
+    };
+    let beside = plain_row(ui, size::control(), |ui| {
         if let Some(at) = Tabs::new("Along the Line", &COVERS, repeat.map(usize::from)).fitted().show(ui) {
             set(at == 1, None);
         }
-        if repeat == Some(true) {
-            ui.add_space((ui.available_width() - NUMBER).max(0.0));
-            if let Some(copies) =
-                Num::now("Copies", Now::told(brush["copies"].as_f64(), &brush["ranges"]["copies"])).decimals(0).tip("Copies").show(ui, NUMBER)
-            {
-                set(true, Some(copies));
-            }
+        let free = ui.available_width() - NUMBER;
+        if repeat == Some(true) && free >= 0.0 {
+            ui.add_space(free);
+            copies(ui);
         }
+        free >= 0.0
     });
+    // Long names of the two leave no room for it.
+    if repeat == Some(true) && !beside {
+        plain_row(ui, size::control(), copies);
+    }
 }
 
 fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: &Value) {
@@ -132,7 +140,7 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
     row(ui, "expand", "Scale", |ui| {
         let flips = 2.0 * size::control();
         let width = ((ui.available_width() - flips - 2.0 * GAP) / 2.0).min(NUMBER);
-        for (at, label, key) in [(0, "Width", "scaleX"), (1, "Height", "scaleY")] {
+        for (at, label, key) in from_left([(0, "Width", "scaleX"), (1, "Height", "scaleY")]) {
             // With *Fit to Stem* on the stem gives the width.
             let now = Now::told(part["scale"][at].as_f64(), &part["ranges"][key]);
             let field = Num::now(label, now).decimals(0).unit("%").by_unit().tip(label).enabled(at == 1 || fit != Some(true));
@@ -142,13 +150,15 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
         }
         ui.add_space((ui.available_width() - flips).max(0.0));
         ui.spacing_mut().item_spacing.x = 0.0;
-        let track = egui::Rect::from_min_size(ui.cursor().left_top(), egui::vec2(flips, size::control()));
+        let room = ui.available_rect_before_wrap();
+        let track = Way::of(room).rect(egui::Rect::from_min_size(room.min, egui::vec2(flips, size::control())));
         ui.painter().rect_filled(track, size::RADIUS, Look::of(ui).band);
-        if icon_button(ui, "flip-horizontal", "Flip Horizontally", true) {
-            set(kind.scale, "flip", json!("horizontal"));
-        }
-        if icon_button(ui, "flip-vertical", "Flip Vertically", true) {
-            set(kind.scale, "flip", json!("vertical"));
+        for (icon, name, axis) in
+            from_left([("flip-horizontal", "Flip Horizontally", "horizontal"), ("flip-vertical", "Flip Vertically", "vertical")])
+        {
+            if icon_button(ui, icon, name, true) {
+                set(kind.scale, "flip", json!(axis));
+            }
         }
     });
     if kind.key == CORNER.key {

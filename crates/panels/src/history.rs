@@ -12,7 +12,7 @@ use egui::{Align2, FontId, Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words, words_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, Whose, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, Way, Whose, count, gap, icons, json, own, size, t, told_as};
 use glyphcraft_widgets::Asked;
 use saved_row::Listed;
 
@@ -109,12 +109,13 @@ fn draw(ui: &Ui, cx: &Cx<'_>, room: Rect, names: &[String], colour: egui::Color3
     }
 }
 
-/// A sign at the right of a row, which ends at `end`; returns where the next one ends.
-fn sign(ui: &Ui, row: Rect, end: f32, icon: &str, say: &str) -> f32 {
+/// A sign at the end of a row, whose right is at `end`, counted from the left; returns where the next one ends.
+fn sign(ui: &Ui, row: Rect, end: f32, icon: &str, say: &'static str) -> f32 {
     let place = Rect::from_center_size(pos2(end - size::ICON / 2.0, row.center().y), vec2(size::ICON, size::ICON));
+    let place = Way::of(row).rect(place);
     icons::paint(ui.painter(), place.center(), icon, size::ICON, Look::of(ui).icon);
     let id = ui.scope_id().with((icon, row.top().to_bits()));
-    ui.interact(place, id, egui::Sense::hover()).on_hover_text(say);
+    ui.interact(place, id, egui::Sense::hover()).on_hover_text(t(say));
     end - size::ICON - gap::xs()
 }
 
@@ -141,24 +142,27 @@ impl Part for History {
         ScrollArea::vertical().auto_shrink(false).show_rows(ui, size::row(ROW), self.steps.len() + usize::from(self.dropped > 0), |ui, seen| {
             for at in seen {
                 let Some(step) = self.steps.get(at) else {
-                    let say = if self.dropped == 1 { "1 older step dropped".to_owned() } else { format!("{} older steps dropped", self.dropped) };
+                    let dropped = usize::try_from(self.dropped).unwrap_or(usize::MAX);
+                    let say = count!(dropped, "{n} older step dropped", "{n} older steps dropped");
                     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), egui::Sense::hover());
-                    words(ui, rect.shrink2(vec2(gap::s(), 0.0)), unsorted(&say), Look::of(ui).quiet);
+                    words(ui, rect.shrink2(vec2(gap::s(), 0.0)), say, Look::of(ui).quiet);
                     continue;
                 };
                 let present = step.of_font + step.of_letter == 0;
                 let (rect, response) = list_row(ui, ("step", at), present, size::row(ROW));
-                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, present, &step.label));
+                let way = Way::of(rect);
+                let label = told_as(&step.label);
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, present, label.shown()));
                 let look = Look::of(ui);
                 let (colour, ink) = if step.taken_back { (look.quiet, look.quiet) } else { (look.text, look.ink) };
-                let front = rect.with_max_x(rect.left() + FRONT);
+                let front = way.rect(rect.with_max_x(rect.left() + FRONT));
                 match &step.picture {
                     Picture::Opened => icons::paint(ui.painter(), front.center(), "folder", size::ICON, look.icon),
                     Picture::Drawn(names, about) => {
                         draw(ui, cx, front, names, ink);
                         ui.interact(front, ui.scope_id().with(("front", at)), egui::Sense::hover()).on_hover_text(about);
                     }
-                    Picture::Words(words) => words_in(ui, front, unsorted(words), FontId::proportional(size::WORDS), colour, Align2::CENTER_CENTER),
+                    Picture::Words(words) => words_in(ui, front, own(words), FontId::proportional(size::WORDS), colour, Align2::CENTER_CENTER),
                 }
                 let mut end = rect.right();
                 if step.saved {
@@ -167,7 +171,7 @@ impl Part for History {
                 if step.by_script {
                     end = sign(ui, rect, end, "script", "By a script or an agent");
                 }
-                words(ui, rect.with_min_x(front.right() + gap::s()).with_max_x(end), unsorted(&step.label), colour);
+                words(ui, way.rect(rect.with_min_x(rect.left() + FRONT + gap::s()).with_max_x(end)), &label, colour);
                 if response.clicked() && fresh(ui) && !present {
                     let command = if step.taken_back { "edit.redo" } else { "edit.undo" };
                     if step.of_font > 0 {

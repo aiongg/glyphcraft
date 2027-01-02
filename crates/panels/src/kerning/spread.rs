@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, rename_field, words_in};
-use glyphcraft_kit::{Cx, Look, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Way, fill, gap, json, own, size, t};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Lock, Position, Side, facing, locks};
 use glyphcraft_widgets::blocks::grouped;
 use glyphcraft_widgets::fields::trimmed;
@@ -109,8 +109,8 @@ impl Spread {
         }
         let bar = Rect::from_min_size(pos2(rect.left(), below), vec2(width, size::row(BAR))).shrink2(vec2(gap::m(), 0.0));
         ui.painter().hline(rect.x_range(), below, Stroke::new(1.0, look.line));
-        words_in(ui, bar, unsorted(&grouped(covered.count() as u64)), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
-        let button = bar.with_min_x(bar.right() - size::control());
+        words_in(ui, bar, own(grouped(covered.count() as u64)), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        let button = Way::of(bar).rect(bar.with_min_x(bar.right() - size::control()));
         ui.scope_builder(UiBuilder::new().max_rect(button.shrink2(vec2(0.0, (size::row(BAR) - size::control()) / 2.0))), |ui| {
             if icon_button(ui, "line-add", "Show All Glyphs", true) && fresh(ui) {
                 said = Some(Said::AllInALine);
@@ -132,10 +132,11 @@ impl Spread {
             |ui, seen| {
                 for line in seen {
                     let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), CELL[1]), Sense::hover());
+                    let way = Way::of(place);
                     for column in 0..across {
                         let at = line.saturating_mul(across).saturating_add(column);
                         let Some((left, right)) = covered.at(at) else { break };
-                        let cell = Rect::from_min_size(pos2(place.left() + column as f32 * wide, place.top()), vec2(wide, CELL[1]));
+                        let cell = way.rect(Rect::from_min_size(pos2(place.left() + column as f32 * wide, place.top()), vec2(wide, CELL[1])));
                         let response = ui.interact(cell, ui.scope_id().with(("pair", at)), Sense::click());
                         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{left} {right}")));
                         let look = Look::of(ui);
@@ -169,15 +170,15 @@ impl Spread {
         let Ok(locks) = locks(index, row.direction, row.master, left, right) else { return };
         let applied = index.lookup(row.direction, row.master, left, right).ok().flatten();
         let value = applied.as_ref().map_or(0.0, |applied| applied.value);
-        let own = locks.first == Lock::Open || locks.second == Lock::Open;
+        let has_own = locks.first == Lock::Open || locks.second == Lock::Open;
         let look = Look::of(ui);
         ui.painter().rect_filled(strip, 0.0, look.shade);
-        let inner = strip.shrink2(vec2(gap::s(), 8.0));
+        let (inner, way) = (strip.shrink2(vec2(gap::s(), 8.0)), Way::of(strip));
 
         let shown = inner.with_max_x(inner.left() + 26.0);
-        let ink = if own { look.bad } else { look.ink };
+        let ink = if has_own { look.bad } else { look.ink };
         let letters = Letters { glyphs: [Some(left), Some(right)], value, direction: row.direction.name(), ink, middle: false };
-        picture(ui, cx, doc, row.master, shown.expand2(vec2(0.0, 6.0)), 22.0, &letters);
+        picture(ui, cx, doc, row.master, way.rect(shown).expand2(vec2(0.0, 6.0)), 22.0, &letters);
 
         let arrow = inner.with_min_x(inner.right() - 24.0);
         let field = Rect::from_min_max(pos2(arrow.left() - gap::xs() - 46.0, inner.top()), pos2(arrow.left() - gap::xs(), inner.bottom()));
@@ -193,29 +194,33 @@ impl Spread {
         let room = (field.left() - shown.right() - 3.0 * gap::xs()).max(0.0);
         let share = (room / (needs[0] + needs[1]).max(1.0)).min(1.25);
         let params = json!({"left": left, "right": right, "master": row.master, "direction": row.direction.name()});
-        let mut from = shown.right() + gap::xs();
+        // The left letter stands to the left of the right one in every language.
+        let wide_both = (needs[0] + needs[1]) * share + gap::xs();
+        let both = Rect::from_min_size(pos2(shown.right() + gap::xs(), inner.top()), vec2(wide_both, inner.height()));
+        let mut from = way.rect(both).left();
         for ((name, side, lock, position), need) in sides.into_iter().zip(needs) {
             let place = Rect::from_min_size(pos2(from, inner.top()), vec2(need * share, inner.height()));
             from = place.right() + gap::xs();
             let Some(group) = group_of(name, lock, position) else {
-                words_in(ui, place, unsorted(name), font.clone(), look.text, Align2::CENTER_CENTER);
+                words_in(ui, place, own(name), font.clone(), look.text, Align2::CENTER_CENTER);
                 continue;
             };
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
             let first = wide(format!("@{group}"));
             let part = place.width() * first / (first + wide(name.to_owned())).max(1.0);
+            let turn = Way::of(place);
             let choices = [(format!("@{group}"), Lock::Closed, look.hold), (name.to_owned(), Lock::Open, look.text)];
             for (at, (label, wanted, colour)) in choices.into_iter().enumerate() {
                 let (start, end) = if at == 0 { (place.left(), place.left() + part) } else { (place.left() + part, place.right()) };
-                let cell = Rect::from_x_y_ranges(start..=end, place.y_range());
+                let cell = turn.rect(Rect::from_x_y_ranges(start..=end, place.y_range()));
                 let response = ui.interact(cell, ui.scope_id().with((side, at)), Sense::click());
-                let tip = if at == 0 { "For the whole group" } else { "For this letter only" };
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{tip}: {label}")));
+                let tip = if at == 0 { fill!("For the whole group: {label}", label) } else { fill!("For this letter only: {label}", label) };
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip.shown()));
                 if lock == wanted {
                     ui.painter().rect(cell.shrink(1.0), size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
                 }
-                words_in(ui, cell.shrink2(vec2(1.0, 0.0)), unsorted(&label), FontId::proportional(size::SMALL), colour, Align2::CENTER_CENTER);
-                if response.on_hover_text(format!("{tip}: {label}")).clicked() && fresh(ui) && lock != wanted && !row.follows {
+                words_in(ui, cell.shrink2(vec2(1.0, 0.0)), own(label), FontId::proportional(size::SMALL), colour, Align2::CENTER_CENTER);
+                if response.on_hover_text(tip.shown()).clicked() && fresh(ui) && lock != wanted && !row.follows {
                     let command = if wanted == Lock::Open { "kerning.addException" } else { "kerning.removeException" };
                     let mut params = params.clone();
                     if let Some(params) = params.as_object_mut() {
@@ -226,6 +231,7 @@ impl Spread {
             }
         }
 
+        let (field, arrow) = (way.rect(field), way.rect(arrow));
         match &mut self.typed {
             Some(typed) => {
                 if let Some(keep) = rename_field(ui, field, typed) {
@@ -251,12 +257,12 @@ impl Spread {
             }
             None => {
                 let response = ui.interact(field, ui.scope_id().with("value"), Sense::click());
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Value of the Pair"));
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Value of the Pair")));
                 ui.painter().rect(field, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
                 words_in(
                     ui,
                     field.shrink2(vec2(gap::s(), 0.0)),
-                    unsorted(&number(value)),
+                    own(number(value)),
                     FontId::proportional(size::WORDS),
                     look.text,
                     Align2::RIGHT_CENTER,
@@ -268,7 +274,7 @@ impl Spread {
         }
 
         ui.scope_builder(UiBuilder::new().max_rect(arrow), |ui| {
-            if icon_button(ui, "reset", "Take the Value Back", own && !row.follows) && fresh(ui) {
+            if icon_button(ui, "reset", "Take the Value Back", has_own && !row.follows) && fresh(ui) {
                 let mut params = params.clone();
                 if let Some(params) = params.as_object_mut() {
                     params.insert("side".to_owned(), json!("both"));

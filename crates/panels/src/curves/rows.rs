@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use egui::{CursorIcon, Modifiers, Rect, Sense, pos2, vec2};
 use glyphcraft_kit::controls::fresh;
-use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, scrub, size};
+use glyphcraft_kit::{Cx, Look, Ui, Value, Way, icons, json, scrub, size, t};
 use glyphcraft_widgets::gripped::{Gripped, in_letter, tell_letter};
 
 use super::{Curve, EDGE, Handle, SAME, SIGNS};
@@ -233,12 +233,12 @@ impl Rows {
         let look = Look::of(ui);
         let on = on && !curves.is_empty();
         let mut rooms = Vec::new();
-        for (row, (_, icon, name)) in SIGNS.iter().enumerate() {
+        for (row, (_, icon, name)) in SIGNS.into_iter().enumerate() {
             let (room, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::hover());
             let takes = Rect::from_min_max(pos2(track.left - REACH, room.top()), pos2(track.right() + REACH, room.bottom()));
             let response = ui.interact(takes, ui.scope_id().with(("lengths", row)), if on { Sense::click_and_drag() } else { Sense::hover() });
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, on, *name));
-            rooms.push((row, *icon, room, response));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, on, t(name)));
+            rooms.push((row, icon, room, response));
         }
         let held = self.held.as_ref();
         let shown = held.map_or(curves, |held| &held.start);
@@ -265,7 +265,8 @@ impl Rows {
                 (_, true) => look.edge,
                 _ => look.icon,
             };
-            icons::paint(ui.painter(), pos2(room.left() + EDGE + size::ICON / 2.0, middle), icon, size::ICON, ink);
+            let sign = Way::of(*room).pos(pos2(room.left() + EDGE + size::ICON / 2.0, middle));
+            icons::paint(ui.painter(), sign, icon, size::ICON, ink);
             ui.painter().hline(track.left..=track.right(), middle, egui::Stroke::new(1.0, look.line));
             let paint = |at: f32, strong: bool, color| {
                 let place = Rect::from_center_size(pos2(at, middle), if strong { vec2(4.0, 14.0) } else { vec2(2.0, 10.0) });

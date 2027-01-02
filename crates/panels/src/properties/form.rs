@@ -2,16 +2,21 @@
 
 use glyphcraft_kit::controls::{icon_control, words_in};
 use glyphcraft_kit::menu::{menu_button, menu_valued, submenu};
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Ui, Value, gap, json, ours, own, size, told_as};
 use glyphcraft_widgets::Asked;
 
 fn count(row: &Value) -> String {
     row["count"].as_u64().unwrap_or(0).to_string()
 }
 
+/// What the app calls a place.
+fn name(row: &Value) -> Label<'static> {
+    told_as(row["name"].as_str().unwrap_or(""))
+}
+
 /// A place in the menu of Add Place; whether it was picked.
 fn offered(ui: &mut Ui, row: &Value) -> bool {
-    menu_valued(ui, unsorted(row["name"].as_str().unwrap_or("")), false, unsorted(&count(row)))
+    menu_valued(ui, name(row), false, own(count(row)))
 }
 
 #[derive(Default)]
@@ -43,7 +48,7 @@ impl Places {
                     if name.is_empty() {
                         of.for_each(|one| pick(ui, one));
                     } else {
-                        submenu(ui, unsorted(&name), |ui| of.clone().for_each(|one| pick(ui, one)));
+                        submenu(ui, ours(&name), |ui| of.clone().for_each(|one| pick(ui, one)));
                     }
                 }
             });
@@ -55,8 +60,8 @@ impl Places {
                 let look = Look::of(ui);
                 let font = egui::FontId::proportional(size::WORDS);
                 let small = egui::FontId::proportional(size::SMALL);
-                words_in(ui, place, unsorted(row["name"].as_str().unwrap_or("")), font, look.text, egui::Align2::LEFT_CENTER);
-                words_in(ui, place, unsorted(&count(row)), small, look.quiet, egui::Align2::RIGHT_CENTER);
+                words_in(ui, place, name(row), font, look.text, egui::Align2::LEFT_CENTER);
+                words_in(ui, place, own(count(row)), small, look.quiet, egui::Align2::RIGHT_CENTER);
                 if icon_control(ui, "trash", "Remove Place", true).clicked() {
                     set(on.iter().filter(|other| other["place"] != row["place"]).map(|other| other["place"].clone()).collect());
                 }

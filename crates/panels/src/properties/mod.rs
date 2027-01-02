@@ -20,13 +20,13 @@ use glyphcraft_kit::engine::model::backgrounds::BACKGROUND_SOURCE;
 use glyphcraft_kit::engine::model::fc_keys::FORM_FOR;
 use glyphcraft_kit::engine::model::{Layer, Path, Shape, nib, node_width, width_points};
 use glyphcraft_kit::letters::{BezPath, fit};
-use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, all_unsorted, gap, icons, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Part, Tool, Ui, count, fill, gap, icons, own, size, t};
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::SEVERAL;
 
 use crate::head::{GAP, Head, Letters};
-use crate::layers::{attached_icon, attached_name, name_of};
+use crate::layers::{attached_icon, attached_shown, shape_shown};
 use crate::target::side;
 
 /// The side of an icon on the paper of the head, and of a selected node.
@@ -66,7 +66,7 @@ enum About<'a> {
     /// A background that came from a font.
     Background(&'a Layer),
     /// Something without a field here, with its icon and its name.
-    Other(&'static str, String),
+    Other(&'static str, Label<'static>),
 }
 
 impl Part for Properties {
@@ -78,18 +78,17 @@ impl Part for Properties {
         if matches!(about, About::Nothing) {
             // In the Glyphs view, what is selected is whole glyphs.
             let glyphs = if cx.tab().is_none() { acting::chosen(cx).len() } else { 0 };
-            let words = match glyphs {
-                0 => "Nothing selected".to_owned(),
-                1 => "1 glyph".to_owned(),
-                count => format!("{count} glyphs"),
+            let words: Label<'_> = match glyphs {
+                0 => "Nothing selected".into(),
+                count => count!(count, "{n} glyph", "{n} glyphs"),
             };
-            ui.label(egui::RichText::new(words).color(Look::of(ui).quiet));
+            ui.label(egui::RichText::new(words.shown()).color(Look::of(ui).quiet));
             return;
         }
         let room = ui.available_height();
         let out = ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             if self.high > room {
-                // The scroll bar lies over the right edge.
+                // The scroll bar lies over the edge at the end.
                 ui.set_max_width((ui.available_width() - gap::s()).max(size::control()));
             }
             ui.spacing_mut().item_spacing.y = GAP;
@@ -120,7 +119,7 @@ impl Properties {
                 }
             }
             About::Width(chosen) => {
-                Head::new("Width Point").show(ui, |ui, paper| icon(ui, paper, "stroke-width"));
+                Head::new(t("Width Point")).show(ui, |ui, paper| icon(ui, paper, "stroke-width"));
                 rule(ui);
                 width::show(ui, cx, chosen);
             }
@@ -133,10 +132,10 @@ impl Properties {
                 let first = hints.first().and_then(|at| own.info.hints.get(*at));
                 let several = hints.len() > 1;
                 let name = match first {
-                    Some(hint) if !several => attached_name(hint),
-                    _ => format!("{} parts", hints.len()),
+                    Some(hint) if !several => attached_shown(hint),
+                    _ => count!(hints.len(), "{n} part", "{n} parts"),
                 };
-                Head::new(&name).show(ui, |ui, paper| icon(ui, paper, first.map_or("corner", attached_icon)));
+                Head::new(name.shown()).show(ui, |ui, paper| icon(ui, paper, first.map_or("corner", attached_icon)));
                 if !several {
                     rule(ui);
                 }
@@ -147,10 +146,10 @@ impl Properties {
             About::Anchors => {
                 let names: Vec<String> = selection.anchors.iter().cloned().collect();
                 let name = match names.as_slice() {
-                    [name] => name.clone(),
-                    _ => format!("{} anchors", names.len()),
+                    [name] => own(name),
+                    _ => count!(names.len(), "{n} anchor", "{n} anchors"),
                 };
-                Head::new(&name).show(ui, |ui, paper| icon(ui, paper, "anchor"));
+                Head::new(name.shown()).show(ui, |ui, paper| icon(ui, paper, "anchor"));
                 let names: Vec<String> = names.into_iter().filter(|name| name.starts_with('*')).collect();
                 if let Some(glyph) = cx.font().and_then(|font| font.glyph(glyph)).filter(|_| !names.is_empty() && !cx.in_background()) {
                     rule(ui);
@@ -159,7 +158,7 @@ impl Properties {
             }
             About::Background(own) => self.background.show(ui, cx, glyph, own),
             About::Other(sign, name) => {
-                Head::new(name).show(ui, |ui, paper| icon(ui, paper, sign));
+                Head::new(name.shown()).show(ui, |ui, paper| icon(ui, paper, sign));
             }
         }
     }
@@ -174,17 +173,18 @@ fn icon(ui: &Ui, paper: Rect, name: &str) {
 fn path_head(ui: &mut Ui, cx: &Cx<'_>, chosen: &path::Chosen<'_>) {
     let nodes: Vec<_> = chosen.nodes.iter().filter_map(|at| path::path(chosen.shapes, at.0)?.nodes.get(at.1)).collect();
     let on_curve = nodes.iter().filter(|node| node.on_curve()).count();
-    let count = |count: usize, one: &str| if count == 1 { format!("1 {one}") } else { format!("{count} {one}s") };
+    let on_curves = || count!(on_curve, "{n} node", "{n} nodes");
+    let handles = |n: usize| count!(n, "{n} handle", "{n} handles");
     let name = match (chosen.whole, chosen.paths.as_slice()) {
-        (true, [at]) => chosen.shapes.get(*at).map_or_else(String::new, |shape| name_of(*at, shape)),
-        (true, paths) => count(paths.len(), "path"),
+        (true, [at]) => chosen.shapes.get(*at).map_or_else(|| own(""), |shape| shape_shown(*at, shape)),
+        (true, paths) => count!(paths.len(), "{n} path", "{n} paths"),
         (false, _) if on_curve > 0 && on_curve < nodes.len() => {
-            format!("{}, {}", count(on_curve, "node"), count(nodes.len().saturating_sub(on_curve), "handle"))
+            fill!("{nodes}, {handles}", nodes = on_curves(), handles = handles(nodes.len().saturating_sub(on_curve)))
         }
-        (false, _) if on_curve > 0 => count(on_curve, "node"),
-        (false, _) => count(nodes.len(), "handle"),
+        (false, _) if on_curve > 0 => on_curves(),
+        (false, _) => handles(nodes.len()),
     };
-    Head::new(&name).show(ui, |ui, paper| {
+    Head::new(name.shown()).show(ui, |ui, paper| {
         let look = Look::of(ui);
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(paper));
         let paths: Vec<_> = chosen.paths.iter().take(PICTURED).filter_map(|at| path::path(chosen.shapes, *at)).collect();
@@ -221,10 +221,10 @@ fn component_head(ui: &mut Ui, cx: &Cx<'_>, chosen: &component::Chosen<'_>) {
         _ => None,
     });
     let name = match (first, chosen.parts.len()) {
-        (Some(name), 1) => name.to_owned(),
-        (_, count) => format!("{count} components"),
+        (Some(name), 1) => own(name),
+        (_, count) => count!(count, "{n} component", "{n} components"),
     };
-    Head::new(&name).show(ui, |ui, paper| {
+    Head::new(name.shown()).show(ui, |ui, paper| {
         if let Some((master, glyph)) = cx.master().zip(first) {
             Letters::of(cx, &[glyph], master).paint(ui, cx, paper, Look::of(ui).ink);
         }
@@ -284,15 +284,18 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
     if !selection.anchors.is_empty() {
         return About::Anchors;
     }
-    let count = |count: usize, one: &str, many: &str| if count == 1 { one.to_owned() } else { format!("{count} {many}") };
+    let one_or = |count: usize, one: &'static str, several: Label<'static>| if count == 1 { one.into() } else { several };
     if !selection.guides.is_empty() {
-        return About::Other("guide", count(selection.guides.len(), "Guide", "guides"));
+        let count = selection.guides.len();
+        return About::Other("guide", one_or(count, "Guide", count!(count, "{n} guide", "{n} guides")));
     }
     if !selection.annotations.is_empty() {
-        return About::Other("tool-note", count(selection.annotations.len(), "Note", "notes"));
+        let count = selection.annotations.len();
+        return About::Other("tool-note", one_or(count, "Note", count!(count, "{n} note", "{n} notes")));
     }
     if !selection.hints.is_empty() {
-        return About::Other("tool-hint", count(selection.hints.len(), "Hint", "hints"));
+        let count = selection.hints.len();
+        return About::Other("tool-hint", one_or(count, "Hint", count!(count, "{n} hint", "{n} hints")));
     }
     if layer.is_background_layer() && layer.info.user_data.get(BACKGROUND_SOURCE).is_some() {
         return About::Background(layer);
@@ -312,12 +315,12 @@ fn shared<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
 }
 
 /// A menu of choices for one or several things. `None` as `now` says that they differ. Gives the place of the one picked.
-fn choice(ui: &mut Ui, name: &str, now: Option<usize>, names: &[&str]) -> Option<usize> {
-    let mut entries: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+fn choice<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, now: Option<usize>, names: &[Label<'_>]) -> Option<usize> {
+    let mut entries = names.to_vec();
     let shown = now.unwrap_or_else(|| {
-        entries.push(SEVERAL.to_owned());
+        entries.push(SEVERAL.into());
         names.len()
     });
     let width = ui.available_width().max(size::control());
-    pick(ui, unsorted(name), shown, &all_unsorted(&entries), width).filter(|at| *at < names.len() && Some(*at) != now)
+    pick(ui, name, shown, &entries, width).filter(|at| *at < names.len() && Some(*at) != now)
 }

@@ -9,7 +9,7 @@ use egui::{Align2, FontId, Rect, ScrollArea, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, words_in};
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::state::Direction;
-use glyphcraft_kit::{Cx, Label, Look, Part, Ui, Value, gap, json, message, own, plain, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Ui, Value, count, gap, json, message, ours, own, plain, size, t, way};
 use glyphcraft_widgets::blocks::{Tabs, line};
 use glyphcraft_widgets::fields::{Combo, Cursor, Line, SEVERAL, SEVERAL_SHORT, page_height};
 use glyphcraft_widgets::{Asked, Entered, Keyed, acting};
@@ -136,7 +136,7 @@ impl Part for GlyphInfo {
         let names = acting::chosen(cx);
         if names.is_empty() {
             self.cursor = None;
-            ui.label(egui::RichText::new("No glyph selected").color(Look::of(ui).quiet));
+            ui.label(egui::RichText::new(t("No glyph selected")).color(Look::of(ui).quiet));
             return;
         }
         ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| self.glyphs(ui, cx, font, &names));
@@ -274,8 +274,12 @@ impl GlyphInfo {
         let Some(code) = first.filter(|_| self.named) else { return };
         let question = json!({"unicode": code});
         if let Some(answer) = self.name.get(ui, here.cx, "glyphData.lookup", &question).filter(|answer| *answer.asked == question) {
-            let words = |key: &str| answer[key]["value"].as_str();
-            let parts: Vec<&str> = ["description", "category", "subCategory"].into_iter().filter_map(words).collect();
+            let words = |key: &str| {
+                let words = answer[key]["value"].as_str()?;
+                // Unicode's name of the character is the same in every language.
+                Some(if key == "description" { words.to_owned() } else { ours(words).shown().to_owned() })
+            };
+            let parts: Vec<String> = ["description", "category", "subCategory"].into_iter().filter_map(words).collect();
             let text = if parts.is_empty() { "No name known".to_owned() } else { parts.join(" · ") };
             message::under(ui, sign_wide(), &text, look.quiet);
         }
@@ -310,7 +314,7 @@ fn head(ui: &mut Ui, cx: &Cx<'_>, names: &[String], finds: Option<bool>) -> bool
     let letters = Letters::of(cx, &shown, master);
     let words = match names {
         [name] => name.clone(),
-        _ => format!("{} glyphs", names.len()),
+        _ => count!(names.len(), "{n} glyph", "{n} glyphs").shown().to_owned(),
     };
     Head { finds, wide: letters.paper(), ..Head::new(&words) }.show(ui, |ui, paper| letters.paint(ui, cx, paper, Look::of(ui).ink))
 }
@@ -333,19 +337,22 @@ fn note(ui: &mut Ui, here: &Here<'_, '_>) {
     here.refused(ui, "glyph.setNote");
 }
 
-/// A field with a menu for a value the app has one of its own for. `Some(None)` when it was emptied.
-fn menu(ui: &mut Ui, name: &'static str, known: &Known, usual: &[&str], width: f32) -> Option<Option<String>> {
-    let usual: Vec<String> = usual.iter().map(|words| (*words).to_owned()).collect();
+/// A field with a menu for a value the app has one of its own for. `Some(None)` when it was emptied. The `usual` values show in the
+/// language of the window and are given back in English; another one a person typed stays as it was typed.
+fn menu(ui: &mut Ui, name: &'static str, known: &Known, usual: &[&'static str], width: f32) -> Option<Option<String>> {
+    let names: Vec<String> = usual.iter().map(|&words| t(words).to_owned()).collect();
     let gray: Label<'_> = match (known.mixed, known.text.is_empty()) {
-        (true, _) if width < MENU + wide(ui, SEVERAL) => SEVERAL_SHORT.into(),
+        (true, _) if width < MENU + wide(ui, t(SEVERAL)) => SEVERAL_SHORT.into(),
         (true, _) => SEVERAL.into(),
         (false, true) => "None".into(),
-        (false, false) => own(&known.text),
+        (false, false) => ours(&known.text),
     };
     let own = if known.own && !known.mixed { known.text.as_str() } else { "" };
-    let entered = Combo::new(name, Some(own), &usual).gray(gray).show(ui, width)?;
+    let shown = usual.iter().zip(&names).find(|(words, _)| **words == own).map_or(own, |(_, name)| name.as_str());
+    let entered = Combo::new(name, Some(shown), &names).gray(gray).show(ui, width)?;
     let entered = entered.trim();
-    (entered != own).then(|| (!entered.is_empty()).then(|| entered.to_owned()))
+    let english = names.iter().zip(usual).find(|(name, _)| *name == entered).map_or(entered, |(_, words)| *words);
+    (entered != shown).then(|| (!english.is_empty()).then(|| english.to_owned()))
 }
 
 fn wide(ui: &Ui, words: &str) -> f32 {
@@ -387,7 +394,10 @@ fn category(ui: &mut Ui, here: &Here<'_, '_>) {
     let own = main.own || sub.own;
     row(ui, "panel-glyphs", "Category", |ui| {
         let room = ui.available_width() - arrow(own) - GAP;
-        let needs = |known: &Known| MENU + if known.mixed { wide(ui, SEVERAL_SHORT) } else { wide(ui, &known.text).max(wide(ui, "None")) };
+        let needs = |known: &Known| {
+            let words = if known.mixed { wide(ui, t(SEVERAL_SHORT)) } else { wide(ui, &ours(&known.text)).max(wide(ui, t("None"))) };
+            MENU + words
+        };
         let half = room / 2.0;
         let first =
             if needs(&sub) > half { (room - needs(&sub)).max(needs(&main).min(half)) } else { half.max(needs(&main).min(room - needs(&sub))) };
@@ -428,7 +438,9 @@ fn case_and_direction(ui: &mut Ui, here: &Here<'_, '_>) {
         let rest = each * DIRECTIONS.len() as f32 + 4.0 + if direction.own { size::control() } else { 0.0 };
         ui.add_space((ui.available_width() - rest).max(0.0));
         let tabs = Tabs::new("Direction", &DIRECTION_NAMES, place(&DIRECTIONS, &direction, None)).icons(&DIRECTION_ICONS);
-        if let Some(value) = tabs.each(each).derived(!direction.own).show(ui).and_then(|at| DIRECTIONS.get(at)) {
+        let tabs = tabs.each(each).derived(!direction.own);
+        // Left to right stands at the left: the icons are arrows to these sides.
+        if let Some(value) = way::as_it_is(|| tabs.show(ui)).and_then(|at| DIRECTIONS.get(at)) {
             here.set("glyph.setDirection", json!({"direction": value}));
         }
         if takes_back(ui, "direction", direction.own) {
@@ -446,7 +458,7 @@ fn letter(ui: &Ui, at: usize, place: Rect, ink: egui::Color32) {
         4 => ("a", 11.0, 4.0),
         _ => ("–", 14.0, 0.0),
     };
-    words_in(ui, place.translate(vec2(0.0, -up)), words, FontId::proportional(high), ink, Align2::CENTER_CENTER);
+    words_in(ui, place.translate(vec2(0.0, -up)), own(words), FontId::proportional(high), ink, Align2::CENTER_CENTER);
 }
 
 /// A name the app makes from the glyph's own.

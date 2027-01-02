@@ -9,6 +9,7 @@ use glyphcraft_kit::engine::model::backgrounds::{BACKGROUND_NAME, KEPT, SHAPE_NA
 use glyphcraft_kit::engine::model::corner::is_corner;
 use glyphcraft_kit::engine::model::fc_keys::CONTOUR_NAME;
 use glyphcraft_kit::engine::model::{Adjustment, AdjustmentKind, Family, Hint, Image, Layer, LayerSide, Path, Shape};
+use glyphcraft_kit::{Label, fill, own};
 use glyphcraft_widgets::adjustments;
 use glyphcraft_widgets::fields::trimmed;
 
@@ -103,10 +104,10 @@ pub(super) struct Line<'a> {
     pub open: Option<bool>,
     /// Never in the exported font, like all that is in it.
     pub apart: bool,
-    pub text: String,
+    pub text: Label<'static>,
     pub face: Face,
     /// What stands small at the right: a number or a range.
-    pub note: String,
+    pub note: Label<'static>,
 }
 
 impl Line<'_> {
@@ -137,6 +138,10 @@ impl Default for Filter {
     fn default() -> Filter {
         Filter { shapes: true, anchors: true, apart: true, this_master: false, no_empty: false }
     }
+}
+
+fn no_words() -> Label<'static> {
+    own("")
 }
 
 /// The rows from the top.
@@ -175,17 +180,18 @@ impl<'a> Tree<'_, 'a> {
         if sets.is_empty() {
             return self.normal(0);
         }
-        let own: Vec<&Layer> = self.here.glyph.layers.iter().filter(|layer| range_of(self.here, layer).is_empty()).collect();
+        let normal: Vec<&Layer> = self.here.glyph.layers.iter().filter(|layer| range_of(self.here, layer).is_empty()).collect();
         // The normal shape holds all that has no range, the versions too.
-        let within = own.iter().any(|layer| layer.id == self.here.open && !layer.is_for_all_masters());
-        let name = shape_name(own.iter().filter(|layer| layer.is_master_layer())).unwrap_or_else(|| "A".to_owned());
-        if self.head(Key::Set(String::new()), What::Set(own), 0, within, name, String::new()) {
+        let within = normal.iter().any(|layer| layer.id == self.here.open && !layer.is_for_all_masters());
+        let name = shape_name(normal.iter().filter(|layer| layer.is_master_layer())).unwrap_or_else(|| "A".to_owned());
+        if self.head(Key::Set(String::new()), What::Set(normal), 0, within, own(name), no_words()) {
             self.normal(1);
         }
         for (at, (range, layers)) in sets.into_iter().enumerate() {
             let within = layers.iter().any(|layer| layer.id == self.here.open);
             let name = shape_name(layers.iter()).unwrap_or_else(|| letter(at.saturating_add(1)));
-            if self.head(Key::Set(range.clone()), What::Set(layers.clone()), 0, within, name, range) {
+            let note = layers.first().map_or_else(no_words, |layer| range_shown(self.here, layer));
+            if self.head(Key::Set(range), What::Set(layers.clone()), 0, within, own(name), note) {
                 self.alternate(&layers);
             }
         }
@@ -210,8 +216,8 @@ impl<'a> Tree<'_, 'a> {
     /// The axes of a glyph that is used as a component, each with its range.
     fn axes(&mut self) {
         for part in &self.here.glyph.info.parts {
-            let (key, note) = (Key::Axis(part.name.clone()), format!("{} – {}", part.bottom_value, part.top_value));
-            let text = part.name.clone();
+            let (key, note) = (Key::Axis(part.name.clone()), own(format!("{} – {}", part.bottom_value, part.top_value)));
+            let text = own(part.name.clone());
             self.lines.push(Line { key, what: What::Axis, depth: 0, open: None, apart: false, text, face: Face::Plain, note });
         }
     }
@@ -227,7 +233,7 @@ impl<'a> Tree<'_, 'a> {
     }
 
     /// Puts the row of an alternate shape in and tells whether it is open.
-    fn head(&mut self, key: Key, what: What<'a>, depth: u8, within: bool, text: String, note: String) -> bool {
+    fn head(&mut self, key: Key, what: What<'a>, depth: u8, within: bool, text: Label<'static>, note: Label<'static>) -> bool {
         let open = self.is_open(&key, within);
         self.lines.push(Line { key, what, depth, open: Some(open), apart: false, text, face: Face::Plain, note });
         open
@@ -274,7 +280,7 @@ impl<'a> Tree<'_, 'a> {
             self.between(&between, &master.id, false, 1);
             for layer in layers.iter().filter(|layer| layer.master == master.id && !placed(layer)) {
                 if !self.hides(layer) {
-                    self.drawing(layer, Sort::Alternate, master.name.clone(), 1, false);
+                    self.drawing(layer, Sort::Alternate, own(master.name.clone()), 1, false);
                 }
             }
             self.between(&between, &master.id, true, 1);
@@ -285,7 +291,7 @@ impl<'a> Tree<'_, 'a> {
     fn between(&mut self, layers: &[&'a Layer], master: &str, after: bool, depth: u8) {
         for layer in layers.iter().filter(|layer| layer.master == master) {
             if self.stands_after(layer) == after && !self.hides(layer) {
-                self.drawing(layer, Sort::Between, place_of(self.here, layer), depth, false);
+                self.drawing(layer, Sort::Between, place_shown(self.here, layer), depth, false);
             }
         }
     }
@@ -315,10 +321,10 @@ impl<'a> Tree<'_, 'a> {
         let key = Key::Layer(id.to_owned());
         let at_first = self.here.master == id && layer.is_some_and(|_| self.here.set_is_normal());
         let is_open = self.is_open(&key, at_first);
-        let note = layer.map(|layer| range_of(self.here, layer)).unwrap_or_default();
+        let note = layer.map_or_else(no_words, |layer| range_shown(self.here, layer));
         let head = self.lines.len();
-        let line =
-            Line { key, what: What::Master(id, layer), depth, open: Some(is_open), apart: false, text: name.to_owned(), face: Face::Bold, note };
+        let text = own(name.to_owned());
+        let line = Line { key, what: What::Master(id, layer), depth, open: Some(is_open), apart: false, text, face: Face::Bold, note };
         self.lines.push(line);
         let Some(layer) = layer else { return self.close(head, false) };
         let inside = depth.saturating_add(1);
@@ -329,7 +335,7 @@ impl<'a> Tree<'_, 'a> {
             for other in here.drawings(sort).filter(|other| other.master == id) {
                 more = true;
                 if is_open {
-                    let text = if sort == Sort::Axis { self.here.end_of(other).unwrap_or_default() } else { self.here.name_of(other) };
+                    let text = if sort == Sort::Axis { own(self.here.end_of(other).unwrap_or_default()) } else { self.here.name_of(other) };
                     self.drawing(other, sort, text, inside, false);
                 }
             }
@@ -358,7 +364,7 @@ impl<'a> Tree<'_, 'a> {
                 if is_open {
                     let key = Key::Versions(id.to_owned());
                     let open = self.is_open(&key, versions.iter().any(|version| version.id == self.here.open));
-                    let (text, note) = ("Versions".to_owned(), versions.len().to_string());
+                    let (text, note) = (Label::from("Versions"), own(versions.len().to_string()));
                     self.lines.push(Line { key, what: What::Versions, depth: inside, open: Some(open), apart: true, text, face: Face::Italic, note });
                     for version in versions.into_iter().filter(|_| open) {
                         self.drawing(version, Sort::Version, self.here.name_of(version), inside.saturating_add(1), true);
@@ -376,7 +382,7 @@ impl<'a> Tree<'_, 'a> {
         }
     }
 
-    fn drawing(&mut self, layer: &'a Layer, sort: Sort, text: String, depth: u8, apart: bool) {
+    fn drawing(&mut self, layer: &'a Layer, sort: Sort, text: Label<'static>, depth: u8, apart: bool) {
         let key = Key::Layer(layer.id.clone());
         let is_open = self.is_open(&key, layer.id == self.here.open);
         let face = match sort {
@@ -384,7 +390,7 @@ impl<'a> Tree<'_, 'a> {
             _ if apart => Face::Italic,
             _ => Face::Plain,
         };
-        let note = layer.own_text(KEPT).filter(|_| sort == Sort::Version).and_then(day).unwrap_or_default();
+        let note = (sort == Sort::Version).then(|| day(layer, true)).flatten().unwrap_or_else(no_words);
         let head = self.lines.len();
         self.lines.push(Line { key, what: What::Drawing(layer, sort), depth, open: Some(is_open), apart, text, face, note });
         let inside = depth.saturating_add(1);
@@ -409,7 +415,7 @@ impl<'a> Tree<'_, 'a> {
             let key = Key::Background(layer.id.clone());
             let is_open = self.is_open(&key, current);
             let head = self.lines.len();
-            let text = background_name(layer).to_owned();
+            let text = layer.own_text(BACKGROUND_NAME).map_or_else(|| Label::from(BACKGROUND), |name| own(name.to_owned()));
             self.lines.push(Line {
                 key,
                 what: What::Background(layer),
@@ -418,7 +424,7 @@ impl<'a> Tree<'_, 'a> {
                 apart: true,
                 text,
                 face: Face::Italic,
-                note: String::new(),
+                note: no_words(),
             });
             let has = self.side(layer, true, depth.saturating_add(1), true, is_open);
             self.close(head, has);
@@ -443,7 +449,8 @@ impl<'a> Tree<'_, 'a> {
             return shapes || picture.is_some() || anchors;
         }
         let face = if apart { Face::Italic } else { Face::Plain };
-        let line = |key: Key, what: What<'a>, depth: u8, text: String| Line { key, what, depth, open: None, apart, text, face, note: String::new() };
+        let line =
+            |key: Key, what: What<'a>, depth: u8, text: Label<'static>| Line { key, what, depth, open: None, apart, text, face, note: no_words() };
         if shapes {
             // By the path each of them sits on.
             let mut attached: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -454,16 +461,16 @@ impl<'a> Tree<'_, 'a> {
                 let key = Key::Shape(place.clone(), at);
                 let on_it = attached.remove(&at).unwrap_or_default();
                 let open = (!on_it.is_empty()).then(|| self.is_open(&key, false));
-                self.lines.push(Line { open, ..line(key, What::Shape(shape), depth, name_of(at, shape)) });
+                self.lines.push(Line { open, ..line(key, What::Shape(shape), depth, shape_shown(at, shape)) });
                 for at in on_it.into_iter().filter(|_| open == Some(true)) {
                     let Some(hint) = hints.get(at) else { continue };
-                    self.lines.push(line(Key::Attached(place.clone(), at), What::Attached(hint), depth.saturating_add(1), attached_name(hint)));
+                    self.lines.push(line(Key::Attached(place.clone(), at), What::Attached(hint), depth.saturating_add(1), attached_shown(hint)));
                 }
             }
             // Those whose path is missing still are in the drawing.
             for at in attached.into_values().flatten() {
                 let Some(hint) = hints.get(at) else { continue };
-                self.lines.push(line(Key::Attached(place.clone(), at), What::Attached(hint), depth, attached_name(hint)));
+                self.lines.push(line(Key::Attached(place.clone(), at), What::Attached(hint), depth, attached_shown(hint)));
             }
         }
         if let Some(image) = picture {
@@ -471,27 +478,28 @@ impl<'a> Tree<'_, 'a> {
             let key = Key::Picture(place.clone());
             let open = (!steps.is_empty()).then(|| self.is_open(&key, true));
             // It is never in the font, but what one looks at while drawing: its name stands as that of a shape.
-            let of = |key: Key, what: What<'a>, depth: u8, text: String| Line {
+            let of = |key: Key, what: What<'a>, depth: u8, text: Label<'static>| Line {
                 apart: apart || !layer.exports_image(),
                 face: Face::Plain,
                 ..line(key, what, depth, text)
             };
-            self.lines.push(Line { open, ..of(key, What::Picture(image), depth, stem(&picture_name(image)).to_owned()) });
+            let text = file_of(image).map_or_else(|| Label::from(PICTURE), |file| own(stem(file).to_owned()));
+            self.lines.push(Line { open, ..of(key, What::Picture(image), depth, text) });
             // The last one applied lies on top.
             for (at, one) in steps.into_iter().enumerate().rev().filter(|_| open == Some(true)) {
-                let (key, note) = (Key::Adjustment(place.clone(), one.id), note_of(&one.kind));
-                let text = adjustments::sign(&one.kind).0.to_owned();
+                let (key, note) = (Key::Adjustment(place.clone(), one.id), own(note_of(&one.kind)));
+                let text = Label::from(adjustments::sign(&one.kind).0);
                 self.lines.push(Line { note, ..of(key, What::Adjustment(one, at), depth.saturating_add(1), text) });
             }
         }
         if anchors {
             let key = Key::Anchors(place.clone());
             let open = self.is_open(&key, false);
-            let note = parts.anchors.len().to_string();
-            self.lines.push(Line { open: Some(open), note, ..line(key, What::Anchors, depth, "Anchors".to_owned()) });
+            let note = own(parts.anchors.len().to_string());
+            self.lines.push(Line { open: Some(open), note, ..line(key, What::Anchors, depth, Label::from("Anchors")) });
             for anchor in parts.anchors.iter().take(MOST).filter(|_| open) {
                 let key = Key::Anchor(place.clone(), anchor.name.to_string());
-                self.lines.push(line(key, What::Anchor, depth.saturating_add(1), anchor.name.to_string()));
+                self.lines.push(line(key, What::Anchor, depth.saturating_add(1), own(anchor.name.to_string())));
             }
         }
         shapes || picture.is_some() || anchors
@@ -509,9 +517,13 @@ fn shape_name<'l>(layers: impl Iterator<Item = &'l &'l Layer>) -> Option<String>
     layers.find_map(|layer| layer.own_text(SHAPE_NAME)).map(str::to_owned)
 }
 
-/// The name of the background a drawing holds itself.
+/// What the app calls a background and a picture without a name.
+const BACKGROUND: &str = "Background";
+const PICTURE: &str = "Picture";
+
+/// The name of the background a drawing holds itself, in English where it is the app's.
 pub(super) fn background_name(layer: &Layer) -> &str {
-    layer.own_text(BACKGROUND_NAME).unwrap_or("Background")
+    layer.own_text(BACKGROUND_NAME).unwrap_or(BACKGROUND)
 }
 
 /// The name a person gave a path.
@@ -519,27 +531,32 @@ pub(super) fn path_name(path: &Path) -> Option<&str> {
     path.extra.get(Family::Native, CONTOUR_NAME).and_then(|name| name.as_str()).filter(|name| !name.trim().is_empty())
 }
 
-/// The day of a date such as `2026-10-08 12:00:00 +0000`: `8 Oct 2026`.
-fn day(date: &str) -> Option<String> {
+/// The day a version was kept, whose date reads `2026-10-08 12:00:00 +0000`: `8 Oct 2026`, or `8 Oct` without the year.
+pub(super) fn day(layer: &Layer, with_year: bool) -> Option<Label<'static>> {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let mut parts = date.split(' ').next()?.split('-');
+    let mut parts = layer.own_text(KEPT)?.split(' ').next()?.split('-');
     let (year, month, day) = (parts.next()?.parse::<u16>().ok()?, parts.next()?.parse::<usize>().ok()?, parts.next()?.parse::<u8>().ok()?);
-    Some(format!("{day} {} {year}", MONTHS.get(month.checked_sub(1)?)?))
+    let month = Label::from(*MONTHS.get(month.checked_sub(1)?)?);
+    let (day, year) = (day.to_string(), year.to_string());
+    Some(if with_year { fill!("{day} {month} {year}", day, month, year) } else { fill!("{day} {month}", day, month) })
 }
 
-pub(crate) fn name_of(at: usize, shape: &Shape) -> String {
+/// The name of a shape.
+pub(crate) fn shape_shown(at: usize, shape: &Shape) -> Label<'static> {
     match shape {
-        Shape::Path(path) => path_name(path).map_or_else(|| format!("Path {}", at.saturating_add(1)), str::to_owned),
-        Shape::Component(part) => part.glyph.to_string(),
-        Shape::Image(image) => picture_name(image),
-        Shape::Raw(_) => "Other Shape".to_owned(),
+        Shape::Path(path) => {
+            let number = at.saturating_add(1).to_string();
+            path_name(path).map_or_else(|| fill!("Path {number}", number), |name| own(name.to_owned()))
+        }
+        Shape::Component(part) => own(part.glyph.to_string()),
+        Shape::Image(image) => file_of(image).map_or_else(|| Label::from(PICTURE), |file| own(file.to_owned())),
+        Shape::Raw(_) => Label::from("Other Shape"),
     }
 }
 
 /// The name of the picture's file.
-fn picture_name(image: &Image) -> String {
-    let file = image.path.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).filter(|name| !name.is_empty());
-    file.unwrap_or("Picture").to_owned()
+fn file_of(image: &Image) -> Option<&str> {
+    image.path.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).filter(|name| !name.is_empty())
 }
 
 /// A file name without its ending.
@@ -556,7 +573,8 @@ fn note_of(kind: &AdjustmentKind) -> String {
     }
 }
 
-pub(crate) fn attached_name(hint: &Hint) -> String {
+/// The name of what is attached to a path.
+pub(crate) fn attached_shown(hint: &Hint) -> Label<'static> {
     let part = hint.value.as_dict().and_then(|entries| entries.get("name")).and_then(|name| name.as_str()).filter(|name| !name.is_empty());
     let kind = if is_corner(hint) {
         "Corner Component"
@@ -569,35 +587,59 @@ pub(crate) fn attached_name(hint: &Hint) -> String {
     } else {
         "Component"
     };
-    part.unwrap_or(kind).to_owned()
+    part.map_or_else(|| Label::from(kind), |name| own(name.to_owned()))
 }
 
-/// Where a drawing is used, such as `Weight 700+`; empty for one without a range.
+/// Where a drawing is used, such as `Weight 700+`; empty for one without a range. In English: rows are known by it.
 pub(super) fn range_of(here: &Here<'_>, layer: &Layer) -> String {
+    range_in(here, layer, |words| words.english().to_owned())
+}
+
+fn range_shown(here: &Here<'_>, layer: &Layer) -> Label<'static> {
+    own(range_in(here, layer, |words| words.shown().to_owned()))
+}
+
+/// The name of an axis, by its place. A font can have lost one that a drawing still has a number for.
+fn axis_in(here: &Here<'_>, at: usize, read: impl Fn(&Label<'_>) -> String) -> String {
+    here.font.axes.get(at).map_or_else(|| read(&Label::from("Axis")), |axis| axis.name.to_string())
+}
+
+/// [`range_of`] in the language that `read` takes of a text.
+fn range_in(here: &Here<'_>, layer: &Layer, read: impl Fn(&Label<'_>) -> String) -> String {
     let rules = layer.info.attrs.axis_rules.in_order(&here.font.axes);
     let ranges = rules.iter().enumerate().filter_map(|(at, rule)| {
-        let axis = here.font.axes.get(at).map_or("Axis", |axis| axis.name.as_str());
+        let axis = axis_in(here, at, &read);
         match (rule.min, rule.max) {
             (Some(from), Some(to)) => Some(format!("{axis} {from}–{to}")),
             (Some(from), None) => Some(format!("{axis} {from}+")),
-            (None, Some(to)) => Some(format!("{axis} up to {to}")),
+            (None, Some(to)) => Some(read(&fill!("{axis} up to {to}", axis, to))),
             (None, None) => None,
         }
     });
     let ranges = ranges.collect::<Vec<_>>().join(", ");
     // A drawing with an open range everywhere still belongs to a shape of its own.
-    if ranges.is_empty() && !rules.is_empty() && !layer.is_master_layer() { "Everywhere".to_owned() } else { ranges }
+    if ranges.is_empty() && !rules.is_empty() && !layer.is_master_layer() { read(&Label::from("Everywhere")) } else { ranges }
 }
 
 /// The place of a drawing between masters, such as `Weight 600`: the axes on which it differs from its master.
+/// In English.
 pub(super) fn place_of(here: &Here<'_>, layer: &Layer) -> String {
+    place_in(here, layer, |words| words.english().to_owned())
+}
+
+fn place_shown(here: &Here<'_>, layer: &Layer) -> Label<'static> {
+    own(place_in(here, layer, |words| words.shown().to_owned()))
+}
+
+/// [`place_of`] in the language that `read` takes of a text.
+fn place_in(here: &Here<'_>, layer: &Layer, read: impl Fn(&Label<'_>) -> String) -> String {
     let own = here.font.masters.iter().find(|master| master.id == layer.master).map(|master| master.location.in_order(&here.font.axes));
     let coordinates = layer.info.attrs.coordinates.in_order(&here.font.axes);
     let on = |every: bool| {
         let places = coordinates.iter().enumerate().filter_map(|(at, value)| {
             let value = (*value)?;
             let same = own.as_ref().and_then(|own| own.get(at)).is_some_and(|own| (own - value).abs() < 1e-6);
-            (every || !same).then(|| format!("{} {value}", here.font.axes.get(at).map_or("Axis", |axis| axis.name.as_str())))
+            (every || !same).then(|| format!("{} {value}", axis_in(here, at, &read)))
         });
         places.collect::<Vec<_>>().join(", ")
     };
@@ -605,11 +647,14 @@ pub(super) fn place_of(here: &Here<'_>, layer: &Layer) -> String {
 }
 
 /// What a color drawing or a version is called.
-pub(super) fn drawing_name(row: Option<&LayerRow>, layer: &Layer) -> String {
+pub(super) fn drawing_name(row: Option<&LayerRow>, layer: &Layer) -> Label<'static> {
     match row.and_then(|row| row.color.as_ref()) {
-        Some(ColorEntry::Full { .. }) => "Color".to_owned(),
-        Some(ColorEntry::Svg { .. }) => "SVG".to_owned(),
-        Some(ColorEntry::Palette { label, .. } | ColorEntry::IColor { label, .. }) => label.clone(),
-        None => layer.info.name.clone().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "No Name".to_owned()),
+        Some(ColorEntry::Full { .. }) => Label::from("Color"),
+        Some(ColorEntry::Svg { .. }) => own("SVG"),
+        Some(ColorEntry::Palette { current: Some(number), .. }) => fill!("Color {number}", number = number.to_string()),
+        // The color of the text.
+        Some(ColorEntry::Palette { current: None, .. }) => Label::from("Color *"),
+        Some(ColorEntry::IColor { label, .. }) => own(label.clone()),
+        None => layer.info.name.clone().filter(|name| !name.trim().is_empty()).map_or_else(|| Label::from("No Name"), own),
     }
 }

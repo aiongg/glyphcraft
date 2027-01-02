@@ -1,9 +1,9 @@
 //! What Glyph Info and Properties are made of: a head with a picture on paper and the name of what the panel is about, and rows
 //! with an icon in place of a label.
 
-use egui::{Align, Layout, Rect, Sense, StrokeKind, pos2, vec2};
+use egui::{Align, Rect, Sense, StrokeKind, pos2, vec2};
 use glyphcraft_kit::controls::{Face, icon_toggle, words_as};
-use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Ui, Way, gap, icons, own, size, way};
 
 /// The side of the picture's paper.
 pub const HIGH: f32 = 34.0;
@@ -17,11 +17,12 @@ pub const NUMBER: f32 = 62.0;
 
 /// The head: `paint` fills the paper, `wide` points of it.
 pub struct Head<'a> {
+    /// As it shows.
     pub name: &'a str,
     pub wide: f32,
     /// It is never in the exported font: its name is in italics and has the color of such things.
     pub apart: bool,
-    /// The magnifying glass at the right, and whether it is on.
+    /// The magnifying glass at the end, and whether it is on.
     pub finds: Option<bool>,
 }
 
@@ -33,7 +34,7 @@ impl<'a> Head<'a> {
     /// `true` when the magnifying glass was pressed.
     pub fn show(self, ui: &mut Ui, paint: impl FnOnce(&Ui, Rect)) -> bool {
         let look = Look::of(ui);
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), HIGH), Layout::left_to_right(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), HIGH), way::from_start(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = gap::s();
             let (paper, _) = ui.allocate_exact_size(vec2(self.wide.max(HIGH), HIGH), Sense::hover());
             ui.painter().rect(paper, size::RADIUS, look.paper, egui::Stroke::new(1.0, look.edge), StrokeKind::Inside);
@@ -41,7 +42,7 @@ impl<'a> Head<'a> {
             let button = if self.finds.is_some() { size::control() + gap::s() } else { 0.0 };
             let (place, response) = ui.allocate_exact_size(vec2((ui.available_width() - button).max(1.0), size::control()), Sense::hover());
             let (face, color) = if self.apart { (Face::Italic, look.apart) } else { (Face::Plain, look.text) };
-            words_as(ui, place, unsorted(self.name), face, color);
+            words_as(ui, place, own(self.name), face, color);
             response.on_hover_text(self.name);
             self.finds.is_some_and(|on| icon_toggle(ui, "search", "Similar Glyphs", on))
         })
@@ -91,12 +92,12 @@ impl<'a> Letters<'a> {
 }
 
 /// A row one control high with `icon` before it; `name` is the icon's tip. Where `add` begins, `ui.min_rect()` is the icon.
-pub fn row<R>(ui: &mut Ui, icon: &str, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn row<'l, R>(ui: &mut Ui, icon: &str, name: impl Into<Label<'l>>, add: impl FnOnce(&mut Ui) -> R) -> R {
     tall_row(ui, icon, name, size::control(), add)
 }
 
 /// A row `height` high; its icon stands beside the first line.
-pub fn tall_row<R>(ui: &mut Ui, icon: &str, name: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn tall_row<'l, R>(ui: &mut Ui, icon: &str, name: impl Into<Label<'l>>, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     plain_row(ui, height, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         sign(ui, icon, name, sign_wide());
@@ -108,7 +109,7 @@ pub fn tall_row<R>(ui: &mut Ui, icon: &str, name: &str, height: f32, add: impl F
 /// A row without an icon before it.
 pub fn plain_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let align = if height > size::control() { Align::Min } else { Align::Center };
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(align), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), height), way::from_start(align), |ui| {
         ui.set_min_height(height);
         ui.spacing_mut().item_spacing.x = GAP;
         add(ui)
@@ -116,10 +117,20 @@ pub fn plain_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) ->
     .inner
 }
 
-/// An icon that stands for a name, at the left of `wide` points, and its place.
-pub fn sign(ui: &mut Ui, icon: &str, name: &str, wide: f32) -> Rect {
+/// Things whose left and right are those of the drawing, in the order to add them to a row: the first stands left of the others in
+/// every language.
+pub fn from_left<T, const N: usize>(mut things: [T; N]) -> [T; N] {
+    if way::from_right() {
+        things.reverse();
+    }
+    things
+}
+
+/// An icon that stands for a name, at the start of `wide` points, and its place.
+pub fn sign<'l>(ui: &mut Ui, icon: &str, name: impl Into<Label<'l>>, wide: f32) -> Rect {
     let (place, response) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
-    icons::paint(ui.painter(), pos2(place.left() + size::ICON / 2.0, place.center().y), icon, size::ICON, Look::of(ui).icon);
-    response.on_hover_text(name);
+    let at = Way::of(place).pos(pos2(place.left() + size::ICON / 2.0, place.center().y));
+    icons::paint(ui.painter(), at, icon, size::ICON, Look::of(ui).icon);
+    response.on_hover_text(name.into().shown());
     place
 }

@@ -10,20 +10,20 @@ use glyphcraft_kit::engine::model::{Hint, Image, Layer, Shape};
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::pointed::{self, Pointed};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Cx, Look, Ui, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Ui, Way, fill, gap, icons, json, own, size, t, told};
 use glyphcraft_widgets::adjustments;
 use glyphcraft_widgets::scans::Have;
 
 use super::editor::Editor;
 use super::matching;
-use super::tree::{Key, Line, Place, Sort, What, lines};
+use super::tree::{Key, Line, Place, Sort, What, day, lines};
 use super::{Here, Layers, act, foot, menus, swatch};
 use crate::picture;
 
 pub(super) const ROW: f32 = picture::ROW;
 /// The width of the columns of the eye and the lock.
 const COLUMN: f32 = 22.0;
-/// How far a row stands to the right of the one it is in.
+/// How far a row stands in from the one it is in.
 const INDENT: f32 = 12.0;
 const ARROW: f32 = 14.0;
 /// The square that stands for the selection.
@@ -68,16 +68,16 @@ enum Landing {
 fn way_out(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>) {
     let Some(tab) = cx.tab().filter(|tab| !tab.inside().is_empty() || tab.alone().is_some()) else { return };
     let glyph = &here.glyph.name;
-    let words = tab.alone().map_or_else(|| glyph.to_string(), |alone| format!("{glyph} › {}", alone.name));
+    let words = own(tab.alone().map_or_else(|| glyph.to_string(), |alone| format!("{glyph} › {}", told(&alone.name))));
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(ROW)), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Leave {words}")));
-    let look = Look::of(ui);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fill!("Leave {words}", words).shown()));
+    let (look, way) = (Look::of(ui), Way::of(rect));
     ui.painter().rect_filled(rect, 0.0, if response.hovered() { look.hover } else { look.band });
     let arrow = pos2(rect.left() + gap::s() + size::ICON / 2.0, rect.center().y);
-    icons::paint(ui.painter(), arrow, "move-left", size::ICON, look.icon);
-    words_as(ui, rect.with_min_x(arrow.x + size::ICON / 2.0), unsorted(&words), Face::Bold, look.text);
+    icons::paint(ui.painter(), way.pos(arrow), "move-left", size::ICON, look.icon);
+    words_as(ui, way.rect(rect.with_min_x(arrow.x + size::ICON / 2.0)), &words, Face::Bold, look.text);
     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
-    if response.on_hover_text("Back (Esc)").clicked() {
+    if response.on_hover_text(t("Back (Esc)")).clicked() {
         cx.change_tab(|tab| {
             tab.go_out();
         });
@@ -90,7 +90,7 @@ pub(super) fn masters_only(ui: &mut Ui, cx: &Cx<'_>) {
     for master in font.masters.iter() {
         let chosen = cx.master() == Some(&master.id);
         let (rect, response) = list_row(ui, &master.id, chosen, size::row(ROW));
-        words_as(ui, rect, unsorted(&master.name), Face::Bold, Look::of(ui).text);
+        words_as(ui, rect, own(&master.name), Face::Bold, Look::of(ui).text);
         if response.clicked() {
             let id = master.id.clone();
             cx.desk(move |desk, stand| desk.show_letter_master(stand, &id));
@@ -136,7 +136,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         {
             under = Some(Pointed { glyph: here.glyph.name.to_string(), layer: place.layer.clone(), side: place.side(), shape: *shape });
         }
-        let row = Row { cx, here, line, lines: &lines, rect, chosen: chosen(cx, here, line, panel.picked.as_ref()) };
+        let row = Row { cx, here, line, lines: &lines, rect, way: Way::of(rect), chosen: chosen(cx, here, line, panel.picked.as_ref()) };
         let wrong = reasons.get(&line.key);
         if row.chosen
             && let Some(wrong) = wrong
@@ -151,6 +151,9 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
     }
     pointed::set(ui.ctx(), under);
     let bottom = top + size::row(ROW) * lines.len() as f32;
+    let way = Way::of(Rect::from_x_y_ranges(left..=left + width, top..=bottom));
+    // The rows without the columns of the eye and the lock.
+    let tree = way.rect(Rect::from_x_y_ranges(left + COLUMN * 2.0..=left + width, top..=bottom)).x_range();
     let held = match &panel.held {
         Some(Held::Background(from)) => Some(act::carries(here, from, None, ui.input(|input| input.modifiers.alt))),
         _ => None,
@@ -158,7 +161,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
     // Where a background goes behind all masters: under the rows, and in a list that scrolls at the foot of what is seen.
     let strip = held.filter(|carries| *carries).map(|_| {
         let top = bottom.min(ui.clip_rect().bottom() - size::row(ROW));
-        Rect::from_x_y_ranges(left + COLUMN * 2.0..=left + width, top..=top + size::row(ROW))
+        Rect::from_x_y_ranges(tree, top..=top + size::row(ROW))
     });
     // Room below the rows: to drop on, to right-click, and to scroll the last row out from under the bar of All Masters.
     let high = (ui.clip_rect().bottom() - ui.cursor().top()).max(2.0 * size::row(ROW));
@@ -192,10 +195,10 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
         ui.painter().rect_filled(strip, 0.0, look.paper);
         ui.painter().rect_stroke(strip, 0.0, Stroke::new(if lit { 2.0 } else { 1.0 }, if lit { look.hold } else { look.line }), StrokeKind::Inside);
         let words = if lit { look.text } else { look.quiet };
-        ui.painter().text(strip.center(), egui::Align2::CENTER_CENTER, "All Masters", egui::FontId::proportional(size::SMALL), words);
+        ui.painter().text(strip.center(), egui::Align2::CENTER_CENTER, t("All Masters"), egui::FontId::proportional(size::SMALL), words);
     }
     for column in 1..=2_u8 {
-        let x = left + COLUMN * f32::from(column) - 0.5;
+        let x = way.x(left + COLUMN * f32::from(column) - 0.5);
         ui.painter().vline(x, top..=bottom, Stroke::new(1.0, Look::of(ui).line));
     }
     if panel.reason != reason {
@@ -205,7 +208,7 @@ pub(super) fn show(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>
     if let Some(line) = toggled.and_then(|at| lines.get(at)) {
         panel.touched.entry(panel.glyph.clone()).or_default().insert(line.key.clone(), line.open != Some(true));
     }
-    drag(panel, ui, cx, here, landing, egui::Rangef::new(left + COLUMN * 2.0, left + width));
+    drag(panel, ui, cx, here, landing, tree);
     if panel.sweep.is_some() && !ui.input(|input| input.pointer.primary_down()) && fresh(ui) {
         if let Some(sweep) = panel.sweep.take() {
             let swept: Vec<&Line<'_>> = lines.iter().filter(|line| sweep.keys.contains(&line.key)).collect();
@@ -269,7 +272,7 @@ pub(super) fn nodes(what: &What<'_>) -> usize {
     }
 }
 
-/// What stands at the right of a row.
+/// What stands at the end of a row.
 struct At<'a> {
     wrong: Option<&'a str>,
     /// The square of the selection, with what it drags.
@@ -277,23 +280,25 @@ struct At<'a> {
     colors: bool,
 }
 
+/// Places in a row are counted from the left, and `way` turns them where they are drawn or pressed.
 struct Row<'r, 'a> {
     cx: &'r Cx<'r>,
     here: &'r Here<'a>,
     line: &'r Line<'a>,
     lines: &'r [Line<'a>],
     rect: Rect,
+    way: Way,
     chosen: bool,
 }
 
 impl Row<'_, '_> {
     /// Draws the row; tells whether its arrow was clicked.
     fn show(&self, panel: &mut Layers, ui: &mut Ui, wrong: Option<&str>, selected: &[usize]) -> bool {
-        let (line, rect) = (self.line, self.rect);
+        let (line, rect, way) = (self.line, self.rect, self.way);
         let look = Look::of(ui);
         let id = ui.scope_id().with(&line.key);
-        let body = ui.interact(rect.with_min_x(rect.left() + COLUMN * 2.0), id, Sense::click_and_drag());
-        body.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.chosen, &line.text));
+        let body = ui.interact(way.rect(rect.with_min_x(rect.left() + COLUMN * 2.0)), id, Sense::click_and_drag());
+        body.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.chosen, line.text.shown()));
         if self.chosen {
             ui.painter().rect_filled(rect, 0.0, look.chosen);
         } else {
@@ -305,11 +310,12 @@ impl Row<'_, '_> {
             }
         }
         let column = Rect::from_min_size(rect.min, vec2(COLUMN, size::row(ROW)));
-        self.column(panel, ui, column, false, false);
+        let (eyes, locks) = (way.rect(column), way.rect(column.translate(vec2(COLUMN, 0.0))));
+        self.column(panel, ui, eyes, false, false);
         let has = self.holds(selected);
         let colored = !swatch::of(self.cx, self.here, line, look.ink).is_empty();
         let marked = matches!(line.what, What::Master(_, Some(_))) && (wrong.is_some() || has || colored);
-        let signs = self.column(panel, ui, column.translate(vec2(COLUMN, 0.0)), true, marked);
+        let signs = self.column(panel, ui, locks, true, marked);
 
         let quiet = matches!(line.what, What::Master(_, None)) || self.hidden();
         let ink = if quiet {
@@ -322,9 +328,9 @@ impl Row<'_, '_> {
         let mut left = rect.left() + COLUMN * 2.0 + gap::xs() + INDENT * f32::from(line.depth);
         let mut toggled = false;
         if let Some(open) = line.open {
-            let arrow = Rect::from_min_size(pos2(left, rect.top()), vec2(ARROW, size::row(ROW)));
+            let arrow = way.rect(Rect::from_min_size(pos2(left, rect.top()), vec2(ARROW, size::row(ROW))));
             let press = ui.interact(arrow, id.with("arrow"), Sense::click());
-            press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if open { "Close" } else { "Open" }));
+            press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t(if open { "Close" } else { "Open" })));
             icons::paint(ui.painter(), arrow.center(), if open { "chevron-down" } else { "chevron-right" }, 12.0, look.quiet);
             toggled = press.clicked() && fresh(ui);
         }
@@ -337,7 +343,7 @@ impl Row<'_, '_> {
         // a master that has the other two as well stay at the right.
         let colors_move = signs && !(wrong.is_some() && has);
         if signs {
-            self.signs(panel, ui, id, column.translate(vec2(COLUMN, 0.0)), wrong, has.then_some(selected), colors_move);
+            self.signs(panel, ui, id, locks, wrong, has.then_some(selected), colors_move);
         }
         let at_right = At { wrong: wrong.filter(|_| !signs), selected: has.then_some(selected).filter(|_| !signs), colors: !colors_move };
         let right = self.right(panel, ui, id, left, &at_right);
@@ -360,12 +366,18 @@ impl Row<'_, '_> {
         matches!(self.line.what, What::Picture(_) | What::Adjustment(..))
     }
 
+    /// Where a small picture stands that begins at `left`, on the screen, and where the next thing begins.
+    fn picture(&self, left: f32) -> (Rect, f32) {
+        let square = picture::place(self.rect.with_min_x(left));
+        (self.way.rect(square), square.right() + gap::s())
+    }
+
     /// The mask of the picture, white on black; gives where the name begins. A click opens it, with ⇧ it is hidden.
     fn mask(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, left: f32, image: &Image) -> f32 {
         let (Some(mask), Some(place)) = (&image.mask, self.line.place()) else { return left };
         let Some(layer) = self.here.layer(&place.layer) else { return left };
         let look = Look::of(ui);
-        let square = picture::place(self.rect.with_min_x(left));
+        let (square, next) = self.picture(left);
         picture::paint_mask(ui, square, self.here.font, layer, image, look.edge);
         if mask.hidden {
             let (cross, line) = (square.shrink(3.0), Stroke::new(2.0, look.bad));
@@ -385,7 +397,7 @@ impl Row<'_, '_> {
             ui.data_mut(|data| data.insert_temp(down, press.is_pointer_button_down_on()));
         }
         let let_go = was_down && ui.input(|input| input.pointer.primary_released()) && press.contains_pointer();
-        press.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, "Mask"));
+        press.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, t("Mask")));
         if (press.clicked() || let_go) && fresh(ui) {
             if ui.input(|input| input.modifiers.shift) {
                 self.cx.run("image.setMask", act::at(self.here, &place, json!({"hidden": !mask.hidden})));
@@ -395,8 +407,8 @@ impl Row<'_, '_> {
                 adjustments::open_mask(self.cx, act::picture_at(self.here, &place));
             }
         }
-        press.on_hover_text(if mask.hidden { "Mask (⇧ click: show)" } else { "Mask (⇧ click: hide)" });
-        square.right() + gap::s()
+        press.on_hover_text(t(if mask.hidden { "Mask (⇧ click: show)" } else { "Mask (⇧ click: hide)" }));
+        next
     }
 
     /// The eye or the lock of the row.
@@ -415,7 +427,7 @@ impl Row<'_, '_> {
             if !lock && matches!(line.what, What::Anchors) && under.is_some_and(|id| line.place() == Some(Place::front(id))) {
                 icons::paint(ui.painter(), cell.center(), "eye", size::ICON, look.pale);
                 let over = ui.interact(cell, ui.scope_id().with((&line.key, lock)), Sense::hover());
-                over.on_hover_text("Anchors aren't drawn while a background is edited");
+                over.on_hover_text(t("Anchors aren't drawn while a background is edited"));
             }
             if !lock && act::is_seen(self.cx, self.here, line) {
                 icons::paint(ui.painter(), cell.center(), "eye", size::ICON, look.icon);
@@ -423,12 +435,12 @@ impl Row<'_, '_> {
             return false;
         };
         let press = ui.interact(cell, ui.scope_id().with((&line.key, lock)), Sense::click_and_drag());
-        let tip = match (lock, is) {
+        let tip = t(match (lock, is) {
             (true, true) => "Unlock",
             (true, false) => "Lock",
             (false, true) => "Hide",
             (false, false) => "Show",
-        };
+        });
         press.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is, tip));
         if press.is_pointer_button_down_on() && ui.input(|input| input.pointer.primary_pressed()) && fresh(ui) {
             if ui.input(|input| input.modifiers.alt) {
@@ -467,18 +479,17 @@ impl Row<'_, '_> {
     fn pictures(&self, ui: &Ui, left: f32, ink: Color32) -> f32 {
         let (cx, here, line) = (self.cx, self.here, self.line);
         let look = Look::of(ui);
-        let room = self.rect.with_min_x(left);
         let sign = |left: f32, icon: &str, color: Color32| {
-            icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, room.center().y), icon, size::ICON, color);
+            icons::paint(ui.painter(), self.way.pos(pos2(left + size::ICON / 2.0, self.rect.center().y)), icon, size::ICON, color);
             left + size::ICON + gap::xs() + 1.0
         };
         let glyph = |left: f32, layer: &Layer| {
-            let square = picture::place(room.with_min_x(left));
+            let (square, next) = self.picture(left);
             if !picture::paint_color(ui, cx, square, here.font.units_per_em, here.glyph, layer) {
                 let color = if line.apart { look.quiet } else { look.ink };
                 picture::paint_glyph(ui, cx, square, layer.width, &here.glyph.name, &layer.id, color);
             }
-            square.right() + gap::s()
+            next
         };
         let master = |left: f32, layer: &Layer| glyph(sign(left, "panel-layers", look.quiet), layer);
         match &line.what {
@@ -495,25 +506,25 @@ impl Row<'_, '_> {
                 Sort::Version => glyph(sign(left, "version", look.apart), layer),
             },
             What::Background(layer) => {
-                let square = picture::place(room.with_min_x(sign(left, "background", look.apart)));
+                let (square, next) = self.picture(sign(left, "background", look.apart));
                 if let Some(outline) = cx.doc().and_then(|doc| cx.letters.background(doc, &here.glyph.name, &layer.id)) {
                     picture::paint(ui, square, here.font.units_per_em, layer.width, &outline, look.quiet);
                 }
-                square.right() + gap::s()
+                next
             }
             What::Versions => sign(left, "version", look.apart),
             What::Anchors | What::Anchor => sign(left, "anchor", look.bad),
             What::Shape(shape) => {
                 let (icon, color) = shape_icon(shape, &look);
-                self.shape(ui, room.with_min_x(sign(left, icon, color)), shape)
+                self.shape(ui, sign(left, icon, color), shape)
             }
             What::Attached(hint) => sign(left, attached_icon(hint), look.component),
             What::Picture(image) => {
-                let square = picture::place(room);
+                let (square, next) = self.picture(left);
                 if let Some((layer, place)) = line.place().and_then(|place| Some((here.layer(&place.layer)?, place))) {
                     picture::paint_scan(ui, cx, square, &here.glyph.name, (layer, place.side()), image);
                 }
-                square.right() + gap::s()
+                next
             }
             What::Adjustment(one, _) => sign(left, adjustments::sign(&one.kind).1, look.icon),
             What::Axis => sign(left, "axis", ink),
@@ -521,12 +532,11 @@ impl Row<'_, '_> {
     }
 
     /// A shape in ink over the rest of its drawing, which is pale.
-    fn shape(&self, ui: &Ui, room: Rect, shape: &Shape) -> f32 {
+    fn shape(&self, ui: &Ui, left: f32, shape: &Shape) -> f32 {
         let (cx, here, line) = (self.cx, self.here, self.line);
         let look = Look::of(ui);
-        let square = picture::place(room);
-        let left = square.right() + gap::s();
-        let Some((place, layer)) = line.place().and_then(|place| here.layer(&place.layer).map(|layer| (place, layer))) else { return left };
+        let (square, next) = self.picture(left);
+        let Some((place, layer)) = line.place().and_then(|place| here.layer(&place.layer).map(|layer| (place, layer))) else { return next };
         let outline = match shape {
             Shape::Path(path) => path.to_bez().ok().map(Arc::new),
             Shape::Component(part) => {
@@ -556,7 +566,7 @@ impl Row<'_, '_> {
                 look.quiet,
             ),
         }
-        left
+        next
     }
 
     /// Whether the row has the square that stands for what is selected.
@@ -569,32 +579,32 @@ impl Row<'_, '_> {
         }
     }
 
-    /// The square of the selection, which drags `selected` to another layer.
+    /// The square of the selection where it stands on the screen, which drags `selected` to another layer.
     fn square(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, square: Rect, reach: f32, selected: &[usize]) {
         ui.painter().rect_filled(square, 1.0, Look::of(ui).hold);
         let grip = ui.interact(square.expand(reach), id.with("square"), Sense::click_and_drag());
         if grip.drag_started() && fresh(ui) {
             panel.held = Some(Held::Shapes(self.here.place(), selected.to_vec()));
         }
-        grip.on_hover_cursor(CursorIcon::Grab).on_hover_text("Selection: drag it to another layer");
+        grip.on_hover_cursor(CursorIcon::Grab).on_hover_text(t("Selection: drag it to another layer"));
     }
 
     /// The square of the selection, the warning and the number or range; gives where the room for the name ends.
     fn right(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, start: f32, at: &At<'_>) -> f32 {
-        let (line, rect) = (self.line, self.rect);
+        let (line, rect, way) = (self.line, self.rect, self.way);
         let look = Look::of(ui);
         let mut right = rect.right() - gap::s();
         let has = at.selected.is_some();
         if let Some(selected) = at.selected {
             let square = Rect::from_center_size(pos2(right - SQUARE / 2.0, rect.center().y), vec2(SQUARE, SQUARE));
-            self.square(panel, ui, id, square, 5.0, selected);
+            self.square(panel, ui, id, way.rect(square), 5.0, selected);
             right = square.left() - gap::s();
         }
         let wrong = at.wrong;
         if let Some(wrong) = wrong {
-            let sign = pos2(right - size::ICON / 2.0, rect.center().y);
+            let sign = way.pos(pos2(right - size::ICON / 2.0, rect.center().y));
             icons::paint(ui.painter(), sign, "warning", size::ICON, look.warn);
-            ui.interact(Rect::from_center_size(sign, vec2(size::ICON, size::row(ROW))), id.with("wrong"), Sense::hover()).on_hover_text(wrong);
+            ui.interact(Rect::from_center_size(sign, vec2(size::ICON, size::row(ROW))), id.with("wrong"), Sense::hover()).on_hover_text(told(wrong));
             right -= size::ICON + gap::xs();
         }
         let colors = if at.colors { swatch::of(self.cx, self.here, line, look.ink) } else { Vec::new() };
@@ -605,7 +615,7 @@ impl Row<'_, '_> {
             }
             let wide = swatch::SIDE + swatch::STEP * (colors.len() - 1) as f32;
             let room = Rect::from_min_size(pos2(right - wide, rect.center().y - swatch::SIDE / 2.0), vec2(wide, swatch::SIDE));
-            self.colors(panel, ui, id, room, room.expand(3.0), &colors);
+            self.colors(panel, ui, id, way.rect(room), way.rect(room).expand(3.0), &colors);
             right = room.left() - gap::xs();
         }
         if let What::Picture(image) = line.what
@@ -615,22 +625,25 @@ impl Row<'_, '_> {
             let lost = matches!(lost, Some(Have::Nothing));
             if lost || !is_inside(path) {
                 let (icon, color) = if lost { ("link-broken", look.bad) } else { ("link", look.icon) };
-                let sign = pos2(right - size::ICON / 2.0, rect.center().y);
+                let sign = way.pos(pos2(right - size::ICON / 2.0, rect.center().y));
                 icons::paint(ui.painter(), sign, icon, size::ICON, color);
                 let over = ui.interact(Rect::from_center_size(sign, vec2(size::ICON, size::row(ROW))), id.with("link"), Sense::hover());
-                over.on_hover_text(if lost { format!("Missing: {path}") } else { path.clone() });
+                let tip = if lost { fill!("Missing: {path}", path) } else { own(path) };
+                over.on_hover_text(tip.shown());
                 right -= size::ICON + gap::s();
             }
         }
-        let mut note = line.note.clone();
+        let mut note = Label::from(&line.note);
         // A version's date gives way to its name: first the year goes, then the date, which stays on the pointer.
-        if matches!(line.what, What::Drawing(_, Sort::Version)) && !note.is_empty() {
+        if let What::Drawing(layer, Sort::Version) = line.what
+            && !note.is_empty()
+        {
             let width = |text: &str, font: FontId| ui.painter().layout_no_wrap(text.to_owned(), font, look.quiet).size().x;
-            let room = right - start - width(&line.text, egui::TextStyle::Body.resolve(ui.style())) - gap::s() - 1.0;
+            let room = right - start - width(line.text.shown(), egui::TextStyle::Body.resolve(ui.style())) - gap::s() - 1.0;
             let fits = |text: &str| width(text, FontId::proportional(size::SMALL)) <= room;
-            if !fits(&note) {
-                note = note.rsplit_once(' ').map(|(short, _)| short).filter(|short| fits(short)).unwrap_or_default().to_owned();
-                ui.interact(rect, id.with("date"), Sense::hover()).on_hover_text(&line.note);
+            if !fits(note.shown()) {
+                note = day(layer, false).filter(|short| fits(short.shown())).unwrap_or_else(|| own(""));
+                ui.interact(rect, id.with("date"), Sense::hover()).on_hover_text(line.note.shown());
             }
         }
         if !note.is_empty() {
@@ -638,14 +651,14 @@ impl Row<'_, '_> {
             // The name keeps half of the row.
             let least = rect.left() + rect.width() * 0.55;
             let color = if line.apart && !self.of_picture() { look.apart } else { look.quiet };
-            let width = ui.painter().layout_no_wrap(note.clone(), font.clone(), color).size().x.min(right - least);
+            let width = ui.painter().layout_no_wrap(note.shown().to_owned(), font.clone(), color).size().x.min(right - least);
             let pill = if matches!(line.what, What::Set(_)) { gap::xs() } else { 0.0 };
             let room = Rect::from_min_max(pos2(right - width - 1.0 - pill, rect.top()), pos2(right - pill, rect.bottom()));
             if pill > 0.0 {
                 let ground = Rect::from_center_size(room.center(), vec2(room.width() + 2.0 * pill, size::SMALL + gap::s()));
-                ui.painter().rect_filled(ground, ground.height() / 2.0, look.band);
+                ui.painter().rect_filled(way.rect(ground), ground.height() / 2.0, look.band);
             }
-            words_in(ui, room, unsorted(&note), font, color, Align2::RIGHT_CENTER);
+            words_in(ui, way.rect(room), &note, font, color, Align2::RIGHT_CENTER);
             right = room.left() - gap::s();
         }
         right
@@ -655,14 +668,14 @@ impl Row<'_, '_> {
     fn colors(&self, panel: &mut Layers, ui: &mut Ui, id: egui::Id, room: Rect, takes: Rect, colors: &[swatch::Swatch]) {
         let side = room.height();
         let step = if colors.len() > 1 { (room.width() - side) / (colors.len() - 1) as f32 } else { 0.0 };
-        let mut at = room.min;
+        let (way, mut at) = (Way::of(room), room.min);
         for color in colors {
-            swatch::paint(ui, Rect::from_min_size(at, vec2(side, side)), color);
+            swatch::paint(ui, way.rect(Rect::from_min_size(at, vec2(side, side))), color);
             at.x += step;
         }
         let press = ui.interact(takes, id.with("color"), Sense::click());
-        press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Color of {}", self.line.text)));
-        if press.on_hover_text("Color").clicked() && fresh(ui) {
+        press.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fill!("Color of {name}", name = self.line.text).shown()));
+        if press.on_hover_text(t("Color")).clicked() && fresh(ui) {
             panel.own = true;
             panel.picked = Some(self.line.key.clone());
             act::show_color(panel, self.cx, self.here, self.line);
@@ -682,7 +695,8 @@ impl Row<'_, '_> {
             let side = if both { WARNING } else { size::ICON };
             icons::paint(ui.painter(), middle(above), "warning", side, look.warn);
             // It takes clicks and drags, so that the hint under the pointer is its own and not that of the lock.
-            ui.interact(Rect::from_center_size(middle(above), vec2(side, side)), id.with("wrong"), Sense::click_and_drag()).on_hover_text(wrong);
+            let over = ui.interact(Rect::from_center_size(middle(above), vec2(side, side)), id.with("wrong"), Sense::click_and_drag());
+            over.on_hover_text(told(wrong));
         }
         if let Some(selected) = selected {
             let at = if wrong.is_some() { below } else { above };
@@ -697,23 +711,24 @@ impl Row<'_, '_> {
     }
 
     fn name(&self, panel: &mut Layers, ui: &mut Ui, room: Rect, ink: Color32) {
+        let place = self.way.rect(room);
         let renamed = |editor: &Editor| matches!(editor, Editor::Name { key, .. } if *key == self.line.key);
         if !panel.editor.as_ref().is_some_and(renamed) {
             let font = font_as(ui, self.line.face, size::WORDS);
             if self.line.face == Face::Plain {
                 // Names of drawings often differ only at their ends.
-                name_in(ui, room, &self.line.text, font.clone(), ink, Align2::LEFT_CENTER);
+                name_in(ui, place, self.line.text.shown(), font.clone(), ink, Align2::LEFT_CENTER);
             } else {
-                words_as(ui, room, unsorted(&self.line.text), self.line.face, ink);
+                words_as(ui, place, &self.line.text, self.line.face, ink);
             }
             // A name that is cut shows whole under the pointer.
-            if ui.painter().layout_no_wrap(self.line.text.clone(), font, ink).size().x > room.width() {
-                ui.interact(room, ui.scope_id().with((&self.line.key, "name")), Sense::hover()).on_hover_text(&self.line.text);
+            if ui.painter().layout_no_wrap(self.line.text.shown().to_owned(), font, ink).size().x > room.width() {
+                ui.interact(place, ui.scope_id().with((&self.line.key, "name")), Sense::hover()).on_hover_text(self.line.text.shown());
             }
             return;
         }
         if let Some(Editor::Name { name, .. }) = &mut panel.editor
-            && let Some(keep) = rename_field(ui, room, name)
+            && let Some(keep) = rename_field(ui, place, name)
             && let Some(editor) = panel.editor.take()
             && keep
         {
@@ -721,7 +736,7 @@ impl Row<'_, '_> {
         }
     }
 
-    /// `name` is where the name stands: left of it the picture, right of it what is changed by itself.
+    /// The last argument is where the name begins and ends: before it stands the picture, after it what is changed by itself.
     fn pointer(&self, panel: &mut Layers, ui: &mut Ui, body: &Response, (start, end): (f32, f32)) {
         let (cx, here, line) = (self.cx, self.here, self.line);
         if body.clicked() && fresh(ui) {
@@ -731,7 +746,7 @@ impl Row<'_, '_> {
             panel.picked = Some(line.key.clone());
         }
         if body.double_clicked() && fresh(ui) {
-            let at = body.interact_pointer_pos().map_or(start, |at| at.x);
+            let at = body.interact_pointer_pos().map_or(start, |at| self.way.x(at.x));
             if matches!(line.what, What::Shape(_)) && at < start {
                 act::isolate(cx, here, line);
             } else if let Some(editor) = Editor::range_of(here, line).filter(|_| at > end).or_else(|| Editor::of(here, line)) {

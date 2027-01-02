@@ -7,7 +7,7 @@ use glyphcraft_kit::controls::{Slide, check, slider_in_row, words};
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::menu::{menu_pictured, menu_pictured_words};
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Look, Now, Ui, Value, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Ask, Cx, Label, Look, Now, Ui, Value, Way, all_own, gap, icons, json, own, size, told};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::{Num, SEVERAL};
@@ -98,7 +98,7 @@ impl Components {
         };
         let fault = axis["fault"].as_str();
         if axis["toggle"].as_bool() == Some(true) {
-            if let Some(on) = check(ui, unsorted(name), value == Some(max)) {
+            if let Some(on) = check(ui, own(name), value == Some(max)) {
                 all(if on { max } else { min });
             }
             return;
@@ -114,12 +114,13 @@ impl Components {
             if fault.is_some() {
                 // The sign stands before the name; why the slider is off is said under the pointer.
                 let sign = egui::pos2(place.left() + size::ICON / 2.0, place.center().y);
-                icons::paint(ui.painter(), sign, "warning", size::ICON, look.warn);
-                named = named.with_min_x(sign.x + size::ICON / 2.0 + gap::xs());
+                let way = Way::of(place);
+                icons::paint(ui.painter(), way.pos(sign), "warning", size::ICON, look.warn);
+                named = way.rect(place.with_min_x(sign.x + size::ICON / 2.0 + gap::xs()));
             }
-            words(ui, named, unsorted(name), look.text);
-            response.on_hover_text(fault.unwrap_or(name));
-            slider_in_row(ui, unsorted(name), Now::told(value, &axis["range"]), low..=high.max(low + 1.0), low < high && fault.is_none())
+            words(ui, named, own(name), look.text);
+            response.on_hover_text(fault.map_or_else(|| name.to_owned(), told));
+            slider_in_row(ui, own(name), Now::told(value, &axis["range"]), low..=high.max(low + 1.0), low < high && fault.is_none())
         });
         for slide in slides {
             let slide = if let Slide::To(value) = slide { Slide::To(whole(value)) } else { slide };
@@ -184,9 +185,9 @@ fn form(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, answer: &Value) {
     let outline = |name: &str| font.outline(name, master).ok().map(std::sync::Arc::new);
     plain_row(ui, size::control(), |ui| {
         let width = ui.available_width().max(size::control());
-        menu_pictured_words(ui, "Form", unsorted(now.unwrap_or(SEVERAL)), now.and_then(outline), em, width, |ui| {
+        menu_pictured_words(ui, "Form", now.map_or_else(|| Label::from(SEVERAL), own), now.and_then(outline), em, width, |ui| {
             for name in &forms {
-                if menu_pictured(ui, unsorted(*name), now == Some(name), outline(name), em, width) && now != Some(name) {
+                if menu_pictured(ui, own(*name), now == Some(name), outline(name), em, width) && now != Some(name) {
                     let params = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts, "form": name});
                     cx.run("component.setForm", params);
                 }
@@ -206,8 +207,12 @@ fn anchor(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
         return;
     }
     let at = names.iter().position(|name| *name == now).unwrap_or(0);
+    let mut shown = all_own(&names);
+    if let Some(first) = shown.first_mut() {
+        *first = "Automatic".into();
+    }
     row(ui, "anchor", "Anchor", |ui| {
-        if let Some(picked) = choice(ui, "Anchor", Some(at), &names) {
+        if let Some(picked) = choice(ui, "Anchor", Some(at), &shown) {
             let anchor = if picked == 0 { "" } else { names.get(picked).copied().unwrap_or("") };
             cx.run(
                 "component.setAnchor",

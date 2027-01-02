@@ -7,7 +7,7 @@ use egui::{Align2, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, count, gap, icons, json, own, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, Way, count, fill, gap, icons, json, own, size, t};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::kerning::pairs::PairTerm;
 use glyphcraft_widgets::Asked;
@@ -87,7 +87,7 @@ impl Contexts {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, typed: &str) {
         self.read(ui, cx);
         if let Some(master) = &self.follows {
-            ui.label(egui::RichText::new(format!("Kerning follows {master}")).size(size::SMALL).color(Look::of(ui).quiet));
+            ui.label(egui::RichText::new(fill!("Kerning follows {master}", master).shown()).size(size::SMALL).color(Look::of(ui).quiet));
         }
         ui.spacing_mut().item_spacing.y = 0.0;
         let term = typed.trim().to_lowercase();
@@ -107,7 +107,7 @@ impl Contexts {
         let keys = ui.scope_id().with("context keys");
         let mut acts = Vec::new();
         if seen.is_empty() {
-            let text = if self.rows.is_empty() { "No pair has a value of its own beside other letters" } else { "No pair found" };
+            let text = if self.rows.is_empty() { t("No pair has a value of its own beside other letters") } else { t("No pair found") };
             ui.add_space(gap::s());
             ui.label(egui::RichText::new(text).color(Look::of(ui).quiet));
         }
@@ -188,7 +188,7 @@ impl Contexts {
         let chosen = self.chosen.as_ref() == Some(&row.context);
         let (rect, response) = list_row(ui, ("context", at), chosen, size::row(HIGH));
         let look = Look::of(ui);
-        let columns = Columns::of(rect);
+        let columns = Columns::of(rect).turned(rect);
         if let Some((doc, master)) = cx.doc().zip(cx.master()) {
             let glyphs = [row.glyphs[0].as_deref(), row.glyphs[1].as_deref()];
             let letters = Letters { glyphs, value: row.value, direction: &row.context.direction, ink: look.ink, middle: false };
@@ -199,20 +199,22 @@ impl Contexts {
         kern_pairs::side(ui, pair(columns.right), &row.context.second);
         let mut beside = Rect::from_x_y_ranges(columns.left.left()..=columns.right.right(), rect.bottom() - BESIDE - 3.0..=rect.bottom() - 3.0);
         if let Some(mark) = &row.mark {
+            let way = Way::of(beside);
             let sign = Rect::from_center_size(egui::pos2(beside.left() + size::ICON / 2.0, beside.center().y), egui::Vec2::splat(size::ICON));
-            icons::paint(ui.painter(), sign.center(), "warning", size::ICON, look.warn);
-            ui.interact(sign, response.id.with("mark"), Sense::hover()).on_hover_text(format!("Kerning skips marks: {mark}"));
-            beside.min.x = sign.right() + gap::xs();
+            icons::paint(ui.painter(), way.pos(sign.center()), "warning", size::ICON, look.warn);
+            let over = ui.interact(way.rect(sign), response.id.with("mark"), Sense::hover());
+            over.on_hover_text(fill!("Kerning skips marks: {mark}", mark).shown());
+            beside = way.rect(beside.with_min_x(sign.right() + gap::xs()));
         }
 
         let editing = self.editing.as_mut().filter(|editing| editing.row == row.context);
         let edited = editing.as_ref().map(|editing| editing.value);
         if edited != Some(true) {
             let value = number(row.value);
-            words_in(ui, columns.value, unsorted(&value), FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
+            words_in(ui, columns.value, own(value), FontId::proportional(size::WORDS), look.text, Align2::RIGHT_CENTER);
         }
         if edited != Some(false) {
-            words_in(ui, beside, unsorted(&row.context.beside()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+            words_in(ui, beside, own(row.context.beside()), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         }
         let done = editing.and_then(|editing| {
             let cell = if editing.value { columns.value.shrink2(vec2(0.0, 8.0)) } else { beside.expand2(vec2(0.0, 2.0)) };
@@ -223,7 +225,8 @@ impl Contexts {
             acts.push(Act::Choose(at));
         }
         if response.double_clicked() {
-            let on_value = response.interact_pointer_pos().is_some_and(|on| on.x >= columns.value.left());
+            let way = Way::of(rect);
+            let on_value = response.interact_pointer_pos().is_some_and(|on| way.x(on.x) >= way.rect(columns.value).left());
             acts.push(Act::Edit(at, on_value));
         }
         let editable = self.follows.is_none();
@@ -354,7 +357,7 @@ impl Contexts {
             if self.unread > 0 {
                 count = own(format!("{count}, {}", count!(self.unread, "{n} not readable", "{n} not readable")));
             }
-            words(ui, rect.with_min_x(rect.left() + gap::s()), &count, Look::of(ui).quiet);
+            words(ui, Way::of(rect).rect(rect.with_min_x(rect.left() + gap::s())), &count, Look::of(ui).quiet);
             if icon_button(ui, "trash", "Delete", self.chosen.is_some() && self.follows.is_none()) {
                 self.delete(cx, ui.input(|input| input.modifiers.alt));
             }

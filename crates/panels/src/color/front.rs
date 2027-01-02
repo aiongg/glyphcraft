@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::color::paint::{colr_glyph_target, inherits_color, sh
 use glyphcraft_kit::engine::color::palette;
 use glyphcraft_kit::engine::model::{Font, Layer, Shape};
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Look, Now, Tool, Value, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Ask, Cx, Label, Look, Now, Tool, Value, Way, fill, gap, icons, json, own, size, t, told_as, way};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Picker, Rgba, hex, paint_swatch, parse};
 use glyphcraft_widgets::fields::Num;
@@ -394,9 +394,9 @@ fn sources(ui: &mut Ui, cx: &Cx<'_>, goes: &Goes) {
     };
     if !from.is_empty() {
         ui.horizontal_wrapped(|ui| {
-            ui.label("From");
+            ui.label(t("From"));
             for name in from {
-                if ui.link(name.as_str()).on_hover_text(format!("Open “{name}”")).clicked()
+                if ui.link(name.as_str()).on_hover_text(fill!("Open “{name}”", name).shown()).clicked()
                     && fresh(ui)
                     && let Some(master) = cx.master()
                 {
@@ -406,7 +406,7 @@ fn sources(ui: &mut Ui, cx: &Cx<'_>, goes: &Goes) {
         });
     }
     let Some(on) = own.filter(|on| !on.colors.own.is_empty()) else { return };
-    if ui.button(format!("Use Colors of {}", on.colors.over.join(", "))).clicked() && fresh(ui) {
+    if ui.button(fill!("Use Colors of {names}", names = on.colors.over.join(", ")).shown().to_owned()).clicked() && fresh(ui) {
         let params = json!({"attribute": "color"});
         cx.run("attributes.removeAttribute", on.about(params, &on.colors.own));
     }
@@ -435,7 +435,7 @@ impl Front {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap::m();
                 self.pair(ui, cx, selection, palette, why);
-                ui.vertical(|ui| {
+                ui.with_layout(way::layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
                     ui.spacing_mut().item_spacing = vec2(gap::xs(), gap::s());
                     // The same height whatever the color says, so the list below stays where it is.
                     ui.set_min_height(SEGMENT.y + 4.0 + 2.0 * (size::control() + gap::s()));
@@ -489,8 +489,9 @@ impl Front {
     /// The two squares. A click brings one to the front; one in front with one color opens the picker.
     fn pair(&mut self, ui: &mut Ui, cx: &Cx<'_>, selection: Option<(&Selected, &Told)>, palette: &Palette<'_>, why: Option<&str>) {
         let (area, _) = ui.allocate_exact_size(vec2(PAIR, PAIR), Sense::hover());
-        let fill = Rect::from_min_size(area.min, vec2(SQUARE, SQUARE));
-        let stroke = Rect::from_min_size(area.max - vec2(SQUARE, SQUARE), vec2(SQUARE, SQUARE));
+        let way = Way::of(area);
+        let fill = way.rect(Rect::from_min_size(area.min, vec2(SQUARE, SQUARE)));
+        let stroke = way.rect(Rect::from_min_size(area.max - vec2(SQUARE, SQUARE), vec2(SQUARE, SQUARE)));
         let look = Look::of(ui);
         let sense = if selection.is_some() { Sense::click() } else { Sense::hover() };
         // The square in front is taken last, so that a click where both lie is its.
@@ -500,7 +501,7 @@ impl Front {
             let rect = if is_stroke { stroke } else { fill };
             let name = if is_stroke { "Stroke" } else { "Fill" };
             let response = ui.interact(rect, ui.scope_id().with(name), sense);
-            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, selection.is_some(), self.stroke == is_stroke, name));
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, selection.is_some(), self.stroke == is_stroke, t(name)));
             ui.painter().rect_filled(rect.expand(1.5), size::RADIUS, look.pane);
             match selection {
                 Some((_, told)) => self.square(ui, told, palette, rect, is_stroke),
@@ -627,7 +628,7 @@ impl Front {
             if self.stroke
                 && let Some((on, told)) = selection.filter(|(on, _)| !on.paths.is_empty())
             {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(way::from_end(egui::Align::Center), |ui| {
                     let width = &told.shared["strokeWidth"];
                     let now = Now::told(width.as_f64().or(Some(0.0).filter(|_| told.thin())), &width["range"]);
                     if let Some(width) = Num::now("Stroke Width", now).icon("stroke-width").between(0.0, 10_000.0).show(ui, WIDTH) {
@@ -694,21 +695,22 @@ impl Front {
         }
         let shown = Self::shown(ui, palette, color);
         let name = match kind {
-            None => SEVERAL.to_owned(),
-            Some(Kind::Text) => "Text Color".to_owned(),
+            None => Label::from(SEVERAL),
+            Some(Kind::Text) => Label::from("Text Color"),
             _ => {
                 let at = color["palette"].as_u64().and_then(|at| usize::try_from(at).ok());
-                at.and_then(|at| palette.names.get(at)).filter(|name| !name.is_empty()).cloned().or_else(|| shown.map(hex)).unwrap_or_default()
+                let named = at.and_then(|at| palette.names.get(at)).filter(|name| !name.is_empty()).cloned();
+                let name = named.or_else(|| shown.map(hex)).unwrap_or_default();
+                // The opacity has its own field: an opaque color's code needs no end.
+                match name.strip_suffix("FF").filter(|short| short.len() == 7 && short.starts_with('#')) {
+                    Some(short) => own(short.to_owned()),
+                    None => own(name),
+                }
             }
-        };
-        // The opacity has its own field: an opaque color's code needs no end.
-        let name = match name.strip_suffix("FF").filter(|short| short.len() == 7 && short.starts_with('#')) {
-            Some(short) => short.to_owned(),
-            None => name,
         };
         let words = |ui: &mut Ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-            words_in(ui, rect, unsorted(&name), egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
+            words_in(ui, rect, &name, egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
         };
         let opacity = |ui: &mut Ui| {
             // A palette color's own opacity counts too: the field shows and sets the shape's share.
@@ -730,13 +732,13 @@ impl Front {
             }
         };
         // Where the name or code would be cut beside the field, the field stands below it.
-        let wide = ui.painter().layout_no_wrap(name.clone(), egui::FontId::proportional(size::WORDS), Look::of(ui).text).size().x;
+        let wide = ui.painter().layout_no_wrap(name.shown().to_owned(), egui::FontId::proportional(size::WORDS), Look::of(ui).text).size().x;
         if wide + PERCENT + ui.spacing().item_spacing.x > ui.available_width() {
             ui.horizontal(words);
             ui.horizontal(opacity);
         } else {
             ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(way::from_end(egui::Align::Center), |ui| {
                     opacity(ui);
                     words(ui);
                 });
@@ -750,7 +752,7 @@ impl Front {
         let Some(stops) = told.stops() else { return };
         let old: Vec<Value> = self.bar.as_ref().map_or_else(|| stops.clone(), |(old, _)| old.clone());
         let held = self.bar.as_ref().map_or_else(|| stops_shown(ui, &old, palette), |(_, held)| held.clone());
-        let bar = GradientEditor::new("Gradient Colors", Bind::given(held))
+        let bar = GradientEditor::new(t("Gradient Colors"), Bind::given(held))
             .rules(StopRules::new(StopRows::Combined).stops(2, MOST_STOPS))
             .midpoints(false)
             .fields(false)
@@ -799,7 +801,7 @@ impl Front {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap::xs();
             let (rect, response) = ui.allocate_exact_size(vec2(STOP, STOP), Sense::click());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Color of the Gradient"));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Color of the Gradient")));
             paint_swatch(ui, rect, if self.open == Open::Stop(at) { self.picker.painted(color) } else { color });
             ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.0, Look::of(ui).quiet.gamma_multiply(0.5)), StrokeKind::Inside);
             // The bar asks for the picker with a double click on one of its colors.
@@ -841,7 +843,7 @@ impl Front {
                     None => stop["color"] = Value::from(hex([color[0], color[1], color[2], (share * 255.0).round() as u8])),
                 }));
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.with_layout(way::from_end(egui::Align::Center), |ui| {
                 if icon_button(ui, "trash", "Remove from Gradient", stops.len() > 2) {
                     let mut new = changed(&|_| {});
                     if at < new.len() {
@@ -920,7 +922,7 @@ fn gradient_kinds(ui: &mut Ui, cx: &Cx<'_>, on: &Selected, told: &Told) {
         if let Some((kind, _)) = picked.filter(|at| Some(*at) != now).and_then(|at| KINDS.get(at)) {
             cx.run("attributes.setGradientType", on.on(json!({"type": kind})));
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(way::from_end(egui::Align::Center), |ui| {
             if icon_button(ui, "swap", "Reverse", told.stops().is_some())
                 && let Some(stops) = told.stops()
             {
@@ -943,24 +945,26 @@ fn no_stroke(selection: Option<(&Selected, &Told)>) -> Option<&'static str> {
 }
 
 /// The name of a button of the fill and the stroke, and why it can't be used.
-fn hint(name: &str, why: Option<&str>) -> String {
-    why.map_or_else(|| name.to_owned(), |why| format!("{name}. {why}."))
+fn hint(name: &'static str, why: Option<&str>) -> String {
+    let name = Label::from(name);
+    why.map_or_else(|| name.shown().to_owned(), |why| fill!("{name}. {why}.", name, why = told_as(why)).shown().to_owned())
 }
 
 /// A row of choices with a drawing each, on a gray track; gives the one that was clicked. `now` is none when the things it
 /// stands for differ, `why` says why none can be chosen.
-fn segments(ui: &mut Ui, names: &[&str], now: Option<usize>, why: Option<&str>, paint: impl Fn(&Ui, usize, Rect)) -> Option<usize> {
+fn segments(ui: &mut Ui, names: &[&'static str], now: Option<usize>, why: Option<&str>, paint: impl Fn(&Ui, usize, Rect)) -> Option<usize> {
     let (look, enabled) = (Look::of(ui), why.is_none());
     let width = SEGMENT.x * names.len() as f32 + 4.0;
     let (track, _) = ui.allocate_exact_size(vec2(width, SEGMENT.y + 4.0), Sense::hover());
     ui.painter().rect_filled(track, size::RADIUS, look.band);
     let mut picked = None;
-    for (at, name) in names.iter().enumerate() {
-        let rect = Rect::from_min_size(track.min + vec2(2.0 + at as f32 * SEGMENT.x, 2.0), SEGMENT);
+    let way = Way::of(track);
+    for (at, name) in names.iter().copied().enumerate() {
+        let rect = way.rect(Rect::from_min_size(track.min + vec2(2.0 + at as f32 * SEGMENT.x, 2.0), SEGMENT));
         let sense = if enabled { Sense::click() } else { Sense::hover() };
-        let response = ui.interact(rect, ui.scope_id().with(("segment", *name)), sense);
+        let response = ui.interact(rect, ui.scope_id().with(("segment", name)), sense);
         let on = now == Some(at);
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, on, *name));
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, on, t(name)));
         if on {
             ui.painter().rect(rect, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
         } else if enabled && response.hovered() {

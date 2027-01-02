@@ -5,7 +5,7 @@ use egui::Response;
 use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Front, Ui, Value, json, unsorted};
+use glyphcraft_kit::{Cx, Front, Label, Ui, Value, json, own};
 use glyphcraft_widgets::acting::{any, chosen};
 use glyphcraft_widgets::adjustments;
 use glyphcraft_widgets::code_place::show_master;
@@ -43,7 +43,7 @@ pub(super) fn master(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, on: &Res
             submenu(ui, "Replace Drawing With", |ui| {
                 let drawn = |other: &str| !missing || here.and_then(|here| here.layer(other)).is_some_and(|layer| !layer.shapes.is_empty());
                 for other in font.masters.iter().filter(|other| other.id != master && drawn(&other.id)) {
-                    if menu_row(ui, unsorted(&other.name), true) {
+                    if menu_row(ui, own(&other.name), true) {
                         let copy = json!({"glyphs": glyphs, "from": other.id, "to": master, "whole": true});
                         let copy = ("edit.copyLayerToLayer", copy);
                         act::as_one(cx, "Replace Drawing", if missing { vec![copy] } else { vec![backup(), copy] });
@@ -99,7 +99,7 @@ pub(super) fn row(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>,
             if adjusts {
                 submenu(ui, "Add Adjustment", |ui| {
                     for (kind, label, _) in adjustments::KINDS {
-                        if menu_row(ui, unsorted(label), true) {
+                        if menu_row(ui, label, true) {
                             adjustments::add(cx, of(), kind);
                         }
                     }
@@ -264,8 +264,8 @@ fn background(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, lin
             cx.run("layers.moveBackground", params(to));
         }
         submenu(ui, "Show Behind", |ui| {
-            let name = here.font.masters.iter().find(|own| own.id == master).map_or("This Master", |own| own.name.as_str());
-            if menu_check(ui, unsorted(name), Some(!everywhere)) && everywhere {
+            let name = here.font.masters.iter().find(|one| one.id == master).map_or_else(|| Label::from("This Master"), |one| own(&one.name));
+            if menu_check(ui, name, Some(!everywhere)) && everywhere {
                 cx.run("layers.moveBackground", params(json!({"master": master})));
             }
             if here.font.masters.len() > 1 && menu_check(ui, "All Masters", Some(everywhere)) && !everywhere {
@@ -389,7 +389,7 @@ fn show_users(cx: &Cx<'_>, name: String) {
 
 /// A corner component, cap component, segment component or brush.
 fn attached(panel: &mut Layers, ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, line: &Line<'_>, (place, index): (&Place, usize), on: &Response) {
-    let name = cx.font().and_then(|font| font.glyph(&line.text)).map(|glyph| glyph.name.to_string());
+    let name = cx.font().and_then(|font| font.glyph(line.text.english())).map(|glyph| glyph.name.to_string());
     if on.secondary_clicked() && fresh(ui) {
         panel.own = true;
         act::click(panel, cx, here, line, egui::Modifiers::NONE);

@@ -18,7 +18,7 @@ use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::review::Review;
 use glyphcraft_kit::engine::model::{Font, Shape, ShapeId};
 use glyphcraft_kit::state::Link;
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, Way, gap, json, own, size, t};
 use glyphcraft_widgets::Asked;
 
 use crate::dimensions::open;
@@ -204,7 +204,7 @@ impl UsedIn {
         let waiting = self.waiting(ui, cx, base);
         let Some(font) = cx.font() else { return };
         if users.is_empty() && waiting.is_empty() {
-            say(ui, "Select a component to see where it is used.");
+            say(ui, t("Select a component to see where it is used."));
             return;
         }
         self.head(ui, cx, base, master, users.len(), None);
@@ -250,20 +250,22 @@ impl UsedIn {
         let look = Look::of(ui);
         let high = size::control() + gap::xs();
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
+        let way = Way::of(rect);
         let picture = Rect::from_min_size(rect.min, vec2(high, high));
-        ui.painter().rect(picture, size::RADIUS, look.paper, Stroke::new(1.0, look.line), StrokeKind::Inside);
+        let paper = way.rect(picture);
+        ui.painter().rect(paper, size::RADIUS, look.paper, Stroke::new(1.0, look.line), StrokeKind::Inside);
         if let Some(doc) = cx.doc() {
-            cell::alone(ui, cx, doc, base, master, picture.shrink(gap::xs() / 2.0));
+            cell::alone(ui, cx, doc, base, master, paper.shrink(gap::xs() / 2.0));
         }
         let button = Rect::from_min_size(pos2(rect.right() - high, rect.top()), vec2(high, high));
-        link_button(ui, cx, button, link);
+        link_button(ui, cx, way.rect(button), link);
         let mut right = button.left() - gap::xs();
         if cx.font().is_some_and(|font| font.masters.len() > 1) {
             let place =
                 Rect::from_min_size(pos2(right - size::control(), rect.center().y - size::control() / 2.0), vec2(size::control(), size::control()));
-            let mut own = ui.new_child(UiBuilder::new().max_rect(place).id_salt("masters"));
+            let mut masters = ui.new_child(UiBuilder::new().max_rect(way.rect(place)).id_salt("masters"));
             let all = cx.stand.used_in.all_masters;
-            if icon_toggle(&mut own, "weights", "All Masters", all) && fresh(ui) {
+            if icon_toggle(&mut masters, "weights", "All Masters", all) && fresh(ui) {
                 cx.desk(move |_, stand| stand.used_in.all_masters = !all);
             }
             right = place.left() - gap::xs();
@@ -272,9 +274,9 @@ impl UsedIn {
         // As wide as its digits: the rest is for the name.
         let wide = ui.painter().layout_no_wrap(count.clone(), FontId::proportional(size::SMALL), look.quiet).size().x;
         let number = Rect::from_min_max(pos2(right - wide - gap::xs(), rect.top()), pos2(right, rect.bottom()));
-        words_in(ui, number, unsorted(&count), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, way.rect(number), own(count), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         let name = Rect::from_min_max(pos2(picture.right() + gap::s(), rect.top()), pos2(number.left(), rect.bottom()));
-        words_in(ui, name, unsorted(base), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+        words_in(ui, way.rect(name), own(base), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
         ui.add_space(gap::s());
     }
 }
@@ -285,7 +287,7 @@ fn link_button(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, link: Option<(bool, Link)>)
     let on = link.as_ref().is_none_or(|(on, _)| *on);
     let sense = if shared { Sense::hover() } else { Sense::click() };
     let response = ui.interact(rect, ui.scope_id().with("link"), sense);
-    let name = "Change in All";
+    let name = t("Change in All");
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, !shared, on, name));
     let (ground, ink) = match on {
         true => (look.fill, look.on_hold),
@@ -296,9 +298,9 @@ fn link_button(ui: &mut Ui, cx: &Cx<'_>, rect: Rect, link: Option<(bool, Link)>)
     ui.painter().rect(rect, size::RADIUS, ground, Stroke::new(1.0, edge), StrokeKind::Inside);
     glyphcraft_kit::icons::paint(ui.painter(), rect.center(), "link", size::ICON, ink);
     let hint = match (shared, on) {
-        (true, _) => "They all show this drawing",
-        (false, true) => "Change only this glyph",
-        (false, false) => "Change them all",
+        (true, _) => t("They all show this drawing"),
+        (false, true) => t("Change only this glyph"),
+        (false, false) => t("Change them all"),
     };
     let clicked = response.on_hover_text(hint).clicked();
     if let Some((on, link)) = link.filter(|_| clicked && fresh(ui)) {
@@ -324,7 +326,7 @@ fn list(ui: &mut Ui, cx: &Cx<'_>, draws: &Draws, cells: &[Cell], elsewhere: &[Ce
         let lines = |count: usize| count.div_ceil(columns) as f32 * high;
         let (first, second) = (lines(cells.len()), lines(elsewhere.len()));
         let (all, _) = ui.allocate_exact_size(vec2(width, first + heading + second), Sense::hover());
-        let mut clicked = None;
+        let (mut clicked, way) = (None, Way::of(all));
         for (group, top) in [(cells, 0.0), (elsewhere, first + heading)] {
             let from = ((seen.min.y - top) / high).floor().max(0.0) as usize;
             let to = ((seen.max.y - top) / high).ceil().max(0.0) as usize;
@@ -332,7 +334,7 @@ fn list(ui: &mut Ui, cx: &Cx<'_>, draws: &Draws, cells: &[Cell], elsewhere: &[Ce
             for (at, one) in shown {
                 let at_column = (at % columns) as f32;
                 let min = all.min + vec2(at_column * side, top + (at / columns) as f32 * high);
-                let rect = Rect::from_min_size(min, vec2(side, high)).shrink(1.5);
+                let rect = way.rect(Rect::from_min_size(min, vec2(side, high))).shrink(1.5);
                 clicked = one.show(ui, cx, draws, rect).or(clicked);
             }
         }
@@ -340,7 +342,7 @@ fn list(ui: &mut Ui, cx: &Cx<'_>, draws: &Draws, cells: &[Cell], elsewhere: &[Ce
             let rect = Rect::from_min_size(all.min + vec2(0.0, first), vec2(width, heading));
             let count = elsewhere.len().to_string();
             words_in(ui, rect, "In another place", FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-            words_in(ui, rect, unsorted(&count), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+            words_in(ui, rect, own(count), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         }
         match clicked.filter(|_| fresh(ui)) {
             Some(cell::Did::Open(name)) => open(cx, name),
@@ -370,7 +372,7 @@ impl Part for UsedIn {
         match about(cx) {
             Some(About::Component { letter, base, master, at, id }) => self.component(ui, cx, &letter, &base, &master, at, id),
             Some(About::Drawing { base, master, open }) => self.drawing(ui, cx, &base, &master, open.as_deref()),
-            None => say(ui, "Select a component to see where it is used."),
+            None => say(ui, t("Select a component to see where it is used.")),
         }
     }
 }

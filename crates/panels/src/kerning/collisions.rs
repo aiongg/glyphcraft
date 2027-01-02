@@ -6,10 +6,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{button_if, fresh, icon_button, list_row, number as field, words, words_in};
+use glyphcraft_kit::controls::{button_if, fresh, icon_button, list_row, longer, number as field, words, words_in};
 use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::flatten;
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, Way, gap, icons, json, own, plain, size, t, way};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::kerning::pairs::PairTerm;
 use glyphcraft_widgets::blocks::grouped;
@@ -56,7 +56,7 @@ impl Collisions {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, direction: &'static str, typed: &str) {
         let Some((doc, master)) = cx.doc().zip(cx.master()) else { return };
         if direction == "vertical" {
-            ui.label(egui::RichText::new("Vertical pairs aren't measured").color(Look::of(ui).quiet));
+            ui.label(egui::RichText::new(t("Vertical pairs aren't measured")).color(Look::of(ui).quiet));
             return;
         }
         let stale =
@@ -65,7 +65,7 @@ impl Collisions {
         ui.horizontal(|ui| {
             let (rect, mark) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
             icons::paint(ui.painter(), rect.center(), "distribute-h", size::ICON, Look::of(ui).icon);
-            mark.on_hover_text("Smallest Distance");
+            mark.on_hover_text(t("Smallest Distance"));
             if let Some(threshold) = field(ui, "Smallest Distance", Some(self.threshold), true, 64.0)
                 && threshold.is_finite()
             {
@@ -98,7 +98,7 @@ impl Collisions {
         let mut seen: Vec<&Pair> = found.pairs.iter().filter(has).collect();
         seen.sort_by_key(|pair| !is(pair));
         if seen.is_empty() {
-            let text = if found.pairs.is_empty() { "No pair comes closer" } else { "No pair found" };
+            let text = if found.pairs.is_empty() { t("No pair comes closer") } else { t("No pair found") };
             ui.label(egui::RichText::new(text).color(Look::of(ui).quiet));
         }
         let editable = !stale;
@@ -117,9 +117,9 @@ impl Collisions {
                     let (rect, response) = list_row(ui, ("collision", at), chosen, size::row(HIGH));
                     let look = Look::of(ui);
                     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look.line));
-                    let inner = rect.shrink2(vec2(gap::s(), 0.0));
+                    let (inner, way) = (rect.shrink2(vec2(gap::s(), 0.0)), Way::of(rect));
                     let shown = inner.with_max_x(inner.left() + SHOWN.min(inner.width() * 0.4));
-                    touch(ui, cx, doc, master, shown, pair, direction);
+                    touch(ui, cx, doc, master, way.rect(shown), pair, direction);
                     let wrench =
                         Rect::from_center_size(pos2(inner.right() - size::control() / 2.0, inner.center().y), vec2(size::control(), size::control()));
                     let fix =
@@ -127,11 +127,11 @@ impl Collisions {
                     let arrow = pos2(fix.left() - 9.0, inner.center().y);
                     let value = Rect::from_min_max(pos2(shown.right(), inner.top()), pos2(arrow.x - 9.0, inner.bottom()));
                     let font = FontId::proportional(size::WORDS);
-                    words_in(ui, value, unsorted(&number(pair.value)), font.clone(), look.quiet, Align2::RIGHT_CENTER);
-                    icons::paint(ui.painter(), arrow, "becomes", 14.0, look.quiet);
+                    words_in(ui, way.rect(value), own(number(pair.value)), font.clone(), look.quiet, Align2::RIGHT_CENTER);
+                    icons::paint(ui.painter(), way.pos(arrow), "becomes", 14.0, look.quiet);
                     let to = pair.fix.map_or_else(|| "—".to_owned(), number);
-                    words_in(ui, fix, unsorted(&to), font, look.text, Align2::RIGHT_CENTER);
-                    ui.scope_builder(UiBuilder::new().id_salt(("repair", at)).max_rect(wrench), |ui| {
+                    words_in(ui, way.rect(fix), own(to), font, look.text, Align2::RIGHT_CENTER);
+                    ui.scope_builder(UiBuilder::new().id_salt(("repair", at)).max_rect(way.rect(wrench)), |ui| {
                         if icon_button(ui, "fix", "Repair", editable && pair.fix.is_some()) && fresh(ui) {
                             repair = Some(vec![json!([pair.left, pair.right])]);
                         }
@@ -150,9 +150,10 @@ impl Collisions {
         ui.painter().hline(ui.max_rect().x_range(), line, Stroke::new(1.0, Look::of(ui).line));
         ui.add_space(gap::m());
         ui.horizontal(|ui| {
-            let width = (ui.available_width() - 90.0).max(0.0);
+            let width = (ui.available_width() - 90.0 - longer(ui, &["Repair All".into()])).max(0.0);
             let (rect, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
-            words(ui, rect.with_min_x(rect.left() + gap::s()), unsorted(&grouped(found.pairs.len() as u64)), Look::of(ui).quiet);
+            let count = Way::of(rect).rect(rect.with_min_x(rect.left() + gap::s()));
+            words(ui, count, own(grouped(found.pairs.len() as u64)), Look::of(ui).quiet);
             if button_if(ui, "Repair All", editable && !found.pairs.is_empty()) && fresh(ui) {
                 repair = Some(found.pairs.iter().map(|pair| json!([pair.left, pair.right])).collect());
             }
@@ -199,7 +200,8 @@ fn touch(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, pair: &
     let look = Look::of(ui);
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
     let baseline = room.center().y + EM * 0.32;
-    let at = [pos2(room.left(), baseline), pos2(room.left() + step as f32 * scale, baseline)];
+    let start = if way::from_right() { room.right() - total as f32 * scale } else { room.left() };
+    let at = [pos2(start, baseline), pos2(start + step as f32 * scale, baseline)];
     let mut shapes = Vec::new();
     for (name, at) in [first, second].into_iter().zip(at) {
         cx.letters.paint(&painter, doc, name, master, at, scale, look.quiet);

@@ -10,7 +10,7 @@ use egui::{Align, Color32, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, 
 use glyphcraft_kit::controls::{fresh, icon_button};
 use glyphcraft_kit::engine::cmd::fit_curve::{DEFAULT_RANGE, font_range};
 use glyphcraft_kit::engine::model::{Font, Path, Shape};
-use glyphcraft_kit::{Cx, Look, Now, Part, Ui, Value, gap, json, size, state};
+use glyphcraft_kit::{Cx, Look, Now, Part, Ui, Value, Way, fill, gap, json, size, state, t, way};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::Num;
 
@@ -88,12 +88,14 @@ impl Part for Curves {
             let wide = (ui.available_width() - 2.0 * EDGE).max(0.0);
             let of = target.as_ref().map(Value::to_string).unwrap_or_default();
             let top = ui.cursor().top();
-            // The shapes and the lines below them begin beside the signs of the rows.
+            // The shapes and the lines below them begin beside the signs of the rows. They are an axis, from round at the left to
+            // square at the right in every language; the signs stand where a row begins.
             let room = (wide - SIGN).max(0.0);
-            let track = Track { left: ui.cursor().left() + EDGE + SIGN, cell: room / 8.0, range };
+            let before = if way::from_right() { EDGE } else { EDGE + SIGN };
+            let track = Track { left: ui.cursor().left() + before, cell: room / 8.0, range };
             self.rows.go_on(ui, cx, target.as_ref(), track, self.lengths.is_current());
             let step_now = self.rows.step().or(step_now);
-            line(ui, size::control(), |ui| {
+            line(ui, size::control(), way::from_start(Align::Center), EDGE, |ui| {
                 ui.spacing_mut().item_spacing.x = gap::xs();
                 let field = ((wide - size::control() - 2.0 * gap::xs()) / 2.0).max(FIELD);
                 handle_field(ui, cx, target.as_ref(), &percents, 0, &of, field, self.rows.drags(0));
@@ -107,15 +109,14 @@ impl Part for Curves {
             if !on {
                 let fields = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top());
                 let over = ui.interact(fields, ui.scope_id().with("nothing to fit"), Sense::hover());
-                over.on_hover_text("Select a handle, or the nodes at both ends of a curve");
+                over.on_hover_text(t("Select a handle, or the nodes at both ends of a curve"));
             }
             ui.add_space(8.0);
             // The eight shapes spread over the width, in rows of four where eight have no room.
             let per_row: u8 = if room >= 8.0 * NARROWEST { 8 } else { 4 };
             let cell = room / f32::from(per_row);
             for first in (1..=8_u8).step_by(usize::from(per_row)) {
-                line(ui, CELL, |ui| {
-                    ui.add_space(SIGN);
+                line(ui, CELL, Layout::left_to_right(Align::Center), before, |ui| {
                     for step in first..first.saturating_add(per_row) {
                         let length = range.0 + (range.1 - range.0) * f64::from(step.saturating_sub(1)) / 7.0;
                         if picture(ui, step, length, cell, on, step_now == Some(step))
@@ -153,7 +154,9 @@ fn percents(answer: &Value) -> Vec<[f64; 2]> {
 fn handle_field(ui: &mut Ui, cx: &Cx<'_>, target: Option<&Value>, percents: &[[f64; 2]], which: usize, of: &str, width: f32, lit: bool) {
     let name = if which == 0 { "First Handle" } else { "Second Handle" };
     let Some((handle, icon, _)) = SIGNS.get(which).copied() else { return };
-    let place = Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - size::control() / 2.0), vec2(width, size::control()));
+    let free = ui.available_rect_before_wrap();
+    let place = Rect::from_min_size(pos2(free.left(), ui.max_rect().center().y - size::control() / 2.0), vec2(width, size::control()));
+    let place = Way::of(free).rect(place);
     let now = Now::of(percents.iter().filter_map(|pair| pair.get(which)).map(|percent| Some(percent.round())));
     // The grid can part handles that are dragged together: the field keeps one number until the button is let go.
     let now = match now {
@@ -170,11 +173,11 @@ fn handle_field(ui: &mut Ui, cx: &Cx<'_>, target: Option<&Value>, percents: &[[f
     }
 }
 
-/// A row `height` high, in from the left edge.
-fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(Align::Center), |ui| {
+/// A row `height` high, in from the edge it begins at by `before`.
+fn line(ui: &mut Ui, height: f32, layout: Layout, before: f32, add: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), height), layout, |ui| {
         ui.set_min_height(height);
-        ui.add_space(EDGE);
+        ui.add_space(before);
         add(ui);
     });
 }
@@ -242,8 +245,8 @@ fn step_of(font: &Font, curves: &[Curve]) -> Option<u8> {
 /// the curves are on. `true` when it was pressed.
 fn picture(ui: &mut Ui, step: u8, length: f64, width: f32, enabled: bool, on: bool) -> bool {
     let (cell, response) = ui.allocate_exact_size(vec2(width, CELL), if enabled { Sense::click() } else { Sense::hover() });
-    let name = format!("Step {step}");
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name.clone()));
+    let name = fill!("Step {step}", step);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name.shown()));
     let look = Look::of(ui);
     let ground = Rect::from_center_size(cell.center(), vec2(width.min(30.0), CELL));
     if on {
