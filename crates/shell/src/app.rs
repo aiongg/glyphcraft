@@ -786,6 +786,16 @@ impl App {
         }
     }
 
+    /// Runs the row `id` that a person chose, in a menu or by its key. A part that asks for a row goes past this: its dialog may
+    /// be closing.
+    pub(crate) fn choose_row(&mut self, id: &str) {
+        if rows::behind_dialog(self, id) {
+            rows::BEHIND_DIALOG.clone_into(&mut self.window.say);
+            return;
+        }
+        self.run_row(id);
+    }
+
     /// Runs a menu row: what the app registered for it, else what the shell does itself, else the panel, window or dialog
     /// it is named after.
     pub(crate) fn run_row(&mut self, id: &str) {
@@ -890,7 +900,7 @@ impl App {
             if fired.source == FireSource::Key && self.cursor_by_key(row) {
                 continue;
             }
-            self.act(row, |app| app.run_row(row));
+            self.act(row, |app| app.choose_row(row));
         }
     }
 }

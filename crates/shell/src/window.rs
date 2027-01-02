@@ -22,6 +22,7 @@ use crate::dock::{self, PanelId};
 use crate::faults::Held;
 use crate::tabs::Tabs;
 use crate::undo::Steps;
+use crate::windows::SETTINGS;
 use crate::workspaces::{self, BarPlace, Workspaces};
 use crate::{asking, bar, closing, menus, saving, services, start, surfaces, title, tools};
 
@@ -75,6 +76,8 @@ pub struct Window {
     pub open: Vec<&'static str>,
     /// The window that asked each open question, which hangs in it.
     askers: HashMap<&'static str, &'static str>,
+    /// How often Settings was asked for while a dialog lay over it: each time it opens anew, over that dialog.
+    pub settings_anew: u32,
     /// The window of the system each open one was last drawn in.
     pub viewports: HashMap<&'static str, egui::ViewportId>,
     /// The one of them that is in front of this window: Close closes it.
@@ -225,6 +228,7 @@ impl Window {
             },
             open: Vec::new(),
             askers: HashMap::new(),
+            settings_anew: 0,
             viewports: HashMap::new(),
             part_in_front: None,
             at_work: None,
@@ -273,6 +277,10 @@ impl Window {
                 {
                     self.askers.insert(id, asker);
                 }
+                // craft lets a window lie over the dialogs that opened before it, and over no later one.
+                if id == SETTINGS && self.open.iter().skip_while(|open| **open != id).any(|open| self.waits_on(open)) {
+                    self.settings_anew = self.settings_anew.wrapping_add(1);
+                }
                 self.open.retain(|open| *open != id);
                 self.open.push(id);
             }
@@ -283,6 +291,21 @@ impl Window {
     /// The window, such as Kerning Groups, in which an open question hangs; `None` for the font's own.
     pub fn asker(&self, id: &str) -> Option<&'static str> {
         self.askers.get(id).copied().filter(|asker| self.open.contains(asker))
+    }
+
+    /// Whether the open `part` is a dialog that keeps clicks and keys from every other window of the app.
+    fn waits_on(&self, part: &str) -> bool {
+        list::surface(part).is_some_and(|surface| surface.kind == Kind::Dialog) && !self.parts.held(part).is_some_and(Held::stands_aside)
+    }
+
+    /// Whether such a dialog is open in this window.
+    pub fn dialog_waits(&self) -> bool {
+        self.open.iter().any(|open| self.waits_on(open))
+    }
+
+    /// Whether `part` was opened while such a dialog was open.
+    pub fn over_dialog(&self, part: &str) -> bool {
+        self.open.iter().any(|open| *open == part) && self.open.iter().take_while(|open| **open != part).any(|open| self.waits_on(open))
     }
 
     /// The window `part` is or hangs in, when that isn't the font's.

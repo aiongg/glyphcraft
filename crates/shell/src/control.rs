@@ -197,7 +197,7 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
         "app.close" => app.close_part(part()?.id),
         "app.row" => {
             let row = text("row")?;
-            app.act(row, |app| app.run_row(row));
+            app.act(row, |app| app.choose_row(row));
         }
         "app.run" => {
             let empty = json!({});

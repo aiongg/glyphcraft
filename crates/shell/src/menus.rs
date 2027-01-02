@@ -141,7 +141,7 @@ pub fn bar(app: &App, cx: &Cx<'_>, mac: bool) -> MenuBar {
         if menu.name == "Window" {
             nodes.push(Node::Separator);
             nodes.extend(app.session.documents().iter().take(rows::MOST_FONTS).enumerate().map(|(at, doc)| {
-                let item = Item::new(CommandRef::new(format!("{}{at}", rows::OPEN_FONT)), doc.shown_name()).platforms(Platforms::ALL);
+                let item = named(app, format!("{}{at}", rows::OPEN_FONT), doc.shown_name());
                 Node::Item(item.check(app.window.font == Some(doc.id)))
             }));
         }
@@ -216,10 +216,13 @@ fn moved(app: &App, cx: &Cx<'_>, id: &str) -> Node {
 
 /// Whether a row can be used and is ticked: what the app registered, else the shell's own rows, else the part it opens.
 fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
+    if row.later {
+        return None;
+    }
     if app.window.font.is_none() && !rows::without_font(row.id) {
         return Some(RowState { enabled: false, checked: None });
     }
-    if rows::changes_font(app, row.id) || not_behind(cx, row.id).is_some() {
+    if rows::changes_font(app, row.id) || rows::behind_dialog(app, row.id) || not_behind(cx, row.id).is_some() {
         return Some(RowState { enabled: false, checked: None });
     }
     // Rows of a list that are copied and pasted, not cut. In a field Cut is for its words.
@@ -253,6 +256,9 @@ fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
 fn reason(app: &App, row: &list::MenuRow) -> Option<String> {
     if app.window.font.is_none() && !rows::without_font(row.id) {
         return Some("Open a font first".to_owned());
+    }
+    if rows::behind_dialog(app, row.id) {
+        return Some(rows::BEHIND_DIALOG.to_owned());
     }
     if let Some(words) = app.read(|cx| not_behind(cx, row.id)) {
         return Some(words.to_owned());
@@ -298,9 +304,7 @@ fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
         }
         if row.id == rows::RECENT_FONTS {
             let fonts = app.recent.files.iter().enumerate();
-            nodes.extend(fonts.map(|(at, font)| {
-                Node::Item(Item::new(CommandRef::new(format!("{}{at}", rows::OPEN_RECENT)), font.name.clone()).platforms(Platforms::ALL))
-            }));
+            nodes.extend(fonts.map(|(at, font)| Node::Item(named(app, format!("{}{at}", rows::OPEN_RECENT), font.name.clone()))));
             continue;
         }
         if row.id == rows::OWN_WORKSPACES || row.id == rows::DELETABLE {
@@ -324,6 +328,13 @@ fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
         }
     }
     nodes
+}
+
+/// The row `id` of a font, with its name.
+fn named(app: &App, id: String, name: String) -> Item {
+    let behind = rows::behind_dialog(app, &id);
+    let item = Item::new(CommandRef::new(id), name).platforms(Platforms::ALL).enabled(!behind);
+    if behind { item.disabled_reason(rows::BEHIND_DIALOG) } else { item }
 }
 
 fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {

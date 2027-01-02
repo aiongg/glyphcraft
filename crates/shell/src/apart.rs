@@ -149,7 +149,7 @@ impl App {
         }
         let list = self.window.viewport.filter(|_| self.window.list_has_keys);
         if self.apart().or(list).is_none_or(|at| !self.clip_to(at, id, None)) {
-            self.run_row(id);
+            self.choose_row(id);
         }
     }
 }

@@ -4,11 +4,15 @@
 use craft::host::target::WindowState;
 use craft::ui::runtime::windows::{WindowAction, WindowHost};
 use glyphcraft_kit::cx::FULL_SCREEN;
+use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Desk, Fit, Front, RowState, Tool, json};
 use glyphcraft_state::{Drawing, Tab};
 
 use crate::app::App;
 use crate::closing::Then;
+use crate::surfaces::opened_by;
+use crate::window::Window;
+use crate::windows::SETTINGS;
 use crate::workspaces::BarPlace;
 use crate::{dock, tools};
 
@@ -170,6 +174,17 @@ pub fn changes_font(app: &App, id: &str) -> bool {
         return !words;
     }
     ["font.", "glyph.", "path.", "filter."].iter().chain(CHANGES).any(|start| id.starts_with(start))
+}
+
+pub const BEHIND_DIALOG: &str = "Close the open dialog first";
+
+/// Whether an open dialog, such as that of a filter, would keep what the row `id` opens from every click: a window, or a font,
+/// which gets one. Settings lies over the dialog.
+pub fn behind_dialog(app: &App, id: &str) -> bool {
+    const FONTS: &[&str] = &["file.new", "file.new-from-languages", "file.new-icon-set", "file.open", "file.browse-versions", "window.new-window"];
+    let window = || list::rows().get(id).and_then(|row| opened_by(row)).filter(|part| part.kind == Kind::Window && part.id != SETTINGS);
+    app.all().any(Window::dialog_waits)
+        && (FONTS.contains(&id) || [OPEN_RECENT, OPEN_FONT].iter().any(|start| id.starts_with(start)) || window().is_some())
 }
 
 /// Whether a row can be used on the start screen.

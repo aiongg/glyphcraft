@@ -9,7 +9,7 @@ use craft::ui::layout_components::Stack;
 use craft::ui::runtime::commands::{CommandScope, Commands as _};
 use craft::ui::runtime::env::WindowKey;
 use craft::ui::runtime::memory::SaveKey;
-use craft::ui::runtime::overlay::CloseReason;
+use craft::ui::runtime::overlay::{Backdrop, CloseReason};
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::WindowDialogs;
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
@@ -366,6 +366,12 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
         };
         shown = shown.remember(SaveKey::named(key));
     }
+    // A dialog, such as that of a filter, keeps every other window still. Settings changes no font and lies over it.
+    let over_dialog = surface.id == SETTINGS && app.window.over_dialog(SETTINGS);
+    if over_dialog {
+        shown = shown.app_modal(Backdrop::None);
+    }
+    let anew = if surface.id == SETTINGS { app.window.settings_anew } else { 0 };
     let mut all = Vec::new();
     // By its number: the title changes with the font's name.
     let waits = app.finishing.is_some();
@@ -373,7 +379,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
     let mut lost = false;
     let mut within = |ui: &mut Ui| {
         finishing::let_go(ui.ctx(), waits);
-        all.push(at_work(app, surface, |Split { window, registry, cx, .. }| {
+        all.push(at_work(app, surface, |Split { window, registry, cx, live, .. }| {
             window.viewports.insert(surface.id, ui.ctx().viewport_id());
             fit::on_screen(ui.ctx());
             if pressed(ui) {
@@ -390,7 +396,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
                     let own = |back| window.parts.held(surface.id).is_some_and(|part| part.has_step(back, &cx));
                     let steps = (own(true) || window.steps.next(UNDO).is_some(), own(false) || window.steps.next(REDO).is_some());
                     // craft leaves a key it gave in `ui.input`: one press is one step.
-                    if !undo(ui, body, &cx, steps, false) {
+                    if !undo(ui, body, &cx, steps, live) && !live {
                         undo_unfocused(ui, &cx);
                     }
                 }
@@ -422,8 +428,10 @@ fn window(ui: &mut Ui, surface: &'static Surface, app: &mut App) -> Vec<Shown> {
             WindowDialogs::of(over.ctx(), &WindowKey::main()).with(|host| host.run(&mut over));
         }
     };
-    let shown = ui.push_id(surface.id, |ui| shown.show(ui, |ui, _| glyphcraft_kit::apart(|| within(ui)))).inner;
-    if (lost || shown.close_requested.is_some())
+    let shown = ui.push_id((surface.id, anew), |ui| shown.show(ui, |ui, _| glyphcraft_kit::apart(|| within(ui)))).inner;
+    // craft closes a window that lies over a dialog on Esc; Settings stays, as it does with no dialog under it.
+    let closes = shown.close_requested.is_some_and(|why| !(over_dialog && matches!(why, CloseReason::Escape)));
+    if (lost || closes)
         && let Some(window) = all.first_mut()
     {
         window.closed = true;
