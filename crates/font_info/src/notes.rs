@@ -6,7 +6,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::text::TextField;
 use craft_ext::ui::text::{Highlight, HighlightText as _};
 use egui::{FontId, Ui, UiBuilder};
-use glyphcraft_kit::{Cx, Look, gap, json, size};
+use glyphcraft_kit::{Cx, Look, gap, json, size, t};
 
 use crate::page::AROUND;
 use crate::sheet::{Hand, Underway};
@@ -54,12 +54,13 @@ impl Notes {
         let ui = &mut ui.new_child(UiBuilder::new().id_salt("notes").max_rect(room));
         let line = ui.fonts_mut(|fonts| fonts.row_height(&FontId::proportional(size::WORDS))).ceil().max(1.0);
         let lines = ((ui.available_height() - EDGE) / line).floor().max(4.0) as usize;
-        let out = TextField::new("Font Note", Bind::given(self.given.as_ref().map_or(&font.note, |(text, _)| text).clone()))
+        let out = TextField::new(t("Font Note"), Bind::given(self.given.as_ref().map_or(&font.note, |(text, _)| text).clone()))
             .sizing(Sizing::FillWidth)
             .lines(lines)
             .max_lines(lines)
             .limit(MOST)
             .escape_keeps()
+            .id_salt("Font Note")
             .show(ui);
         let look = Look::of(ui);
         out.highlight_text(ui, |text| {

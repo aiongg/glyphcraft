@@ -123,7 +123,10 @@ pub fn entries(described: Option<&Value>) -> Vec<Choice> {
                 };
                 Choice { key, name: t(label).to_owned(), also: format!("{name} {label} {also} {more}"), what: t(what).to_owned() }
             }
-            None => Choice { key, name, also, what: ours(text("summary")).shown().to_owned() },
+            None => {
+                let what = ours(text("summary")).shown().to_owned();
+                Choice { key, name: ours(&name).shown().to_owned(), also: format!("{name} {also}"), what }
+            }
         }
     };
     let offered = |entry: &&Value| !is_name(entry) && entry.get("name").and_then(Value::as_str) != Some(OLDER.0);

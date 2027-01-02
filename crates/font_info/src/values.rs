@@ -7,9 +7,9 @@ use std::rc::Rc;
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::popover::Popover;
 use egui::{Pos2, ScrollArea, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{button, check, icon_button, pick, words};
+use glyphcraft_kit::controls::{button, check, icon_button, longer, pick, words};
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, json, ours, own, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Value, all_own, fill, gap, json, ours, own, size, t, told, told_as};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::{Line, Num, SEVERAL};
 
@@ -22,6 +22,7 @@ use crate::sheet::{Hand, Row, with};
 const WIDTH: f32 = 420.0;
 const HEIGHT: f32 = 320.0;
 pub const EDIT: f32 = 72.0;
+const EDIT_WORDS: &str = "Edit…";
 const NUMBER: f32 = 76.0;
 /// A name in a table with more columns.
 const NARROW: f32 = 120.0;
@@ -91,15 +92,16 @@ impl Values {
         let editor = editor.flatten();
         let mut open = false;
         ui.horizontal(|ui| {
-            let width = (ui.available_width() - EDIT - gap::s()).max(1.0);
+            let button_wide = EDIT + longer(ui, &[EDIT_WORDS.into()]);
+            let width = (ui.available_width() - button_wide - gap::s()).max(1.0);
             let (place, response) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
-            let text = if shown.is_none() { SEVERAL.to_owned() } else { in_words(kind, font, shown.unwrap_or(&Value::Null), editor.as_deref()) };
+            let text = if shown.is_none() { t(SEVERAL).to_owned() } else { in_words(kind, font, shown.unwrap_or(&Value::Null), editor.as_deref()) };
             let ink = Look::of(ui).text;
-            words(ui, place, unsorted(&text), ink);
+            words(ui, place, own(&text), ink);
             if ui.painter().layout_no_wrap(text.clone(), egui::FontId::proportional(size::WORDS), ink).size().x > place.width() {
                 response.on_hover_text(text);
             }
-            open = button(ui, "Edit…");
+            open = button(ui, EDIT_WORDS);
         });
         if open && kind == Kind::Mappings {
             cx.open("23.4.1");
@@ -109,7 +111,7 @@ impl Values {
         }
         let Some((_, at)) = self.open.as_ref().filter(|(of, _)| *of == id) else { return true };
         let mut stays = true;
-        let _ = Popover::new(entry.label().to_owned(), Bind::bound(&mut stays)).at_point(*at).id_salt(id).show(ui, |ui, _| {
+        let _ = Popover::new(entry.title().shown().to_owned(), Bind::bound(&mut stays)).at_point(*at).id_salt(id).show(ui, |ui, _| {
             ui.set_width(WIDTH);
             ScrollArea::vertical().max_height(HEIGHT).show(ui, |ui| {
                 ui.set_width(WIDTH);
@@ -169,14 +171,24 @@ fn ticked(entry: &Value) -> bool {
     entry.get("checked").and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// A name of the app that begins with its number, such as `932 JIS/Japan`. The catalogs have the name alone.
+fn numbered(label: &str) -> String {
+    match label.split_once(' ').filter(|(number, _)| number.bytes().all(|digit| digit.is_ascii_digit())) {
+        Some((number, name)) => format!("{number} {}", ours(name)),
+        // The catalogs have some of these as messages.
+        None => told(label),
+    }
+}
+
+/// The value as it shows.
 fn in_words(kind: Kind, font: &Font, value: &Value, editor: Option<&Value>) -> String {
     let all: Vec<String> = match (kind, editor) {
-        (Kind::Bits, Some(editor)) => items(editor, "entries").filter(|entry| ticked(entry)).map(|entry| text(entry, "label").to_owned()).collect(),
+        (Kind::Bits, Some(editor)) => items(editor, "entries").filter(|entry| ticked(entry)).map(|entry| numbered(text(entry, "label"))).collect(),
         (Kind::Panose, Some(editor)) => {
             return items(editor, "digits").filter_map(|digit| Some(digit.get("value")?.to_string())).collect::<Vec<_>>().join(" ");
         }
         (Kind::Records, Some(editor)) if text(editor, "table") == "gasp" => {
-            items(editor, "rows").map(|row| format!("Up to {}", cell(row, "size"))).collect()
+            items(editor, "rows").map(|row| fill!("Up to {size}", size = cell(row, "size")).shown().to_owned()).collect()
         }
         (Kind::Records, Some(editor)) if matches!(text(editor, "table"), "stems" | "zones") => {
             items(editor, "rows").map(|row| cell(row, "name")).collect()
@@ -189,7 +201,7 @@ fn in_words(kind: Kind, font: &Font, value: &Value, editor: Option<&Value>) -> S
         }
         (_, None) => return String::new(),
     };
-    if all.is_empty() { "None".to_owned() } else { all.join(", ") }
+    if all.is_empty() { t("None").to_owned() } else { all.join(", ") }
 }
 
 /// The fields of what the engine describes; gives what they say after a change.
@@ -200,7 +212,7 @@ fn fields(ui: &mut Ui, editor: &Value) -> Option<Value> {
             let on: Vec<&Value> = items(editor, "entries").filter(|entry| ticked(entry)).filter_map(|entry| entry.get("value")).collect();
             let mut changed = None;
             for entry in items(editor, "entries") {
-                if let Some(now) = check(ui, unsorted(text(entry, "label")), ticked(entry)) {
+                if let Some(now) = check(ui, own(numbered(text(entry, "label"))), ticked(entry)) {
                     changed = Some(json!({"checked": on, "kept": kept, "toggle": {"value": entry.get("value"), "checked": now}}));
                 }
             }
@@ -210,12 +222,12 @@ fn fields(ui: &mut Ui, editor: &Value) -> Option<Value> {
             let mut digits: Vec<u64> = items(editor, "digits").map(|digit| digit.get("value").and_then(Value::as_u64).unwrap_or(0)).collect();
             let mut changed = false;
             for (at, digit) in items(editor, "digits").enumerate() {
-                let choices: Vec<String> = items(digit, "choices").map(|choice| text(choice, "label").to_owned()).collect();
+                let choices: Vec<String> = items(digit, "choices").map(|choice| numbered(text(choice, "label"))).collect();
+                // Some are called `Digit 3`.
+                let label = told_as(text(digit, "label"));
                 let now = digits.get(at).copied().unwrap_or(0) as usize;
-                line(ui, at, text(digit, "label"), |ui| {
-                    if let (Some(chosen), Some(digit)) =
-                        (pick(ui, unsorted(text(digit, "label")), now, &all_unsorted(&choices), 260.0), digits.get_mut(at))
-                    {
+                line(ui, at, &label, |ui| {
+                    if let (Some(chosen), Some(digit)) = (pick(ui, &label, now, &all_own(&choices), 260.0), digits.get_mut(at)) {
                         (*digit, changed) = (chosen as u64, true);
                     }
                 });
@@ -242,24 +254,25 @@ fn table(ui: &mut Ui, editor: &Value) -> Option<Value> {
         ui.push_id(at, |ui| {
             let mut draw = |ui: &mut Ui| {
                 for column in items(editor, "columns") {
-                    let (key, label) = (text(column, "key"), text(column, "label"));
+                    let (key, label) = (text(column, "key"), ours(text(column, "label")));
                     let now = cell(row, key);
                     let new = match text(column, "kind") {
-                        "flag" => check(ui, unsorted(label), now == "true").map(|on| json!(on)),
+                        "flag" => check(ui, &label, now == "true").map(|on| json!(on)),
                         "menu" => {
                             let choices: Vec<String> = items(column, "choices").filter_map(|choice| Some(choice.as_str()?.to_owned())).collect();
                             let at = choices.iter().position(|choice| *choice == now).unwrap_or(0);
-                            pick(ui, unsorted(label), at, &all_unsorted(&choices), 90.0).and_then(|at| choices.get(at).map(|choice| json!(choice)))
+                            pick(ui, &label, at, &all_own(&choices), 90.0).and_then(|at| choices.get(at).map(|choice| json!(choice)))
                         }
                         "number" => {
-                            let (place, _) = ui.allocate_exact_size(vec2(64.0, size::control()), Sense::hover());
-                            words(ui, place, unsorted(label), Look::of(ui).quiet);
-                            Num::new(ours(label), now.parse().unwrap_or(0.0)).show(ui, NUMBER).map(|number| json!(number.round() as i64))
+                            let wide = 64.0 + longer(ui, std::slice::from_ref(&label));
+                            let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
+                            words(ui, place, &label, Look::of(ui).quiet);
+                            Num::new(&label, now.parse().unwrap_or(0.0)).show(ui, NUMBER).map(|number| json!(number.round() as i64))
                         }
                         _ => {
                             let narrow = column.get("narrow").and_then(Value::as_bool) == Some(true);
                             let width = if narrow { NARROW } else { (ui.available_width() - size::control() - gap::s()).max(80.0) };
-                            Line::new(ours(label), Some(&now)).gray(ours(label)).show(ui, width).map(|text| json!(text))
+                            Line::new(&label, Some(&now)).gray(&label).show(ui, width).map(|text| json!(text))
                         }
                     };
                     if let (Some(new), Some(row)) = (new, row.as_object_mut()) {
@@ -305,7 +318,7 @@ fn place(ui: &mut Ui, font: &Font, shown: Option<&Value>) -> Option<Change> {
     let mut changed = None;
     for axis in font.axes.iter() {
         let number = now.iter().find(|(name, _)| *name == axis.name).map(|(_, number)| *number);
-        line(ui, axis.id, &axis.name, |ui| {
+        line(ui, axis.id, own(&axis.name), |ui| {
             if let Some(new) = Num::maybe(own(&axis.name), number).entered(ui, NUMBER) {
                 let others = font.axes.iter().filter_map(|other| {
                     let number = if other.id == axis.id { new } else { now.iter().find(|(name, _)| *name == other.name).map(|(_, number)| *number) };
@@ -322,6 +335,7 @@ fn place(ui: &mut Ui, font: &Font, shown: Option<&Value>) -> Option<Change> {
 fn mapping(ui: &mut Ui, font: &Font, shown: Option<&Value>) -> Option<Change> {
     let mut all = shown.and_then(Value::as_object).cloned().unwrap_or_default();
     let mut changed = false;
+    let column = NUMBER + longer(ui, &["Internal".into(), "External".into()]);
     for (at, axis) in font.axes.iter().enumerate() {
         ui.push_id(axis.id, |ui| {
             let mut pairs: Vec<(f64, f64)> = all
@@ -333,9 +347,9 @@ fn mapping(ui: &mut Ui, font: &Font, shown: Option<&Value>) -> Option<Change> {
                 .collect();
             pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
             let (mut gone, mut touched) = (None, false);
-            line(ui, "head", &axis.name, |ui| {
+            line(ui, "head", own(&axis.name), |ui| {
                 for name in ["Internal", "External"] {
-                    let (place, _) = ui.allocate_exact_size(vec2(NUMBER, size::control()), Sense::hover());
+                    let (place, _) = ui.allocate_exact_size(vec2(column, size::control()), Sense::hover());
                     words(ui, place, name, Look::of(ui).quiet);
                 }
                 if icon_button(ui, "plus", "Add a point", true) {
@@ -356,7 +370,7 @@ fn mapping(ui: &mut Ui, font: &Font, shown: Option<&Value>) -> Option<Change> {
             for (row, (seen, inside)) in pairs.iter_mut().enumerate() {
                 line(ui, row, "", |ui| {
                     for (name, number) in [("Internal", inside), ("External", seen)] {
-                        if let Some(new) = Num::new(name, *number).show(ui, NUMBER) {
+                        if let Some(new) = Num::new(name, *number).show(ui, column) {
                             (*number, touched) = (new, true);
                         }
                     }
@@ -382,12 +396,12 @@ fn mapping(ui: &mut Ui, font: &Font, shown: Option<&Value>) -> Option<Change> {
     changed.then(|| Change::Value(Value::Object(all)))
 }
 
-fn line(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, name: &str, add: impl FnOnce(&mut Ui)) {
+fn line<'l>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, name: impl Into<Label<'l>>, add: impl FnOnce(&mut Ui)) {
     ui.push_id(id, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap::s();
             let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::control()), Sense::hover());
-            words(ui, place, unsorted(name), Look::of(ui).quiet);
+            words(ui, place, name, Look::of(ui).quiet);
             add(ui);
         });
     });

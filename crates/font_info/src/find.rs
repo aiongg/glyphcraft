@@ -8,9 +8,9 @@ use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::text::TextField;
 use egui::{FontId, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{button_if, icon_button, pick, words_in};
+use glyphcraft_kit::controls::{button_if, icon_button, longer, pick, words_in};
 use glyphcraft_kit::menu::{menu_button, menu_check};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Value, fill, gap, json, own, size, t, told_as};
 use glyphcraft_widgets::Asked;
 
 use crate::code::{Code, byte_of};
@@ -104,19 +104,22 @@ impl Find {
                     }
                 }
             });
-            if let Some(scope) = pick(ui, "Find in", usize::from(self.all), &["This Entry", "All Entries"], SCOPE) {
+            let scopes = [Label::from("This Entry"), Label::from("All Entries")];
+            let wide = SCOPE + longer(ui, &scopes);
+            if let Some(scope) = pick(ui, "Find in", usize::from(self.all), &scopes, wide) {
                 self.all = scope == 1;
             }
             let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
             let refused = self.answer.refused().filter(|_| !self.query.is_empty());
             let count = match (self.query.is_empty(), here, self.hits.len()) {
-                (true, ..) => String::new(),
-                (_, _, 0) => "Not found".to_owned(),
-                (_, Some(at), all) => format!("{} of {all}", at.saturating_add(1)),
-                (_, None, all) => all.to_string(),
+                (true, ..) => own(""),
+                (_, _, 0) => Label::from("Not found"),
+                (_, Some(at), all) => fill!("{at} of {all}", at = at.saturating_add(1), all),
+                (_, None, all) => own(all.to_string()),
             };
             let ink = if refused.is_some() { look.bad } else { look.quiet };
-            words_in(ui, place, unsorted(refused.as_deref().unwrap_or(&count)), FontId::proportional(size::SMALL), ink, egui::Align2::LEFT_CENTER);
+            let said = refused.as_deref().map_or(count, told_as);
+            words_in(ui, place, said, FontId::proportional(size::SMALL), ink, egui::Align2::LEFT_CENTER);
         });
         ui.horizontal(|ui| {
             field(ui, "Replace with", &mut self.replacement, false);
@@ -165,14 +168,14 @@ fn pairs(of: &Value) -> Vec<(&str, Value)> {
 }
 
 /// A field that fits the bar: whether its words changed, and whether Return was pressed.
-fn field(ui: &mut Ui, name: &str, words: &mut String, focus: bool) -> (bool, bool) {
+fn field(ui: &mut Ui, name: &'static str, words: &mut String, focus: bool) -> (bool, bool) {
     let before = words.clone();
     let mut field = if name == "Find" {
-        TextField::search(name.to_owned(), Bind::bound(&mut *words))
+        TextField::search(t(name).to_owned(), Bind::bound(&mut *words))
     } else {
-        TextField::new(name.to_owned(), Bind::bound(&mut *words))
+        TextField::new(t(name).to_owned(), Bind::bound(&mut *words))
     };
-    field = field.placeholder(name.to_owned()).sizing(Sizing::FillWidth).limit(1000).id_salt(name.to_owned());
+    field = field.placeholder(t(name).to_owned()).sizing(Sizing::FillWidth).limit(1000).id_salt(name);
     if focus {
         field = field.request_focus(FocusRequest::Take);
     }

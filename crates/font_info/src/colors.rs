@@ -7,7 +7,7 @@ use glyphcraft_kit::engine::color::export::{
     has_color_layers,
 };
 use glyphcraft_kit::engine::model::{Font, Instance, Params, param_flag};
-use glyphcraft_kit::{Cx, Value, all_unsorted, json};
+use glyphcraft_kit::{Cx, Label, Value, fill, json, own};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::SEVERAL;
 use glyphcraft_widgets::form::row;
@@ -44,12 +44,12 @@ impl Colors {
         part(ui, "Color", |_| {});
         {
             row(ui, "Color", |ui| {
-                let mut choices: Vec<String> = CHOICES.iter().map(|choice| (*choice).to_owned()).collect();
+                let mut choices: Vec<Label<'_>> = CHOICES.map(Label::from).to_vec();
                 let now = if same { first } else { choices.len() };
                 if !same {
-                    choices.push(SEVERAL.to_owned());
+                    choices.push(SEVERAL.into());
                 }
-                if let Some(which) = pick(ui, "Color", now, &all_unsorted(&choices), 220.0).filter(|which| *which != now && *which < CHOICES.len()) {
+                if let Some(which) = pick(ui, "Color", now, &choices, 220.0).filter(|which| *which != now && *which < CHOICES.len()) {
                     choose(cx, hand, of, which);
                 }
             });
@@ -83,20 +83,22 @@ impl Colors {
         if count < 2 {
             return;
         }
-        let name =
-            |at: usize| info.get(at).and_then(|palette| palette.get("name")?.as_str()).map_or_else(|| format!("Palette {}", at + 1), str::to_owned);
-        let mut names: Vec<String> = (0..count).map(name).collect();
+        let name = |at: usize| match info.get(at).and_then(|palette| palette.get("name")?.as_str()) {
+            Some(name) => own(name),
+            None => fill!("Palette {number}", number = at.saturating_add(1)),
+        };
+        let mut names: Vec<Label<'_>> = (0..count).map(name).collect();
         let stated =
             |export: &&Instance| export.params.get(COLOR_PALETTE_FOR_SVG).and_then(|value| value.as_num()).map_or(0.0, |number| number.as_f64());
         let mut seen = chosen.iter().map(stated);
         let first = seen.next().unwrap_or(0.0);
         let same = seen.all(|other| other == first);
         let now = (0..count).find(|at| same && *at as f64 == first).unwrap_or_else(|| {
-            names.push(if same { format!("Palette {} is missing", first + 1.0) } else { SEVERAL.to_owned() });
+            names.push(if same { fill!("Palette {number} is missing", number = first + 1.0) } else { SEVERAL.into() });
             count
         });
         row(ui, "Palette for SVG", |ui| {
-            let Some(which) = pick(ui, "Palette for SVG", now, &all_unsorted(&names), 220.0).filter(|which| *which != now && *which < count) else {
+            let Some(which) = pick(ui, "Palette for SVG", now, &names, 220.0).filter(|which| *which != now && *which < count) else {
                 return;
             };
             let of = places_of(of);

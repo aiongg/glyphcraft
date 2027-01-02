@@ -5,7 +5,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _};
 use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{check, icon_button, pick, words};
 use glyphcraft_kit::menu::{menu_button, menu_row};
-use glyphcraft_kit::{Cx, Look, all_unsorted, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, fill, gap, json, own, size, t};
 use glyphcraft_pathops::filters::{self as known, Args, FilterString, Input, ParamKind, Value as Given};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::fields::{Line, Num};
@@ -27,10 +27,10 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("Transformations", "Transformations", "Transformations;OffsetX:0;OffsetY:0;"),
 ];
 
-/// What a filter is called in the menus.
-fn label(name: &str) -> String {
+/// What a filter is called in the menus. One the app doesn't know has the name it has in the file.
+fn label(name: &str) -> Label<'_> {
     let command = COMMANDS.iter().find(|(known, ..)| known.eq_ignore_ascii_case(name)).map(|(_, label, _)| *label);
-    known::find(name).map(known::Filter::label).or(command).unwrap_or(name).to_owned()
+    known::find(name).map(known::Filter::label).or(command).map_or_else(|| own(name), Label::from)
 }
 
 pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answer, of: &glyphcraft_kit::Value, narrow: &mut Narrow) {
@@ -41,12 +41,12 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answe
     part(ui, "Filters", |ui| {
         menu_button(ui, "plus", "Add a filter", true, |ui| {
             for (_, label, start) in COMMANDS {
-                if menu_row(ui, unsorted(*label), true) {
+                if menu_row(ui, *label, true) {
                     add = Some((*start).to_owned());
                 }
             }
             for filter in known::registry().iter().filter(|filter| filter.has_string_form()) {
-                if menu_row(ui, unsorted(filter.label()), true) {
+                if menu_row(ui, filter.label(), true) {
                     add = Some(FilterString::write(*filter, &Args::defaults(filter.params()), &[], &[]));
                 }
             }
@@ -64,20 +64,21 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answe
                         grips.row(ui, "filter");
                     }
                     let on = entry.is("enabled");
-                    let switch = Switch::new(Bind::given(on)).id_salt("on").tooltip(if on { "Switch off" } else { "Switch on" }).show(ui);
+                    let tip = t(if on { "Switch off" } else { "Switch on" });
+                    let switch = Switch::new(Bind::given(on)).id_salt("on").tooltip(tip).show(ui);
                     if let Some(on) = switch.events.committed() {
                         edit(json!({"kind": "enabled", "value": *on}));
                     }
                     let mut name = match &read {
                         Some(Ok(read)) => label(&read.name),
-                        _ => "Filter".to_owned(),
+                        _ => "Filter".into(),
                     };
                     if entry.key() == PRE_FILTER {
-                        name.push_str(" (before components become outlines)");
+                        name = fill!("{name} (before components become outlines)", name);
                     }
                     let room = (ui.available_width() - 2.0 * (size::control() + gap::s())).max(1.0);
                     let (place, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
-                    words(ui, place, unsorted(&name), if on { Look::of(ui).text } else { Look::of(ui).quiet });
+                    words(ui, place, &name, if on { Look::of(ui).text } else { Look::of(ui).quiet });
                     if icon_button(ui, "minus", "Remove this filter", true) {
                         edit(json!({"kind": "remove"}));
                     }
@@ -125,12 +126,11 @@ fn values(ui: &mut Ui, read: &FilterString, narrow: &mut Narrow, id: &str) -> Op
                         changed = Num::new(param.label, args.number(param.key)).show(ui, 80.0).map(|v| (param.key, whole(v))).or(changed);
                     }
                     ParamKind::Bool => {
-                        changed = check(ui, unsorted(param.label), args.flag(param.key)).map(|on| (param.key, Input::Bool(on))).or(changed);
+                        changed = check(ui, param.label, args.flag(param.key)).map(|on| (param.key, Input::Bool(on))).or(changed);
                     }
                     ParamKind::Choice(choices) => {
                         let now = choices.iter().position(|word| *word == args.word(param.key)).unwrap_or(0);
-                        let names: Vec<String> = choices.iter().map(|word| (*word).to_owned()).collect();
-                        let picked = pick(ui, unsorted(param.label), now, &all_unsorted(&names), 160.0).and_then(|at| choices.get(at));
+                        let picked = pick(ui, param.label, now, choices, 160.0).and_then(|at| choices.get(at));
                         changed = picked.map(|word| (param.key, Input::Text(word))).or(changed);
                     }
                 });

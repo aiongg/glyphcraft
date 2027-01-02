@@ -9,7 +9,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Font, Master, axes};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, fill, gap, json, ours, own, size, t, way};
 use glyphcraft_widgets::blocks::{AxisPlace, axis_places};
 use glyphcraft_widgets::fields::{Line, trimmed};
 use glyphcraft_widgets::grip::Grips;
@@ -39,6 +39,11 @@ pub(crate) fn shown_name<'a>(tag: &str, name: &'a str) -> &'a str {
     let plain = name.to_lowercase();
     let usual = AXES.iter().find(|axis| axis.1 == tag && !plain.is_empty() && axis.0.to_lowercase().starts_with(&plain));
     usual.map_or(name, |axis| axis.0)
+}
+
+/// The name of an axis the app offers: one of its own where the tag has a usual one.
+fn offered<'a>(tag: &str, name: &'a str) -> Label<'a> {
+    if AXES.iter().any(|axis| axis.1 == tag) { ours(name) } else { own(name) }
 }
 
 const REMOVE: &str = "font.axes.remove";
@@ -102,7 +107,7 @@ impl Part for RemoveLast {
             self.about = question.map(|question| question.params.clone());
         }
         let name = cx.font().and_then(|font| font.axes.first()).map(|axis| shown_name(&axis.tag, &axis.name).to_owned());
-        Some(glyphcraft_kit::fill!("Remove the axis {name}?", name = name.unwrap_or_default()))
+        Some(fill!("Remove the axis {name}?", name = name.unwrap_or_default()))
     }
 
     fn room(&self) -> Room {
@@ -112,7 +117,7 @@ impl Part for RemoveLast {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(font) = cx.font() else { return };
         for (name, count) in left_out(font) {
-            field_row(ui, unsorted(name), |ui| ui.label(count.to_string()));
+            field_row(ui, name, |ui| ui.label(count.to_string()));
         }
     }
 
@@ -145,7 +150,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         menu_button(ui, "plus", "Add an axis", true, |ui| {
             // Those the file has a table for come first.
             for table in &loose {
-                if menu_row(ui, unsorted(&table.name), true) {
+                if menu_row(ui, offered(&table.tag, &table.name), true) {
                     add = Some(Some((&table.name, &table.tag, table.usual)));
                 }
             }
@@ -153,7 +158,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                 menu_line(ui);
             }
             for axis in AXES.iter().filter(|axis| !loose.iter().any(|table| table.tag == axis.1)) {
-                if menu_row(ui, unsorted(axis.0), !taken(axis.1)) {
+                if menu_row(ui, axis.0, !taken(axis.1)) {
                     add = Some(Some(*axis));
                 }
             }
@@ -163,8 +168,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
             }
         });
     });
-    let mut names: Vec<Entry<String>> = AXES.iter().map(|(name, ..)| Entry::new((*name).to_owned(), *name)).collect();
-    names.extend(MORE_AXES.iter().map(|name| Entry::new((*name).to_owned(), *name)));
+    let mut names: Vec<Entry<String>> = AXES.iter().map(|(name, ..)| Entry::new((*name).to_owned(), t(name))).collect();
+    names.extend(MORE_AXES.iter().map(|name| Entry::new((*name).to_owned(), t(name))));
     let mut grips = Grips::default();
     ui.spacing_mut().item_spacing.y = gap::m();
     for (at, axis) in font.axes.iter().enumerate() {
@@ -180,7 +185,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                     grips.row(ui, "axis");
                     ui.allocate_ui(vec2(NAME, size::control()), |ui| {
                         ui.set_width(NAME);
-                        let combo = ComboBox::new("Name of the axis", Bind::given(shown_name(&axis.tag, &axis.name).to_owned()), &names)
+                        let combo = ComboBox::new(t("Name of the axis"), Bind::given(shown_name(&axis.tag, &axis.name).to_owned()), &names)
                             .sizing(Sizing::FillWidth)
                             .id_salt("name");
                         let out = combo.show(ui).edit;
@@ -192,7 +197,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                     if let Some(tag) = Line::new("Tag", Some(&axis.tag)).most(4).mono().show(ui, TAG) {
                         set("tag", json!(tag));
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(way::from_end(egui::Align::Center), |ui| {
                         if icon_button(ui, "minus", "Remove the axis", true) {
                             // Without the last axis the masters no longer differ: that is asked about first.
                             let params = json!({"axis": at});
@@ -204,8 +209,8 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                         }
                         let table = axes::mapping_parameter(font, &axis.tag).filter(|points| !points.is_empty());
                         let ends = table.as_ref().and_then(|points| Some(range_text(points.first()?.0, points.last()?.0)));
-                        let label = ends.map_or_else(|| "Mapping…".to_owned(), |range| format!("Mapping {range}…"));
-                        if button(ui, unsorted(&label)) {
+                        let label: Label<'_> = ends.map_or_else(|| "Mapping…".into(), |range| fill!("Mapping {range}…", range));
+                        if button(ui, label) {
                             ask(cx, Question { command: SHOW_TABLE, params: json!({"axis": at}), names: Vec::new() }, "23.4.1");
                         }
                         let (icon, tip) = if axis.hidden { ("eye-off", "Hidden in other apps") } else { ("eye", "Shown in other apps") };
@@ -226,9 +231,9 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = gap::s();
-                    ui.weak(&table.name);
+                    ui.weak(offered(&table.tag, &table.name).shown());
                     ui.weak(&table.range);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(way::from_end(egui::Align::Center), |ui| {
                         if icon_button(ui, "minus", "Remove the table", true) {
                             remove_table(cx, font, &table.tag);
                         }

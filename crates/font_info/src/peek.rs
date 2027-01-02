@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::popover::Popover;
-use egui::{Align2, FontId, Pos2, RichText, ScrollArea, Sense, Ui, vec2};
+use egui::{Align, Align2, FontId, Layout, Pos2, RichText, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::BaseSession;
 use glyphcraft_kit::engine::features::edit::{HighlightKind, highlight};
-use glyphcraft_kit::{Cx, Front, Look, Value, gap, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Front, Look, Value, fill, gap, json, own, plain, size, t, told, way};
 
 const CELL: [f32; 2] = [72.0, 76.0];
 const COLUMNS: usize = 5;
@@ -71,7 +71,7 @@ impl Peek {
                 ui.label(RichText::new(format!("{} = {value}", meant.title)).size(size::WORDS));
             }
             Err(words) => {
-                ui.label(RichText::new(words).size(size::WORDS));
+                ui.label(RichText::new(told(words)).size(size::WORDS));
             }
         });
         if !open || opened {
@@ -84,49 +84,52 @@ impl Peek {
 fn glyphs(ui: &mut Ui, cx: &Cx<'_>, names: &[String]) -> bool {
     let (Some(doc), Some(master)) = (cx.doc(), cx.master()) else { return false };
     let look = Look::of(ui);
-    if names.is_empty() {
-        ui.label(RichText::new("No glyph").size(size::WORDS).color(look.quiet));
-    }
     let mut opened = false;
     let columns = names.len().clamp(1, COLUMNS);
     ui.set_width(columns as f32 * CELL[0] + gap::m());
-    ScrollArea::vertical().auto_shrink([false, true]).max_height(HEIGHT).show(ui, |ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        let shown = names.get(..MOST).unwrap_or(names);
-        for row in shown.chunks(columns) {
-            ui.horizontal(|ui| {
-                for name in row {
-                    let (place, response) = ui.allocate_exact_size(vec2(CELL[0], size::row(CELL[1])), Sense::click());
-                    if response.hovered() {
-                        ui.painter().rect_filled(place, size::RADIUS, look.hover);
+    ui.with_layout(way::layout(Layout::top_down(Align::Min)), |ui| {
+        if names.is_empty() {
+            ui.label(RichText::new(t("No glyph")).size(size::WORDS).color(look.quiet));
+        }
+        ScrollArea::vertical().auto_shrink([false, true]).max_height(HEIGHT).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            let shown = names.get(..MOST).unwrap_or(names);
+            for row in shown.chunks(columns) {
+                ui.horizontal(|ui| {
+                    for name in row {
+                        let (place, response) = ui.allocate_exact_size(vec2(CELL[0], size::row(CELL[1])), Sense::click());
+                        if response.hovered() {
+                            ui.painter().rect_filled(place, size::RADIUS, look.hover);
+                        }
+                        let (drawing, label) = place.split_top_bottom_at_y(place.bottom() - size::control());
+                        cx.letters.paint_in(ui.painter(), doc, name, master, drawing, look.text);
+                        words_in(
+                            ui,
+                            label.shrink2(vec2(gap::xs(), 0.0)),
+                            own(name),
+                            FontId::proportional(size::SMALL),
+                            look.quiet,
+                            Align2::CENTER_CENTER,
+                        );
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                        if response.on_hover_text(name).double_clicked() {
+                            let name = name.clone();
+                            cx.desk(move |desk, stand| {
+                                if let Some(tab) = desk.open(&[name]) {
+                                    stand.front = Front::Tab(tab);
+                                }
+                            });
+                            opened = true;
+                        }
                     }
-                    let (drawing, label) = place.split_top_bottom_at_y(place.bottom() - size::control());
-                    cx.letters.paint_in(ui.painter(), doc, name, master, drawing, look.text);
-                    words_in(
-                        ui,
-                        label.shrink2(vec2(gap::xs(), 0.0)),
-                        unsorted(name),
-                        FontId::proportional(size::SMALL),
-                        look.quiet,
-                        Align2::CENTER_CENTER,
-                    );
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-                    if response.on_hover_text(name).double_clicked() {
-                        let name = name.clone();
-                        cx.desk(move |desk, stand| {
-                            if let Some(tab) = desk.open(&[name]) {
-                                stand.front = Front::Tab(tab);
-                            }
-                        });
-                        opened = true;
-                    }
-                }
-            });
+                });
+            }
+        });
+        if names.len() > MOST {
+            let more = fill!("And {n} more", n = names.len().saturating_sub(MOST));
+            ui.label(RichText::new(more.shown()).size(size::SMALL).color(look.quiet));
         }
     });
-    if names.len() > MOST {
-        ui.label(RichText::new(format!("And {} more", names.len().saturating_sub(MOST))).size(size::SMALL).color(look.quiet));
-    }
     opened
 }
 

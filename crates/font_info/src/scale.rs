@@ -2,7 +2,7 @@
 
 use egui::Ui;
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::{Cx, Part, Room, Value, json, own, size};
+use glyphcraft_kit::{Cx, Part, Room, Value, json, own, size, way};
 use glyphcraft_widgets::blocks::{headline_quiet, ringed, warning};
 use glyphcraft_widgets::fields::{Num, trimmed};
 use glyphcraft_widgets::form::row;
@@ -35,7 +35,8 @@ impl Part for Scale {
         let now = f64::from(font.units_per_em);
         let units = self.units.unwrap_or(now);
         row(ui, "Units per Em", |ui| {
-            headline_quiet(ui, own(format!("{now} →")));
+            // The arrow points to the field after it.
+            headline_quiet(ui, own(if way::from_right() { format!("← {now}") } else { format!("{now} →") }));
             let bad = self.units.is_some() && self.new_units().is_none();
             if let Some(units) = ringed(ui, bad, |ui| Num::new("Units per Em", units).live(ui, size::FIELD)) {
                 self.units = Some(units);

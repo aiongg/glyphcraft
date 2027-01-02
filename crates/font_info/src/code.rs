@@ -2,19 +2,20 @@
 
 use std::ops::Range;
 
+use craft::i18n::Direction;
 use craft::keymap::{Chord, Key as Pressed, Mods};
 use craft::theme::Srgba;
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, with_env};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
 use craft::ui::text::TextField;
 use craft_ext::ui::text::{FieldSelection as _, Highlight, HighlightText as _, TextSelection, field_layout, text_focused};
 use egui::text::CCursor;
-use egui::{Align2, Color32, FontId, Galley, Rect, Response, ScrollArea, Sense, TextStyle, Ui, pos2, vec2};
+use egui::{Align, Align2, Color32, FontId, Galley, Layout, Rect, Response, ScrollArea, Sense, TextStyle, Ui, pos2, vec2};
 use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::features::edit::{HighlightKind, highlight};
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, gap, icons, json, size, t, told, told_as, way};
 
 use crate::features::Key;
 use crate::peek::Peek;
@@ -177,9 +178,14 @@ impl Code {
             None => shown,
         };
         let mut fix = None;
-        ScrollArea::vertical().id_salt(("code", shown.key)).auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
-            fix = self.field(ui, cx, hand, shown, height);
+        let area = ScrollArea::vertical().id_salt(("code", shown.key)).auto_shrink(false).max_height(height).min_scrolled_height(height);
+        // Code begins at the left in every language, and its numbers and what is said at a line stand by it.
+        way::as_it_is(|| {
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                area.show(ui, |ui| fix = self.field(ui, cx, hand, shown, height));
+            });
         });
+        self.peek.show(ui, cx);
         fix
     }
 
@@ -189,7 +195,7 @@ impl Code {
         let lines = ((height - 2.0) / line).floor().clamp(3.0, 500.0) as usize;
         let numbers = numbers_width(ui, shown.code, &font);
         let change = self.change.take().filter(|_| !shown.automatic);
-        let mut field = TextField::new("Feature Code", Bind::given(shown.code.to_owned()))
+        let mut field = TextField::new(t("Feature Code"), Bind::given(shown.code.to_owned()))
             .mono()
             .lines(lines)
             .sizing(Sizing::FillWidth)
@@ -200,13 +206,19 @@ impl Code {
         if let Some(change) = &change {
             field = field.replace_selection(change.insert.clone());
         }
-        let out = ui
-            .horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                ui.add_space(numbers);
-                field.show(ui)
-            })
-            .inner;
+        // craft's field begins where the window does, whatever the layout says.
+        let out = with_env(
+            ui,
+            |set| set.direction = Some(Direction::Ltr),
+            |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.add_space(numbers);
+                    field.show(ui)
+                })
+                .inner
+            },
+        );
         if let Some(change) = &change {
             out.select(ui.ctx(), change.select);
         }
@@ -301,7 +313,6 @@ impl Code {
             let mut parts = highlight(&text).into_iter().filter(|part| part.range.start <= byte && byte <= part.range.end);
             let _ = parts.any(|part| text.get(part.range).is_some_and(|word| self.peek.look(ui, cx, part.kind, word, at)));
         }
-        self.peek.show(ui, cx);
         let fix = if text == shown.code { shown.faults } else { &[] };
         self.margin(ui, &out.response, numbers, &font, fix, lines)
     }
@@ -414,7 +425,7 @@ impl Code {
             let sign = Rect::from_min_max(pos2(margin.left(), top), pos2(margin.left() + size::ICON, bottom));
             icons::paint(ui.painter(), sign.center(), if worst.error { "error" } else { "warning" }, size::ICON, ink);
             let all: Vec<&str> = here.iter().map(|fault| fault.words.as_str()).collect();
-            ui.interact(sign, field.id.with(("sign", row.line)), Sense::hover()).on_hover_text(all.join("\n"));
+            ui.interact(sign, field.id.with(("sign", row.line)), Sense::hover()).on_hover_text(told(&all.join("\n")));
             // The message stands under its line where no code is there, else behind the line.
             let below = text_of_line(&galley, row.line.saturating_add(1)).is_empty();
             let high = bottom - top;
@@ -430,14 +441,14 @@ impl Code {
                 continue;
             }
             ui.painter().rect_filled(room, size::RADIUS, ink.gamma_multiply(0.1));
-            let told = ui.interact(room, field.id.with(("said", row.line)), Sense::hover());
-            told.on_hover_text(all.join("\n"));
+            let message = ui.interact(room, field.id.with(("said", row.line)), Sense::hover());
+            message.on_hover_text(told(&all.join("\n")));
             let mut inside = room.shrink2(vec2(gap::s(), 0.0));
             if let Some(repair) = here.iter().find(|fault| fault.fix.is_some()) {
-                let title = repair.fix.clone().unwrap_or_default().replace('`', "");
+                let title = told(repair.fix.as_deref().unwrap_or_default()).replace('`', "");
                 let mut words = ui.painter().layout_no_wrap(title.clone(), small.clone(), look.hold);
                 if words.size().x > 0.5 * inside.width() {
-                    words = ui.painter().layout_no_wrap("Fix".to_owned(), small.clone(), look.hold);
+                    words = ui.painter().layout_no_wrap(t("Fix").to_owned(), small.clone(), look.hold);
                 }
                 let place = Rect::from_min_max(
                     pos2(inside.right() - words.size().x - 2.0 * gap::s(), room.top() + 1.0),
@@ -445,7 +456,7 @@ impl Code {
                 );
                 self.repairs.push(place);
                 let button = ui.interact(place, field.id.with(("fix", row.line)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Fix"));
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Fix")));
                 ui.painter().rect(
                     place,
                     size::RADIUS,
@@ -459,7 +470,7 @@ impl Code {
                 }
                 inside.max.x = place.left() - gap::s();
             }
-            glyphcraft_kit::controls::words_in(ui, inside, unsorted(&worst.words), small.clone(), ink, Align2::LEFT_CENTER);
+            glyphcraft_kit::controls::words_in(ui, inside, told_as(&worst.words), small.clone(), ink, Align2::LEFT_CENTER);
         }
         wanted
     }

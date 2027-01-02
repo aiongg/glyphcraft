@@ -9,7 +9,7 @@ use glyphcraft_kit::controls::search;
 use glyphcraft_kit::engine::features::registry;
 use glyphcraft_kit::engine::model::Features as Entries;
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line};
-use glyphcraft_kit::{gap, size, unsorted};
+use glyphcraft_kit::{gap, size, t};
 
 use crate::features::{Key, Kind};
 
@@ -100,7 +100,8 @@ impl Sift {
                 Kind::Class => within.classes,
                 Kind::Feature => within.features,
             };
-            let known = || registry::lookup(&key.name).filter(|_| key.kind == Kind::Feature).is_some_and(|known| has(known.name));
+            let official = || registry::lookup(&key.name).filter(|_| key.kind == Kind::Feature);
+            let known = || official().is_some_and(|known| has(known.name) || has(t(known.name)));
             on && (within.names && (has(&key.name) || known()) || within.code && key.entry(all).is_some_and(|entry| has(&entry.code)))
         };
         let keys = Key::all(all).filter(fits).map(|key| (key.kind, key.index)).collect();
@@ -108,8 +109,8 @@ impl Sift {
     }
 }
 
-fn turn(ui: &mut Ui, label: &str, on: &mut bool) {
-    if menu_check(ui, unsorted(label), Some(*on)) {
+fn turn(ui: &mut Ui, label: &'static str, on: &mut bool) {
+    if menu_check(ui, label, Some(*on)) {
         *on = !*on;
     }
 }

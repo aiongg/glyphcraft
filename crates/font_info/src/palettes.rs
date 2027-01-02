@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use egui::{Align2, FontId, Sense, Stroke, StrokeKind, Ui, vec2};
 use glyphcraft_kit::controls::{button, fresh, icon_button, pick, words, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, all_unsorted, fill, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, fill, gap, json, own, size, t};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Name, Picker, Rgba, hex, paint_swatch, parse};
 use glyphcraft_widgets::fields::Line;
@@ -73,8 +73,7 @@ impl Palettes {
                     if let Some(name) = Line::new("Palette", Some(name)).gray(gray).show(ui, width) {
                         hand.run(cx, "colorPalette.setPalette", to(json!({"palette": at, "name": name.trim()})));
                     }
-                    let choices = BACKGROUNDS.map(str::to_owned);
-                    if let Some(on) = pick(ui, "Used On", background, &all_unsorted(&choices), MENU).and_then(|on| BACKGROUNDS.get(on)) {
+                    if let Some(on) = pick(ui, "Used On", background, &BACKGROUNDS, MENU).and_then(|on| BACKGROUNDS.get(on)) {
                         hand.run(cx, "colorPalette.setPalette", to(json!({"palette": at, "background": on.to_lowercase()})));
                     }
                     if palettes.len() > 1 && icon_button(ui, "minus", "Remove Palette", true) {
@@ -141,8 +140,8 @@ impl Palettes {
             let (rect, response) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::click());
             let ground = if response.hovered() { look.hover } else { look.band };
             ui.painter().rect_filled(rect, size::RADIUS, ground);
-            words_in(ui, rect, "+", FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
-            if response.on_hover_text("Add a color to all palettes").clicked() && fresh(ui) {
+            words_in(ui, rect, own("+"), FontId::proportional(size::WORDS), look.text, Align2::CENTER_CENTER);
+            if response.on_hover_text(t("Add a color to all palettes")).clicked() && fresh(ui) {
                 hand.run(cx, "colorPalette.addColor", to(json!({})));
             }
         });

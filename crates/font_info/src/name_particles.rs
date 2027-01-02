@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use craft::ui::runtime::measure;
 use egui::{Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::engine::fontinfo::editor::NAMED_WEIGHT_CLASSES;
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, gap, json, own, size, told_as};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, gap, json, own, size, told_as, way};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::{StyleBox, headline_quiet, style_boxes, warning};
 use glyphcraft_widgets::fields::typing;
@@ -77,6 +78,8 @@ pub struct NameParticles {
     /// The names that will be added.
     adds: Vec<String>,
     warnings: Vec<String>,
+    /// In a window that reads from the right, how far the columns reach beyond their room: they begin at the right end.
+    beyond: Option<f32>,
 }
 
 impl NameParticles {
@@ -117,17 +120,28 @@ impl NameParticles {
     /// The columns of the axes, side by side.
     fn columns(&mut self, ui: &mut Ui, font: &Font) {
         let Some(places) = self.places.as_mut() else { return };
-        ScrollArea::both().id_salt("places").auto_shrink([false, true]).max_height(PLACES).show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap::l();
-                for (at, (axis, list)) in font.axes.iter().zip(places.iter_mut()).enumerate() {
-                    ui.push_id(&axis.tag, |ui| {
-                        ui.allocate_ui_with_layout(vec2(COLUMN, 0.0), Layout::top_down(egui::Align::Min), |ui| {
-                            ui.set_width(COLUMN);
-                            column(ui, font, at, &axis.name, list);
+        let all = font.axes.len() as f32 * (COLUMN + gap::l()) - gap::l();
+        let mut area = ScrollArea::both().id_salt("places").auto_shrink([false, true]).max_height(PLACES);
+        let beyond = way::from_right().then(|| (all - ui.available_width()).max(0.0));
+        if beyond != self.beyond && !measure::active(ui.ctx()) {
+            self.beyond = beyond;
+            area = area.horizontal_scroll_offset(beyond.unwrap_or(0.0));
+        }
+        // What is wider than its room grows to the right, where the scroll area counts it; the columns turn inside.
+        ui.with_layout(Layout::top_down(egui::Align::Min), |ui| {
+            area.show(ui, |ui| {
+                let room = vec2(all.max(ui.available_width()), ui.available_height());
+                ui.allocate_ui_with_layout(room, way::from_start(egui::Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.x = gap::l();
+                    for (at, (axis, list)) in font.axes.iter().zip(places.iter_mut()).enumerate() {
+                        ui.push_id(&axis.tag, |ui| {
+                            ui.allocate_ui_with_layout(vec2(COLUMN, 0.0), way::layout(Layout::top_down(egui::Align::Min)), |ui| {
+                                ui.set_width(COLUMN);
+                                column(ui, font, at, &axis.name, list);
+                            });
                         });
-                    });
-                }
+                    }
+                });
             });
         });
     }
@@ -139,7 +153,7 @@ fn column(ui: &mut Ui, font: &Font, axis: usize, name: &str, places: &mut Vec<Pl
     ui.horizontal(|ui| {
         ui.set_min_height(size::control());
         ui.label(egui::RichText::new(name).strong().size(size::WORDS).color(look.text));
-        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(way::from_end(egui::Align::Center), |ui| {
             add = icon_button(ui, "plus", glyphcraft_kit::fill!("Add to {name}", name), true);
         });
     });

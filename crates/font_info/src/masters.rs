@@ -1,15 +1,15 @@
-//! 22.1.2 Masters: the masters at the left; at the right the chosen ones, each number beside what it measures.
+//! 22.1.2 Masters: the masters at the start; at the end the chosen ones, each number beside what it measures.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Align, Align2, FontId, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{Heading, button, icon_button, words};
+use glyphcraft_kit::controls::{button, icon_button, words};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::shown_metrics::italic_angle;
 use glyphcraft_kit::engine::model::{self, Master, axes};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Look, Now, Value, gap, json, own, size, t, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Now, Value, Way, fill, gap, json, own, size, t, way};
 use glyphcraft_widgets::blocks::{MapCell, Spacing, master_map};
 use glyphcraft_widgets::fields::{Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
@@ -30,7 +30,7 @@ const ITALIC: &str = "ital";
 pub const LOCATION: &str = "Axis Location";
 pub const FIELD: f32 = 76.0;
 
-/// The list at the left, the room around the page at its right, and the width under which the page is one column.
+/// The list at the start, the room around the page beside it, and the width under which the page is one column.
 const LIST: f32 = 200.0;
 const AROUND: f32 = 20.0;
 pub const ONE_COLUMN: f32 = 480.0;
@@ -130,13 +130,14 @@ impl Masters {
         let all = Rect::from_min_max(room.min - vec2(gap::m(), gap::m()), room.max + vec2(gap::m(), 0.0));
         ui.allocate_rect(room, Sense::hover());
         ui.set_clip_rect(ui.clip_rect().union(all));
+        let way = Way::of(all);
         let edge = all.left() + LIST;
-        ui.painter().vline(edge - 0.5, all.y_range(), Look::of(ui).rule());
+        ui.painter().vline(way.x(edge - 0.5), all.y_range(), Look::of(ui).rule());
         let list = Rect::from_min_max(all.min, pos2(edge, all.bottom())).shrink(gap::s());
-        let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(list).layout(Layout::top_down(Align::Min)));
+        let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(way.rect(list)).layout(way::layout(Layout::top_down(Align::Min))));
         let then = self.list(&mut side, cx, hand);
-        let right = Rect::from_min_max(pos2(edge, all.top()), all.max);
-        let mut side = ui.new_child(UiBuilder::new().id_salt("page").max_rect(right).layout(Layout::top_down(Align::Min)));
+        let beside = way.rect(Rect::from_min_max(pos2(edge, all.top()), all.max));
+        let mut side = ui.new_child(UiBuilder::new().id_salt("page").max_rect(beside).layout(way::layout(Layout::top_down(Align::Min))));
         let ui = &mut side;
         if let Some(answer) = self.sheet.answer(ui, cx, Some(json!(chosen))) {
             let of = answer.asked.get("targets").cloned().unwrap_or_default();
@@ -187,7 +188,7 @@ impl Masters {
                     submenu(ui, "From Export", |ui| {
                         for (at, instance) in font.instances.iter().enumerate().filter(|(_, instance)| is_static(instance)) {
                             ui.push_id(at, |ui| {
-                                if menu_row(ui, unsorted(&instance.name), true) {
+                                if menu_row(ui, own(&instance.name), true) {
                                     add = Some(("font.instance.toMaster", json!({"instance": at})));
                                 }
                             });
@@ -248,8 +249,8 @@ impl Masters {
             taken = map(ui, cx, first, &self.chosen);
         } else {
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| numbers(ui, cx, hand, answer, of, &masters));
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| taken = map(ui, cx, first, &self.chosen));
+                ui.with_layout(way::layout(Layout::top_down(Align::Min)), |ui| numbers(ui, cx, hand, answer, of, &masters));
+                ui.with_layout(way::from_end(Align::Min), |ui| taken = map(ui, cx, first, &self.chosen));
             });
         }
         twins(ui, cx, hand, &masters);
@@ -292,15 +293,15 @@ impl Masters {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap::m();
                 let (place, response) = ui.allocate_exact_size(vec2(ICON_BOX, size::row(HEAD)), Sense::click());
-                let what = if same { format!("Icon: {icon}") } else { "Icon: Multiple Values".to_owned() };
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &what));
+                let what: Label<'_> = if same { fill!("Icon: {icon}", icon) } else { "Icon: Multiple Values".into() };
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, what.shown()));
                 framed(ui, place, &response);
                 if !same {
-                    words(ui, place.shrink(gap::s()), "—", look.quiet);
+                    words(ui, place.shrink(gap::s()), own("—"), look.quiet);
                 } else {
                     small_letter(ui, cx, doc, first, icon, place.shrink(gap::s()));
                 }
-                open = response.on_hover_text("Choose the glyph of the icon").clicked();
+                open = response.on_hover_text(t("Choose the glyph of the icon")).clicked();
 
                 let width = ui.available_width().max(1.0);
                 let (place, _) = ui.allocate_exact_size(vec2(width, size::row(HEAD)), Sense::hover());
@@ -310,7 +311,7 @@ impl Masters {
                     self.naming.after(ui, place, &text);
                 } else {
                     let response = ui.interact(place, ui.scope_id().with("name"), Sense::click());
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Name: {text}")));
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fill!("Name: {text}", text).shown()));
                     framed(ui, place, &response);
                     let inside = place.shrink2(vec2(gap::m(), 0.0));
                     let word = Word::set(&doc.font, &first.id, &text);
@@ -319,13 +320,14 @@ impl Masters {
                     } else if word.width > 0.0 && page::letter_for(cx, doc, &first.id, "n").is_some() {
                         let scale = (LARGE / f32::from(font.units_per_em.max(1))).min(inside.width() / word.width as f32);
                         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(inside));
-                        word.paint(&painter, cx, doc, &first.id, pos2(inside.left(), inside.center().y + LARGE * 0.3), scale, look.text);
+                        let line = Rect::from_min_size(pos2(inside.left(), inside.center().y + LARGE * 0.3), vec2(word.width as f32 * scale, 0.0));
+                        word.paint(&painter, cx, doc, &first.id, Way::of(inside).rect(line).min, scale, look.text);
                     } else if text.is_empty() {
                         words(ui, inside, "Name", look.quiet);
                     } else {
-                        words(ui, inside, unsorted(&text), look.text);
+                        words(ui, inside, own(&text), look.text);
                     }
-                    if response.on_hover_cursor(egui::CursorIcon::Text).on_hover_text("Name").clicked() {
+                    if response.on_hover_cursor(egui::CursorIcon::Text).on_hover_text(t("Name")).clicked() {
                         self.naming.open();
                         sheet.focus("name");
                     }
@@ -383,7 +385,7 @@ fn numbers(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, m
     for (at, axis) in rows.into_iter().enumerate() {
         let Some(tag) = font.axes.get(at).map(|axis| axis.tag.as_str()) else { continue };
         ui.push_id(tag, |ui| {
-            field_row(ui, axis.text("name"), size::control(), |ui| {
+            field_row(ui, own(axis.text("name")), size::control(), |ui| {
                 if let Some(value) = Num::now("Internal", axis.now("value")).show(ui, FIELD) {
                     hand.run(cx, "font.master.setAxisLocation", json!({"masters": of, "location": {tag: value}}));
                 }
@@ -595,18 +597,8 @@ fn add_master(cx: &Cx<'_>, hand: &Hand, next: &Next, command: &'static str, para
 }
 
 pub fn cells(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), way::from_start(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap::s();
         add(ui);
     });
-}
-
-/// A section whose **+** is a menu.
-pub fn plus_menu(ui: &mut Ui, heading: &str, count: usize, tip: &str, mut rows: impl FnMut(&mut Ui), add: impl FnMut(&mut Ui)) {
-    let _ = Heading::new(unsorted(heading)).count(count).controls(&mut |ui| menu_button(ui, "plus", unsorted(tip), true, &mut rows)).show(ui, add);
-}
-
-/// A section of `count` things with a **+**; `true` when it was pressed.
-pub fn list_plus(ui: &mut Ui, heading: &str, count: usize, tip: &'static str, add: impl FnMut(&mut Ui)) -> bool {
-    Heading::new(unsorted(heading)).count(count).buttons(&[("plus", tip, true)]).show(ui, add).is_some()
 }

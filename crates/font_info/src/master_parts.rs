@@ -10,7 +10,7 @@ use glyphcraft_kit::engine::model::Master;
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::scrub::{own_drag_begins, row_drag_given_up};
-use glyphcraft_kit::{Ask, Cx, Look, Now, Value, gap, json, own, size, t, unsorted, way};
+use glyphcraft_kit::{Ask, Cx, Label, Look, Now, Value, Way, fill, gap, json, ours, own, size, t, way};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::blocks::{Fit, Height, Placed, Spacing, height_lines, line_pair, stem_marks};
 use glyphcraft_widgets::fields::{Line, Num};
@@ -71,8 +71,8 @@ fn stem_rows_wide() -> f32 {
 }
 pub const STEM_DRAWN: egui::Vec2 = egui::vec2(150.0, 112.0);
 
-/// A rule across the page and the name of what follows, with `add` at the right.
-pub fn part(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+/// A rule across the page and the name of what follows, with `add` at the end.
+pub fn part<'l>(ui: &mut Ui, title: impl Into<Label<'l>>, add: impl FnOnce(&mut Ui)) {
     ui.add_space(gap::s());
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().hline(line.x_range(), line.center().y, Look::of(ui).rule());
@@ -148,7 +148,7 @@ const GRIP: f32 = 4.0;
 
 /// Goes on with the drag, and begins one where a line that can be typed is taken. `lines` are those of the picture, each
 /// with its place in the list, its height if it can be dragged and its name.
-fn drag_lines(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, of: &Value, drawn: &Placed, lines: &[(usize, Option<f64>, &str)]) {
+fn drag_lines(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, of: &Value, drawn: &Placed, lines: &[(usize, Option<f64>, Label<'_>)]) {
     let live = |live| cx.ask(Ask::Live(live));
     if let Some(mut drag) = page.line_drag.take() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
@@ -173,11 +173,11 @@ fn drag_lines(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, of: &Value, drawn: &
         }
         return;
     }
-    for (&(line, value, name), &y) in lines.iter().zip(&drawn.at) {
-        let Some(value) = value else { continue };
+    for ((line, value, name), &y) in lines.iter().zip(&drawn.at) {
+        let (line, Some(value)) = (*line, *value) else { continue };
         let room = Rect::from_x_y_ranges(drawn.across, y - GRIP..=y + GRIP);
         let response = ui.interact(room, ui.scope_id().with(("height", line)), Sense::click_and_drag());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, format!("{name} line")));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, fill!("{name} line", name).shown()));
         let response = response.on_hover_and_drag_cursor(CursorIcon::ResizeVertical);
         let pressed = ui.input(|input| input.pointer.primary_pressed());
         if page.line_drag.is_none() && pressed && response.is_pointer_button_down_on() && fresh(ui) {
@@ -185,7 +185,7 @@ fn drag_lines(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, of: &Value, drawn: &
             own_drag_begins(ui.ctx());
             let order = lines.iter().map(|line| line.0).collect();
             page.line_drag = Some(LineDrag { line, from: from.y, start: value, now: value, fit: drawn.fit, order });
-            live(Live::Begin(format!("Move {name}")));
+            live(Live::Begin(format!("Move {}", name.english())));
         }
     }
 }
@@ -211,7 +211,7 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     part(ui, "Metrics", |ui| {
         menu_button(ui, "plus", "Add a line", true, |ui| {
             for (kind, name) in LINES {
-                if menu_row(ui, unsorted(*name), true) {
+                if menu_row(ui, *name, true) {
                     add = Some(json!({"category": kind}));
                 }
             }
@@ -230,36 +230,38 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let width = ui.available_width();
     let beside = width >= ONE_COLUMN;
     let from = ui.cursor().min;
+    let way = Way::of(Rect::from_min_size(from, vec2(width, 0.0)));
     let mut drawn: Vec<Height> = Vec::new();
     let mut draggable = Vec::new();
     let rows = Rect::from_min_size(from, vec2(rows_wide().min(width), DRAWING));
-    let mut side = ui.new_child(UiBuilder::new().id_salt("lines").max_rect(rows).layout(Layout::top_down(Align::Min)));
+    let mut side = ui.new_child(UiBuilder::new().id_salt("lines").max_rect(way.rect(rows)).layout(way::layout(Layout::top_down(Align::Min))));
     side.spacing_mut().item_spacing.y = gap::s();
     for &(line, position, zone) in &lines {
         let at = line.number("index").unwrap_or(0.0) as usize;
+        let is_own = line.text("kind").is_empty();
         let label = line.label();
+        let name = if is_own { own(label) } else { ours(label) };
         let row = page::next_row(&side, size::row(ROW));
         let taken = page.line_drag.as_ref().is_some_and(|drag| drag.line == at);
         let hot = taken || page.line_drag.is_none() && side.rect_contains_pointer(row);
         drawn.push(Height { at: position, zone, row: beside.then(|| row.top() + size::control() / 2.0), hot });
         // The baseline stays at 0, and masters that differ have no one line to move.
         let typed = line.text("kind") != "baseline";
-        draggable.push((at, line.number("position").filter(|_| typed), label));
+        draggable.push((at, line.number("position").filter(|_| typed), name.clone()));
         side.push_id(at, |ui| {
-            let own = line.text("kind").is_empty();
             // The buttons at the end of the name take their own clicks.
-            let name = if own { None } else { Some(0.0..NAME - 2.0 * size::control()) };
-            page.sheet.markable_as(ui, &[Mark::line(at)], label, name, |_, ui| {
+            let pressed = if is_own { None } else { Some(0.0..NAME - 2.0 * size::control()) };
+            page.sheet.markable_as(ui, &[Mark::line(at)], label, pressed, |_, ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = gap::s();
                     let (place, _) = ui.allocate_exact_size(vec2(NAME, size::control()), Sense::hover());
-                    if own {
+                    if is_own {
                         let mut inside = ui.new_child(UiBuilder::new().id_salt("own").max_rect(place));
                         if let Some(name) = Line::new("Name", Some(line.text("name"))).show(&mut inside, NAME) {
                             hand.run(cx, "font.metrics.set", json!({"metric": at, "name": name}));
                         }
                     } else {
-                        words(ui, place, unsorted(label), Look::of(ui).text);
+                        words(ui, place, &name, Look::of(ui).text);
                     }
                     for (key, name, width) in [("position", "Height", HEIGHT), ("zone", "Overshoot", ZONE)] {
                         let still = key == "position" && line.text("kind") == "baseline";
@@ -269,7 +271,8 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
                     }
                     let tools =
                         Rect::from_min_size(pos2(place.right() - 2.0 * size::control(), place.top()), vec2(2.0 * size::control(), size::control()));
-                    let mut inside = ui.new_child(UiBuilder::new().id_salt("tools").max_rect(tools).layout(Layout::right_to_left(Align::Center)));
+                    let tools = Way::of(place).rect(tools);
+                    let mut inside = ui.new_child(UiBuilder::new().id_salt("tools").max_rect(tools).layout(way::from_end(Align::Center)));
                     inside.spacing_mut().item_spacing.x = 0.0;
                     let now = line.text("scope");
                     when_in_hand(&mut inside, row, false, |ui| {
@@ -279,15 +282,15 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
                     });
                     // A line that only some letters show keeps its sign.
                     when_in_hand(&mut inside, row, !now.is_empty(), |ui| {
-                        let shown_by = RULES.iter().find(|(rule, _)| *rule == now).map_or(now, |(_, name)| *name);
-                        menu_button(ui, "filter", glyphcraft_kit::fill!("Shown in: {shown_by}", shown_by), true, |ui| {
+                        let shown_by = RULES.iter().find(|(rule, _)| *rule == now).map_or_else(|| own(now), |(_, name)| Label::from(*name));
+                        menu_button(ui, "filter", fill!("Shown in: {shown_by}", shown_by), true, |ui| {
                             for (rule, name) in RULES {
-                                if menu_check(ui, unsorted(*name), Some(*rule == now)) {
+                                if menu_check(ui, *name, Some(*rule == now)) {
                                     hand.run(cx, "font.metrics.set", json!({"metric": at, "scope": rule}));
                                 }
                             }
                             if RULES.iter().all(|(rule, _)| *rule != now) {
-                                menu_check(ui, unsorted(now), Some(true));
+                                menu_check(ui, own(now), Some(true));
                             }
                         });
                     });
@@ -299,7 +302,7 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let tall = side.min_rect().height();
     let word = set(cx, doc, &first.id, "Hxp");
     let place = if beside {
-        Rect::from_min_size(pos2(from.x + rows_wide(), from.y - gap::s()), vec2(width - rows_wide(), tall.max(DRAWING)))
+        way.rect(Rect::from_min_size(pos2(from.x + rows_wide(), from.y - gap::s()), vec2(width - rows_wide(), tall.max(DRAWING))))
     } else {
         Rect::from_min_size(pos2(from.x, from.y + tall + gap::s()), vec2(width, DRAWING))
     };
@@ -307,8 +310,7 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(place));
     let held = page.line_drag.as_ref().map(|drag| drag.fit);
     let word_in = |at, scale| paint(&painter, cx, doc, &first.id, &word, at, scale, ink);
-    // The rows stand at the left of the drawing in every language.
-    let shown = way::as_it_is(|| height_lines(ui, place, &drawn, word.reach, word.width, held, &word_in));
+    let shown = height_lines(ui, place, &drawn, word.reach, word.width, held, &word_in);
     drag_lines(page, ui, cx, of, &shown, &draggable);
     ui.allocate_rect(Rect::from_min_max(from, pos2(from.x + width, place.bottom().max(from.y + tall))), Sense::hover());
 }
@@ -332,8 +334,9 @@ pub fn stems(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: 
     let width = ui.available_width();
     let beside = width >= stem_rows_wide() + STEM_DRAWN.x;
     let from = ui.cursor().min;
+    let way = Way::of(Rect::from_min_size(from, vec2(width, 0.0)));
     let rows = Rect::from_min_size(from, vec2(stem_rows_wide().min(width), STEM_DRAWN.y));
-    let mut side = ui.new_child(UiBuilder::new().id_salt("stems").max_rect(rows).layout(Layout::top_down(Align::Min)));
+    let mut side = ui.new_child(UiBuilder::new().id_salt("stems").max_rect(way.rect(rows)).layout(way::layout(Layout::top_down(Align::Min))));
     side.spacing_mut().item_spacing.y = gap::s();
     for stem in &stems {
         let at = stem.number("index").unwrap_or(0.0) as usize;
@@ -370,11 +373,11 @@ pub fn stems(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: 
     let tall = if stems.is_empty() { 0.0 } else { side.min_rect().height() };
     let letter = page::letter_for(cx, doc, &first.id, "H").and_then(|name| cx.letters.outline(doc, name, &first.id));
     let drawn = if letter.is_some() { STEM_DRAWN } else { vec2(STEM_DRAWN.x, 0.0) };
-    let place = if beside {
+    let place = way.rect(if beside {
         Rect::from_min_size(pos2(from.x + width - drawn.x, from.y), drawn)
     } else {
         Rect::from_min_size(pos2(from.x, from.y + tall + gap::s()), drawn)
-    };
+    });
     if let Some(outline) = letter {
         let measured = |level: bool| stems.iter().any(|stem| stem.is("horizontal") == level);
         stem_marks(ui, place.shrink(gap::xs()), &outline, measured(false), measured(true));
@@ -414,19 +417,19 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let width = ui.available_width();
     let beside = width >= ONE_COLUMN;
     let from = ui.cursor().min;
-    let rows = ui.vertical(|ui| {
+    let rows = ui.with_layout(way::layout(Layout::top_down(Align::Min)), |ui| {
         ui.spacing_mut().item_spacing.y = gap::s();
         field_row(ui, "", size::SMALL, |ui| {
             for name in ["Typo", "Hhea", "Win", "Vhea"] {
                 let (place, _) = ui.allocate_exact_size(vec2(STEM_WIDTH, size::SMALL), Sense::hover());
-                words(ui, place, unsorted(name), Look::of(ui).quiet);
+                words(ui, place, name, Look::of(ui).quiet);
             }
         });
         for (name, keys) in SPACING {
             let marks: Vec<Mark> = keys.iter().filter_map(|key| entry(key)).map(|entry| Mark::of(*entry)).collect();
             ui.push_id(name, |ui| {
                 page.sheet.markable_as(ui, &marks, name, Some(0.0..NAME), |_, ui| {
-                    field_row(ui, name, size::control(), |ui| {
+                    field_row(ui, *name, size::control(), |ui| {
                         for key in keys {
                             // A column without a number here keeps its room.
                             if key.is_empty() {
@@ -471,6 +474,7 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     };
     if beside {
         let place = Rect::from_min_max(pos2(from.x + width - 150.0, from.y), pos2(from.x + width, rows.response.rect.bottom() + 40.0));
+        let place = Way::of(Rect::from_min_size(from, vec2(width, 0.0))).rect(place);
         draw(&mut ui.new_child(UiBuilder::new().id_salt("lines of text").max_rect(place)));
     } else {
         draw(ui);

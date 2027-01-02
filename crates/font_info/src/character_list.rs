@@ -6,13 +6,13 @@ use std::rc::Rc;
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::popover::Popover;
 use egui::{Align2, FontId, Pos2, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{button, icon_button, pick, words, words_in};
+use glyphcraft_kit::controls::{button, icon_button, longer, pick, words, words_in};
 use glyphcraft_kit::engine::model::cid::{NO_ROS, Ros};
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row, menu_valued, menu_words};
 use glyphcraft_kit::state::ListOf;
-use glyphcraft_kit::{Cx, FilePick, Front, Look, Value, all_unsorted, gap, json, own, size, t, unsorted, way};
+use glyphcraft_kit::{Cx, FilePick, Front, Label, Look, Value, Way, all_own, count, gap, json, ours, own, size, t, way};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::blocks::{Height, height_lines, stem_marks};
+use glyphcraft_widgets::blocks::{Height, grouped, height_lines, stem_marks};
 use glyphcraft_widgets::fields::{Num, SEVERAL};
 
 use crate::master_parts::{STEM_DRAWN, Set, paint, set, set_of};
@@ -74,14 +74,9 @@ fn zones(of: &Value) -> Vec<[f64; 2]> {
     items(of, "zones").iter().filter_map(|zone| Some([zone.get(0)?.as_f64()?, zone.get(1)?.as_f64()?])).collect()
 }
 
-/// `1 zone`, `3 zones`.
-fn counted(count: usize, one: &str) -> String {
-    if count == 1 { format!("1 {one}") } else { format!("{count} {one}s") }
-}
-
-/// A number with a comma for the thousands.
-fn grouped(count: u64) -> String {
-    if count < 1000 { count.to_string() } else { format!("{},{:03}", count / 1000, count % 1000) }
+/// The room of the button at the end of a row.
+fn edit_wide(ui: &Ui) -> f32 {
+    EDIT + longer(ui, &["Show".into(), "Edit…".into()])
 }
 
 /// Letters a group is shown with.
@@ -130,7 +125,7 @@ impl CharacterList {
         let stated = entry.value().and_then(Value::as_str);
         let ros = stated.and_then(Ros::parse);
         let current = entry.is("enabled") && stated.is_some() && ros.as_ref().map(Ros::text).as_deref() == told.get("ros").and_then(Value::as_str);
-        let own = current && is(told, "own");
+        let is_own = current && is(told, "own");
         let list = ros.as_ref().map(|ros| ros.ordering.as_str());
         let choose = |ros: &str| {
             let mut params = json!({"list": ros});
@@ -143,15 +138,17 @@ impl CharacterList {
             let count = have.map(|(have, of)| format!("{}/{}", grouped(have), grouped(of))).unwrap_or_default();
             let font = FontId::proportional(size::WORDS);
             let wide = ui.painter().layout_no_wrap(count.clone(), font.clone(), Look::of(ui).quiet).size().x.ceil();
-            let rest = EDIT + wide + NUMBER + 3.0 * gap::s();
-            let right = ui.max_rect().right();
-            let shown = match (stated, list) {
-                (_, Some(list)) => list,
-                (Some(NO_ROS), _) => "None",
-                (Some(other), _) => other,
-                (None, _) => SEVERAL,
+            let edit = edit_wide(ui);
+            let rest = edit + wide + NUMBER + 3.0 * gap::s();
+            let room = ui.max_rect();
+            let shown: Label<'_> = match (stated, list) {
+                (_, Some("Identity")) => "Identity".into(),
+                (_, Some(list)) => own(list),
+                (Some(NO_ROS), _) => "None".into(),
+                (Some(other), _) => own(other),
+                (None, _) => SEVERAL.into(),
             };
-            menu_words(ui, "Character List", unsorted(shown), (ui.available_width() - rest).clamp(LEAST_MENU, MENU), |ui| {
+            menu_words(ui, "Character List", shown, (ui.available_width() - rest).clamp(LEAST_MENU, MENU), |ui| {
                 if menu_check(ui, "None", Some(stated == Some(NO_ROS))) {
                     choose(NO_ROS);
                 }
@@ -162,13 +159,13 @@ impl CharacterList {
                 menu_line(ui);
                 for one in items(told, "lists") {
                     let name = text(one, "list");
-                    if menu_valued(ui, unsorted(name), !own && list == Some(name), unsorted(language(name))) {
+                    if menu_valued(ui, own(name), !is_own && list == Some(name), language(name)) {
                         choose(text(one, "ros"));
                     }
                 }
                 menu_line(ui);
                 let file =
-                    if own { menu_valued(ui, "CMap File…", true, unsorted(list.unwrap_or_default())) } else { menu_row(ui, "CMap File…", true) };
+                    if is_own { menu_valued(ui, "CMap File…", true, own(list.unwrap_or_default())) } else { menu_row(ui, "CMap File…", true) };
                 if file {
                     let (hand, targets) = (hand.clone(), targets.clone());
                     let pick = FilePick { saves: false, title: t("CMap File").to_owned(), kinds: Vec::new(), name: None };
@@ -180,22 +177,22 @@ impl CharacterList {
                     });
                 }
             });
-            let known = items(told, "lists").iter().find(|one| !own && Some(text(one, "list")) == list);
+            let known = items(told, "lists").iter().find(|one| !is_own && Some(text(one, "list")) == list);
             let newest = known.and_then(|one| one.get("newest")?.as_u64()).filter(|newest| *newest > 0);
             if let (Some(ros), Some(newest)) = (&ros, newest) {
                 let all: Vec<String> = (0..=newest).rev().map(|number| number.to_string()).collect();
                 let now = all.iter().position(|number| *number == ros.supplement.to_string()).unwrap_or(0);
-                if let Some(number) = pick(ui, "Number of the List", now, &all_unsorted(&all), NUMBER).and_then(|at| all.get(at)) {
+                if let Some(number) = pick(ui, "Number of the List", now, &all_own(&all), NUMBER).and_then(|at| all.get(at)) {
                     choose(&format!("{}-{}-{number}", ros.registry, ros.ordering));
                 }
             }
             if let Some((have, of)) = have {
-                let end = right - EDIT - gap::s();
+                let end = room.right() - edit - gap::s();
                 let middle = ui.min_rect().center().y;
                 let place = Rect::from_min_max(pos2(end - wide, middle - size::control() / 2.0), pos2(end, middle + size::control() / 2.0));
-                words_in(ui, place, unsorted(&count), font, Look::of(ui).quiet, Align2::RIGHT_CENTER);
+                words_in(ui, Way::of(room).rect(place), own(&count), font, Look::of(ui).quiet, Align2::RIGHT_CENTER);
                 if have < of {
-                    ui.add_space((right - EDIT - ui.cursor().left()).max(0.0));
+                    ui.add_space((ui.available_width() - edit).max(0.0));
                     if button(ui, "Show") {
                         let of = style.map_or(ListOf::Font, ListOf::Style);
                         cx.desk(move |_, stand| {
@@ -223,8 +220,7 @@ impl CharacterList {
             ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
             let (place, _) = ui.allocate_exact_size(vec2(name, size::control()), Sense::hover());
             words(ui, place, "Hint Values", Look::of(ui).text);
-            let ways = ["One for All", "By Script"].map(str::to_owned);
-            if let Some(way) = pick(ui, "Hint Values", usize::from(by_script), &all_unsorted(&ways), MENU) {
+            if let Some(way) = pick(ui, "Hint Values", usize::from(by_script), &["One for All", "By Script"], MENU) {
                 hand.run(cx, SET_VALUES, json!({"byScript": way == 1}));
             }
         };
@@ -243,16 +239,18 @@ impl CharacterList {
                     ui.add_space(INDENT);
                     let quiet = Look::of(ui).quiet;
                     let (place, _) = ui.allocate_exact_size(vec2(GROUP, size::control()), Sense::hover());
-                    words(ui, place, unsorted(of), Look::of(ui).text);
+                    words(ui, place, ours(of), Look::of(ui).text);
                     let (place, _) = ui.allocate_exact_size(vec2(COUNT, size::control()), Sense::hover());
                     let count = grouped(group.get("glyphs").and_then(Value::as_u64).unwrap_or(0));
-                    words_in(ui, place, unsorted(&count), FontId::proportional(size::WORDS), quiet, Align2::RIGHT_CENTER);
+                    // The ones of the numbers stand under each other in every language.
+                    way::as_it_is(|| words_in(ui, place, own(&count), FontId::proportional(size::WORDS), quiet, Align2::RIGHT_CENTER));
                     ui.add_space(gap::l());
                     // The button stands over the one of the row with the list, which has − after it.
-                    let wide = (ui.available_width() - EDIT - size::control() - 2.0 * gap::s()).max(1.0);
+                    let wide = (ui.available_width() - edit_wide(ui) - size::control() - 2.0 * gap::s()).max(1.0);
                     let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
                     let stems = items(group, "horizontalStems").len() + items(group, "verticalStems").len();
-                    words(ui, place, own(format!("{}, {}", counted(items(group, "zones").len(), "zone"), counted(stems, "stem"))), quiet);
+                    let (zones, stems) = (count!(items(group, "zones").len(), "{n} zone", "{n} zones"), count!(stems, "{n} stem", "{n} stems"));
+                    words(ui, place, own(format!("{zones}, {stems}")), quiet);
                     if button(ui, "Edit…") {
                         // Under the button, so that it stays in sight.
                         let row = ui.min_rect();
@@ -263,7 +261,8 @@ impl CharacterList {
         }
         let Some((group, at)) = self.open.clone() else { return };
         let mut stays = true;
-        let _ = Popover::new(group.clone(), Bind::bound(&mut stays)).at_point(at).id_salt("hint values of a group").show(ui, |ui, _| {
+        let popover = Popover::new(ours(&group).shown().to_owned(), Bind::bound(&mut stays)).at_point(at).id_salt("hint values of a group");
+        let _ = popover.show(ui, |ui, _| {
             ui.set_width(WIDTH);
             ScrollArea::vertical().max_height(TALL).show(ui, |ui| {
                 ui.set_width(WIDTH);
@@ -282,7 +281,7 @@ impl CharacterList {
         let at = self.master.as_ref().and_then(|id| masters.iter().position(|master| master.id == *id)).unwrap_or(0);
         if masters.len() > 1 {
             let names: Vec<String> = masters.iter().map(|master| master.name.clone()).collect();
-            if let Some(master) = pick(ui, "Master", at, &all_unsorted(&names), MENU).and_then(|at| masters.get(at)) {
+            if let Some(master) = pick(ui, "Master", at, &all_own(&names), MENU).and_then(|at| masters.get(at)) {
                 self.master = Some(master.id.clone());
             }
         }
@@ -312,7 +311,9 @@ impl CharacterList {
         let [across, up] = [numbers(values, "horizontalStems"), numbers(values, "verticalStems")];
         stem_rows(ui, &across, &up, &change);
         if let Some(outline) = outline.filter(|outline| !outline.elements().is_empty()) {
-            let place = Rect::from_min_size(pos2(ui.max_rect().left() + WIDTH - STEM_DRAWN.x, ui.min_rect().bottom() - STEM_DRAWN.y), STEM_DRAWN);
+            let room = Rect::from_min_size(ui.max_rect().min, vec2(WIDTH, 0.0));
+            let place = Rect::from_min_size(pos2(room.right() - STEM_DRAWN.x, ui.min_rect().bottom() - STEM_DRAWN.y), STEM_DRAWN);
+            let place = Way::of(room).rect(place);
             stem_marks(ui, place.shrink(gap::xs()), &outline, !up.is_empty(), !across.is_empty());
         }
     }
@@ -371,10 +372,11 @@ fn zone_rows(ui: &mut Ui, zones: &[[f64; 2]], edited: bool, change: &dyn Fn(&[(&
     }
     let left = FIELDS + size::control() + 3.0 * gap::s();
     let low = ui.cursor().top().max(from.y + DRAWING);
-    let place = Rect::from_min_max(pos2(from.x + left, from.y), pos2(from.x + WIDTH, low));
+    let room = Rect::from_min_size(from, vec2(WIDTH, 0.0));
+    let place = Way::of(room).rect(Rect::from_min_max(pos2(from.x + left, from.y), pos2(room.right(), low)));
     let ink = Look::of(ui).ink;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(place));
-    way::as_it_is(|| height_lines(ui, place, &drawn, reach, width, None, &|at, scale| draw(&painter, at, scale, ink)));
+    height_lines(ui, place, &drawn, reach, width, None, &|at, scale| draw(&painter, at, scale, ink));
     ui.add_space((low - ui.cursor().top()).max(0.0));
     if let Some(at) = gone.filter(|at| *at < all.len()) {
         all.remove(at);

@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use egui::{Align2, FontId, Rect, ScrollArea, Sense, Ui, pos2, vec2};
+use egui::{Align, Align2, FontId, Layout, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{check, icon_button, search, words, words_in};
 use glyphcraft_kit::engine::features::auto::split_locl;
 use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Front, Look, gap, json, own, size, unsorted};
+use glyphcraft_kit::{Cx, Front, Label, Look, Way, fill, gap, json, own, size, way};
 use glyphcraft_widgets::finder::Finder;
 
 use crate::languages;
@@ -68,7 +68,10 @@ pub struct Forms {
     language: Finder,
     /// The table of one state of the font with these added languages, and the letter searched for.
     made: Option<((u64, u64, Vec<String>, String), Rc<Table>)>,
+    /// How far the table is scrolled sideways, from its first column on.
     slid: f32,
+    /// How far it can be scrolled, in a window that reads from the right: the first column stands at the end of the way there.
+    way_back: Option<f32>,
 }
 
 impl Forms {
@@ -119,20 +122,30 @@ impl Forms {
             return words(ui, place, sentence, look.quiet);
         }
         self.heads(ui, &table);
-        let out = ScrollArea::both().auto_shrink(false).show_rows(ui, HIGH, rows.len(), |ui, range| {
+        let wide = NAME + CELL * (table.columns.len() + 1) as f32;
+        let mut area = ScrollArea::both().auto_shrink(false);
+        let way_back = way::from_right().then(|| (wide - ui.available_width()).max(0.0));
+        if way_back != self.way_back {
+            self.way_back = way_back;
+            area = area.horizontal_scroll_offset(way_back.map_or(self.slid, |all| (all - self.slid).max(0.0)));
+        }
+        let show = |ui: &mut Ui, range: std::ops::Range<usize>| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             let left = ui.max_rect().left();
             for row in rows.get(range).unwrap_or_default() {
-                let (rect, _) = ui.allocate_exact_size(vec2(NAME + CELL * (table.columns.len() + 1) as f32, HIGH), Sense::hover());
-                ui.painter().hline(rect.x_range(), rect.bottom(), look.rule());
+                let (line, _) = ui.allocate_exact_size(vec2(wide.max(ui.available_width()), HIGH), Sense::hover());
+                let (way, rect) = (Way::of(line), line.with_max_x(line.left() + wide));
+                ui.painter().hline(way.rect(rect).x_range(), rect.bottom(), look.rule());
                 let name = Rect::from_min_size(rect.min, vec2(NAME - gap::s(), HIGH));
                 let upper = Rect::from_min_max(name.min, pos2(name.right(), name.center().y));
                 let shown = row.character.map_or_else(String::new, |c| c.to_string());
-                words_in(ui, upper, unsorted(&shown), FontId::proportional(size::WORDS), look.text, Align2::LEFT_BOTTOM);
+                words_in(ui, way.rect(upper), own(shown), FontId::proportional(size::WORDS), look.text, Align2::LEFT_BOTTOM);
                 let lower = Rect::from_min_max(pos2(name.left(), name.center().y), name.max);
-                words_in(ui, lower, unsorted(&row.letter), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
-                let place =
-                    |column: usize| Rect::from_min_size(pos2(rect.left() + NAME + CELL * column as f32, rect.top()), vec2(CELL, HIGH)).shrink(2.0);
+                words_in(ui, way.rect(lower), own(&row.letter), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_TOP);
+                let place = |column: usize| {
+                    let counted = Rect::from_min_size(pos2(rect.left() + NAME + CELL * column as f32, rect.top()), vec2(CELL, HIGH));
+                    way.rect(counted.shrink(2.0))
+                };
                 let draw = |ui: &Ui, place: Rect, glyph: &str, color| {
                     let picture = Rect::from_min_max(place.min, pos2(place.right(), place.bottom() - WORDS));
                     cx.letters.paint_in(ui.painter(), doc, glyph, master, picture, color);
@@ -146,31 +159,37 @@ impl Forms {
                 }
             }
             left
-        });
-        self.slid = out.inner_rect.left() - out.inner;
+        };
+        // What is wider than the page grows to the right, where the scroll area counts it; each row turns by itself.
+        let out = ui.with_layout(Layout::top_down(Align::Min), |ui| area.show_rows(ui, HIGH, rows.len(), show)).inner;
+        let side = out.inner_rect.left() - out.inner;
+        self.slid = way_back.map_or(side, |all| all - side);
     }
 
     /// The names of the languages; they stay in view.
     fn heads(&self, ui: &mut Ui, table: &Table) {
         let look = Look::of(ui);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
+        let way = Way::of(rect);
         ui.scope(|ui| {
             ui.set_clip_rect(ui.clip_rect().intersect(rect));
             let place = |at: usize| {
-                Rect::from_min_size(pos2(rect.left() + NAME + CELL * at as f32 - self.slid, rect.top()), vec2(CELL - gap::xs(), size::control()))
+                let left = rect.left() + NAME + CELL * at as f32 - self.slid;
+                way.rect(Rect::from_min_size(pos2(left, rect.top()), vec2(CELL - gap::xs(), size::control())))
             };
             words_in(ui, place(0), "Normal", FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
             for (at, tags) in table.columns.iter().enumerate() {
-                let names: Vec<&str> = tags.iter().map(|tag| languages::name(tag)).collect();
+                let names: Vec<Label<'_>> = tags.iter().map(|tag| languages::shown(tag)).collect();
+                let names: Vec<&str> = names.iter().map(Label::shown).collect();
                 let first = names.first().copied().unwrap_or_default();
                 let more = names.len().saturating_sub(1);
                 let title = if more == 0 { first.to_owned() } else { format!("{first} + {more}") };
-                words_in(ui, place(at + 1), unsorted(&title), FontId::proportional(size::SMALL), look.text, Align2::CENTER_CENTER);
+                words_in(ui, place(at + 1), own(title), FontId::proportional(size::SMALL), look.text, Align2::CENTER_CENTER);
                 ui.interact(place(at + 1), ui.scope_id().with(at), Sense::hover()).on_hover_text(names.join(", "));
             }
         });
         let end = (rect.left() + NAME + CELL * (table.columns.len() + 1) as f32 - self.slid).min(rect.right());
-        ui.painter().hline(rect.left()..=end, rect.bottom(), look.rule());
+        ui.painter().hline(way.rect(rect.with_max_x(end)).x_range(), rect.bottom(), look.rule());
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -190,23 +209,23 @@ impl Forms {
         if response.hovered() {
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
         }
-        let language = languages::name(tag);
+        let language = languages::shown(tag);
         let (glyph, said, ink) = match cell {
-            Cell::Normal => (None, String::new(), look.quiet),
-            Cell::Own(glyph) => (Some(glyph.as_str()), String::new(), look.text),
-            Cell::Same(glyph, of) if *of == row.letter => (Some(glyph.as_str()), "as Normal".to_owned(), look.quiet),
+            Cell::Normal => (None, own(""), look.quiet),
+            Cell::Own(glyph) => (Some(glyph.as_str()), own(""), look.text),
+            Cell::Same(glyph, of) if *of == row.letter => (Some(glyph.as_str()), Label::from("as Normal"), look.quiet),
             Cell::Same(glyph, of) => {
-                let with = split_locl(of).map_or_else(|| of.clone(), |(_, tag)| languages::name(tag).to_owned());
-                (Some(glyph.as_str()), format!("as {with}"), look.quiet)
+                let with = split_locl(of).map_or_else(|| own(of), |(_, tag)| languages::shown(tag));
+                (Some(glyph.as_str()), fill!("as {with}", with), look.quiet)
             }
-            Cell::Empty(glyph) => (Some(glyph.as_str()), "Not Drawn".to_owned(), look.warn),
-            Cell::Missing(_) => (None, "Missing".to_owned(), look.warn),
+            Cell::Empty(glyph) => (Some(glyph.as_str()), Label::from("Not Drawn"), look.warn),
+            Cell::Missing(_) => (None, Label::from("Missing"), look.warn),
         };
         if !matches!(cell, Cell::Missing(_)) {
             draw(ui, place, glyph.unwrap_or(&row.letter), if matches!(cell, Cell::Own(_) | Cell::Same(..)) { look.text } else { look.quiet });
         }
         let under = Rect::from_min_max(pos2(place.left(), place.bottom() - WORDS), place.max);
-        words_in(ui, under, unsorted(&said), FontId::proportional(size::SMALL), ink, Align2::CENTER_CENTER);
+        words_in(ui, under, said, FontId::proportional(size::SMALL), ink, Align2::CENTER_CENTER);
         let new = match cell {
             Cell::Missing(name) => Some(((*name).to_owned(), "glyph.addGlyphs", json!({"text": name}))),
             Cell::Normal => {
@@ -219,8 +238,9 @@ impl Forms {
         // The + stands there as long as the pointer is in the cell.
         if new.is_some() && ui.rect_contains_pointer(place) {
             let corner = Rect::from_min_size(pos2(place.right() - size::control(), place.top()), vec2(size::control(), size::control()));
-            let tip = format!("Add a form for {language}");
-            add = ui.scope_builder(egui::UiBuilder::new().max_rect(corner), |ui| icon_button(ui, "plus", unsorted(&tip), true)).inner;
+            let corner = Way::of(place).rect(corner);
+            let tip = fill!("Add a form for {language}", language);
+            add = ui.scope_builder(egui::UiBuilder::new().max_rect(corner), |ui| icon_button(ui, "plus", tip, true)).inner;
         }
         let open = |glyph: &str| {
             let glyph = glyph.to_owned();
@@ -243,12 +263,12 @@ impl Forms {
             }
         });
         let tip = match (&new, glyph) {
-            (Some((name, ..)), _) if matches!(cell, Cell::Missing(_)) => format!("{language} needs {name}"),
-            (Some(_), _) => format!("{language} has the normal form"),
-            (None, glyph) => glyph.unwrap_or_default().to_owned(),
+            (Some((name, ..)), _) if matches!(cell, Cell::Missing(_)) => fill!("{language} needs {name}", language, name),
+            (Some(_), _) => fill!("{language} has the normal form", language),
+            (None, glyph) => own(glyph.unwrap_or_default()),
         };
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{language}: {}", row.letter)));
-        response.on_hover_text(tip);
+        response.on_hover_text(tip.shown());
         if let (true, Some((_, command, params))) = (add, new) {
             hand.run(cx, command, params);
         }

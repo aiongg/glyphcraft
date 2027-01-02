@@ -1,4 +1,4 @@
-//! 22.1.3 Exports: the styles and variable fonts in a list at the left; at the right the page of the chosen ones. The
+//! 22.1.3 Exports: the styles and variable fonts in a list at the start; beside it the page of the chosen ones. The
 //! page of a style is in `style_page.rs`, that of a variable font in `variable_page.rs`.
 
 use std::cell::Cell;
@@ -7,13 +7,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use egui::{Align2, FontId, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{icon_button, pick, words_in};
+use glyphcraft_kit::controls::{icon_button, longer, pick, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::fontinfo::warnings::family_of;
 use glyphcraft_kit::engine::model::ids::StyleId;
 use glyphcraft_kit::engine::model::{Font, Instance, axes};
 use glyphcraft_kit::menu::{menu_button, menu_row};
-use glyphcraft_kit::{Cx, Label, Look, Value, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Value, Way, fill, gap, icons, json, own, size, t};
 use glyphcraft_widgets::blocks::{HeadedGroup, HeadedList, HeadedRow, drawn_word};
 use glyphcraft_widgets::fields::{Cursor, Line};
 use glyphcraft_widgets::form::{row, tall_row};
@@ -30,7 +30,7 @@ use crate::sheet::{Hand, Row, Sheet, as_number, batch, row_step};
 use crate::style_letters::StyleLetters;
 use crate::variable_page::Source;
 
-/// The width of the list and the room around the page at its right.
+/// The width of the list and the room around the page beside it.
 const LIST: f32 = 200.0;
 const AROUND: f32 = 20.0;
 
@@ -183,13 +183,14 @@ impl Exports {
         let at: Vec<usize> =
             font.instances.iter().enumerate().filter(|(_, instance)| self.chosen.contains(&instance.style_id)).map(|(at, _)| at).collect();
         let (all, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let way = Way::of(all);
         let edge = all.left() + LIST;
-        ui.painter().vline(edge, all.y_range(), Look::of(ui).rule());
+        ui.painter().vline(way.x(edge), all.y_range(), Look::of(ui).rule());
         let left = Rect::from_min_max(all.min + vec2(0.0, gap::m()), pos2(edge - gap::s(), all.bottom() - gap::s()));
         let right = Rect::from_min_max(pos2(edge + AROUND, all.top()), all.max);
-        let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(left));
+        let mut side = ui.new_child(UiBuilder::new().id_salt("list").max_rect(way.rect(left)));
         let then = self.list(&mut side, cx, hand, font, &at);
-        let mut side = ui.new_child(UiBuilder::new().id_salt("page").max_rect(right));
+        let mut side = ui.new_child(UiBuilder::new().id_salt("page").max_rect(way.rect(right)));
         if let Some(setting) = self.implied {
             side.push_id(("implied", setting), |ui| {
                 scrolled(ui, |ui| self.variable_page(ui, cx, hand, Source::Implied(setting), font));
@@ -413,10 +414,10 @@ impl Exports {
     }
 
     /// The large box with a name, which is drawn by `draw` and typed into after a click. Gives what was entered.
-    pub fn name_box(&mut self, ui: &mut Ui, of: &Value, name: &str, text: &str, width: f32, draw: &dyn Fn(&Ui, Rect)) -> Option<String> {
+    pub fn name_box(&mut self, ui: &mut Ui, of: &Value, name: &'static str, text: &str, width: f32, draw: &dyn Fn(&Ui, Rect)) -> Option<String> {
         const HIGH: f32 = 52.0;
         let (place, response) = ui.allocate_exact_size(vec2(width, HIGH), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}: {text}")));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {text}", t(name))));
         let look = Look::of(ui);
         ui.painter().rect(place, size::RADIUS_MENU, look.paper, look.rule(), egui::StrokeKind::Inside);
         if response.has_focus() {
@@ -427,11 +428,11 @@ impl Exports {
         let of = of.to_string();
         let Some((_, mut typed)) = self.typed.take().filter(|(for_these, _)| *for_these == of) else {
             if text.is_empty() {
-                glyphcraft_kit::controls::words(ui, inside, unsorted(name), look.quiet);
+                glyphcraft_kit::controls::words(ui, inside, name, look.quiet);
             } else {
                 draw(ui, inside);
             }
-            let response = response.on_hover_text(name);
+            let response = response.on_hover_text(t(name));
             // The page still shows the entries before for a moment, and a field opened then would be dropped with them.
             if response.clicked() || !self.sheet.is_late() && std::mem::take(&mut self.renaming) {
                 self.typed = Some((of, text.to_owned()));
@@ -439,7 +440,7 @@ impl Exports {
             return None;
         };
         let field = Rect::from_center_size(inside.center(), vec2(inside.width(), size::control()));
-        match glyphcraft_kit::controls::field_in_place(ui, field, unsorted(name), &mut typed) {
+        match glyphcraft_kit::controls::field_in_place(ui, field, name, &mut typed) {
             None if glyphcraft_kit::controls::field_escape(ui) => None,
             None => {
                 self.typed = Some((of, typed));
@@ -478,7 +479,7 @@ impl Exports {
     }
 }
 
-/// The page at the right of the list, with room around it.
+/// The page beside the list, with room around it.
 fn scrolled(ui: &mut Ui, page: impl FnOnce(&mut Ui)) {
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         ui.add_space(AROUND);
@@ -497,13 +498,21 @@ fn none(ui: &mut Ui, cx: &Cx<'_>, font: &Font) {
     let em = f32::from(font.units_per_em.max(1));
     let scale = (44.0 / em).min(place.width() / word.width.max(1.0) as f32);
     if Word::complete(cx, doc, &master.id, &font.family_name) {
-        word.paint(ui.painter(), cx, doc, &master.id, pos2(place.left(), place.top() + 46.0), scale, Look::of(ui).text);
+        let left = at_start(place, word.width as f32 * scale).left();
+        word.paint(ui.painter(), cx, doc, &master.id, pos2(left, place.top() + 46.0), scale, Look::of(ui).text);
     } else {
-        words_in(ui, place, unsorted(&font.family_name), FontId::proportional(28.0), Look::of(ui).text, Align2::LEFT_CENTER);
+        words_in(ui, place, own(&font.family_name), FontId::proportional(28.0), Look::of(ui).text, Align2::LEFT_CENTER);
     }
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-    let words = format!("1 file from the master {}", font.master_name(master));
-    words_in(ui, line, unsorted(&words), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);
+    let words = fill!("1 file from the master {name}", name = font.master_name(master));
+    words_in(ui, line, words, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);
+}
+
+/// `place` moved so that what is drawn from its left, `wide` points wide, stands at the start of it: a word in the letters of the
+/// font runs to the right in every language.
+pub fn at_start(place: Rect, wide: f32) -> Rect {
+    let word = Rect::from_min_size(place.min, vec2(wide.min(place.width()), place.height()));
+    place.translate(vec2(Way::of(place).rect(word).left() - place.left(), 0.0))
 }
 
 /// The n of the app, pale, for a style whose font has no drawing to show.
@@ -517,8 +526,8 @@ pub fn rule(ui: &mut Ui) {
     ui.painter().hline(place.x_range(), place.center().y, Look::of(ui).rule());
 }
 
-/// A part of a page: a line, its heading with `add` at the right.
-pub fn part(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+/// A part of a page: a line, its heading with `add` at the end.
+pub fn part(ui: &mut Ui, title: &'static str, add: impl FnOnce(&mut Ui)) {
     rule(ui);
     page::heading(ui, title, add);
 }
@@ -579,18 +588,19 @@ pub fn class_of(value: &Value) -> Option<u64> {
     as_number(value).filter(|class| (1.0..=1000.0).contains(class)).map(|class| class.round() as u64)
 }
 
-/// `400 Regular`, or the number alone where it has no name.
+/// `400 Regular` as it shows, or the number alone where it has no name.
 pub fn weight_words(class: u64) -> String {
-    WEIGHTS.iter().find(|(known, _)| u64::from(*known) == class).map_or_else(|| class.to_string(), |(class, name)| format!("{class} {name}"))
+    WEIGHTS.iter().find(|(known, _)| u64::from(*known) == class).map_or_else(|| class.to_string(), |(class, name)| format!("{class} {}", t(name)))
 }
 
-/// The class of a number, of a name, or of both as the menu writes them.
+/// The class of a number, of a name in English or in the language of the window, or of both as the menu writes them.
 pub fn weight_of(typed: &str) -> Option<u16> {
     let plain = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
     let typed = typed.trim();
     let start = typed.split([':', ' ']).next().unwrap_or_default();
     let number = start.parse::<u16>().ok().filter(|class| (1..=1000).contains(class));
-    number.or_else(|| WEIGHTS.iter().find(|(_, name)| plain(name) == plain(typed)).map(|(class, _)| *class))
+    let wanted = plain(typed);
+    number.or_else(|| WEIGHTS.iter().find(|(_, name)| plain(name) == wanted || plain(t(name)) == wanted).map(|(class, _)| *class))
 }
 
 fn names_of(value: &Value) -> Vec<String> {
@@ -703,11 +713,12 @@ impl Narrow {
         let shown = self.wanted.get(id).copied().unwrap_or(now);
         let mut choices: [Label<'_>; 3] = CHOICES.map(Into::into);
         if let (Some(total), Some(all)) = (total, choices.first_mut()) {
-            *all = glyphcraft_kit::fill!("All {count}", count = total);
+            *all = fill!("All {count}", count = total);
         }
         let mut did = None;
         let mut picked = |ui: &mut Ui| {
-            let Some(which) = pick(ui, label, shown, &choices, 160.0).filter(|which| *which != shown) else { return };
+            let width = 160.0 + longer(ui, &choices);
+            let Some(which) = pick(ui, label, shown, &choices, width).filter(|which| *which != shown) else { return };
             match &names {
                 _ if which == 0 => {
                     self.wanted.remove(id);

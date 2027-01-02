@@ -139,8 +139,11 @@ pub fn paste(session: &mut Session, about: &Value, text: &str, arrived: &Arrived
 /// The rows the engine has a form for; gives those that can't stand here, and the warnings.
 fn paste_text(session: &mut BaseSession, about: &Value, text: &str) -> Done<Vec<String>> {
     let answer = session.execute("font.info.pasteRows", &with(about, &[("text", json!(text))]))?;
-    let left_out = list(&answer, "skipped").map(Row).map(|row| format!("Not pasted: {}. {}", row.key(), row.text("reason")));
-    let mut lines: Vec<String> = left_out.collect();
+    let mut lines: Vec<String> = Vec::new();
+    for row in list(&answer, "skipped").map(Row) {
+        let (name, why) = (row.key(), row.text("reason"));
+        lines.push(format!("Not pasted: {name}. {why}"));
+    }
     lines.dedup();
     lines.extend(Some(warnings(&answer)).filter(|words| !words.is_empty()));
     Ok(lines)

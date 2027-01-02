@@ -5,7 +5,7 @@ use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::words;
 use glyphcraft_kit::engine::model::plist::Value as PValue;
 use glyphcraft_kit::engine::model::{Font, Glyph, Master, metric};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, Way, gap, json, own, size, way};
 use glyphcraft_widgets::character_square::{self, Body, COLUMNS, Colors, HEIGHT, INSET, KEYS, ROWS, SQUARES, Square, WIDTH};
 use glyphcraft_widgets::fields::Num;
 
@@ -90,14 +90,14 @@ pub fn square(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, first: &Master)
     };
     let times = |ui: &mut Ui| {
         let (place, _) = ui.allocate_exact_size(vec2(gap::m(), size::control()), Sense::hover());
-        words(ui, place, "×", Look::of(ui).quiet);
+        words(ui, place, own("×"), Look::of(ui).quiet);
     };
 
     part(ui, "Character Square", |_| {});
     let width = ui.available_width();
     let beside = width >= ONE_COLUMN;
     let from = ui.cursor().min;
-    let rows = ui.vertical(|ui| {
+    let rows = ui.with_layout(way::layout(Layout::top_down(Align::Min)), |ui| {
         ui.spacing_mut().item_spacing.y = gap::s();
         field_row(ui, "Size", size::control(), |ui| {
             if let Some(number) = field(ui, "Square Width", WIDTH, square.width.unwrap_or(em), None) {
@@ -139,6 +139,7 @@ pub fn square(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, first: &Master)
     } else {
         Rect::from_min_size(pos2(from.x, from.y + tall + gap::s()), vec2(PICTURE, PICTURE))
     };
+    let place = Way::of(Rect::from_min_size(from, vec2(width, tall))).rect(place);
     let mut side = ui.new_child(UiBuilder::new().id_salt("square").max_rect(place).layout(Layout::top_down(Align::Min)));
     picture(&mut side, cx, doc, first, glyph, &square, (ascender, descender, em), place);
     ui.allocate_rect(Rect::from_min_max(from, pos2(from.x + width, place.bottom().max(from.y + tall))), Sense::hover());

@@ -1,10 +1,10 @@
 //! 22.1.1 Font: the family name, who made the font, its version, date and units.
 
-use egui::{Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align, Layout, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, icon_button, words};
 use glyphcraft_kit::menu::{menu_button, menu_row};
 use glyphcraft_kit::message::sign;
-use glyphcraft_kit::{Cx, Look, Value, fill, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Value, Way, fill, gap, json, own, size, t, way};
 use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::{Answer, Asked};
 
@@ -12,7 +12,7 @@ use crate::entries::{FAMILY_NAMES, NAMES};
 use crate::page::{self, NAME, Naming, field_row};
 use crate::sheet::{Hand, Mark, Row, Sheet, batch, caution, main_text, tell};
 
-/// The room at the right of the names, for the other languages and for −.
+/// The room at the end of the names, for the other languages and for −.
 const SLOT: f32 = 40.0;
 fn minus() -> f32 {
     size::control()
@@ -22,6 +22,11 @@ const FAMILY: f32 = 48.0;
 const LARGE: f32 = 32.0;
 /// Under this width the content is one column.
 const TWO_COLUMNS: f32 = 600.0;
+
+/// The parts of the version: the fields before and after the point, and the point.
+const MAJOR: f32 = 44.0;
+const POINT: f32 = 4.0;
+const MINOR: f32 = 54.0;
 
 /// Names that stand in a row with their web address.
 const PAIRS: &[(&str, &str)] = &[("designers", "designerURL"), ("manufacturers", "manufacturerURL"), ("licenses", "licenseURL")];
@@ -71,9 +76,14 @@ impl Font {
             size_of(ui, cx, hand, &answer, settings.as_deref());
         } else {
             ui.columns(2, |columns| {
-                if let [left, right] = columns {
-                    version(left, cx, hand, &answer);
-                    size_of(right, cx, hand, &answer, settings.as_deref());
+                // egui places them from the left in every language.
+                if way::from_right() {
+                    columns.reverse();
+                }
+                if let [first, second] = columns {
+                    let layout = way::layout(*first.layout());
+                    first.with_layout(layout, |ui| version(ui, cx, hand, &answer));
+                    second.with_layout(layout, |ui| size_of(ui, cx, hand, &answer, settings.as_deref()));
                 }
             });
         }
@@ -96,7 +106,7 @@ impl Font {
                 self.naming.after(ui, place, &text);
             } else {
                 let response = ui.interact(place, ui.scope_id().with("family"), Sense::click());
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Family Name: {text}")));
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fill!("Family Name: {text}", text).shown()));
                 let look = Look::of(ui);
                 ui.painter().rect_filled(place, size::RADIUS, look.paper);
                 let edge = if response.has_focus() { Stroke::new(2.0, look.hold) } else { Stroke::new(1.0, look.edge) };
@@ -106,12 +116,12 @@ impl Font {
                 } else {
                     drawn_name(ui, cx, place.shrink2(vec2(gap::m(), 0.0)), &text);
                 }
-                if response.on_hover_cursor(egui::CursorIcon::Text).on_hover_text("Family Name").clicked() {
+                if response.on_hover_cursor(egui::CursorIcon::Text).on_hover_text(t("Family Name")).clicked() {
                     self.naming.open();
                     self.sheet.focus("familyName");
                 }
             }
-            self.globe(ui, answer, (FAMILY_NAMES, "Family Name"), more, &text);
+            self.globe(ui, answer, (FAMILY_NAMES, "Family Name".into()), more, &text);
         });
         tell(ui, field.sentences());
         if let Some(more) = more.filter(|_| self.spoken.iter().any(|key| key == FAMILY_NAMES)) {
@@ -121,24 +131,25 @@ impl Font {
 
     /// The globe of a name: with the number of its other languages, which it shows, or to add the first. `more` is the row
     /// that keeps them, which the font may not have yet.
-    fn globe(&mut self, ui: &mut Ui, answer: &Answer, (key, label): (&str, &str), more: Option<Row<'_>>, text: &str) {
+    fn globe(&mut self, ui: &mut Ui, answer: &Answer, (key, label): (&str, Label<'_>), more: Option<Row<'_>>, text: &str) {
         let languages = more.map(Row::languages).unwrap_or_default();
         let count = languages.iter().filter(|(tag, _)| *tag != "dflt").count();
         let (place, _) = ui.allocate_exact_size(vec2(SLOT, size::control()), Sense::hover());
         let response = ui.interact(place, ui.scope_id().with(("globe", key)), Sense::click());
         let tip = if count == 0 { "Add a language" } else { "Other languages" };
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{tip}: {label}")));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {label}", t(tip))));
         let look = Look::of(ui);
         if response.hovered() || response.has_focus() {
             ui.painter().rect_filled(place, size::RADIUS, look.hover);
         }
         let ink = if count == 0 { look.quiet } else { look.hold };
+        let way = Way::of(place);
         let at = pos2(place.left() + gap::xs() + size::ICON / 2.0, place.center().y);
-        glyphcraft_kit::icons::paint(ui.painter(), at, "language", size::ICON, ink);
+        glyphcraft_kit::icons::paint(ui.painter(), way.pos(at), "language", size::ICON, ink);
         if count > 0 {
-            words(ui, place.with_min_x(at.x + size::ICON / 2.0 + 2.0), unsorted(&count.to_string()), ink);
+            words(ui, way.rect(place.with_min_x(at.x + size::ICON / 2.0 + 2.0)), own(count.to_string()), ink);
         }
-        if response.on_hover_text(tip).clicked() {
+        if response.on_hover_text(t(tip)).clicked() {
             let open = self.spoken.iter().position(|spoken| spoken == key);
             match (count, open) {
                 (0, _) => {
@@ -203,8 +214,9 @@ impl Font {
         let shown = page::in_hand(ui, page::next_row(ui, height));
         let mut remove: Vec<Row<'_>> = Vec::new();
         ui.push_id(name.key(), |ui| {
+            let row = ui.max_rect();
             self.sheet.markable_as(ui, &marks, name.label(), Some(0.0..NAME - gap::s()), |sheet, ui| {
-                field_row(ui, name.label(), height, |ui| {
+                field_row(ui, name.title(), height, |ui| {
                     sheet.name_line(ui, cx, hand, answer, name, width, lines, is_address.then_some("link"), None);
                     if let Some(url) = url {
                         sheet.name_line(ui, cx, hand, answer, url, width, 1, Some("link"), None);
@@ -213,13 +225,12 @@ impl Font {
             });
             // The fields come first; what stands after them is placed on their line.
             let top = ui.min_rect().bottom() - height;
-            let left = ui.min_rect().left() + NAME + room + gap::s();
-            let place = egui::Rect::from_min_size(pos2(left, top), vec2(SLOT + minus() + gap::s(), size::control()));
-            let mut end =
-                ui.new_child(egui::UiBuilder::new().id_salt("end").max_rect(place).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            let left = row.left() + NAME + room + gap::s();
+            let place = Way::of(row).rect(Rect::from_min_size(pos2(left, top), vec2(SLOT + minus() + gap::s(), size::control())));
+            let mut end = ui.new_child(egui::UiBuilder::new().id_salt("end").max_rect(place).layout(way::from_start(Align::Center)));
             end.spacing_mut().item_spacing.x = gap::s();
             if name.editor_kind() == "languages" {
-                self.globe(&mut end, answer, (name.key(), name.label()), Some(name), text.as_deref().unwrap_or_default());
+                self.globe(&mut end, answer, (name.key(), name.title()), Some(name), text.as_deref().unwrap_or_default());
             } else {
                 end.allocate_exact_size(vec2(SLOT, size::control()), Sense::hover());
             }
@@ -235,7 +246,7 @@ impl Font {
                 both => {
                     menu_button(&mut end, "minus", "Remove", true, |ui| {
                         for &row in both {
-                            if menu_row(ui, unsorted(row.label()), true) {
+                            if menu_row(ui, row.title(), true) {
                                 remove = vec![row];
                             }
                         }
@@ -271,18 +282,19 @@ fn remove_names(cx: &Cx<'_>, hand: &Hand, answer: &Answer, rows: &[Row<'_>]) {
     hand.work(cx, move |session| batch(session, "Remove", steps));
 }
 
-fn drawn_name(ui: &Ui, cx: &Cx<'_>, place: egui::Rect, name: &str) {
+fn drawn_name(ui: &Ui, cx: &Cx<'_>, place: Rect, name: &str) {
     let drawn = cx.doc().and_then(|doc| {
         let master = page::main_master(&doc.font)?.id.as_str();
         Some((doc, master, page::Word::set(&doc.font, master, name)))
     });
     let Some((doc, master, word)) = drawn.filter(|(doc, master, word)| word.width > 0.0 && page::Word::complete(cx, doc, master, name)) else {
-        words(ui, place, unsorted(name), Look::of(ui).text);
+        words(ui, place, own(name), Look::of(ui).text);
         return;
     };
     let scale = (LARGE / f32::from(doc.font.units_per_em.max(1))).min(place.width() / word.width as f32);
     let painter = ui.painter().with_clip_rect(ui.painter().clip_rect().intersect(place));
-    word.paint(&painter, cx, doc, master, pos2(place.left(), place.center().y + LARGE * 0.3), scale, Look::of(ui).text);
+    let line = Rect::from_min_size(pos2(place.left(), place.center().y + LARGE * 0.3), vec2(word.width as f32 * scale, 0.0));
+    word.paint(&painter, cx, doc, master, Way::of(place).rect(line).min, scale, Look::of(ui).text);
 }
 
 fn number(answer: &Answer, key: &str) -> f64 {
@@ -297,26 +309,30 @@ fn version(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer) {
     let field = |key: &str| Row::find(answer, "general", key);
     let fixed = field("versionString").and_then(Row::value).and_then(Value::as_str).is_some_and(|text| !text.is_empty() && !text.contains('%'));
     field_row(ui, "Version", size::control(), |ui| {
-        if let Some(major) = Num::new("Version, before the point", number(answer, "versionMajor")).plain().show(ui, 44.0) {
-            set(cx, hand, "versionMajor", json!(major.round() as i64));
-        }
-        let (place, _) = ui.allocate_exact_size(vec2(4.0, size::control()), Sense::hover());
-        words(ui, place, ".", Look::of(ui).text);
-        if let Some(minor) = Num::new("Version, after the point", number(answer, "versionMinor")).plain().digits(3).show(ui, 54.0) {
-            set(cx, hand, "versionMinor", json!(minor.round() as i64));
-        }
+        // One number, which is written from the left in every language.
+        let whole = vec2(MAJOR + POINT + MINOR + 2.0 * gap::s(), size::control());
+        ui.allocate_ui_with_layout(whole, Layout::left_to_right(Align::Center), |ui| {
+            if let Some(major) = Num::new("Version, before the point", number(answer, "versionMajor")).plain().show(ui, MAJOR) {
+                set(cx, hand, "versionMajor", json!(major.round() as i64));
+            }
+            let (place, _) = ui.allocate_exact_size(vec2(POINT, size::control()), Sense::hover());
+            words(ui, place, own("."), Look::of(ui).text);
+            if let Some(minor) = Num::new("Version, after the point", number(answer, "versionMinor")).plain().digits(3).show(ui, MINOR) {
+                set(cx, hand, "versionMinor", json!(minor.round() as i64));
+            }
+        });
         let (both, _) = ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
         let (upper, lower) = both.split_top_bottom_at_y(both.center().y);
         for (place, icon, tip, delta) in [(upper, "chevron-up", "Raise by one", 1), (lower, "chevron-down", "Lower by one", -1)] {
             if delta > 0 || number(answer, "versionMinor") > 0.0 {
                 let response = ui.interact(place, ui.scope_id().with(tip), Sense::click());
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t(tip)));
                 let look = Look::of(ui);
                 if response.hovered() || response.has_focus() {
                     ui.painter().rect_filled(place, size::RADIUS, look.hover);
                 }
                 glyphcraft_kit::icons::paint(ui.painter(), place.center(), icon, size::ICON, look.icon);
-                if response.on_hover_text(tip).clicked() {
+                if response.on_hover_text(t(tip)).clicked() {
                     hand.run(cx, "font.info.stepVersion", json!({"delta": delta}));
                 }
             }
@@ -364,7 +380,7 @@ fn size_of(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, settings: Opt
         let keys = [("keyboardIncrementShift", 10.0), ("keyboardIncrementCmd", 100.0)];
         for (held, (key, usual)) in held.into_iter().zip(keys) {
             let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
-            words(ui, place, unsorted(held), Look::of(ui).quiet);
+            words(ui, place, own(held), Look::of(ui).quiet);
             let step = settings.and_then(|all| all.get(key)).and_then(Value::as_f64);
             if let Some(step) = Num::new(fill!("Arrow key step with {held}", held), step.unwrap_or(usual)).enabled(step.is_some()).show(ui, 54.0) {
                 hand.run(cx, "font.settings.set", json!({key: step}));

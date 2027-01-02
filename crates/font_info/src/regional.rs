@@ -5,8 +5,8 @@ use egui::Ui;
 use glyphcraft_kit::controls::{button, icon_button, pick};
 use glyphcraft_kit::engine::features::auto::split_locl;
 use glyphcraft_kit::engine::fontinfo::value::lines;
-use glyphcraft_kit::engine::model::{Font, Instance, Params};
-use glyphcraft_kit::{Cx, Value, all_unsorted, json};
+use glyphcraft_kit::engine::model::{Font, Instance, Params, noun};
+use glyphcraft_kit::{Cx, Label, Value, json, own};
 use glyphcraft_widgets::fields::SEVERAL;
 use glyphcraft_widgets::form::{row, warn};
 
@@ -96,15 +96,14 @@ impl Regional {
         let mut tags: Vec<&str> = known.iter().map(|(tag, _)| tag.as_str()).collect();
         // The forms may be gone from the font.
         tags.extend(first.filter(|first| !known.iter().any(|(tag, _)| tag == first)));
-        let mut names: Vec<String> = tags.iter().map(|tag| languages::name(tag).to_owned()).collect();
+        let mut names: Vec<Label<'_>> = tags.iter().map(|tag| languages::shown(tag)).collect();
         let now = tags.iter().position(|tag| same && Some(*tag) == first).unwrap_or_else(|| {
-            names.push(if same { "Choose a Language" } else { SEVERAL }.to_owned());
+            names.push(Label::from(if same { "Choose a Language" } else { SEVERAL }));
             tags.len()
         });
         let mut to = None;
         row(ui, "Language", |ui| {
-            if let Some(tag) = pick(ui, "Language", now, &all_unsorted(&names), 220.0).filter(|which| *which != now).and_then(|which| tags.get(which))
-            {
+            if let Some(tag) = pick(ui, "Language", now, &names, 220.0).filter(|which| *which != now).and_then(|which| tags.get(which)) {
                 to = Some(Some((*tag).to_owned()));
             }
             if icon_button(ui, "minus", "Remove", true) {
@@ -115,12 +114,11 @@ impl Regional {
             let count = known.iter().find(|(of, _)| of == tag).map_or(0, |(_, count)| *count);
             let has =
                 chosen.iter().map(|export| list(&export.params, RENAME).into_iter().filter(|line| traded(line).is_some()).count()).min().unwrap_or(0);
-            let forms = |count: usize| if count == 1 { "1 form".to_owned() } else { format!("{count} forms") };
             if has == count {
-                aside(ui, &format!("{} in the place of the normal ones.", forms(count)));
+                aside(ui, &format!("{count} {} in the place of the normal ones.", noun(count, "form", "forms")));
             } else {
-                warn(ui, &format!("The font has {} for this language, the export {has}.", forms(count)));
-                row(ui, "", |ui| {
+                warn(ui, &format!("The font has {count} {} for this language, the export {has}.", noun(count, "form", "forms")));
+                row(ui, own(""), |ui| {
                     if button(ui, "Take Them All") {
                         to = Some(Some(tag.to_owned()));
                     }

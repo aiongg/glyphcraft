@@ -10,11 +10,12 @@ use std::rc::{Rc, Weak};
 use craft::ui::choice::Switch;
 use craft::ui::contract::{Bind, Props as _, Show as _};
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
-use glyphcraft_kit::controls::{check, clip_free, fresh, icon_button, no_cut, pick, words};
+use glyphcraft_kit::controls::{check, clip_free, fresh, icon_button, longer, no_cut, pick, words};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::beside::About;
+use glyphcraft_kit::engine::fontinfo::{Names, names};
 use glyphcraft_kit::message::sign_at;
-use glyphcraft_kit::{Cx, Look, Now, Stand, Value, all_unsorted, gap, json, ours, own, size, t, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Now, Stand, Value, Way, fill, gap, json, ours, own, size, t, way};
 use glyphcraft_widgets::fields::{Cursor, Line, Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form::{LABEL, note, row, tall_row, warn};
@@ -28,6 +29,8 @@ use crate::{entries, languages, palettes};
 const MAIN: &str = "dflt";
 /// The column of the names of rare entries, which are longer.
 const ENTRY: f32 = 210.0;
+/// The column of the names in a value that has several lines, such as one for each language.
+const PART: f32 = 110.0;
 const UNKNOWN: &str = "This entry is unknown. It is kept in the file and changes nothing in the export.";
 
 /// Changes the font for the window, and keeps what the engine refused: the foot of the window says it.
@@ -182,6 +185,11 @@ impl<'a> Row<'a> {
 
     pub fn label(self) -> &'a str {
         entries::label(self.key()).unwrap_or_else(|| self.text("label"))
+    }
+
+    /// [`Row::label`] as it shows. An unknown entry keeps the name it has in the file.
+    pub fn title(self) -> Label<'a> {
+        if self.is("unknown") { own(self.label()) } else { ours(self.label()) }
     }
 
     pub fn is(self, key: &str) -> bool {
@@ -391,7 +399,8 @@ impl Sheet {
         answer
     }
 
-    /// Draws a row that a click on its name chooses, with the command key beside others. `name` is where the name stands.
+    /// Draws a row that a click on its name chooses, with the command key beside others. `name` is where the name stands, from
+    /// the start of the row.
     fn markable(&mut self, ui: &mut Ui, row: Row<'_>, name: std::ops::Range<f32>, add: impl FnOnce(&mut Self, &mut Ui)) {
         self.markable_as(ui, &[Mark::of(row)], row.label(), Some(name), add);
     }
@@ -408,22 +417,23 @@ impl Sheet {
     ) {
         let is_chosen = |sheet: &Self| marks.first().is_some_and(|mark| sheet.marked.contains(mark));
         let ground = ui.painter().add(egui::Shape::Noop);
-        let from = ui.cursor().min;
-        let width = ui.available_width();
+        let row = Rect::from_min_size(way::next(ui), vec2(ui.available_width(), size::control()));
         add(self, ui);
         let Some(first) = marks.first() else { return };
         if is_chosen(self) {
-            let whole = Rect::from_min_max(from, pos2(from.x + width, ui.min_rect().bottom())).expand2(vec2(gap::xs(), 0.0));
+            let whole = Rect::from_min_max(row.min, pos2(row.right(), ui.min_rect().bottom())).expand2(vec2(gap::xs(), 0.0));
             ui.painter().set(ground, egui::Shape::rect_filled(whole, size::RADIUS, Look::of(ui).chosen));
         }
         if name.is_none() && !ui.input(|input| input.modifiers.command) {
             return;
         }
         let name = name.unwrap_or(0.0..LABEL);
-        let place = Rect::from_min_size(from + vec2(name.start, 0.0), vec2(name.end - name.start, size::control()));
-        let response = ui.interact(place, ui.scope_id().with(("mark", first.kind, &first.key, first.index)), Sense::click());
+        let place = Rect::from_min_size(row.min + vec2(name.start, 0.0), vec2(name.end - name.start, size::control()));
+        let response = ui.interact(Way::of(row).rect(place), ui.scope_id().with(("mark", first.kind, &first.key, first.index)), Sense::click());
         let chosen = is_chosen(self);
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, format!("Select {label}")));
+        // A stem has a name of the font.
+        let label = if first.kind == STEM { own(label) } else { ours(label) };
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, fill!("Select {label}", label).shown()));
         if response.clicked() && fresh(ui) {
             if !ui.input(|input| input.modifiers.command) {
                 self.marked = marks.to_vec();
@@ -596,16 +606,18 @@ impl Sheet {
 
     /// A row for each further language of the field `more`.
     pub fn language_rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>, more: Row<'_>) {
-        for (tag, text) in more.languages().iter().filter(|(tag, _)| *tag != MAIN) {
-            let name = ours(languages::name(tag));
+        let all: Vec<(&str, &str)> = more.languages().into_iter().filter(|(tag, _)| *tag != MAIN).collect();
+        let names: Vec<Label<'_>> = all.iter().map(|(tag, _)| ours(languages::name(tag))).collect();
+        let column = PART + longer(ui, &names);
+        for ((tag, text), name) in all.iter().zip(&names) {
             let cursor = self.cursor(&format!("{}/{tag}", more.key()));
             let (mut entered, mut remove) = (None, false);
             ui.push_id((more.key(), *tag), |ui| {
                 row(ui, "", |ui| {
-                    let (place, _) = ui.allocate_exact_size(vec2(110.0, size::control()), Sense::hover());
-                    words(ui, place, &name, Look::of(ui).quiet);
+                    let (place, _) = ui.allocate_exact_size(vec2(column, size::control()), Sense::hover());
+                    words(ui, place, name, Look::of(ui).quiet);
                     let width = ui.available_width() - 2.0 * (size::control() + gap::s());
-                    entered = Line::new(&name, Some(text)).cursor(cursor).show(ui, width);
+                    entered = Line::new(name, Some(text)).cursor(cursor).show(ui, width);
                     ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
                     remove = icon_button(ui, "minus", "Remove this language", true);
                 });
@@ -679,34 +691,37 @@ impl Sheet {
             let height = height_of(entry);
             let width = ui.available_width();
             let align = if height > size::control() { Align::Min } else { Align::Center };
-            ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(align), |ui| {
+            ui.allocate_ui_with_layout(vec2(width, height), way::from_start(align), |ui| {
                 ui.set_min_height(height);
                 ui.spacing_mut().item_spacing.x = gap::s();
                 if entry.is_field() {
                     ui.allocate_exact_size(vec2(size::control() + gap::s(), size::control()), Sense::hover());
                 } else {
-                    ui.allocate_ui_with_layout(vec2(size::control() + gap::s(), size::control()), Layout::left_to_right(Align::Center), |ui| {
+                    ui.allocate_ui_with_layout(vec2(size::control() + gap::s(), size::control()), way::from_start(Align::Center), |ui| {
                         ui.set_width(size::control() + gap::s());
-                        let switch = Switch::new(Bind::given(on)).id_salt("on").tooltip(if on { "Switch off" } else { "Switch on" }).show(ui);
+                        let tip = t(if on { "Switch off" } else { "Switch on" });
+                        let switch = Switch::new(Bind::given(on)).id_salt("on").tooltip(tip).show(ui);
                         if let Some(on) = switch.events.committed() {
                             edits.push(json!({"kind": "enabled", "value": *on}));
                         }
                     });
                 }
                 let (place, response) = ui.allocate_exact_size(vec2(ENTRY.min(width * 0.35), size::control()), Sense::hover());
-                let label = entry.label();
+                let label = entry.title();
                 let known = !entry.is("unknown");
                 let mut named = place;
                 if !known {
-                    let sign;
-                    (named, sign) = place.split_left_right_at_x(place.right() - size::control());
+                    let way = Way::of(place);
+                    let (before, sign) = place.split_left_right_at_x(place.right() - size::control());
+                    let sign = way.rect(sign);
+                    named = way.rect(before);
                     let under = ui.interact(sign, ui.scope_id().with("unknown"), Sense::hover());
                     sign_at(ui, sign, under, UNKNOWN);
                 }
-                words(ui, named, unsorted(label), if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
-                response.on_hover_text(label);
+                words(ui, named, &label, if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
+                response.on_hover_text(label.shown());
                 let width = ui.available_width() - size::control() - gap::s();
-                ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
+                ui.allocate_ui_with_layout(vec2(width, height), way::layout(Layout::top_down(Align::Min)), |ui| {
                     ui.set_width(width);
                     ui.spacing_mut().item_spacing.y = gap::xs();
                     if !self.values.show(ui, cx, hand, &answer.asked, entry) {
@@ -842,26 +857,29 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
         kind @ ("menu" | "master" | "axis") => {
             let now = if kind == "master" { entry.editor("master").map(plain) } else { shown.map(plain) }.unwrap_or_default();
             // What is stored, and what is shown.
-            let choices: Vec<(String, String)> = match kind {
-                "master" => cx.font().map(|font| font.masters.iter().map(|m| (m.id.clone(), m.name.clone())).collect()).unwrap_or_default(),
-                "axis" => cx.font().map(|font| font.axes.iter().map(|a| (a.tag.clone(), a.name.clone())).collect()).unwrap_or_default(),
-                _ => entry.list("choices").into_iter().map(|choice| (choice.clone(), choice)).collect(),
+            let choices: Vec<(String, Label<'static>)> = match kind {
+                "master" => cx.font().map(|font| font.masters.iter().map(|m| (m.id.clone(), own(m.name.clone()))).collect()).unwrap_or_default(),
+                "axis" => cx.font().map(|font| font.axes.iter().map(|a| (a.tag.clone(), own(a.name.clone()))).collect()).unwrap_or_default(),
+                _ => entry.list("choices").into_iter().map(|choice| (choice.clone(), ours(choice))).collect(),
             };
-            let mut labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
+            let mut labels: Vec<Label<'static>> = choices.iter().map(|(_, label)| label.clone()).collect();
             let at = choices.iter().position(|(stored, _)| *stored == now).unwrap_or_else(|| {
-                labels.push(if shown.is_some() { now } else { SEVERAL.to_owned() });
+                labels.push(if shown.is_some() { own(now) } else { SEVERAL.into() });
                 choices.len()
             });
-            let picked = pick(ui, unsorted(name), at, &all_unsorted(&labels), width.min(280.0)).and_then(|at| choices.get(at));
+            let picked = pick(ui, own(name), at, &labels, width.min(280.0)).and_then(|at| choices.get(at));
             picked.map(|(stored, _)| set(json!(stored))).unwrap_or_default()
         }
         "multiMenu" => {
             let on = entry.list("on");
             let has = |choice: &str| on.iter().any(|item| item.eq_ignore_ascii_case(choice));
             let choices = entry.list("choices");
+            // The masters of a list that names some, or words of the app.
+            let of_the_font = names::names_of(name) != Names::Nothing;
             let mut edits = Vec::new();
             for choice in &choices {
-                if let Some(now) = check(ui, unsorted(choice), has(choice)) {
+                let label = if of_the_font { own(choice) } else { ours(choice) };
+                if let Some(now) = check(ui, label, has(choice)) {
                     let list: Vec<&String> = choices.iter().filter(|other| if *other == choice { now } else { has(other) }).collect();
                     edits = set(json!(list));
                 }
@@ -871,7 +889,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
         "dict" => {
             let mut edits = Vec::new();
             for (key, value) in shown.and_then(Value::as_object).into_iter().flatten() {
-                part(ui, key, |ui, width| {
+                part(ui, &own(key), PART, |ui, width| {
                     if let Some(text) = Line::new(own(key), Some(&plain(value))).show(ui, width) {
                         edits.push(json!({"kind": "value", "entry": key, "value": text}));
                     }
@@ -881,8 +899,12 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
         }
         "localized" | "languages" => {
             let mut edits = Vec::new();
-            for (tag, text) in entry.languages() {
-                part(ui, if tag == MAIN { "All languages" } else { languages::name(tag) }, |ui, width| {
+            let all = entry.languages();
+            let name = |tag: &str| if tag == MAIN { Label::from("All languages") } else { ours(languages::name(tag)).whole() };
+            let names: Vec<Label<'static>> = all.iter().map(|(tag, _)| name(tag)).collect();
+            let column = PART + longer(ui, &names);
+            for ((tag, text), name) in all.into_iter().zip(&names) {
+                part(ui, name, column, |ui, width| {
                     if let Some(text) = Line::new(own(tag), Some(text)).cursor(cursor.clone().filter(|_| tag == MAIN)).show(ui, width) {
                         edits.push(json!({"kind": "value", "language": tag, "value": text}));
                     }
@@ -906,18 +928,23 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
         }
         _ => {
             let (place, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
-            words(ui, place, unsorted(&shown.map_or_else(|| SEVERAL.to_owned(), plain)), Look::of(ui).quiet);
+            let said = match shown {
+                None => Label::from(SEVERAL),
+                Some(on) if on.is_boolean() => ours(plain(on)),
+                Some(value) => own(plain(value)),
+            };
+            words(ui, place, said, Look::of(ui).quiet);
             Vec::new()
         }
     }
 }
 
-/// A line of a value that has several.
-fn part(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui, f32)) {
-    ui.push_id(name, |ui| {
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), Layout::left_to_right(Align::Center), |ui| {
-            let (place, _) = ui.allocate_exact_size(vec2(110.0, size::control()), Sense::hover());
-            words(ui, place, unsorted(name), Look::of(ui).quiet);
+/// A line of a value that has several, its name in a `column` at the start.
+fn part(ui: &mut Ui, name: &Label<'_>, column: f32, add: impl FnOnce(&mut Ui, f32)) {
+    ui.push_id(name.english(), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control()), way::from_start(Align::Center), |ui| {
+            let (place, _) = ui.allocate_exact_size(vec2(column, size::control()), Sense::hover());
+            words(ui, place, name, Look::of(ui).quiet);
             let width = ui.available_width();
             add(ui, width);
         });
@@ -929,16 +956,18 @@ pub fn aside(ui: &mut Ui, sentence: &str) {
     note(ui, sentence, Look::of(ui).quiet);
 }
 
-/// A list at the left and a page at the right, a line between them. `add` is called for the left side, then for the right.
+/// A list at the start and a page at the end, a line between them. `add` is called for the list, then for the page.
 pub fn side_by_side(ui: &mut Ui, mut add: impl FnMut(&mut Ui, bool)) {
     const LIST: f32 = 190.0;
     let (all, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+    let way = Way::of(all);
     let edge = all.left() + LIST;
-    ui.painter().vline(edge + gap::s(), all.y_range(), Look::of(ui).rule());
+    ui.painter().vline(way.x(edge + gap::s()), all.y_range(), Look::of(ui).rule());
     let left = Rect::from_min_max(all.min, pos2(edge, all.bottom()));
     let right = Rect::from_min_max(pos2(edge + 2.0 * gap::s(), all.top()), all.max);
-    for (place, is_left) in [(left, true), (right, false)] {
-        let mut side = ui.new_child(UiBuilder::new().id_salt(is_left).max_rect(place).layout(Layout::top_down(Align::Min)));
-        add(&mut side, is_left);
+    for (place, is_list) in [(left, true), (right, false)] {
+        let across = way::layout(Layout::top_down(Align::Min));
+        let mut side = ui.new_child(UiBuilder::new().id_salt(is_list).max_rect(way.rect(place)).layout(across));
+        add(&mut side, is_list);
     }
 }

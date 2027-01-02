@@ -8,9 +8,10 @@ use std::rc::Rc;
 
 use egui::{Context, Ui, ViewportId};
 use glyphcraft_kit::dialog::QUESTION;
+use glyphcraft_kit::engine::model::noun;
 use glyphcraft_kit::engine::{BaseSession, Session};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, FilePick, Label, Part, Room, Value, gap, json, plain, sentence, t, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Label, Part, Room, Value, count, fill, gap, json, plain, sentence, t};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::blocks::{CodeText, Count, Drawn, Kern, PairRow, PairRows, Side, grouped, headline};
@@ -123,7 +124,7 @@ fn begin(session: &mut Session, source: Source, waits: &RefCell<Waits>, hand: &H
         Ok(found) => {
             hand.clear();
             let font = session.doc().map(|doc| doc.id).unwrap_or_default();
-            let params = json!({"font": font, "source": source.json(), "title": title(&found)});
+            let params = json!({"font": font, "source": source.json(), "counts": counts(&found)});
             let names = found.into_iter().map(|(_, name)| name).collect();
             *waits.borrow_mut() = Some((Question { command: THERE, params, names }, "23.4.6"));
         }
@@ -145,20 +146,33 @@ fn there_already(session: &Session, source: &Source) -> Result<Vec<(Kind, String
     Ok(classes.chain(tags.map(|tag| (Kind::Feature, tag.to_owned()))).collect())
 }
 
+/// How many of them there are of each kind, by its name.
+fn counts(found: &[(Kind, String)]) -> Value {
+    let count = |kind: Kind| found.iter().filter(|(of, _)| *of == kind).count();
+    json!({"class": count(Kind::Class), "prefix": count(Kind::Prefix), "feature": count(Kind::Feature)})
+}
+
 /// `2 classes and 1 feature already exist`.
-fn title(found: &[(Kind, String)]) -> String {
-    let kinds = [(Kind::Class, "class", "classes"), (Kind::Prefix, "prefix", "prefixes"), (Kind::Feature, "feature", "features")];
-    let parts: Vec<String> = kinds
-        .into_iter()
-        .map(|(kind, one, several)| (found.iter().filter(|(of, _)| *of == kind).count(), one, several))
-        .filter(|(count, ..)| *count > 0)
-        .map(|(count, one, several)| format!("{count} {}", if count == 1 { one } else { several }))
-        .collect();
+fn title(counts: &Value) -> Label<'static> {
+    let [classes, prefixes, features] = ["class", "prefix", "feature"].map(|kind| number(counts, kind));
+    let mut parts = Vec::new();
+    if classes > 0 {
+        parts.push(count!(classes, "{n} class", "{n} classes"));
+    }
+    if prefixes > 0 {
+        parts.push(count!(prefixes, "{n} prefix", "{n} prefixes"));
+    }
+    if features > 0 {
+        parts.push(count!(features, "{n} feature", "{n} features"));
+    }
     let all = match parts.as_slice() {
-        [before @ .., last] if !before.is_empty() => format!("{} and {last}", before.join(", ")),
-        _ => parts.concat(),
+        [first, second, third] => fill!("{first}, {second} and {third}", first, second, third),
+        [first, second] => fill!("{first} and {second}", first, second),
+        [one] => one.clone(),
+        _ => Label::from(""),
     };
-    format!("{all} already {}", if found.len() == 1 { "exists" } else { "exist" })
+    let found = classes.saturating_add(prefixes).saturating_add(features);
+    count!(found, "{all} already exists", "{all} already exist", all)
 }
 
 fn list<'a>(answer: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
@@ -207,11 +221,11 @@ fn take_in(session: &mut Session, source: &Source, replace: bool) -> Result<(Str
             Ok((answer, left_out))
         })
         .map_err(|e| plain(&e))?;
-    let mut lines = vec![came_in(&answer)];
+    let mut lines = vec![said(&answer)];
     lines.extend(told(&answer));
     if !left_out.is_empty() {
-        let names = some_of(left_out.iter().map(String::as_str), left_out.len());
-        lines.push(format!("Rules that the app writes itself did not come in twice: {names}."));
+        let list = some_of(left_out.iter().map(String::as_str), left_out.len());
+        lines.push(format!("Rules that the app writes itself did not come in twice: {list}."));
     }
     if !list(&answer, "features").any(|tag| tag == "kern") {
         return Ok((lines.join("\n"), None));
@@ -223,12 +237,15 @@ fn take_in(session: &mut Session, source: &Source, replace: bool) -> Result<(Str
         }
         Ok(found) => {
             let reason = list(&found, "kept").find_map(|rule| rule.get("reason")?.as_str());
-            let because = reason.map(|reason| format!(": {reason}")).unwrap_or_default();
-            lines.push(format!("The kerning of the file stays in the code of the feature kern{because}."));
+            lines.push(match reason {
+                Some(why) => format!("The kerning of the file stays in the code of the feature kern: {why}."),
+                None => "The kerning of the file stays in the code of the feature kern.".to_owned(),
+            });
             None
         }
         Err(e) => {
-            lines.push(format!("The kerning of the file stays in the code of the feature kern. {}", plain(&e)));
+            let why = plain(&e);
+            lines.push(format!("The kerning of the file stays in the code of the feature kern. {why}"));
             None
         }
     };
@@ -359,17 +376,31 @@ fn says_nothing(code: &str) -> bool {
     })
 }
 
+/// The first of `count` names. In a message it is `{list}`, by which its words are found again in another language.
 fn some_of<'a>(names: impl Iterator<Item = &'a str>, count: usize) -> String {
     let names: Vec<&str> = names.take(LISTED).collect();
-    let more = count.saturating_sub(names.len());
-    names.join(", ") + &if more > 0 { format!(" and {more} more") } else { String::new() }
+    let (list, n) = (names.join(", "), count.saturating_sub(names.len()));
+    if n > 0 { format!("{list} and {n} more") } else { list }
+}
+
+/// `2 features (ss01, liga)`: how many of a kind came in, with the names in `list`. By its name the list of texts
+/// (`xtask/i18n-report`) knows that it gives a message, as [`said`].
+fn detail(kind: &str, n: usize, list: &str) -> String {
+    match (kind, list.is_empty()) {
+        ("features", true) => format!("{n} {}", noun(n, "feature", "features")),
+        ("features", false) => format!("{n} {} ({list})", noun(n, "feature", "features")),
+        ("classes", true) => format!("{n} {}", noun(n, "class", "classes")),
+        ("classes", false) => format!("{n} {} ({list})", noun(n, "class", "classes")),
+        (_, true) => format!("{n} {}", noun(n, "prefix", "prefixes")),
+        (_, false) => format!("{n} {} ({list})", noun(n, "prefix", "prefixes")),
+    }
 }
 
 /// What came in: `Imported 2 features (ss01, liga) and 1 class (@round).`
-fn came_in(answer: &Value) -> String {
-    let kinds = [("features", "feature", "features"), ("classes", "class", "classes"), ("prefixes", "prefix", "prefixes")];
+fn said(answer: &Value) -> String {
+    let kinds = [("features", "feature"), ("classes", "class"), ("prefixes", "prefix")];
     let mut parts = Vec::new();
-    for (kind, one, several) in kinds {
+    for (kind, one) in kinds {
         // A file's answer names what it added and counts it; pasted text gives its entries.
         let names: Vec<String> = match answer.get("counts") {
             Some(_) => list(answer, kind).filter_map(Value::as_str).map(str::to_owned).collect(),
@@ -384,13 +415,15 @@ fn came_in(answer: &Value) -> String {
         }
         let at = if kind == "classes" { "@" } else { "" };
         let shown: Vec<String> = names.iter().filter(|name| *name != LOOSE).map(|name| format!("{at}{name}")).collect();
-        let named = if shown.is_empty() { String::new() } else { format!(" ({})", some_of(shown.iter().map(String::as_str), count)) };
-        parts.push(format!("{count} {}{named}", if count == 1 { one } else { several }));
+        let listed = if shown.is_empty() { String::new() } else { some_of(shown.iter().map(String::as_str), count) };
+        parts.push(detail(kind, count, &listed));
     }
     match parts.as_slice() {
         [] => "Nothing new came in.".to_owned(),
-        [before @ .., last] if !before.is_empty() => format!("Imported {} and {last}.", before.join(", ")),
-        _ => format!("Imported {}.", parts.concat()),
+        // By these names the parts are looked up by themselves in another language (`glyphcraft_i18n::english::KINDS`).
+        [what] => format!("Imported {what}."),
+        [what, message] => format!("Imported {what} and {message}."),
+        [what, message, reason, ..] => format!("Imported {what}, {message} and {reason}."),
     }
 }
 
@@ -400,11 +433,13 @@ fn told(answer: &Value) -> Vec<String> {
     let glyphs = list(answer, "missingGlyphs").filter_map(|row| row.get("glyph")?.as_str());
     let count = number(answer, "missingCount");
     if count > 0 {
-        lines.push(format!("The code names glyphs that are not in the font: {}.", some_of(glyphs, count)));
+        let list = some_of(glyphs, count);
+        lines.push(format!("The code names glyphs that are not in the font: {list}."));
     }
     let files: Vec<&str> = list(answer, "unresolvedIncludes").filter_map(Value::as_str).collect();
     if !files.is_empty() {
-        lines.push(format!("Files the code includes were not found: {}.", some_of(files.iter().copied(), files.len())));
+        let list = some_of(files.iter().copied(), files.len());
+        lines.push(format!("Files the code includes were not found: {list}."));
     }
     lines
 }
@@ -431,7 +466,7 @@ impl Part for AlreadyThere {
         if self.about.is_none() {
             self.about = about(cx, THERE).cloned();
         }
-        self.about.as_ref()?.params.get("title")?.as_str().map(|title| unsorted(title.to_owned()))
+        self.about.as_ref()?.params.get("counts").map(title)
     }
 
     fn room(&self) -> Room {
@@ -487,10 +522,8 @@ impl Part for InCode {
         if self.about.is_none() {
             self.about = about(cx, PAIRS).map(|question| question.params.clone());
         }
-        Some(match number(self.found()?, "pairs") {
-            1 => Label::from("1 kerning pair in the code"),
-            n => glyphcraft_kit::fill!("{n} kerning pairs in the code", n = grouped(n as u64)),
-        })
+        let pairs = number(self.found()?, "pairs");
+        Some(count!(pairs, "{n} kerning pair in the code", "{n} kerning pairs in the code", n = grouped(pairs as u64)))
     }
 
     fn room(&self) -> Room {

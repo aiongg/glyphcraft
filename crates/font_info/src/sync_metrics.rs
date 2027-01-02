@@ -5,7 +5,7 @@ use glyphcraft_compile::info::GlobalMetrics;
 use glyphcraft_kit::controls::check;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Part, Room, Value, json};
+use glyphcraft_kit::{Cx, Label, Part, Room, Value, json, own};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::blocks::{ValueRow, ValueTable, Valued};
 use glyphcraft_widgets::form::refusal;
@@ -32,8 +32,8 @@ const ENTRIES: [(&str, &str, bool); 8] = [
 struct Plan {
     /// For each of [`ENTRIES`] the lowest and highest value the masters have now, and the one they would get.
     values: Vec<Valued>,
-    /// What single exports say themselves, which goes: the export, and the entry with its value.
-    exports: Vec<(String, String)>,
+    /// What single exports say themselves, which goes: the export, the key of the entry and its value.
+    exports: Vec<(String, String, f64)>,
 }
 
 pub struct SyncMetrics {
@@ -73,7 +73,12 @@ impl Part for SyncMetrics {
         }
         let value = |entry: Option<usize>| plan?.values.get(entry?).copied();
         let rows: Vec<ValueRow<'_>> = ROWS.iter().map(|(name, entries)| (*name, entries.iter().map(|entry| value(*entry)).collect())).collect();
-        ValueTable::new(&COLUMNS, &rows).waiting(plan.is_none()).gone(plan.map_or(&[], |plan| &plan.exports)).show(ui);
+        let gone = plan.into_iter().flat_map(|plan| &plan.exports).map(|(export, key, old)| {
+            let label = ENTRIES.iter().find(|(known, ..)| *known == key.as_str()).map_or_else(|| own(key), |(_, label, _)| Label::from(*label));
+            (export.clone(), format!("{label} {old}"))
+        });
+        let gone: Vec<(String, String)> = gone.collect();
+        ValueTable::new(&COLUMNS, &rows).waiting(plan.is_none()).gone(&gone).show(ui);
     }
 
     fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
@@ -139,10 +144,6 @@ fn work_out(session: &mut Session) -> Result<Plan, String> {
         values.push(Valued { from, to, then: widest.unwrap_or(to) });
     }
     let gone = changed.iter().filter(|entry| text(entry, "scope") == "instance");
-    let exports = gone.map(|entry| {
-        let name = text(entry, "field");
-        let label = ENTRIES.iter().find(|(key, ..)| *key == name).map_or(name.as_str(), |(_, label, _)| label);
-        (text(entry, "target"), format!("{label} {}", entry.get("old").and_then(as_number).unwrap_or_default()))
-    });
+    let exports = gone.map(|entry| (text(entry, "target"), text(entry, "field"), entry.get("old").and_then(as_number).unwrap_or_default()));
     Ok(Plan { values, exports: exports.collect() })
 }

@@ -43,8 +43,8 @@ mod take_in;
 mod values;
 mod variable_page;
 
-use egui::{Id, Rect, ScrollArea, UiBuilder, pos2, vec2};
-use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
+use egui::{Align, Id, Layout, Rect, ScrollArea, UiBuilder, pos2, vec2};
+use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, Way, gap, list, size, told, way};
 use glyphcraft_widgets::blocks::PageMenu;
 use glyphcraft_widgets::code_place::{take_code_place, take_exports, take_letter, take_master, take_metrics, take_name, take_names};
 
@@ -145,25 +145,26 @@ impl FontInfo {
         }
     }
 
-    /// The menu at the left, on the ground of the window's frame and out to its edges; gives the rest of the window.
+    /// The menu at the start, on the ground of the window's frame and out to its edges; gives the rest of the window.
     fn menu(&mut self, ui: &mut Ui) -> Rect {
         let all = ui.available_rect_before_wrap();
         let whole = all.expand(gap::m());
         let width = if whole.width() < NARROW { MENU_ICONS } else { MENU };
         let menu = Rect::from_min_size(whole.min, vec2(width, whole.height()));
+        let way = Way::of(whole);
         let look = Look::of(ui);
-        ui.painter().rect_filled(menu, 0.0, look.frame);
-        ui.painter().vline(menu.right() - 0.5, menu.y_range(), look.rule());
+        ui.painter().rect_filled(way.rect(menu), 0.0, look.frame);
+        ui.painter().vline(way.x(menu.right() - 0.5), menu.y_range(), look.rule());
         let names: Vec<(&str, &str)> = PAGES.iter().filter_map(|(id, icon)| Some((list::entry(id)?.name.as_str(), *icon))).collect();
         let inside = menu.shrink2(vec2(gap::s(), gap::m()));
-        let mut side = ui.new_child(UiBuilder::new().id_salt("menu").max_rect(inside));
+        let mut side = ui.new_child(UiBuilder::new().id_salt("menu").max_rect(way.rect(inside)));
         side.spacing_mut().item_spacing.y = 0.0;
         if let Some(page) = (PageMenu { pages: &names }).show(&mut side, self.page) {
             // Next frame: the fields of the page that goes are drawn once more, without the keys.
             self.going = Some(page);
             ui.ctx().request_repaint();
         }
-        Rect::from_min_max(pos2(menu.right(), all.top()), all.max)
+        way.rect(Rect::from_min_max(pos2(menu.right(), all.top()), all.max))
     }
 }
 
@@ -231,7 +232,8 @@ impl Part for FontInfo {
         // The new pages have more room around them than those with a list of their own.
         let around = if self.page <= PARAMETERS { vec2(page::AROUND - gap::m(), page::AROUND - gap::m()) } else { vec2(0.0, 0.0) };
         let content = Rect::from_min_max(rest.min + vec2(gap::m(), 0.0) + around, rest.max - around);
-        let mut ui = ui.new_child(UiBuilder::new().id_salt("content").max_rect(content));
+        let page = UiBuilder::new().id_salt("content").max_rect(Way::of(rest).rect(content)).layout(way::layout(Layout::top_down(Align::Min)));
+        let mut ui = ui.new_child(page);
         let ui = &mut ui;
         let mut said = self.hand.said();
         if said.words != self.told.0 {
@@ -241,10 +243,11 @@ impl Part for FontInfo {
             said = self.hand.said();
         }
         let ink = if said.done { Look::of(ui).warn } else { Look::of(ui).bad };
-        let foot = egui::WidgetText::from(egui::RichText::new(&said.words).size(size::WORDS).color(ink));
-        let foot =
-            (!said.words.is_empty()).then(|| foot.into_galley(ui, Some(egui::TextWrapMode::Wrap), ui.available_width(), egui::TextStyle::Body));
-        let below = foot.as_ref().map_or(0.0, |foot| foot.size().y.min(MOST_SAID) + gap::s());
+        let foot = (!said.words.is_empty()).then(|| egui::RichText::new(told(&said.words)).size(size::WORDS).color(ink));
+        let below = foot.clone().map_or(0.0, |foot| {
+            let lines = egui::WidgetText::from(foot).into_galley(ui, Some(egui::TextWrapMode::Wrap), ui.available_width(), egui::TextStyle::Body);
+            lines.size().y.min(MOST_SAID) + gap::s()
+        });
         let height = (ui.available_height() - below).max(0.0);
         // Fields of two fonts are never the same field.
         ui.push_id(doc.id, |ui| {
@@ -254,7 +257,7 @@ impl Part for FontInfo {
             });
         });
         if let Some(foot) = foot {
-            ScrollArea::vertical().id_salt("said").max_height(MOST_SAID).show(ui, |ui| ui.label(foot));
+            ScrollArea::vertical().id_salt("said").max_height(MOST_SAID).show(ui, |ui| ui.add(egui::Label::new(foot).wrap()));
         }
     }
 }

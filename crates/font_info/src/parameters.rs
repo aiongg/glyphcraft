@@ -2,11 +2,11 @@
 //! line or one small letter stand together in a row, which shows them with the letters of the font.
 
 use egui::{Rect, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{check_box, icon_control, words};
+use glyphcraft_kit::controls::{check_box, icon_control, longer, words};
 use glyphcraft_kit::engine::model::axes;
 use glyphcraft_kit::letters::fill;
 use glyphcraft_kit::message::sign_at;
-use glyphcraft_kit::{Cx, Look, Value, gap, json, own, size, t, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Value, Way, gap, json, ours, own, size, t, way};
 use glyphcraft_widgets::blocks::FindHere;
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::finder::Choice;
@@ -127,13 +127,15 @@ impl Parameters {
                 self.added = None;
             }
         }
+        let names: Vec<Label<'_>> = SWITCHES.iter().map(|(_, name, _)| Label::from(*name)).collect();
+        let column = NAME + longer(ui, &names);
         for &(key, name, what) in SWITCHES.iter().filter(|(key, ..)| on(key)) {
             ui.push_id(key, |ui| {
                 line(ui, size::control(), |ui| {
-                    let mut off = check_box(ui, unsorted(name), true) == Some(false);
-                    let (place, response) = ui.allocate_exact_size(vec2(NAME, size::control()), Sense::hover());
-                    words(ui, place, unsorted(name), Look::of(ui).text);
-                    response.on_hover_text(what);
+                    let mut off = check_box(ui, name, true) == Some(false);
+                    let (place, response) = ui.allocate_exact_size(vec2(column, size::control()), Sense::hover());
+                    words(ui, place, name, Look::of(ui).text);
+                    response.on_hover_text(t(what));
                     ui.add_space((ui.available_width() - size::control()).max(0.0));
                     off |= remove(ui);
                     if off {
@@ -165,18 +167,18 @@ impl Parameters {
         let mut all: Vec<(Row<'_>, Value)> = Vec::new();
         ui.push_id(name, |ui| {
             line(ui, size::control(), |ui| {
-                if let Some(now) = check_box(ui, glyphcraft_kit::fill!("Use {name}", name), on) {
+                if let Some(now) = check_box(ui, glyphcraft_kit::fill!("Use {name}", name = Label::from(name)), on) {
                     all = rows.iter().map(|(_, row)| (*row, json!({"kind": "enabled", "value": now}))).collect();
                 }
                 let (place, _) = ui.allocate_exact_size(vec2(NAME, size::control()), Sense::hover());
-                words(ui, place, unsorted(name), if on { Look::of(ui).text } else { Look::of(ui).quiet });
+                words(ui, place, name, if on { Look::of(ui).text } else { Look::of(ui).quiet });
                 for (word, row) in &rows {
                     // Four numbers need their words; two are a position and a thickness, which the letters show.
                     if rows.len() > 2 {
                         let font = egui::FontId::proportional(size::WORDS);
-                        let wide = ui.painter().layout_no_wrap((*word).to_owned(), font, Look::of(ui).text).size().x.ceil();
+                        let wide = ui.painter().layout_no_wrap(t(word).to_owned(), font, Look::of(ui).text).size().x.ceil();
                         let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
-                        words(ui, place, unsorted(*word), Look::of(ui).text);
+                        words(ui, place, *word, Look::of(ui).text);
                     }
                     let field = own(format!("{} {}", t(name), t(word)));
                     if let Some(number) = Num::new(&field, row.value().and_then(as_number).unwrap_or(0.0))
@@ -280,7 +282,7 @@ pub fn line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
 /// A row of the same height without the line; gives where it ends.
 pub fn bare_line(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) -> f32 {
     ui.add_space((size::row(ROW) - height) / 2.0);
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), height), egui::Layout::left_to_right(egui::Align::Min), |ui| {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), height), way::from_start(egui::Align::Min), |ui| {
         ui.set_min_height(height);
         ui.spacing_mut().item_spacing.x = gap::s();
         add(ui);
@@ -353,10 +355,10 @@ fn picture(ui: &Ui, cx: &Cx<'_>, group: &str, number: &dyn Fn(&str) -> Option<f6
     }
 }
 
-/// The column of the names: as wide as the longest of them, while more than half stays for the values.
+/// The column of the names, which are texts of the app in English: as wide as the longest of them, while more than half stays for the values.
 pub fn name_width<'a>(ui: &Ui, names: impl Iterator<Item = &'a str>) -> f32 {
     let font = egui::FontId::proportional(size::WORDS);
-    let wide = names.map(|name| ui.painter().layout_no_wrap(name.to_owned(), font.clone(), Look::of(ui).text).size().x.ceil());
+    let wide = names.map(|name| ui.painter().layout_no_wrap(ours(name).shown().to_owned(), font.clone(), Look::of(ui).text).size().x.ceil());
     let longest = wide.fold(0.0_f32, f32::max) + size::control();
     longest.clamp(NAME, (ui.available_width() * 0.48).max(NAME))
 }
@@ -364,25 +366,28 @@ pub fn name_width<'a>(ui: &Ui, names: impl Iterator<Item = &'a str>) -> f32 {
 /// An entry in a row of its own: a box, its name, its value and −. The page Masters shows the entries of a master so.
 pub fn entry_line(sheet: &mut Sheet, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>, name: f32) {
     let on = entry.is("enabled");
+    let label = entry.title();
     let mut edits: Vec<Value> = Vec::new();
     ui.push_id((entry.key(), entry.occurrence()), |ui| {
         line(ui, size::control(), |ui| {
-            if let Some(now) = check_box(ui, glyphcraft_kit::fill!("Use {label}", label = entry.label()), on) {
+            if let Some(now) = check_box(ui, glyphcraft_kit::fill!("Use {label}", label), on) {
                 edits.push(json!({"kind": "enabled", "value": now}));
             }
             let (place, response) = ui.allocate_exact_size(vec2(name, size::control()), Sense::hover());
             let known = !entry.is("unknown");
             let mut named = place;
             if !known {
-                let sign;
-                (named, sign) = place.split_left_right_at_x(place.right() - size::control());
+                let way = Way::of(place);
+                let (before, sign) = place.split_left_right_at_x(place.right() - size::control());
+                let sign = way.rect(sign);
+                named = way.rect(before);
                 let under = ui.interact(sign, ui.scope_id().with("unknown"), Sense::hover());
                 sign_at(ui, sign, under, "This entry is unknown. It is kept in the file and changes nothing in the export.");
             }
-            words(ui, named, unsorted(entry.label()), if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
-            response.on_hover_text(entry.label());
+            words(ui, named, &label, if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
+            response.on_hover_text(label.shown());
             let width = (ui.available_width() - size::control() - gap::s()).max(1.0);
-            ui.allocate_ui_with_layout(vec2(width, size::control()), egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.allocate_ui_with_layout(vec2(width, size::control()), way::layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = gap::xs();
                 if !virtual_master(ui, cx, entry, &mut edits) {

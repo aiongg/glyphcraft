@@ -1,6 +1,6 @@
 //! The languages a name can have in the exported font, by the tags the font file knows them by.
 
-use glyphcraft_kit::t;
+use glyphcraft_kit::{Label, own, t};
 use glyphcraft_widgets::finder::Choice;
 
 /// Tag and name, by name.
@@ -95,6 +95,11 @@ const NAMES: &[(&str, &str)] = &[
 /// The language a tag stands for, in English; the tag itself where it is unknown.
 pub fn name(tag: &str) -> &str {
     NAMES.iter().find(|(known, _)| *known == tag).map_or(tag, |(_, name)| name)
+}
+
+/// [`name`] in the language of the window.
+pub fn shown(tag: &str) -> Label<'_> {
+    NAMES.iter().find(|(known, _)| *known == tag).map_or_else(|| own(tag), |(_, name)| Label::from(*name))
 }
 
 /// The languages that are not in `taken`, for the search behind a **+**.
