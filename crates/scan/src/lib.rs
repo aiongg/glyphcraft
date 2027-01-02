@@ -34,6 +34,7 @@ mod lines;
 pub mod names;
 pub mod outline;
 pub mod page;
+mod pieces;
 pub mod progress;
 mod raster;
 pub mod reading;

@@ -648,7 +648,7 @@ pub fn open(path: &Path) -> Result<(String, Reading, String, String), String> {
         let place = |i: usize| words.get(i).and_then(|w| w.parse::<f64>().ok()).unwrap_or(f64::NAN);
         let change = Change::Add(Point::new(place(2), place(3)), words.get(4).map(ToString::to_string));
         let begun = Instant::now();
-        let done = reading.repair(0, Repair { at: Point::new(place(0), place(1)), change }, &|| false);
+        let done = reading.repair(0, Repair::new(Point::new(place(0), place(1)), change), &|| false);
         println!("box of {name} {line}: {done:?}, {:.0} ms", begun.elapsed().as_secs_f64() * 1000.0);
     }
     Ok((name, reading, text, note))

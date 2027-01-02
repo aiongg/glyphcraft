@@ -87,15 +87,16 @@ pub fn keep_awaited(ctx: &Context, at: ViewportId, events: &mut Vec<Event>) {
         }
         let taken = events.extract_if(.., |event| matches!(event, Event::Paste(text) if what.fits(text)));
         if let Some(Event::Paste(text)) = taken.last() {
-            ctx.data_mut(|data| data.insert_temp(what.kept(at), text));
+            ctx.data_mut(|data| data.insert_temp(what.kept(at), (now, text)));
         }
     }
 }
 
-/// The paste that [`keep_awaited`] put by for this window.
+/// The paste that [`keep_awaited`] put by for this window, in this pass or the one before: one that nobody took then is no paste any more.
 pub fn take_awaited(ui: &Ui, what: Awaited) -> Option<String> {
     let id = what.kept(ui.ctx().viewport_id());
-    ui.ctx().data_mut(|data| data.remove_temp::<String>(id))
+    let now = ui.ctx().cumulative_pass_nr();
+    ui.ctx().data_mut(|data| data.remove_temp::<(u64, String)>(id)).filter(|(pass, _)| pass.saturating_add(1) >= now).map(|(_, text)| text)
 }
 
 #[cfg(test)]

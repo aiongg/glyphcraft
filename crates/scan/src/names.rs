@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
+use crate::Error;
 use crate::letters::{Bits, Candidate, LOOK, Row, alike};
 
 /// Cost of a width that differs by the factor e.
@@ -43,7 +44,7 @@ const LIGATURE_SHARE: f64 = 0.15;
 const TOUCHING: f64 = 0.25;
 const TOUCHING_WIDTH: f64 = 0.5;
 /// Such letters are not cut nearer to an end than this, in x-heights.
-const LEAST_PART: f64 = 0.12;
+pub(crate) const LEAST_PART: f64 = 0.12;
 /// They are cut only where each part is at most this unlike the same letter elsewhere.
 const ALIKE: f64 = 0.12;
 /// A space where the letters are close, and a wide gap where no space was typed.
@@ -371,6 +372,11 @@ impl Runs {
         }
     }
 
+    /// As [`Runs::new`] takes them.
+    pub fn list(&self) -> Vec<(usize, usize)> {
+        self.runs.iter().map(|(at, count)| (*at, *count)).collect()
+    }
+
     /// The same where only ligatures are letters of more than one character: others were joined by the person.
     pub fn before_repairs(&self, text: &str) -> Runs {
         let chars = typed(text);
@@ -671,6 +677,8 @@ pub(crate) fn lay(row: &Row, text: &Text, models: &Models, early: bool) -> Laid 
 
 /// Cost of a line of the page, or of the text, that has no partner.
 const NO_PARTNER: f64 = 0.4;
+/// The same for a word before the first or after the last one of the page: a text seldom begins and ends with its page.
+const OUTSIDE: f64 = 0.25;
 /// Width of a space in x-heights.
 const SPACE_WIDTH: f64 = 0.6;
 /// How far characters take the line on, in x-heights: medians of typefaces with open licences. Others are [`USUAL_ADVANCE`].
@@ -710,19 +718,19 @@ pub(crate) struct Slot {
 
 /// Pasted text to the lines of a page. A text with the page's line breaks keeps them, and lines
 /// that only one of the two has are passed over; running text is broken where its words lie.
-pub(crate) fn share_out(text: &str, slots: &[Slot]) -> Vec<Option<String>> {
+pub(crate) fn share_out(text: &str, slots: &[Slot], cancel: &dyn Fn() -> bool) -> Result<Vec<Option<String>>, Error> {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     if lines.len() == slots.len() {
-        return lines.into_iter().map(|l| Some(l.to_string())).collect();
+        return Ok(lines.into_iter().map(|l| Some(l.to_string())).collect());
     }
     let mean = |v: f64, n: usize| v / n.max(1) as f64;
     let own = mean(lines.iter().map(|l| line_width(l)).sum(), lines.len());
     let page = mean(slots.iter().map(|s| s.width).sum(), slots.len());
-    if lines.len() > 1 && own < 1.6 * page { share_lines(&lines, slots) } else { share_words(text, slots) }
+    if lines.len() > 1 && own < 1.6 * page { share_lines(&lines, slots, cancel) } else { share_words(text, slots, cancel) }
 }
 
 /// Lines of text to lines of the page, in their order, by the widths of their words.
-fn share_lines(lines: &[&str], slots: &[Slot]) -> Vec<Option<String>> {
+fn share_lines(lines: &[&str], slots: &[Slot], cancel: &dyn Fn() -> bool) -> Result<Vec<Option<String>>, Error> {
     let found: Vec<Vec<(usize, f64)>> = slots.iter().map(|s| s.words.iter().map(|w| (0, *w)).collect()).collect();
     let mut room = MOST_COMPARED / (found.iter().map(Vec::len).sum::<usize>() + 1);
     let words = lines.iter().map(|l| l.split_whitespace().map(|w| (w, word_width(w))).collect::<Vec<_>>());
@@ -732,7 +740,7 @@ fn share_lines(lines: &[&str], slots: &[Slot]) -> Vec<Option<String>> {
     let mut ratio = median(slots.iter().map(|s| s.width).collect()).max(0.1) / median(sizes).max(0.1);
     let mut pairs = Vec::new();
     for _ in 0..WIDTH_ROUNDS {
-        pairs = match_lines(&found, &words, ratio);
+        pairs = match_lines(&found, &words, ratio, cancel)?;
         let wide = |line: Option<&Vec<(usize, f64)>>| line.map(|l| l.iter().map(|w| w.1).sum::<f64>());
         let typed = |line: Option<&Vec<(&str, f64)>>| line.map(|l| l.iter().map(|w| w.1).sum::<f64>());
         let ratios: Vec<f64> = pairs.iter().filter_map(|&(r, u)| Some(wide(found.get(r))? / typed(words.get(u))?.max(0.1))).collect();
@@ -747,15 +755,15 @@ fn share_lines(lines: &[&str], slots: &[Slot]) -> Vec<Option<String>> {
             *o = lines.get(u).map(|l| l.to_string());
         }
     }
-    out
+    Ok(out)
 }
 
 /// Which lines of the page, each with the widths of its words, are which lines of the text.
-fn match_lines(found: &[Vec<(usize, f64)>], words: &[Vec<(&str, f64)>], ratio: f64) -> Vec<(usize, usize)> {
+fn match_lines(found: &[Vec<(usize, f64)>], words: &[Vec<(&str, f64)>], ratio: f64, cancel: &dyn Fn() -> bool) -> Result<Vec<(usize, usize)>, Error> {
     // The usual cost of a word, were the one the other.
     let fit = |r: usize, u: usize| {
-        let (found, words) = (found.get(r)?, words.get(u)?);
-        Some(match_words(found, words, ratio).0 / found.len().max(words.len()).max(1) as f64)
+        let (Some(found), Some(words)) = (found.get(r), words.get(u)) else { return Ok(None) };
+        Ok(Some(match_words(found, words, (ratio, NO_PARTNER), cancel)?.0 / found.len().max(words.len()).max(1) as f64))
     };
     let (rows, n) = (found.len(), words.len());
     let wide = n + 1;
@@ -767,7 +775,7 @@ fn match_lines(found: &[Vec<(usize, f64)>], words: &[Vec<(&str, f64)>], ratio: f
     for r in 0..=rows {
         for u in 0..=n {
             let here = best.get(r * wide + u).map_or(f64::MAX, |b| b.0);
-            for (step, cost) in [((1, 1), fit(r, u)), ((1, 0), Some(NO_PARTNER)), ((0, 1), Some(NO_PARTNER))] {
+            for (step, cost) in [((1, 1), fit(r, u)?), ((1, 0), Some(NO_PARTNER)), ((0, 1), Some(NO_PARTNER))] {
                 let (to_row, to_unit) = (r + step.0, u + step.1);
                 if let Some(cost) = cost
                     && to_row <= rows
@@ -787,7 +795,7 @@ fn match_lines(found: &[Vec<(usize, f64)>], words: &[Vec<(&str, f64)>], ratio: f
             pairs.push((r, u));
         }
     }
-    pairs
+    Ok(pairs)
 }
 
 /// Cost of the widths of two words differing by the factor e; short words differ more, so that this is added to both widths.
@@ -806,19 +814,19 @@ const MOST_COMPARED: usize = 40_000_000;
 const KEPT_WITHOUT_INK: usize = 2;
 
 /// Running text to the lines of a page: its words are laid over the words of the whole page, in their order, by their widths.
-fn share_words(text: &str, slots: &[Slot]) -> Vec<Option<String>> {
+fn share_words(text: &str, slots: &[Slot], cancel: &dyn Fn() -> bool) -> Result<Vec<Option<String>>, Error> {
     let found: Vec<(usize, f64)> = slots.iter().enumerate().flat_map(|(r, s)| s.words.iter().map(move |w| (r, *w))).collect();
     let most = MOST_COMPARED / (found.len() + 1);
     let words: Vec<(&str, f64)> = text.split_whitespace().take(most).map(|w| (w, word_width(w))).collect();
     let mut out = vec![None; slots.len()];
     if found.is_empty() || words.is_empty() {
-        return out;
+        return Ok(out);
     }
     let (ink, typed): (f64, f64) = (found.iter().map(|f| f.1).sum(), words.iter().map(|w| w.1).sum());
     // How wide the page's type is beside the rough widths: as if both had the same text, or else words of the same length.
     let begun = [ink / typed, ink / found.len() as f64 * words.len() as f64 / typed];
-    let fitted = begun.map(|mut ratio| {
-        let (mut cost, mut steps) = match_words(&found, &words, ratio);
+    let fit = |mut ratio: f64| -> Result<(f64, Vec<Matched>), Error> {
+        let (mut cost, mut steps) = match_words(&found, &words, (ratio, OUTSIDE), cancel)?;
         for _ in 1..WIDTH_ROUNDS {
             let pairs = steps.iter().filter(|(_, _, step)| *step == (1, 1));
             let ratios: Vec<f64> = pairs.filter_map(|&(i, j, _)| Some(found.get(i)?.1 / words.get(j)?.1)).collect();
@@ -826,11 +834,13 @@ fn share_words(text: &str, slots: &[Slot]) -> Vec<Option<String>> {
                 break;
             }
             ratio = median(ratios).max(0.01);
-            (cost, steps) = match_words(&found, &words, ratio);
+            (cost, steps) = match_words(&found, &words, (ratio, OUTSIDE), cancel)?;
         }
-        (cost, steps)
-    });
-    let steps = fitted.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1).unwrap_or_default();
+        Ok((cost, steps))
+    };
+    let [one, other] = begun.map(fit);
+    let (one, other) = (one?, other?);
+    let steps = if other.0 < one.0 { other.1 } else { one.1 };
     // The line of each word; of a word without ink `None`.
     let mut line: Vec<Option<usize>> = vec![None; words.len()];
     // Ink without a word, by the place in the text: the line.
@@ -866,19 +876,28 @@ fn share_words(text: &str, slots: &[Slot]) -> Vec<Option<String>> {
             o.push_str(word);
         }
     }
-    out
+    Ok(out)
 }
 
 /// The first word of the page and of the text, and how many of each go together, see [`STEPS`].
 type Matched = (usize, usize, (usize, usize));
 
-/// Which words of the page, each with its line, are which words of the text, and the cost of it.
-fn match_words(found: &[(usize, f64)], words: &[(&str, f64)], ratio: f64) -> (f64, Vec<Matched>) {
+/// Which words of the page, each with its line, are which words of the text, and the cost of it. `outside`: the cost of a word of the
+/// text before or after all of the page.
+fn match_words(
+    found: &[(usize, f64)],
+    words: &[(&str, f64)],
+    (ratio, outside): (f64, f64),
+    cancel: &dyn Fn() -> bool,
+) -> Result<(f64, Vec<Matched>), Error> {
     let wide = words.len() + 1;
     // Costs of the last rows only, and for every place the step that led there.
     let mut costs: Vec<Vec<f64>> = vec![vec![f64::MAX; wide]; LONGEST_STEP + 1];
     let mut by = vec![u8::MAX; (found.len() + 1) * wide];
     for i in 0..=found.len() {
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
         let mut row = costs.pop().unwrap_or_default();
         row.iter_mut().for_each(|c| *c = f64::MAX);
         if let Some(first) = row.first_mut().filter(|_| i == 0) {
@@ -906,6 +925,7 @@ fn match_words(found: &[(usize, f64)], words: &[(&str, f64)], ratio: f64) -> (f6
                 let Some(&before) = before.filter(|c| **c < f64::MAX) else { continue };
                 let ink = inks.get(a).copied().flatten();
                 let cost = match (a, b) {
+                    (0, _) if i == 0 || i == found.len() => outside,
                     (0, _) => NO_PARTNER,
                     // A speck is no word.
                     (_, 0) => NO_PARTNER * (0.25 + 0.5 * ink.unwrap_or(0.0)).min(1.0),
@@ -934,7 +954,7 @@ fn match_words(found: &[(usize, f64)], words: &[(&str, f64)], ratio: f64) -> (f6
         out.push((i, j, step));
     }
     out.reverse();
-    (cost, out)
+    Ok((cost, out))
 }
 
 /// Pasted text to letters that each stand alone: a character for each of them, or a word, as many as there are.

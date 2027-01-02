@@ -38,7 +38,7 @@ fn repaired(r: &Reading, title: &str, k: usize, change: impl Fn(&Letter) -> Chan
     let (before, n) = letter(r, 8, k)?;
     let mut next = r.clone();
     let begun = Instant::now();
-    let done = next.repair(0, Repair { at: at(r, before.bounds.center()), change: change(&before) }, GO_ON);
+    let done = next.repair(0, Repair::new(at(r, before.bounds.center()), change(&before)), GO_ON);
     let took = ms(begun);
     let line = next.lines(0).get(8)?.clone();
     println!("    {title} at {:?}: {done:?}, {n} letters, then {}: {}   {took:.0} ms", before.name, line.letters.len(), line.text);
@@ -91,7 +91,7 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
         let mut next = split.clone();
         let begun = Instant::now();
         let change = Change::Add(at(&next, Point::new(corners.x1, corners.y1)), name.clone());
-        let done = next.repair(0, Repair { at: at(&next, corners.origin()), change }, GO_ON);
+        let done = next.repair(0, Repair::new(at(&next, corners.origin()), change), GO_ON);
         println!("    {title}: {done:?}, line 9: {}   {:.0} ms", next.lines(0).get(8).map(|l| l.text.clone()).unwrap_or_default(), ms(begun));
         if name.is_some() {
             split = next;
@@ -147,10 +147,10 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
     full.type_line(0, 20, Some("and no two agree. Yet"), GO_ON).map_err(|e| e.to_string())?;
     println!("    another text for line 21 of the whole page: {:.0} ms", ms(begun));
     let begun = Instant::now();
-    full.repair(0, Repair { at: full.middle(0, 3).ok_or("no line")?, change: Change::NotALetter }, GO_ON).map_err(|e| e.to_string())?;
+    full.repair(0, Repair::new(full.middle(0, 3).ok_or("no line")?, Change::NotALetter), GO_ON).map_err(|e| e.to_string())?;
     println!("    the first repair there: {:.0} ms", ms(begun));
     let begun = Instant::now();
-    full.repair(0, Repair { at: full.middle(0, 5).ok_or("no line")?, change: Change::NotALetter }, GO_ON).map_err(|e| e.to_string())?;
+    full.repair(0, Repair::new(full.middle(0, 5).ok_or("no line")?, Change::NotALetter), GO_ON).map_err(|e| e.to_string())?;
     println!("    the second: {:.0} ms", ms(begun));
     Ok(())
 }

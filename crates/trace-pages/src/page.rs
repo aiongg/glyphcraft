@@ -317,8 +317,23 @@ impl Page {
         };
         let field = |field: Option<Field>| field.and_then(|field| Some(Field { line: to(field.line)?, ..field }));
         let place = |place: Option<(usize, usize)>| place.and_then(|(line, at)| Some((to(line)?, at)));
-        (self.field, self.naming) = (field(self.field.take()), field(self.naming.take()));
-        (self.marked, self.doubt) = (place(self.marked), place(self.doubt));
+        // A letter can have another number in its line, or be gone: it is found by the middle of its box.
+        let letter = |(line, at): (usize, usize)| {
+            let (old, new) = (before.place(sheet)?, now.place(sheet)?);
+            let middle = before.reading.letter((old, line, at))?.bounds.center();
+            let middle = now.reading.page(new)?.from_scan(before.reading.page(old)?.to_scan(middle));
+            let line = to(line)?;
+            let lines = now.reading.lines(new);
+            let own = lines.get(line)?.letters.iter().enumerate().filter(|(_, letter)| letter.bounds.contains(middle));
+            own.min_by(|a, b| a.1.bounds.area().total_cmp(&b.1.bounds.area())).map(|(at, _)| (line, at))
+        };
+        self.field = field(self.field.take());
+        self.naming = self.naming.take().and_then(|field| {
+            let (line, at) = letter((field.line, self.named))?;
+            self.named = at;
+            Some(Field { line, ..field })
+        });
+        (self.marked, self.doubt) = (self.marked.and_then(letter), place(self.doubt));
     }
 
     /// Whether the field of a line is open and nothing is in it.
@@ -517,10 +532,10 @@ impl Page {
         {
             let shown = drag.shown();
             let repair = match drag.what {
-                Held::Side(side, bounds) => Some(Repair { at: to_scan(bounds.center()), change: Change::Drag(side, to_scan(drag.to)) }),
+                Held::Side(side, bounds) => Some(Repair::new(to_scan(bounds.center()), Change::Drag(side, to_scan(drag.to)))),
                 // A box of a few pixels is a slip of the hand.
                 Held::Box(from) => (shown.width() * strip.scale > 4.0 && shown.height() * strip.scale > 4.0)
-                    .then(|| Repair { at: to_scan(from), change: Change::Add(to_scan(drag.to), None) }),
+                    .then(|| Repair::new(to_scan(from), Change::Add(to_scan(drag.to), None))),
             };
             match repair {
                 Some(repair) => {
@@ -568,7 +583,7 @@ impl Page {
                 self.shown_in = strip.line;
                 self.name(number, at, page);
             } else if let Some(change) = asked {
-                work.ask(Job::Repair(sheet, Repair { at: to_scan(letter.bounds.center()), change }));
+                work.ask(Job::Repair(sheet, Repair::new(to_scan(letter.bounds.center()), change)));
                 (self.marked, self.doubt) = (None, None);
             } else if ui.input(|input| input.pointer.primary_clicked() || input.key_pressed(Key::Escape)) {
                 self.marked = None;
@@ -595,7 +610,7 @@ impl Page {
         let Some(typed) = field_in_place(ui, place, "Name", &mut field.words) else { return };
         let name = field.words.trim().to_owned();
         if typed != Typed::Left && !name.is_empty() && name != field.before {
-            work.ask(Job::Repair(sheet.id, Repair { at: to_scan(letter.bounds.center()), change: Change::Name(name) }));
+            work.ask(Job::Repair(sheet.id, Repair::new(to_scan(letter.bounds.center()), Change::Name(name))));
         }
         (self.naming, self.marked, self.doubt) = (None, None, None);
     }

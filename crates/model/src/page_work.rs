@@ -6,6 +6,8 @@
 //! - Before that they were named by comparing them with fonts. A page from then has a `script`, and each of its lines has all
 //!   letters of more than one character in `joined`, and a text in `read` if nobody typed one. It stays as it is until somebody works
 //!   on the page again.
+//! - A repair says which pieces of ink it was made on, so that no text typed later moves it. One from before has only a place in its
+//!   letter; it gets them when somebody works on the page again.
 //! - Numbers of outlines are units of the font.
 //!
 //! Text that is damaged or beyond the limits does not keep a font from opening: it is read as [`PageWork::damaged`], which the
@@ -22,6 +24,8 @@ use crate::{MAX_COORDINATE, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Shape};
 pub const MAX_PAGE_ITEMS: usize = 100_000;
 /// Most bytes of all its texts and names.
 pub const MAX_PAGE_TEXT: usize = 4 << 20;
+/// Most pieces of ink of a letter that a repair was made on.
+pub const MAX_PIECES: usize = 64;
 /// How far outside of the scan, in its widths and heights, a place may be: a side can be drawn over the edge.
 const BESIDE: f64 = 1.0;
 /// Places are kept to this part of the page.
@@ -128,6 +132,51 @@ pub struct LetterChange {
     pub to_y: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The ink it was made on; `None` for one from before that was kept. In the file one text, the box of each piece by its middle, its
+    /// width and its height: `0.25 0.1 0.01 0.02, 0.27 0.1 0.01 0.02 | 0.3 0.1 0.01 0.02`.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "pieces")]
+    pub ink: Option<Pieces>,
+}
+
+/// Boxes around pieces of ink: the middle across and down, the width and the height.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pieces {
+    /// Those of the letter; of a new box those in it that belonged to no letter. None when its letter was not found.
+    pub own: Vec<[f64; 4]>,
+    /// Those of the letter it was joined with, or the piece beside a side that was moved; in the file after a `|`.
+    pub beside: Vec<[f64; 4]>,
+}
+
+mod pieces {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    use super::{MAX_PIECES, Pieces};
+
+    pub fn serialize<S: Serializer>(pieces: &Option<Pieces>, s: S) -> Result<S::Ok, S::Error> {
+        let list = |boxes: &[[f64; 4]]| boxes.iter().map(|[x, y, w, h]| format!("{x} {y} {w} {h}")).collect::<Vec<_>>().join(", ");
+        let text = pieces.as_ref().map_or_else(String::new, |pieces| match pieces.beside.as_slice() {
+            [] => list(&pieces.own),
+            beside => format!("{} | {}", list(&pieces.own), list(beside)),
+        });
+        s.serialize_str(&text)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Pieces>, D::Error> {
+        let text = String::deserialize(d)?;
+        let one = |text: &str| -> Option<[f64; 4]> {
+            let numbers: Vec<f64> = text.split_whitespace().take(5).map(|word| word.parse().ok()).collect::<Option<_>>()?;
+            numbers.try_into().ok()
+        };
+        let list = |text: &str| -> Option<Vec<[f64; 4]>> {
+            if text.trim().is_empty() {
+                return Some(Vec::new());
+            }
+            text.split(',').take(MAX_PIECES + 1).map(one).collect()
+        };
+        let (own, beside) = text.split_once('|').unwrap_or((&text, ""));
+        let pieces = list(own).zip(list(beside)).map(|(own, beside)| Pieces { own, beside });
+        pieces.map(Some).ok_or_else(|| D::Error::custom("no boxes of ink"))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,7 +303,12 @@ impl PageWork {
         let counts = [self.lines.len(), self.changes.len(), self.letters.len(), self.outlines.own.len()];
         let examples: usize = self.letters.iter().map(|one| one.examples.len()).sum();
         let joined: usize = self.lines.iter().flat_map(|one| &one.joined).map(Vec::len).sum();
-        if counts.into_iter().chain([examples, joined]).any(|count| count > MAX_PAGE_ITEMS) {
+        let pieces = || self.changes.iter().filter_map(|one| one.ink.as_ref()).flat_map(|ink| [&ink.own, &ink.beside]);
+        if pieces().any(|boxes| boxes.len() > MAX_PIECES) {
+            return Err(format!("a change has more than {MAX_PIECES} pieces of ink"));
+        }
+        let boxes = pieces().map(Vec::len).sum();
+        if counts.into_iter().chain([examples, joined, boxes]).any(|count| count > MAX_PAGE_ITEMS) {
             return Err(format!("it has more than {MAX_PAGE_ITEMS} lines, changes, letters or examples"));
         }
         let of_lines = self.lines.iter().flat_map(|line| [&line.typed, &line.read]).flatten();
@@ -282,6 +336,10 @@ impl PageWork {
             && self.letters.iter().all(|one| named(&one.name) && one.examples.iter().all(|at| place(at.x, at.y)));
         if !places {
             return Err("a place is not on the page, or a letter has no name".into());
+        }
+        let on_page = |&[x, y, w, h]: &[f64; 4]| w > 0.0 && h > 0.0 && place(x - w / 2.0, y - h / 2.0) && place(x + w / 2.0, y + h / 2.0);
+        if !pieces().flatten().all(on_page) {
+            return Err("the ink of a change is not on the page".into());
         }
         let mut nodes = 0usize;
         for one in &self.outlines.own {

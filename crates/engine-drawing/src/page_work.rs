@@ -13,16 +13,18 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Point, Rect};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{At, ChangeKind, Chosen, Font, LetterChange, LineWork, OutlineWork, PageWork, Writing, metric, share};
+use glyphcraft_model::{At, ChangeKind, Chosen, Font, LetterChange, LineWork, OutlineWork, PageWork, Pieces, Writing, metric, share};
 use glyphcraft_scan::drawn::Choice;
-use glyphcraft_scan::reading::{Before, Change, Place, Reading, Repair, Said, Side};
+use glyphcraft_scan::reading::{Before, Change, On, Place, Reading, Repair, Said, Side};
 use glyphcraft_scan::{Kind, ink, page};
 use unicode_normalization::UnicodeNormalization as _;
 
 /// Farther outside of the scan than its own width and height nothing is kept.
 const BESIDE: f64 = 1.0;
+/// The least size of a piece of ink, as a share of the scan: places are kept in such steps.
+const LEAST: f64 = 1e-6;
 
 pub fn kind_of(work: &PageWork) -> Kind {
     match work.kind {
@@ -103,13 +105,14 @@ pub fn of(
     let on_page = reading.page(scan)?;
     let lines = reading.lines(scan);
     let print = reading.kind() == Kind::Print;
-    let line = |(n, line): (usize, &glyphcraft_scan::reading::Line)| {
-        let At { x, y } = kept(reading.middle(scan, n)?, size);
-        let typed = Some(line.typed.clone()?);
+    let says = |at: Point, typed: String, joined: Option<&Vec<(usize, usize)>>| {
+        let At { x, y } = kept(at, size);
         let ends = |&(at, count): &(usize, usize)| Some([u32::try_from(at).ok()?, u32::try_from(at + count - 1).ok()?]);
-        let joined = line.joined.as_ref().map(|joined| joined.iter().filter_map(ends).collect());
-        Some(LineWork { x, y, typed, read: None, joined })
+        LineWork { x, y, typed: Some(typed), read: None, joined: joined.map(|joined| joined.iter().filter_map(ends).collect()) }
     };
+    let line = |(n, line): (usize, &glyphcraft_scan::reading::Line)| Some(says(reading.middle(scan, n)?, line.typed.clone()?, line.joined.as_ref()));
+    // A text whose line is not found with these settings is kept for when it is.
+    let unplaced = reading.unplaced(scan).into_iter().map(|said| says(said.at, said.text, said.joined.as_ref()));
     let examples = reading.examples();
     let mut letters: BTreeMap<String, Chosen> = BTreeMap::new();
     for choice in choices {
@@ -134,7 +137,7 @@ pub fn of(
         invert: page.invert,
         threshold: ink.threshold,
         smallest_dot: ink.smallest_dot.map(|dot| share(dot, f64::from(size.0))),
-        lines: lines.iter().enumerate().filter_map(line).collect(),
+        lines: lines.iter().enumerate().filter_map(line).chain(unplaced).collect(),
         changes: reading.repairs(scan).iter().map(|repair| change(repair, size)).collect(),
         letters: letters.into_values().collect(),
         outlines,
@@ -161,7 +164,14 @@ fn change(repair: &Repair, size: (u32, u32)) -> LetterChange {
         Change::Add(to, name) => (ChangeKind::Add, Some(*to), name.clone()),
     };
     let to = to.map(|to| kept(to, size));
-    LetterChange { x, y, change, to_x: to.map(|to| to.x), to_y: to.map(|to| to.y), name: name.filter(|name| !name.is_empty()) }
+    let long = |side: f64, size: u32| share(side, f64::from(size)).clamp(LEAST, BESIDE);
+    let piece = |ink: &Rect| {
+        let At { x, y } = kept(ink.center(), size);
+        [x, y, long(ink.width(), size.0), long(ink.height(), size.1)]
+    };
+    let pieces = |boxes: &[Rect]| boxes.iter().map(piece).collect();
+    let ink = repair.on.as_ref().map(|on| Pieces { own: pieces(&on.own), beside: pieces(&on.beside) });
+    LetterChange { x, y, change, to_x: to.map(|to| to.x), to_y: to.map(|to| to.y), name: name.filter(|name| !name.is_empty()), ink }
 }
 
 /// `None` for a change that lacks what it needs.
@@ -178,7 +188,10 @@ fn repair(one: &LetterChange, size: (u32, u32)) -> Option<Repair> {
         ChangeKind::Name => Change::Name(one.name.clone().unwrap_or_default()),
         ChangeKind::Add => Change::Add(to?, one.name.clone()),
     };
-    Some(Repair { at: place(At { x: one.x, y: one.y }, size), change })
+    let piece = |&[x, y, w, h]: &[f64; 4]| Rect::from_center_size(place(At { x, y }, size), (w * f64::from(size.0), h * f64::from(size.1)));
+    let boxes = |pieces: &[[f64; 4]]| pieces.iter().map(piece).collect();
+    let on = one.ink.as_ref().map(|ink| On { own: boxes(&ink.own), beside: boxes(&ink.beside) });
+    Some(Repair { at: place(At { x: one.x, y: one.y }, size), change, on })
 }
 
 /// What a page of `size` pixels is read with.

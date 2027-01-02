@@ -4,6 +4,8 @@
 //! This and the steps after it work on the page at one size of type, [`WORK_X`] pixels, whatever
 //! the resolution of the scan, so that their work and their limits don't depend on it.
 
+use std::sync::OnceLock;
+
 use glyphcraft_geom::Point;
 
 use crate::page::Page;
@@ -104,9 +106,29 @@ pub struct Ink {
     /// For each pixel 0, or 1 + the index of its part among all that were found.
     pub(crate) labels: Vec<u32>,
     pub(crate) parts: Vec<Part>,
+    spans: OnceLock<Vec<[usize; 4]>>,
 }
 
 impl Ink {
+    /// For each label less 1 the first and the last column and row of its pixels, in all ink that was found.
+    pub(crate) fn spans(&self) -> &[[usize; 4]] {
+        self.spans.get_or_init(|| {
+            let mut out: Vec<[usize; 4]> = Vec::new();
+            for (y, row) in self.labels.chunks(self.w.max(1)).enumerate() {
+                for (x, label) in row.iter().enumerate().filter(|(_, l)| **l > 0) {
+                    let n = *label as usize;
+                    if out.len() < n {
+                        out.resize(n, [usize::MAX, 0, usize::MAX, 0]);
+                    }
+                    if let Some(s) = out.get_mut(n - 1) {
+                        *s = [s[0].min(x), s[1].max(x), s[2].min(y), s[3].max(y)];
+                    }
+                }
+            }
+            out
+        })
+    }
+
     /// The pixel of the page at a pixel of the work page.
     pub(crate) fn to_page(&self, x: f64, y: f64) -> Point {
         Point::new((x - self.slid(y)) / self.scale, y / self.scale)
@@ -437,7 +459,8 @@ pub fn ink(page: &Page, kind: Kind, settings: &Settings, cancel: &dyn Fn() -> bo
     if parts.is_empty() {
         return Err(Error::NoText);
     }
-    let mut ink = Ink { threshold, smallest_dot, joined, alone, scale, x_height, w: work.w, h: work.h, lean: 0.0, labels, parts };
+    let mut ink =
+        Ink { threshold, smallest_dot, joined, alone, scale, x_height, w: work.w, h: work.h, lean: 0.0, labels, parts, spans: OnceLock::new() };
     if joined {
         ink.stand_up();
     }

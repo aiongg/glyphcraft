@@ -1,7 +1,8 @@
 //! Long work shared among threads. What comes out is the same with any number of them.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::thread::Builder;
 
 /// Most threads for one piece of work.
 const MOST: usize = 8;
@@ -55,7 +56,8 @@ pub(crate) fn beside<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) ->
         out
     };
     let mut all: Vec<(usize, T)> = std::thread::scope(|scope| {
-        let threads: Vec<_> = (0..helpers.0).map(|_| scope.spawn(own)).collect();
+        // Where no thread can be started, the others do its part.
+        let threads: Vec<_> = (0..helpers.0).map_while(|_| Builder::new().spawn_scoped(scope, own).ok()).collect();
         let mut all = own();
         for thread in threads {
             match thread.join() {
@@ -77,20 +79,22 @@ pub(crate) fn each_band<T: Send>(out: &mut [T], band: usize, steps: usize, work:
     let helpers = Helpers::take((out.len().saturating_mul(steps) / FEW).min(count));
     // Bands for each thread.
     let each = count.div_ceil(helpers.0 + 1).max(1);
-    let run = |first: usize, part: &mut [T]| {
-        for (n, values) in part.chunks_mut(band).enumerate() {
-            work(first + n, values);
+    let parts = Mutex::new(out.chunks_mut(each.saturating_mul(band)).enumerate());
+    let next = || parts.lock().unwrap_or_else(PoisonError::into_inner).next();
+    let run = || {
+        while let Some((part, values)) = next() {
+            for (n, values) in values.chunks_mut(band).enumerate() {
+                work(part * each + n, values);
+            }
         }
     };
     std::thread::scope(|scope| {
-        let mut parts = out.chunks_mut(each.saturating_mul(band)).enumerate();
-        let own = parts.next();
-        for (n, part) in parts {
-            let run = &run;
-            scope.spawn(move || run(n * each, part));
+        for _ in 0..helpers.0 {
+            // Where no thread can be started, the others do its part.
+            if Builder::new().spawn_scoped(scope, run).is_err() {
+                break;
+            }
         }
-        if let Some((_, part)) = own {
-            run(0, part);
-        }
+        run();
     });
 }
