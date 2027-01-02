@@ -6,9 +6,10 @@ use craft::ui::text::TextField;
 use craft_ext::ui::text::{ArrowSteps, StepKeys as _};
 use egui::Ui;
 use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, parse_number};
+use glyphcraft_geom::Several;
 use glyphcraft_kit::field::{self, Holds, INSET};
 use glyphcraft_kit::scrub::{self, Count, Drag};
-use glyphcraft_kit::several::{self, Several};
+use glyphcraft_kit::several;
 use glyphcraft_kit::{Now, Value, gap, size};
 
 use crate::fields::{EXACT, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};

@@ -40,7 +40,7 @@ fn fields_for_several_glyphs_show_only_shared_values() {
     let hod = ["H", "O", "D"];
     let out = shared(&mut s, &hod);
     assert_eq!(out["glyphs"], json!(hod), "{out}");
-    assert_eq!(out["fields"]["left"], json!({"key": null, "value": null, "mixed": true}), "{out}");
+    assert_eq!(out["fields"]["left"], json!({"key": null, "value": null, "mixed": true, "range": {"least": 30.0, "most": 50.0}}), "{out}");
     assert_eq!(out["fields"]["width"], json!({"key": null, "value": 600.0, "mixed": false}), "{out}");
     assert_eq!(out["groups"]["left"], json!({"value": null, "mixed": false}), "no glyph has a group");
 

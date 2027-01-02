@@ -138,7 +138,8 @@ impl Transform {
     fn gray(&self, ui: &Ui, cx: &Cx<'_>, field: Field) -> String {
         let Some(font) = cx.font() else { return String::new() };
         let masters = masters(cx, self.every_master);
-        let numbers = letters(cx)
+        let letters = letters(cx);
+        let numbers = letters
             .iter()
             .filter_map(|name| font.glyph(name))
             .flat_map(|glyph| masters.iter().filter_map(move |master| Some((glyph, glyph.layer(master)?))))

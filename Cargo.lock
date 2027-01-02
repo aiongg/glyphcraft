@@ -3996,6 +3996,7 @@ name = "glyphcraft-geom"
 version = "0.1.0-alpha.1"
 dependencies = [
  "kurbo",
+ "serde",
 ]
 
 [[package]]
@@ -4169,6 +4170,7 @@ dependencies = [
  "egui",
  "glyphcraft-craft-ext",
  "glyphcraft-engine",
+ "glyphcraft-engine-core",
  "glyphcraft-geom",
  "glyphcraft-state",
  "kurbo",

@@ -16,11 +16,12 @@ use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::text_focused;
 use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Sense, Ui, vec2};
 use glyphcraft_engine_core::field_text::parse_number;
+use glyphcraft_geom::Several;
 use glyphcraft_kit::controls::{given_by, holds_nothing, wheel_over};
 use glyphcraft_kit::dialog::pass_return;
 use glyphcraft_kit::field::{self, Holds, INSET};
 use glyphcraft_kit::scrub::{self, Count, Drag};
-use glyphcraft_kit::several::{self, Several};
+use glyphcraft_kit::several;
 pub use glyphcraft_kit::several::{EXACT, trimmed};
 use glyphcraft_kit::{Cx, Now, gap, icons, size};
 
@@ -746,7 +747,7 @@ impl<'a> Num<'a> {
         given_by(ui, out.response.id, self.of.unwrap_or_default(), &entered);
         let typed = entered.as_deref()?.trim();
         let typed = self.unit.map_or(typed, |unit| typed.strip_suffix(unit.trim()).unwrap_or(typed));
-        parse_number(&typed.trim().replace(',', ".")).ok().map(Some)
+        parse_number(typed.trim()).ok().map(Some)
     }
 
     fn field(&self, ui: &mut Ui) -> Option<Option<f64>> {
