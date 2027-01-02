@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use glyphcraft_color::AssetStore;
+pub use glyphcraft_color::AssetStore;
 use glyphcraft_geom::{Affine, Point, Vec2};
 use glyphcraft_imagery::MAX_PIXELS;
 use glyphcraft_model::{At, Font, Glyph, Image, Layer, Metrics, OutlineNumbers, OwnOutline, PageOf, PageWork, Path, Traced, metric, plain_path};

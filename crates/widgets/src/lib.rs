@@ -89,6 +89,7 @@ pub mod scans;
 pub mod shape_menu;
 pub mod side_list;
 pub mod styled;
+pub mod traced_numbers;
 pub mod unsaved;
 
 pub use asked::{Answer, Asked};

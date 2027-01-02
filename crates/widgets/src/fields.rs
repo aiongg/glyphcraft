@@ -599,7 +599,12 @@ impl<'a> Num<'a> {
 
     /// The number at each key that is typed, and the old one again when Esc gives it up.
     pub fn live(self, ui: &mut Ui, width: f32) -> Option<f64> {
-        Num { live: true, ..self }.show(ui, width)
+        self.at_each_key().show(ui, width)
+    }
+
+    /// Gives the number at each key that is typed.
+    pub fn at_each_key(self) -> Self {
+        Num { live: true, ..self }
     }
 
     /// What was entered; `Some(None)` when the field was emptied.

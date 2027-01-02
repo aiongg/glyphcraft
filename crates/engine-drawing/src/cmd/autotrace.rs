@@ -149,9 +149,11 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
     let mut order: Vec<(Option<(&str, Option<u32>)>, usize)> =
         names.iter().enumerate().map(|(at, name)| (page_of(font, name, &layer_id), at)).collect();
     order.sort();
+    crate::work::plan(order.len());
     for (_, at) in order {
         crate::work::check()?;
         let Some(name) = names.get(at) else { continue };
+        crate::work::advance(1, name);
         let Some(glyph) = font.glyph(name) else { continue };
         let one = if glyph.info.locked {
             Err("the glyph is locked".to_string())

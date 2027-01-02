@@ -6,6 +6,9 @@ use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::model::shown_metrics::italic_angle;
 use glyphcraft_kit::{Value, json};
 use glyphcraft_widgets::fields::trimmed;
+use glyphcraft_widgets::traced_numbers::{
+    CORNERS as TRACED_CORNERS, LEVEL, Number, OFFSET as TRACED_OFFSET, SMALLEST_DOT, THRESHOLD, TOLERANCE, UPRIGHT as UPRIGHT_STEMS,
+};
 use serde_json::Map;
 
 use super::weight;
@@ -236,11 +239,29 @@ const ROUGHEN: &[Field] = &[
     number("horizontal", "Horizontal", (0.0, LONG), 10.0, ""),
     number("vertical", "Vertical", (0.0, LONG), 10.0, ""),
 ];
+/// Trace Image has rows of its own (`trace.rs`); these say what is kept with the steps. What nobody typed is as in Trace Pages.
 const TRACE: &[Field] = &[
-    number("threshold", "Threshold", (1.0, 99.0), 50.0, PERCENT),
-    number("speck", "Smallest dot", (0.0, 1_000_000.0), 3.0, " px"),
-    number("closeness", "Precision", (0.0, 100.0), 75.0, PERCENT),
+    traced(&THRESHOLD, 50.0),
+    traced(&SMALLEST_DOT, 3.0),
+    traced(&TOLERANCE, 0.0),
+    traced(&TRACED_CORNERS, 38.0),
+    traced(&TRACED_OFFSET, 0.0),
+    traced(&UPRIGHT_STEMS, 0.0),
+    traced(&LEVEL, 0.0),
+    choice(FROM, "From", &[("average", "Average", ""), (IMAGE, "This Image", "")]),
+    choice(EXISTING, "Existing paths", &EXISTING_PATHS),
 ];
+pub const FROM: &str = "from";
+pub const IMAGE: &str = "image";
+pub const EXISTING: &str = "existing";
+pub const EXISTING_PATHS: [(&str, &str, &str); 3] = [("replace", "Replace", ""), ("add", "Add", ""), ("background", "Background", "")];
+/// What of Trace Image is there again the next time; the other numbers belong to the letter.
+pub const TRACE_KEPT: [&str; 3] = [THRESHOLD.key, SMALLEST_DOT.key, EXISTING];
+
+const fn traced(own: &Number, first: f64) -> Field {
+    number(own.key, own.label, (own.least, own.most), first, own.unit)
+}
+
 const OPEN: &str = "open";
 /// The box of Simplify over the angle.
 const LINES: &str = "lines";
@@ -511,13 +532,17 @@ impl Kind {
                 "filter.roughen",
                 json!({"segmentLength": number("segmentLength"), "horizontal": number("horizontal"), "vertical": number("vertical")}),
             ),
-            Kind::Trace => (
-                "glyph.autotraceImage",
-                json!({
-                    "threshold": self.number(values, "threshold") / 100.0, "smoothness": 1.0 - self.number(values, "closeness") / 100.0,
-                    "speck": number("speck"),
-                }),
-            ),
+            Kind::Trace => {
+                let mut params = json!({
+                    "threshold": self.number(values, THRESHOLD.key) / 100.0, "speck": number(SMALLEST_DOT.key), "keptNumbers": true,
+                    EXISTING: word(EXISTING),
+                });
+                if let Some(params) = params.as_object_mut() {
+                    let typed = [TOLERANCE.key, TRACED_CORNERS.key, TRACED_OFFSET.key, UPRIGHT_STEMS.key, LEVEL.key, FROM];
+                    params.extend(typed.into_iter().filter_map(|key| Some((key.to_owned(), values.get(key)?.clone()))));
+                }
+                ("glyph.autotraceImage", params)
+            }
             Kind::TidyUp => ("path.tidyUpPaths", json!({})),
             Kind::RemoveOverlap => ("path.removeOverlap", json!({})),
             Kind::AddExtremes => ("path.addExtremes", json!({})),

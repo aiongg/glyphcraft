@@ -138,6 +138,9 @@ pub fn rerun(cx: &Cx<'_>) {
         // The nodes that were selected may be others afterwards.
         cx.change_tab(|tab| tab.selection = glyphcraft_tools::Selection::new());
     }
+    if let Some(before) = before.clone().filter(|_| steps.iter().any(|step| step.kind == Kind::Trace)) {
+        return super::trace::go(cx, std::sync::Arc::default(), steps, change, &about, before);
+    }
     cx.work(move |session, _, _| match session.execute("command.batch", &change) {
         Ok(answer) => {
             let outcome = Outcome::read(&answer, &before?, session, (&about.letters, &about.letters), &about.layer).ok()?;

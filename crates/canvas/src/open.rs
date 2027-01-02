@@ -35,6 +35,8 @@ const OUTLINE: (f32, f32) = (1.0, 1.3);
 const KNOB: f32 = 2.5;
 /// How much a full pixel behind the letter covers.
 const GRAY: f32 = 0.55;
+/// How strongly the drawing of now shows under an outline that is tried.
+const BEFORE: f32 = 0.35;
 /// The radius of a gradient's handle, in a small letter and in a large one.
 const STOP: (f32, f32) = (3.0, 5.0);
 
@@ -183,6 +185,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked, was: &
         rest(painter, &open, &alone.others);
     }
     behind::paint(painter, &open, &tab.selection);
+    if let Some(over) = traced_over(&open) {
+        return traced(painter, &open, over);
+    }
     if cx.is_on(PIXELS) && open.side == LayerSide::Foreground {
         squares_behind(ui, &open, pixels, grid);
     }
@@ -250,6 +255,25 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked, was: &
     }
     notes::paint(ui, &open, &tab.selection, hand.writing.as_ref());
     marks::paint(ui, look, &gripped.overlays, &at);
+}
+
+/// The outline that Trace Image would give this drawing.
+fn traced_over<'a>(open: &Open<'a>) -> Option<&'a Layer> {
+    let over = open.page.cx.stand.traced.as_ref()?;
+    let here = over.doc == open.doc.id && over.glyph == open.glyph.name.as_str() && over.layer.id == open.layer.id;
+    (here && open.side == LayerSide::Foreground).then_some(&*over.layer)
+}
+
+/// The outline over the scan with its nodes, and the drawing of now pale.
+fn traced(painter: &egui::Painter, open: &Open<'_>, over: &Layer) {
+    let (page, look) = (open.page, &open.page.look);
+    if let Some(now) = open.outline() {
+        painter.extend(open.lines(&now, Stroke::new(open.outline_width(), look.drawn.outline.gamma_multiply(BEFORE))));
+    }
+    painter.extend(open.lines(&canvas_outline(&open.doc.font, over), Stroke::new(open.outline_width(), look.drawn.outline)));
+    let (none, size) = (Selection::new(), (page.em(open.row), open.small));
+    let (marks, _) = nodes::shapes(over, (&none, &none), None, size, look, &|x, y| open.at(x, y), painter.clip_rect());
+    painter.extend(marks);
 }
 
 /// The handles of the gradients of the selected shapes, joined by lines; the Select tool drags them.

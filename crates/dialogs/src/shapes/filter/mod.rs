@@ -5,6 +5,7 @@
 mod kinds;
 mod steps;
 mod too;
+mod trace;
 mod weight;
 
 pub use steps::from_settings;
@@ -20,6 +21,7 @@ use glyphcraft_kit::engine::cmd::filter::corners_alike;
 use glyphcraft_kit::engine::dialog::filters::first_values;
 use glyphcraft_kit::engine::interp_cache::{InterpCache, SessionInterpExt as _};
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
+use glyphcraft_kit::engine::traced_letter::Shared as OnBench;
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::state::Drawing;
 use glyphcraft_kit::{Cx, Front, Part, Room, RowDef, RowState, Ui, Value, json, plain, size};
@@ -33,7 +35,7 @@ use serde_json::Map;
 
 use super::at_export::{self, Handed};
 use super::{has_letters, letters, listed};
-use kinds::{ADD_THICK, ADD_THIN, COMPATIBLE, Dial, Field, Kind, STEM, Takes, Values, What};
+use kinds::{ADD_THICK, ADD_THIN, COMPATIBLE, Dial, Field, Kind, STEM, TRACE_KEPT, Takes, Values, What};
 use steps::Step;
 
 /// How many letters follow while one types. The others change with the button.
@@ -186,6 +188,8 @@ pub struct FilterWindow {
     /// The change that was asked for last.
     asked: Option<Value>,
     shown: Rc<RefCell<Shown>>,
+    /// Trace Image: the letter in view traced with the numbers of now.
+    trial: trace::Trial,
     cursor: Cursor,
     /// The one of the field for the name, which the first field of a step doesn't ask for.
     name_cursor: Cursor,
@@ -294,8 +298,40 @@ impl FilterWindow {
         steps::name(&self.steps)
     }
 
+    /// Trace Image alone: its outline lies over the scan, and the font stays as it is until the button.
+    fn traces_alone(&self) -> bool {
+        matches!(self.steps.as_slice(), [one] if one.kind == Kind::Trace)
+    }
+
+    /// Traces the letter in view. `false` while that goes on, or when there is no more to show.
+    fn traced(&mut self, ui: &Ui, cx: &Cx<'_>) -> bool {
+        let (Some(about), Some(doc)) = (&self.about, cx.doc()) else { return false };
+        let alone = self.traces_alone();
+        if alone && self.asked.take().is_some() {
+            // The steps that were taken out are still in the font.
+            *self.shown.borrow_mut() = Shown::default();
+            cx.work(|session, _, _| if session.interaction().is_some() { session.cancel().err().map(|e| plain(&e)) } else { None });
+            ui.ctx().request_repaint();
+            return false;
+        }
+        let trace = self.steps.get(self.chosen).filter(|step| step.kind == Kind::Trace);
+        let Some(step) = trace.or_else(|| self.steps.iter().find(|step| step.kind == Kind::Trace)) else {
+            self.trial.lay(cx, doc.id, false);
+            return true;
+        };
+        let before = self.shown.borrow().before.clone();
+        // While steps are tried in the font it has another revision at each key.
+        let (font, revision) = before.map_or_else(|| (Arc::clone(&doc.font), doc.revision), |before| (before, 0));
+        self.trial.follow(ui, cx, about, (&font, revision), &step.values);
+        self.trial.lay(cx, doc.id, alone);
+        !alone && self.trial.is_settled()
+    }
+
     /// Shows the change in the font, without keeping it.
-    fn follow(&mut self, cx: &Cx<'_>) {
+    fn follow(&mut self, ui: &Ui, cx: &Cx<'_>) {
+        if !self.traced(ui, cx) {
+            return;
+        }
         let (Some(about), Some(doc)) = (&self.about, cx.doc()) else { return };
         // The places of the selection are those from before the change.
         let before = Arc::clone(self.shown.borrow_mut().before.get_or_insert_with(|| Arc::clone(&doc.font)));
@@ -316,7 +352,11 @@ impl FilterWindow {
             let same = if add { [0.0, 0.0] } else { now.map_or([0.0, 0.0], |(thick, thin)| [thick, thin]) };
             (weights, same)
         });
+        let bench = self.steps.iter().any(|step| step.kind == Kind::Trace).then(|| self.trial.bench());
         cx.work(move |session, _, _| {
+            if let (Some(bench), Ok(doc)) = (bench, session.doc_mut()) {
+                doc.set_ext(OnBench(bench));
+            }
             let read = |session: &mut Session, weights: Option<Weights>| {
                 let change = weights.map_or_else(|| change.clone(), |weights| with_weights(&change, weights));
                 let answer = show(session, name, &change)?;
@@ -338,12 +378,23 @@ impl FilterWindow {
                 Err(e) => session.cancel().and_then(|()| session.begin(name)).and(Err(e)),
             };
             shown.borrow_mut().outcome = outcome.unwrap_or_else(|e| Outcome { refused: Some(reason(&plain(&e))), ..Outcome::default() });
+            if let Ok(doc) = session.doc_mut() {
+                doc.remove_ext::<OnBench>();
+            }
             None
         });
     }
 
     /// Keeps the change, for all letters, as one step of Undo.
-    fn keep(&self, cx: &Cx<'_>) {
+    fn keep(&mut self, cx: &Cx<'_>) {
+        if self.traces_alone() {
+            let (Some(about), Some(doc)) = (&self.about, cx.doc()) else { return };
+            self.trial.lay(cx, doc.id, false);
+            self.remember();
+            let change = self.change(about, &doc.font, usize::MAX);
+            trace::go(cx, self.trial.bench(), self.steps.clone(), change, about, Arc::clone(&doc.font));
+            return;
+        }
         let (Some(about), Some(before)) = (&self.about, self.shown.borrow().before.clone()) else { return };
         let (change, name) = (self.change(about, &before, usize::MAX), self.name());
         let (letters, layer) = (about.letters.clone(), about.layer.clone());
@@ -512,7 +563,12 @@ impl FilterWindow {
 
     /// Keeps the values for the next time.
     fn remember(&self) {
-        USED.with_borrow_mut(|used| used.extend(self.steps.iter().map(|step| (step.kind, step.values.clone()))));
+        let kept = |step: &Step| {
+            let mut values = step.values.clone();
+            values.retain(|key, _| step.kind != Kind::Trace || TRACE_KEPT.contains(key));
+            (step.kind, values)
+        };
+        USED.with_borrow_mut(|used| used.extend(self.steps.iter().map(kept)));
         // Where there is one master, nothing was chosen.
         if self.about.as_ref().is_some_and(|about| about.masters.len() > 1) {
             ALL.with_borrow_mut(|all| {
@@ -580,6 +636,8 @@ impl FilterWindow {
     /// Puts the letters back, and what was selected in the open one.
     fn give_up(&mut self, cx: &Cx<'_>) {
         let Some(about) = self.about.take() else { return };
+        self.trial.stop();
+        self.trial.lay(cx, about.doc, false);
         cx.work(move |session, desk, stand| {
             if session.interaction().is_some()
                 && let Err(e) = session.cancel()
@@ -1074,9 +1132,10 @@ impl Part for FilterWindow {
         }
         self.list(ui);
         if self.listed_rows(ui, cx) {
-            self.follow(cx);
+            self.follow(ui, cx);
             return;
         }
+        let (alone, before) = (self.traces_alone(), self.shown.borrow().before.clone());
         let Some(about) = &self.about else { return };
         let stem = cx.font().and_then(|font| font.first_stem(font.master(&about.master).ok()?, false));
         let (strokes, all_masters) = (self.strokes.get(), self.all);
@@ -1087,6 +1146,12 @@ impl Part for FilterWindow {
         let top = ui.cursor().top();
         if let Some(step) = self.steps.get_mut(at) {
             ui.push_id(("fields", at), |ui| {
+                if step.kind == Kind::Trace {
+                    if let Some(font) = before.as_deref().or(cx.font()) {
+                        self.trial.rows(ui, &mut step.values, font, about, all_masters, &cursor);
+                    }
+                    return;
+                }
                 let fields = step.kind.fields();
                 // The cursor goes into the first field one types in.
                 let first = fields.iter().position(|one| matches!(one.what, What::Number { .. } | What::Pair { .. } | What::Stem));
@@ -1116,6 +1181,9 @@ impl Part for FilterWindow {
         let untouched = self.steps.iter().all(|step| step.kind == Kind::ChangeWeight && !weight::typed(&step.values));
         // A stem that is missing shows at its field.
         let mut said = if lacking || untouched { Vec::new() } else { outcome.outcome.sentences() };
+        if alone {
+            said.extend(self.trial.refused().cloned());
+        }
         let refused = outcome.outcome.refused.is_some();
         let unchanged = outcome.outcome.changes == Some(false);
         let others = outcome.outcome.too.clone();
@@ -1186,7 +1254,7 @@ impl Part for FilterWindow {
         self.all = all;
         self.naming(ui, cx);
         self.wonder(ui, cx);
-        self.follow(cx);
+        self.follow(ui, cx);
     }
 
     fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
@@ -1196,6 +1264,7 @@ impl Part for FilterWindow {
             self.settling = SETTLING;
             ui.ctx().request_repaint();
         }
+        self.trial.ring(ui);
     }
 
     fn label(&self, button: &str, cx: &Cx<'_>) -> Option<String> {
@@ -1213,7 +1282,12 @@ impl Part for FilterWindow {
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
         // Return in the field for the name saves the steps, and must not press the button.
-        button != CHANGE || (self.listing.is_none() && self.naming.is_none() && self.shown.borrow().outcome.changes == Some(true))
+        let changes = || match &self.about {
+            // Of several letters, or in several masters, others can have a scan that can be traced.
+            Some(about) if self.traces_alone() => about.letters.len() > 1 || self.all || self.trial.refused().is_none(),
+            _ => self.shown.borrow().outcome.changes == Some(true),
+        };
+        button != CHANGE || (self.listing.is_none() && self.naming.is_none() && changes())
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

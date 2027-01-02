@@ -7,6 +7,7 @@ use glyphcraft_kit::engine::model::metric;
 use glyphcraft_kit::{Cx, Look, Tool, gap, icons, size};
 use glyphcraft_scan::Kind;
 use glyphcraft_widgets::fields::Num;
+use glyphcraft_widgets::traced_numbers::{CORNERS, LEVEL, OFFSET, Shared, Shows, TIDY, TOLERANCE, UPRIGHT};
 
 use crate::board::{Board, corner, frame};
 use crate::drawings::Drawings;
@@ -69,26 +70,6 @@ pub fn x_height(cx: &Cx<'_>, outlines: &Outlines) -> f64 {
         Some(font.metric_pos(master, metric::X_HEIGHT, USUAL)).filter(|height| *height >= 1.0)
     };
     outlines.x_height.or_else(of_master).unwrap_or(USUAL)
-}
-
-/// One number for all, or the least and the largest.
-enum Shared {
-    None,
-    One(f64),
-    Range(f64, f64),
-}
-
-fn shared(numbers: impl Iterator<Item = f64>) -> Shared {
-    let mut out = Shared::None;
-    for number in numbers {
-        out = match out {
-            Shared::None => Shared::One(number),
-            Shared::One(one) if one == number => Shared::One(one),
-            Shared::One(one) => Shared::Range(one.min(number), one.max(number)),
-            Shared::Range(least, most) => Shared::Range(least.min(number), most.max(number)),
-        };
-    }
-    out
 }
 
 impl Part {
@@ -191,44 +172,31 @@ impl Part {
         let of = if enabled { &traced } else { &by_hand };
         let of_all = next.of_all(print);
         let numbers = || of.iter().map(|key| next.numbers(key)).chain(of.is_empty().then_some(of_all));
-        let stems = |upright: bool| {
+        let stems = |upright: bool| -> Shared {
             let set = |key: &Key| if upright { next.numbers(key).upright } else { next.numbers(key).level };
-            shared(
-                of.iter().flat_map(|key| set(key).map_or_else(|| self.drawings.stems(key, upright).map(f64::round).collect(), |width| vec![width])),
-            )
+            let widths = |key: &Key| set(key).map_or_else(|| self.drawings.stems(key, upright).map(f64::round).collect(), |width| vec![width]);
+            of.iter().flat_map(widths).collect()
         };
-        let tidy = (Field::Tidy, "Tidy", "Tidy", "similar", shared(numbers().map(|own| own.tidy)), (0.0, 100.0));
+        let tidy = (Field::Tidy, &TIDY, numbers().map(|own| own.tidy).collect());
         let rows = [
-            (Field::Tolerance, "Tolerance", "Tolerance", "node-smooth", shared(numbers().map(|own| own.tolerance_at(height))), (0.5, 200.0)),
-            (Field::Corners, "Corners", "Corners", "node-corner", shared(numbers().map(|own| own.corners)), (6.0, 174.0)),
-            (Field::Offset, "Offset", "Offset", "expand", shared(numbers().map(|own| own.offset)), (-200.0, 200.0)),
-            (Field::Upright, "Stems", "Upright Stems", "stem-vertical", stems(true), (1.0, 1000.0)),
-            (Field::Level, "", "Level Stems", "stem-horizontal", stems(false), (1.0, 1000.0)),
+            (Field::Tolerance, &TOLERANCE, numbers().map(|own| own.tolerance_at(height)).collect()),
+            (Field::Corners, &CORNERS, numbers().map(|own| own.corners).collect()),
+            (Field::Offset, &OFFSET, numbers().map(|own| own.offset).collect()),
+            (Field::Upright, &UPRIGHT, stems(true)),
+            (Field::Level, &LEVEL, stems(false)),
         ];
         let rows = rows.into_iter().chain((!print).then_some(tidy));
         let mut given = None;
         let mut top = 0.0;
         // Another selection is another field: what is typed in one never goes to the letters of the next.
         let whose = format!("{:?}", selected.iter().take(40).collect::<Vec<_>>());
-        for (what, label, name, icon, now, (least, most)) in rows {
-            words_in(ui, row(top), label, words.clone(), if enabled { look.text } else { look.quiet.gamma_multiply(0.6) }, Align2::LEFT_CENTER);
-            let range = if let Shared::Range(least, most) = now { format!("({}\u{2013}{})", least.round(), most.round()) } else { String::new() };
-            let num = match now {
-                Shared::None => Num::maybe(name, None).from_empty(0.0),
-                Shared::One(one) => Num::maybe(name, Some(one)),
-                Shared::Range(..) => Num::shared(name, None).range(&range),
-            };
-            // A letter without a straight stem has nothing to set.
-            let enabled = enabled && !matches!(now, Shared::None);
-            let num = num.icon(icon).decimals(if what == Field::Tidy { 0 } else { 1 }).between(least, most).enabled(enabled).of(&whose);
-            let num = match what {
-                Field::Corners => num.unit("°"),
-                Field::Tidy => num.unit("%"),
-                _ => num,
-            };
-            ui.scope_builder(UiBuilder::new().max_rect(field(top)).id_salt(name).layout(Layout::left_to_right(Align::Center)), |ui| {
-                if let Some(value) = num.entered(ui, FIELD) {
-                    given = Some((what, name, value.map(|value| if what == Field::Tidy { value.round() } else { value }.clamp(least, most))));
+        for (what, number, now) in rows {
+            let ink = if enabled { look.text } else { look.quiet.gamma_multiply(0.6) };
+            words_in(ui, row(top), number.label, words.clone(), ink, Align2::LEFT_CENTER);
+            let place = UiBuilder::new().max_rect(field(top)).id_salt(number.name).layout(Layout::left_to_right(Align::Center));
+            ui.scope_builder(place, |ui| {
+                if let Some(value) = number.show(ui, now, &Shows { enabled, live: false, of: &whose, width: FIELD, cursor: None }) {
+                    given = Some((what, number.name, value));
                 }
             });
             top += size::row(ROW);

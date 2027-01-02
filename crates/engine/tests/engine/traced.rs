@@ -326,6 +326,46 @@ fn the_work_on_a_page_is_there_after_saving_and_opening() {
     }
 }
 
+/// If this breaks, a letter that is traced again loses the drawing it had although one asked to keep it, lands beside its scan, or
+/// Trace Pages shows it with other numbers than it was traced with.
+#[test]
+fn a_letter_traced_again_stays_on_its_scan_and_its_numbers_go_to_its_page() {
+    let dir = temp_dir("traced-work").join("one-letter");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (params, work) = with_work(&dir);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addTraced", params);
+    let before = serde_json::to_value(s.font().unwrap()).unwrap();
+    let was = outline(s.font().unwrap(), "a");
+    let drawn = |s: &Session| {
+        let glyph = s.font().unwrap().glyph("a").unwrap().clone();
+        let front = glyph.layers.iter().find(|l| l.is_master_layer()).unwrap().shapes.len();
+        (front, glyph.layers.iter().map(|l| l.shapes.len()).sum::<usize>())
+    };
+    assert_eq!(drawn(&s), (1, 1));
+    for (existing, after) in [("replace", (1, 1)), ("add", (2, 2)), ("background", (1, 2))] {
+        let params = json!({"glyphs": ["a"], "keptNumbers": true, "tolerance": 6, "existing": existing});
+        let answer = run(&mut s, "glyph.autotraceImage", params);
+        assert_eq!(answer["skipped"], json!([]), "{existing}");
+        assert_eq!(drawn(&s), after, "{existing}");
+        let now = outline(s.font().unwrap(), "a");
+        // The page has an offset of 2 for all letters; a pixel is three units.
+        let off = [now.x0 - was.x0, now.y0 - was.y0, now.x1 - was.x1, now.y1 - was.y1];
+        assert!(off.iter().all(|by| by.abs() <= 8.0), "{existing}: {was:?} became {now:?}");
+        let kept = traced_page(&mut s, "a")["work"].clone();
+        if existing == "replace" {
+            let own = &kept["outlines"]["own"][0];
+            assert_eq!((&own["name"], &own["numbers"]), (&json!("a"), &json!({"tolerance": 6.0, "offset": 2.0})), "{kept}");
+            assert_eq!(kept["lines"], work["lines"]);
+        } else {
+            assert_eq!(kept, work, "{existing}: the drawing Trace Pages made is still there");
+        }
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before, "{existing}: one Undo takes everything back");
+    }
+}
+
 /// Turns red when a text that somebody else wrote or that was cut short keeps a font from opening, or is dropped without a word.
 #[test]
 fn damaged_work_in_another_format_is_left_out_and_told() {
