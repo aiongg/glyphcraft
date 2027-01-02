@@ -7,6 +7,7 @@ use std::path::Path;
 use glyphcraft_engine::fontinfo::{Scope, catalog, fields};
 use glyphcraft_engine::format::write_atomic;
 use glyphcraft_engine::model::glyphdata::{Case, Category, Direction, GlyphData, SubCategory};
+use glyphcraft_engine::model::param_tables;
 use glyphcraft_engine::pathops::filters::{self, ParamKind};
 use glyphcraft_engine::{Session, help, menu_tables, settings};
 use serde_json::{Value, json};
@@ -86,6 +87,13 @@ fn names() -> Result<BTreeSet<Named>, Failure> {
             add(field.label, format!("font field {}", field.key));
         }
     }
+    for (_, number, name) in param_tables::CODE_PAGES {
+        add(name, format!("code page {number}"));
+    }
+    param_tables::UNICODE_RANGES.iter().for_each(|name| add(name, "Unicode range".into()));
+    param_tables::FS_TYPE_BITS.iter().for_each(|(_, name)| add(name, "embedding".into()));
+    let panose = param_tables::PANOSE_LATIN_TEXT_NAMES.iter().copied().flatten();
+    panose.chain(&param_tables::PANOSE_ANY).chain(&param_tables::PANOSE_LATIN_TEXT_CATEGORIES).for_each(|name| add(name, "PANOSE".into()));
     for feature in glyphcraft_engine::features::registry::all() {
         add(feature.name, format!("feature {}", feature.tag));
     }

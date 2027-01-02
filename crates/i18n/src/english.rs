@@ -85,8 +85,9 @@ pub fn kept(text: &str) -> bool {
         return false;
     }
     let is_abbreviation = text.chars().count() > 1 && letters.all(char::is_uppercase);
-    // `typoAscender`
-    let is_key = text.starts_with(char::is_lowercase) && text.contains(char::is_uppercase);
+    // `typoAscender` and `pt-BR`, but not `x-Height`.
+    let is_word = text.split_once('-').is_some_and(|(_, after)| after.starts_with(char::is_uppercase) && after.contains(char::is_lowercase));
+    let is_key = text.starts_with(char::is_lowercase) && text.contains(char::is_uppercase) && !is_word;
     let is_path = text.starts_with(['/', '.', '@', '#', '<']) || text.contains(['_', '=', '\\']);
     let has_extension = text.rsplit_once('.').is_some_and(|(before, after)| !before.is_empty() && after.starts_with(char::is_alphanumeric));
     is_abbreviation || is_key || is_path || has_extension

@@ -17,7 +17,7 @@ use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::{Desk, Stand, Tab};
 use glyphcraft_kit::tongue::{self, Label, own, t, told, told_as};
 use glyphcraft_kit::way::{self, Way};
-use glyphcraft_kit::{Caret, Cx, Front, Look, Place, Tool, Value, count, gap, json, plain, size};
+use glyphcraft_kit::{Caret, Cx, Front, Look, Place, Tool, Value, count, fill, gap, json, plain, size};
 
 use crate::asked::Asked;
 use crate::blocks::{Drawn, GlyphRow, GlyphRows, GlyphState, whole_glyph};
@@ -161,7 +161,10 @@ impl Row {
 /// `what` as it shows, and when the font uses the glyph, in English.
 fn about(what: &str, used: &str) -> String {
     // It goes on behind a comma, so a small letter at its start stays.
-    let used = tongue::with(|tongue| tongue.message(used).into_owned());
+    let used = match used.strip_prefix("for ") {
+        Some(parts) => fill!("for {parts}", parts).shown().to_owned(),
+        None => tongue::with(|tongue| tongue.message(used).into_owned()),
+    };
     [what, &used].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(", ")
 }
 

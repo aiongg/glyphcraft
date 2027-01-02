@@ -80,6 +80,6 @@ pub use part::{Asked, BarDef, FontsInFile, Part, PartDef, Registry, Room, RowDef
 pub use serde_json::{Value, json};
 pub use several::Now;
 pub use state::{Caret, Desk, Direction, Fit, Front, NoteKind, Overview, Place, Stand, TabId, Tool};
-pub use tongue::{Label, all_own, all_unsorted, ours, own, t, told, told_as, unsorted};
+pub use tongue::{Label, all_own, ours, own, t, told, told_as};
 pub use way::Way;
 pub use whose::Whose;

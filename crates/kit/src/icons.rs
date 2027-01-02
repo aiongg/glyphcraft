@@ -22,8 +22,8 @@ const PREFIX: &str = "gc-";
 const BOXED_PREFIX: &str = "gc-boxed-";
 const TURNED_PREFIX: &str = "gc-turned-";
 
-/// The icons that point to what comes next: they point the other way in a window that reads from the right.
-const TURNS: [&str; 2] = ["chevron-right", "becomes"];
+/// The icons that point to what comes next or back to what came before: they point the other way in a window that reads from the right.
+const TURNS: [&str; 3] = ["chevron-right", "becomes", "move-left"];
 
 /// The grid every document of the set is drawn on, and the same grid with a margin for the box of the row of tools.
 const GRID: &str = "viewBox=\"0 0 16 16\"";

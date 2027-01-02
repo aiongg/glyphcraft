@@ -81,6 +81,15 @@ impl Entry {
         parts.map_or(whole, |(name, more)| own(format!("{} ({})", ours(name), ours(more))))
     }
 
+    /// Its note as a text of the app: one text, or several names such as `Dutch, French`.
+    fn app_note(&self) -> Label<'_> {
+        let whole = told_as(&self.note);
+        if whole.shown() != whole.english() || !self.note.contains(", ") {
+            return whole;
+        }
+        own(self.note.split(", ").map(told).collect::<Vec<_>>().join(", "))
+    }
+
     /// What stands at its end, where `plain` says that words there are its name.
     fn end(&self, plain: bool) -> Label<'_> {
         match &self.count {
@@ -540,7 +549,7 @@ impl PickList {
                         picture(&mut own, entry);
                     }
                     None => {
-                        let note = if self.app_names { told_as(&entry.note) } else { own(&entry.note) };
+                        let note = if self.app_names { entry.app_note() } else { own(&entry.note) };
                         let cut = name(ui, place, &named, &note, if entry.lacks.is_empty() { look.text } else { look.pale });
                         if !entry.lacks.is_empty() {
                             response.on_hover_text(told(&entry.lacks));

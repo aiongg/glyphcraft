@@ -376,6 +376,13 @@ fn told_line(t: &Tongue, line: &str) -> String {
             return capital(&in_quotes(t, &bare));
         }
     }
+    // A reason of the engine, which has no full stop there, made into a sentence.
+    if let Some(reason) = line.strip_suffix('.').filter(|reason| !reason.ends_with('.')) {
+        let shown = told_line(t, reason);
+        if shown != reason {
+            return format!("{shown}.");
+        }
+    }
     line.to_owned()
 }
 

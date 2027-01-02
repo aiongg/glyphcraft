@@ -75,7 +75,7 @@ pub fn signed_rows_told(ui: &mut Ui, rows: &[SignedRow], tips: &[String], height
             }
             let way = Way::of(place);
             let (icon, said) = row.has.icon();
-            let first = place.top() + size::glyph_row() / 2.0;
+            let first = if words.rows.len() == 1 { place.center().y } else { place.top() + size::glyph_row() / 2.0 };
             icons::paint(ui.painter(), way.pos(pos2(place.left() + gap::m() + size::ICON / 2.0, first)), icon, size::ICON, look.quiet);
             // The lines hang on the side they begin at.
             let start = way.pos(pos2(place.left() + before, place.center().y - words.size().y / 2.0));

@@ -81,8 +81,6 @@ pub struct Drawn {
 pub enum How {
     /// Written in the code: it shows in English in every language.
     Untranslated,
-    /// Given as `unsorted(..)`: nobody has said yet whether it is a text of the app or a name.
-    Unsorted,
     /// A value. It may be looked up where it is made, or be a name out of the font.
     Value,
 }
@@ -234,8 +232,7 @@ const COUNTED: &[(&str, usize)] =
     &[("text", 5), ("layout", 4), ("layout_no_wrap", 3), ("labeled", 3), ("selected", 4), ("slider", 3), ("label", 1), ("heading", 1)];
 
 /// What gives a text in the language of the window, or says that it has none (`glyphcraft_kit::tongue`).
-const LOOKS_UP: &[&str] =
-    &["t", "told", "told_as", "ours", "own", "all_own", "fill", "count", "shown", "name", "message", "unsorted", "all_unsorted"];
+const LOOKS_UP: &[&str] = &["t", "told", "told_as", "ours", "own", "all_own", "fill", "count", "shown", "name", "message"];
 
 /// The tables read at run time.
 const TABLES: &[&str] = &["CommandSpec", "UiCommand", "CheckSpec", "ScreenDef", "SectionDef", "ToolInfo", "SettingDef", "ParamSpec", "FieldSpec"];
@@ -340,12 +337,6 @@ impl Reader<'_> {
 
     /// Keeps the texts that the call of `name` draws without a lookup.
     fn drawn(&mut self, owner: Option<&str>, name: &str, args: &[&Expr]) {
-        if matches!(name, "unsorted" | "all_unsorted") {
-            if let Some(arg) = args.first() {
-                self.texts.drawn.push(Drawn { how: How::Unsorted, text: code(arg), line: arg.span().start().line });
-            }
-            return;
-        }
         let rich = [0_usize];
         let places: &[usize] = match (owner, name) {
             (Some("RichText"), "new") => &rich,
@@ -1193,7 +1184,6 @@ mod tests {
             fn part(ui: &mut Ui, glyph: &Glyph, n: usize) {
                 words(ui, rect, "Side", ink);
                 words(ui, rect, own(&glyph.name), ink);
-                words(ui, rect, unsorted(&glyph.note), ink);
                 words(ui, rect, fill!("Delete {name}", name = glyph.name), ink);
                 words(ui, rect, fill!("{at} of {all}", at, all), ink);
                 words(ui, rect, count!(n, "{n} point", "{n} points"), ink);
@@ -1220,7 +1210,7 @@ mod tests {
             [("", "Side"), ("", "Delete {name}"), ("", "{at} of {all}"), ("count", "{n} point|{n} points"), ("", "Stop"), ("", "Width")]
         );
         let drawn: Vec<(How, &str)> = found.drawn.iter().map(|d| (d.how, d.text.as_str())).collect();
-        assert_eq!(drawn, [(How::Unsorted, "& glyph . note"), (How::Untranslated, "Pause"), (How::Untranslated, "Width {n}"), (How::Value, "hint")]);
+        assert_eq!(drawn, [(How::Untranslated, "Pause"), (How::Untranslated, "Width {n}"), (How::Value, "hint")]);
     }
 
     #[test]

@@ -314,7 +314,9 @@ impl GroupRows<'_> {
                 if laid.folds {
                     let turn = Rect::from_center_size(way.pos(pos2(place.left() + TURN + 2.0, first_line.center().y)), vec2(20.0, 32.0));
                     let response = ui.interact(turn, row_id.with("turn"), Sense::CLICK);
-                    response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, fill!("Open @{name}", name = row.name).shown()));
+                    response.widget_info(|| {
+                        WidgetInfo::selected(Role::Button, true, open, fill!("Open {name}", name = format!("@{}", row.name)).shown())
+                    });
                     let mark = match (open, way.turns()) {
                         (true, _) => "⌄",
                         (false, false) => "›",
@@ -363,7 +365,7 @@ impl GroupRows<'_> {
                     let response = ui.interact(room, row_id.with(("letter", chip.name)), Sense::click_and_drag());
                     let picked = self.picked_in == Some(row.name.as_str()) && self.picked.contains(chip.name);
                     response.widget_info(|| {
-                        let name = fill!("{glyph} in @{group}", glyph = chip.name, group = row.name);
+                        let name = fill!("{glyph} in {group}", glyph = chip.name, group = format!("@{}", row.name));
                         WidgetInfo::selected(Role::Button, true, picked, name.shown())
                     });
                     if picked {

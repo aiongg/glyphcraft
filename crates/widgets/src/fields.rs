@@ -223,7 +223,8 @@ impl<'a> Line<'a> {
             field = field.tooltip(tip.shown().to_owned());
         }
         if let Some(sign) = self.sign {
-            field = field.prefix(sign.to_owned());
+            // It belongs in front of the value in every window: `U+0041`.
+            field = field.prefix(sign.to_owned()).ltr_axis();
         }
         if self.own_menu {
             field = field.own_context_menu();

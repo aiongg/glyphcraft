@@ -155,16 +155,6 @@ pub fn own<'a>(text: impl Into<Cow<'a, str>>) -> Label<'a> {
     Label { english: text.clone(), shown: text }
 }
 
-/// A text whose kind nobody has looked at yet: it shows as it is.
-pub fn unsorted<'a>(text: impl Into<Cow<'a, str>>) -> Label<'a> {
-    own(text)
-}
-
-/// Several of them.
-pub fn all_unsorted<S: AsRef<str>>(texts: &[S]) -> Vec<Label<'_>> {
-    texts.iter().map(|text| unsorted(text.as_ref())).collect()
-}
-
 /// Several names out of the font.
 pub fn all_own<S: AsRef<str>>(texts: &[S]) -> Vec<Label<'_>> {
     texts.iter().map(|text| own(text.as_ref())).collect()

@@ -87,7 +87,6 @@ impl How {
     fn named(self) -> &'static str {
         match self {
             How::Untranslated => "untranslated",
-            How::Unsorted => "unsorted",
             How::Value => "value",
         }
     }
@@ -464,10 +463,9 @@ impl List {
         let mut out = String::from(
             "# Texts a crate of the window draws without a lookup: what <TAB> text, or the code that gives it <TAB> place\n\
              #   untranslated  written in the code: it shows in English in every language\n\
-             #   unsorted      unsorted(..): nobody has said yet whether it is a text of the app or a name\n\
              #   value         it may be looked up where it is made, or be a name out of the font\n",
         );
-        for how in [How::Untranslated, How::Unsorted, How::Value] {
+        for how in [How::Untranslated, How::Value] {
             for Drawn { text, place, .. } in self.drawn.iter().filter(|one| one.how == how) {
                 let _ = writeln!(out, "{}\t{}\t{place}", how.named(), catalog::escape(text));
             }
@@ -477,18 +475,17 @@ impl List {
 
     /// How many of them each crate has.
     fn drawn_by_crate(&self) -> String {
-        let mut crates: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
+        let mut crates: BTreeMap<&str, [usize; 2]> = BTreeMap::new();
         for one in &self.drawn {
-            let [untranslated, unsorted, value] = crates.entry(one.krate.trim_start_matches("glyphcraft-")).or_default();
+            let [untranslated, value] = crates.entry(one.krate.trim_start_matches("glyphcraft-")).or_default();
             *match one.how {
                 How::Untranslated => untranslated,
-                How::Unsorted => unsorted,
                 How::Value => value,
             } += 1;
         }
-        let mut out = String::from("  drawn without a lookup (untranslated, unsorted, values to look at), by crate:\n");
-        for (krate, [untranslated, unsorted, value]) in crates {
-            let _ = writeln!(out, "    {krate}: {untranslated}, {unsorted}, {value}");
+        let mut out = String::from("  drawn without a lookup (untranslated, values to look at), by crate:\n");
+        for (krate, [untranslated, value]) in crates {
+            let _ = writeln!(out, "    {krate}: {untranslated}, {value}");
         }
         out
     }
