@@ -20,7 +20,7 @@ use glyphcraft_textlayout::bidi;
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::grouped;
 use glyphcraft_widgets::fields::trimmed;
-use glyphcraft_widgets::kern_pairs::{self, pairs_of};
+use glyphcraft_widgets::kern_pairs;
 
 use super::line;
 use super::spread::{Covered, Row, Said, Spread};
@@ -698,7 +698,8 @@ impl Pairs {
                 let text = answer["text"].as_str()?;
                 ctx.copy_text(text.to_owned());
                 let count = answer["count"].as_u64().unwrap_or(0);
-                Some(format!("Copied {}", pairs_of(count)))
+                let said = if count == 1 { "Copied 1 pair".to_owned() } else { format!("Copied {count} pairs") };
+                Some(said)
             }
             Err(e) => Some(plain(&e)),
         });

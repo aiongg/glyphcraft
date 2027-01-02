@@ -75,7 +75,8 @@ impl Plan {
         } else if font.glyph(name).is_some() {
             Some("Already in the font".to_owned())
         } else if !name.starts_with(self.start) || (!self.start.is_empty() && name.len() == self.start.len()) {
-            Some(format!("Begins with {}", self.start))
+            let why = format!("Begins with {}", self.start);
+            Some(why)
         } else {
             wrong_name(name, !name.starts_with('_'))
         }

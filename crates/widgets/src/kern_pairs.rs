@@ -28,11 +28,6 @@ pub fn letter(index: &KernIndex, direction: Direction, position: Position, side:
     index.members(facing, group).find(|name| *name == group).or_else(|| index.members(facing, group).next()).map(str::to_owned)
 }
 
-/// How many pairs, in English, for a message that is kept. What is drawn is counted with `count!`.
-pub fn pairs_of(count: u64) -> String {
-    if count == 1 { "1 pair".to_owned() } else { format!("{count} pairs") }
-}
-
 fn seen() -> Id {
     Id::unique("the pairs of the panel Kerning are seen")
 }
@@ -114,11 +109,16 @@ pub fn paste_with(session: &mut Session, params: &Value, answer: &str) -> String
 
 fn pasted(reply: &Value) -> String {
     let count = |key: &str| reply[key].as_u64().unwrap_or(0);
-    let mut said = format!("Pasted {}", pairs_of(count("added").saturating_add(count("overwritten"))));
-    for (key, what) in [("unknownGlyphs", "Glyphs"), ("unknownGroups", "Groups")] {
+    let pairs = count("added").saturating_add(count("overwritten"));
+    let mut said = if pairs == 1 { "Pasted 1 pair".to_owned() } else { format!("Pasted {pairs} pairs") };
+    for (key, glyphs) in [("unknownGlyphs", true), ("unknownGroups", false)] {
         let names: Vec<&str> = reply[key].as_array().into_iter().flatten().filter_map(Value::as_str).take(NAMED).collect();
         if !names.is_empty() {
-            said.push_str(&format!(". {what} this font lacks: {}", names.join(", ")));
+            let names = names.join(", ");
+            let message = if glyphs { format!("Glyphs this font lacks: {names}") } else { format!("Groups this font lacks: {names}") };
+            // A line of its own, so that it is found in the catalogs.
+            said.push('\n');
+            said.push_str(&message);
         }
     }
     said

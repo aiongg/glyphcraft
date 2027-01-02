@@ -907,7 +907,8 @@ impl App {
                     self.ctx.request_repaint_after(shown.as_ref().map_or_else(|left| *left, |_| LOOK));
                     return shown.ok();
                 };
-                (ring, format!("Saving {name}"), token)
+                let said = format!("Saving {name}");
+                (ring, said, token)
             }
         };
         match ring.due() {

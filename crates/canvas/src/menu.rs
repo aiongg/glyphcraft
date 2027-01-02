@@ -556,7 +556,8 @@ fn make_ligature(cx: &Cx<'_>, letters: Vec<String>) {
             tab.set_caret(caret);
         }
         let new = made.get("made").and_then(Value::as_bool) == Some(true);
-        Some(if new { format!("Made {glyph}") } else { format!("The font has {glyph} already") })
+        let said = if new { format!("Made {glyph}") } else { format!("The font has {glyph} already") };
+        Some(said)
     });
 }
 

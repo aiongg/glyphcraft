@@ -959,7 +959,8 @@ impl Outcome {
         let mut said: Vec<String> = self.refused.iter().cloned().collect();
         for (why, names) in &self.left {
             let names = listed(names);
-            said.push(format!("Not changed: {names} ({why})."));
+            let message = format!("Not changed: {names} ({why}).");
+            said.push(message);
         }
         for (why, names) in &self.some {
             let names = listed(names);
@@ -1200,7 +1201,8 @@ impl Part for FilterWindow {
             let parts = parts(letter);
             if let Some(first) = parts.first() {
                 let names = listed_parts(&parts);
-                said.push(format!("{letter} follows {names}."));
+                let message = format!("{letter} follows {names}.");
+                said.push(message);
                 base = Some((first.clone(), about.master.clone()));
             }
         } else if font.is_some() && said.is_empty() && about.letters.iter().take(FOLLOWING).all(|name| !parts(name).is_empty()) {

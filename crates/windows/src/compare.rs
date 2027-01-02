@@ -648,7 +648,8 @@ fn write(
     let more = said.len().saturating_sub(4);
     said.truncate(4);
     if more > 0 {
-        said.push(format!("And {more} more."));
+        let message = format!("And {more} more.");
+        said.push(message);
     }
     Ok(said.iter().map(|words| glyphcraft_kit::sentence(words)).collect::<Vec<_>>().join("\n"))
 }

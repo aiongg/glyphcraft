@@ -142,7 +142,8 @@ fn paste_text(session: &mut BaseSession, about: &Value, text: &str) -> Done<Vec<
     let mut lines: Vec<String> = Vec::new();
     for row in list(&answer, "skipped").map(Row) {
         let (name, why) = (row.key(), row.text("reason"));
-        lines.push(format!("Not pasted: {name}. {why}"));
+        let said = format!("Not pasted: {name}. {why}");
+        lines.push(said);
     }
     lines.dedup();
     lines.extend(Some(warnings(&answer)).filter(|words| !words.is_empty()));

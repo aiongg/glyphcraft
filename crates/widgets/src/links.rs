@@ -82,7 +82,11 @@ fn skipped(reply: &Value) -> Option<String> {
     let names: Vec<&str> = files.iter().filter_map(|one| one["name"].as_str()).collect();
     match (files.as_slice(), names.as_slice()) {
         ([one], [name]) => Some(format!("{name} was not copied: {}", one["reason"].as_str().unwrap_or_default())),
-        _ => listed(&names).map(|names| format!("Not copied: {names}")),
+        _ => {
+            let names = listed(&names)?;
+            let said = format!("Not copied: {names}");
+            Some(said)
+        }
     }
 }
 

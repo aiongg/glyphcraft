@@ -42,7 +42,8 @@ fn built(answer: &Value, desk: &mut Desk, stand: &mut Stand) -> Option<String> {
     if !left.is_empty() {
         let more = left.len().saturating_sub(NAMED);
         let names = left.iter().take(NAMED).copied().collect::<Vec<_>>().join(", ");
-        said.push(if more == 0 { format!("Not built: {names}") } else { format!("Not built: {names} and {more} more") });
+        let message = if more == 0 { format!("Not built: {names}") } else { format!("Not built: {names} and {more} more") };
+        said.push(message);
     }
     Some(said.join(". ")).filter(|said| !said.is_empty())
 }

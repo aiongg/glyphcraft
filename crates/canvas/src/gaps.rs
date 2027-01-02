@@ -260,11 +260,12 @@ fn set_by(doc: &DocState, letter: &Letter, field: Field) -> Option<(Option<Strin
     };
     if let Some(key) = key(field) {
         let waits = behind::data().is_some_and(|data| in_sync_with(&doc.font, data, None, glyph, layer, field) == Some(false));
-        let words = if waits { format!("Linked: {key}. It waits for Update Metrics") } else { format!("Linked: {key}") };
-        return Some((Some(key), words, waits));
+        let said = if waits { format!("Linked: {key}. It waits for Update Metrics") } else { format!("Linked: {key}") };
+        return Some((Some(key), said, waits));
     }
-    let name = if letter.stands() { "height" } else { "width" };
-    key(width).map(|key| (None, format!("Its {name} is linked: {key}"), false))
+    let key = key(width)?;
+    let said = if letter.stands() { format!("Its height is linked: {key}") } else { format!("Its width is linked: {key}") };
+    Some((None, said, false))
 }
 
 fn icon_of(field: Field) -> &'static str {

@@ -227,7 +227,8 @@ impl App {
         match SAY.saturating_sub(asked.began.elapsed()) {
             left if left.is_zero() || asked.asked_again => {
                 self.ctx.request_repaint_after(LOOK);
-                Some(Shown { name: format!("Opening {}", asked.name()), share: None, stops: true })
+                let said = format!("Opening {}", asked.name());
+                Some(Shown { name: said, share: None, stops: true })
             }
             left => {
                 self.ctx.request_repaint_after(left);
@@ -243,7 +244,8 @@ impl App {
             Some(reading) => reading.stopped = true,
             None => drop(self.openings.waiting.pop_front()),
         }
-        self.openings.stopped = format!("Opening {name} stopped.");
+        let said = format!("Opening {name} stopped.");
+        self.openings.stopped = said;
         self.window.say.clone_from(&self.openings.stopped);
         self.ctx.request_repaint();
     }

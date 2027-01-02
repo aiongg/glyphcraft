@@ -269,7 +269,7 @@ pub fn is_icon_set(font: &Font) -> bool {
 /// Imports drawings with `params`, and says what came in.
 pub fn bring_in(cx: &Cx<'_>, params: Value) {
     cx.work(move |session, _, _| match session.execute(OUTLINES, &params) {
-        Ok(reply) => left_out(&reply, "imported", "drawing"),
+        Ok(reply) => left_out(&reply),
         Err(e) => Some(plain(&e)),
     });
 }
@@ -279,10 +279,10 @@ fn shown(file: &Path) -> String {
 }
 
 /// What the foot of the window says: how many came in, and which files didn't.
-fn left_out(reply: &Value, done: &str, what: &str) -> Option<String> {
+fn left_out(reply: &Value) -> Option<String> {
     let list = |key: &str| reply.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let count = list(done).len();
-    let mut words = if count == 1 { format!("1 {what} added") } else { format!("{count} {what}s added") };
+    let count = list("imported").len();
+    let mut words = if count == 1 { "1 drawing added".to_owned() } else { format!("{count} drawings added") };
     let file = |entry: &Value| entry.as_str().or_else(|| entry.get("file")?.as_str()).map(|file| shown(Path::new(file)));
     let without = list("unmatched");
     let failed = list("failed");

@@ -556,7 +556,8 @@ impl Groups {
                 Event::Copy => {
                     if let Some(name) = &self.chosen {
                         ui.ctx().copy_text(json!({ "format": KERNING_GROUP_FORMAT, "side": side, "name": name }).to_string());
-                        cx.say(format!("Copied @{name}"));
+                        let said = format!("Copied @{name}");
+                        cx.say(said);
                     }
                 }
                 Event::Paste(text) => {

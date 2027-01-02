@@ -657,7 +657,8 @@ impl Hand {
                             let whole = !picture && now == Selection::new();
                             letter.copy(session, &now, picture).map(|text| {
                                 if whole && text.is_some() {
-                                    said = Some(format!("Copied {}", letter.glyph));
+                                    let note = format!("Copied {}", letter.glyph);
+                                    said = Some(note);
                                 }
                                 self.keep(text)
                             })

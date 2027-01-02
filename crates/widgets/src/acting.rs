@@ -87,7 +87,11 @@ pub fn masters_left_out(font: &Font, answer: &Value) -> Option<String> {
         }
     }
     let more = left.len().saturating_sub(SAID);
-    let mut lines: Vec<String> = left.iter().take(SAID).map(|(why, names)| format!("Not in {}: {why}", some_of(names))).collect();
+    let mut lines = Vec::new();
+    for (why, names) in left.iter().take(SAID) {
+        let said = format!("Not in {}: {why}", some_of(names));
+        lines.push(said);
+    }
     if more > 0 {
         lines.push(format!("… and {more} more; done in {}", matched.len().saturating_add(1)));
     }
