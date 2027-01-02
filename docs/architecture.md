@@ -247,9 +247,11 @@ the newest that stands there, and Redo brings back only the one taken back there
 on another glyph with it, and Redo never brings older work back. Where a glyph the letter is made of has another step in the way,
 the letter takes back or brings back its own part alone; a step without such a part is refused, and goes in that glyph. A later
 change of the glyph ends the letter's Redo of it. In the Glyphs view one Undo takes what stands of the newest step in all its
-glyphs, and one Redo brings back what one Undo took. What a step changed besides its own glyphs, such as the letters that took a
-form of a mark when it was first drawn, goes and comes with it, except where it was changed since (`drawings` in the same file).
-The same standing steps give the same font, in whatever order Undo and Redo came to them. A font-wide step is no step of a glyph
+glyphs, and one Redo brings back what one Undo took. A letter that only followed a step, such as one that took a
+form of a mark when it was first drawn, keeps its drawing in every Undo and Redo of it. Written in it are single values, as the
+steps that stand give them: which glyph a component stands for and where it is, the width and the mark of a spaced layer
+(`edit_letter/followed.rs`). Alignment then places what it holds. So the same standing steps give the same font, in whatever order
+Undo and Redo came to them, and what was set by hand in the letter stays. A font-wide step is no step of a glyph
 it didn't redraw: it is in nobody's way.
 
 `Session::work_in` says which letter is open; commands of an agent have none, so their steps belong to the
