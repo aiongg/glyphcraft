@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::behavior::placement::Defaults;
+use craft::i18n::{Direction, I18n, Lang};
 use craft::theme::{ContrastChoice, ModeChoice, MotionChoice, Size};
 use craft::ui::runtime::commands::{CommandInput, FireSource, Fired};
 use craft::ui::runtime::env::{RootEnv, Scale};
@@ -24,7 +25,8 @@ use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::look::{DARK, Drawn, LIGHT, Page, set_density};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::times::{self, computed, note, timed};
-use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, engine, json, list, plain, scrub, theme};
+use glyphcraft_kit::tongue::{self, Extra, Tongue};
+use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, engine, json, list, plain, scrub, theme, way};
 use glyphcraft_state::{Desk, Front, Refused, Stand, Tool};
 
 use glyphcraft_widgets::files_in;
@@ -68,6 +70,8 @@ pub struct Options {
     pub bare_root: bool,
     /// With `control`: a person watches what an agent does (`watching`).
     pub watch: bool,
+    /// Catalogs beside those of the build, to look at a translation.
+    pub catalogs: Vec<Extra>,
     /// The icon of the windows and, for an app outside a bundle, of the Dock. An empty one leaves the system's.
     pub icon: Option<egui::IconData>,
 }
@@ -110,7 +114,7 @@ pub fn run(mut options: Options, registry: Registry) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-/// How many frames every window is drawn anew after its sizes changed (`theme::settle`).
+/// How many frames every window is drawn anew after its sizes or its language changed (`theme::settle`).
 const RESIZED: u8 = 4;
 
 /// A font that has other glyphs than before, or other names for them.
@@ -151,8 +155,13 @@ pub struct App {
     pub(crate) root: RootEnv,
     /// 12.2.12: the theme the window is drawn in.
     pub(crate) themes: ThemeChoice,
-    /// What the themes add a file with.
-    theme_host: std::sync::Arc<craft::host::Host>,
+    /// What craft's own parts work with: the language, and the files a theme is added from.
+    host: Arc<craft::host::Host>,
+    /// The languages the app has.
+    catalogs: Arc<I18n>,
+    /// The one that shows, and the state of the settings it was read from.
+    language: Option<Lang>,
+    language_at: Option<u64>,
     pub(crate) input: CommandInput,
     /// Which tools have something to do, as craft was told last.
     pub(crate) tools_work: Option<[bool; Tool::ALL.len()]>,
@@ -240,6 +249,8 @@ impl App {
         let wake = ctx.clone();
         let found = registry.look_out.and_then(|look| look(&mut session, Box::new(move || wake.request_repaint())));
         let files = Files::new(ctx);
+        let catalogs = Arc::new(tongue::catalogs(options.catalogs));
+        tongue::offer(tongue::languages(&catalogs));
         let mut app = App {
             session,
             window: first,
@@ -261,7 +272,10 @@ impl App {
             ctx: ctx.clone(),
             tried: options.control.is_some(),
             themes: ThemeChoice::open(ctx, shared),
-            theme_host: files.host(),
+            host: files.host(Arc::clone(&catalogs)),
+            catalogs,
+            language: None,
+            language_at: None,
             files,
             asking: Vec::new(),
             closing: None,
@@ -290,6 +304,7 @@ impl App {
             found,
         };
         app.window.say = problem;
+        app.take_language();
         app.agents = Some(Agents::new(agents_folder, ctx));
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
         if let Some(file) = options.file {
@@ -427,6 +442,27 @@ impl App {
         if !self.window.stand.picked.is_checked() {
             self.window.stand.picked.keep(has, |_| false);
         }
+    }
+
+    /// 12.2.3: the language of every window as the setting says, else that of the computer. What is kept is English, so nothing but
+    /// the drawing changes.
+    fn take_language(&mut self) {
+        let now = self.session.settings().revision();
+        if self.language_at.replace(now) == Some(now) {
+            return;
+        }
+        let lang = tongue::chosen(&self.catalogs, self.session.settings());
+        if self.language.replace(lang) == Some(lang) {
+            return;
+        }
+        tongue::write_numbers(&self.catalogs, lang);
+        let speaks = Tongue::of(Arc::clone(&self.catalogs), lang);
+        let direction = if speaks.from_right() { Direction::Rtl } else { Direction::Ltr };
+        tongue::set(speaks);
+        way::set(direction);
+        self.root.direction = direction;
+        self.host = Arc::new(self.host.with_lang(lang));
+        self.resized = RESIZED;
     }
 
     /// 12.2.10 and 12.2.13: contrast, size, motion and density of the window as the settings say, else as the computer does.
@@ -868,7 +904,7 @@ impl ShellApp for App {
         // The name of the field would lie over the numbers while its icon is dragged, and a hint over a message.
         let hints = !scrub::goes_on(&self.ctx) && !glyphcraft_kit::message::shows(&self.ctx);
         let mut input = FrameInput::new(self.root.clone().tooltips(hints));
-        input.host = Some(std::sync::Arc::clone(&self.theme_host));
+        input.host = Some(Arc::clone(&self.host));
         let accent = self.accent();
         self.themes.frame(&self.ctx, self.session.settings_mut(), accent, &mut input);
         if glyphcraft_kit::part::all_keys_taken() {
@@ -957,6 +993,7 @@ impl App {
             self.end();
         }
         self.take_mode();
+        self.take_language();
         self.take_ease();
         self.take_labels();
         self.themes.take_asked(ctx, self.session.settings_mut());

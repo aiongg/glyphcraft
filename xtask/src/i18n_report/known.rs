@@ -41,6 +41,8 @@ pub fn role_of(name: &str) -> Role {
 struct Taken {
     owner: Option<String>,
     roles: Vec<Role>,
+    /// Which of them are a `Label`.
+    labels: Vec<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -82,6 +84,10 @@ impl Known {
         let of_owner: Vec<&Taken> = fitting.iter().copied().filter(|taken| owner.is_some() && taken.owner.as_deref() == owner).collect();
         let fitting = if of_owner.is_empty() { fitting } else { of_owner };
         let agreed = |at: usize| {
+            // A row too many for a function of the same name costs less than a missing one.
+            if fitting.iter().any(|taken| taken.labels.get(at) == Some(&true)) {
+                return Some(Role::Name);
+            }
             let roles: Vec<Role> = fitting.iter().filter_map(|taken| taken.roles.get(at).copied()).collect();
             let first = roles.iter().copied().find(|role| *role != Role::Unsaid)?;
             (roles.iter().filter(|role| **role == first).count() * 2 > roles.len()).then_some(first)
@@ -101,12 +107,22 @@ impl Reader<'_> {
         let roles = signature.inputs.iter().filter_map(|input| {
             let FnArg::Typed(arg) = input else { return None };
             let Pat::Ident(name) = &*arg.pat else { return Some(Role::Unsaid) };
+            // A literal given to one is looked up, whatever it is called (`glyphcraft_kit::tongue::Label`).
+            if takes_label(&arg.ty) {
+                return Some(Role::Name);
+            }
             let role = role_of(&name.ident.to_string());
             Some(if role == Role::Never || holds_text(&arg.ty) { role } else { Role::Unsaid })
         });
-        let taken = Taken { owner: self.owner.clone(), roles: roles.collect() };
+        let labels = signature.inputs.iter().filter_map(|input| if let FnArg::Typed(arg) = input { Some(takes_label(&arg.ty)) } else { None });
+        let taken = Taken { owner: self.owner.clone(), roles: roles.collect(), labels: labels.collect() };
         self.known.functions.entry(signature.ident.to_string()).or_default().push(taken);
     }
+}
+
+/// Whether `ty` is a `Label`, or something one is made of.
+fn takes_label(ty: &Type) -> bool {
+    ty.to_token_stream().to_string().split(|c: char| !c.is_alphanumeric()).any(|part| part == "Label")
 }
 
 /// Whether a value of `ty` can be a text.

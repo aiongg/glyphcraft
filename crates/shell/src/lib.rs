@@ -77,3 +77,4 @@ mod workspaces;
 
 pub use app::{Options, run};
 pub use glyphcraft_kit::Registry;
+pub use glyphcraft_kit::tongue::Extra;

@@ -13,7 +13,7 @@ mod updates;
 use egui::{Align, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::words;
 use glyphcraft_kit::part::take_all_keys;
-use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, Way, gap, icons, json, plain, size, t, way};
 use glyphcraft_widgets::{Asked, asked};
 
 use crate::sample_texts::SampleTexts;
@@ -83,14 +83,15 @@ impl Part for Settings {
         let room = ui.available_rect_before_wrap();
         ui.allocate_exact_size(room.size(), Sense::hover());
         let all = room.expand(gap::m());
-        let nav = Rect::from_min_size(all.min, vec2(NAV, all.height()));
-        let main = Rect::from_min_max(pos2(nav.right(), all.top()), all.max);
+        let way = Way::of(all);
+        let nav = way.rect(Rect::from_min_size(all.min, vec2(NAV, all.height())));
+        let main = way.rect(Rect::from_min_max(pos2(all.left() + NAV, all.top()), all.max));
         self.nav(ui, nav);
         let inside = match self.page {
             4 => main,
             _ => main.shrink2(vec2(ACROSS, DOWN)),
         };
-        let mut page = ui.new_child(UiBuilder::new().max_rect(inside).id_salt(("page", self.page)).layout(Layout::top_down(Align::Min)));
+        let mut page = ui.new_child(UiBuilder::new().max_rect(inside).id_salt(("page", self.page)).layout(way::layout(Layout::top_down(Align::Min))));
         page.set_clip_rect(main.intersect(ui.clip_rect()));
         match self.page {
             0 => {
@@ -135,23 +136,24 @@ impl Settings {
     fn nav(&mut self, ui: &mut Ui, rect: Rect) {
         let look = Look::of(ui);
         ui.painter().rect_filled(rect, 0.0, look.band);
-        ui.painter().vline(rect.right() - 0.5, rect.y_range(), look.rule());
+        let way = Way::of(rect);
+        ui.painter().vline(way.x(rect.right() - 0.5), rect.y_range(), look.rule());
         let mut top = rect.top() + gap::m();
         for (at, (name, icon)) in PAGES.iter().enumerate() {
             let row = Rect::from_min_size(pos2(rect.left() + gap::s(), top), vec2(rect.width() - 2.0 * gap::s(), size::row(NAV_ROW)));
             top = row.bottom() + 2.0;
             let on = at == self.page;
             let response = ui.interact(row, ui.scope_id().with(("settings page", at)), Sense::click());
-            response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, *name));
+            response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, t(name)));
             if on {
                 ui.painter().rect_filled(row, size::RADIUS, look.chosen);
             } else if response.hovered() {
                 ui.painter().rect_filled(row, size::RADIUS, look.hover);
             }
             let mark = pos2(row.left() + gap::s() + size::ICON / 2.0, row.center().y);
-            icons::paint(ui.painter(), mark, icon, size::ICON, if on { look.text } else { look.icon });
+            icons::paint(ui.painter(), way.pos(mark), icon, size::ICON, if on { look.text } else { look.icon });
             let room = Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::s(), row.top()), row.max);
-            words(ui, room, unsorted(*name), look.text);
+            words(ui, way.rect(room), *name, look.text);
             if response.clicked() && !on {
                 self.page = at;
                 self.shortcuts.leave();
@@ -163,14 +165,15 @@ impl Settings {
     }
 }
 
-/// A row of a page: its name at the left, the controls after it.
-fn row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+/// A row of a page: its name at the start, the controls after it.
+fn row<'l, R>(ui: &mut Ui, name: impl Into<Label<'l>>, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let name = name.into();
     let row = vec2(ui.available_width(), height);
-    ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(row, way::from_start(Align::Center), |ui| {
         ui.set_min_height(height);
         let (rect, _) = ui.allocate_exact_size(vec2(NAMES, height), Sense::hover());
         if !name.is_empty() {
-            words(ui, rect, unsorted(name), Look::of(ui).text);
+            words(ui, rect, name, Look::of(ui).text);
         }
         add(ui)
     })
@@ -189,9 +192,9 @@ fn line(ui: &mut Ui) {
 }
 
 /// A box to tick for a setting that is on or off.
-fn switch(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], label: &str, id: &'static str) {
+fn switch<'l>(ui: &mut Ui, cx: &Cx<'_>, all: &[Value], label: impl Into<Label<'l>>, id: &'static str) {
     let on = setting(all, id).and_then(|one| one.get("value")).and_then(Value::as_bool).unwrap_or(false);
-    if let Some(on) = glyphcraft_kit::controls::check(ui, unsorted(label), on) {
+    if let Some(on) = glyphcraft_kit::controls::check(ui, label, on) {
         set(cx, id, json!(on));
     }
 }

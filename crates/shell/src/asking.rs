@@ -5,7 +5,7 @@
 use egui::{RichText, ScrollArea, Ui};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::io::SaveFormat;
-use glyphcraft_kit::{Asked, FontsInFile, Label, Look, Value, gap, json, ours, size, told, told_as};
+use glyphcraft_kit::{Asked, FontsInFile, Label, Look, Value, gap, json, ours, own, size, told, told_as};
 
 use crate::app::App;
 use crate::dialog::given;
@@ -128,23 +128,25 @@ impl Asking {
             "changedOnDisk" if self.recovered(app) => paragraph(ui, "The file may hold work that the recovered font doesn’t have."),
             "changedOnDisk" => paragraph(ui, "Another app changed the file since it was opened. Saving replaces those changes."),
             "newerVersion" => {
-                paragraph(ui, &format!("“{name}” comes from a newer version of GlyphCraft. This version can’t save these parts of it:"));
+                let words =
+                    glyphcraft_kit::fill!("“{name}” comes from a newer version of GlyphCraft. This version can’t save these parts of it:", name);
+                paragraph(ui, words);
                 for key in list(&self.question, "keys").iter().filter_map(Value::as_str) {
-                    paragraph(ui, &format!("•  {key}"));
+                    paragraph(ui, own(format!("•  {key}")));
                 }
             }
             _ => {
-                paragraph(ui, &format!("Feature files that “{name}” includes are not written yet:"));
+                paragraph(ui, glyphcraft_kit::fill!("Feature files that “{name}” includes are not written yet:", name));
                 for file in list(&self.question, "includes") {
-                    paragraph(ui, &format!("•  {}", text(file, "include")));
+                    paragraph(ui, own(format!("•  {}", text(file, "include"))));
                 }
             }
         }
     }
 }
 
-pub(crate) fn paragraph(ui: &mut Ui, words: &str) {
-    ui.label(RichText::new(told(words)).size(size::WORDS).color(Look::of(ui).text));
+pub(crate) fn paragraph<'l>(ui: &mut Ui, words: impl Into<Label<'l>>) {
+    ui.label(RichText::new(words.into().shown()).size(size::WORDS).color(Look::of(ui).text));
     ui.add_space(gap::xs());
 }
 
@@ -271,7 +273,7 @@ pub fn show_notice(ui: &mut Ui, app: &mut App) {
     let asked = Dialog::question("notice", told_as(&title), QUESTION, buttons);
     let given = dialog(ui, &asked, |ui| {
         if let Some(body) = &body {
-            paragraph(ui, body);
+            paragraph(ui, told_as(body));
         }
     });
     if !matches!(given, Given::Nothing) {

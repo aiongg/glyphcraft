@@ -25,7 +25,7 @@ use glyphcraft_i18n::tongue;
 use serde_json::Value;
 
 use known::Known;
-use sources::{Context, Kind, Why};
+use sources::{Context, How, Kind, Why};
 
 /// The app's catalog in the folder of a language.
 const CATALOG: &str = "glyphcraft.tsv";
@@ -67,6 +67,16 @@ impl Context {
     }
 }
 
+impl How {
+    fn named(self) -> &'static str {
+        match self {
+            How::Untranslated => "untranslated",
+            How::Unsorted => "unsorted",
+            How::Value => "value",
+        }
+    }
+}
+
 /// A text without a row.
 struct Without {
     why: String,
@@ -74,9 +84,18 @@ struct Without {
     place: String,
 }
 
+/// A text a crate of the window draws without a lookup.
+struct Drawn {
+    krate: String,
+    how: How,
+    text: String,
+    place: String,
+}
+
 pub struct List {
     entries: Vec<Entry>,
     without: Vec<Without>,
+    drawn: Vec<Drawn>,
 }
 
 #[derive(Default)]
@@ -123,12 +142,14 @@ fn report(root: &Path, args: &[&str]) -> Result<(), String> {
     let write = |path: &Path, text: &str| std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()));
     write(&out.join(CATALOG), &list.catalog())?;
     write(&out.join("without-a-row.tsv"), &list.left())?;
+    write(&out.join("drawn-as-it-is.tsv"), &list.drawn())?;
     write(&out.join("placeholders.tsv"), &list.placeholders())?;
     for (code, file) in &options.test_languages {
         write(file, &test_language::catalog(&list.entries, code))?;
         println!("i18n-report: test language {code}: {}", file.display());
     }
     print!("{}", list.summary());
+    print!("{}", list.drawn_by_crate());
     let shared = options.catalogs.or_else(|| std::env::var_os(CATALOGS_VARIABLE).filter(|dir| !dir.is_empty()).map(PathBuf::from));
     if shared.is_none() {
         println!("  without the shared texts (--dir or {CATALOGS_VARIABLE} names a checkout of craft-i18n)");
@@ -324,10 +345,17 @@ impl List {
         let mut rows = Rows::default();
         let mut in_english: HashSet<String> = HashSet::new();
         let mut words = Vec::new();
+        let mut drawn = Vec::new();
         for (at, texts) in each(&files, |source, file| sources::read(&source.krate, file, &known, is_window(&source.krate))) {
             let Some(source) = files.get(at) else { continue };
             let file = source.path.strip_prefix(root).unwrap_or(&source.path).to_string_lossy().replace('\\', "/");
             in_english.extend(texts.in_english);
+            drawn.extend(texts.drawn.into_iter().map(|one| Drawn {
+                krate: source.krate.clone(),
+                how: one.how,
+                text: one.text,
+                place: format!("{file}:{}", one.line),
+            }));
             for found in texts.found {
                 let place = format!("{file}:{}", found.line);
                 if found.kind == Kind::Word {
@@ -362,7 +390,7 @@ impl List {
                 rows.add(Kind::Word, context, source, place);
             }
         }
-        rows.finish()
+        List { drawn, ..rows.finish() }
     }
 
     /// The list as a catalog without translations.
@@ -395,6 +423,39 @@ impl List {
         let mut out = String::from("# Texts without a row: why <TAB> text <TAB> place\n");
         for Without { why, text, place } in &self.without {
             let _ = writeln!(out, "{why}\t{}\t{place}", catalog::escape(text));
+        }
+        out
+    }
+
+    fn drawn(&self) -> String {
+        let mut out = String::from(
+            "# Texts a crate of the window draws without a lookup: what <TAB> text, or the code that gives it <TAB> place\n\
+             #   untranslated  written in the code: it shows in English in every language\n\
+             #   unsorted      unsorted(..): nobody has said yet whether it is a text of the app or a name\n\
+             #   value         it may be looked up where it is made, or be a name out of the font\n",
+        );
+        for how in [How::Untranslated, How::Unsorted, How::Value] {
+            for Drawn { text, place, .. } in self.drawn.iter().filter(|one| one.how == how) {
+                let _ = writeln!(out, "{}\t{}\t{place}", how.named(), catalog::escape(text));
+            }
+        }
+        out
+    }
+
+    /// How many of them each crate has.
+    fn drawn_by_crate(&self) -> String {
+        let mut crates: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
+        for one in &self.drawn {
+            let [untranslated, unsorted, value] = crates.entry(one.krate.trim_start_matches("glyphcraft-")).or_default();
+            *match one.how {
+                How::Untranslated => untranslated,
+                How::Unsorted => unsorted,
+                How::Value => value,
+            } += 1;
+        }
+        let mut out = String::from("  drawn without a lookup (untranslated, unsorted, values to look at), by crate:\n");
+        for (krate, [untranslated, unsorted, value]) in crates {
+            let _ = writeln!(out, "    {krate}: {untranslated}, {unsorted}, {value}");
         }
         out
     }
@@ -608,7 +669,7 @@ impl Rows {
             (entry.kind.min(Kind::Error), layer, file, line, entry.source.clone())
         });
         self.without.sort_by(|a, b| (&a.why, &a.place).cmp(&(&b.why, &b.place)));
-        List { entries, without: self.without }
+        List { entries, without: self.without, drawn: Vec::new() }
     }
 }
 

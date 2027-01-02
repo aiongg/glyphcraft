@@ -6,7 +6,7 @@ mod registry;
 
 use std::process::ExitCode;
 
-use glyphcraft_shell::Options;
+use glyphcraft_shell::{Extra, Options};
 
 const HELP: &str = "glyphcraft [options] [font]
   --control <port>   listen for screenshots, clicks and keys on this computer (docs/window.md);
@@ -14,6 +14,8 @@ const HELP: &str = "glyphcraft [options] [font]
   --dark, --light    whatever the system says
   --size <w>x<h>     the size a window has the first time, in points
   --settings <dir>   keep settings, recent fonts and copies of unsaved work in this folder; empty keeps none
+  --catalog <code>=<file>
+                     a catalog of translations beside those of the app, such as de=glyphcraft.tsv; can be given again
   --times            write into the log after each drag how long its frames took
   --bare-root        with --control: no font stands in the first window of the app, as on a Mac
   --watch            with --control: shows a person where an agent points, what it presses and what it is about to
@@ -60,6 +62,7 @@ fn options(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Option<
                 let sides = text.split_once('x').and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?]));
                 options.size = Some(sides.ok_or_else(|| format!("--size: `{text}` is not like 1440x900"))?);
             }
+            Some("--catalog") => options.catalogs.push(Extra::read(&value("--catalog")?).map_err(|e| format!("--catalog: {e}"))?),
             Some("--times") => options.times = true,
             Some("--bare-root") => options.bare_root = true,
             Some("--watch") => options.watch = true,

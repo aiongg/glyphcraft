@@ -56,10 +56,11 @@ impl Files {
         Files { service, panels, asked: None, offered: Vec::new() }
     }
 
-    /// What craft's own steps open and read files with, such as adding a theme.
-    pub fn host(&self) -> Arc<craft::host::Host> {
+    /// What craft's own steps open and read files with, such as adding a theme, and find their words in.
+    pub fn host(&self, catalogs: Arc<craft::i18n::I18n>) -> Arc<craft::host::Host> {
         let app = craft::host::AppInfo { id: crate::themes::APP, name: "GlyphCraft", version: env!("CARGO_PKG_VERSION") };
-        Arc::new(craft::host::Host::builder(app).files(Arc::clone(&self.service) as Arc<dyn craft::host::Files>).build())
+        let files = Arc::clone(&self.service) as Arc<dyn craft::host::Files>;
+        Arc::new(craft::host::Host::builder(app).files(files).i18n(catalogs).lang(craft::i18n::Lang::EN).build())
     }
 
     /// Answers the next file window without showing it (the control channel).

@@ -138,7 +138,8 @@ Search finds a thing by its name in the language of the window and by its Englis
 tables at run time (commands, tools, settings …). It names each placeholder after the expression in the code, calls a
 count `{n}`, writes a sentence whose plural is made of pieces (`error{s}`) as both sentences, and puts templates through
 `plain_text` as the window does. It says which texts only the window with panels uses and which placeholders have no
-kind, and lists per language what has no row. It always succeeds. It also writes a
+kind, and lists per language what has no row. For each crate of the window it lists the
+texts that are drawn without a lookup (`drawn-as-it-is.tsv`). It always succeeds. It also writes a
 catalog in a test language, in which every row is longer, accented and in brackets: a text that shows without brackets
 is not translatable yet, and a message without them has no template. (craft's own `pseudo` language marks every message,
 also one without a template.)

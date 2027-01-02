@@ -33,6 +33,20 @@ thread_local! {
     static NOW: RefCell<Rc<Now>> = RefCell::default();
 }
 
+thread_local! {
+    static OFFERED: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps the languages the app has, by code and name, for the list in Settings.
+pub fn offer(languages: Vec<(String, String)>) {
+    OFFERED.set(languages);
+}
+
+/// The languages the app has: the code of each, and its name in itself.
+pub fn offered() -> Vec<(String, String)> {
+    OFFERED.with_borrow(Clone::clone)
+}
+
 /// Draws in the language of `tongue` from now on. The shell calls it before a frame.
 pub fn set(tongue: Tongue) {
     NOW.set(Rc::new(Now { tongue, names: RefCell::default() }));

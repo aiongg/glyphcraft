@@ -11,7 +11,7 @@ use glyphcraft_kit::controls;
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::list::{self, Kind};
-use glyphcraft_kit::{Asked, json};
+use glyphcraft_kit::{Asked, json, told_as};
 
 use crate::app::App;
 use crate::asking::{SAVE_AS, dialog, paragraph};
@@ -353,7 +353,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             app.with_cx(|cx| body.show(ui, cx));
         }
         if let Some(reason) = reason {
-            paragraph(ui, reason);
+            paragraph(ui, told_as(reason));
         }
         if left > 1
             && let Some(on) = controls::check(ui, glyphcraft_kit::fill!("The same for all {left} fonts", left), *for_all)

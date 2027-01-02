@@ -67,10 +67,31 @@ pub enum Why {
     Fragment,
 }
 
+/// A text a part of the window draws itself, and no lookup in sight.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawn {
+    pub how: How,
+    /// The text, or the code that gives it.
+    pub text: String,
+    pub line: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum How {
+    /// Written in the code: it shows in English in every language.
+    Untranslated,
+    /// Given as `unsorted(..)`: nobody has said yet whether it is a text of the app or a name.
+    Unsorted,
+    /// A value. It may be looked up where it is made, or be a name out of the font.
+    Value,
+}
+
 #[derive(Debug, Default)]
 pub struct Texts {
     pub found: Vec<Found>,
     pub left: Vec<Left>,
+    /// Only for the window.
+    pub drawn: Vec<Drawn>,
     /// The tables of words whose English the app uses too, in its status line and its messages.
     pub in_english: Vec<String>,
 }
@@ -188,6 +209,33 @@ const TELLS: &[&str] = &[
 const PASSES: &[&str] =
     &["Some", "Ok", "from", "Borrowed", "Owned", "Static", "new", "into", "to_string", "to_owned", "clone", "then", "then_some", "then_with"];
 
+/// Functions that draw a text as it is, and which of their arguments (after the receiver) it is.
+const DRAWS: &[(&str, &[usize])] = &[
+    // `Painter::text(pos, anchor, text, font, color)`
+    ("text", &[2]),
+    ("layout", &[0]),
+    ("layout_no_wrap", &[0]),
+    ("simple", &[0]),
+    ("simple_singleline", &[0]),
+    ("on_hover_text", &[0]),
+    ("on_disabled_hover_text", &[0]),
+    ("on_hover_text_at_pointer", &[0]),
+    ("hint_text", &[0]),
+    ("labeled", &[2]),
+    ("selected", &[3]),
+    ("slider", &[2]),
+    ("label", &[0]),
+    ("heading", &[0]),
+];
+
+/// Of the ones above, those other things have too: how many arguments they take here.
+const COUNTED: &[(&str, usize)] =
+    &[("text", 5), ("layout", 4), ("layout_no_wrap", 3), ("labeled", 3), ("selected", 4), ("slider", 3), ("label", 1), ("heading", 1)];
+
+/// What gives a text in the language of the window, or says that it has none (`glyphcraft_kit::tongue`).
+const LOOKS_UP: &[&str] =
+    &["t", "told", "told_as", "ours", "own", "all_own", "fill", "count", "shown", "name", "message", "unsorted", "all_unsorted"];
+
 /// The tables read at run time.
 const TABLES: &[&str] = &["CommandSpec", "UiCommand", "CheckSpec", "ScreenDef", "SectionDef", "ToolInfo", "SettingDef", "ParamSpec", "FieldSpec"];
 
@@ -289,7 +337,62 @@ impl Reader<'_> {
         }
     }
 
+    /// Keeps the texts that the call of `name` draws without a lookup.
+    fn drawn(&mut self, owner: Option<&str>, name: &str, args: &[&Expr]) {
+        if matches!(name, "unsorted" | "all_unsorted") {
+            if let Some(arg) = args.first() {
+                self.texts.drawn.push(Drawn { how: How::Unsorted, text: code(arg), line: arg.span().start().line });
+            }
+            return;
+        }
+        let rich = [0_usize];
+        let places: &[usize] = match (owner, name) {
+            (Some("RichText"), "new") => &rich,
+            _ if COUNTED.iter().any(|(of, count)| *of == name && *count != args.len()) => return,
+            _ => match DRAWS.iter().find(|(of, _)| *of == name) {
+                Some((_, places)) => places,
+                None => return,
+            },
+        };
+        for arg in places.iter().filter_map(|at| args.get(*at)) {
+            let mut looked = LooksUp(false);
+            looked.visit_expr(arg);
+            // What a `RichText` holds counts where it is made.
+            if looked.0 || is_rich(arg) {
+                continue;
+            }
+            let line = arg.span().start().line;
+            let consts = |name: &str| self.known.text(self.krate, name);
+            let written = template::written(inner(arg), Names { locals: &self.locals, consts: &consts }, 24);
+            let drawn = match written {
+                Some(pieces) => {
+                    let text = first_wording(&pieces);
+                    if !has_word(&text, 2) || glyphcraft_i18n::tongue::kept(&text) {
+                        continue;
+                    }
+                    Drawn { how: How::Untranslated, text, line }
+                }
+                None => Drawn { how: How::Value, text: code(arg), line },
+            };
+            self.texts.drawn.push(drawn);
+        }
+    }
+
     fn call(&mut self, owner: Option<&str>, name: &str, args: &[&Expr]) {
+        if self.window {
+            self.drawn(owner, name, args);
+            let role = match name {
+                "t" | "ours" => Some(Role::Name),
+                "from" if owner == Some("Label") => Some(Role::Name),
+                "told" | "told_as" => Some(Role::Message),
+                "own" | "all_own" => Some(Role::Never),
+                _ => None,
+            };
+            if let Some(role) = role {
+                args.iter().for_each(|arg| self.expr(role, arg));
+                return;
+            }
+        }
         let known = self.known.arguments(owner, name, args.len());
         for (at, (arg, known)) in args.iter().zip(known).enumerate() {
             if (at == 0 && UNDO.contains(&name)) || (at == 1 && name == "undo_label") {
@@ -380,11 +483,32 @@ impl Reader<'_> {
                 }
             }
             "json" => self.tokens(tokens.clone()),
+            "fill" | "count" if self.window => self.filled(name, tokens),
             _ => match template::arguments(tokens.clone()) {
                 Some(args) => args.iter().for_each(|arg| self.expr(self.role, arg)),
                 None => self.tokens(tokens.clone()),
             },
         }
+    }
+
+    /// `fill!("Delete {name}", name)` and `count!(n, "{n} glyph", "{n} glyphs")`: looked up as they stand in the code.
+    fn filled(&mut self, name: &str, tokens: &TokenStream) {
+        let Some(args) = template::arguments(tokens.clone()) else { return };
+        let mut texts = Vec::new();
+        for arg in &args {
+            match arg {
+                Expr::Lit(syn::ExprLit { lit: Lit::Str(text), .. }) => texts.push(text),
+                Expr::Assign(value) => self.expr(Role::Unsaid, &value.right),
+                other => self.expr(Role::Unsaid, other),
+            }
+        }
+        let (context, source) = match texts.as_slice() {
+            [one, many] if name == "count" => (Context::Plural, format!("{}|{}", one.value(), many.value())),
+            [text] if name == "fill" && glyphcraft_i18n::tongue::own_words(&text.value()) > 0 => (Context::Plain(String::new()), text.value()),
+            _ => return,
+        };
+        let line = texts.first().map_or(0, |text| text.span().start().line);
+        self.texts.found.push(Found { kind: Kind::Name, context, source, line, item: self.item.clone() });
     }
 
     /// Reads tokens that are no expressions, such as those of `json!`: a literal after a key, and macros in them.
@@ -804,6 +928,54 @@ impl<'ast> Visit<'ast> for Reader<'_> {
     }
 }
 
+/// Whether an expression goes through one of [`LOOKS_UP`] anywhere.
+struct LooksUp(bool);
+
+impl<'ast> Visit<'ast> for LooksUp {
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        self.0 |= LOOKS_UP.contains(&called(&call.func).as_str());
+        visit::visit_expr_call(self, call);
+    }
+
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        self.0 |= LOOKS_UP.contains(&call.method.to_string().as_str());
+        visit::visit_expr_method_call(self, call);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        self.0 |= mac.path.segments.last().is_some_and(|name| LOOKS_UP.contains(&name.ident.to_string().as_str()));
+    }
+}
+
+/// `expr` without what only turns a text into another kind of text: `"x"` of `&"x".to_owned()`.
+fn inner(expr: &Expr) -> &Expr {
+    match expr {
+        Expr::Reference(e) => inner(&e.expr),
+        Expr::Paren(e) => inner(&e.expr),
+        Expr::MethodCall(m)
+            if m.args.is_empty() && matches!(m.method.to_string().as_str(), "into" | "to_owned" | "to_string" | "clone" | "as_str") =>
+        {
+            inner(&m.receiver)
+        }
+        _ => expr,
+    }
+}
+
+/// Whether `expr` is a `RichText::new(..)`, with its size and color or without.
+fn is_rich(expr: &Expr) -> bool {
+    match expr {
+        Expr::MethodCall(m) => is_rich(&m.receiver),
+        Expr::Call(c) => owner(&c.func).as_deref() == Some("RichText"),
+        _ => false,
+    }
+}
+
+/// `expr` as it stands in the code, on one line and not longer than a list needs.
+fn code(expr: &Expr) -> String {
+    let code = quote::ToTokens::to_token_stream(expr).to_string();
+    code.chars().take(80).collect()
+}
+
 /// The type a function is called on: `Field` of `Field::text`.
 fn owner(func: &Expr) -> Option<String> {
     let Expr::Path(path) = func else { return None };
@@ -999,6 +1171,40 @@ mod tests {
         ];
         let expected: Vec<_> = expected.into_iter().map(|(kind, (context, source))| (kind, context, source)).collect();
         assert_eq!(texts(code), expected);
+    }
+
+    /// What a part of the window gives to a control or looks up is in the list as it stands; what it draws by itself is named.
+    #[test]
+    fn a_text_drawn_without_a_lookup_is_named() {
+        let code = r##"
+            fn words<'l>(ui: &Ui, rect: Rect, say: impl Into<Label<'l>>, ink: Color32) {}
+            fn part(ui: &mut Ui, glyph: &Glyph, n: usize) {
+                words(ui, rect, "Side", ink);
+                words(ui, rect, own(&glyph.name), ink);
+                words(ui, rect, unsorted(&glyph.note), ink);
+                words(ui, rect, fill!("Delete {name}", name = glyph.name), ink);
+                words(ui, rect, count!(n, "{n} point", "{n} points"), ink);
+                ui.painter().text(at, side, t("Stop"), font, ink);
+                ui.painter().text(at, side, "Pause", font, ink);
+                ui.painter().text(at, side, "+", font, ink);
+                ui.label(RichText::new(format!("Width {n}")));
+                ui.label(t("Width"));
+                response.on_hover_text(hint);
+            }
+        "##;
+        let file = syn::parse_file(code).expect("code");
+        let mut known = Known::default();
+        known.read("kit", &file);
+        let found = read("kit", &file, &known, true);
+        let rows: Vec<(&str, &str)> = found
+            .found
+            .iter()
+            .filter(|f| f.kind == Kind::Name)
+            .map(|f| (if f.context == Context::Plural { "count" } else { "" }, f.source.as_str()))
+            .collect();
+        assert_eq!(rows, [("", "Side"), ("", "Delete {name}"), ("count", "{n} point|{n} points"), ("", "Stop"), ("", "Width")]);
+        let drawn: Vec<(How, &str)> = found.drawn.iter().map(|d| (d.how, d.text.as_str())).collect();
+        assert_eq!(drawn, [(How::Unsorted, "& glyph . note"), (How::Untranslated, "Pause"), (How::Untranslated, "Width {n}"), (How::Value, "hint")]);
     }
 
     #[test]

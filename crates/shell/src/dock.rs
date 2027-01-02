@@ -427,14 +427,14 @@ pub(crate) fn under_way(ui: &mut Ui, rect: Rect, shown: &Shown) -> (bool, f32) {
         ui.interact(own, egui::Id::unique("under way words"), egui::Sense::hover())
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name.as_str()));
         ui.painter().rect_filled(own, size::RADIUS, look.text);
-        let left = own.left() + gap::m();
-        on_message(ui, pos2(left + ring / 2.0, own.center().y), shown.share, look.pane);
-        ui.painter().galley(pos2(left + ring + gap::s(), own.center().y - galley.size().y / 2.0), galley, look.pane);
+        let (way, left) = (Way::of(own), own.left() + gap::m());
+        on_message(ui, way.pos(pos2(left + ring / 2.0, own.center().y)), shown.share, look.pane);
+        let words = Rect::from_min_size(pos2(left + ring + gap::s(), own.center().y - galley.size().y / 2.0), galley.size());
+        ui.painter().galley(way.rect(words).min, galley, look.pane);
         if !shown.stops {
             return false;
         }
-        let place =
-            Way::of(own).rect(Rect::from_center_size(pos2(own.right() - gap::xs() - button / 2.0, own.center().y), egui::Vec2::splat(button)));
+        let place = way.rect(Rect::from_center_size(pos2(own.right() - gap::xs() - button / 2.0, own.center().y), egui::Vec2::splat(button)));
         let response = ui.interact(place, egui::Id::unique("under way stop"), egui::Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Stop")));
         if response.hovered() {

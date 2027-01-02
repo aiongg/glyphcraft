@@ -19,7 +19,7 @@ use egui::{
     Shape, Stroke, StrokeKind, Ui, Vec2, ViewportId, pos2, vec2,
 };
 use glyphcraft_kit::look::LIGHT;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, Way as Reading, gap, size, t};
 
 /// The height of the caption: two lines.
 const CAPTION: f32 = 46.0;
@@ -307,14 +307,15 @@ impl Scene {
         self.captions.insert(ui.ctx().viewport_id(), caption);
     }
 
-    /// The buttons of a caption, from the right.
+    /// The buttons of a caption, from its end.
     fn buttons(&self, caption: Rect) -> Vec<(Act, Rect)> {
         if self.stopped {
             return Vec::new();
         }
         let right = pos2(caption.right() - gap::m() - BUTTON.x / 2.0, caption.center().y);
         let stop = Rect::from_center_size(right, BUTTON);
-        vec![(Act::Stop, stop), (Act::Pause, stop.translate(vec2(-BUTTON.x - gap::m(), 0.0)))]
+        let way = Reading::of(caption);
+        vec![(Act::Stop, way.rect(stop)), (Act::Pause, way.rect(stop.translate(vec2(-BUTTON.x - gap::m(), 0.0))))]
     }
 
     /// Reads the person's mouse. What it does on the caption goes no further.
@@ -413,9 +414,11 @@ impl Scene {
         let bold = |size: f32| FontId::new(size, FontFamily::Name(SEMIBOLD.into()));
         let plain = |size: f32| FontId::new(size, FontFamily::Proportional);
 
+        // Counted from the left; `way` turns it.
+        let way = Reading::of(caption);
         let mut right = caption.right() - gap::m();
         for (act, place) in self.buttons(caption) {
-            right = right.min(place.left() - gap::m());
+            right = right.min(way.rect(place).left() - gap::m());
             let goes_on = act == Act::Pause && self.paused;
             let under = self.mouse.is_some_and(|(viewport, at)| viewport == painter.ctx().viewport_id() && place.contains(at));
             let ground = if goes_on { look.fill } else { look.paper };
@@ -424,24 +427,25 @@ impl Scene {
                 painter.rect_filled(place, size::RADIUS, look.hover);
             }
             let (words, ink) = match act {
-                Act::Stop => ("Stop", look.bad),
-                Act::Pause if goes_on => ("Go On", look.on_hold),
-                Act::Pause => ("Pause", look.text),
+                Act::Stop => (t("Stop"), look.bad),
+                Act::Pause if goes_on => (t("Go On"), look.on_hold),
+                Act::Pause => (t("Pause"), look.text),
             };
             painter.text(place.center(), Align2::CENTER_CENTER, words, bold(size::WORDS), ink);
         }
         let stands = if self.stopped {
-            "Stopped"
+            t("Stopped")
         } else if self.paused {
-            "Paused"
+            t("Paused")
         } else if self.waits() {
-            "Waits while the mouse is here"
+            t("Waits while the mouse is here")
         } else {
             ""
         };
         if !stands.is_empty() {
-            let words = painter.text(pos2(right, caption.center().y), Align2::RIGHT_CENTER, stands, bold(size::WORDS), look.warn);
-            right = words.left() - gap::m();
+            let at = way.pos(pos2(right, caption.center().y));
+            let words = painter.text(at, way.anchor(Align2::RIGHT_CENTER), stands, bold(size::WORDS), look.warn);
+            right -= words.width() + gap::m();
         }
 
         let left = caption.left() + gap::m();
@@ -451,19 +455,20 @@ impl Scene {
             painter.layout_job(job)
         };
         let number = match (self.caption.number, self.caption.of) {
-            (Some(number), Some(of)) => format!("{number} of {of}"),
+            (Some(number), Some(of)) => glyphcraft_kit::fill!("{number} of {of}", number, of).shown().to_owned(),
             (Some(number), None) => number.to_string(),
             _ => String::new(),
         };
         let number = fitted(&number, bold(14.0), look.hold, left);
         let after = if number.size().x > 0.0 { left + number.size().x + gap::m() } else { left };
-        let title = if self.caption.title.is_empty() { "An agent uses this window" } else { &self.caption.title };
+        let title = if self.caption.title.is_empty() { t("An agent uses this window") } else { &self.caption.title };
         let title = fitted(title, bold(14.0), look.text, after);
         let text = fitted(&self.caption.text, plain(13.0), look.quiet, left);
         let top = if self.caption.text.is_empty() { caption.center().y - title.size().y / 2.0 } else { caption.top() + 5.0 };
-        painter.galley(pos2(left, top), number, look.hold);
-        painter.galley(pos2(after, top), title, look.text);
-        painter.galley(pos2(left, caption.bottom() - 5.0 - text.size().y), text, look.quiet);
+        let foot = caption.bottom() - 5.0 - text.size().y;
+        for (x, y, line, ink) in [(left, top, number, look.hold), (after, top, title, look.text), (left, foot, text, look.quiet)] {
+            painter.galley(way.rect(Rect::from_min_size(pos2(x, y), line.size())).min, line, ink);
+        }
     }
 }
 
