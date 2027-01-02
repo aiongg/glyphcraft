@@ -6,12 +6,16 @@ use craft::ui::text::TextField;
 use craft_ext::ui::text::{ArrowSteps, StepKeys as _};
 use egui::Ui;
 use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, parse_number};
-use glyphcraft_kit::field::{self, Holds};
+use glyphcraft_geom::Several;
+use glyphcraft_kit::field::{self, Holds, INSET};
 use glyphcraft_kit::scrub::{self, Count, Drag};
-use glyphcraft_kit::{Value, size};
+use glyphcraft_kit::several;
+use glyphcraft_kit::{Now, Value, gap, size};
 
 use crate::fields::{EXACT, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};
 
+/// How wide the room for the arrows is before the text, `scrub::ROOM_WORDS` in the font of a field.
+const ROOM_WIDE: f32 = 13.0;
 /// The most letters of a link.
 const MOST: usize = 256;
 
@@ -35,6 +39,8 @@ pub struct Keyed {
     several: bool,
     /// They differ in this field.
     mixed: bool,
+    /// How far apart their numbers are.
+    range: Option<Several>,
     icon: Option<&'static str>,
     /// The number counts although nothing in the font says it.
     gray: bool,
@@ -56,6 +62,7 @@ impl Keyed {
             waits: words("state").as_deref() == Some("outOfSync"),
             several: names("glyphs").len() > 1,
             mixed: names("mixed").iter().any(|name| name.as_str() == Some(field)),
+            range: glyph_box.get("ranges").and_then(|ranges| ranges.get(field)).and_then(|range| Now::told(None, range).several()),
             icon: None,
             gray: false,
         }
@@ -119,7 +126,7 @@ impl Keyed {
         let shown = held.as_ref().unwrap_or(if rest.edited(ui) { &exact } else { &short });
         let tip = match &self.message {
             Some(message) => format!("{name}: {message}"),
-            None if self.mixed => format!("{name}: {SEVERAL}"),
+            None if self.mixed => self.range.map_or_else(|| format!("{name}: {SEVERAL}"), |range| several::hint(name, range, EXACT, "")),
             None if self.now.key.is_some() || self.now.derived || short != exact => format!("{name}: {exact}"),
             None => name.to_owned(),
         };
@@ -137,7 +144,9 @@ impl Keyed {
             field = field.color_ranges(move |text| vec![ColorRange::new(0..text.len(), ink)]);
         }
         if self.mixed {
-            field = field.placeholder(SEVERAL_SHORT.to_owned());
+            let room = width - self.icon.map_or(0.0, |_| size::ICON + gap::xs()) - ROOM_WIDE - 2.0 * INSET;
+            let range = self.range.map(|range| several::in_field(ui, range, 1, "", room));
+            field = field.placeholder(range.unwrap_or_else(|| SEVERAL_SHORT.to_owned()));
         }
         let (mark, frame, edit) = room(ui, width, size::control(), |ui| {
             let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);

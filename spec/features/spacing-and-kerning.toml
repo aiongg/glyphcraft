@@ -69,7 +69,7 @@ how = "Glyphs view › select › type in the control bar"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "Different values: the field says *Multiple Values* until you type.",
+  "Different values: the field says the smallest and the largest, `(20–60)`, until you type.",
   "`+10` adds 10 to each letter. *(ours)*",
   "Links and group names work the same way.",
   "It also works for letters selected in the line.",

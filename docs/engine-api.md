@@ -229,6 +229,11 @@ code. The ones a menu or the canvas needs:
 | Every shortcut with where it works, the tools' letters and the numbered keys | `settings.listShortcuts {platform?}` | merged |
 | Which engine command a key runs | `shortcuts.resolve {key, cmd?, ctrl?, alt?, shift?, place?, tool?}` |
 
+Where the things a query is about have different numbers, the answer gives the smallest and the largest:
+`range: {least, most, none?}` on a row or value, or `ranges: {<field>: {least, most, none?}}` beside several fields.
+`none: true` says that some of them have no number there. `spacing.getSharedMetrics` leaves the range of the
+sidebearings out above 2,000 glyphs, because each needs the glyph's outline.
+
 ## Lines of text
 
 One query lays out lines in the document's font as it is now: `textPreview.layout` with `lines`. From Rust the same is

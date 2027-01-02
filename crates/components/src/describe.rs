@@ -9,11 +9,11 @@
 //! queries return these values; the window builds its boxes from them.
 //!
 //! Each box describes every targeted object of its kind: a field holds the value they share, or `None` where they
-//! differ.
+//! differ. The smallest and the largest of numbers that differ stand in `ranges`, by the names of their fields.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Point, Several};
 use glyphcraft_model::attach::{Attachment, CapHint, SegmentHint, attachment};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint, CornerTarget, corner_hint, is_corner};
 use glyphcraft_model::glyphdata::GlyphData;
@@ -42,6 +42,9 @@ const SAME_POSITION: f64 = 1e-6;
 /// The alignment modes of corner and cap components, as `cornerComponent.setAlignment` and
 /// `capComponent.setAlignment` name them, in button order.
 pub const MODES: [&str; 4] = ["left", "both", "right", "none"];
+
+/// The smallest and the largest of the numbers that differ, by the names of their fields.
+pub type Ranges = BTreeMap<&'static str, Several>;
 
 /// A component's transform as the Info box shows it: position, scale in percent, slant and rotation in degrees.
 #[derive(Serialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -83,6 +86,7 @@ pub struct ComponentBox {
     pub anchors: Vec<String>,
     /// The anchor they attach to as the menu shows it: the stored choice, else the first plain name offered.
     pub anchor: Option<String>,
+    pub ranges: Ranges,
 }
 
 /// Whether component `c` of `layer` is nested: the layer of its base glyph that it reads holds components and no paths,
@@ -109,6 +113,7 @@ pub struct CornerBox {
     pub mode: Option<String>,
     /// Every corner's glyph exists.
     pub exists: bool,
+    pub ranges: Ranges,
 }
 
 /// The cap component part of the Info box.
@@ -127,6 +132,7 @@ pub struct CapBox {
     /// Sized to the stroke's width.
     pub fit: Option<bool>,
     pub exists: bool,
+    pub ranges: Ranges,
 }
 
 /// The segment component or brush part of the Info box: the glyph's name and the arrow button that edits it.
@@ -155,6 +161,9 @@ pub struct SmartRow {
     pub toggle: bool,
     /// The components' common value; `None` when they differ.
     pub value: Option<f64>,
+    /// How far apart they are when they differ.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<Several>,
     /// The components whose glyph has the property.
     pub components: Vec<usize>,
     /// Why one of them cannot be drawn along its axes, so that the slider changes nothing.
@@ -322,6 +331,11 @@ fn shared<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
     values.all(|v| v == first).then_some(first)
 }
 
+/// The ranges of the fields whose numbers differ.
+fn ranges<const N: usize>(fields: [(&'static str, Option<Several>); N]) -> Ranges {
+    fields.into_iter().filter_map(|(name, range)| Some((name, range?))).collect()
+}
+
 /// The components among the shapes `shapes` of `layer`'s foreground, in the order given.
 pub fn components_among(layer: &Layer, shapes: impl IntoIterator<Item = usize>) -> Vec<usize> {
     shapes.into_iter().filter(|&i| matches!(layer.shapes.get(i), Some(Shape::Component(_)))).collect()
@@ -373,7 +387,17 @@ pub fn component_box(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: 
     };
     let fields: Vec<Option<ComponentValues>> = picked.iter().map(|(_, c)| values(&c.transform)).collect();
     let field = |of: fn(&ComponentValues) -> f64| shared(fields.iter().map(|v| v.as_ref().map(of))).flatten();
-    let place = |at: usize| shared(picked.iter().filter_map(|(_, c)| c.transform.affine().as_coeffs().get(at).copied()));
+    let apart = |of: fn(&ComponentValues) -> f64| Several::differing(fields.iter().map(|v| v.as_ref().map(of)));
+    let places = |at: usize| picked.iter().filter_map(move |(_, c)| c.transform.affine().as_coeffs().get(at).copied());
+    let place = |at: usize| shared(places(at));
+    let ranges = ranges([
+        ("x", Several::differing(places(4).map(Some))),
+        ("y", Several::differing(places(5).map(Some))),
+        ("scaleX", apart(|v| v.scale_x)),
+        ("scaleY", apart(|v| v.scale_y)),
+        ("slant", apart(|v| v.slant)),
+        ("rotation", apart(|v| v.rotation)),
+    ]);
     let (anchors, anchor) = shared_anchors(font, data, layer, &picked);
     Some(ComponentBox {
         glyph: glyph.to_string(),
@@ -391,6 +415,7 @@ pub fn component_box(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: 
         smart: picked.iter().filter(|(_, c)| font.glyph(&c.glyph).is_some_and(|g| !g.info.parts.is_empty())).map(|&(i, _)| i).collect(),
         anchors,
         anchor,
+        ranges,
         components,
     })
 }
@@ -503,6 +528,10 @@ pub fn corner_box(font: &Font, glyph: &str, layer: &Layer, hints: &[usize], poin
         scale: [shared(picked.iter().map(|(_, c)| c.scale.x * 100.0)), shared(picked.iter().map(|(_, c)| c.scale.y * 100.0))],
         mode: shared(picked.iter().map(|(_, c)| mode_of(c.alignment))).flatten(),
         name: shared(picked.iter().map(|(_, c)| c.name.clone())),
+        ranges: ranges([
+            ("scaleX", Several::differing(picked.iter().map(|(_, c)| Some(c.scale.x * 100.0)))),
+            ("scaleY", Several::differing(picked.iter().map(|(_, c)| Some(c.scale.y * 100.0)))),
+        ]),
         corners: picked.into_iter().map(|(i, _)| i).collect(),
     })
 }
@@ -524,6 +553,10 @@ pub fn cap_box(font: &Font, glyph: &str, layer: &Layer, hints: &[usize], points:
         mode: shared(picked.iter().map(|(_, c)| mode_of(c.alignment))).flatten(),
         fit: shared(picked.iter().map(|(_, c)| c.fit)),
         name: shared(picked.iter().map(|(_, c)| c.name.clone())),
+        ranges: ranges([
+            ("scaleX", Several::differing(picked.iter().map(|(_, c)| Some(c.scale.x * 100.0)))),
+            ("scaleY", Several::differing(picked.iter().map(|(_, c)| Some(c.scale.y * 100.0)))),
+        ]),
         caps: picked.into_iter().map(|(i, _)| i).collect(),
     })
 }
@@ -596,7 +629,9 @@ pub fn smart_model(font: &Font, glyph: &str, layer: &Layer, side: LayerSide, com
         for part in base.info.parts.iter().take(MAX_PART_PROPERTIES) {
             let value = current_value(base, c, &layer.master, part);
             if let Some(r) = rows.iter_mut().find(|r| r.name == part.name) {
-                if r.value.is_some_and(|v| v != value) {
+                let now = r.range.map_or([r.value; 2], |range| [Some(range.least), Some(range.most)]);
+                r.range = Several::differing(now.into_iter().chain([Some(value)]));
+                if r.range.is_some() {
                     r.value = None;
                 }
                 r.components.push(i);
@@ -607,6 +642,7 @@ pub fn smart_model(font: &Font, glyph: &str, layer: &Layer, side: LayerSide, com
                     max: part.top_value,
                     toggle: is_toggle(part),
                     value: Some(value),
+                    range: None,
                     components: vec![i],
                     fault: None,
                 });

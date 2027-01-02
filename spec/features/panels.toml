@@ -240,7 +240,7 @@ serves = ["4.3.2", "10.1.9", "10.1.12", "10.2.2", "10.2.3"]
 details = [
   "For the glyphs selected in Glyphs, the open letter, or the letters selected in a line.",
   "Gray: the app’s value, from the glyph name. Black: your own, with an arrow that takes it back.",
-  "**Several glyphs:** *Multiple Values* where they differ. An entry counts for all of them.",
+  "**Several glyphs:** the smallest and the largest number, `(20–60)`, where they differ, *Multiple Values* for texts. An entry counts for all of them.",
   "**No glyph:** *No glyph selected*.",
   "⌥⌘I brings the tab to the front and puts the cursor into the panel. No tab comes to the front by itself.",
 ]

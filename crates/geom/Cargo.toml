@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 kurbo.workspace = true
+serde.workspace = true

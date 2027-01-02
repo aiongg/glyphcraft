@@ -7,7 +7,7 @@ use glyphcraft_kit::controls::{Slide, check, slider_in_row, words};
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::menu::{menu_pictured, menu_pictured_words};
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Look, Ui, Value, gap, icons, json, size};
+use glyphcraft_kit::{Ask, Cx, Look, Now, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::fields::{Num, SEVERAL};
@@ -119,7 +119,7 @@ impl Components {
             }
             words(ui, named, name, look.text);
             response.on_hover_text(fault.unwrap_or(name));
-            slider_in_row(ui, name, value, low..=high.max(low + 1.0), low < high && fault.is_none())
+            slider_in_row(ui, name, Now::told(value, &axis["range"]), low..=high.max(low + 1.0), low < high && fault.is_none())
         });
         for slide in slides {
             let slide = if let Slide::To(value) = slide { Slide::To(whole(value)) } else { slide };
@@ -152,12 +152,12 @@ fn alignment(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
 /// How much of its scale the strokes of the glyph take. Without a scale it changes nothing.
 fn strokes(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
     let scaled = ["scaleX", "scaleY"].iter().any(|side| about[*side].as_f64().is_none_or(|percent| percent.abs() != 100.0));
-    let now = about["scaleStrokes"].as_f64();
+    let now = Now::told(about["scaleStrokes"].as_f64(), &about["ranges"]["scaleStrokes"]);
     if !scaled && about["scaleStrokesStated"].as_bool() != Some(true) {
         return;
     }
     row(ui, "expand", "Scale Strokes", |ui| {
-        let field = Num::shared("Scale Strokes", now).held(ui.min_rect()).between(0.0, 100.0);
+        let field = Num::now("Scale Strokes", now).held(ui.min_rect()).between(0.0, 100.0);
         if let Some(new) = field.decimals(0).unit("%").tip("Scale Strokes").show(ui, NUMBER) {
             let share = new.clamp(0.0, 100.0);
             cx.run(

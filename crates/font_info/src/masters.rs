@@ -9,7 +9,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::shown_metrics::italic_angle;
 use glyphcraft_kit::engine::model::{self, Master, axes};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Now, Value, gap, json, size};
 use glyphcraft_widgets::blocks::{MapCell, Spacing, master_map};
 use glyphcraft_widgets::fields::{Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
@@ -264,7 +264,7 @@ impl Masters {
                 crate::masters::cells(ui, |ui| {
                     let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::control()), Sense::hover());
                     words(ui, place, number.text("name"), Look::of(ui).text);
-                    if let Some(value) = Num::shared(number.text("name"), number.number("value")).show(ui, FIELD) {
+                    if let Some(value) = Num::now(number.text("name"), number.now("value")).show(ui, FIELD) {
                         hand.run(cx, "font.master.setNumber", json!({"masters": of, "number": number.number("index"), "value": value}));
                     }
                 });
@@ -381,15 +381,14 @@ fn numbers(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, m
         let Some(tag) = font.axes.get(at).map(|axis| axis.tag.as_str()) else { continue };
         ui.push_id(tag, |ui| {
             field_row(ui, axis.text("name"), size::control(), |ui| {
-                if let Some(value) = Num::shared("Internal", axis.number("value")).show(ui, FIELD) {
+                if let Some(value) = Num::now("Internal", axis.now("value")).show(ui, FIELD) {
                     hand.run(cx, "font.master.setAxisLocation", json!({"masters": of, "location": {tag: value}}));
                 }
                 let seen = |master: &&Master| {
                     if axes::uses_axis_locations(font) { axes::master_user_value(font, at, master) } else { follows(font, at, master) }
                 };
-                let first = masters.first().map(seen);
-                let same = masters.iter().map(seen).all(|value| Some(value) == first);
-                let field = Num::shared("External", first.filter(|_| same).map(rounded)).follows(!axes::uses_axis_locations(font));
+                let now = Now::of(masters.iter().map(|master| Some(rounded(seen(master)))));
+                let field = Num::now("External", now).follows(!axes::uses_axis_locations(font));
                 if let Some(number) = field.entered(ui, FIELD) {
                     set_seen(cx, hand, of, at, number);
                 }
@@ -398,8 +397,8 @@ fn numbers(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, m
     }
     let angle = Row::all(answer, "metrics").into_iter().find(|line| line.is("angle"));
     field_row(ui, "Italic Angle", size::control(), |ui| {
-        let now = angle.map_or(Some(0.0), |line| line.number("position"));
-        if let Some(degrees) = Num::shared("Italic Angle", now).show(ui, FIELD) {
+        let now = angle.map_or(Now::One(Some(0.0)), |line| line.now("position"));
+        if let Some(degrees) = Num::now("Italic Angle", now).show(ui, FIELD) {
             set_angle(cx, hand, of, angle.and_then(|line| line.number("index")), degrees);
         }
     });

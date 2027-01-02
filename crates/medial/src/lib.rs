@@ -14,7 +14,7 @@
 //! Where the result crosses itself and the drawing did not, both try again with thinner strokes, down to plain scaling;
 //! [`keep`] also where an edge comes out bent ([`bent`]).
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use glyphcraft_geom::{Point, Vec2};
 
@@ -129,6 +129,22 @@ const HEAD_ROUND: f64 = 0.8;
 /// How far to the side of its head, in parts of its width, the tail of a comma is at least. A straight quote goes straight down.
 const TAIL_ASIDE: f64 = 0.1;
 
+/// An upright stroke with a [`Hook`]: how far from the side of the drawing its edge may lie, in units, and the part of the height that
+/// edge has at least.
+const HOOK_EDGE: f64 = 1.0;
+const HOOK_HEIGHT: f64 = 0.5;
+/// How far from the top or the bottom that edge may end, in thicknesses of the stroke, where the stroke ends by itself: its end may be slanted.
+const HOOK_END: f64 = 0.5;
+/// What is thicker across than this many times the stroke runs along the tail, from its cut end to the far side of the stroke.
+const HOOK_ALONG: f64 = 1.25;
+/// A straight level stroke longer than this many times the thickness of the upright one is a bar, as of an L, and no tail.
+const HOOK_BAR: f64 = 1.5;
+/// How far the tail reaches, in thicknesses of the stroke: up to the first the stroke grows wholly around its middle, and from the second
+/// on not at all, as the side of a wide letter stays. Up to the third the end of the tail goes out too, the more the shorter it is: without
+/// a tail both sides go out alike.
+const HOOK_REACH: (f64, f64) = (3.5, 5.0);
+const HOOK_SHORT: f64 = 2.0;
+
 /// Weights of the equations.
 const RIB: f64 = 6.0;
 /// A rib that crosses more than the stroke.
@@ -198,7 +214,7 @@ pub struct Kept {
     /// The part of the asked thickness the strokes got: 1 all of it, 0 none, which is plain scaling.
     pub share: f64,
     /// How much farther than plain scaling puts them the left and the right side are out: only in a drawing of nothing but plain
-    /// upright strokes, dots and commas, as a sans I, a period or quotes.
+    /// upright strokes, dots and commas, as a sans I, a period or quotes, and strokes with a tail or a hook, as a sans l or j.
     pub wider: (f64, f64),
 }
 
@@ -1048,6 +1064,33 @@ enum Mark {
     Upright,
     /// A hyphen, a dash, each bar of an equal sign, a tilde.
     Level,
+    /// An l, j, r or k of a sans: see [`Hook`].
+    Hook(Hook),
+}
+
+/// One upright stroke that makes up the left or the right side, and a tail or a hook beside it. That side is the edge of a stroke, so it
+/// goes out as the stroke gets heavier.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Hook {
+    /// Whether the stroke is the left side.
+    left: bool,
+    /// How thick it is.
+    stem: f64,
+    /// How far the tail reaches beyond it, in parts of its thickness.
+    reach: f64,
+    /// The height of its lower and of its upper end, where that is a level edge.
+    ends: [Option<f64>; 2],
+}
+
+impl Hook {
+    /// How far the left and the right side go out from where plain scaling by `scale` puts them, with `share` of the stroke kept.
+    fn out(&self, scale: f64, share: f64) -> (f64, f64) {
+        let half = 0.5 * self.stem * (share - scale);
+        let (all, none) = HOOK_REACH;
+        let stroke = half * ((none - self.reach) / (none - all)).clamp(0.0, 1.0);
+        let tail = half * (1.0 - self.reach / HOOK_SHORT).max(0.0);
+        if self.left { (stroke, tail) } else { (tail, stroke) }
+    }
 }
 
 /// The paths that touch or lie in one another.
@@ -1067,7 +1110,8 @@ impl Part {
 
 struct Marks<'a> {
     parts: Vec<Part>,
-    /// Whether every part is a dot, a comma or an upright stroke: then the left and right side of the drawing are those of strokes.
+    /// Whether every part is a dot, a comma or an upright stroke, with a hook or without: then the left and right side of the drawing are
+    /// those of strokes.
     sideways: bool,
     /// The nodes whose height the box does not hold.
     unheld: BTreeSet<usize>,
@@ -1075,12 +1119,27 @@ struct Marks<'a> {
     anew: BTreeSet<usize>,
     /// The ribs whose middle stays, and on which axis.
     middles: Vec<(&'a Pair, usize)>,
+    /// The ribs, by number, that run along the tail of a hook: how long it is, not how thick.
+    along: BTreeSet<usize>,
 }
 
 impl Marks<'_> {
     /// Whether the box of the drawing does not hold the node `i` on the axis `k`.
     fn free(&self, i: usize, k: usize) -> bool {
         self.anew.contains(&i) || if k == 0 { self.sideways } else { self.unheld.contains(&i) }
+    }
+
+    /// Where the left and the right side of each part with a hook go, for its nodes on the outline, with `share` of the upright strokes kept.
+    fn sides(&self, d: &Drawing, scale: f64, share: f64) -> BTreeMap<usize, (f64, f64)> {
+        let mut out = BTreeMap::new();
+        for part in self.parts.iter().filter(|_| self.sideways) {
+            if let Some(Mark::Hook(hook)) = part.mark {
+                let by = hook.out(scale, share);
+                let to = (part.bounds[0] * scale - by.0, part.bounds[2] * scale + by.1);
+                out.extend(d.on.iter().filter(|i| part.nodes.contains(i)).map(|&i| (i, to)));
+            }
+        }
+        out
     }
 
     /// Whether the edge `way` from the node `i` is the cut end of a plain stroke: as long as the stroke is thick.
@@ -1119,6 +1178,44 @@ fn head(lines: &[(Point, Point)], [left, bottom, right, top]: [f64; 4]) -> Optio
     (found && widest >= HEAD * (right - left) && to - from >= TAIL_ASIDE * widest).then_some(widest)
 }
 
+/// The hook of the part that `lists` are the paths of and `ribs` the ribs, if it is one upright stroke with a tail. `line` gives how
+/// far a straight piece goes sideways, and 0 for a curve.
+fn hook(d: &Drawing, lists: &[&Vec<Piece>], ribs: &[&Pair], [left, bottom, right, top]: [f64; 4], line: impl Fn(usize) -> f64) -> Option<Hook> {
+    let across = |r: &Pair| {
+        let (a, b) = (value(&d.points, &r.from).x, value(&d.points, &r.to).x);
+        (a.min(b), a.max(b))
+    };
+    let upright: Vec<(f64, f64)> = ribs.iter().filter(|r| r.normal.x.abs() > 0.9 && r.beside == 0.0).map(|r| across(r)).collect();
+    let straight = lists.iter().copied().flatten().filter(|piece| piece.c.len() == 2);
+    let lines: Vec<(Point, Point)> = straight.map(|piece| (piece.end(&d.points, false), piece.end(&d.points, true))).collect();
+    [true, false].into_iter().find_map(|at_left| {
+        let side = if at_left { left } else { right };
+        let on_side = |x: f64| (x - side).abs() < HOOK_EDGE;
+        // The straight edge on that side, from its lower to its upper end.
+        let edge = lines.iter().filter(|(a, b)| on_side(a.x) && on_side(b.x));
+        let (from, to) = edge.fold((f64::INFINITY, f64::NEG_INFINITY), |y, (a, b)| (y.0.min(a.y).min(b.y), y.1.max(a.y).max(b.y)));
+        if to - from < HOOK_HEIGHT * (top - bottom) {
+            return None;
+        }
+        let thick = upright.iter().filter(|(a, b)| on_side(if at_left { *a } else { *b })).map(|(a, b)| b - a).collect();
+        let stem = median(thick, 0.5).filter(|stem| *stem > 0.0)?;
+        // Whether the stroke ends by itself below and above. One on the right that stands on its own foot is a 1: figures keep one width.
+        let free = (from - bottom < HOOK_END * stem, top - to < HOOK_END * stem);
+        if !(free.0 || free.1) || (!at_left && free.0) {
+            return None;
+        }
+        let (low, high) = if at_left { (left, left + stem) } else { (right - stem, right) };
+        let one = upright.iter().all(|&(a, b)| a < high && b > low);
+        let bar = ribs.iter().any(|r| r.normal.y.abs() > 0.9 && line(r.piece).min(line(r.other)) > HOOK_BAR * stem);
+        let level = |y: f64| {
+            let meets = |p: &Point| on_side(p.x) && (p.y - y).abs() < 0.5;
+            lines.iter().any(|(a, b)| (a.y - b.y).abs() < 0.5 && (meets(a) || meets(b)))
+        };
+        let ends = [(free.0, from), (free.1, to)].map(|(free, y)| (free && level(y)).then_some(y));
+        (one && !bar).then_some(Hook { left: at_left, stem, reach: (right - left) / stem - 1.0, ends })
+    })
+}
+
 /// The parts of `d`, and what each of them is.
 fn marks<'a>(
     d: &Drawing,
@@ -1151,6 +1248,7 @@ fn marks<'a>(
     let high_enough = |[left, bottom, right, top]: [f64; 4]| top - bottom > DOT.1 * (right - left);
     let mut parts = Vec::new();
     let mut middles = Vec::new();
+    let mut along = BTreeSet::new();
     let mut unheld = BTreeSet::new();
     let mut anew = BTreeSet::new();
     let several = part.iter().any(|p| Some(p) != part.first());
@@ -1163,27 +1261,34 @@ fn marks<'a>(
         let bounds = own.iter().filter_map(|&i| boxes.get(i)).fold(NO_BOX, |a, b| around(a, *b));
         let [left, bottom, right, top] = bounds;
         let (wide, high) = (right - left, top - bottom);
-        let ours = || ribs.iter().filter(|r| flat.get(r.piece).is_some_and(|piece| piece.nodes().all(|i| nodes.contains(&i))));
-        let upright: Vec<&Pair> = ours().filter(|r| r.normal.x.abs() > 0.9 && r.length >= UPRIGHT_FILLS * wide).collect();
-        let level: Vec<&Pair> = ours().filter(|r| r.normal.y.abs() > 0.9 && r.length >= LEVEL_FILLS * high).collect();
+        let ours: Vec<&Pair> = ribs.iter().filter(|r| flat.get(r.piece).is_some_and(|piece| piece.nodes().all(|i| nodes.contains(&i)))).collect();
+        let upright: Vec<&Pair> = ours.iter().copied().filter(|r| r.normal.x.abs() > 0.9 && r.length >= UPRIGHT_FILLS * wide).collect();
+        let level: Vec<&Pair> = ours.iter().copied().filter(|r| r.normal.y.abs() > 0.9 && r.length >= LEVEL_FILLS * high).collect();
         let one = own.len() == 1;
         let comma = || {
             let small = wide.max(high) <= DOT.0 * em && high > wide;
             own.first().filter(|_| one && small).and_then(|&i| head(lines.get(i)?, bounds))
         };
+        let lists: Vec<&Vec<Piece>> = own.iter().filter_map(|&i| d.contours.get(i)).collect();
+        let line = |k: usize| {
+            let piece = flat.get(k).filter(|piece| piece.c.len() == 2);
+            piece.map_or(0.0, |piece| (piece.end(&d.points, true).x - piece.end(&d.points, false).x).abs())
+        };
+        // Along a short tail the ink goes on for nearly the whole width, as in a plain stroke.
+        let tail = hook(d, &lists, &ours, bounds, line).filter(|hook| hook.reach > 1.0 / UPRIGHT_FILLS - 1.0 && hook.reach < HOOK_REACH.1);
         let mut part = Part { nodes, bounds, mark: None };
         part.mark = if feet.iter().any(|foot| foot.iter().any(|i| part.nodes.contains(i))) {
-            None
+            tail.map(Mark::Hook)
         } else if one && dots.iter().any(|dot| dot.iter().all(|i| part.nodes.contains(i))) {
             Some(Mark::Dot)
         } else if let Some(head) = comma() {
             Some(Mark::Comma(head))
-        } else if !upright.is_empty() && (high_enough(bounds) || high_enough(whole)) {
+        } else if !upright.is_empty() && tail.is_none() && (high_enough(bounds) || high_enough(whole)) {
             Some(Mark::Upright)
         } else if !level.is_empty() && wide > DOT.1 * high {
             Some(Mark::Level)
         } else {
-            None
+            tail.map(Mark::Hook)
         };
         match part.mark {
             Some(Mark::Dot | Mark::Comma(_)) => anew.extend(part.nodes.iter().copied()),
@@ -1193,13 +1298,21 @@ fn marks<'a>(
                 middles.extend(level.into_iter().map(|r| (r, 1)));
             }
             Some(Mark::Upright) => middles.extend(upright.into_iter().map(|r| (r, 0))),
+            Some(Mark::Hook(hook)) => along.extend(ribs.iter().enumerate().filter_map(|(k, r)| {
+                let own = flat.get(r.piece).is_some_and(|piece| piece.nodes().all(|i| part.nodes.contains(&i)));
+                (own && r.normal.x.abs() > r.normal.y.abs() && r.length > HOOK_ALONG * hook.stem).then_some(k)
+            })),
             _ => {}
         }
         parts.push(part);
     }
-    let sideways = !parts.is_empty() && parts.iter().all(|part| matches!(part.mark, Some(Mark::Dot | Mark::Comma(_) | Mark::Upright)));
+    let sideways =
+        !parts.is_empty() && parts.iter().all(|part| matches!(part.mark, Some(Mark::Dot | Mark::Comma(_) | Mark::Upright | Mark::Hook(_))));
     middles.retain(|(_, k)| *k == 1 || sideways);
-    Marks { parts, sideways, unheld, anew, middles }
+    if !sideways {
+        along.clear();
+    }
+    Marks { parts, sideways, unheld, anew, middles, along }
 }
 
 /// The places of the nodes of `d` scaled by `s`, with `shares` of the strokes kept. The strokes of `marks` stay around their middle, and
@@ -1221,7 +1334,7 @@ fn settle(
     let mut rows = Vec::new();
     // The pieces of the strokes that have white on both sides: their height follows from the whites.
     let between: BTreeSet<usize> = found.between.iter().flat_map(|(stroke, _)| [stroke.piece, stroke.other]).collect();
-    for r in &found.ribs {
+    for (_, r) in found.ribs.iter().enumerate().filter(|(k, _)| !marks.along.contains(k)) {
         let mut k = shares.upright * r.normal.x * r.normal.x + shares.level * r.normal.y * r.normal.y;
         let foot = is_serif(r.piece) || is_serif(r.other);
         if foot {
@@ -1308,6 +1421,23 @@ fn settle(
         let to = at(placed, i);
         rows.extend([row(vec![(2 * i, 1.0)], to.x, EDGE), row(vec![(2 * i + 1, 1.0)], to.y, EDGE)]);
     }
+    // The sides of a stroke with a hook go out as it gets heavier, and nothing else goes past them.
+    let sides = marks.sides(d, s.x, shares.upright);
+    for part in &marks.parts {
+        let Some(Mark::Hook(hook)) = part.mark else { continue };
+        for &i in &part.nodes {
+            let Some(&(left, right)) = sides.get(&i) else { continue };
+            let p = at(&d.points, i);
+            let (on_left, on_right) = ((p.x - part.bounds[0]).abs() < HOOK_EDGE, (p.x - part.bounds[2]).abs() < HOOK_EDGE);
+            if on_left || on_right {
+                rows.push(row(vec![(2 * i, 1.0)], if on_left { left } else { right }, EDGE));
+            }
+            // Where the stroke ends, it still does, also a little under the height of its hook.
+            if (if hook.left { on_left } else { on_right }) && hook.ends.into_iter().flatten().any(|y| (p.y - y).abs() < 0.5) {
+                rows.push(row(vec![(2 * i + 1, 1.0)], at(&plain, i).y, EDGE));
+            }
+        }
+    }
     for (k, (low, high)) in bounds.iter().enumerate() {
         for &i in d.on.iter().filter(|i| !marks.free(**i, k)) {
             let v = axis(at(&d.points, i), k);
@@ -1335,9 +1465,11 @@ fn settle(
             .filter_map(|&i: &usize| legs.get(i))
             .map(|(from, to, u, length)| row(across(from, to, *u), 0.6 * length, SHORT))
             .chain(outside.iter().filter_map(|&(i, k, high): &(usize, usize, bool)| {
-                let (low, top) = bounds.get(k)?;
-                let scale = if k == 0 { s.x } else { s.y };
-                Some(row(vec![(2 * i + k, 1.0)], scale * if high { *top } else { *low }, EDGE))
+                let (low, top) = match sides.get(&i).filter(|_| k == 0) {
+                    Some(sides) => *sides,
+                    None => bounds.get(k).map(|(low, top)| if k == 0 { (low * s.x, top * s.x) } else { (low * s.y, top * s.y) })?,
+                };
+                Some(row(vec![(2 * i + k, 1.0)], if high { top } else { low }, EDGE))
             }))
             .collect();
         x = shape.solve(rows.iter().chain(held_rows).chain(&kept)).ok_or_else(|| Error::Invalid("the strokes cannot be solved".into()))?;
@@ -1362,6 +1494,15 @@ fn settle(
                 if v > high * scale + 1.0 {
                     outside.insert((i, k, true));
                 }
+            }
+        }
+        for (&i, (left, right)) in &sides {
+            let v = at(&x, i).x;
+            if v < left - 1.0 {
+                outside.insert((i, 0, false));
+            }
+            if v > right + 1.0 {
+                outside.insert((i, 0, true));
             }
         }
         if before == (held.len(), short_legs.len(), outside.len()) {
@@ -2380,6 +2521,26 @@ mod tests {
                 let got = points.iter().fold(NO_BOX, |b, p| around(b, [p.x, p.y, p.x, p.y]));
                 assert!(got.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1.0), "{name}: {got:?}, not {wanted:?}");
             }
+        }
+    }
+
+    /// An l with a tail gets all of its weight: the stem around its middle, and a tail that is as thick as asked up to its cut end, which goes out
+    /// by less than the stem does.
+    #[test]
+    fn an_l_with_a_tail_gets_its_stroke() {
+        let l = "M60 700 L60 110 C60 40 100 0 160 0 C175 0 190 2 200 5 L192 82 C188 81 182 80 176 80 C152 80 140 92 140 120 L140 700 Z";
+        // The stem is 80 wide around 100, and the tail reaches .75 of that beyond it: its end goes out by 5 / 8 of what the stem does.
+        for (share, left, right, end) in [(1.5, 40.0, 160.0, 212.5), (0.4, 84.0, 116.0, 185.0)] {
+            let mut weight = scaling(1.0, 1.0);
+            (weight.shares.upright, weight.shares.level) = (share, share);
+            let kept = keep(&drawn(l), &weight).unwrap();
+            let p = &kept.points[0];
+            assert_eq!(kept.share, 1.0, "nothing is given up");
+            let far = p.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+            let (stem, cut) = ((p[0].x, p[p.len() - 1].x), (p[8] - p[7]).hypot());
+            assert!((stem.0 - left).abs() < 1.0 && (stem.1 - right).abs() < 1.0 && (far - end).abs() < 1.0, "{share}: {stem:?} {far}");
+            assert!((cut - share * 77.0).abs() < 8.0, "{share}: the tail ends {cut} thick");
+            assert!((kept.wider.0 - (60.0 - left)).abs() < 1.0 && (kept.wider.1 - (end - 200.0)).abs() < 1.0, "{:?}", kept.wider);
         }
     }
 

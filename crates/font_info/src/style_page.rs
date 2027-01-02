@@ -4,7 +4,7 @@ use egui::{Align, Align2, FontId, Layout, Rect, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, check, icon_button, pick, words, words_in};
 use glyphcraft_kit::engine::fontinfo::warnings::family_of;
 use glyphcraft_kit::engine::model::{Font, Instance, axes};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Now, Value, gap, json, size};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::blocks::{FamilyPlace, PositionLine, Spread, drawn_word, drawn_word_width, four_places, four_places_wide, warning};
 use glyphcraft_widgets::fields::{Combo, Num, SEVERAL};
@@ -129,11 +129,11 @@ impl Exports {
         for (axis, row) in Row::all(answer, "axes").into_iter().enumerate() {
             let Some(tag) = font.axes.get(axis).map(|axis| axis.tag.as_str()) else { continue };
             let place = |one: &Instance| one.location.design(&font.axes, axis);
-            let same = |mut values: Vec<f64>| {
-                values.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-                (values.len() == 1).then(|| values.first().copied()).flatten()
+            let now = row.now("value");
+            let ends = match now {
+                Now::One(one) => [one, None],
+                Now::Several(several) => [Some(several.least), Some(several.most)],
             };
-            let value = same(chosen.iter().map(|one| place(one)).collect());
             let mut dots: Vec<f64> = font.masters.iter().map(|master| master.location.design(&font.axes, axis)).collect();
             dots.retain(|value| value.is_finite());
             dots.sort_by(f64::total_cmp);
@@ -146,7 +146,7 @@ impl Exports {
                 .map(|(_, one)| place(one))
                 .filter(|value| value.is_finite() && !dots.iter().any(|dot| (dot - value).abs() < 1e-6))
                 .collect();
-            let all = dots.iter().chain(&ticks).copied().chain(value.filter(|value| value.is_finite()));
+            let all = dots.iter().chain(&ticks).copied().chain(ends.into_iter().flatten());
             let (low, high) = all.fold((f64::MAX, f64::MIN), |(low, high), value| (low.min(value), high.max(value)));
             let ink = Look::of(ui).text;
             let letter = |painter: &egui::Painter, place: Rect| {
@@ -172,20 +172,18 @@ impl Exports {
                         high,
                         dots: &dots,
                         ticks: &ticks,
-                        at: value,
+                        now,
                         letter: &letter,
                         spread: by_ratio.then_some(Spread { to: &to, back: &back }),
                     };
                     let dragged = line.show(ui, width);
-                    let typed = Num::shared("Internal", row.number("value")).show(ui, FIELD);
+                    let typed = Num::now("Internal", now).show(ui, FIELD);
                     if let Some(value) = dragged.or(typed) {
                         hand.run(cx, "font.instance.setAxisLocation", json!({"instances": of, "location": {tag: value}}));
                     }
-                    let mut seen = chosen.iter().filter(|one| is_static(one)).map(|one| rounded(external(font, axis, one)));
-                    let first = seen.next();
-                    let shared = seen.all(|value| Some(value) == first);
+                    let seen = chosen.iter().filter(|one| is_static(one)).map(|one| Some(rounded(external(font, axis, one))));
                     let stated = chosen.iter().any(|one| one.params.get(LOCATION).is_some());
-                    if let Some(number) = Num::shared("External", first.filter(|_| shared)).follows(!stated).entered(ui, FIELD) {
+                    if let Some(number) = Num::now("External", Now::of(seen)).follows(!stated).entered(ui, FIELD) {
                         set_external(cx, hand, of, axis, number);
                     }
                     if let Some(said) = off.get(axis).and_then(Option::as_ref) {
@@ -294,7 +292,9 @@ fn classes(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, f
             name_column(ui, "Weight Class");
             let now = if weight.is("mixed") { None } else { Some(weight.value().and_then(class_of).map_or_else(String::new, weight_words)) };
             let usual: Vec<String> = WEIGHTS.iter().map(|(class, _)| weight_words(u64::from(*class))).collect();
-            if let Some(typed) = Combo::new("Weight Class", now.as_deref(), &usual).gray("400 Regular").show(ui, MENU) {
+            if let Some(typed) =
+                Combo::new("Weight Class", now.as_deref(), &usual).gray("400 Regular").several(weight.now("value").several()).show(ui, MENU)
+            {
                 match weight_of(&typed) {
                     Some(class) => set("weightClass", json!(class)),
                     None => hand.say("The Weight Class is a number from 1 to 1000, or a name such as Bold."),

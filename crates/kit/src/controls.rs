@@ -20,6 +20,7 @@ use egui::{Align, Align2, Context, FontId, Id, Layout, Rect, Response, Sense, Ui
 
 use crate::icons;
 use crate::look::{Look, gap, size};
+use crate::several::{self, Now};
 
 /// Whether what was typed and clicked is new. egui draws a frame again when a size changed, and a part is drawn unseen to
 /// measure it, with the same keys and clicks:
@@ -330,15 +331,16 @@ pub enum Slide {
 
 /// The number behind a slider.
 const SLIDER_NUMBER: f32 = 60.0;
+/// The most decimals it shows.
+const SLIDER_DECIMALS: usize = 2;
 
-/// A slider with its number behind it, for a row that has its name already. `None` as `value` shows an empty field: the things it
-/// stands for have different ones. While it is dragged it keeps its own value: `value`, read from the font, lags a frame behind the
-/// drag, and the slider would take that for a change from elsewhere and give the drag up. Only the slider is dragged: over the
-/// number there is the text cursor.
-pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
+/// A slider with its number behind it, for a row that has its name already. While it is dragged it keeps its own value: `now`, read
+/// from the font, lags a frame behind the drag, and the slider would take that for a change from elsewhere and give the drag up.
+/// Only the slider is dragged: over the number there is the text cursor.
+pub fn slider_in_row(ui: &mut Ui, label: &str, now: Now, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
     let id = ui.scope_id().with((label, "dragged"));
     let dragged = ui.data(|data| data.get_temp::<f64>(id));
-    let value_now = dragged.or(value);
+    let value_now = dragged.or(now.one());
     let (least, most) = (*range.start(), *range.end());
     let (value, number) = match value_now {
         Some(value) => (Mixed::Same(value), Mixed::Same(Some(value))),
@@ -354,7 +356,13 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
     let (_, stepped) = scrub::moved(ui, by_arrow, steps);
     let typed = if mixed {
         let field = TextField::new(label.to_owned(), Bind::given(String::new())).enabled(enabled).sizing(Sizing::FillWidth);
-        let out = wide(ui, SLIDER_NUMBER, |ui| field.placeholder("\u{2014}".to_owned()).id_salt((label, "number")).show(ui));
+        let field = match now.several() {
+            Some(several) => field
+                .placeholder(several::in_field(ui, several, SLIDER_DECIMALS, "", SLIDER_NUMBER - 2.0 * field::INSET))
+                .tooltip(several::hint(label, several, several::EXACT, "")),
+            None => field,
+        };
+        let out = wide(ui, SLIDER_NUMBER, |ui| field.id_salt((label, "number")).show(ui));
         if enabled {
             field::kept(ui, &out.response, Holds::Number);
         }
@@ -367,7 +375,7 @@ pub fn slider_in_row(ui: &mut Ui, label: &str, value: Option<f64>, range: std::o
             wheel_over(ui, frame, |ui| {
                 roomy(ui, label, enabled, |ui| {
                     let field = NumberField::new(label.to_owned(), Bind::given(number.clone())).range(range.clone()).enabled(enabled);
-                    let field = field.sizing(Sizing::FillWidth).label_scrub_only().display_max_decimals(2);
+                    let field = field.sizing(Sizing::FillWidth).label_scrub_only().display_max_decimals(SLIDER_DECIMALS);
                     let out = field.id_salt((label, "number")).show(ui);
                     given_by(ui, out.edit.response.id, "", &out.edit.events.committed());
                     entered = out.edit.events.committed().copied().flatten().or(entered);

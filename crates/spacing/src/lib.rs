@@ -135,7 +135,7 @@ pub use eval::{
 };
 pub use glyphcraft_model::link::{self, LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
 pub use keys::{Body, Entry, Key, KeyError, KeyErrorKind, Op, Operation, Scope, parse_field, parse_stored};
-pub use measure::{glyph_metric, glyph_sidebearings_at_height, metric, outline_sidebearings, sidebearings_at_height};
+pub use measure::{glyph_metric, glyph_metrics, glyph_sidebearings_at_height, metric, outline_sidebearings, sidebearings_at_height};
 pub use sync::{
     Finding, Problem, Slot, SyncCache, in_sync_with, scan, scan_glyph, scan_glyph_with, scan_with, update_batches_with, update_order,
     update_order_with,

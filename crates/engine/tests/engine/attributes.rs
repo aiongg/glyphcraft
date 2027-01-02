@@ -279,7 +279,7 @@ fn attributes_describe_gives_the_shared_fill_and_marks_a_differing_stroke_mixed(
     let out = s.query("attributes.describe", &t).unwrap();
     assert_eq!(out["shapes"], json!([0, 1]));
     assert_eq!(out["shared"]["fill"], "#FF0000FF");
-    assert_eq!(out["shared"]["strokeWidth"], json!({"mixed": true}));
+    assert_eq!(out["shared"]["strokeWidth"], json!({"mixed": true, "range": {"least": 20.0, "most": 20.0, "none": true}}));
     assert_eq!(out["shared"]["strokeAlignment"], "center");
     assert_eq!(out["anyGradient"], false);
     let one = s.query("attributes.describe", &json!({"glyph": "A", "layer": "color", "shapes": [1]})).unwrap();

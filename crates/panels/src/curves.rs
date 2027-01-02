@@ -10,9 +10,9 @@ use egui::{Align, Color32, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, 
 use glyphcraft_kit::controls::{fresh, icon_button};
 use glyphcraft_kit::engine::cmd::fit_curve::{DEFAULT_RANGE, font_range};
 use glyphcraft_kit::engine::model::{Font, Path, Shape};
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size, state};
+use glyphcraft_kit::{Cx, Look, Now, Part, Ui, Value, gap, json, size, state};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::fields::{Line, Num};
+use glyphcraft_widgets::fields::Num;
 
 use crate::target::{side, with};
 use rows::{Rows, Track};
@@ -148,38 +148,20 @@ fn percents(answer: &Value) -> Vec<[f64; 2]> {
     segments.iter().filter_map(|segment| Some([segment["percents"][0].as_f64()?, segment["percents"][1].as_f64()?])).collect()
 }
 
-/// The shortest and the longest handle of one side, in whole percent.
-fn ends(percents: &[[f64; 2]], which: usize) -> Option<(f64, f64)> {
-    let all = || percents.iter().filter_map(|pair| pair.get(which).copied());
-    Some((all().reduce(f64::min)?.round(), all().reduce(f64::max)?.round()))
-}
-
-/// What was typed into a field of several percentages, as one number.
-fn typed(words: &str) -> Option<f64> {
-    let number = words.trim().trim_end_matches('%').trim().replace(',', ".");
-    number.parse::<f64>().ok().filter(|number| number.is_finite())
-}
-
-/// The field for the first or the second handle of every selected curve: a number, or the shortest and the longest where they
-/// differ. `lit`: a line of it is being dragged.
+/// The field for the first or the second handle of every selected curve, in whole percent. `lit`: a line of it is being dragged.
 #[allow(clippy::too_many_arguments)]
 fn handle_field(ui: &mut Ui, cx: &Cx<'_>, target: Option<&Value>, percents: &[[f64; 2]], which: usize, of: &str, width: f32, lit: bool) {
     let name = if which == 0 { "First Handle" } else { "Second Handle" };
     let Some((handle, icon, _)) = SIGNS.get(which).copied() else { return };
     let place = Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - size::control() / 2.0), vec2(width, size::control()));
-    let ends = ends(percents, which);
-    // The grid can part handles that are dragged together: the field stays the same one until the button is let go.
-    let entered = match ends {
-        Some((low, high)) if low != high && !Num::dragged(ui, name) => {
-            let words = format!("{low}–{high} %");
-            let entered = Line::new(name, Some(&words)).icon(icon).of(of).show(ui, width);
-            entered.filter(|entered| *entered != words).as_deref().and_then(typed)
-        }
-        _ => {
-            let field = Num::maybe(name, ends.map(|ends| ends.0)).icon(icon).between(1.0, 100.0);
-            field.decimals(0).unit("%").enabled(ends.is_some()).of(of).show(ui, width)
-        }
+    let now = Now::of(percents.iter().filter_map(|pair| pair.get(which)).map(|percent| Some(percent.round())));
+    // The grid can part handles that are dragged together: the field keeps one number until the button is let go.
+    let now = match now {
+        Now::Several(several) if Num::dragged(ui, name) => Now::One(Some(several.least)),
+        now => now,
     };
+    let field = Num::now(name, now).icon(icon).between(1.0, 100.0).decimals(0).unit("%");
+    let entered = field.enabled(now != Now::One(None)).of(of).show(ui, width);
     if lit {
         ui.painter().rect_stroke(place, size::RADIUS, Stroke::new(1.0, Look::of(ui).hold), StrokeKind::Inside);
     }

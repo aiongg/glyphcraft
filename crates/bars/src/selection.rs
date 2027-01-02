@@ -11,7 +11,7 @@ use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::scrub;
-use glyphcraft_kit::{Cx, NoteKind, Part, RowDef, RowState, Tool, Ui, Value, json, plain, size};
+use glyphcraft_kit::{Cx, NoteKind, Now, Part, RowDef, RowState, Tool, Ui, Value, json, plain, size};
 use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
 use glyphcraft_widgets::fields::{Line, Num, above_zero, not_zero};
 use glyphcraft_widgets::handle::Handle;
@@ -65,7 +65,7 @@ use Field::{
     Nothing, Slant, Stays, Subtract, UnlinkAllNodes, Upright, W, X, Y,
 };
 
-const PLACE: &Group<Field> = &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::two(79.0, W, H), Column::tall(24.0, Lock)];
+const PLACE: &Group<Field> = &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::two(82.0, W, H), Column::tall(24.0, Lock)];
 const TURN: &Group<Field> = &[Column::two(75.0, Angle, Slant)];
 const FLIP: &Group<Field> = &[Column::two(24.0, FlipH, FlipV)];
 const ALIGN: &Group<Field> = &[Column::two(82.0, Across, Upright)];
@@ -74,7 +74,7 @@ const NAMED: [&Group<Field>; 5] = [PLACE, TURN, FLIP, ALIGN, &[Column::two(140.0
 
 /// The same for anchors alone, with the switch All Masters after their place.
 const ANCHOR_PLACE: &Group<Field> =
-    &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::tall(24.0, Every), Column::two(79.0, W, H), Column::tall(24.0, Lock)];
+    &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::tall(24.0, Every), Column::two(82.0, W, H), Column::tall(24.0, Lock)];
 const ANCHOR: [&Group<Field>; 5] = [ANCHOR_PLACE, TURN, FLIP, ALIGN, &[Column::two(140.0, Name, Nothing)]];
 const ANCHORS: [&Group<Field>; 4] = [ANCHOR_PLACE, TURN, FLIP, ALIGN];
 
@@ -499,7 +499,8 @@ impl Shown<'_> {
         }
         if let Kind::Components(shapes) = &self.kind {
             let now = self.component.get(scale).and_then(Value::as_f64);
-            let entered = self.number(ui, Num::maybe(name, now).sign(short), "%", self.editable());
+            let shown = Now::told(now, &self.component["ranges"][scale]);
+            let entered = self.number(ui, Num::now(name, shown).sign(short), "%", self.editable());
             if let Some(new) = not_zero(self.cx, name, entered) {
                 let mut more = json!({ "components": shapes, scale: new });
                 let other = if scale == "scaleX" { "scaleY" } else { "scaleX" };
@@ -531,8 +532,8 @@ impl Shown<'_> {
             return;
         }
         if let Kind::Components(shapes) = &self.kind {
-            let now = self.component.get(key).and_then(Value::as_f64);
-            if let Some(new) = self.number(ui, Num::maybe(name, now).icon(icon), "°", self.editable()) {
+            let now = Now::told(self.component.get(key).and_then(Value::as_f64), &self.component["ranges"][key]);
+            if let Some(new) = self.number(ui, Num::now(name, now).icon(icon), "°", self.editable()) {
                 self.own("component.setTransform", json!({ "components": shapes, key: new }));
             }
             return;

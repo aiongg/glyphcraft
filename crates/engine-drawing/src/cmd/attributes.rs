@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashSet};
 use glyphcraft_color::Rgba;
 use glyphcraft_color::paint::takes_paint;
 use glyphcraft_color::palette::{self, FOREGROUND_INDEX};
-use glyphcraft_geom::{Point, Rect, Shape as _};
+use glyphcraft_geom::{Point, Rect, Several, Shape as _};
 use glyphcraft_model::plist::{Str, Value as Plist};
 use glyphcraft_model::{
     Color, ColorStop, Dimension, Extend, Family, Font, Gradient, GradientKind, Layer, MAX_GRADIENT_STOPS, Path, Shadow, Shape, ShapeAttrs,
@@ -192,7 +192,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Attributes",
             [],
             None,
-            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (paths and components; default: every shape that takes a color)} what the paths share: → {glyph, layer, shapes, shared: {fill, strokeWidth, strokeAlignment, strokeColor, gradient, gradientType, gradientStops, strokeTransparent, fillTransparent, shadow, innerShadow, patternImage} (each the value every path has, or {mixed: true} when they differ; colors as the attribute commands report them: \"#RRGGBBAA\", or {palette, alpha, resolved?} with `resolved` the hex palette 0 gives), anyGradient: whether some path has a gradient, attributes: [one entry per path as the attribute commands report it]}",
+            "{glyph: name, layer: id (a full-color layer), side?, shapes?: [index] (paths and components; default: every shape that takes a color)} what the paths share: → {glyph, layer, shapes, shared: {fill, strokeWidth, strokeAlignment, strokeColor, gradient, gradientType, gradientStops, strokeTransparent, fillTransparent, shadow, innerShadow, patternImage} (each the value every path has, or {mixed: true, range?: {least, most, none?: true (some have no number)}} when they differ, with the smallest and the largest of numbers; colors as the attribute commands report them: \"#RRGGBBAA\", or {palette, alpha, resolved?} with `resolved` the hex palette 0 gives), anyGradient: whether some path has a gradient, attributes: [one entry per path as the attribute commands report it]}",
             has_doc,
             describe_paths
         ),
@@ -1241,13 +1241,16 @@ fn at(v: &Value, keys: &[&str]) -> Value {
     keys.iter().try_fold(v, |v, k| v.get(*k)).cloned().unwrap_or(Value::Null)
 }
 
-/// What the paths share, field by field: the value when every path has it, `{"mixed": true}` when they differ.
+/// What the paths share, field by field: the value when every path has it, `{"mixed": true}` when they differ, with the range of numbers.
 fn shared(paths: &[Value]) -> Value {
     let field = |get: &dyn Fn(&Value) -> Value| {
         let mut values = paths.iter().map(get);
         match values.next() {
             Some(first) if values.all(|v| v == first) => first,
-            Some(_) => json!({"mixed": true}),
+            Some(_) => match Several::of(paths.iter().map(get).map(|v| v.as_f64())) {
+                Some(range) => json!({"mixed": true, "range": range}),
+                None => json!({"mixed": true}),
+            },
             None => Value::Null,
         }
     };

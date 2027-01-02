@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::{check, icon_button, words};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap};
 use glyphcraft_kit::engine::model::corner::is_corner;
-use glyphcraft_kit::{Cx, Look, Ui, Value, json, size};
+use glyphcraft_kit::{Cx, Look, Now, Ui, Value, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::acting::run_in_masters;
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
@@ -109,7 +109,9 @@ fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, brush: &Value) {
         }
         if repeat == Some(true) {
             ui.add_space((ui.available_width() - NUMBER).max(0.0));
-            if let Some(copies) = Num::shared("Copies", brush["copies"].as_f64()).decimals(0).tip("Copies").show(ui, NUMBER) {
+            if let Some(copies) =
+                Num::now("Copies", Now::told(brush["copies"].as_f64(), &brush["ranges"]["copies"])).decimals(0).tip("Copies").show(ui, NUMBER)
+            {
                 set(true, Some(copies));
             }
         }
@@ -132,8 +134,8 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
         let width = ((ui.available_width() - flips - 2.0 * GAP) / 2.0).min(NUMBER);
         for (at, label, key) in [(0, "Width", "scaleX"), (1, "Height", "scaleY")] {
             // With *Fit to Stem* on the stem gives the width.
-            let field =
-                Num::shared(label, part["scale"][at].as_f64()).decimals(0).unit("%").by_unit().tip(label).enabled(at == 1 || fit != Some(true));
+            let now = Now::told(part["scale"][at].as_f64(), &part["ranges"][key]);
+            let field = Num::now(label, now).decimals(0).unit("%").by_unit().tip(label).enabled(at == 1 || fit != Some(true));
             if let Some(value) = not_zero(cx, label, field.show(ui, width)) {
                 set(kind.scale, key, json!(value.clamp(-10_000.0, 10_000.0)));
             }
@@ -162,7 +164,8 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
         }
         ui.add_space((ui.available_width() - NUMBER - size::ICON - GAP).max(0.0));
         let sign = sign(ui, "from-left", "Place", size::ICON);
-        let field = Num::shared("Place", part["place"].as_f64()).held(sign).tip("Out of the stem, or into it below 0");
+        let field =
+            Num::now("Place", Now::told(part["place"].as_f64(), &part["ranges"]["place"])).held(sign).tip("Out of the stem, or into it below 0");
         if let Some(place) = field.show(ui, NUMBER) {
             set("capComponent.setPlace", "place", json!(place.clamp(-10_000.0, 10_000.0)));
         }

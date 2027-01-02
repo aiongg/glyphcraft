@@ -138,8 +138,8 @@ Panel `fontInfo.masters`.
 - Minus button at the bottom-left deletes the selected masters (`font.master.remove`).
 - Dragging reorders (`font.master.reorder`). The first master supplies glyph-level hinting
   information unless `Get Hints From Master` says otherwise (`fontInfo.masters.firstMasterHints`).
-- Several masters can be selected and edited together; fields that differ show a gray
-  "Multiple Values" placeholder (`fontInfo.masters.multipleValues`). Headless: pass several ids to
+- Several masters can be selected and edited together; number fields that differ show the
+  smallest and the largest in gray, `(480–620)`, others a gray "Multiple Values" placeholder (`fontInfo.masters.multipleValues`). Headless: pass several ids to
   `font.master.set`.
 
 ### General
@@ -198,7 +198,7 @@ Feature code inserts them through number value tokens and the value interpolates
 `font.numbers.add` without a name, which picks `value` (`value1`, `value2`… while taken). Each row
 has a name field (`font.numbers.rename`, which refuses a taken or invalid name and leaves tokens
 using the old name as they are), a value field that runs `font.master.setNumber` on every selected
-master and shows "Multiple Values" when their values differ, and a minus (`font.numbers.remove`).
+master and shows the smallest and the largest, `(80–120)`, when their values differ, and a minus (`font.numbers.remove`).
 
 ## Exports tab
 

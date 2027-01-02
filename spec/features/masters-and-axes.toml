@@ -46,7 +46,7 @@ details = [
   "The name is only for you. The exported fonts take their names from the instances.",
   "Each master has its own heights, stems and kerning. The icon is a small `n` or one of your glyphs.",
   "Drag to reorder. ⌘1, ⌘2 and the master buttons follow.",
-  "Several selected: fields that differ show *Multiple Values*. What you type counts for all of them.",
+  "Several selected: number fields that differ show the smallest and the largest, `(480–620)`, others *Multiple Values*. What you type counts for all of them.",
   "− removes a master with its drawings and kerning. ⌘Z brings it back. The last one can’t be removed.",
 ]
 # Left out: master colors and canvas colors per master, the *Add Masters…* sheet, the new-master default name; changing the numbers of many masters by a table or a factor

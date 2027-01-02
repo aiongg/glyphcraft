@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::color::paint::{colr_glyph_target, inherits_color, sh
 use glyphcraft_kit::engine::color::palette;
 use glyphcraft_kit::engine::model::{Font, Layer, Shape};
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Look, Tool, Value, gap, icons, json, size};
+use glyphcraft_kit::{Ask, Cx, Look, Now, Tool, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Picker, Rgba, hex, paint_swatch, parse};
 use glyphcraft_widgets::fields::Num;
@@ -628,8 +628,9 @@ impl Front {
                 && let Some((on, told)) = selection.filter(|(on, _)| !on.paths.is_empty())
             {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let width = told.shared["strokeWidth"].as_f64().or(Some(0.0).filter(|_| told.thin()));
-                    if let Some(width) = Num::shared("Stroke Width", width).icon("stroke-width").between(0.0, 10_000.0).show(ui, WIDTH) {
+                    let width = &told.shared["strokeWidth"];
+                    let now = Now::told(width.as_f64().or(Some(0.0).filter(|_| told.thin())), &width["range"]);
+                    if let Some(width) = Num::now("Stroke Width", now).icon("stroke-width").between(0.0, 10_000.0).show(ui, WIDTH) {
                         cx.run("attributes.setStrokeWidth", on.on_paths(json!({"width": width.clamp(0.0, 10_000.0)})));
                     }
                 });

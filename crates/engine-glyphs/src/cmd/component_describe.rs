@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_components::describe::{self, SmartModel};
+use glyphcraft_geom::Several;
 use glyphcraft_model::{LayerSide, MAX_LAYER_HINTS, Shape, attach, kept_outline};
 use serde_json::{Value, json};
 
@@ -19,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Components",
             [],
             None,
-            "{glyph: name, layer?: id, shapes?: [indices] (default: every shape of the layer; shapes that are not components are skipped), side?: \"foreground\" | \"background\"} the component part of the Info box for the listed components of the foreground: a field holds the value they all share and is null where they differ → {glyph, layer, component: null (no component listed) | {glyph, layer, components: [indices], base, x, y, scaleX, scaleY (percent), slant, rotation (degrees; null also for a matrix with slant), xFree, yFree (X, Y can be edited on at least one: not when aligned automatically, only Y when aligned horizontally, neither when locked), editable (scale, slant and rotation on at least one), smart: [indices of components of smart glyphs], anchors: [names all of them can attach to], anchor, scaleStrokes (percent; how much of the scale strokes take)}}",
+            "{glyph: name, layer?: id, shapes?: [indices] (default: every shape of the layer; shapes that are not components are skipped), side?: \"foreground\" | \"background\"} the component part of the Info box for the listed components of the foreground: a field holds the value they all share and is null where they differ; `ranges` has the smallest and the largest of the numbers that differ → {glyph, layer, component: null (no component listed) | {glyph, layer, components: [indices], base, x, y, scaleX, scaleY (percent), slant, rotation (degrees; null also for a matrix with slant), xFree, yFree (X, Y can be edited on at least one: not when aligned automatically, only Y when aligned horizontally, neither when locked), editable (scale, slant and rotation on at least one), smart: [indices of components of smart glyphs], anchors: [names all of them can attach to], anchor, scaleStrokes (percent; how much of the scale strokes take), ranges: {x|y|scaleX|scaleY|slant|rotation|scaleStrokes: {least, most, none?: true (some have no number)}}}}",
             has_doc,
             describe_components
         )
@@ -29,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Corner, Cap and Segment Components",
             [],
             None,
-            "{glyph: name, layer?: id, hints?: [hint indices], points?: [[shape, node]]} the corner, cap, segment component and brush parts of the Info box: for each kind, the listed hints of that kind, else those on the listed nodes (a cap on either of its two nodes, a segment component or brush whose segment ends at the node); with neither list, every attachment of the foreground. A field holds the value they all share and is null where they differ → {glyph, layer, corner: null | {glyph, layer, corners: [hint indices], name, scale: [x, y] (percent), mode: \"left\" | \"both\" | \"right\" | \"none\" | null, exists (every glyph exists)}, cap: null | {glyph, layer, caps, name, scale, mode, fit, exists, place (units out of the stem, negative into it)}, segment: null | {glyph, layer, hints, name, exists, brush: false}, brush: null | {glyph, layer, hints, name, exists, brush: true, repeat: bool (false: stretched over its segment), copies (null when stretched)}}",
+            "{glyph: name, layer?: id, hints?: [hint indices], points?: [[shape, node]]} the corner, cap, segment component and brush parts of the Info box: for each kind, the listed hints of that kind, else those on the listed nodes (a cap on either of its two nodes, a segment component or brush whose segment ends at the node); with neither list, every attachment of the foreground. A field holds the value they all share and is null where they differ; `ranges` has the smallest and the largest of the numbers that differ → {glyph, layer, corner: null | {glyph, layer, corners: [hint indices], name, scale: [x, y] (percent), mode: \"left\" | \"both\" | \"right\" | \"none\" | null, exists (every glyph exists), ranges: {scaleX|scaleY: {least, most}}}, cap: null | {glyph, layer, caps, name, scale, mode, fit, exists, place (units out of the stem, negative into it), ranges: {scaleX|scaleY|place: {least, most}}}, segment: null | {glyph, layer, hints, name, exists, brush: false}, brush: null | {glyph, layer, hints, name, exists, brush: true, repeat: bool (false: stretched over its segment), copies (null when stretched), ranges: {copies: {least, most, none?: true (some have no number)}}}}",
             has_doc,
             describe_attachments
         )
@@ -39,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Smart Components",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", shapes?: [indices] (default: every shape of the side)} the Smart Component controls for the listed smart components: one row per property, by name in order of first appearance, with the value they share (null where they differ); the smart handles (foreground only, at most 64 components, none on a locked component; a property has one when the anchor of its exact name moves between the range's ends); and, when `shapes` names exactly one smart component of the foreground, the Width and Height properties with the component's extent at each end → {glyph, layer, background, components: [indices], rows: [{name, min, max, toggle, value, components}], handles: [{shape, property, at: {x, y}, atMin, atMax, min, max}], sizes: [{shape, width: null | {property, min, max, sizeAtMin, sizeAtMax}, height}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", shapes?: [indices] (default: every shape of the side)} the Smart Component controls for the listed smart components: one row per property, by name in order of first appearance, with the value they share (null where they differ); the smart handles (foreground only, at most 64 components, none on a locked component; a property has one when the anchor of its exact name moves between the range's ends); and, when `shapes` names exactly one smart component of the foreground, the Width and Height properties with the component's extent at each end → {glyph, layer, background, components: [indices], rows: [{name, min, max, toggle, value, range? ({least, most}, where the values differ), components}], handles: [{shape, property, at: {x, y}, atMin, atMax, min, max}], sizes: [{shape, width: null | {property, min, max, sizeAtMin, sizeAtMax}, height}]}",
             has_doc,
             describe_smart
         )
@@ -110,12 +111,25 @@ fn describe_components(s: &mut Session, v: &Value) -> Result<Value> {
         let mut shares = chosen().map(|c| super::component::shown_share(font, c));
         let first = shares.next();
         fields.insert("scaleStrokes".into(), json!(first.filter(|first| shares.all(|share| share == *first))));
+        add_range(fields, "scaleStrokes", chosen().map(|c| Some(super::component::shown_share(font, c))));
         fields.insert("scaleStrokesStated".into(), json!(chosen().any(|c| c.stated_scale_strokes().is_some())));
         // Where a drawing would cross itself, its strokes follow the scale by more than stated: the largest such share.
         let got = chosen().filter_map(|c| kept_outline::share_got(font, c, &r.layer.master)).reduce(f64::max);
         fields.insert("scaleStrokesGot".into(), json!(got.map(f64::round)));
     }
     Ok(json!({"glyph": r.glyph.name, "layer": r.layer.id, "component": b}))
+}
+
+/// The ranges of an answer by the names of their fields; a field whose numbers don't differ has none.
+pub(super) fn told_ranges<const N: usize>(ranges: [(&str, Option<Several>); N]) -> Value {
+    ranges.into_iter().filter_map(|(name, range)| Some((name.to_owned(), json!(range?)))).collect::<serde_json::Map<_, _>>().into()
+}
+
+/// Adds the range of one more field to an answer that has some.
+fn add_range(fields: &mut serde_json::Map<String, Value>, name: &str, numbers: impl Iterator<Item = Option<f64>>) {
+    if let (Some(range), Some(ranges)) = (Several::differing(numbers), fields.entry("ranges").or_insert_with(|| json!({})).as_object_mut()) {
+        ranges.insert(name.into(), json!(range));
+    }
 }
 
 /// What `read` gives for every one of `list`; `None` where they differ.
@@ -139,19 +153,24 @@ fn describe_attachments(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let (glyph, layer, points) = (&r.glyph.name, r.layer, &t.points);
     let cap = describe::cap_box(font, glyph, layer, &hints, points);
-    let place = cap.as_ref().and_then(|b| shared(&b.caps, |i| Some(attach::cap_hint(layer.info.hints.get(i)?).ok()??.place)));
+    let place_of = |i: usize| Some(attach::cap_hint(layer.info.hints.get(i)?).ok()??.place);
+    let caps = cap.as_ref().map(|b| b.caps.clone()).unwrap_or_default();
+    let place = shared(&caps, place_of);
     let mut cap = to_json(&p, cap)?;
     if let Some(fields) = cap.as_object_mut() {
+        add_range(fields, "place", caps.iter().map(|i| place_of(*i)));
         fields.insert("place".into(), json!(place));
     }
     let brush = describe::segment_box(font, glyph, layer, &hints, points, true);
     let read = |i: usize| Some(attach::segment_hint(layer.info.hints.get(i)?).ok()??.copies);
     let copies = brush.as_ref().and_then(|b| shared(&b.hints, read)).flatten();
     let repeat = brush.as_ref().and_then(|b| shared(&b.hints, |i| Some(read(i)?.is_some())));
+    let brushes = brush.as_ref().map(|b| b.hints.clone()).unwrap_or_default();
     let mut brush = to_json(&p, brush)?;
     if let Some(fields) = brush.as_object_mut() {
         fields.insert("repeat".into(), json!(repeat));
         fields.insert("copies".into(), json!(copies));
+        add_range(fields, "copies", brushes.iter().map(|i| read(*i).flatten().map(|copies| copies as f64)));
     }
     Ok(json!({
         "glyph": glyph,

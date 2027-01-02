@@ -245,7 +245,7 @@ details = [
   "Small pictures give eight steps from 56% to 75%, on a Mac also ⌃⌥1 to ⌃⌥8.",
   "Other ends for the steps: *Font Info* › *+* › *Fit Curve Panel Settings*.",
   "The balance button makes unequal handles equal.",
-  "Several curves: *Multiple Values* until you type or drag.",
+  "Several curves: the smallest and the largest, `(40–60%)`, until you type or drag.",
   "No number for an S-shaped curve or one with parallel handles.",
 ]
 open = [

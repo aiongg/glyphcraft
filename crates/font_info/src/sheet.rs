@@ -14,7 +14,7 @@ use glyphcraft_kit::controls::{check, clip_free, fresh, icon_button, no_cut, pic
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::beside::About;
 use glyphcraft_kit::message::sign_at;
-use glyphcraft_kit::{Cx, Look, Stand, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Now, Stand, Value, gap, json, size};
 use glyphcraft_widgets::fields::{Cursor, Line, Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form::{LABEL, note, row, tall_row, warn};
@@ -194,6 +194,12 @@ impl<'a> Row<'a> {
 
     pub fn number(self, key: &str) -> Option<f64> {
         self.0.get(key).and_then(Value::as_f64)
+    }
+
+    /// The number under `key` that all things of the row have, or how far apart theirs are.
+    pub fn now(self, key: &str) -> Now {
+        let range = self.0.get("ranges").map_or(&self.0["range"], |ranges| &ranges[key]);
+        Now::told(self.number(key), range)
     }
 
     pub fn occurrence(self) -> u64 {
@@ -818,7 +824,12 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
             .unwrap_or_default(),
         "number" => {
             let number = shown.and_then(as_number);
-            let field = if shown.is_some() { Num::new(name, number.unwrap_or(0.0)) } else { Num::shared(name, None) };
+            let field = match (shown, entry.now("value")) {
+                (Some(_), _) => Num::new(name, number.unwrap_or(0.0)),
+                (None, now @ Now::Several(_)) => Num::now(name, now),
+                // Texts among them are no numbers.
+                (None, Now::One(_)) => Num::shared(name, None),
+            };
             field.show(ui, width.min(110.0)).map(|number| set(json!(number))).unwrap_or_default()
         }
         kind @ ("menu" | "master" | "axis") => {

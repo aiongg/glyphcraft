@@ -6,7 +6,7 @@ use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::node_width::{MAX_ANGLE, MAX_RATE, MIN_RATE};
 use glyphcraft_kit::engine::model::width_points::{self, WidthPoint};
-use glyphcraft_kit::{Cx, Ui, Value, json, size};
+use glyphcraft_kit::{Cx, Now, Ui, Value, json, size};
 use glyphcraft_widgets::fields::Num;
 
 use super::path::{path, sides};
@@ -39,14 +39,14 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
     };
     let [left, right] = chosen.point.sides;
     let id = Id::new(("width point sides", chosen.glyph, chosen.place));
-    width(ui, id, [Some(left), Some(right)], &set, |ui| {
+    width(ui, id, [left, right].map(|side| Now::One(Some(side))), &set, |ui| {
         ui.add_space((ui.available_width() - size::control()).max(0.0));
         if icon_button(ui, "trash", "Remove Width Point", true) {
             run("path.removePenPoints", json!({"widthPoints": [[shape, node, index]]}));
         }
     });
-    row(ui, "angle", "Angle", |ui| {
-        angle(ui, Some(chosen.point.pen.angle), &set);
+    row(ui, "angle", "Angle Here", |ui| {
+        angle(ui, "Angle Here", Now::One(Some(chosen.point.pen.angle)), &set);
         // The share of the path's length before the point.
         let along = path(&chosen.layer.shapes, shape).and_then(|path| width_points::along(&path.resolved(), node, chosen.point.at));
         let place = sign(ui, "arrows-across", "Place on the Path", sign_wide());
@@ -55,13 +55,13 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
             set(json!({"along": (new / 100.0).clamp(0.0, 1.0)}));
         }
     });
-    rates(ui, chosen.point.pen.rates.map(Some), &set);
+    rates(ui, chosen.point.pen.rates.map(|rate| Now::One(Some(rate))), &set);
 }
 
 /// The width with its chain, or the two sides while the chain is broken. It is broken from the start where they differ.
 /// `end` puts what stands at the end of the row.
-pub(super) fn width(ui: &mut Ui, id: Id, now: [Option<f64>; 2], set: &dyn Fn(Value), end: impl FnOnce(&mut Ui)) {
-    let [left, right] = now;
+pub(super) fn width(ui: &mut Ui, id: Id, now: [Now; 2], set: &dyn Fn(Value), end: impl FnOnce(&mut Ui)) {
+    let [left, right] = now.map(Now::one);
     let differ = !matches!((left, right), (Some(left), Some(right)) if (left - right).abs() < SAME);
     let open = differ || ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
     plain_row(ui, size::control(), |ui| {
@@ -71,7 +71,7 @@ pub(super) fn width(ui: &mut Ui, id: Id, now: [Option<f64>; 2], set: &dyn Fn(Val
             }
         } else {
             let place = sign(ui, "stroke-width", "Width", sign_wide());
-            let field = Num::shared("Width", left.zip(right).map(|(left, right)| left + right));
+            let field = Num::maybe("Width", left.zip(right).map(|(left, right)| left + right));
             if let Some(new) = field.held(place).between(0.0, f64::MAX).decimals(1).tip("Width").show(ui, NUMBER) {
                 let side = new.max(0.0) / 2.0;
                 set(json!({"left": side, "right": side}));
@@ -93,21 +93,21 @@ pub(super) fn width(ui: &mut Ui, id: Id, now: [Option<f64>; 2], set: &dyn Fn(Val
     });
 }
 
-/// The angle's field, after its icon.
-pub(super) fn angle(ui: &mut Ui, now: Option<f64>, set: &dyn Fn(Value)) {
-    let field = Num::shared("Angle", now).decimals(1).unit("°").between(-MAX_ANGLE, MAX_ANGLE).tip("Angle");
+/// The angle's field, after its icon. The nib's and that of a place on the path show together, so each has its own `name`.
+pub(super) fn angle(ui: &mut Ui, name: &str, now: Now, set: &dyn Fn(Value)) {
+    let field = Num::now(name, now).decimals(1).unit("°").between(-MAX_ANGLE, MAX_ANGLE).tip(name);
     if let Some(new) = field.show(ui, NUMBER) {
         set(json!({"angle": new.clamp(-MAX_ANGLE, MAX_ANGLE)}));
     }
 }
 
 /// How the width changes before and after.
-pub(super) fn rates(ui: &mut Ui, now: [Option<f64>; 2], set: &dyn Fn(Value)) {
+pub(super) fn rates(ui: &mut Ui, now: [Now; 2], set: &dyn Fn(Value)) {
     let fields = [("rate-before", "Rate Before", "rateBefore"), ("rate-after", "Rate After", "rateAfter")];
     plain_row(ui, size::control(), |ui| {
         for ((icon, name, key), value) in fields.into_iter().zip(now) {
             let place = sign(ui, icon, name, sign_wide());
-            let field = Num::shared(name, value).decimals(2).held(place).between(MIN_RATE, MAX_RATE).tip(name);
+            let field = Num::now(name, value).decimals(2).held(place).between(MIN_RATE, MAX_RATE).tip(name);
             if let Some(new) = field.show(ui, NUMBER) {
                 set(json!({ key: new.clamp(MIN_RATE, MAX_RATE) }));
             }

@@ -22,6 +22,7 @@ pub mod qu2cu;
 #[cfg(test)]
 mod reference_tests;
 pub mod segment;
+pub mod several;
 pub mod spiro;
 pub mod stop;
 pub mod svg_path;
@@ -36,6 +37,7 @@ pub use kurbo::{
 };
 pub use line_crossings::{LineCrossing, line_crossings};
 pub use segment::{Nearest, NodePoint, NodeType, Piece, Segment, bounds, grid_step, round_point, round_to_grid, segment_ending_at, segments};
+pub use several::Several;
 pub use svg_path::path_from_svg;
 
 /// Default tolerance, in font units, when a cubic curve is approximated by quadratic ones for
