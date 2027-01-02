@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use egui::{ColorImage, Context, Ui, ViewportId};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::guard::catch_panic_in;
+use glyphcraft_kit::engine::model::PageWork;
 use glyphcraft_kit::engine::page_work;
 use glyphcraft_scan::reading::{DOUBTFUL, Letter, Line, Place, Reading, Repair};
 use glyphcraft_scan::{Error, Kind, Picture, ink, page};
@@ -27,6 +28,8 @@ pub struct Sheet {
     pub sum: Arc<str>,
     /// The label the font has for the pages it was read with.
     pub set: Option<String>,
+    /// What the font had of the work on it then.
+    pub work: Option<Arc<PageWork>>,
     pub small: Arc<ColorImage>,
     pub lines: Arc<Vec<Line>>,
     /// Changes when the straight page is made again.
@@ -378,7 +381,7 @@ fn run(job: &Job, mut state: State, stop: &dyn Fn() -> bool) -> Result<Made, Str
                     let (name, small) = (source.name().into(), scanned.small);
                     let (source, unit, sum) = (Arc::new(source.clone()), scanned.unit, scanned.sum);
                     let set = kept.and_then(|page| page.set.clone());
-                    state.sheets.push(Sheet { id, name, source, unit, sum, set, small, lines: Arc::default(), drawn: version });
+                    state.sheets.push(Sheet { id, name, source, unit, sum, set, work: work.cloned(), small, lines: Arc::default(), drawn: version });
                     show = Some(id);
                 }
                 // An empty page of a book.

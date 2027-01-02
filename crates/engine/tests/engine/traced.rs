@@ -591,6 +591,46 @@ fn tracing_a_page_again_starts_from_what_was_done_on_it() {
     assert!(fresh["outlines"].get("all").is_none_or(|all| all.get("corners").is_none()) && fresh["outlines"].get("own").is_none(), "{fresh}");
 }
 
+/// If this breaks, the next Add on a page from before deletes what was chosen and drawn for the letters of a line that had no text, or an
+/// agent can't give that line its text without typing the whole page.
+#[test]
+fn what_was_done_in_a_line_without_text_stays_until_the_line_gets_one() {
+    let dir = temp_dir("traced-work").join("line-without-text");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = printed(&dir, 235);
+    let mut s = Session::with_document();
+    let e = s.execute("file.tracePages", &json!({"files": [&file]})).unwrap_err().to_string();
+    assert!(e.contains("no line of the pages has a text") && e.contains("\"line\":2"), "{e}");
+    run(&mut s, "file.tracePages", json!({"files": [&file], "text": "hund nud hun\nnudn hud dun", "drawings": 5}));
+    let was = traced_page(&mut s, "n")["work"].clone();
+    // As an earlier version left it: the second line has no text, and a letter in it has an outline of its own.
+    let in_second = |at: &&Value| at["y"].as_f64().unwrap() > 0.55;
+    let at = was["letters"].as_array().unwrap().iter().flat_map(|one| one["examples"].as_array().unwrap()).find(in_second).unwrap();
+    let name = was["letters"].as_array().unwrap().iter().find(|one| one["examples"].as_array().unwrap().contains(at)).unwrap()["name"].clone();
+    let mut old = was.clone();
+    old["lines"].as_array_mut().unwrap().truncate(1);
+    old["script"] = json!("latin");
+    old["outlines"]["own"] = json!([{"name": name, "example": at, "numbers": {"offset": 5.0}}]);
+    let drawing = json!({"name": "z", "outline": "M0 0L90 0L90 90Z"});
+    run(&mut s, "glyph.addTraced", json!({"drawings": [drawing], "pages": [{"file": &file, "page": 1, "work": &old}]}));
+    assert_eq!(traced_page(&mut s, "n")["work"], old);
+
+    let reply = run(&mut s, "file.tracePages", json!({"files": [&file]}));
+    assert_eq!(reply["pages"][0]["untyped"][0]["line"], 2, "{reply}");
+    let now = traced_page(&mut s, "n")["work"].clone();
+    assert_eq!((&now["letters"], &now["outlines"]["own"]), (&old["letters"], &old["outlines"]["own"]));
+
+    let before = s.font().unwrap().clone();
+    assert!(s.execute("file.tracePages", &json!({"files": [&file], "lines": [{"line": 3, "text": "nud"}]})).is_err());
+    assert_eq!(s.font().unwrap(), &before);
+    let reply = run(&mut s, "file.tracePages", json!({"files": [&file], "lines": [{"line": 2, "text": "nudn hud dun"}]}));
+    assert!(reply["pages"][0].get("untyped").is_none(), "{reply}");
+    let now = traced_page(&mut s, "n")["work"].clone();
+    assert_eq!((&now["letters"], &now["outlines"]["own"]), (&was["letters"], &old["outlines"]["own"]));
+    assert_eq!([0, 1].map(|line| &now["lines"][line]["typed"]), ["hund nud hun", "nudn hud dun"]);
+}
+
 /// If this breaks, tracing two pages again puts the alternates of a letter in the place of one another.
 #[test]
 fn examples_from_two_pages_keep_their_order_whichever_page_comes_first() {

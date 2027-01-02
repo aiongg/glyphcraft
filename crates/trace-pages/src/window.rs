@@ -166,7 +166,7 @@ impl TracePages {
         }
     }
 
-    /// The numbers the font has for the examples, also on pages that were read together with these and are not open.
+    /// What the font has for the letters that is not in the reading, also of pages that were read together with these and are not open.
     fn numbers(&self) -> Numbers {
         let mut numbers = self.picks.numbers(&self.state);
         let sheets = &self.state.sheets;
@@ -175,6 +175,11 @@ impl TracePages {
             let source = Source::of(page);
             if !sheets.iter().any(|sheet| sheet.source.is(&source)) {
                 numbers.elsewhere(&page.work);
+            }
+        }
+        for (scan, sheet) in sheets.iter().enumerate() {
+            if let Some(work) = &sheet.work {
+                numbers.leave(&self.state.reading, scan, work);
             }
         }
         numbers

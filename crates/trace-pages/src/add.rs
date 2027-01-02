@@ -26,7 +26,7 @@ fn adjustment(step: &Step) -> Value {
     }
 }
 
-/// `numbers` are those the font has for the examples.
+/// `numbers` has what the font has for the letters.
 pub fn params(state: &State, drawings: &Drawings, outlines: &Outlines, numbers: &Numbers, master: Option<&str>, x_height: f64) -> Value {
     let hand = state.reading.kind() == Kind::Handwriting;
     let joined = hand && drawn::joined(&state.reading);

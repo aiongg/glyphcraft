@@ -10,12 +10,12 @@
 //!
 //! A font holds places as shares of the scan, a reading holds them in its pixels.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use glyphcraft_geom::{Point, Rect};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{At, ChangeKind, Chosen, Font, LetterChange, LineWork, OutlineWork, PageWork, Pieces, Writing, metric, share};
+use glyphcraft_model::{At, ChangeKind, Chosen, Font, LetterChange, LineWork, OutlineWork, OwnOutline, PageWork, Pieces, Writing, metric, share};
 use glyphcraft_scan::drawn::Choice;
 use glyphcraft_scan::reading::{Before, Change, On, Place, Reading, Repair, Said, Side};
 use glyphcraft_scan::{Kind, ink, page};
@@ -42,12 +42,15 @@ pub fn other_kind(pages: &[String], kind: Kind) -> String {
     }
 }
 
-/// The place of each example among the glyphs of its letter, as the font has it. Pages that are not read this time can have some of them.
+/// What the font has of the letters and is not in the reading: the place of each example among the glyphs of its letter, some of them on
+/// pages that are not read this time, and what was done for letters in lines without a text.
 #[derive(Clone, Debug, Default)]
 pub struct Numbers {
     known: HashMap<String, Vec<(Place, u32)>>,
     /// The highest number on the pages that are not read.
     elsewhere: HashMap<String, u32>,
+    /// By the page.
+    left: HashMap<usize, PageWork>,
 }
 
 impl Numbers {
@@ -63,6 +66,14 @@ impl Numbers {
             let own = self.elsewhere.entry(one.name.clone()).or_default();
             *own = highest.max(*own);
         }
+    }
+
+    /// Counts in what the font has for letters of the page `scan` in lines that have no text, neither in `earlier`, the work it has on the
+    /// page, nor now: it stays as it was.
+    pub fn leave(&mut self, reading: &Reading, scan: usize, earlier: &PageWork) {
+        let left = untouched(reading, scan, earlier).unwrap_or_default();
+        self.elsewhere(&left);
+        self.left.insert(scan, left);
     }
 
     /// The numbers of `examples`, which stand in the order of the glyphs they become: those they had, as far as that order allows, and for
@@ -91,14 +102,53 @@ pub fn place(at: At, size: (u32, u32)) -> Point {
     Point::new(at.x * f64::from(size.0), at.y * f64::from(size.1))
 }
 
+/// Puts outlines in the order of the window, so that the file of a page differs only where the work does.
+pub fn in_order(all: &mut [OwnOutline]) {
+    let by = |own: &OwnOutline| own.example.map_or([f64::NEG_INFINITY; 2], |at| [at.x, at.y]);
+    all.sort_by(|a, b| {
+        let ([ax, ay], [bx, by]) = (by(a), by(b));
+        a.name.cmp(&b.name).then(ax.total_cmp(&bx)).then(ay.total_cmp(&by))
+    });
+}
+
+/// The letters and outlines of `earlier` whose lines nobody has given a text. An average and a letter without examples have no place: they
+/// stay while the page has such a line and no letter of their name.
+fn untouched(reading: &Reading, scan: usize, earlier: &PageWork) -> Option<PageWork> {
+    let (size, page) = reading.size(scan).zip(reading.page(scan)).filter(|_| kind_of(earlier) == reading.kind())?;
+    let lines = reading.lines(scan);
+    let line_at = |at: At| reading.line_at(scan, place(at, size));
+    let told: HashSet<usize> =
+        earlier.lines.iter().filter(|line| line.text().is_some()).filter_map(|line| line_at(At { x: line.x, y: line.y })).collect();
+    let is_free = |n: usize| !told.contains(&n) && lines.get(n).is_some_and(|line| line.typed.is_none());
+    let is_left = |at: At| {
+        let point = page.from_scan(place(at, size));
+        let line = line_at(at).filter(|n| is_free(*n)).and_then(|n| lines.get(n));
+        line.is_some_and(|line| !line.letters.iter().any(|letter| letter.bounds.contains(point)))
+    };
+    let examples = reading.examples();
+    let some_free = (0..lines.len()).any(is_free);
+    let stays = |name: &str| some_free && !examples.get(name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
+    let letter = |one: &Chosen| {
+        let (nth, examples): (Vec<u32>, Vec<At>) = one.in_order().filter(|(_, at)| is_left(*at)).unzip();
+        let stays = !examples.is_empty() || (one.examples.is_empty() && stays(&one.name));
+        stays.then(|| Chosen { name: one.name.clone(), average: one.average, examples, nth })
+    };
+    let own = earlier.outlines.own.iter().filter(|own| own.example.map_or_else(|| stays(&own.name), is_left));
+    Some(PageWork {
+        letters: earlier.letters.iter().filter_map(letter).collect(),
+        outlines: OutlineWork { own: own.cloned().collect(), ..OutlineWork::default() },
+        ..PageWork::default()
+    })
+}
+
 /// What somebody did on the page `scan`. `choices` are those of all letters, whatever page they are on; `outlines` belong to this page.
-/// `sum` is the checksum of its file, `numbers` are those the examples had. `None` when there is no such page. [`PageWork::check`] says whether the font can hold it.
+/// `sum` is the checksum of its file, `numbers` has what the font had before. `None` when there is no such page. [`PageWork::check`] says whether the font can hold it.
 pub fn of(
     reading: &Reading,
     scan: usize,
     sum: &str,
     (choices, numbers): (impl IntoIterator<Item = Choice>, &Numbers),
-    outlines: OutlineWork,
+    mut outlines: OutlineWork,
 ) -> Option<PageWork> {
     let size = reading.size(scan)?;
     let (page, ink) = reading.set_by_hand(scan)?;
@@ -114,21 +164,41 @@ pub fn of(
     // A text whose line is not found with these settings is kept for when it is.
     let unplaced = reading.unplaced(scan).into_iter().map(|said| says(said.at, said.text, said.joined.as_ref()));
     let examples = reading.examples();
-    let mut letters: BTreeMap<String, Chosen> = BTreeMap::new();
-    for choice in choices {
-        let is_here = examples.get(&choice.name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
-        // Of print, the average alone is what is taken at the start.
-        if !is_here || (print && choice.average && choice.examples.is_empty()) {
-            continue;
-        }
-        let here = choice.examples.iter().zip(numbers.of(&choice.name, &choice.examples)).filter(|(place, _)| place.0 == scan);
-        let own = here.filter_map(|(place, nth)| Some((kept(on_page.to_scan(lines.get(place.1)?.letters.get(place.2)?.bounds.center()), size), nth)));
-        let (examples, mut nth): (Vec<At>, Vec<u32>) = own.unzip();
+    let left = numbers.left.get(&scan);
+    let mut left_letters: BTreeMap<&str, &Chosen> = left.into_iter().flat_map(|left| &left.letters).map(|one| (one.name.as_str(), one)).collect();
+    let chosen = |name: &str, average: bool, mut examples: Vec<(u32, At)>| {
+        examples.sort_by_key(|(nth, _)| *nth);
+        let (mut nth, examples): (Vec<u32>, Vec<At>) = examples.into_iter().unzip();
         if nth.iter().copied().eq((1..).take(nth.len())) {
             nth.clear();
         }
-        letters.insert(choice.name.clone(), Chosen { examples, nth, average: choice.average, name: choice.name });
+        Chosen { name: name.to_owned(), average, examples, nth }
+    };
+    let mut letters: BTreeMap<String, Chosen> = BTreeMap::new();
+    for choice in choices {
+        let is_here = examples.get(&choice.name).is_some_and(|places| places.iter().any(|place| place.0 == scan));
+        if !is_here {
+            continue;
+        }
+        let others = left_letters.remove(choice.name.as_str());
+        // Of print, the average alone is what is taken at the start.
+        if print && choice.average && choice.examples.is_empty() && others.is_none() {
+            continue;
+        }
+        let here = choice.examples.iter().zip(numbers.of(&choice.name, &choice.examples)).filter(|(place, _)| place.0 == scan);
+        let own = here.filter_map(|(place, nth)| Some((nth, kept(on_page.to_scan(lines.get(place.1)?.letters.get(place.2)?.bounds.center()), size))));
+        let examples = own.chain(others.into_iter().flat_map(Chosen::in_order)).collect();
+        letters.insert(choice.name.clone(), chosen(&choice.name, choice.average, examples));
     }
+    for (name, one) in left_letters {
+        letters.entry(name.to_owned()).or_insert_with(|| chosen(name, one.average, one.in_order().collect()));
+    }
+    for own in left.into_iter().flat_map(|left| &left.outlines.own) {
+        if !outlines.own.iter().any(|one| one.name == own.name && one.example == own.example) {
+            outlines.own.push(own.clone());
+        }
+    }
+    in_order(&mut outlines.own);
     Some(PageWork {
         kind: if print { Writing::Print } else { Writing::Handwriting },
         script: None,

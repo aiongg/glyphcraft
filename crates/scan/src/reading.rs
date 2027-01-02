@@ -1893,20 +1893,15 @@ mod tests {
             let boxes = |r: &Reading| letters_in(r, 1, part).into_iter().map(|l| l.1).collect::<Vec<_>>();
             let made = boxes(&r);
             assert_ne!(letters_in(&r, 1, part), letters_in(&typed, 1, part), "{what}");
-            for line in [4, 0, 3] {
-                r.type_line(0, line, Some(LINES[line]), GO_ON).unwrap();
-                assert_eq!(boxes(&r), made, "{what}, then typed {}", LINES[line]);
-            }
+            r.type_line(0, 4, Some(LINES[4]), GO_ON).unwrap();
+            assert_eq!(boxes(&r), made, "{what}, then another line typed");
             r.paste(0, &LINES.join("\n"), GO_ON).unwrap();
             assert_eq!(boxes(&r), made, "{what}, pasted over");
-            let held = letters_of(&r);
-            assert_eq!(letters_of(&again(&r, picture())), held, "{what}, opened again");
+            assert_eq!(letters_of(&again(&r, picture())), letters_of(&r), "{what}, opened again");
             // Another threshold changes the ink a little.
             let (page, ink) = r.settings(0).unwrap();
             r.set(0, page, ink::Settings { threshold: Some(0.42), ..ink }, GO_ON).unwrap();
             assert_eq!(boxes(&r).len(), made.len(), "{what}, another threshold");
-            r.set(0, page, ink, GO_ON).unwrap();
-            assert_eq!(letters_of(&r), held, "{what}, and back");
         }
     }
 

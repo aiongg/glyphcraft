@@ -44,6 +44,8 @@ const MAX_FILES: usize = 500;
 const MAX_PAGES: usize = 1_000;
 /// Most pages a message names.
 const MAX_NAMED: usize = 5;
+/// Most lines of pages a message names, each with its place.
+const MAX_PLACES: usize = 200;
 /// Most examples of a letter that become drawings.
 const MAX_DRAWINGS: usize = 32;
 const THREADS: usize = 6;
@@ -59,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Trace Pages",
             [],
             None,
-            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first; a line of it for each line of the page, or running text; letters are found only in lines that have a text, given here or kept), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), fresh?: bool (default false: a page whose work the font keeps is read with what was set, typed, repaired and chosen on it, and what is given here goes before that; true: that work is left aside and replaced; without it nothing is read when the font keeps one of the pages as the other kind)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters, keptWork?: true (it was read with the work the font kept), changed?: true (the file is another one than that work was done on), untyped?: [{line, x, y, width, height}] (the lines without a text, in the order of reading, with their places from the top left of the page in the units of the file)}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
+            "{files: [paths] (PNG, JPEG, TIFF, PSD, PDF: every page), kind?: \"print\" | \"handwriting\" (default: print), invert?: bool (light letters on dark; default: found for each page), text?: string | [string | null] (what the pages say, a string for each page; one string is for the first; a line of it for each line of the page, or running text; letters are found only in lines that have a text, given here or kept), lines?: [{file?: path (one of `files`; default: the first), page?: number (from 1; default 1), line: number, text: string}] (the text of single lines, by the numbers of `untyped` in the answer; it goes before `text`, and an empty one takes the text of its line back), only?: [names] (default: every letter found), drawings?: 1 to 32 (most drawings of a letter; default: print the average alone, handwriting up to 5), letters?: [{name, average?: bool, drawings?, tolerance?, corners?, offset?, upright?, level?}] (other settings for single letters), tolerance?: units, corners?: degrees (default 38), offset?: units, upright?, level?: units (width given to upright and level stems), tidy?: 0 to 1 (default 0.75; handwriting only), joined?: bool (`entry` and `exit` where letters were cut from each other; default: when most were), master?: id, xHeight?: number (default: the master's), existing?: \"keep\" | \"replace\" | \"background\", alternatesInTurn?: bool (default: for handwriting), spacing?: bool (default true: sidebearings from the page), fresh?: bool (default false: a page whose work the font keeps is read with what was set, typed, repaired and chosen on it, and what is given here goes before that; true: that work is left aside and replaced; without it nothing is read when the font keeps one of the pages as the other kind)} read scanned pages, trace their letters and put them into the font as one step of Undo. The first drawing of a letter is the glyph, the others are its alternates; the scan each was made from is linked and lies behind it, with a mask around the letter and the adjustments of its page. The font keeps the work on each page, and Trace Pages opens it again. Names as for glyph.addTraced → {pages: [{file, page, lines, letters, keptWork?: true (it was read with the work the font kept), changed?: true (the file is another one than that work was done on), untyped?: [{line, x, y, width, height}] (the lines with ink and without a text: `line` is the number that the parameter `lines` takes; in the order of reading, with their places from the top left of the page in the units of the file)}], emptyPages?: [{file, page}] (no text was found on them), letters: [{name, examples, drawings}], failed: [{name, reason}], added, replaced, background, kept, count}",
             has_doc,
             trace_pages
         )
@@ -243,13 +245,15 @@ pub(super) struct ToRead<'a> {
     pub work: Option<&'a PageWork>,
     pub invert: Option<bool>,
     pub text: Option<&'a str>,
+    /// The text of single lines, by their place among the lines of the page. It goes before `text`.
+    pub lines: Vec<(usize, &'a str)>,
 }
 
 /// Reads pages side by side, each as another one of the `empty` reading; `None` for a page without text.
 pub(super) fn read_beside(empty: &Reading, pages: Vec<ToRead<'_>>) -> Result<Vec<std::result::Result<Option<Reading>, glyphcraft_scan::Error>>> {
     let pages: Vec<Mutex<Option<ToRead<'_>>>> = pages.into_iter().map(|page| Mutex::new(Some(page))).collect();
     let read = beside(pages.len(), "Reading pages", |n, cancel| {
-        let ToRead { picture, called, work, invert, text } = pages.get(n)?.lock().unwrap_or_else(PoisonError::into_inner).take()?;
+        let ToRead { picture, called, work, invert, text, lines } = pages.get(n)?.lock().unwrap_or_else(PoisonError::into_inner).take()?;
         let size = (picture.width(), picture.height());
         let (mut page, ink) = work.map(|work| page_work::settings(work, size)).unwrap_or_default();
         page.invert = invert.or(page.invert);
@@ -259,14 +263,14 @@ pub(super) fn read_beside(empty: &Reading, pages: Vec<ToRead<'_>>) -> Result<Vec
             if let Some(work) = work {
                 reading.restore(scan, &page_work::before(work, size), cancel)?;
             }
-            if let Some(text) = text {
-                reading.paste(scan, text, cancel)?;
+            if text.is_some() || !lines.is_empty() {
+                reading.tell(scan, text, &lines, cancel)?;
             }
             Ok(())
         };
         Some(match read() {
             Ok(()) => Ok(Some(reading)),
-            Err(glyphcraft_scan::Error::NoText) => Ok(None),
+            Err(glyphcraft_scan::Error::NoText) if lines.is_empty() => Ok(None),
             Err(e) => Err(e),
         })
     })?;
@@ -282,6 +286,17 @@ fn place_of_line(reading: &Reading, scan: usize, line: &Line, unit: f64) -> Opti
     Some([around.x0, around.y0, around.width(), around.height()].map(|v| (v * unit * 10.0).round() / 10.0))
 }
 
+/// The lines of a page that have ink and no text, with their numbers from 1 and their places.
+fn untyped(reading: &Reading, scan: usize, unit: f64) -> Vec<Value> {
+    let lines = reading.lines(scan);
+    let bare = lines.iter().enumerate().filter(|(_, line)| line.typed.is_none() && line.bounds.area() > 0.0);
+    let told = bare.filter_map(|(n, line)| {
+        let [x, y, width, height] = place_of_line(reading, scan, line, unit)?;
+        Some(json!({"line": n + 1, "x": x, "y": y, "width": width, "height": height}))
+    });
+    told.collect()
+}
+
 /// What the font keeps of the numbers of outlines: those that are not as at the start.
 pub(super) fn kept_numbers(outline: &outline::Settings, tidied: f64) -> OutlineNumbers {
     let usual = outline::Settings::default();
@@ -293,15 +308,6 @@ pub(super) fn kept_numbers(outline: &outline::Settings, tidied: f64) -> OutlineN
         level: outline.level,
         tidy: (tidied != tidy::DEFAULT_AMOUNT).then_some(100.0 * tidied),
     }
-}
-
-/// Puts outlines in the order of the window, so that the file of a page differs only where the work does.
-pub(super) fn in_order(all: &mut [OwnOutline]) {
-    let by = |own: &OwnOutline| own.example.map_or([f64::NEG_INFINITY; 2], |at| [at.x, at.y]);
-    all.sort_by(|a, b| {
-        let ([ax, ay], [bx, by]) = (by(a), by(b));
-        a.name.cmp(&b.name).then(ax.total_cmp(&bx)).then(ay.total_cmp(&by))
-    });
 }
 
 /// What each page says, in the order of the pages.
@@ -320,6 +326,29 @@ fn texts(p: &Params) -> Result<Vec<Option<String>>> {
             .collect(),
         Some(_) => Err(wrong()),
     }
+}
+
+/// The text of single lines, by the place of the file in `files` and the page in the file, from 0, and the number of the line.
+type TextOfLines<'a> = BTreeMap<(usize, usize), Vec<(usize, &'a str)>>;
+
+fn text_of_lines<'a>(p: &Params<'a>, files: &[&str]) -> Result<TextOfLines<'a>> {
+    let mut out = TextOfLines::new();
+    for one in p.opt_array("lines")?.into_iter().flatten() {
+        let number = |key: &str, usual: Option<u64>| {
+            let given = one.get(key).filter(|v| !v.is_null()).map_or(usual, Value::as_u64);
+            let given = given.and_then(|n| usize::try_from(n).ok()?.checked_sub(1));
+            given.ok_or_else(|| p.bad(format!("each of `lines` has a `{key}` from 1 on")))
+        };
+        let text = one.get("text").and_then(Value::as_str).ok_or_else(|| p.bad("each of `lines` has a `text`"))?;
+        let file = match one.get("file").filter(|v| !v.is_null()) {
+            None => 0,
+            Some(name) => {
+                files.iter().position(|file| name.as_str() == Some(file)).ok_or_else(|| p.bad(format!("`lines`: {name} is none of `files`")))?
+            }
+        };
+        out.entry((file, number("page", Some(1))?)).or_default().push((number("line", None)?, text));
+    }
+    Ok(out)
 }
 
 fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
@@ -366,6 +395,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(page_work::other_kind(&named, kind)));
     }
     let texts = texts(&p)?;
+    let mut of_lines = text_of_lines(&p, &files)?;
     let empty = Map::new();
     let for_all = given(&p, v.as_object().unwrap_or(&empty))?;
     let mut single: HashMap<&str, Given> = HashMap::new();
@@ -416,7 +446,11 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     let mut read = |waiting: &mut Vec<(Waiting<'_>, ToRead<'_>)>| -> Result<()> {
         let (waited, pages): (Vec<_>, Vec<_>) = waiting.drain(..).unzip();
         for ((file, n, unit, sum, work), read) in waited.into_iter().zip(read_beside(&empty_reading, pages)?) {
-            match read.map_err(scan_error)? {
+            let named = |e| match e {
+                glyphcraft_scan::Error::Cancelled => EngineError::Cancelled,
+                e => EngineError::Io(format!("{file}, page {}: {e}", n + 1)),
+            };
+            match read.map_err(named)? {
                 Some(one) => reading.append(one).map_err(scan_error)?,
                 // An empty page of a book keeps the others.
                 None => {
@@ -430,7 +464,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Ok(())
     };
-    for (file, stored) in files.iter().zip(&stored) {
+    for (at, (file, stored)) in files.iter().zip(&stored).enumerate() {
         pages_of(s, file, |n, picture, unit, sum| {
             if count >= MAX_PAGES {
                 return Err(p.bad(format!("more than {MAX_PAGES} pages")));
@@ -438,12 +472,17 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
             let work = kept.get(&(stored.clone(), n + 1)).map(|page| &page.work);
             let called = page_work::letter_of_file(&data, std::path::Path::new(file)).filter(|_| n == 0);
             let text = texts.get(count).and_then(Option::as_deref);
-            waiting.push(((file, n, unit, sum.to_owned(), work.cloned()), ToRead { picture, called, work: work.map(Arc::as_ref), invert, text }));
+            let lines = of_lines.remove(&(at, n)).unwrap_or_default();
+            let to_read = ToRead { picture, called, work: work.map(Arc::as_ref), invert, text, lines };
+            waiting.push(((file, n, unit, sum.to_owned(), work.cloned()), to_read));
             count += 1;
             if waiting.len() >= TOGETHER { read(&mut waiting) } else { Ok(()) }
         })?;
     }
     read(&mut waiting)?;
+    if let Some(((at, page), _)) = of_lines.first_key_value() {
+        return Err(p.bad(format!("`lines`: {} has no page {}", files.get(*at).unwrap_or(&""), page + 1)));
+    }
     if sources.is_empty() {
         return Err(scan_error(glyphcraft_scan::Error::NoText));
     }
@@ -455,12 +494,18 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         if !examples.is_empty() {
             return Err(p.bad("none of the letters in `only` is on the pages"));
         }
-        let lines = |(scan, (file, page, _)): (usize, &(String, usize, f64))| {
-            let name = std::path::Path::new(file).file_name().unwrap_or_default().to_string_lossy();
-            format!("{name}, page {page}: {} lines", reading.lines(scan).len())
-        };
-        let named: Vec<String> = sources.iter().enumerate().take(MAX_NAMED).map(lines).collect();
-        return Err(p.bad(format!("no line of the pages has a text: give `text` ({})", named.join("; "))));
+        if (0..sources.len()).any(|scan| reading.lines(scan).iter().any(|line| line.typed.is_some())) {
+            return Err(p.bad("no letter was found for the text of the pages"));
+        }
+        let mut room = MAX_PLACES;
+        let pages = sources.iter().enumerate().take(MAX_NAMED).map(|(scan, (file, page, unit))| {
+            let mut places = untyped(&reading, scan, *unit);
+            places.truncate(room);
+            room -= places.len().min(room);
+            json!({"file": file, "page": page, "lines": reading.lines(scan).len(), "untyped": places})
+        });
+        let pages: Value = pages.collect();
+        return Err(p.bad(format!("no line of the pages has a text: give `text` for a page, or `lines` for single lines of it: {pages}")));
     }
     let before = Earlier::of(&reading, &works, kind, &examples);
     let choices = beside(letters.len(), "Choosing drawings", |n, cancel| {
@@ -571,7 +616,6 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
         let others =
             before.outlines.iter().filter(|own| own.scan == scan && (own.is_lost() || !told.contains(&(own.outline.name.as_str(), own.place))));
         out.extend(others.map(|own| own.outline.clone()));
-        in_order(&mut out);
         out
     };
     let traced: HashSet<&str> = taken.iter().map(|choice| choice.name.as_str()).collect();
@@ -581,6 +625,11 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
     let sets: HashSet<&String> = kept.values().filter(|page| is_read(page)).filter_map(|page| page.set.as_ref()).collect();
     for page in kept.values().filter(|page| !is_read(page) && page.set.as_ref().is_some_and(|set| sets.contains(set))) {
         numbers.elsewhere(&page.work);
+    }
+    for (scan, work) in works.iter().enumerate() {
+        if let Some(work) = work {
+            numbers.leave(&reading, scan, work);
+        }
     }
     let work = |scan: usize| {
         let outlines = OutlineWork {
@@ -608,11 +657,7 @@ fn trace_pages(s: &mut Session, v: &Value) -> Result<Value> {
             let lines = reading.lines(scan);
             let letters: usize = lines.iter().map(|line| line.letters.len()).sum();
             let mut told = json!({"file": file, "page": page, "lines": lines.len(), "letters": letters});
-            let untyped = lines.iter().enumerate().filter(|(_, line)| line.typed.is_none()).filter_map(|(n, line)| {
-                let [x, y, width, height] = place_of_line(&reading, scan, line, *unit)?;
-                Some(json!({"line": n + 1, "x": x, "y": y, "width": width, "height": height}))
-            });
-            let untyped: Vec<Value> = untyped.collect();
+            let untyped = untyped(&reading, scan, *unit);
             if let Some(told) = told.as_object_mut().filter(|_| !untyped.is_empty()) {
                 told.insert("untyped".into(), untyped.into());
             }

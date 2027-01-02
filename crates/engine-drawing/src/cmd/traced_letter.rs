@@ -642,7 +642,7 @@ impl Bench {
             let decoded = decoded.flatten().unwrap_or_else(|| Err("it could not be read".to_owned()));
             let (picture, unit) = decoded.map_err(|why| lost(one, why))?;
             units.push(unit);
-            unread.push(ToRead { picture, called: None, work: Some(&*one.0.work), invert: None, text: None });
+            unread.push(ToRead { picture, called: None, work: Some(&*one.0.work), invert: None, text: None, lines: Vec::new() });
         }
         let read = trace_pages::read_beside(&reading, unread).map_err(unreadable)?;
         let mut numbers = Vec::with_capacity(all.len());
@@ -911,7 +911,7 @@ pub(super) fn keep(font: &mut Font, all: &[Own]) {
             let list = &mut next.outlines.own;
             list.retain(|one| !is_of(one, &own.name, own.example));
             list.push(OwnOutline { name: own.name.clone(), example: own.example, numbers: Some(own.numbers), ..OwnOutline::default() });
-            trace_pages::in_order(list);
+            page_work::in_order(list);
             // What the font cannot hold stays out of it.
             if next.check().is_ok() {
                 (*work, changed) = (Arc::new(next), true);
