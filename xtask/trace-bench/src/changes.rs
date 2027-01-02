@@ -152,6 +152,24 @@ pub fn changes(fonts: &Path) -> Result<(), String> {
     let begun = Instant::now();
     full.repair(0, Repair::new(full.middle(0, 5).ok_or("no line")?, Change::NotALetter), GO_ON).map_err(|e| e.to_string())?;
     println!("    the second: {:.0} ms", ms(begun));
+    let (mut made, mut longest) = (0, 0.0f64);
+    for (line, k) in (0..27).flat_map(|line| [(line, 4), (line, 11)]) {
+        let Some((letter, _)) = letter(&full, line, k) else { continue };
+        let change = match made % 4 {
+            0 => Change::Split(None),
+            1 => Change::JoinNext,
+            2 => Change::Name("Q".into()),
+            _ => Change::NotALetter,
+        };
+        let repair = Repair::new(at(&full, letter.bounds.center()), change);
+        let begun = Instant::now();
+        made += usize::from(full.repair(0, repair, GO_ON).map_err(|e| e.to_string())?);
+        longest = longest.max(ms(begun));
+    }
+    println!("    {} repairs there: the longest {longest:.0} ms", full.repairs(0).len());
+    let begun = Instant::now();
+    full.type_line(0, 20, Some("and no two agree. It"), GO_ON).map_err(|e| e.to_string())?;
+    println!("    another text for line 21 after them: {:.0} ms", ms(begun));
     Ok(())
 }
 
