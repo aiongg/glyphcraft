@@ -112,7 +112,8 @@ pub(super) fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut 
         // The step's size counts against the font that now replaces it, as when it was first recorded.
         let approx_bytes = crate::unshared_bytes(&current, &doc.font)
             .saturating_add(glyph_renames::approx_bytes(&step.renames))
-            .saturating_add(crate::include_files::bytes(&includes));
+            .saturating_add(crate::include_files::bytes(&includes))
+            .saturating_add(step.own.as_ref().map_or(0, |own| own.approx_bytes));
         let entry = HistoryEntry {
             step: step.step,
             label: step.label.clone(),
@@ -120,6 +121,7 @@ pub(super) fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut 
             whole: step.whole,
             takes_back: step.takes_back,
             made_in: step.made_in,
+            own: step.own,
             font: current,
             path: doc.image_base(),
             revision: doc.revision,

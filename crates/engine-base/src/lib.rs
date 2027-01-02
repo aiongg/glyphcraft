@@ -70,6 +70,7 @@ pub mod locks;
 pub mod log;
 pub mod macros;
 pub mod other_font;
+pub mod own_fonts;
 pub mod own_pictures;
 pub mod preview_font;
 pub mod preview_shapers;
@@ -77,7 +78,6 @@ pub mod project;
 pub mod proposals;
 pub mod recovery;
 pub mod save_beside;
-pub mod saved_steps;
 pub mod scan_view;
 pub mod selection_targets;
 pub mod shortcuts;
@@ -352,6 +352,7 @@ fn push_numbered(
         whole,
         takes_back: None,
         made_in,
+        own: None,
     });
     doc.steps.note(StepChange::Made(step));
     if doc.history.undo.len() > UNDO_LIMIT {
@@ -458,6 +459,8 @@ pub struct HistoryEntry {
     /// The glyph that was open when the step was made. A font-wide step that changed only what that glyph is open for
     /// (kerning, global guides) is one of its steps.
     pub made_in: Option<String>,
+    /// The fonts from before and after the step, where one that stands beside it in the history was changed since without a step.
+    pub own: Option<Arc<own_fonts::OwnFonts>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1417,8 +1420,10 @@ impl Session {
                 (one, other) => one.or(other),
             };
         }
+        let own = own_fonts::of_one(doc.history.undo.get(keep.saturating_sub(1)..).unwrap_or_default());
         doc.history.undo.truncate(keep);
         if let Some(step) = doc.history.undo.last_mut() {
+            step.own = own.map(Arc::new);
             step.renames = renames.pairs();
             step.one_edit = false;
             step.includes = includes;

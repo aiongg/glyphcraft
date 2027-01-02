@@ -379,6 +379,30 @@ fn undo_after_a_save_into_another_folder_keeps_every_image_resolved() {
     assert_eq!(resolved(&mut t), (moved, Some(true), Some(0.0)));
 }
 
+/// A font in one file holds its images; a UFO has them in files. Undo past the save that took them out finds them all.
+#[test]
+fn undo_after_a_save_as_a_ufo_keeps_the_images_the_font_held() {
+    let dir = folder("undo-held");
+    let files = [write(&dir, "scans/A.png", &png(10, 10, None)), write(&dir, "scans/B.png", &png(20, 20, None))];
+    let mut s = Session::with_document();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Font.glyphcraft")}));
+    for file in &files {
+        run(&mut s, "glyph.addImage", json!({"files": [file]}));
+        run(&mut s, "links.copyToFontFolder", json!({}));
+        std::fs::remove_file(file).unwrap();
+    }
+    run(&mut s, "image.setTransform", json!({"glyph": "B", "x": 10}));
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Font.ufo")}));
+    let resolved = |s: &mut Session| ["A", "B"].map(|glyph| info(s, glyph)["resolved"].as_bool());
+    assert_eq!(resolved(&mut s), [Some(true); 2]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!((resolved(&mut s), info(&mut s, "B")["x"].as_f64()), ([Some(true); 2], Some(0.0)));
+    run(&mut s, "file.save", json!({}));
+    let mut t = Session::new();
+    run(&mut t, "file.open", json!({"path": dir.join("Font.ufo")}));
+    assert_eq!((resolved(&mut t), info(&mut t, "B")["x"].as_f64()), ([Some(true); 2], Some(0.0)));
+}
+
 #[test]
 fn the_most_files_one_call_takes_are_placed_without_slowing_down() {
     use glyphcraft_engine::assets::MAX_ADD_IMAGE_FILES;

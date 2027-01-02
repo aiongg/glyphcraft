@@ -374,6 +374,76 @@ fn a_save_leaves_a_step_what_it_changed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Undo past a save in another format gives the font back in the format it had, in all its parts. Saved and exported then, it is the
+/// font that was saved so without the step: the marks still find their letters, and no width changes.
+#[test]
+fn undo_past_a_save_in_another_format_mixes_no_formats() {
+    let fixed = |s: &mut Session, name: &str| {
+        s.edit("Font Info", |f| {
+            let value = glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(1));
+            Arc::make_mut(&mut f.info).params.set(name, value);
+            Ok(())
+        })
+        .unwrap();
+    };
+    let guide = |s: &mut Session| drop(run(s, "guide.addGlobal", json!({"x": 200, "angle": 90})));
+    let none = |_: &mut Session| ();
+    let pitch = |s: &mut Session| fixed(s, "isFixedPitch");
+    let other = |s: &mut Session| fixed(s, "Keep GlyphOrder");
+    let cases: [(&str, &str, &dyn Fn(&mut Session), &dyn Fn(&mut Session)); 4] = [
+        ("glyphcraft", "ufo", &none, &guide),
+        ("glyphs", "designspace", &none, &guide),
+        ("ufo", "glyphs", &pitch, &other),
+        ("ufo", "glyphs", &pitch, &guide),
+    ];
+    for (i, (from, to, begin, step)) in cases.into_iter().enumerate() {
+        for of in [json!({}), json!({"scope": "font"})] {
+            let dir = temp(&format!("formats-{i}-{}", of.as_object().unwrap().len()));
+            let path = dir.join(format!("from.{from}"));
+            let mut s = opened(&path);
+            begin(&mut s);
+            run(&mut s, "file.save", json!({}));
+            let result = |name: &str, steps: bool| {
+                let mut s = opened(&path);
+                if steps {
+                    step(&mut s);
+                }
+                std::fs::create_dir_all(dir.join(name)).unwrap();
+                let saved = dir.join(name).join(format!("saved.{to}"));
+                run(&mut s, "file.saveAs", json!({"path": saved}));
+                if steps {
+                    run(&mut s, "edit.undo", of.clone());
+                    run(&mut s, "file.save", json!({}));
+                }
+                let mut exported = Vec::new();
+                for (at, mut s) in [s, opened(&saved)].into_iter().enumerate() {
+                    let file = dir.join(name).join(format!("{at}.otf"));
+                    run(&mut s, "file.exportStatic", json!({"destination": file, "timestamp": 0}));
+                    exported.push((font(&s).masters.clone(), std::fs::read(file).unwrap()));
+                }
+                exported
+            };
+            let (with, without) = (result("with", true), result("without", false));
+            if to != "glyphs" {
+                let mut s = opened(&dir.join("without").join(format!("saved.{to}")));
+                s.edit("Passes no anchors on", |f| {
+                    Arc::make_mut(&mut f.masters).iter_mut().for_each(|master| master.user_data.0.retain(|key, _| !key.ends_with("filters")));
+                    Ok(())
+                })
+                .unwrap();
+                let file = dir.join("bare.otf");
+                run(&mut s, "file.exportStatic", json!({"destination": file, "timestamp": 0}));
+                assert!(std::fs::read(file).unwrap() != without[1].1, "{from} to {to}: the letters have marks of their own");
+            }
+            for (at, (with, without)) in with.iter().zip(&without).enumerate() {
+                assert!(with.0 == without.0, "{from} to {to}, {of}, {at}: the masters");
+                assert!(with.1 == without.1, "{from} to {to}, {of}, {at}: the exported font");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 /// The fixture with a second master, drawn like the first.
 fn with_two_masters() -> Session {
     let mut s = session();
@@ -428,6 +498,36 @@ fn the_links_of_a_global_guide_go_with_the_step_that_moved_them() {
         } else {
             assert_eq!(apart(&font(&s), &all), "", "{of:?}");
         }
+    }
+}
+
+/// A step on two letters that is taken back in one of them gives back the links to the nodes of that one only.
+#[test]
+fn the_links_to_a_letter_go_with_that_letter() {
+    let mut s = with_two_masters();
+    for glyph in ["E", "O"] {
+        let layers = [json!(s.font().unwrap().masters[0].id), json!(SECOND)];
+        draw_in(&mut s, glyph, 100.0, &layers);
+        let guide = run(&mut s, "guide.addGlobal", json!({"x": 150, "angle": 90}))["guide"].take();
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": glyph, "guides": [guide]}));
+    }
+    let links = |s: &Session| {
+        let guides = &s.font().unwrap().masters[0].guides;
+        guides.iter().map(glyphcraft_engine::model::guide_data::links).collect::<Vec<_>>()
+    };
+    let first = links(&s);
+    let insert = |glyph: &str| json!({"command": "path.insertNode", "params": {"glyph": glyph, "segment": [0, 1]}});
+    run(&mut s, "command.batch", json!({"steps": [insert("E"), insert("O")], "everyMaster": true}));
+    let all = links(&s);
+    assert!(first[0] != all[0] && first[1] != all[1], "{first:?} {all:?}");
+    for (step, want) in [
+        (("edit.undo", "E"), [&first[0], &all[1]]),
+        (("edit.undo", "O"), [&first[0], &first[1]]),
+        (("edit.redo", "O"), [&first[0], &all[1]]),
+        (("edit.redo", "E"), [&all[0], &all[1]]),
+    ] {
+        run(&mut s, step.0, json!({"glyph": step.1}));
+        assert_eq!(links(&s).iter().collect::<Vec<_>>(), want, "{step:?}");
     }
 }
 

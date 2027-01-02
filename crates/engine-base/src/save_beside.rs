@@ -16,7 +16,6 @@ use serde_json::{Value, json};
 
 use crate::glyph_renames::reversed;
 use crate::recovery::{Copied, Saving};
-use crate::saved_steps::{Home, MadeBySave};
 use crate::{DocState, EngineError, HistoryEntry, Result, Session};
 
 /// A save under way: hand it to another thread and [`run`](SaveBeside::run) it there.
@@ -144,18 +143,12 @@ fn take(doc: &mut DocState, before: &DocState, after: DocState, plain: bool, res
     for (_, renames) in new.iter().skip(same) {
         doc.note_renames(renames);
     }
+    let (now, path) = (Arc::clone(&doc.font), doc.image_base());
+    doc.history.keep_own_fonts((&now, path.as_deref()), &before.font, &after.font);
     // The font that was saved is unchanged again after an undo back to it.
-    let home = Home { path: doc.image_base(), ufo: glyphcraft_model::is_ufo_family(doc.file_format()) };
-    let made = MadeBySave::new(Arc::clone(&before.font), Arc::clone(&after.font), home.clone(), home.clone());
-    let font = made.on(&doc.font, home.path.as_deref());
-    match font.filter(|_| doc.history.take_save(&made)) {
-        Some(font) => doc.font = font,
-        None => {
-            let steps = doc.history.undo.iter_mut().chain(&mut doc.history.redo).map(|step| &mut step.font);
-            for font in steps.chain([&mut doc.font]).filter(|font| Arc::ptr_eq(font, &before.font)) {
-                *font = Arc::clone(&after.font);
-            }
-        }
+    let steps = doc.history.undo.iter_mut().chain(&mut doc.history.redo).map(|step| &mut step.font);
+    for font in steps.chain([&mut doc.font]).filter(|font| Arc::ptr_eq(font, &before.font)) {
+        *font = Arc::clone(&after.font);
     }
     doc.stamp = after.stamp;
     doc.recovered = after.recovered;

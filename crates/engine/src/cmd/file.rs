@@ -18,7 +18,6 @@ use serde_json::{Value, json};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
-use crate::saved_steps::{Home, MadeBySave};
 use glyphcraft_engine_base::work;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -543,14 +542,20 @@ fn write_document(
     saved.losses.extend(smart.losses);
     let font = Arc::new(font);
     let written = smart.drawn.map_or_else(|| Arc::clone(&font), Arc::new);
+    let of = s.doc()?.id;
+    let running =
+        s.batch.as_ref().is_some_and(|batch| batch.before.iter().any(|b| b.doc == of)) || s.interaction.as_ref().is_some_and(|it| it.doc == of);
     let doc = s.doc_mut()?;
     super::external_changes::note_written(doc, written, format, saved.left, changed);
-    let was_ufo = glyphcraft_model::is_ufo_family(doc.file_format());
     let (id, old_path) = (doc.id, doc.path.replace(path.clone()));
     doc.title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| doc.title.clone());
     let after = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     let before = std::mem::replace(&mut doc.font, Arc::clone(&after));
     doc.ids.go_on_past(&font, &before);
+    // In the middle of a batch or an interaction the newest step ends with the font that one began with.
+    if !running {
+        doc.history.keep_own_fonts((&before, images_were.as_deref()), &before, &after);
+    }
     let earlier = doc.remove_ext::<crate::scan_view::Whole>().filter(|_| layer_report.is_some());
     if let Some(whole) = crate::scan_view::Whole::after_save(earlier.as_deref(), &finished, &font, &after) {
         doc.set_ext(whole);
@@ -574,11 +579,9 @@ fn write_document(
     doc.remove_ext::<crate::CollectionFace>();
     doc.remove_ext::<crate::OpenedThrough>();
     super::file_questions::report_saved(doc);
-    let from = Home { path: images_were.clone(), ufo: was_ufo };
-    let made_by_save = MadeBySave::new(Arc::clone(&before), Arc::clone(&after), from, Home { path: Some(images_are.clone()), ufo: format.is_ufo() });
     s.note_file(id, before, after);
-    // What the save made of the font is no part of a step. The starting font of a running batch or interaction becomes an undo
-    // step, so it gets it too. Where a step can't have it, steps carry their own folder (`HistoryEntry::path`).
+    // Undo steps carry their own folder (`HistoryEntry::path`). The starting font of a running
+    // batch or interaction becomes an undo step under the new folder, so it is rewritten here.
     // The new names a copy's UFOs got go into the steps too, which else would name those of the original.
     let mut copy_names = new_ufos.filter(|_| elsewhere);
     let mut rename = |font: &mut Arc<Font>| {
@@ -590,12 +593,10 @@ fn write_document(
         }
     };
     if let Ok(doc) = s.doc_mut() {
-        doc.history.take_save(&made_by_save);
         doc.history.undo.iter_mut().chain(doc.history.redo.iter_mut()).for_each(|step| rename(&mut step.font));
     }
     let mut rebase = |font: &mut Arc<Font>| {
-        let with_save = made_by_save.on(font, images_were.as_deref());
-        *font = with_save.unwrap_or_else(|| crate::assets::rebased(Arc::clone(font), images_were.as_deref(), Some(&images_are), format.is_ufo()));
+        *font = crate::assets::rebased(Arc::clone(font), images_were.as_deref(), Some(&images_are), format.is_ufo());
         rename(font);
     };
     if let Some(batch) = s.batch.as_mut() {
