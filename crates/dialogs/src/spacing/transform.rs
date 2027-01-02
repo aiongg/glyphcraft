@@ -3,7 +3,7 @@
 use glyphcraft_engine_core::field_text::parse_number;
 use glyphcraft_kit::field::INSET;
 use glyphcraft_kit::several::in_field;
-use glyphcraft_kit::{Cx, Direction, Now, Part, Room, RowDef, RowState, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Direction, Now, Part, Room, RowDef, RowState, Ui, Value, gap, json, own, size, told_as, way};
 use glyphcraft_spacing::{Field, WIDTH_RANGE, glyph_metric};
 use glyphcraft_widgets::blocks::{Drawn, Letter, MetricRows, Stand, Tabs, TextPreview, ringed, warning};
 use glyphcraft_widgets::fields::{self, Cursor, trimmed};
@@ -163,7 +163,8 @@ impl Transform {
             let sides = if columns { &ENDS } else { &SIDES };
             form::row(ui, "Add at", |ui| {
                 let names = sides.map(|(name, ..)| name);
-                if let Some(side) = Tabs::new("Add at", &names, self.side).icons(&sides.map(|(_, icon, _)| icon)).show(ui) {
+                let icons = sides.map(|(_, icon, _)| icon);
+                if let Some(side) = way::as_it_is(|| Tabs::new("Add at", &names, self.side).icons(&icons).show(ui)) {
                     self.side = side;
                     ui.ctx().request_repaint();
                 }
@@ -183,12 +184,12 @@ fn in_columns(cx: &Cx<'_>) -> bool {
 }
 
 /// A row with a number, with a red ring and the reason while it can't be.
-fn typed(ui: &mut Ui, icon: &str, name: &str, words: &mut String, gray: &str, cursor: Option<&Cursor>, wide: bool) {
+fn typed(ui: &mut Ui, icon: &str, name: &'static str, words: &mut String, gray: &str, cursor: Option<&Cursor>, wide: bool) {
     form::signed_row(ui, icon, name, |ui| {
         let problem = Typed::read(words, wide).err();
-        ringed(ui, problem.is_some(), |ui| fields::typing(ui, name, words, gray, MOST, cursor, size::FIELD));
+        ringed(ui, problem.is_some(), |ui| fields::typing(ui, name, words, own(gray), MOST, cursor, size::FIELD));
         if let Some(problem) = problem {
-            warning(ui, &problem);
+            warning(ui, told_as(&problem));
         }
     });
 }

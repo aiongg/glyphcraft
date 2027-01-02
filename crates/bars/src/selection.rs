@@ -14,7 +14,7 @@ use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::scrub;
 use glyphcraft_kit::state::PictureAt;
-use glyphcraft_kit::{Cx, NoteKind, Now, Part, RowDef, RowState, Tool, Ui, Value, all_unsorted, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, NoteKind, Now, Part, RowDef, RowState, Tool, Ui, Value, json, plain, size, way};
 use glyphcraft_tools::bbox::BoxPoint;
 use glyphcraft_tools::image::{Entered, ImageGeom};
 use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
@@ -505,7 +505,7 @@ impl Shown<'_> {
         run(self.cx, "command.batch", json!({ "label": "Move Anchor" }), json!({ "steps": steps }));
     }
 
-    fn place(&self, ui: &mut Ui, name: &str, key: &str) {
+    fn place(&self, ui: &mut Ui, name: &'static str, key: &str) {
         if let Some((guide, x)) = self.guide() {
             let now = if key == "x" { x } else { guide.y };
             if let Some(new) = self.number(ui, Num::new(name, now).sign(name).keeps_fraction(), "", !guide.locked) {
@@ -565,7 +565,7 @@ impl Shown<'_> {
     }
 
     /// The size, that of a component in percent of its glyph.
-    fn size(&self, ui: &mut Ui, short: &str, name: &str, key: &str, scale: &str, lock: bool) {
+    fn size(&self, ui: &mut Ui, short: &str, name: &'static str, key: &str, scale: &str, lock: bool) {
         if let Some(handle) = Handle::of(self.shown) {
             self.handle_part(ui, handle, key);
             return;
@@ -611,7 +611,7 @@ impl Shown<'_> {
     }
 
     /// Turns or slants the selection by what is typed. A component keeps its angle, so it shows that.
-    fn turn(&self, ui: &mut Ui, icon: &str, name: &str, key: &str, command: &'static str) {
+    fn turn(&self, ui: &mut Ui, icon: &str, name: &'static str, key: &str, command: &'static str) {
         if let Some(handle) = Handle::of(self.shown) {
             self.handle_turn(ui, handle, key);
             return;
@@ -649,7 +649,7 @@ impl Shown<'_> {
     fn flip(&self, ui: &mut Ui, button: Press) {
         if let Some(picture) = &self.picture {
             let (icon, tip, command) = button;
-            if icon_button(ui, icon, unsorted(tip), picture.open) {
+            if icon_button(ui, icon, tip, picture.open) {
                 let more = json!({ "image": true, "origin": self.origin });
                 run(self.cx, command, adjustments::of(&picture.at, json!({})), more);
             }
@@ -660,12 +660,16 @@ impl Shown<'_> {
     }
 
     fn press(&self, ui: &mut Ui, (icon, tip, command): Press, more: Value) {
-        if icon_button(ui, icon, unsorted(tip), self.boxed()) {
+        if icon_button(ui, icon, tip, self.boxed()) {
             self.change(command, more);
         }
     }
 
-    fn align(&self, ui: &mut Ui, buttons: [Press; 3]) {
+    fn align(&self, ui: &mut Ui, mut buttons: [Press; 3]) {
+        // They name sides of the letter: the left one stays at the left.
+        if way::from_right() {
+            buttons.reverse();
+        }
         ui.spacing_mut().item_spacing.x = NEAR;
         let things: usize = LISTS.iter().map(|name| list(self.asked, name).len()).sum();
         for button in buttons {
@@ -675,10 +679,10 @@ impl Shown<'_> {
     }
 
     /// Combines the selected paths with the others, in every master with ⌥.
-    fn combine(&self, ui: &mut Ui, icon: &str, tip: &str, command: &'static str) {
+    fn combine(&self, ui: &mut Ui, icon: &str, tip: &'static str, command: &'static str) {
         let chosen = self.cx.tab().map(|tab| &tab.selection);
         let paths = self.layer.zip(chosen).map(|(layer, chosen)| combinable(layer, chosen)).unwrap_or_default();
-        if icon_button(ui, icon, unsorted(tip), self.boxed() && !paths.is_empty()) {
+        if icon_button(ui, icon, tip, self.boxed() && !paths.is_empty()) {
             if self.all {
                 let params = json!({ "glyph": self.asked.get("glyph"), "layer": self.asked.get("layer"), "shapes": paths });
                 let steps = json!([{ "command": command, "params": params }]);
@@ -786,20 +790,20 @@ impl Shown<'_> {
     }
 
     fn stays(&self, ui: &mut Ui) {
-        const SIDES: [(&str, &str, &str); 3] = [("Left", "left", "left"), ("Right", "right", "right"), ("Middle", "both", "center")];
+        const SIDES: [(&str, &str, &str); 3] =
+            [("Stays with Left", "left", "left"), ("Stays with Right", "right", "right"), ("Stays with Middle", "both", "center")];
         let Some((guide, _)) = self.guide() else { return };
         let now = SIDES.iter().position(|side| guide.orientation.as_deref() == Some(side.2)).unwrap_or(0);
-        let words = SIDES.map(|side| format!("Stays with {}", side.0));
         let width = ui.available_width();
-        if let Some(side) = pick(ui, "Stays with", now, &all_unsorted(&words), width).filter(|new| *new != now).and_then(|new| SIDES.get(new)) {
+        if let Some(side) = pick(ui, "Stays with", now, &SIDES.map(|side| side.0), width).filter(|new| *new != now).and_then(|new| SIDES.get(new)) {
             self.set_guide("relativeTo", Value::from(side.1));
         }
     }
 
-    fn guide_choice(&self, ui: &mut Ui, icon: &str, name: &str, key: &str, on: fn(&Guide) -> bool) {
+    fn guide_choice(&self, ui: &mut Ui, icon: &str, name: &'static str, key: &str, on: fn(&Guide) -> bool) {
         let Some((guide, _)) = self.guide() else { return };
         let now = on(guide);
-        if choice(ui, icon, unsorted(name), now) {
+        if choice(ui, icon, name, now) {
             self.set_guide(key, Value::from(!now));
         }
     }

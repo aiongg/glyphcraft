@@ -1,9 +1,12 @@
 //! The glyphs the view shows, in their order: what the sidebar and the search leave of the font.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
+use glyphcraft_kit::engine::glyph_data::builtin;
+use glyphcraft_kit::tongue::{Label, ours, own};
 use glyphcraft_kit::{Cx, Overview, Ui, Value, json};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::asked::COMPARED;
@@ -93,6 +96,25 @@ fn set_of(answer: &Value) -> Set {
 pub(crate) fn capital(script: &str) -> String {
     let mut letters = script.chars();
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
+/// A script under the name the lists of scripts have for it, in the language of the window.
+pub(crate) fn script(id: &str) -> Label<'static> {
+    thread_local! {
+        /// By the name in the glyph data, in English.
+        static NAMES: RefCell<HashMap<String, String>> = RefCell::default();
+    }
+    if id.is_empty() {
+        return own("");
+    }
+    ours(NAMES.with_borrow_mut(|names| {
+        if let Some(name) = names.get(id) {
+            return name.clone();
+        }
+        let name = builtin().map_or_else(|_| capital(id), |data| data.script_display_name(id));
+        names.insert(id.to_owned(), name.clone());
+        name
+    }))
 }
 
 /// What is searched, in the words of the query.

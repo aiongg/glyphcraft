@@ -8,12 +8,13 @@ use std::sync::Arc;
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::engine::model::Review;
 use glyphcraft_kit::state::ListOf;
-use glyphcraft_kit::{Cx, Overview, Ui, Value, json, size};
+use glyphcraft_kit::tongue::{Label, own};
+use glyphcraft_kit::{Cx, Overview, Ui, Value, fill, json, size};
 use glyphcraft_widgets::shape_menu::all_users;
 use glyphcraft_widgets::{Asked, is_changed};
 
 use crate::parts;
-use crate::sidebar::name_and_count;
+use crate::sidebar::{name_and_count, number};
 
 const UNSPACED: &str = "spacing.listUnspaced";
 
@@ -113,7 +114,7 @@ impl Rows {
         if let Some(name) = &cx.stand.overview.uses {
             let count = self.users.read(cx, name).len();
             let (rect, response) = list_row(ui, ("own filter", "uses"), true, size::control());
-            name_and_count(ui, rect, rect.left() + 14.0, &format!("Uses {name}"), &count.to_string());
+            name_and_count(ui, rect, rect.left() + 14.0, &fill!("Uses {name}", name), &number(count as u64));
             if response.clicked() || cx.font().is_some_and(|font| font.glyph(name).is_none()) {
                 cx.desk(|_, stand| stand.overview.uses = None);
             }
@@ -124,7 +125,8 @@ impl Rows {
             let list = answer.as_ref().and_then(|answer| answer.get("list")?.as_str());
             let count = answer.as_ref().map_or(0, |answer| missing(answer).count());
             let (rect, response) = list_row(ui, ("own filter", "character list"), true, size::control());
-            name_and_count(ui, rect, rect.left() + 14.0, &format!("Not in {}", list.unwrap_or("Character List")), &count.to_string());
+            let name = fill!("Not in {list}", list = list.map_or_else(|| Label::from("Character List"), own));
+            name_and_count(ui, rect, rect.left() + 14.0, &name, &number(count as u64));
             // It goes with the list it is about.
             if response.clicked() || answer.is_some() && list.is_none() || self.off_list.refused().is_some() {
                 cx.desk(|_, stand| stand.overview.off_list = None);
@@ -134,10 +136,10 @@ impl Rows {
 }
 
 /// A filter with how many glyphs it leaves. A click shows them alone; with ⌘ the filter narrows what is shown, as a tag does.
-fn row(ui: &mut Ui, cx: &Cx<'_>, label: &str, count: usize, of: fn(&mut Overview) -> &mut bool) {
+fn row(ui: &mut Ui, cx: &Cx<'_>, label: &'static str, count: usize, of: fn(&mut Overview) -> &mut bool) {
     let chosen = *of(&mut cx.stand.overview.clone());
     let (rect, response) = list_row(ui, ("own filter", label), chosen, size::control());
-    name_and_count(ui, rect, rect.left() + 14.0, label, &count.to_string());
+    name_and_count(ui, rect, rect.left() + 14.0, &label.into(), &number(count as u64));
     if response.clicked() {
         let add = ui.input(|input| input.modifiers.command);
         cx.desk(move |_, stand| {

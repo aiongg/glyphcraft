@@ -6,7 +6,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::model::noun;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, FilePick, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain};
+use glyphcraft_kit::{Cx, FilePick, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, t, way};
 use glyphcraft_widgets::blocks::{Count, Entry, Fill, PickList, Rows, Tabs, grouped};
 use glyphcraft_widgets::files_in::FONTS;
 use glyphcraft_widgets::{Beside, form};
@@ -27,8 +27,8 @@ pub const ROW: RowDef = RowDef::new("file.import.metrics", choose).when(|cx| if 
 
 fn choose(cx: &Cx<'_>) {
     // The first is what Export writes.
-    let kinds = vec![("Spacing and kerning".to_owned(), ["tsv", "txt", "afm"].into_iter().chain(FONTS).collect())];
-    cx.pick_files(FilePick { title: "Import Metrics".to_owned(), kinds, ..FilePick::default() }, |cx, files| {
+    let kinds = vec![(t("Spacing and kerning").to_owned(), ["tsv", "txt", "afm"].into_iter().chain(FONTS).collect())];
+    cx.pick_files(FilePick { title: t("Import Metrics").to_owned(), kinds, ..FilePick::default() }, |cx, files| {
         let Some(file) = files.into_iter().next() else { return };
         let names: Vec<String> = match cx.tab() {
             Some(_) => cx.letter().map(str::to_owned).into_iter().collect(),
@@ -181,7 +181,7 @@ impl Part for Metrics {
             let names = names.iter().take(if has_groups(question) { 3 } else { 2 });
             let entries = names.clone().map(|(id, name)| Entry { id: (*id).to_owned(), name: (*name).to_owned(), ..Entry::default() });
             let ticked = names.map(|(id, _)| (*id).to_owned());
-            PickList::new(entries.collect()).rows(Rows::Tall).row_ticks().marked_by_keys().leaving(0.0).ticking(ticked)
+            PickList::new(entries.collect()).named_by_app().rows(Rows::Tall).row_ticks().marked_by_keys().leaving(0.0).ticking(ticked)
         });
         match worked.as_deref() {
             Some(Ok(counts)) => {
@@ -221,7 +221,7 @@ impl Part for Metrics {
             let off: &[usize] = if spacing { &[] } else { &[0, 1, 2, 3] };
             let names = FROM.map(|(name, _, _)| name);
             let icons = FROM.map(|(_, _, icon)| icon);
-            if let Some(from) = Tabs::new("Spacing from", &names, self.from).icons(&icons).off(off).show(ui) {
+            if let Some(from) = way::as_it_is(|| Tabs::new("Spacing from", &names, self.from).icons(&icons).off(off).show(ui)) {
                 self.from = from;
                 ui.ctx().request_repaint();
             }

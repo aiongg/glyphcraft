@@ -105,6 +105,8 @@ craft-automation = { git = "https://github.com/storytold/craft-libs", rev = "01b
 craft = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8", default-features = false }
 # Embeds the optional translation catalogs (build dependency of `glyphcraft-i18n`).
 craft-i18n-build = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8" }
+# The catalogs without the rest of the framework, for the list of texts (`xtask/i18n-report`), which compiles in seconds.
+craft-i18n = { git = "https://github.com/storytold/craft-libs", rev = "01bbda05464c64a7b742fbd766de0f9f64e053b8" }
 
 # foundation (all MIT OR Apache-2.0 unless noted)
 kurbo = { version = "0.13", features = ["serde"] }

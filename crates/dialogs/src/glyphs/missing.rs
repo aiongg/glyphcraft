@@ -11,7 +11,7 @@ use glyphcraft_kit::dialog::rows_apart;
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::message::{self, Tone};
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, gap, json, ours, size};
 use glyphcraft_widgets::blocks::{Cell, CellGrid, Count, Drawn, GlyphState, grouped, headline};
 use glyphcraft_widgets::form;
 
@@ -147,7 +147,7 @@ impl Part for Missing {
             (_, 0) => Count::Of(*drawn, *expected),
             (_, missing) => Count::Number(missing),
         };
-        headline(ui, label, &count);
+        headline(ui, ours(label.as_str()), &count);
         let doc = copy.as_ref().and_then(|copy| copy.active());
         if !cells.is_empty() {
             let shapes = doc.zip(cx.master()).map(|(doc, master)| Drawn { letters, doc, master });

@@ -1,10 +1,12 @@
-//! A list at the left of a page: a row for each thing, with a small letter in it, rows that are dragged to another place, and
+//! A list at the start of a page: a row for each thing, with a small letter in it, rows that are dragged to another place, and
 //! **+** and **−** at the foot, which belong to the page.
 
 use egui::{Align2, FontId, Modifiers, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words_in};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::tongue::own;
+use glyphcraft_kit::way::Way;
+use glyphcraft_kit::{Look, gap, size};
 
 const ROW: f32 = 30.0;
 /// The room of the small letter in a row.
@@ -21,6 +23,7 @@ pub enum Did {
 
 /// One row.
 pub struct Item<'a> {
+    /// Out of the font or the file: it shows as it is.
     pub name: &'a str,
     /// Switched off: shown in gray.
     pub off: bool,
@@ -44,13 +47,14 @@ pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], thumb: 
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen.contains(&at), item.name));
             rows.push(response.rect);
             let ink = if item.off { look.quiet } else { look.text };
+            let way = Way::of(rect);
             let mut left = rect.left();
             if let Some(thumb) = thumb {
-                thumb(ui, at, Rect::from_min_size(pos2(left, rect.top()), vec2(THUMB, rect.height())));
+                thumb(ui, at, way.rect(Rect::from_min_size(pos2(left, rect.top()), vec2(THUMB, rect.height()))));
                 left += THUMB + gap::s();
             }
             let words = Rect::from_min_max(pos2(left, rect.top()), rect.max);
-            words_in(ui, words, unsorted(item.name), FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
+            words_in(ui, way.rect(words), own(item.name), FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
             if response.clicked() {
                 did = Some(Did::Chose(choose(chosen, at, ui.input(|input| input.modifiers))));
             }

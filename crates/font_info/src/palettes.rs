@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use egui::{Align2, FontId, Sense, Stroke, StrokeKind, Ui, vec2};
 use glyphcraft_kit::controls::{button, fresh, icon_button, pick, words, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Value, all_unsorted, fill, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::color_pick::{Name, Picker, Rgba, hex, paint_swatch, parse};
 use glyphcraft_widgets::fields::Line;
@@ -69,7 +69,8 @@ impl Palettes {
             ui.push_id(at, |ui| {
                 ui.horizontal(|ui| {
                     let width = (ui.available_width() - MENU - size::control() - 2.0 * gap::s()).max(80.0);
-                    if let Some(name) = Line::new("Palette", Some(name)).gray(&format!("Palette {}", at.saturating_add(1))).show(ui, width) {
+                    let gray = fill!("Palette {number}", number = at.saturating_add(1));
+                    if let Some(name) = Line::new("Palette", Some(name)).gray(gray).show(ui, width) {
                         hand.run(cx, "colorPalette.setPalette", to(json!({"palette": at, "name": name.trim()})));
                     }
                     let choices = BACKGROUNDS.map(str::to_owned);

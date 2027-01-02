@@ -7,7 +7,7 @@ use std::rc::Rc;
 use glyphcraft_kit::controls::check;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
-use glyphcraft_kit::{Asked, Cx, Ui, Value, json, sentence};
+use glyphcraft_kit::{Asked, Cx, Label, Ui, Value, json, ours, own, sentence, t};
 use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Has, Sign, SignedRow, sides, signed_rows_told};
 use glyphcraft_widgets::unsaved::{Unsaved, sign, unsaved};
 
@@ -179,13 +179,13 @@ impl Asked for Revert {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(doc) = cx.doc() else { return };
         let Unsaved { glyphs, parts } = unsaved(doc);
-        let parts = parts.join(", ");
+        let parts = listed(&parts);
         if glyphs.is_empty() {
-            GlyphStrip::new(&[]).empty(&parts).show_large(ui, None);
+            GlyphStrip::new(&[]).empty(own(&parts)).show_large(ui, None);
         } else if parts.is_empty() {
             GlyphStrip::new(&glyphs).show_large(ui, Drawn::of(cx));
         } else {
-            sides(ui, &[parts], |ui, _| GlyphStrip::new(&glyphs).show_large(ui, Drawn::of(cx)));
+            sides(ui, &[own(&parts)], |ui, _| GlyphStrip::new(&glyphs).show_large(ui, Drawn::of(cx)));
         }
     }
 }
@@ -238,7 +238,7 @@ impl Changed {
         ui.ctx().request_repaint();
     }
 
-    /// The glyphs of the file, black where it has them.
+    /// The glyphs of the file, black where it has them; `words`, as they show, where there are none.
     fn on_disk(&self, ui: &mut Ui, cx: &Cx<'_>, words: &str) {
         let disk = self.disk.borrow();
         let copy = disk.as_ref().and_then(|(copy, letters)| Some((copy.documents().first()?, letters)));
@@ -257,16 +257,20 @@ impl Changed {
                 (None, None) => None,
             })
             .collect();
-        GlyphStrip::new(&signs).empty(words).show_large(ui, drawn.or_else(|| Drawn::of(cx)));
+        GlyphStrip::new(&signs).empty(own(words)).show_large(ui, drawn.or_else(|| Drawn::of(cx)));
     }
 }
 
+/// The parts of a font one after the other, in the language of the window.
+fn listed<S: AsRef<str>>(parts: &[S]) -> String {
+    parts.iter().map(|part| ours(part.as_ref()).shown().to_owned()).collect::<Vec<_>>().join(", ")
+}
+
 /// `side`, and what has changed there beside glyphs.
-fn headed<S: AsRef<str>>(side: &str, parts: &[S], glyphs: bool) -> String {
-    let parts: Vec<&str> = parts.iter().map(AsRef::as_ref).collect();
+fn headed<S: AsRef<str>>(side: &'static str, parts: &[S], glyphs: bool) -> Label<'static> {
     match glyphs && !parts.is_empty() {
-        true => format!("{side} · {}", parts.join(", ")),
-        false => side.to_owned(),
+        true => own(format!("{} · {}", t(side), listed(parts))),
+        false => side.into(),
     }
 }
 
@@ -274,16 +278,16 @@ impl Asked for Changed {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         self.read(ui, cx);
         let mine = cx.doc().filter(|_| self.modified).map(unsaved);
-        let theirs_words = self.parts.join(", ");
+        let theirs_words = listed(&self.parts);
         let theirs = headed("On disk", &self.parts, !self.names.is_empty());
         let Some(mine) = mine else {
             sides(ui, &[theirs], |ui, _| self.on_disk(ui, cx, &theirs_words));
             return;
         };
-        let mine_words = mine.parts.join(", ");
+        let mine_words = listed(&mine.parts);
         let names = [headed("Yours", &mine.parts, !mine.glyphs.is_empty()), theirs];
         sides(ui, &names, |ui, at| match at {
-            0 => GlyphStrip::new(&mine.glyphs).empty(&mine_words).show_large(ui, Drawn::of(cx)),
+            0 => GlyphStrip::new(&mine.glyphs).empty(own(&mine_words)).show_large(ui, Drawn::of(cx)),
             _ => self.on_disk(ui, cx, &theirs_words),
         });
     }

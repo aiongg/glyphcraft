@@ -1,8 +1,8 @@
 //! 19.1.7 Foot of the Glyphs view: the count, the size of the cells and the three views.
 
-use egui::{Align, Layout, Rect, UiBuilder, vec2};
+use egui::{Align, Rect, UiBuilder, vec2};
 use glyphcraft_kit::controls::{bare_slider, caption, icon_button, icon_toggle};
-use glyphcraft_kit::{Cx, Look, Ui, gap, unsorted};
+use glyphcraft_kit::{Cx, Look, Ui, count, fill, gap, way};
 
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::offer::ADD_GLYPHS;
@@ -20,16 +20,20 @@ impl Glyphs {
         let total = cx.font().map_or(0, |font| font.glyphs.len());
         let picked = acting::chosen(cx).len();
         let there = list.len().saturating_sub(list.set.missing.len());
-        let mut words = if there == total { format!("{total} glyphs") } else { format!("{there} of {total} glyphs shown") };
+        let mut words = if there == total {
+            count!(total, "{n} glyph", "{n} glyphs")
+        } else {
+            count!(total, "{there} of {n} glyph shown", "{there} of {n} glyphs shown", there)
+        };
         if picked > 0 {
-            words = format!("{picked} selected · {words}");
+            words = fill!("{picked} selected · {words}", picked, words);
         }
-        let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
+        let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(way::from_start(Align::Center)).id_salt("foot"));
         if icon_button(&mut row, "plus", "Add Glyphs\u{2026}", true) {
             cx.open(ADD_GLYPHS);
         }
-        caption(&mut row, unsorted(&words));
-        let mut end = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)).id_salt("foot.end"));
+        caption(&mut row, words);
+        let mut end = ui.new_child(UiBuilder::new().max_rect(inner).layout(way::from_end(Align::Center)).id_salt("foot.end"));
         for (show, icon, tip) in
             [(Show::Table, "view-table", "Table"), (Show::Details, "view-list", "Grid with Details"), (Show::Grid, "view-grid", "Grid")]
         {

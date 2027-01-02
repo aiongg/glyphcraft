@@ -7,7 +7,8 @@ use std::rc::Rc;
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
 use glyphcraft_kit::message::some_of;
-use glyphcraft_kit::{Cx, Value, plain, scrub};
+pub use glyphcraft_kit::sentence;
+use glyphcraft_kit::{Cx, Value, plain, quoted, scrub};
 
 /// The most warnings that are shown.
 const SAID: usize = 3;
@@ -56,13 +57,6 @@ pub fn targets(cx: &Cx<'_>) -> Vec<String> {
     }
 }
 
-/// A warning of the engine as a sentence: a capital in front, and no marks around the names.
-pub fn sentence(words: &str) -> String {
-    let words = words.replace('`', "");
-    let mut letters = words.chars();
-    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
-}
-
 /// The warnings in the answer of a command, the first few, for the foot of the window.
 pub fn warned(answer: &Value) -> Option<String> {
     let said: Vec<&str> = answer.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
@@ -86,7 +80,7 @@ pub fn masters_left_out(font: &Font, answer: &Value) -> Option<String> {
         let master = font.masters.iter().find(|master| master.id == layer).map_or(layer, |master| master.name.as_str());
         let named = reason.split_once(": ").filter(|_| text("why") != Some("refused"));
         let (name, why) = named.unwrap_or((master, reason));
-        let why = why.replace('`', "");
+        let why = quoted(why);
         match left.iter_mut().find(|(other, _)| *other == why) {
             Some((_, names)) => names.push(name.to_owned()),
             None => left.push((why, vec![name.to_owned()])),

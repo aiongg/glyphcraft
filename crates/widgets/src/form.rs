@@ -1,46 +1,50 @@
-//! The rows of a form: the name at the left in a column of its own, the field after it. A row allocates its full height at
+//! The rows of a form: the name at the start in a column of its own, the field after it. A row allocates its full height at
 //! once, because craft measures a section before it shows it.
 
 use craft::ui::runtime::measure;
-use egui::{Align, Color32, FontId, Layout, Rect, ScrollArea, Sense, Ui, pos2, vec2};
+use egui::{Align, Color32, FontId, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Heading, words};
 use glyphcraft_kit::dialog::Labels;
-use glyphcraft_kit::{Cx, Look, gap, icons, message, size, unsorted};
+use glyphcraft_kit::tongue::{Label, own};
+use glyphcraft_kit::way::{self, Way};
+use glyphcraft_kit::{Cx, Look, gap, icons, message, size};
 
 /// The column of the names in a window. A panel has [`size::LABEL`], a dialog one as wide as its longest name ([`Labels`]).
 pub const LABEL: f32 = 136.0;
 
 /// A row one control high.
-pub fn row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn row<'l, R>(ui: &mut Ui, name: impl Into<Label<'l>>, add: impl FnOnce(&mut Ui) -> R) -> R {
     tall_row(ui, name, size::control(), add)
 }
 
 /// A row whose name has a picture before it.
-pub fn signed_row<R>(ui: &mut Ui, icon: &str, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let place = ui.cursor().left_top();
+pub fn signed_row<'l, R>(ui: &mut Ui, icon: &str, name: impl Into<Label<'l>>, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let name = name.into();
+    let whole = Rect::from_min_size(way::next(ui), vec2(ui.available_width(), size::control()));
     let before = size::ICON + gap::s();
     // The column has room for the picture too before the row is laid out.
-    column(ui, ui.available_width(), before + named(ui, name));
-    let out = tall_row(ui, "", size::control(), add);
-    let row = Rect::from_min_size(place, vec2(indent(ui) - gap::s(), size::control()));
-    let look = Look::of(ui);
-    icons::paint(ui.painter(), pos2(row.left() + size::ICON / 2.0, row.center().y), icon, size::ICON, look.quiet);
-    words(ui, row.with_min_x(row.left() + before), unsorted(name), ink(ui));
+    column(ui, ui.available_width(), before + named(ui, &name));
+    let out = tall_row(ui, own(""), size::control(), add);
+    let row = Rect::from_min_size(whole.min, vec2(indent(ui) - gap::s(), size::control()));
+    let (look, way) = (Look::of(ui), Way::of(whole));
+    icons::paint(ui.painter(), way.pos(pos2(row.left() + size::ICON / 2.0, row.center().y)), icon, size::ICON, look.quiet);
+    words(ui, way.rect(row.with_min_x(row.left() + before)), name, ink(ui));
     out
 }
 
 /// A row `height` high; its name stands beside the first line.
-pub fn tall_row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn tall_row<'l, R>(ui: &mut Ui, name: impl Into<Label<'l>>, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let name = name.into();
     let width = ui.available_width();
     let align = if height > size::control() { Align::Min } else { Align::Center };
-    ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(align), |ui| {
+    ui.allocate_ui_with_layout(vec2(width, height), way::from_start(align), |ui| {
         ui.set_min_height(height);
         ui.spacing_mut().item_spacing.x = gap::s();
-        let column = column(ui, width, named(ui, name));
+        let column = column(ui, width, named(ui, &name));
         if column > 0.0 {
             let (rect, response) = ui.allocate_exact_size(vec2(column, size::control()), Sense::hover());
-            words(ui, rect, unsorted(name), ink(ui));
-            response.on_hover_text(name);
+            words(ui, rect, &name, ink(ui));
+            response.on_hover_text(name.shown());
         }
         add(ui)
     })
@@ -101,17 +105,17 @@ fn cut_in_the_middle(room: f32, row: f32, gap: f32, count: usize) -> f32 {
     room / ((room / step - 0.5).floor() + 0.5) - gap
 }
 
-/// A sentence under the field of the row above, in the color of a warning.
+/// A sentence, in English, under the field of the row above, in the color of a warning.
 pub fn warn(ui: &mut Ui, sentence: &str) {
     note(ui, sentence, Look::of(ui).warn);
 }
 
-/// Why something can't be, across the whole width and in red.
+/// Why something can't be, in English as it was kept, across the whole width and in red.
 pub fn refusal(ui: &mut Ui, why: &str) {
     message::under(ui, 0.0, why, Look::of(ui).bad);
 }
 
-/// A sentence under the field of the row above.
+/// A sentence, in English, under the field of the row above.
 pub fn note(ui: &mut Ui, sentence: &str, color: egui::Color32) {
     let indent = indent(ui);
     message::under(ui, indent, sentence, color);
@@ -129,7 +133,7 @@ fn indent(ui: &Ui) -> f32 {
     if column > 0.0 { column + gap::s() } else { 0.0 }
 }
 
-/// How wide a name is.
+/// How wide a name, as it shows, is.
 fn named(ui: &Ui, name: &str) -> f32 {
     if name.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(name.to_owned(), FontId::proportional(size::WORDS), ink(ui)).size().x.ceil() }
 }
@@ -149,6 +153,7 @@ fn ink(ui: &Ui) -> Color32 {
 }
 
 /// A section with a **+** at the end of its heading; `true` when it was pressed. `tip` names what it adds.
-pub fn section_plus(ui: &mut Ui, heading: &str, tip: &'static str, add: impl FnMut(&mut Ui)) -> bool {
-    Heading::new(unsorted(heading)).buttons(&[("plus", tip, true)]).show(ui, add).is_some()
+pub fn section_plus<'l>(ui: &mut Ui, heading: impl Into<Label<'l>>, tip: &'static str, add: impl FnMut(&mut Ui)) -> bool {
+    let (heading, plus) = (heading.into(), [("plus", tip, true)]);
+    Heading::new(&heading).buttons(&plus).show(ui, add).is_some()
 }

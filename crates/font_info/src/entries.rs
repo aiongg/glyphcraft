@@ -1,6 +1,6 @@
 //! What the search behind the **+** offers: the names a font can have, then the rare entries of the engine's catalog.
 
-use glyphcraft_kit::{Value, json};
+use glyphcraft_kit::{Value, json, ours, t};
 use glyphcraft_widgets::finder::Choice;
 
 /// The name rows of the page Font, in their order. A row is there as soon as the font has it.
@@ -87,7 +87,10 @@ pub fn fields(offered: Option<&Value>) -> Vec<Choice> {
         }
         let what = WHAT.iter().find(|(known, _)| *known == key).map_or("", |(_, what)| what);
         let at = NAMES.iter().position(|name| *name == key).unwrap_or(NAMES.len());
-        choices.push((at, Choice { key: format!("field:{key}"), name: text("label").to_owned(), also: key.to_owned(), what: what.to_owned() }));
+        let label = text("label");
+        let choice =
+            Choice { key: format!("field:{key}"), name: ours(label).shown().to_owned(), also: format!("{key} {label}"), what: t(what).to_owned() };
+        choices.push((at, choice));
     }
     choices.sort_by_key(|(at, _)| *at);
     choices.into_iter().map(|(_, choice)| choice).collect()
@@ -118,9 +121,9 @@ pub fn entries(described: Option<&Value>) -> Vec<Choice> {
                     ),
                     _ => ("", "A grid behind the drawing of Han, kana, Hangul and Bopomofo characters. The number counts its rows and its columns."),
                 };
-                Choice { key, name: label.to_owned(), also: format!("{name} {also} {more}"), what: what.to_owned() }
+                Choice { key, name: t(label).to_owned(), also: format!("{name} {label} {also} {more}"), what: t(what).to_owned() }
             }
-            None => Choice { key, name, also, what: text("summary") },
+            None => Choice { key, name, also, what: ours(text("summary")).shown().to_owned() },
         }
     };
     let offered = |entry: &&Value| !is_name(entry) && entry.get("name").and_then(Value::as_str) != Some(OLDER.0);

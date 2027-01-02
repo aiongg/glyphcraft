@@ -13,6 +13,7 @@ use craft::host::Host;
 use craft::i18n::{Digits, Format, I18n, Lang, MessageMatch, Region, WordSet, Words};
 use glyphcraft_engine::settings::UserSettings;
 
+pub use crate::english::{EXCEPTIONS, KINDS, OF_COMMAND, ValueKind, kept, kind, own_words};
 use crate::plain_text;
 
 include!(concat!(env!("OUT_DIR"), "/craft_i18n.rs"));
@@ -147,114 +148,6 @@ const PIECES: usize = 400;
 
 /// Stand around a value while the message it goes into is filled: craft takes marks of direction off the values.
 const VALUE: [char; 2] = ['\u{F8F0}', '\u{F8F1}'];
-
-/// What the value of a placeholder in a message is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ValueKind {
-    /// It stays as it is: a name out of the font, a path, a tag, a value.
-    Kept,
-    /// A name the app gives something.
-    Name,
-    /// The label of a command, or a name somebody gave: only one of ours is translated
-    /// (`plain_text::is_ours`).
-    Title,
-    /// One of these words of the app; another text stays.
-    Word(&'static [&'static str]),
-    /// A message itself.
-    Message,
-    Number,
-    /// Several messages, with commas between them.
-    List,
-}
-
-/// The placeholders whose values do not stay as they are. What is not here stays, so that no name of the font is ever
-/// translated by mistake: `{label}` is often the name of a style.
-pub const KINDS: &[(&str, ValueKind)] = &[
-    ("command", ValueKind::Name),
-    ("what", ValueKind::Name),
-    ("title", ValueKind::Title),
-    ("why", ValueKind::Message),
-    ("e", ValueKind::Message),
-    ("err", ValueKind::Message),
-    ("error", ValueKind::Message),
-    ("reason", ValueKind::Message),
-    ("message", ValueKind::Message),
-    ("problem", ValueKind::Message),
-    ("n", ValueKind::Number),
-    ("count", ValueKind::Number),
-    ("limit", ValueKind::Number),
-    ("max", ValueKind::Number),
-    ("min", ValueKind::Number),
-    ("list", ValueKind::List),
-];
-
-/// Templates in which a placeholder is of another kind: the English template, the placeholder, its kind.
-pub const EXCEPTIONS: &[(&str, &str, ValueKind)] = &[
-    ("{label}: select a glyph first", "label", ValueKind::Name),
-    ("{label}: the components it moved are placed by hand from now on", "label", ValueKind::Name),
-    ("{label}: the layer scope names no layer", "label", ValueKind::Name),
-    ("`{key}`: {label} is required", "label", ValueKind::Name),
-    ("While closed, {label} takes the value of {label2}", "label", ValueKind::Name),
-    ("While closed, {label} takes the value of {label2}", "label2", ValueKind::Name),
-    ("Same as {label}", "label", ValueKind::Name),
-    ("nothing to {list}", "list", ValueKind::Word(&["undo", "redo"])),
-    ("only {n} {list} step is kept, not {n2}", "list", ValueKind::Word(&["undo", "redo"])),
-    ("only {n} {list} steps are kept, not {n2}", "list", ValueKind::Word(&["undo", "redo"])),
-];
-
-/// What the value of `{key}` in the English `template` is.
-pub fn kind(template: &str, key: &str) -> ValueKind {
-    // A second value of a name has a number behind it: `{limit2}`.
-    let bare = key.trim_end_matches(|c: char| c.is_ascii_digit());
-    let own = EXCEPTIONS.iter().find(|(of, name, _)| *of == template && *name == key).map(|(.., kind)| *kind);
-    own.or_else(|| KINDS.iter().find(|(name, _)| *name == bare).map(|(_, kind)| *kind)).unwrap_or(ValueKind::Kept)
-}
-
-/// The command in front of what it says: `Make Arc: the points are in one line`.
-pub const OF_COMMAND: &str = "{command}: {why}";
-
-/// Whether `text` is one no language changes: a number or a sign, a tag, a key, an abbreviation, an extension, a path.
-/// The list of texts leaves these out (`cargo xtask i18n-report`).
-pub fn kept(text: &str) -> bool {
-    let text = text.trim();
-    let mut letters = text.chars().filter(|c| c.is_alphabetic()).peekable();
-    if letters.peek().is_none() || text.contains("://") {
-        return true;
-    }
-    if text.contains(char::is_whitespace) || text == "OK" {
-        return false;
-    }
-    let is_abbreviation = text.chars().count() > 1 && letters.all(char::is_uppercase);
-    // `typoAscender`
-    let is_key = text.starts_with(char::is_lowercase) && text.contains(char::is_uppercase);
-    let is_path = text.starts_with(['/', '.', '@', '#', '<']) || text.contains(['_', '=', '\\']);
-    let has_extension = text.rsplit_once('.').is_some_and(|(before, after)| !before.is_empty() && after.starts_with(char::is_alphanumeric));
-    is_abbreviation || is_key || is_path || has_extension
-}
-
-/// Words that only join what stands beside them.
-const JOINING: &[&str] = &["and", "as", "at", "by", "for", "from", "in", "into", "of", "on", "or", "the", "to", "with"];
-
-/// How many words `template` has beside its placeholders, without the [`JOINING`] ones: none in `{a} and {b}`, two in
-/// `{name} is locked`. With none it fits any text that has such a word in it.
-pub fn own_words(template: &str) -> usize {
-    let mut depth = 0_usize;
-    // Two braces are one that is written.
-    let own: String = template
-        .replace("{{", " ")
-        .replace("}}", " ")
-        .chars()
-        .map(|c| {
-            match c {
-                '{' => depth = depth.saturating_add(1),
-                '}' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            if depth == 0 && c.is_alphabetic() { c } else { ' ' }
-        })
-        .collect();
-    own.split_whitespace().filter(|word| word.chars().count() >= 2 && !JOINING.contains(&word.to_lowercase().as_str())).count()
-}
 
 impl Tongue {
     /// The language of `host`.

@@ -4,7 +4,7 @@ use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Face, or_return, words_as};
 use glyphcraft_kit::engine::lost_kerning::{tells_pairs_apart, tells_pairs_left_out};
-use glyphcraft_kit::{Cx, Look, gap, icons, sentence, size, unsorted};
+use glyphcraft_kit::{Cx, Look, gap, icons, own, sentence, size, unsorted};
 use glyphcraft_widgets::blocks::{Drawn, ProblemHit, ProblemRow, ProblemRows, StyleRow, StyleRows, folder_path};
 
 use super::carry::{Done, Said};
@@ -40,7 +40,7 @@ pub(super) fn files(count: usize) -> String {
 fn title(ui: &mut Ui, good: bool, words: &str, folder: &str) {
     ends(
         ui,
-        |ui| folder_path(ui, &folders(folder), folder, false, ui.available_width() * 0.6),
+        |ui| folder_path(ui, &folders(folder), own(folder), false, ui.available_width() * 0.6),
         |ui| {
             let look = Look::of(ui);
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
@@ -73,7 +73,7 @@ impl Export {
             .written
             .iter()
             .map(|one| StyleRow {
-                name: one.name.clone(),
+                name: own(&one.name),
                 word: one.key.as_ref().and_then(|key| self.words.word(key)),
                 on: None,
                 ends: one.files.iter().map(|(format, size)| [format.clone(), size_words(*size)]).collect(),

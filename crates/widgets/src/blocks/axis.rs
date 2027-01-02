@@ -8,9 +8,9 @@ use egui::{
     Align, Align2, CursorIcon, FontId, Key, Layout, Pos2, Rect, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use glyphcraft_kit::controls::{Face, fresh, icon_button, words, words_in};
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::{Look, Way, gap, own, size, t, way};
 
-use super::{edge, stop, wide};
+use super::{edge, onward, stop, wide};
 use crate::fields::Num;
 
 /// The line of an axis, and a dot on it.
@@ -34,12 +34,13 @@ pub fn map_rows_wide() -> f32 {
 }
 
 /// A line with a dot at each of `stops`, from 0 at its left end to 1 at the right one, and the numbers at its `ends`.
+/// It runs from the left in every language, as the graph does.
 pub fn axis_line(ui: &mut Ui, ends: [&str; 2], stops: &[f32]) {
     let look = Look::of(ui);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
     let [from, to] = ends;
     let end = ends.iter().map(|words| wide(ui, words, Face::Plain, size::WORDS)).fold(END, f32::max);
-    let said = |rect: Rect, text: &str| words_in(ui, rect, unsorted(text), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+    let said = |rect: Rect, text: &str| words_in(ui, rect, own(text), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
     said(rect.with_max_x(rect.left() + end), from);
     if from != to {
         said(rect.with_min_x(rect.right() - end), to);
@@ -97,7 +98,7 @@ impl<'a> AxisMap<'a> {
         let (place, _) = ui.allocate_exact_size(room, Sense::hover());
         let keys = stop(ui, ui.scope_id().with("axis map"), place);
         let response = ui.interact(place, keys.id.with("line"), Sense::click_and_drag());
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, "Internal → External"));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("{} → {}", t("Internal"), t("External"))));
         let (across, up) = match hand.drag {
             Some((_, across, up)) => (across, up),
             None => (Span::of(points.iter().map(|point| point.1)), Span::of(points.iter().map(|point| point.0))),
@@ -215,13 +216,14 @@ impl<'a> MapRows<'a> {
 
     pub fn show(self, ui: &mut Ui, hand: &mut MapHand, height: f32) -> Option<Mapped> {
         let mut did = None;
-        ui.allocate_ui_with_layout(vec2(map_rows_wide(), height), Layout::top_down(Align::Min), |ui| {
+        ui.allocate_ui_with_layout(vec2(map_rows_wide(), height), way::layout(Layout::top_down(Align::Min)), |ui| {
             ui.set_max_height(height);
             let look = Look::of(ui);
             ui.spacing_mut().item_spacing = vec2(0.0, gap::s());
             let (heads, _) = ui.allocate_exact_size(vec2(map_rows_wide(), size::control() - gap::xs()), Sense::hover());
-            words(ui, heads.with_max_x(heads.left() + size::FIELD), "Internal", look.quiet);
-            words(ui, heads.with_min_x(heads.left() + size::FIELD + ARROW), "External", look.quiet);
+            let way = Way::of(heads);
+            words(ui, way.rect(heads.with_max_x(heads.left() + size::FIELD)), "Internal", look.quiet);
+            words(ui, way.rect(heads.with_min_x(heads.left() + size::FIELD + ARROW)), "External", look.quiet);
             let reveal = hand.chosen.filter(|_| hand.revealed != hand.chosen && !hand.drags());
             ScrollArea::vertical().auto_shrink([false, true]).max_height(ui.available_height()).show(ui, |ui| {
                 for (at, (seen, inside)) in self.points.iter().copied().enumerate() {
@@ -241,15 +243,16 @@ impl<'a> MapRows<'a> {
     fn row(&self, ui: &mut Ui, at: usize, seen: f64, inside: f64, chosen: bool) -> Option<Mapped> {
         let look = Look::of(ui);
         if chosen {
-            let behind = Rect::from_min_size(ui.cursor().min, vec2(map_rows_wide(), size::control()));
-            ui.painter().rect_filled(behind, size::RADIUS, look.chosen);
+            let room = ui.available_rect_before_wrap();
+            let behind = Rect::from_min_size(pos2(room.left(), ui.cursor().top()), vec2(map_rows_wide(), size::control()));
+            ui.painter().rect_filled(Way::of(room).rect(behind), size::RADIUS, look.chosen);
         }
         let mut did = None;
         if let Some(number) = Num::new("Internal", inside).follows(self.follows).show(ui, size::FIELD) {
             did = Some(Mapped::Moved(at, (seen, number)));
         }
         let (arrow, _) = ui.allocate_exact_size(vec2(ARROW, size::control()), Sense::hover());
-        words_in(ui, arrow, "→", FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+        words_in(ui, arrow, onward(), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
         if let Some(number) = Num::new("External", seen).follows(self.follows).show(ui, size::FIELD) {
             did = Some(Mapped::Moved(at, (number, inside)));
         }

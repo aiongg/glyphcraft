@@ -1,6 +1,6 @@
 //! The shapes of a letter in a column for each master and a row for each place in their order. A picture is dragged up or down
 //! in its own column; the numbers at the left and the names at the top stay while the rest scrolls. With the keys: the arrows
-//! choose a picture, and with ⌥ they move it.
+//! choose a picture, and with ⌥ they move it. The columns go from the left in every language, as the masters on their map.
 
 use egui::{
     Align, Align2, CursorIcon, FontId, Key, Rect, Role, ScrollArea, Sense, Shadow, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
@@ -8,7 +8,7 @@ use egui::{
 use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::letters::{BezPath, fill, flatten};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Look, size, unsorted};
+use glyphcraft_kit::{Look, own, size, way};
 use kurbo::{Affine, PathEl};
 
 use super::stop;
@@ -23,8 +23,9 @@ const AROUND: f32 = 8.0;
 const TOGETHER: usize = 24;
 
 pub struct ShapeColumn<'a> {
+    /// The name of the master or layer.
     pub title: &'a str,
-    /// The drawing of each shape, in font units, and the words for it.
+    /// The drawing of each shape, in font units, and the words for it, which show as they are.
     pub shapes: &'a [(BezPath, String)],
     /// `[left, bottom, right, top]` of all of them.
     pub bounds: [f64; 4],
@@ -74,7 +75,8 @@ impl ShapeColumns<'_> {
         let keys = stop(ui, ui.scope_id().with("shape columns"), whole);
         let mut said = keys.has.then(|| self.keys(ui)).flatten();
         let place = Rect::from_min_max(whole.min + vec2(NUMBERS, size::row(HEAD)), whole.max);
-        let mut inner = ui.new_child(UiBuilder::new().max_rect(place).id_salt("shapes"));
+        // The layout of the window is turned back where it turns.
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(place).layout(way::layout(*ui.layout())).id_salt("shapes"));
         let mut area = ScrollArea::both().id_salt("shapes").auto_shrink(false).min_scrolled_height(0.0);
         area = area.max_height(cells);
         let mut origin = place.min;
@@ -171,7 +173,8 @@ impl ShapeColumns<'_> {
             let top = place.top() + row as f32 * step.y - offset.y;
             let number = Rect::from_min_size(pos2(whole.left(), top), vec2(NUMBERS - BETWEEN, high));
             if numbers.clip_rect().intersects(number) {
-                words_in(ui, number.intersect(numbers.clip_rect()), unsorted(&(row + 1).to_string()), small.clone(), look.quiet, Align2::LEFT_CENTER);
+                let (room, number) = (number.intersect(numbers.clip_rect()), own((row + 1).to_string()));
+                way::as_it_is(|| words_in(ui, room, number, small.clone(), look.quiet, Align2::LEFT_CENTER));
             }
         }
         said

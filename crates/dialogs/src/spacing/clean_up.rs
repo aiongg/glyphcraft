@@ -5,11 +5,10 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, plain, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, own, plain, size};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_widgets::blocks::{Drawn, Kern, PairRow, PairRows, Side, TickCount, warning};
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::kern_pairs::pairs_of;
 use glyphcraft_widgets::{Beside, form};
 
 use super::pairs::letter;
@@ -27,6 +26,8 @@ const LITTLE: f64 = 3.0;
 struct Found {
     /// The pairs that go, each in the masters where it does.
     rows: Vec<PairRow>,
+    /// In how many masters each goes, where neither one nor all.
+    masters: Vec<Option<usize>>,
     /// How many pairs there are of each kind.
     counts: [usize; 3],
     /// How many pairs of groups come in place of pairs of their letters.
@@ -162,13 +163,12 @@ fn found(session: &mut Session, on: [bool; 3], up_to: f64, in_view: &str) -> Res
             let gone = row.kind == MISSING && name.strip_prefix('@').unwrap_or(name) == row.missing;
             Side { gone, ..Side::new(name) }
         };
-        let note = match row.values.len() {
-            _ if masters < 2 => String::new(),
-            1 => names.get(master.as_str()).map_or_else(String::new, |name| (*name).to_owned()),
-            count if count == masters => String::new(),
-            count => format!("{count} masters"),
+        let (note, several) = match row.values.len() {
+            _ if masters < 2 => (String::new(), None),
+            1 => (names.get(master.as_str()).map_or_else(String::new, |name| (*name).to_owned()), None),
+            count => (String::new(), Some(count).filter(|count| *count != masters)),
         };
-        Some(PairRow {
+        let pair = PairRow {
             letters: [letter(&index, direction, Position::First, left), letter(&index, direction, Position::Second, right)],
             master,
             right_to_left: direction == Direction::Rtl,
@@ -176,10 +176,11 @@ fn found(session: &mut Session, on: [bool; 3], up_to: f64, in_view: &str) -> Res
             kern: Kern::At(value),
             same_as: row.same_as,
             note,
-        })
+        };
+        Some((pair, several))
     });
-    let rows = rows.collect();
-    Ok(Found { rows, counts, made: count_of(&reply["made"]), unread: reply["unread"].as_u64().unwrap_or(0), params })
+    let (rows, masters) = rows.unzip();
+    Ok(Found { rows, masters, counts, made: count_of(&reply["made"]), unread: reply["unread"].as_u64().unwrap_or(0), params })
 }
 
 impl CleanUp {
@@ -200,10 +201,11 @@ impl CleanUp {
     }
 
     fn kinds(&mut self, ui: &mut Ui, found: Option<&Found>) {
-        let made = found.filter(|found| found.made > 0).map(|found| format!("{} of groups added", pairs_of(found.made as u64)));
-        for (kind, (name, on)) in KINDS.iter().zip(&mut self.on).enumerate() {
+        let made = found.map(|found| found.made).filter(|made| *made > 0);
+        let made = made.map(|made| glyphcraft_kit::count!(made, "{n} pair of groups added", "{n} pairs of groups added"));
+        for (kind, (&name, on)) in KINDS.iter().zip(&mut self.on).enumerate() {
             let count = found.and_then(|found| found.counts.get(kind).copied());
-            let hint = made.as_deref().filter(|_| kind == COVERED).unwrap_or_default();
+            let hint = made.as_ref().filter(|_| kind == COVERED).map_or_else(|| own(""), Label::from);
             let up_to = &mut self.up_to;
             let turned = TickCount::new(name, *on).count(count).hint(hint).show(ui, |row| {
                 if kind == SMALL {
@@ -227,7 +229,8 @@ impl Part for CleanUp {
 
     fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         if let Some(found) = self.now(cx).filter(|found| found.unread > 0) {
-            warning(ui, &format!("{} not compared: too many letters", pairs_of(found.unread)));
+            let unread = usize::try_from(found.unread).unwrap_or(usize::MAX);
+            warning(ui, glyphcraft_kit::count!(unread, "{n} pair not compared: too many letters", "{n} pairs not compared: too many letters"));
         }
     }
 
@@ -254,15 +257,16 @@ impl Part for CleanUp {
             self.seen = Some((doc.id, doc.revision, about, worked));
         }
         let worked = self.seen.as_ref().filter(|(font, ..)| *font == doc.id).map(|(.., worked)| Rc::clone(worked));
-        let (rows, empty) = match worked.as_deref() {
-            None => (&[][..], ""),
-            Some(Ok(found)) => (found.rows.as_slice(), "Nothing to remove"),
+        let (rows, masters, empty) = match worked.as_deref() {
+            None => (&[][..], &[][..], ""),
+            Some(Ok(found)) => (found.rows.as_slice(), found.masters.as_slice(), "Nothing to remove"),
             Some(Err(problem)) => {
                 form::warn(ui, &super::preview::sentence(problem));
                 return;
             }
         };
-        PairRows::new(rows).waiting(5).empty(empty).show(ui, Drawn::of(cx));
+        let several = |at: usize| masters.get(at).copied().flatten();
+        PairRows::new(rows).masters(&several).waiting(5).empty(empty).show(ui, Drawn::of(cx));
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

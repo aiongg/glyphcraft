@@ -6,7 +6,7 @@ use egui::{Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::engine::fontinfo::editor::NAMED_WEIGHT_CLASSES;
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, gap, json, own, size, told_as};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::{StyleBox, headline_quiet, style_boxes, warning};
 use glyphcraft_widgets::fields::typing;
@@ -146,8 +146,9 @@ fn column(ui: &mut Ui, font: &Font, axis: usize, name: &str, places: &mut Vec<Pl
     for (row, place) in places.iter_mut().enumerate() {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap::s();
-            typing(ui, &format!("{name} {}", row + 1), &mut place.number, "", 12, None, NUMBER);
-            typing(ui, &format!("{name} {} name", row + 1), &mut place.name, "–", LONGEST, None, COLUMN - NUMBER - gap::s());
+            typing(ui, own(format!("{name} {}", row + 1)), &mut place.number, "", 12, None, NUMBER);
+            let label = glyphcraft_kit::fill!("{name} {number} name", name, number = row + 1);
+            typing(ui, label, &mut place.name, "–", LONGEST, None, COLUMN - NUMBER - gap::s());
         });
     }
     if add {
@@ -251,7 +252,7 @@ impl Part for NameParticles {
 
     fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
         if !self.warnings.is_empty() {
-            warning(ui, &self.warnings.join("\n"));
+            warning(ui, told_as(&self.warnings.join("\n")));
         }
     }
 

@@ -1,7 +1,7 @@
-//! Lines at heights of a word, each joined to a row at the left that states its height, with the overshoot as a band.
+//! Lines at heights of a word, each joined to a row at the start that states its height, with the overshoot as a band.
 
-use egui::{Color32, Pos2, Rect, Stroke, Ui, pos2};
-use glyphcraft_kit::Look;
+use egui::{Color32, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use glyphcraft_kit::{Look, Way};
 
 /// The room in which the lines bend from their rows to their heights.
 const LEAD: f32 = 48.0;
@@ -39,7 +39,8 @@ pub struct Placed {
 /// `held` keeps the fit of the frame a drag began in, so that the drawing stands still under the pointer.
 ///
 /// `word` fills the word, given where its baseline begins and the points for one unit; `reach` is how far up and down it
-/// goes, and `width` how wide it is, in units.
+/// goes, and `width` how wide it is, in units. The rows stand at the left of `place`, or at its right in a window that reads from the
+/// right; the word runs from the left in both.
 pub fn height_lines(ui: &Ui, place: Rect, lines: &[Height], reach: (f64, f64), width: f64, held: Option<Fit>, word: &dyn Fn(Pos2, f32)) -> Placed {
     let finite = |value: f64| value.is_finite().then_some(value);
     let ends = lines.iter().flat_map(|line| [Some(line.at), Some(line.at + line.zone)]).flatten().chain([reach.0, reach.1, 0.0]);
@@ -58,13 +59,16 @@ pub fn height_lines(ui: &Ui, place: Rect, lines: &[Height], reach: (f64, f64), w
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(place));
     let start = place.left() + lead;
     let end = place.right();
+    let way = Way::of(place);
+    let level = way.rect(Rect::from_min_max(pos2(start, place.top()), pos2(end, place.bottom()))).x_range();
     for line in lines.iter().filter(|line| line.at.is_finite() && line.zone.is_finite() && line.zone != 0.0) {
-        let band = Rect::from_two_pos(pos2(start, y(line.at)), pos2(end, y(line.at + line.zone)));
+        let band = Rect::from_two_pos(pos2(level.min, y(line.at)), pos2(level.max, y(line.at + line.zone)));
         painter.rect_filled(band, 0.0, fade(look.hand, if line.hot { 0.4 } else { 0.22 }));
     }
     let any_hot = lines.iter().any(|line| line.hot);
     if width > 0.0 {
-        word(pos2(start + FIRST, y(0.0)), scale);
+        let room = Rect::from_min_size(pos2(start + FIRST, y(0.0)), vec2(width as f32 * scale, 0.0));
+        word(way.rect(room).min, scale);
     }
     for line in lines.iter().filter(|line| line.at.is_finite()) {
         let ink = match (line.hot, any_hot) {
@@ -75,13 +79,13 @@ pub fn height_lines(ui: &Ui, place: Rect, lines: &[Height], reach: (f64, f64), w
         let stroke = Stroke::new(if line.hot { 2.0 } else { 1.0 }, ink);
         let at = y(line.at);
         if let Some(row) = line.row {
-            let points = vec![pos2(place.left(), row), pos2(place.left() + 12.0, row), pos2(start, at), pos2(end, at)];
-            painter.add(egui::Shape::line(points, stroke));
+            let points = [pos2(place.left(), row), pos2(place.left() + 12.0, row), pos2(start, at), pos2(end, at)];
+            painter.add(egui::Shape::line(points.map(|point| way.pos(point)).to_vec(), stroke));
         } else {
-            painter.hline(start..=end, at, stroke);
+            painter.hline(level, at, stroke);
         }
     }
-    Placed { fit: Fit { scale, high }, across: egui::Rangef::new(start, end), at: lines.iter().map(|line| y(line.at)).collect() }
+    Placed { fit: Fit { scale, high }, across: level, at: lines.iter().map(|line| y(line.at)).collect() }
 }
 
 fn fade(colour: Color32, part: f32) -> Color32 {

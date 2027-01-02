@@ -4,7 +4,7 @@ use egui::{Align, Align2, FontId, Layout, Rect, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, check, icon_button, pick, words, words_in};
 use glyphcraft_kit::engine::fontinfo::warnings::family_of;
 use glyphcraft_kit::engine::model::{Font, Instance, axes};
-use glyphcraft_kit::{Cx, Look, Now, Value, all_unsorted, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Now, Value, all_unsorted, gap, json, own, size, told_as, unsorted};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::blocks::{FamilyPlace, PositionLine, Spread, drawn_word, drawn_word_width, four_places, four_places_wide, warning};
 use glyphcraft_widgets::fields::{Combo, Num, SEVERAL};
@@ -187,7 +187,7 @@ impl Exports {
                         set_external(cx, hand, of, axis, number);
                     }
                     if let Some(said) = off.get(axis).and_then(Option::as_ref) {
-                        warning(ui, said);
+                        warning(ui, told_as(said));
                     }
                 });
                 // Every chosen instance whose own number is not what its place gives moves to that number.
@@ -293,7 +293,7 @@ fn classes(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, f
             let now = if weight.is("mixed") { None } else { Some(weight.value().and_then(class_of).map_or_else(String::new, weight_words)) };
             let usual: Vec<String> = WEIGHTS.iter().map(|(class, _)| weight_words(u64::from(*class))).collect();
             if let Some(typed) =
-                Combo::new("Weight Class", now.as_deref(), &usual).gray("400 Regular").several(weight.now("value").several()).show(ui, MENU)
+                Combo::new("Weight Class", now.as_deref(), &usual).gray(own("400 Regular")).several(weight.now("value").several()).show(ui, MENU)
             {
                 match weight_of(&typed) {
                     Some(class) => set("weightClass", json!(class)),
@@ -302,7 +302,7 @@ fn classes(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, f
             }
             let said = weight.sentences().collect::<Vec<_>>().join("\n");
             if !said.is_empty() {
-                warning(ui, &said);
+                warning(ui, told_as(&said));
             }
         });
     }
@@ -333,11 +333,11 @@ fn classes(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, f
         });
         line(ui, |ui| {
             name_column(ui, "Of");
-            let own = places_of(of);
-            let others = font.instances.iter().enumerate().filter(|(at, other)| is_static(other) && !own.contains(at));
+            let chosen = places_of(of);
+            let others = font.instances.iter().enumerate().filter(|(at, other)| is_static(other) && !chosen.contains(at));
             let styles: Vec<String> = others.map(|(_, other)| other.name.clone()).collect();
             let now = if link.is("mixed") { None } else { Some(link.value().and_then(Value::as_str).unwrap_or_default()) };
-            if let Some(style) = Combo::new("Linked style", now, &styles).gray("Regular").show(ui, MENU) {
+            if let Some(style) = Combo::new("Linked style", now, &styles).gray(own("Regular")).show(ui, MENU) {
                 set("linkStyle", json!(style.trim()));
             }
         });

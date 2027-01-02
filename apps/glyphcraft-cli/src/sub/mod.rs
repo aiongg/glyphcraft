@@ -21,6 +21,7 @@ mod examples;
 mod extensions;
 mod features;
 mod glyphs;
+pub mod i18n_tables;
 mod info;
 mod instance;
 mod mcp;

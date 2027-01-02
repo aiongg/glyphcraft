@@ -6,8 +6,10 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
-# Build tooling, not shipped code. It reads the tables of the engine and of the window. Build it together with the packages of the
-# app, as `cargo i18n-report-build` does: with other features cargo compiles every engine crate again.
+# Build tooling, not shipped code. `span-locations` of proc-macro2 makes cargo compile everything above that crate again, and
+# zbus, which the window uses, stands above it. So nothing here may depend on the engine, on `craft` or on a crate of the window,
+# and the package is built by itself: in one command with the app it would change the app's crates. What the engine knows comes in
+# a file (`--tables`).
 [lints.rust]
 unsafe_code = "forbid"
 
@@ -16,16 +18,19 @@ name = "i18n-report"
 path = "src/main.rs"
 
 [dependencies]
-craft.workspace = true
-glyphcraft-audit.workspace = true
-glyphcraft-engine.workspace = true
+craft-i18n.workspace = true
 glyphcraft-features-check = { path = "../features" }
-glyphcraft-i18n.workspace = true
-glyphcraft-kit.workspace = true
-glyphcraft-pathops.workspace = true
-glyphcraft-tools.workspace = true
+# For the feature list, which is read with the file of the window (`src/list.rs` of `glyphcraft-kit`).
+log.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 # The sources of the app are read with `syn`; `span-locations` gives the line of a text.
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
 syn = { version = "2", features = ["full", "visit"] }
+
+# A test shows messages through the catalogs as the window does.
+[dev-dependencies]
+craft.workspace = true
+glyphcraft-i18n.workspace = true

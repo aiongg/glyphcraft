@@ -4,7 +4,7 @@ use egui::{Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, icon_button, words};
 use glyphcraft_kit::menu::{menu_button, menu_row};
 use glyphcraft_kit::message::sign;
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, fill, gap, json, size, unsorted};
 use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::{Answer, Asked};
 
@@ -366,7 +366,7 @@ fn size_of(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, settings: Opt
             let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
             words(ui, place, unsorted(held), Look::of(ui).quiet);
             let step = settings.and_then(|all| all.get(key)).and_then(Value::as_f64);
-            if let Some(step) = Num::new(&format!("Arrow key step with {held}"), step.unwrap_or(usual)).enabled(step.is_some()).show(ui, 54.0) {
+            if let Some(step) = Num::new(fill!("Arrow key step with {held}", held), step.unwrap_or(usual)).enabled(step.is_some()).show(ui, 54.0) {
                 hand.run(cx, "font.settings.set", json!({key: step}));
             }
         }

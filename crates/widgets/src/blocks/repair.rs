@@ -6,10 +6,12 @@ use std::sync::Arc;
 use egui::{Align2, Color32, FontId, Key, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::tongue::{own, t};
+use glyphcraft_kit::way::{self, Way};
+use glyphcraft_kit::{Look, gap, size};
 
-use super::stop;
 use super::whole::unclipped;
+use super::{onward, stop};
 
 const HIGH: f32 = 176.0;
 const ARROW: f32 = 28.0;
@@ -31,18 +33,13 @@ pub struct MarkedDrawing {
 pub fn marked_pair(ui: &mut Ui, before: &MarkedDrawing, after: &MarkedDrawing) {
     let look = Look::of(ui);
     let (whole, response) = ui.allocate_exact_size(vec2(ui.available_width(), HIGH), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, "Before and after"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, t("Before and after")));
     let wide = (whole.width() - ARROW) / 2.0;
     let left = Rect::from_min_size(whole.min, vec2(wide, HIGH));
     let right = left.translate(vec2(wide + ARROW, 0.0));
-    words_in(
-        ui,
-        Rect::from_min_max(left.right_top(), right.left_bottom()),
-        "→",
-        FontId::proportional(size::TITLE),
-        look.quiet,
-        Align2::CENTER_CENTER,
-    );
+    let way = Way::of(whole);
+    let between = way.rect(Rect::from_min_max(left.right_top(), right.left_bottom()));
+    words_in(ui, between, onward(), FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
     let mut bounds = bounds_of(&before.path);
     bounds = bounds.union(bounds_of(&after.path));
     for width in [before.width, after.width].into_iter().flatten().filter(|width| width.is_finite()) {
@@ -50,7 +47,7 @@ pub fn marked_pair(ui: &mut Ui, before: &MarkedDrawing, after: &MarkedDrawing) {
         bounds.extend_with(pos2(0.0, bounds.center().y));
         bounds.extend_with(pos2(width as f32, bounds.center().y));
     }
-    for (place, drawing, mark) in [(left, before, look.bad), (right, after, look.good)] {
+    for (place, drawing, mark) in [(way.rect(left), before, look.bad), (way.rect(right), after, look.good)] {
         ui.painter().rect(place, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
         let mut room = place.shrink(2.0 * gap::l());
         if drawing.width.is_some() {
@@ -132,9 +129,10 @@ pub fn glyph_choice(ui: &mut Ui, glyphs: &[PickedGlyph], now: usize, em: f64) ->
     let keys = stop(ui, ui.scope_id().with("glyphs to see"), whole);
     let mut taken = None;
     if keys.has && fresh(ui) {
+        let (next, last) = (way::key(Key::ArrowRight), way::key(Key::ArrowLeft));
         let by = ui.input(|input| {
             let pressed = |key: Key| input.num_presses(key) as isize;
-            pressed(Key::ArrowRight) - pressed(Key::ArrowLeft) + (pressed(Key::ArrowDown) - pressed(Key::ArrowUp)) * columns as isize
+            pressed(next) - pressed(last) + (pressed(Key::ArrowDown) - pressed(Key::ArrowUp)) * columns as isize
         });
         if by != 0 {
             taken = Some(now.saturating_add_signed(by).min(glyphs.len().saturating_sub(1)));
@@ -150,7 +148,7 @@ pub fn glyph_choice(ui: &mut Ui, glyphs: &[PickedGlyph], now: usize, em: f64) ->
         for row in seen {
             let (line, _) = ui.allocate_exact_size(vec2(whole.width(), high), Sense::hover());
             for (column, (at, glyph)) in glyphs.iter().enumerate().skip(row.saturating_mul(columns)).take(columns).enumerate() {
-                let cell = Rect::from_min_size(pos2(line.left() + column as f32 * wide, line.top()), vec2(wide, high));
+                let cell = Way::of(line).rect(Rect::from_min_size(pos2(line.left() + column as f32 * wide, line.top()), vec2(wide, high)));
                 let response = ui.interact(cell, ui.scope_id().with(("glyph", at)), Sense::click());
                 response.widget_info(|| WidgetInfo::selected(Role::Button, true, at == now, &glyph.name));
                 if at == now {
@@ -166,7 +164,7 @@ pub fn glyph_choice(ui: &mut Ui, glyphs: &[PickedGlyph], now: usize, em: f64) ->
                         let at = pos2(cell.center().x - *advance as f32 * scale / 2.0, line);
                         fill(&ui.painter().with_clip_rect(cell.intersect(ui.clip_rect())), path, at, scale, look.ink);
                     }
-                    None => words_in(ui, cell, unsorted(&glyph.name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER),
+                    None => words_in(ui, cell, own(&glyph.name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER),
                 }
                 if response.on_hover_text(&glyph.name).clicked() {
                     keys.take(ui, false);

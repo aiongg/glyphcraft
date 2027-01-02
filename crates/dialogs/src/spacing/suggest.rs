@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, own, plain, told};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
 use glyphcraft_widgets::blocks::{Drawn, Gathered, Gathering, LetterOverlay, LetterSet, Overlaid, OverlayCard, warning};
 use glyphcraft_widgets::{Beside, form};
@@ -334,8 +334,8 @@ impl Part for Suggest {
 
     fn options(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(found) = self.now(cx).filter(|found| !found.left_out.is_empty()) else { return };
-        let why: Vec<String> = found.left_out.iter().map(|(why, count)| format!("{count}: {why}")).collect();
-        warning(ui, &why.join("\n"));
+        let why: Vec<String> = found.left_out.iter().map(|(why, count)| format!("{count}: {}", told(why))).collect();
+        warning(ui, own(why.join("\n")));
     }
 
     fn label(&self, button: &str, cx: &Cx<'_>) -> Option<Label<'static>> {

@@ -120,7 +120,7 @@ impl Default for Known {
 }
 
 fn picking(entries: Vec<Entry>) -> PickList {
-    PickList::new(entries).searched().tabs(TABS).most(MAX_ENTRIES)
+    PickList::new(entries).named_by_app().searched().tabs(TABS).most(MAX_ENTRIES)
 }
 
 impl Known {
@@ -209,7 +209,7 @@ impl Sets {
             return;
         }
         let mut beside = |ui: &mut Ui, entry: &Entry| {
-            head(ui, &entry.name, &entry.count.words());
+            head(ui, entry.app_name(), entry.count.words());
             if let Some((_, signs)) = now.as_ref().filter(|(of, _)| *of == entry.id) {
                 GlyphStrip::new(signs).show(ui);
             }

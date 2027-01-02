@@ -4,7 +4,7 @@
 use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::message;
 use glyphcraft_kit::state::Mode;
-use glyphcraft_kit::{Cx, Part, Place, TWO_MASTERS, Ui, Value, json};
+use glyphcraft_kit::{Cx, Part, Place, TWO_MASTERS, Ui, Value, json, t, way};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Lock, Position, Side, facing, locked_pair, locks};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, Num};
@@ -32,6 +32,12 @@ const COLUMNS: &Group<Field> = &[
     Column::two(122.0, Field::Name(End::Left), Field::Group(End::Left)),
     Column::two(150.0, Field::Kerning, Field::Mode),
     Column::two(122.0, Field::Name(End::Right), Field::Group(End::Right)),
+];
+/// The same in a window that reads from the right: the left letter stays at the left.
+const COLUMNS_FROM_RIGHT: &Group<Field> = &[
+    Column::two(122.0, Field::Name(End::Right), Field::Group(End::Right)),
+    Column::two(150.0, Field::Kerning, Field::Mode),
+    Column::two(122.0, Field::Name(End::Left), Field::Group(End::Left)),
 ];
 /// The name of a letter and the kerning value.
 const NAME: f32 = 93.0;
@@ -159,7 +165,8 @@ impl Part for Pair {
         line(ui);
         let found = self.found(cx);
         let mode = cx.tab().map_or(Mode::Both, |tab| tab.mode);
-        grid::show(ui, &[COLUMNS], Fit::default(), &mut self.more, |ui, field| match field {
+        let columns = if way::from_right() && found.direction != Direction::Vertical { COLUMNS_FROM_RIGHT } else { COLUMNS };
+        grid::show(ui, &[columns], Fit::default(), &mut self.more, |ui, field| match field {
             Field::Name(end) => {
                 let name = match (end, found.direction == Direction::Vertical) {
                     (End::Left, false) => "Left Letter",
@@ -173,7 +180,7 @@ impl Part for Pair {
             Field::Group(end) => found.group(ui, cx, end),
             Field::Kerning => found.kerning(ui, cx, mode),
             Field::Mode => {
-                let rows = MODES.map(|(_, name)| Row { name: name.to_owned(), ..Row::default() });
+                let rows = MODES.map(|(_, name)| Row { name: t(name).to_owned(), ..Row::default() });
                 let now = MODES.iter().position(|(of, _)| *of == mode).unwrap_or(0);
                 let width = ui.available_width();
                 if let Some((mode, _)) = choose(ui, "Mode", now, &rows, true, width, None).and_then(|at| MODES.get(at)) {

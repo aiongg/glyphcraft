@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::fontinfo::warnings::family_of;
 use glyphcraft_kit::engine::model::ids::StyleId;
 use glyphcraft_kit::engine::model::{Font, Instance, axes};
 use glyphcraft_kit::menu::{menu_button, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Value, gap, icons, json, size, unsorted};
 use glyphcraft_widgets::blocks::{HeadedGroup, HeadedList, HeadedRow, drawn_word};
 use glyphcraft_widgets::fields::{Cursor, Line};
 use glyphcraft_widgets::form::{row, tall_row};
@@ -406,7 +406,7 @@ impl Exports {
             self.sheet.add_entry(ui);
         }
         let language = (LANGUAGE, "Language", "The forms of one language become the normal ones.");
-        let offered: &[(&str, &str, &str)] = if speaks || !regional::any(font) { &[] } else { &[language] };
+        let offered: &[(&str, &'static str, &'static str)] = if speaks || !regional::any(font) { &[] } else { &[language] };
         if self.sheet.finder(ui, cx, hand, &answer.asked, offered).is_some() {
             self.regional.ask(of);
         }
@@ -681,7 +681,7 @@ pub struct Narrow {
 impl Narrow {
     /// `now` is 0 for all glyphs, 1 for only those of `names`, 2 for all but those; `names` is `None` when they differ. Gives
     /// what the font should have.
-    pub fn show(&mut self, ui: &mut Ui, id: &str, label: &str, now: usize, names: Option<Vec<String>>) -> Option<(usize, Vec<String>)> {
+    pub fn show(&mut self, ui: &mut Ui, id: &str, label: &'static str, now: usize, names: Option<Vec<String>>) -> Option<(usize, Vec<String>)> {
         self.choice(ui, id, label, now, names, None)
     }
 
@@ -694,20 +694,20 @@ impl Narrow {
         &mut self,
         ui: &mut Ui,
         id: &str,
-        label: &str,
+        label: &'static str,
         now: usize,
         names: Option<Vec<String>>,
         total: Option<usize>,
     ) -> Option<(usize, Vec<String>)> {
         const CHOICES: [&str; 3] = ["All", "Only These", "All But These"];
         let shown = self.wanted.get(id).copied().unwrap_or(now);
-        let mut choices = CHOICES.map(str::to_owned);
+        let mut choices: [Label<'_>; 3] = CHOICES.map(Into::into);
         if let (Some(total), Some(all)) = (total, choices.first_mut()) {
-            *all = format!("All {total}");
+            *all = glyphcraft_kit::fill!("All {count}", count = total);
         }
         let mut did = None;
         let mut picked = |ui: &mut Ui| {
-            let Some(which) = pick(ui, unsorted(label), shown, &all_unsorted(&choices), 160.0).filter(|which| *which != shown) else { return };
+            let Some(which) = pick(ui, label, shown, &choices, 160.0).filter(|which| *which != shown) else { return };
             match &names {
                 _ if which == 0 => {
                     self.wanted.remove(id);

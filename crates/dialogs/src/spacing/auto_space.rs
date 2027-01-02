@@ -1,7 +1,7 @@
 //! 23.3.3 Auto Space: a first proposal for the sides of all letters, taken from those of n, o, v, H, O and V.
 
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, gap, json, size, told_as};
 use glyphcraft_widgets::blocks::{Drawn, MetricRows, Tabs, grouped, ringed, warning};
 use glyphcraft_widgets::fields::{Cursor, Num};
 use glyphcraft_widgets::{acting, form};
@@ -90,7 +90,7 @@ impl Part for AutoSpace {
                 }
             }
             if let Some(problem) = &problem {
-                warning(ui, problem);
+                warning(ui, told_as(problem));
             }
         });
         let seen = self.wish(cx).ok().and_then(|wish| self.preview.work(ui, cx, &wish));

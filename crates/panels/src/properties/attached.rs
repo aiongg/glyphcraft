@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::{check, icon_button, words};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap};
 use glyphcraft_kit::engine::model::corner::is_corner;
-use glyphcraft_kit::{Cx, Look, Now, Ui, Value, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Now, Ui, Value, json, size, unsorted, way};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::acting::run_in_masters;
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
@@ -153,7 +153,8 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
     });
     if kind.key == CORNER.key {
         let now = part["mode"].as_str().and_then(|mode| SIDES.iter().position(|side| *side == mode));
-        if let Some(side) = Tabs::new("Follow", &SIDE_NAMES, now).icons(&SIDE_ICONS).each(SEGMENT).show(ui).and_then(|at| SIDES.get(at)) {
+        let tabs = Tabs::new("Follow", &SIDE_NAMES, now).icons(&SIDE_ICONS).each(SEGMENT);
+        if let Some(side) = way::as_it_is(|| tabs.show(ui)).and_then(|at| SIDES.get(at)) {
             set("cornerComponent.setAlignment", "mode", json!(side));
         }
         return;

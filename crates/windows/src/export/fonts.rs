@@ -6,7 +6,7 @@ use craft::ui::contract::{Props as _, Show as _};
 use egui::{Align, Layout, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::{Face, check, check_box, pick, words, words_as};
 use glyphcraft_kit::engine::model::{Font, cid};
-use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, icons, json, own, size, unsorted};
 use glyphcraft_widgets::blocks::{OptionPicture, StyleRow, StyleRows, Tabs};
 use glyphcraft_widgets::code_place::show_exports;
 use glyphcraft_widgets::files_in::is_icon_set;
@@ -368,7 +368,7 @@ impl Export {
         let rows: Vec<StyleRow<'_>> = styles
             .iter()
             .map(|one| StyleRow {
-                name: one.full.clone(),
+                name: own(&one.full),
                 word: words.word(&one.key),
                 on: (!one.name.is_empty()).then(|| !choices.left_out.contains(&one.name)),
                 ends: Vec::new(),
@@ -425,7 +425,7 @@ impl Export {
         let rows: Vec<StyleRow<'_>> = variable
             .iter()
             .map(|one| StyleRow {
-                name: one.stem.clone(),
+                name: own(&one.stem),
                 word: drawn.word(&one.key),
                 on: (variable.len() > 1).then(|| !choices.variable_out.contains(&one.name)),
                 ends: Vec::new(),

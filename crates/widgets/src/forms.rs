@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::list::Node;
-use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Tool, Ui, Value, json, plain};
+use glyphcraft_kit::tongue::{Label, ours, told_as};
+use glyphcraft_kit::{Caret, Cx, Front, Place, RowDef, RowState, Tool, Ui, Value, fill, json, plain};
 
 use crate::Asked;
 use crate::acting;
@@ -102,7 +103,7 @@ pub fn place_rows(forms: &Value) -> Option<Vec<Option<Line>>> {
         let mut params = forms.get("question")?.clone();
         params.as_object_mut()?.insert("place".to_owned(), row.get("place")?.clone());
         let form = Act::Form(params, row["count"].as_u64().unwrap_or(0), row["form"].is_string());
-        line(label, Some(form))
+        line(told_as(label), Some(form))
     };
     // Where there are many, those of a kind go into a submenu of their own.
     let many = rows.len() > MANY;
@@ -122,16 +123,16 @@ pub fn place_rows(forms: &Value) -> Option<Vec<Option<Line>>> {
             None => groups.push((group, vec![Some(entry)])),
         }
     }
-    out.extend(groups.into_iter().map(|(group, rows)| line(group, Some(Act::Rows(rows)))));
+    out.extend(groups.into_iter().map(|(group, rows)| line(ours(group.to_owned()), Some(Act::Rows(rows)))));
     Some(out)
 }
 
 /// The row of a component: a submenu of its places, or the only one as a row of its own.
-pub fn place_line(label: &str, right: &Right) -> Option<Line> {
+pub fn place_line(label: &'static str, right: &Right) -> Option<Line> {
     let mut rows = place_rows(&right.forms)?;
     match rows.as_mut_slice() {
         [Some(only)] if matches!(only.act, Some(Act::Form(..))) => {
-            only.label = format!("{label} for {}", only.label);
+            only.label = fill!("{label} for {place}", label = Label::from(label), place = only.label);
             rows.pop().flatten()
         }
         _ => line(label, Some(Act::Rows(rows))),

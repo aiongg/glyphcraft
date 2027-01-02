@@ -359,7 +359,8 @@ pub fn slider_in_row<'l>(ui: &mut Ui, label: impl Into<Label<'l>>, now: Now, ran
     };
     let length = (ui.available_width() - SLIDER_NUMBER - ui.spacing().item_spacing.x).max(size::control());
     let slider = Slider::new(Bind::given(value), range.clone()).sizing(Sizing::FillWidth).enabled(enabled);
-    let slid = wide(ui, length, |ui| slider.tooltip(label.shown().to_owned()).id_salt(label.english().to_owned()).show(ui));
+    // Each of these sets a place on an axis, which runs from the left as in the drawing.
+    let slid = wide(ui, length, |ui| slider.ltr_axis().tooltip(label.shown().to_owned()).id_salt(label.english().to_owned()).show(ui));
     // Different numbers have no number to step: the field then only takes one for all of them.
     let mixed = value_now.is_none();
     let by_arrow = ui.scope_id().with((label.english(), "step"));

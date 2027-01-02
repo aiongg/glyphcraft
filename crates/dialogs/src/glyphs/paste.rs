@@ -13,7 +13,7 @@ use glyphcraft_kit::controls::{ask_paste, check, fresh};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Room;
-use glyphcraft_kit::{Cx, Front, Label, Part, Ui, Value, gap, json, plain, unsorted};
+use glyphcraft_kit::{Cx, Front, Label, Part, Ui, Value, gap, json, plain, t, told, told_as, unsorted};
 use glyphcraft_widgets::acting::{sentence, targets};
 use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, Tabs, warning};
 use glyphcraft_widgets::choose::{radios_gray, radios_signed, symbol};
@@ -109,11 +109,11 @@ impl Preview {
         new.extend(names(&answer, "baseGlyphs"));
         // A new one is gray: the font doesn't have it yet.
         let mut signs: Vec<Sign> = changed.iter().map(|name| sign(font, name, String::new())).collect();
-        signs.extend(new.iter().map(|name| Sign { there: false, ..sign(font, name, "New".to_owned()) }));
+        signs.extend(new.iter().map(|name| Sign { there: false, ..sign(font, name, t("New").to_owned()) }));
         let places: HashMap<String, usize> = signs.iter().enumerate().map(|(at, sign)| (sign.name.clone(), at)).collect();
         for skipped in answer.get("skipped").and_then(Value::as_array).into_iter().flatten() {
             let said = |key: &str| skipped.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-            let (name, note) = (said("glyph"), said("reason"));
+            let (name, note) = (said("glyph"), told(&said("reason")));
             // One that is pasted can lack a part of it.
             if let Some(one) = places.get(&name).and_then(|at| signs.get_mut(*at)) {
                 (one.note, one.bad) = (note, true);
@@ -323,7 +323,7 @@ impl Part for Paste {
         self.look(ui, cx);
         let preview = self.preview.borrow();
         if let Some(problem) = &preview.problem {
-            GlyphStrip::new(&[]).empty(problem).show_large(ui, None);
+            GlyphStrip::new(&[]).empty(told_as(problem)).show_large(ui, None);
             return;
         }
         let drawn = preview.copy.as_ref().and_then(|copy| copy.active()).zip(cx.master());
@@ -334,7 +334,7 @@ impl Part for Paste {
     fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
         let preview = self.preview.borrow();
         if !preview.warnings.is_empty() {
-            warning(ui, &preview.warnings.join("\n"));
+            warning(ui, told_as(&preview.warnings.join("\n")));
         }
     }
 

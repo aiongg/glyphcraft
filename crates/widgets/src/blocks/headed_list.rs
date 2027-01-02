@@ -5,7 +5,7 @@ use egui::{Align2, FontId, Key, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, idle_keys, words_in};
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::{Look, Way, gap, own, size};
 
 use super::stop;
 use crate::side_list::{Did, choose};
@@ -15,13 +15,14 @@ const HEADING: f32 = 26.0;
 const THUMB: f32 = 30.0;
 
 pub struct HeadedRow<'a> {
+    /// A name out of the font.
     pub name: &'a str,
     /// Switched off: shown in gray.
     pub off: bool,
 }
 
 pub struct HeadedGroup<'a> {
-    pub heading: &'a str,
+    pub heading: &'static str,
     pub rows: Vec<HeadedRow<'a>>,
 }
 
@@ -68,8 +69,8 @@ impl HeadedList<'_> {
                 let (heading, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::row(HEADING)), Sense::hover());
                 words_in(
                     ui,
-                    heading.with_min_x(heading.left() + gap::s()),
-                    unsorted(group.heading),
+                    Way::of(heading).rect(heading.with_min_x(heading.left() + gap::s())),
+                    group.heading,
                     FontId::proportional(size::WORDS),
                     look.quiet,
                     Align2::LEFT_CENTER,
@@ -95,9 +96,10 @@ impl HeadedList<'_> {
                     }
                     let ink = if row.off { look.quiet } else { look.text };
                     let picture = Rect::from_min_size(pos2(rect.left() + gap::s(), rect.top()), vec2(THUMB, size::row(ROW)));
-                    (self.picture)(ui, at, picture, row.off);
+                    let way = Way::of(rect);
+                    (self.picture)(ui, at, way.rect(picture), row.off);
                     let words = Rect::from_min_max(pos2(picture.right() + gap::s(), rect.top()), rect.max);
-                    words_in(ui, words, unsorted(row.name), FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
+                    words_in(ui, way.rect(words), own(row.name), FontId::proportional(size::WORDS), ink, Align2::LEFT_CENTER);
                     if response.clicked() {
                         keys.take(ui, false);
                         did = Some(Did::Chose(choose(self.chosen, at, ui.input(|input| input.modifiers))));
@@ -107,7 +109,7 @@ impl HeadedList<'_> {
                         keys.take(ui, false);
                         did = Some(Did::Chose(vec![at]));
                     }
-                    context_menu(ui, &response, unsorted(row.name), |ui| (self.menu)(ui, at));
+                    context_menu(ui, &response, own(row.name), |ui| (self.menu)(ui, at));
                     if response.dragged() {
                         dragged = Some(at.saturating_sub(first));
                     }

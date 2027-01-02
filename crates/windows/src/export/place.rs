@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::{button, words};
-use glyphcraft_kit::{Cx, Look, Value, gap, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, own, plain, size, t, unsorted};
 use glyphcraft_widgets::blocks::{Tabs, folder_path};
 
 use super::Export;
@@ -91,9 +91,9 @@ impl Export {
                 }
                 let room = ui.available_width();
                 if !testing {
-                    let names = if folder.is_empty() { vec!["No folder".to_owned()] } else { folders(&folder) };
-                    let told = if there { folder.clone() } else { format!("{folder}\nThis folder isn’t there.") };
-                    folder_path(ui, &names, &told, !there, room);
+                    let names = if folder.is_empty() { vec![t("No folder").to_owned()] } else { folders(&folder) };
+                    let told = if there { folder.clone() } else { format!("{folder}\n{}", t("This folder isn’t there.")) };
+                    folder_path(ui, &names, own(&told), !there, room);
                 } else if tested > 0 {
                     let (rect, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
                     words(ui, rect, unsorted(format!("{tested} test font{} installed", if tested == 1 { "" } else { "s" })), Look::of(ui).quiet);
@@ -120,7 +120,7 @@ impl Export {
             );
         } else {
             let outcome = Rc::clone(&self.outcome);
-            cx.pick_folder("Export Folder", move |_, path| {
+            cx.pick_folder(t("Export Folder"), move |_, path| {
                 outcome.borrow_mut().folder = Some(path.display().to_string());
                 None
             });

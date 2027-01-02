@@ -2,7 +2,7 @@
 
 use egui::Layout;
 use glyphcraft_kit::letters::BezPath;
-use glyphcraft_kit::{Cx, Front, Label, Look, Part, Room, RowDef, RowState, Ui, Value, gap, icons, json, plain, size};
+use glyphcraft_kit::{Cx, Front, Label, Look, Part, Room, RowDef, RowState, Ui, Value, gap, icons, json, ours, plain, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::asked::Asked;
@@ -87,11 +87,12 @@ impl Column {
     }
 }
 
+/// The words of a shape are in the language of the window.
 fn read_shape(value: &Value, [left, bottom, right, top]: [f64; 4]) -> ((BezPath, String), Sign) {
-    let words = match value.get("nodes").and_then(Value::as_u64) {
-        Some(1) => "1 node".to_owned(),
-        Some(nodes) => format!("{nodes} nodes"),
-        None => value.get("component").or_else(|| value.get("kind")).and_then(Value::as_str).unwrap_or_default().to_owned(),
+    let text = |key: &str| value.get(key).and_then(Value::as_str);
+    let words = match value.get("nodes").and_then(Value::as_u64).and_then(|nodes| usize::try_from(nodes).ok()) {
+        Some(nodes) => glyphcraft_kit::count!(nodes, "{n} node", "{n} nodes").shown().to_owned(),
+        None => text("component").map_or_else(|| ours(text("kind").unwrap_or_default()).shown().to_owned(), str::to_owned),
     };
     let mut path = BezPath::new();
     let mut area = 0.0;

@@ -12,7 +12,8 @@ use glyphcraft_kit::controls::{Slide, field_row, icon_toggle, pick, pick_parted,
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::state::Features;
-use glyphcraft_kit::{Cx, Now, Value, all_unsorted, json, unsorted};
+use glyphcraft_kit::tongue::{Label, own, t};
+use glyphcraft_kit::{Cx, Now, Value, fill, json};
 
 use crate::Asked;
 use crate::color_letters::{ColorLetters, Way};
@@ -154,27 +155,25 @@ impl Styled {
 
     /// The list of what can be shown; `all`: also one letter in every instance.
     pub fn choose(&mut self, ui: &mut Ui, doc: &DocState, all: bool, width: f32) {
-        let mut choices = vec![(Shows::Master, "This Master".to_owned())];
-        choices.extend(instances(doc).map(|(at, instance)| (Shows::Instance(at), instance.name.clone())));
+        let mut choices: Vec<(Shows, Label<'_>)> = vec![(Shows::Master, "This Master".into())];
+        choices.extend(instances(doc).map(|(at, instance)| (Shows::Instance(at), own(&instance.name))));
         // A line after the master, and one after the instances.
         let mut lines = vec![1];
         if choices.len() > 1 {
             lines.push(choices.len());
         }
         if all && choices.len() > 2 {
-            choices.push((Shows::All, "All Instances".to_owned()));
+            choices.push((Shows::All, "All Instances".into()));
         }
         if !doc.font.axes.is_empty() {
-            choices.push((Shows::Sliders, "Axis Sliders".to_owned()));
+            choices.push((Shows::Sliders, "Axis Sliders".into()));
         }
         let now = choices.iter().position(|(shows, _)| *shows == self.shows);
         if now.is_none() {
             self.shows = Shows::Master;
         }
-        let names: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
-        if let Some((shows, _)) =
-            pick_parted(ui, "Preview Shows", now.unwrap_or(0), &all_unsorted(&names), &lines, width).and_then(|at| choices.get(at))
-        {
+        let names: Vec<Label<'_>> = choices.iter().map(|(_, name)| name.clone()).collect();
+        if let Some((shows, _)) = pick_parted(ui, "Preview Shows", now.unwrap_or(0), &names, &lines, width).and_then(|at| choices.get(at)) {
             self.shows = *shows;
         }
     }
@@ -196,11 +195,14 @@ impl Styled {
     pub fn choose_palette(&mut self, ui: &mut Ui, cx: &Cx<'_>, width: f32) {
         let Some(master) = cx.master().filter(|_| self.of_master()) else { return };
         let Some(answer) = self.palettes.get(ui, cx, "colorPalette.list", &json!({ "master": master })) else { return };
-        let named = |(at, info): (usize, &Value)| info["name"].as_str().map_or_else(|| format!("Palette {}", at + 1), str::to_owned);
-        let names: Vec<String> = answer["info"].as_array().into_iter().flatten().enumerate().map(named).collect();
+        let named = |(at, info): (usize, &Value)| match info["name"].as_str() {
+            Some(name) => own(name.to_owned()),
+            None => fill!("Palette {n}", n = at + 1),
+        };
+        let names: Vec<Label<'_>> = answer["info"].as_array().into_iter().flatten().enumerate().map(named).collect();
         self.palette = self.palette.min(names.len().saturating_sub(1));
         if names.len() > 1
-            && let Some(palette) = pick(ui, "Palette", self.palette, &all_unsorted(&names), width)
+            && let Some(palette) = pick(ui, "Palette", self.palette, &names, width)
         {
             self.palette = palette;
         }
@@ -212,11 +214,11 @@ impl Styled {
             self.grid.choose(ui, hints);
             return;
         }
-        let now = self.size.map_or_else(|| FIT.to_owned(), |size| format!("{size} pt"));
-        let usual: Vec<String> = std::iter::once(FIT.to_owned()).chain(SIZES_OFFERED.iter().map(|size| format!("{size} pt"))).collect();
+        let now = self.size.map_or_else(|| t(FIT).to_owned(), |size| format!("{size} pt"));
+        let usual: Vec<String> = std::iter::once(t(FIT).to_owned()).chain(SIZES_OFFERED.iter().map(|size| format!("{size} pt"))).collect();
         let Some(typed) = Combo::new("Preview Size", Some(&now), &usual).hands_back().show(ui, width) else { return };
         let typed = typed.trim();
-        if typed.is_empty() || typed.eq_ignore_ascii_case(FIT) {
+        if typed.is_empty() || typed.eq_ignore_ascii_case(FIT) || typed == t(FIT) {
             self.size = None;
         } else if let Ok(size) = typed.trim_end_matches("pt").trim().replace(',', ".").parse::<f32>()
             && size.is_finite()
@@ -276,7 +278,7 @@ impl Styled {
             if low >= high {
                 continue;
             }
-            for slide in field_row(ui, unsorted(&axis.name), |ui| slider_in_row(ui, unsorted(&axis.name), Now::One(Some(*value)), low..=high, true)) {
+            for slide in field_row(ui, own(&axis.name), |ui| slider_in_row(ui, own(&axis.name), Now::One(Some(*value)), low..=high, true)) {
                 match slide {
                     // A drag gives whole numbers where the axis is long enough; a typed value stays.
                     Slide::To(to) => *value = if high - low >= 10.0 { to.round() } else { to }.clamp(low, high),

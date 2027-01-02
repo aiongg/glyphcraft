@@ -11,11 +11,14 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+glyphcraft-audit.workspace = true
 glyphcraft-engine.workspace = true
+glyphcraft-glyphquery.workspace = true
 glyphcraft-host.workspace = true
 glyphcraft-mcp.workspace = true
 glyphcraft-net.workspace = true
 glyphcraft-oracle.workspace = true
+glyphcraft-tools.workspace = true
 log.workspace = true
 serde_json.workspace = true
 # An options file keeps its order: a later option overrides an earlier one.

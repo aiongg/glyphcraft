@@ -3,12 +3,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
+use glyphcraft_glyphquery::default_filters;
 use glyphcraft_kit::controls::{icon_button, keys_free, list_row, search_entered, words, words_in};
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, filter_named};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_button_on, menu_check, menu_row};
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, plain, size, unsorted};
+use glyphcraft_kit::tongue::{self, Label, ours, own};
+use glyphcraft_kit::way::{self, Way};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, plain, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::asked::{Answer, COMPARED, settings_changed};
 
@@ -31,6 +35,19 @@ struct Item {
     /// It can be taken off the sidebar.
     removable: bool,
     children: Vec<Item>,
+}
+
+impl Item {
+    /// What the row is called: a filter as the person named it, the rest and the ready filters in the language of the window.
+    fn name(&self) -> Label<'_> {
+        if matches!(self.kind.as_str(), "list" | "smart" | "folder") && !is_ready_filter(&self.label) { own(&self.label) } else { ours(&self.label) }
+    }
+}
+
+/// Whether the app gave a filter that name.
+fn is_ready_filter(name: &str) -> bool {
+    static READY: OnceLock<Vec<String>> = OnceLock::new();
+    READY.get_or_init(|| default_filters().iter().map(|filter| filter.name().to_owned()).collect()).iter().any(|ready| ready == name)
 }
 
 fn items(list: &Value) -> Vec<Item> {
@@ -193,26 +210,27 @@ impl Sidebar {
     }
 
     /// The heading of a section: whether the section is open, and the room for a button at the right.
-    fn heading(&mut self, ui: &mut Ui, path: &str, label: &str) -> (bool, Ui) {
+    fn heading(&mut self, ui: &mut Ui, path: &str, label: Label<'_>) -> (bool, Ui) {
         let open = !self.folded.contains(path);
         ui.add_space(gap::s());
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
         // What adds to the section stands at the right of its heading, beside what folds it: over it, it gets no clicks.
+        let way = Way::of(rect);
         let (fold, end) = rect.split_left_right_at_x(rect.right() - 26.0);
-        let response = ui.interact(fold, ui.scope_id().with(("fold", path)), Sense::click());
+        let response = ui.interact(way.rect(fold), ui.scope_id().with(("fold", path)), Sense::click());
         let look = Look::of(ui);
-        chevron(ui, pos2(rect.left() + 8.0, rect.center().y), open, look.quiet);
+        chevron(ui, way.pos(pos2(rect.left() + 8.0, rect.center().y)), open, look.quiet);
         let name = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), fold.max);
-        words_in(ui, name, unsorted(label), egui::FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, way.rect(name), label, egui::FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         if response.clicked() {
             self.flip(path);
         }
-        (open, ui.new_child(egui::UiBuilder::new().max_rect(end).id_salt(path)))
+        (open, ui.new_child(egui::UiBuilder::new().max_rect(way.rect(end)).id_salt(path)))
     }
 
     /// A section with its entries under it.
     fn section(&mut self, ui: &mut Ui, cx: &Cx<'_>, item: &Item) {
-        let (open, mut end) = self.heading(ui, &item.path, &item.label);
+        let (open, mut end) = self.heading(ui, &item.path, ours(&item.label));
         match item.path.as_str() {
             "languages" => {
                 if icon_button(&mut end, "plus", "Add Glyph Sets", true) {
@@ -257,21 +275,23 @@ impl Sidebar {
         let open = self.folded.contains(&item.path);
         let (rect, response) = list_row(ui, &item.path, chosen, size::control());
         let look = Look::of(ui);
+        let way = Way::of(rect);
         let left = rect.left() + depth as f32 * INDENT;
-        let fold = Rect::from_min_size(pos2(left - 4.0, rect.top()), vec2(16.0, rect.height()));
+        let fold = way.rect(Rect::from_min_size(pos2(left - 4.0, rect.top()), vec2(16.0, rect.height())));
         if !item.children.is_empty() {
             chevron(ui, fold.center(), open, look.quiet);
         }
+        let name = item.name();
         let cut = match item.have {
             Some((have, all)) if have >= all && all > 0 => {
                 let sign = Rect::from_min_max(pos2(rect.right() - size::ICON, rect.top()), rect.max);
-                icons::paint(ui.painter(), sign.center(), "check", size::ICON, look.quiet);
-                name_in(ui, Rect::from_min_max(pos2(left + 14.0, rect.top()), pos2(sign.left() - gap::xs(), rect.bottom())), &item.label)
+                icons::paint(ui.painter(), way.rect(sign).center(), "check", size::ICON, look.quiet);
+                name_in(ui, way.rect(Rect::from_min_max(pos2(left + 14.0, rect.top()), pos2(sign.left() - gap::xs(), rect.bottom()))), &name)
             }
-            Some((have, all)) => name_and_count(ui, rect, left + 14.0, &item.label, &format!("{have}/{all}")),
-            None => name_and_count(ui, rect, left + 14.0, &item.label, &item.count.to_string()),
+            Some((have, all)) => name_and_count(ui, rect, left + 14.0, &name, &format!("{}/{}", number(have), number(all))),
+            None => name_and_count(ui, rect, left + 14.0, &name, &number(item.count)),
         };
-        let response = if cut { response.on_hover_text(&item.label) } else { response };
+        let response = if cut { response.on_hover_text(name.shown()) } else { response };
 
         if response.clicked() {
             let on_fold = !item.children.is_empty() && response.interact_pointer_pos().is_some_and(|at| fold.contains(at));
@@ -305,7 +325,7 @@ impl Sidebar {
         if !self.parts.any(cx) {
             return;
         }
-        let (open, mut end) = self.heading(ui, "components", "Components");
+        let (open, mut end) = self.heading(ui, "components", "Components".into());
         menu_button(&mut end, "sort", "Order", true, |ui| {
             for (label, by_name) in [("Most Useful First", false), ("Name", true)] {
                 if menu_check(ui, label, Some(cx.stand.overview.components_by_name == by_name)) {
@@ -323,12 +343,13 @@ impl Sidebar {
             let open = self.folded.contains(&path);
             let chosen = cx.stand.overview.components.as_ref() == Some(&group.kind);
             let (rect, response) = list_row(ui, &path, chosen, size::control());
-            let fold = Rect::from_min_size(pos2(rect.left() - 4.0, rect.top()), vec2(16.0, rect.height()));
+            let fold = Way::of(rect).rect(Rect::from_min_size(pos2(rect.left() - 4.0, rect.top()), vec2(16.0, rect.height())));
             if !group.parts.is_empty() {
                 chevron(ui, fold.center(), open, Look::of(ui).quiet);
             }
-            let cut = name_and_count(ui, rect, rect.left() + 14.0, &group.label, &group.parts.len().to_string());
-            let response = if cut { response.on_hover_text(&group.label) } else { response };
+            let name = parts::label(&group.kind);
+            let cut = name_and_count(ui, rect, rect.left() + 14.0, &name, &number(group.parts.len() as u64));
+            let response = if cut { response.on_hover_text(name.shown()) } else { response };
             if response.clicked() {
                 if !group.parts.is_empty() && response.interact_pointer_pos().is_some_and(|at| fold.contains(at)) {
                     self.flip(&path);
@@ -353,9 +374,10 @@ impl Sidebar {
         ui.add_space(gap::s());
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::click());
         let look = Look::of(ui);
-        chevron(ui, pos2(rect.left() + 8.0, rect.center().y), open, look.quiet);
+        let way = Way::of(rect);
+        chevron(ui, way.pos(pos2(rect.left() + 8.0, rect.center().y)), open, look.quiet);
         let name = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), rect.max);
-        words_in(ui, name, "Tags", egui::FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        words_in(ui, way.rect(name), "Tags", egui::FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         if response.clicked() {
             self.flip("tags");
         }
@@ -367,7 +389,7 @@ impl Sidebar {
         for (tag, count) in self.tags.counts.iter().map(|(tag, count)| (tag, *count)).chain(gone) {
             let chosen = cx.stand.overview.tags.contains(tag);
             let (rect, response) = list_row(ui, ("tag", tag), chosen, size::control());
-            let cut = name_and_count(ui, rect, rect.left() + 14.0, tag, &count.to_string());
+            let cut = name_and_count(ui, rect, rect.left() + 14.0, &own(tag), &number(count as u64));
             let response = if cut { response.on_hover_text(tag) } else { response };
             if response.clicked() {
                 let add = ui.input(|input| input.modifiers.command);
@@ -481,7 +503,8 @@ fn search_row(ui: &mut Ui, cx: &Cx<'_>, show_missing: Option<(String, bool)>) {
     let field_at = Rect::from_min_max(rect.min, pos2(rect.right() - button, rect.bottom()));
     let mut words = overview.search.clone();
     let find = overview.wish == Some(FIND);
-    let mut field = ui.new_child(egui::UiBuilder::new().max_rect(field_at).id_salt("search.field"));
+    let way = Way::of(rect);
+    let mut field = ui.new_child(egui::UiBuilder::new().max_rect(way.rect(field_at)).id_salt("search.field"));
     let (changed, entered) = search_entered(&mut field, "Find Glyph", &mut words, find, field_at.width());
     if changed {
         cx.desk(move |_, stand| stand.overview.search = words);
@@ -493,7 +516,7 @@ fn search_row(ui: &mut Ui, cx: &Cx<'_>, show_missing: Option<(String, bool)>) {
         cx.desk(|_, stand| stand.overview.wish = None);
     }
     let end = Rect::from_min_max(pos2(field_at.right() + gap::xs(), rect.top()), rect.max);
-    let mut end = ui.new_child(egui::UiBuilder::new().max_rect(end).layout(egui::Layout::right_to_left(egui::Align::Center)).id_salt("search.end"));
+    let mut end = ui.new_child(egui::UiBuilder::new().max_rect(way.rect(end)).layout(way::from_end(egui::Align::Center)).id_salt("search.end"));
     // Marked while an option narrows or changes the search.
     let on = overview.match_case || overview.regex || overview.field.is_some();
     menu_button_on(&mut end, "filter", "Search Options", on, |ui| {
@@ -525,18 +548,24 @@ fn search_row(ui: &mut Ui, cx: &Cx<'_>, show_missing: Option<(String, bool)>) {
 }
 
 /// The name of a row in `rect`; `true` when it is cut there.
-fn name_in(ui: &Ui, rect: Rect, name: &str) -> bool {
+fn name_in(ui: &Ui, rect: Rect, name: &Label<'_>) -> bool {
     let color = Look::of(ui).text;
-    words(ui, rect, unsorted(name), color);
-    ui.painter().layout_no_wrap(name.to_owned(), egui::FontId::proportional(size::WORDS), color).size().x > rect.width()
+    words(ui, rect, name, color);
+    ui.painter().layout_no_wrap(name.shown().to_owned(), egui::FontId::proportional(size::WORDS), color).size().x > rect.width()
 }
 
-/// The name of a row and its count at the right, which takes the room it needs; `true` when the name is cut.
-pub(crate) fn name_and_count(ui: &Ui, rect: Rect, left: f32, name: &str, count: &str) -> bool {
+/// A count as the region writes it.
+pub(crate) fn number(count: u64) -> String {
+    tongue::with(|tongue| tongue.count(usize::try_from(count).unwrap_or(usize::MAX)))
+}
+
+/// The name of a row and its count at the end, which takes the room it needs; `true` when the name is cut. `left` is where the
+/// name begins, counted from the left in every language.
+pub(crate) fn name_and_count(ui: &Ui, rect: Rect, left: f32, name: &Label<'_>, count: &str) -> bool {
     let look = Look::of(ui);
     let font = egui::FontId::proportional(size::SMALL);
     let wide = ui.painter().layout_no_wrap(count.to_owned(), font.clone(), look.quiet).size().x;
-    words_in(ui, rect, unsorted(count), font, look.quiet, Align2::RIGHT_CENTER);
+    words_in(ui, rect, own(count), font, look.quiet, Align2::RIGHT_CENTER);
     let name_at = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - wide - gap::xs(), rect.bottom()));
-    name_in(ui, name_at, name)
+    name_in(ui, Way::of(rect).rect(name_at), name)
 }

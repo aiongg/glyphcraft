@@ -12,7 +12,8 @@ use glyphcraft_geom::{Affine, Shape as _};
 use glyphcraft_kit::controls::{Face, fresh, words_in};
 use glyphcraft_kit::fill::nonzero;
 use glyphcraft_kit::letters::flatten;
-use glyphcraft_kit::{Look, gap, own, size, unsorted};
+use glyphcraft_kit::tongue::{Label, own};
+use glyphcraft_kit::{Look, Way, fill, gap, size};
 
 use super::pick_list::{BOX, tick};
 use super::side_mark::side_mark;
@@ -74,7 +75,7 @@ pub enum Overlaid {
 
 pub struct LetterOverlay<'a> {
     cards: &'a [OverlayCard],
-    empty: &'a str,
+    empty: Label<'a>,
 }
 
 /// The fill of a letter and the strip along its edge, both with the glyph's origin at zero.
@@ -374,19 +375,19 @@ fn named(ui: &Ui, cards: &[OverlayCard]) -> f32 {
 
 impl<'a> LetterOverlay<'a> {
     pub fn new(cards: &'a [OverlayCard]) -> LetterOverlay<'a> {
-        LetterOverlay { cards, empty: "" }
+        LetterOverlay { cards, empty: own("") }
     }
 
     /// What stands in the place of the rows while there are none.
-    pub fn empty(self, words: &'a str) -> LetterOverlay<'a> {
-        LetterOverlay { empty: words, ..self }
+    pub fn empty(self, words: impl Into<Label<'a>>) -> LetterOverlay<'a> {
+        LetterOverlay { empty: words.into(), ..self }
     }
 
     pub fn show(self, ui: &mut Ui, drawn: Option<Drawn<'_>>) -> Option<Overlaid> {
         if self.cards.is_empty() {
             if !self.empty.is_empty() {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::OVERLAY_ROW), Sense::hover());
-                words_in(ui, rect, unsorted(self.empty), FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
+                words_in(ui, rect, self.empty, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::CENTER_CENTER);
             }
             return None;
         }
@@ -467,7 +468,7 @@ impl<'a> LetterOverlay<'a> {
                     continue;
                 }
                 let mark = Rect::from_min_size(pos2(all.left() + gap::xs(), all.top() + heading), vec2(all.width(), size::control()));
-                side_mark(ui, mark, !left);
+                side_mark(ui, Way::of(all).rect(mark), !left);
                 let list = Rect::from_min_max(pos2(all.left(), all.top() + heading + size::control()), pos2(all.right(), all.top() + end));
                 ui.painter().rect_filled(list, size::RADIUS_MENU, look.paper);
                 edge(ui, list, false);
@@ -523,11 +524,12 @@ impl Row<'_> {
         if in_hand {
             ui.painter().rect_stroke(place.shrink(2.0), size::RADIUS, Stroke::new(2.0, look.hold), StrokeKind::Inside);
         }
+        let way = Way::of(place);
         let first = Rect::from_min_size(place.min, vec2(place.width(), size::OVERLAY_ROW));
         let box_at = pos2(first.left() + gap::m() + BOX / 2.0, first.center().y);
-        tick(ui, Rect::from_center_size(box_at, vec2(BOX, BOX)), card.on, false);
+        tick(ui, Rect::from_center_size(way.pos(box_at), vec2(BOX, BOX)), card.on, false);
         let words = Rect::from_min_size(pos2(first.left() + gap::m() + BOX + gap::m(), first.top()), vec2(name, first.height()));
-        words_in(ui, words, own(format!("@{}", card.name)), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
+        words_in(ui, way.rect(words), own(format!("@{}", card.name)), FontId::proportional(size::WORDS), look.hold, Align2::LEFT_CENTER);
 
         let right = card.left;
         let edge = if right { Edge::Right } else { Edge::Left };
@@ -540,6 +542,7 @@ impl Row<'_> {
             let Some(letter) = letter else { continue };
             let top = first.top() + chip.line as f32 * LINE;
             let room = Rect::from_min_size(pos2(place.left() + chip.x, top + gap::s()), vec2(chip.wide, size::OVERLAY_ROW - 2.0 * gap::s()));
+            let room = way.rect(room);
             if !ui.is_rect_visible(room) {
                 continue;
             }
@@ -550,7 +553,7 @@ impl Row<'_> {
                 if chip.new {
                     WidgetInfo::selected(Role::CheckBox, true, !out, letter.clone())
                 } else {
-                    WidgetInfo::labeled(Role::Image, true, format!("{letter}, in the group"))
+                    WidgetInfo::labeled(Role::Image, true, fill!("{letter}, in the group", letter).shown())
                 }
             });
             if response.hovered() {
@@ -581,6 +584,7 @@ impl Row<'_> {
             let kept = card.letters.iter().enumerate().filter(|(nth, _)| !card.is_out(*nth)).map(|(_, name)| name);
             let kept: Vec<&str> = kept.chain(&card.there).take(LAID).map(String::as_str).collect();
             let room = Rect::from_min_size(pos2(place.left() + laid_from, first.top()), vec2(size::OVERLAID_ROOM, first.height()));
+            let room = way.rect(room);
             let at = if right { room.right() - INSET } else { room.left() + INSET };
             let over = Over { names: &kept, front: pointed, edge, at, foot: first.top() + laid.foot, em: laid.large, strength, solid_one: false };
             laid_over(&painter, &mut shapes, drawn, &look, &over);

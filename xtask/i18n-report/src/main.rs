@@ -2,10 +2,16 @@
 //! (docs/decisions/0011-interface-languages.md, "The list of texts").
 //!
 //! The texts come from the sources of the crates the app is built from ([`sources`]) and from the tables it has at run
-//! time ([`tables`]): those of the engine, and the feature list that names the menus, panels, windows and dialogs. The report
-//! never fails: a missing translation shows in English and stops nothing.
+//! time ([`tables`]): those of the engine, which `--tables` names a file of, and the feature list that names the menus, panels,
+//! windows and dialogs. The report never fails: a missing translation shows in English and stops nothing.
 
+#[path = "../../../crates/i18n/src/english.rs"]
+mod english;
 mod known;
+/// The feature list as the window reads it; the names in it are all this package needs.
+#[path = "../../../crates/kit/src/list.rs"]
+#[allow(dead_code)]
+mod list;
 mod sources;
 mod tables;
 mod template;
@@ -19,13 +25,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use craft::i18n::{catalog, plural_forms};
+use craft_i18n::{catalog, plural_forms};
 use glyphcraft_features_check::layers;
-use glyphcraft_i18n::tongue;
 use serde_json::Value;
 
+use english::ValueKind;
 use known::Known;
 use sources::{Context, How, Kind, Why};
+use tables::Tables;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap_or(Path::new(".")).to_path_buf()
@@ -105,10 +112,13 @@ pub struct List {
     entries: Vec<Entry>,
     without: Vec<Without>,
     drawn: Vec<Drawn>,
+    /// The ids of the commands of the engine.
+    commands: BTreeSet<String>,
 }
 
 #[derive(Default)]
 struct Options {
+    tables: Option<PathBuf>,
     out: Option<PathBuf>,
     catalogs: Option<PathBuf>,
     test_languages: Vec<(String, PathBuf)>,
@@ -120,6 +130,7 @@ fn options(args: &[&str]) -> Result<Options, String> {
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match *arg {
+            "--tables" => options.tables = Some(value()?.into()),
             "--out" => options.out = Some(value()?.into()),
             "--dir" => options.catalogs = Some(value()?.into()),
             "--test-language" => {
@@ -145,7 +156,8 @@ fn run(root: &Path, args: &[&str]) {
 
 fn report(root: &Path, args: &[&str]) -> Result<(), String> {
     let options = options(args)?;
-    let list = List::read(root, &crates(&layers::metadata(root)?, APP)?);
+    let tables = options.tables.ok_or("--tables FILE is missing: `glyphcraft-cli i18n-tables FILE` writes it")?;
+    let list = List::read(root, &crates(&layers::metadata(root)?, APP)?, &Tables::read(&tables)?);
     let out = options.out.unwrap_or_else(|| root.join(OUT));
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let write = |path: &Path, text: &str| std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()));
@@ -283,6 +295,12 @@ fn test_modules(inner: &str, file: &syn::File) -> Vec<String> {
         .collect()
 }
 
+/// What rows that a translation serves together share. A finished message is compared with the templates, whatever their placeholders
+/// are called; a text of the window is looked up as it stands in the code, so each has a row of its own.
+fn key(column: &str, source: &str) -> String {
+    if column.starts_with("@msg") { shape(source) } else { source.to_owned() }
+}
+
 /// What two rows with the same English share, whatever their placeholders are called.
 fn shape(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
@@ -318,19 +336,19 @@ fn placeholders(source: &str) -> Vec<&str> {
 }
 
 /// Whether `source` names a parameter of a request, as `` `points` must be a list `` does: such a message answers a
-/// request, and a person rarely sees it.
-fn names_a_parameter(source: &str) -> bool {
+/// request, and a person rarely sees it. `commands` are the ids of all commands, which are no parameters.
+fn names_a_parameter(source: &str, commands: &BTreeSet<String>) -> bool {
     let is_name = |part: &str| {
         part.starts_with(|c: char| c.is_ascii_lowercase())
             && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '[' | ']' | ':' | ' '))
-            && glyphcraft_engine::find_command(part).is_none()
+            && !commands.contains(part)
     };
     source.split('`').skip(1).step_by(2).any(is_name)
 }
 
 impl List {
-    /// The texts of `crates`, and those of the tables.
-    fn read(root: &Path, crates: &[Crate]) -> List {
+    /// The texts of `crates`, and those of the `tables`.
+    fn read(root: &Path, crates: &[Crate], tables: &Tables) -> List {
         let mut files = source_files(crates);
         let mut known = Known::default();
         let mut of_tests = Vec::new();
@@ -381,13 +399,13 @@ impl List {
                 rows.without.push(Without { why: why.into(), text: left.text, place: format!("{file}:{}", left.line) });
             }
         }
-        for name in tables::read() {
+        for name in tables.all_names() {
             rows.add(Kind::Name, Context::Plain(String::new()), name.text, name.place);
         }
         // A word the app writes into a message in English comes back as a part of the message.
         for (item, context, source, place) in words {
             // `{a} and {b}` would fit the names of files and styles.
-            if tongue::own_words(&source) == 0 {
+            if english::own_words(&source) == 0 {
                 continue;
             }
             let context = match context {
@@ -399,7 +417,7 @@ impl List {
                 rows.add(Kind::Word, context, source, place);
             }
         }
-        List { drawn, ..rows.finish() }
+        List { drawn, commands: tables.commands.clone(), ..rows.finish() }
     }
 
     /// The list as a catalog without translations.
@@ -419,7 +437,7 @@ impl List {
                 Kind::Message => "message",
                 Kind::Perhaps => "perhaps a name",
             };
-            let parameter = if entry.is_message() && names_a_parameter(&entry.source) { ", names a parameter" } else { "" };
+            let parameter = if entry.is_message() && names_a_parameter(&entry.source, &self.commands) { ", names a parameter" } else { "" };
             let more = entry.places.len().checked_sub(PLACES).filter(|more| *more > 0).map(|more| format!(", {more} more")).unwrap_or_default();
             let places = entry.places.iter().take(PLACES).map(|place| place.replace(['\n', '\t'], " ")).collect::<Vec<_>>().join(", ");
             let _ = writeln!(out, "# {kind}{parameter}: {places}{more}");
@@ -473,14 +491,10 @@ impl List {
     fn kindless(&self) -> Vec<(&str, usize, &str)> {
         let mut found: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
         for entry in self.entries.iter().filter(|entry| entry.is_message()) {
-            let names: BTreeSet<&str> =
-                placeholders(&entry.source).into_iter().map(|name| name.trim_end_matches(|c: char| c.is_ascii_digit())).collect();
+            let kindless = placeholders(&entry.source).into_iter().filter(|name| english::kind(&entry.source, name) == ValueKind::Kept);
+            let names: BTreeSet<&str> = kindless.map(|name| name.trim_end_matches(|c: char| c.is_ascii_digit())).collect();
             for name in names {
-                let known = tongue::KINDS.iter().any(|(known, _)| *known == name)
-                    || tongue::EXCEPTIONS.iter().any(|(of, own, _)| *of == entry.source && *own == name);
-                if !known {
-                    found.entry(name).or_insert((0, &entry.source)).0 += 1;
-                }
+                found.entry(name).or_insert((0, &entry.source)).0 += 1;
             }
         }
         let mut found: Vec<_> = found.into_iter().map(|(name, (count, example))| (name, count, example)).collect();
@@ -509,7 +523,11 @@ impl List {
             let _ = writeln!(out, "  {name}: {}", count(&|e| e.kind == kind));
         }
         let _ = writeln!(out, "  with both sentences of a count: {}", count(&|e| matches!(e.context, Context::Plural | Context::MessagePlural)));
-        let _ = writeln!(out, "  messages that name a parameter of a request: {}", count(&|e| e.is_message() && names_a_parameter(&e.source)));
+        let _ = writeln!(
+            out,
+            "  messages that name a parameter of a request: {}",
+            count(&|e| e.is_message() && names_a_parameter(&e.source, &self.commands))
+        );
         let kindless = self.kindless();
         let first: Vec<&str> = kindless.iter().take(12).map(|(name, ..)| *name).collect();
         let _ = writeln!(out, "  placeholders without a kind: {} ({} …)", kindless.len(), first.join(", "));
@@ -589,14 +607,14 @@ impl Translated {
             for name in ["common.tsv", CATALOG] {
                 let Ok(text) = std::fs::read_to_string(folder.join(name)) else { continue };
                 let (found, _) = catalog::parse(&text, plural_forms(code.as_ref()));
-                rows.extend(found.into_iter().map(|row| (row.context, shape(&row.source))));
+                rows.extend(found.into_iter().map(|row| (key(&row.context, &row.source), row.context)).map(|(key, context)| (context, key)));
             }
         }
         Translated(rows)
     }
 
     fn has(&self, entry: &Entry) -> bool {
-        let source = shape(&entry.source);
+        let source = key(entry.context.column(), &entry.source);
         let has = |context: &str, source: &str| self.0.contains(&(context.to_owned(), source.to_owned()));
         has(entry.context.column(), &source)
             || match &entry.context {
@@ -610,7 +628,7 @@ impl Translated {
 /// Rows with the same English but other placeholders, while the list is made.
 #[derive(Default)]
 struct Rows {
-    /// By the context and the shape: each source with its places.
+    /// By the context and the [`key`]: each source with its places.
     rows: BTreeMap<(Context, String), Vec<Entry>>,
     without: Vec<Without>,
 }
@@ -623,7 +641,8 @@ impl Rows {
             self.without.push(Without { why: format!("no row can hold it ({e})"), text: source, place });
             return;
         }
-        let alike = self.rows.entry((context.clone(), shape(&source))).or_default();
+        let key = key(context.column(), &source);
+        let alike = self.rows.entry((context.clone(), key)).or_default();
         match alike.iter_mut().find(|entry| entry.source == source) {
             Some(entry) => {
                 entry.kind = entry.kind.min(kind);
@@ -678,7 +697,7 @@ impl Rows {
             (entry.kind.min(Kind::Error), layer, file, line, entry.source.clone())
         });
         self.without.sort_by(|a, b| (&a.why, &a.place).cmp(&(&b.why, &b.place)));
-        List { entries, without: self.without, drawn: Vec::new() }
+        List { entries, without: self.without, drawn: Vec::new(), commands: BTreeSet::new() }
     }
 }
 

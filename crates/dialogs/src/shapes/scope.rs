@@ -82,8 +82,10 @@ impl Part for Scope {
             ui.add_space(gap::xs());
             match (wrong, self.found.number) {
                 (Some(problem), _) => form::refusal(ui, &problem),
-                (None, Some(1)) => headline_quiet(ui, "1 glyph"),
-                (None, Some(number)) => headline_quiet(ui, &format!("{} glyphs", grouped(number))),
+                (None, Some(number)) => {
+                    let many = usize::try_from(number).unwrap_or(usize::MAX);
+                    headline_quiet(ui, glyphcraft_kit::count!(many, "{n} glyph", "{n} glyphs", n = grouped(number)));
+                }
                 (None, None) => headline_quiet(ui, ""),
             }
         });

@@ -1,7 +1,7 @@
 //! The places of an axis on a line: a dot for each with a letter above and a number below, and small lines for other places.
 
 use egui::{Align2, FontId, Painter, Rect, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, fill, gap, size};
 
 const HEIGHT: f32 = 96.0;
 /// The room left and right of the line, for the letter and the number at its ends.
@@ -15,11 +15,11 @@ pub struct AxisPlace {
     pub number: String,
 }
 
-/// `letter` draws the letter of a dot in its place.
+/// `letter` draws the letter of a dot in its place. The line runs from the left in every language.
 pub fn axis_places(ui: &mut Ui, places: &[AxisPlace], ticks: &[f32], letter: &dyn Fn(&Painter, usize, Rect)) {
     let (whole, response) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
     let numbers: Vec<&str> = places.iter().map(|place| place.number.as_str()).collect();
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Masters at {}", numbers.join(", "))));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, fill!("Masters at {places}", places = numbers.join(", ")).shown()));
     let look = Look::of(ui);
     let (left, right) = (whole.left() + SIDE, (whole.right() - SIDE).max(whole.left() + SIDE));
     let x = |at: f32| left + (right - left) * at.clamp(0.0, 1.0);

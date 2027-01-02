@@ -11,7 +11,8 @@ use craft::print::ui::{Destination, Discover, Duplex, Feedback, Printer, Setting
 use craft::print::{Job, Scaling};
 use egui::{RichText, Ui};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, Role};
-use glyphcraft_kit::{Cx, Look, size};
+use glyphcraft_kit::tongue::{Label, told};
+use glyphcraft_kit::{Cx, Look, fill, size};
 
 /// Room for the names of printers.
 const WIDTH: f32 = 430.0;
@@ -36,7 +37,7 @@ impl Print {
         let given = cx.dialog(ui, &Dialog::new("print", "Print", WIDTH, buttons), |ui| {
             state.run(ui, &discover);
             if let Some(said) = said(state.message.as_ref()) {
-                ui.label(RichText::new(said).size(size::WORDS).color(Look::of(ui).quiet));
+                ui.label(RichText::new(said.shown()).size(size::WORDS).color(Look::of(ui).quiet));
             }
         });
         if let Some(Feedback::Submitted(_)) = self.state.message {
@@ -62,14 +63,14 @@ impl Print {
     }
 }
 
-fn said(message: Option<&Feedback>) -> Option<String> {
+fn said(message: Option<&Feedback>) -> Option<Label<'static>> {
     Some(match message? {
-        Feedback::FindingPrinters => "Looking for printers…".to_owned(),
-        Feedback::NoPrinters => "This computer has no printer. The PDF viewer can show the pages.".to_owned(),
-        Feedback::DiscoveryFailed => "The printers can’t be listed.".to_owned(),
-        Feedback::Submitting => "Sending the pages to the printer…".to_owned(),
-        Feedback::Failed(why) => format!("Not printed: {why}"),
-        Feedback::WorkerStopped => "Not printed. Try again.".to_owned(),
+        Feedback::FindingPrinters => "Looking for printers…".into(),
+        Feedback::NoPrinters => "This computer has no printer. The PDF viewer can show the pages.".into(),
+        Feedback::DiscoveryFailed => "The printers can’t be listed.".into(),
+        Feedback::Submitting => "Sending the pages to the printer…".into(),
+        Feedback::Failed(why) => fill!("Not printed: {why}", why = told(why)),
+        Feedback::WorkerStopped => "Not printed. Try again.".into(),
         _ => return None,
     })
 }

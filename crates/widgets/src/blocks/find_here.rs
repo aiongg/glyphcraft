@@ -5,9 +5,9 @@ use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizin
 use craft::ui::popover::Popover;
 use craft::ui::text::TextField;
 use egui::text::{LayoutJob, TextWrapping};
-use egui::{FontId, Key, Pos2, Rect, ScrollArea, Ui, vec2};
+use egui::{Align, FontId, Key, Pos2, Rect, ScrollArea, Ui, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words};
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::{Label, Look, Way, gap, own, size, t, way};
 
 use crate::finder::{Choice, found};
 
@@ -28,21 +28,25 @@ pub struct FindHere {
 }
 
 impl FindHere {
-    /// Opens it with its right edge under `button`.
+    /// Opens it with its end under `button`.
     pub fn open(&mut self, button: Rect) {
-        *self = FindHere { open: Some(button.right_bottom() - vec2(WIDTH + gap::m(), 0.0)), query: String::new(), chosen: 0 };
+        let at = Way::of(button).pos(button.right_bottom() - vec2(WIDTH + gap::m(), 0.0));
+        *self = FindHere { open: Some(at), query: String::new(), chosen: 0 };
     }
 
-    pub fn show(&mut self, ui: &mut Ui, title: &str, choices: &[Choice], picture: Picture<'_>) -> Option<String> {
+    pub fn show<'l>(&mut self, ui: &mut Ui, title: impl Into<Label<'l>>, choices: &[Choice], picture: Picture<'_>) -> Option<String> {
+        let title = title.into();
         let at = self.open?;
         let mut open = true;
         let mut taken = None;
         let FindHere { query, chosen, .. } = self;
-        let _ = Popover::new(title.to_owned(), Bind::bound(&mut open)).at_point(at).id_salt(title.to_owned()).show(ui, |ui, _| {
+        let popover = Popover::new(title.shown().to_owned(), Bind::bound(&mut open)).at_point(at).id_salt(title.english().to_owned());
+        let _ = popover.show(ui, |ui, _| {
             ui.set_width(WIDTH);
             let before = query.clone();
-            let field = TextField::search(title.to_owned(), Bind::bound(&mut *query))
-                .placeholder("Search".to_owned())
+            let field = TextField::search(title.shown().to_owned(), Bind::bound(&mut *query))
+                .id_salt(title.english().to_owned())
+                .placeholder(t("Search").to_owned())
                 .sizing(Sizing::FillWidth)
                 .limit(256)
                 .default_stop()
@@ -77,32 +81,35 @@ impl FindHere {
                     words(ui, rect, "Nothing found", look.quiet);
                 }
                 for (at, choice) in fit.iter().enumerate() {
+                    let (called, what) = (own(&choice.name), choice.what.as_str());
                     // At most two lines on what it does, under the name.
-                    let mut job = LayoutJob::simple_singleline(sentence(&choice.what), FontId::proportional(size::SMALL), look.quiet);
+                    let mut job = LayoutJob::simple_singleline(sentence(what), FontId::proportional(size::SMALL), look.quiet);
                     job.wrap = TextWrapping { max_width: (ui.available_width() - 2.0 * gap::s()).max(1.0), max_rows: 2, ..Default::default() };
-                    let about = (!choice.what.is_empty()).then(|| ui.fonts_mut(|fonts| fonts.layout_job(job)));
+                    job.halign = if way::from_right() { Align::Max } else { Align::Min };
+                    let about = (!what.is_empty()).then(|| ui.fonts_mut(|fonts| fonts.layout_job(job)));
                     let height = about.as_ref().map_or(size::row(ROW), |about| size::row(ROW).max(size::control() + about.size().y + gap::xs()));
                     let (rect, response) = list_row(ui, &choice.key, at == *chosen, height);
                     // The sample stands beside the name, clear of the sentence below.
-                    let name = rect.with_max_x(rect.right() - PICTURE);
+                    let way = Way::of(rect);
+                    let name = way.rect(rect.with_max_x(rect.right() - PICTURE));
                     let beside = if about.is_some() { rect.with_max_y(rect.top() + size::control()) } else { rect };
                     match about {
                         Some(about) => {
-                            words(ui, name.with_max_y(rect.top() + size::control()), unsorted(&choice.name), look.text);
-                            ui.painter().galley(egui::pos2(rect.left(), rect.top() + size::control() - gap::xs()), about, look.quiet);
+                            words(ui, name.with_max_y(rect.top() + size::control()), &called, look.text);
+                            ui.painter().galley(way.pos(egui::pos2(rect.left(), rect.top() + size::control() - gap::xs())), about, look.quiet);
                         }
-                        None => words(ui, name, unsorted(&choice.name), look.text),
+                        None => words(ui, name, &called, look.text),
                     }
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &choice.name));
-                    picture(ui, &choice.key, beside.with_min_x(rect.right() - PICTURE));
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, called.shown()));
+                    picture(ui, &choice.key, way.rect(beside.with_min_x(rect.right() - PICTURE)));
                     if response.clicked() {
                         taken = Some(choice.key.clone());
                     }
                     if moved && at == *chosen {
                         response.scroll_to_me(None);
                     }
-                    if !choice.what.is_empty() {
-                        response.on_hover_text(&choice.what);
+                    if !what.is_empty() {
+                        response.on_hover_text(what);
                     }
                 }
             });

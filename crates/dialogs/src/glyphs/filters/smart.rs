@@ -2,7 +2,7 @@
 
 use glyphcraft_glyphquery::Filter;
 use glyphcraft_kit::{Cx, Part, Room, Ui, gap};
-use glyphcraft_widgets::blocks::headline_quiet;
+use glyphcraft_widgets::blocks::{grouped, headline_quiet};
 use glyphcraft_widgets::rules::{Lines, Problem, Rules};
 
 use super::{Found, Named, found_height};
@@ -40,7 +40,9 @@ impl Part for Smart {
 
     /// How many glyphs the rules find.
     fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
-        headline_quiet(ui, &self.found.count);
+        if let Some((found, all)) = self.found.count {
+            headline_quiet(ui, glyphcraft_kit::fill!("{found} of {all}", found = grouped(found), all = grouped(all)));
+        }
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

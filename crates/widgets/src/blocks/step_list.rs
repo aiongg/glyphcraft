@@ -4,7 +4,8 @@
 use egui::{CursorIcon, Key, Rect, Role, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words_in};
 use glyphcraft_kit::scrub::row_drag_given_up;
-use glyphcraft_kit::{Look, gap, icons, size, unsorted};
+use glyphcraft_kit::tongue::{Label, own, t};
+use glyphcraft_kit::{Look, Way, gap, icons, size};
 
 use super::{Paper, whole_rows};
 use crate::form::room_for;
@@ -14,8 +15,8 @@ const SEEN: usize = 6;
 
 pub struct StepList<'a> {
     name: &'a str,
-    /// The name and the value of each step.
-    steps: &'a [(&'a str, String)],
+    /// The name of each step, and its value, which shows as it is.
+    steps: &'a [(&'static str, String)],
     chosen: usize,
 }
 
@@ -29,7 +30,8 @@ pub struct Listed {
 }
 
 impl<'a> StepList<'a> {
-    pub fn new(name: &'a str, steps: &'a [(&'a str, String)], chosen: usize) -> StepList<'a> {
+    /// `name` is for its ids.
+    pub fn new(name: &'a str, steps: &'a [(&'static str, String)], chosen: usize) -> StepList<'a> {
         StepList { name, steps, chosen }
     }
 
@@ -56,15 +58,17 @@ impl<'a> StepList<'a> {
                 let place = Rect::from_min_size(pos2(all.left() + gap::xs(), first + at as f32 * row), vec2(all.width() - 2.0 * gap::xs(), row));
                 let mut inner = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("step", at)));
                 let (rect, response) = list_row(&mut inner, "row", at == self.chosen, row);
+                let way = Way::of(rect);
                 let grip = pos2(rect.left() + gap::s() + size::ICON / 2.0, rect.center().y);
-                icons::paint(ui.painter(), grip, "grip", size::ICON, look.quiet);
+                icons::paint(ui.painter(), way.pos(grip), "grip", size::ICON, look.quiet);
                 let font = egui::FontId::proportional(size::WORDS);
                 let right = rect.right() - gap::s();
                 let wide = ui.painter().layout_no_wrap(value.clone(), font.clone(), look.quiet).size().x.ceil();
-                words_in(ui, rect.with_min_x(right - wide).with_max_x(right), unsorted(value), font.clone(), look.quiet, egui::Align2::RIGHT_CENTER);
+                let end = way.rect(rect.with_min_x(right - wide).with_max_x(right));
+                words_in(ui, end, own(value), font.clone(), look.quiet, egui::Align2::RIGHT_CENTER);
                 let words = rect.with_min_x(grip.x + size::ICON / 2.0 + gap::s()).with_max_x(right - wide - gap::s());
-                words_in(ui, words, unsorted(*name), font, look.text, egui::Align2::LEFT_CENTER);
-                response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, at == self.chosen, *name));
+                words_in(ui, way.rect(words), *name, font, look.text, egui::Align2::LEFT_CENTER);
+                response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, at == self.chosen, t(name)));
                 if response.clicked() {
                     out.chosen = Some(at);
                 }
@@ -110,9 +114,17 @@ impl<'a> StepList<'a> {
     }
 }
 
-/// Names to take one of, such as the filters a step can be added from, all on one paper, with a line above the one at `split`: a click takes one, as does Return on the one ↑ and ↓ went to. Gives
-/// the place of the one taken. With `take` the list gets the keys.
-pub fn step_choices(ui: &mut Ui, name: &str, names: &[&str], chosen: &mut usize, split: usize, take: bool) -> Option<usize> {
+/// Names to take one of, such as the filters a step can be added from, all on one paper, with a line above the one at `split`: a
+/// click takes one, as does Return on the one ↑ and ↓ went to. Gives the place of the one taken. With `take` the list gets the keys.
+/// `name` is for its ids.
+pub fn step_choices<'a>(
+    ui: &mut Ui,
+    name: &str,
+    names: &[impl Clone + Into<Label<'a>>],
+    chosen: &mut usize,
+    split: usize,
+    take: bool,
+) -> Option<usize> {
     let row = size::control();
     let total = names.len() as f32 * row + 2.0 * gap::xs();
     let mut taken = None;
@@ -135,12 +147,13 @@ pub fn step_choices(ui: &mut Ui, name: &str, names: &[&str], chosen: &mut usize,
     let height = whole_rows(room_for(ui, total), gap::xs(), row);
     let keys = Paper { name, height, total, step: None, reveal, ..Paper::default() }.show(ui, |ui, all, _| {
         for (at, one) in names.iter().enumerate() {
+            let one: Label<'_> = one.clone().into();
             let place =
                 Rect::from_min_size(pos2(all.left() + gap::xs(), all.top() + gap::xs() + at as f32 * row), vec2(all.width() - 2.0 * gap::xs(), row));
             let mut inner = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("choice", at)));
             let (rect, response) = list_row(&mut inner, "row", at == *chosen, row);
-            words_in(ui, rect, unsorted(*one), egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, *one));
+            words_in(ui, rect, &one, egui::FontId::proportional(size::WORDS), Look::of(ui).text, egui::Align2::LEFT_CENTER);
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, one.shown()));
             if at == split && at > 0 {
                 ui.painter().hline(all.x_range().shrink(gap::s()), place.top(), Stroke::new(1.0, Look::of(ui).line));
             }

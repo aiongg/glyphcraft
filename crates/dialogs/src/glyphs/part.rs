@@ -172,10 +172,10 @@ impl Part for NewPart {
             GlyphState::There.show(ui);
         }
         if plan.linked > 0 {
-            headline_quiet(ui, &format!("+{} equal", plan.linked));
+            headline_quiet(ui, glyphcraft_kit::fill!("+{linked} equal", linked = plan.linked));
         }
         if !plan.unlike.is_empty() {
-            warning(ui, &format!("Unchanged: {}", plan.unlike.join(", ")));
+            warning(ui, glyphcraft_kit::fill!("Unchanged: {masters}", masters = plan.unlike.join(", ")));
         }
     }
 

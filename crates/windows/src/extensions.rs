@@ -6,7 +6,7 @@ use std::rc::Rc;
 use egui::{Align, Layout, ScrollArea, Ui, vec2};
 use glyphcraft_kit::controls::{button, button_if, search};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, t};
 use glyphcraft_widgets::blocks::segments;
 /// The kinds of entries to show, each with the engine's name.
 const STATES: [(&str, &str); 3] = [("All", "all"), ("Installed", "installed"), ("Not Installed", "notInstalled")];
@@ -51,8 +51,8 @@ impl Extensions {
 
     fn install_file(&self, cx: &Cx<'_>) {
         let (view, asked) = (Rc::clone(&self.view), self.asked.clone().unwrap_or_else(|| json!({})));
-        let kinds = vec![("Extensions".to_owned(), vec!["wasm", "gcmacro"])];
-        let pick = FilePick { saves: false, title: "Install from File".to_owned(), kinds, name: None };
+        let kinds = vec![(t("Extensions").to_owned(), vec!["wasm", "gcmacro"])];
+        let pick = FilePick { saves: false, title: t("Install from File").to_owned(), kinds, name: None };
         cx.pick(pick, move |session, path| {
             let result = session.execute("plugin.installFromFile", &json!({ "path": path }));
             let mut view = view.borrow_mut();

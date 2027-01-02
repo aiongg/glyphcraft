@@ -10,7 +10,7 @@ use glyphcraft_kit::engine::model::Master;
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::scrub::{own_drag_begins, row_drag_given_up};
-use glyphcraft_kit::{Ask, Cx, Look, Now, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Ask, Cx, Look, Now, Value, gap, json, own, size, t, unsorted, way};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::blocks::{Fit, Height, Placed, Spacing, height_lines, line_pair, stem_marks};
 use glyphcraft_widgets::fields::{Line, Num};
@@ -307,7 +307,8 @@ pub fn metrics(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(place));
     let held = page.line_drag.as_ref().map(|drag| drag.fit);
     let word_in = |at, scale| paint(&painter, cx, doc, &first.id, &word, at, scale, ink);
-    let shown = height_lines(ui, place, &drawn, word.reach, word.width, held, &word_in);
+    // The rows stand at the left of the drawing in every language.
+    let shown = way::as_it_is(|| height_lines(ui, place, &drawn, word.reach, word.width, held, &word_in));
     drag_lines(page, ui, cx, of, &shown, &draggable);
     ui.allocate_rect(Rect::from_min_max(from, pos2(from.x + width, place.bottom().max(from.y + tall))), Sense::hover());
 }
@@ -434,8 +435,8 @@ pub fn spacing(page: &mut Masters, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer
                             }
                             let now = entry(key);
                             let field = match now {
-                                Some(entry) => Num::now(key, Now::told(entry.value().and_then(as_number), &entry.0["range"])),
-                                None => Num::auto(key),
+                                Some(entry) => Num::now(own(*key), Now::told(entry.value().and_then(as_number), &entry.0["range"])),
+                                None => Num::auto(own(*key)),
                             };
                             if let Some(number) = field.entered(ui, STEM_WIDTH) {
                                 set_spacing(cx, hand, of, key, now.is_some(), number);
@@ -511,11 +512,13 @@ fn proposals(report: Option<&Value>) -> Vec<Choice> {
         for stem in widths.iter().take(MOST) {
             let (Some(width), Some(count)) = (stem.get("width").and_then(Value::as_f64), stem.get("count").and_then(Value::as_u64)) else { continue };
             let glyphs: Vec<&str> = stem.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).take(24).collect();
+            let (number, glyphs) = (usize::try_from(count).unwrap_or(usize::MAX), glyphs.join(", "));
+            let what = glyphcraft_kit::count!(number, "{n} stem of this width, in {glyphs}.", "{n} stems of this width, in {glyphs}.", glyphs);
             choices.push(Choice {
                 key: format!("{way}:{width}"),
-                name: format!("{name} {width}  ({count})"),
-                also: String::new(),
-                what: format!("{count} stems of this width, in {}.", glyphs.join(", ")),
+                name: format!("{} {width}  ({count})", t(name)),
+                also: name.to_owned(),
+                what: what.shown().to_owned(),
             });
         }
     }

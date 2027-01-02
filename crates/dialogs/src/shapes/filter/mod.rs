@@ -23,7 +23,7 @@ use glyphcraft_kit::engine::interp_cache::{InterpCache, SessionInterpExt as _};
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::state::Drawing;
-use glyphcraft_kit::{Cx, Front, Label, Part, Room, RowDef, RowState, Ui, Value, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Front, Label, Part, Room, RowDef, RowState, Ui, Value, json, own, plain, size, told_as, unsorted};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::blocks::{AllMasters, Drawn, GlyphStrip, Sign, StepList, Tabs, dial, headline_quiet, line, ringed, step_choices};
@@ -420,12 +420,12 @@ impl FilterWindow {
     }
 
     /// The rows behind the three dots, and where the saved steps begin among them.
-    fn more(&self) -> (Vec<(String, Asked)>, usize) {
+    fn more(&self) -> (Vec<(Label<'static>, Asked)>, usize) {
         let kept = steps::kept();
         let now = kept.iter().find(|one| one.steps == self.steps).map(|one| one.name.clone());
         let exports = self.steps.iter().all(|step| step.kind.at_export()) && self.shown.borrow().outcome.refused.is_none();
         let mut rows = Vec::new();
-        let mut row = |name: &str, asked: Asked| rows.push((name.to_owned(), asked));
+        let mut row = |name: &'static str, asked: Asked| rows.push((Label::from(name), asked));
         if self.steps.len() < steps::MOST {
             row("Add Step…", Asked::Add);
         }
@@ -440,7 +440,7 @@ impl FilterWindow {
             row("Use at Export…", Asked::Export);
         }
         let split = rows.len();
-        rows.extend(kept.into_iter().map(|one| (one.name, Asked::Run(one.steps))));
+        rows.extend(kept.into_iter().map(|one| (own(one.name), Asked::Run(one.steps))));
         (rows, split)
     }
 
@@ -461,7 +461,7 @@ impl FilterWindow {
             }
             Listing::More => {
                 let (rows, split) = self.more();
-                let names: Vec<&str> = rows.iter().map(|(name, _)| name.as_str()).collect();
+                let names: Vec<Label<'_>> = rows.iter().map(|(name, _)| Label::from(name)).collect();
                 let taken = step_choices(ui, "More", &names, &mut chosen, split, take).and_then(|at| rows.get(at));
                 self.listing = Some((listing, chosen));
                 if let Some((_, asked)) = taken {
@@ -1207,7 +1207,8 @@ impl Part for FilterWindow {
         if !self.all && about.masters.len() > 1 && step.is_some_and(|step| kept_alike(step) && step.kind.number(&step.values, "radius") > 0.0) {
             said.push("The other masters won't match.".to_owned());
         }
-        let said = said.join(" ");
+        // A line for each: a message is looked up by its lines.
+        let said = said.join("\n");
         let sign = Some(said.as_str()).filter(|said| !said.is_empty());
         // With a selection, a filter that can't keep to it says what it changes.
         if !about.selection.is_empty() && step.is_some_and(|step| step.kind == Kind::ChangeWeight) {
@@ -1223,7 +1224,7 @@ impl Part for FilterWindow {
                 ui.ctx().request_repaint();
             }
         } else if let Some(what) = sign {
-            form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, what));
+            form::row(ui, "", |ui| glyphcraft_widgets::blocks::warning(ui, told_as(what)));
         }
         if let Some((name, master)) = base {
             if form::row(ui, "", |ui| button(ui, glyphcraft_kit::fill!("Open {name}", name))) {

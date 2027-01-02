@@ -7,7 +7,7 @@ use std::rc::Rc;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::message::{self, Tone};
-use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Label, Part, Tool, Ui, Value, fill, json, own, plain, told, way};
 use glyphcraft_widgets::acting::{self, chosen};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::ending::ending_note;
@@ -35,6 +35,13 @@ const COLUMNS: &Group<Field> = &[
     Column::two(92.0, Field::Left, LeftGroup).grows(),
     Column::two(92.0, Width, Unicode).grows(),
     Column::two(92.0, Right, RightGroup).grows(),
+];
+/// The same in a window that reads from the right: the left side stays at the left of the letter's width.
+const COLUMNS_FROM_RIGHT: &Group<Field> = &[
+    Column::two(150.0, Name, Master),
+    Column::two(92.0, Right, RightGroup).grows(),
+    Column::two(92.0, Width, Unicode).grows(),
+    Column::two(92.0, Field::Left, LeftGroup).grows(),
 ];
 /// From this width of the bar on the fields for sides have room for a long link.
 const ROOMY: f32 = 1250.0;
@@ -114,7 +121,8 @@ impl Part for Letter {
         let fit = Fit { extra: if ui.available_width() < ROOMY { 0.0 } else { EXTRA } };
         let stands = cx.tab().is_some_and(|tab| tab.shown.stands);
         let [first, middle, last] = if stands { [TOP, HEIGHT, BOTTOM] } else { [LEFT, WIDTH, RIGHT] };
-        grid::show(ui, &[COLUMNS], fit, &mut self.more, |ui, field| match field {
+        let columns = if way::from_right() && !stands { COLUMNS_FROM_RIGHT } else { COLUMNS };
+        grid::show(ui, &[columns], fit, &mut self.more, |ui, field| match field {
             Name => shown.name(ui, cx, &mut self.renamed),
             Master => master(ui, cx),
             Field::Left => shown.metric(ui, cx, first),
@@ -181,7 +189,7 @@ impl Shown {
         if !self.several && *renamed == self.one && self.one.contains('.') {
             let answer = ending.get(ui, cx, "glyph.nameAdvice", &json!({ "names": [self.one] }));
             if let Some(said) = answer.and_then(|answer| ending_note(&answer)) {
-                message::card_under(ui, egui::Id::unique("name ending"), ui.min_rect(), Tone::Warn, &said);
+                message::card_under(ui, egui::Id::unique("name ending"), ui.min_rect(), Tone::Warn, &told(&said));
             }
         }
     }
@@ -204,7 +212,7 @@ impl Shown {
         message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());
     }
 
-    fn group(&self, ui: &mut Ui, cx: &Cx<'_>, name: &str, side: &'static str, command: &'static str) {
+    fn group(&self, ui: &mut Ui, cx: &Cx<'_>, name: &'static str, side: &'static str, command: &'static str) {
         let group = self.glyph_box.get("groups").and_then(|groups| groups.get(side)).and_then(Value::as_str).unwrap_or("");
         let mixed = self.glyph_box.get("mixedGroups").and_then(Value::as_array).is_some_and(|sides| sides.iter().any(|name| name == side));
         let mut line = Line::new(name, Some(group)).group().own_menu().indented().enabled(self.any()).of(&self.of).tip(name);
@@ -224,9 +232,9 @@ impl Shown {
         let codes = cx.font().and_then(|font| font.glyph(&self.one)).map_or(&[][..], |glyph| glyph.unicodes.as_slice());
         let codes: Vec<String> = codes.iter().map(|code| format!("{code:04X}")).collect();
         let shown = if self.several { String::new() } else { codes.join(" ") };
-        let tip = if codes.len() > 1 && !self.several { format!("Unicode: {shown}") } else { "Unicode".to_owned() };
+        let tip = if codes.len() > 1 && !self.several { fill!("Unicode: {codes}", codes = shown) } else { Label::from("Unicode") };
         let line =
-            Line::new("Unicode", Some(&shown)).sign("U+").indented().enabled(self.any() && !self.several && !self.locked).of(&self.of).tip(&tip);
+            Line::new("Unicode", Some(&shown)).sign("U+").indented().enabled(self.any() && !self.several && !self.locked).of(&self.of).tip(tip);
         let line = if self.several { line.gray(SEVERAL_SHORT) } else { line };
         let width = ui.available_width();
         if let Some(new) = line.show(ui, width).filter(|new| *new != shown) {

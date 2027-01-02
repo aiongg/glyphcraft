@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use egui::{Sense, Ui, pos2};
 use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::{Look, size};
+use glyphcraft_kit::{Look, Way, size};
 
 /// Where the letters stand under the middle of the place, as a part of the em.
 const FOOT: f32 = 0.24;
@@ -27,7 +27,8 @@ pub fn sample(ui: &mut Ui, word: Option<&Sample>) {
     let scale = large.min(f64::from(rect.width()) / word.width.max(1.0)) as f32;
     let foot = rect.center().y + size::SAMPLE_LETTER * FOOT;
     let ink = Look::of(ui).text;
+    let left = Way::of(rect).rect(rect.with_max_x(rect.left() + word.width as f32 * scale)).left();
     for (x, path) in &word.letters {
-        fill(ui.painter(), path, pos2(rect.left() + *x as f32 * scale, foot), scale, ink);
+        fill(ui.painter(), path, pos2(left + *x as f32 * scale, foot), scale, ink);
     }
 }

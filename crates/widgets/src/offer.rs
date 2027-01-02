@@ -5,7 +5,8 @@ use egui::{Align, FontId, Layout, Rect, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_glyphquery::closeness;
 use glyphcraft_kit::controls::{button, name_in, words_in};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, plain, size, unsorted};
+use glyphcraft_kit::tongue::{Label, own};
+use glyphcraft_kit::{Cx, Look, Ui, Value, Way, gap, json, plain, size, way};
 
 use crate::Asked;
 use crate::name_field::picture;
@@ -41,7 +42,7 @@ pub struct Offer {
 impl Offer {
     /// The rows for what was `typed`, in `room` from its top on; `nothing` stands there when no glyph is known by it. `search` is
     /// what the list searches, for `fontView.queryGlyphs`: what the font has and the list leaves out comes before what it lacks.
-    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, room: Rect, typed: &str, search: &Value, nothing: &str) -> Option<Taken> {
+    pub fn show<'l>(&mut self, ui: &mut Ui, cx: &Cx<'_>, room: Rect, typed: &str, search: &Value, nothing: impl Into<Label<'l>>) -> Option<Taken> {
         let look = Look::of(ui);
         let typed = typed.trim();
         let line = |top: f32| Rect::from_min_size(pos2(room.left(), top), vec2(room.width(), size::control()));
@@ -71,7 +72,7 @@ impl Offer {
             found = list("results").cloned().unwrap_or_default();
         }
         let (false, Some((doc, master))) = (found.is_empty(), cx.doc().zip(cx.master())) else {
-            words_in(ui, line(room.top()), unsorted(nothing), FontId::proportional(size::WORDS), look.quiet, egui::Align2::CENTER_CENTER);
+            words_in(ui, line(room.top()), nothing, FontId::proportional(size::WORDS), look.quiet, egui::Align2::CENTER_CENTER);
             return None;
         };
         let in_font = |glyph: &Value| glyph.get("inFont").and_then(Value::as_bool) == Some(true);
@@ -90,16 +91,17 @@ impl Offer {
             }
             let character = u32::from_str_radix(said("unicode"), 16).ok().and_then(char::from_u32);
             let character = character.filter(|c| !c.is_control() && !c.is_whitespace());
+            let way = Way::of(row);
             let square = Rect::from_min_size(row.min, vec2(size::row(ROW), size::row(ROW))).shrink(3.0);
-            picture(ui, square, cx.letters, doc, name, master, character);
+            picture(ui, way.rect(square), cx.letters, doc, name, master, character);
             let words =
                 Rect::from_min_max(pos2(square.right() + gap::s(), row.top() + 4.0), pos2(row.right() - BUTTON - gap::xs(), row.bottom() - 4.0));
-            let (upper, lower) = words.split_top_bottom_at_y(words.center().y);
+            let (upper, lower) = way.rect(words).split_top_bottom_at_y(words.center().y);
             name_in(ui, upper, name, FontId::proportional(size::WORDS), look.text, egui::Align2::LEFT_CENTER);
-            words_in(ui, lower, unsorted(said("what")), FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);
+            words_in(ui, lower, own(said("what")), FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);
             response.on_hover_text([name, said("what")].join("\n"));
             let end = Rect::from_min_max(pos2(row.right() - BUTTON, row.top()), row.max);
-            let mut end = ui.new_child(UiBuilder::new().max_rect(end).layout(Layout::right_to_left(Align::Center)).id_salt(("offer.button", at)));
+            let mut end = ui.new_child(UiBuilder::new().max_rect(way.rect(end)).layout(way::from_end(Align::Center)).id_salt(("offer.button", at)));
             if button(&mut end, if in_font(glyph) { "Show" } else { "Add" }) {
                 let name = name.to_owned();
                 taken = Some(if in_font(glyph) { Taken::Show(name) } else { Taken::Add(name) });

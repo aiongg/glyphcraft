@@ -11,6 +11,7 @@ use syn::{
     Visibility,
 };
 
+use super::english;
 use super::known::{Known, Role, is_test, item_attributes, role_of, type_name};
 use super::template::{self, Names, Piece, Row, Trouble, called, called_as};
 
@@ -275,12 +276,12 @@ impl Reader<'_> {
         for row in rows {
             match row {
                 Row::Message(text) => {
-                    for part in glyphcraft_i18n::plain_text::for_a_person(&text).split('\n') {
+                    for part in english::for_a_person(&text).split('\n') {
                         self.row(kind, Context::Message, part, None, role, line);
                     }
                 }
                 Row::Count(one, many) => {
-                    let (one, many) = (glyphcraft_i18n::plain_text::for_a_person(&one), glyphcraft_i18n::plain_text::for_a_person(&many));
+                    let (one, many) = (english::for_a_person(&one), english::for_a_person(&many));
                     let (ones, manys): (Vec<&str>, Vec<&str>) = (one.split('\n').collect(), many.split('\n').collect());
                     if ones.len() != manys.len() {
                         continue;
@@ -312,7 +313,7 @@ impl Reader<'_> {
     fn name(&mut self, text: &str, line: usize) {
         // One row serves a name with and without it (`Tongue::name`).
         let text = text.trim_end_matches('…');
-        if has_word(text, 2) && !glyphcraft_i18n::tongue::kept(text) && !is_parameters(text) {
+        if has_word(text, 2) && !english::kept(text) && !is_parameters(text) {
             self.add_name(Kind::Name, text, line);
         }
     }
@@ -330,7 +331,7 @@ impl Reader<'_> {
             role => {
                 self.message(Kind::Message, &[Piece::Text(text.to_owned())], role, line);
                 let looks_drawn = self.window && role == Role::Unsaid && text.starts_with(|c: char| c.is_ascii_uppercase()) && has_word(text, 3);
-                if looks_drawn && !is_message(text, role) && !glyphcraft_i18n::tongue::kept(text) && !is_one_word_key(text) {
+                if looks_drawn && !is_message(text, role) && !english::kept(text) && !is_one_word_key(text) {
                     self.add_name(Kind::Perhaps, text.trim_end_matches('…'), line);
                 }
             }
@@ -367,7 +368,7 @@ impl Reader<'_> {
             let drawn = match written {
                 Some(pieces) => {
                     let text = first_wording(&pieces);
-                    if !has_word(&text, 2) || glyphcraft_i18n::tongue::kept(&text) {
+                    if !has_word(&text, 2) || english::kept(&text) {
                         continue;
                     }
                     Drawn { how: How::Untranslated, text, line }
@@ -504,7 +505,7 @@ impl Reader<'_> {
         }
         let (context, source) = match texts.as_slice() {
             [one, many] if name == "count" => (Context::Plural, format!("{}|{}", one.value(), many.value())),
-            [text] if name == "fill" && glyphcraft_i18n::tongue::own_words(&text.value()) > 0 => (Context::Plain(String::new()), text.value()),
+            [text] if name == "fill" && has_word(&text.value(), 2) => (Context::Plain(String::new()), text.value()),
             _ => return,
         };
         let line = texts.first().map_or(0, |text| text.span().start().line);
@@ -697,7 +698,7 @@ pub fn is_message(text: &str, role: Role) -> bool {
     let words = bare.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’' || c == '-'));
     let own = words.filter(|word| word.len() >= 2 && word.chars().all(|c| c.is_ascii_lowercase() || matches!(c, '\'' | '’' | '-'))).count();
     // `{a} and {b}` would fit the names of files and styles.
-    let says = glyphcraft_i18n::tongue::own_words(text) > 0;
+    let says = english::own_words(text) > 0;
     match role {
         Role::Never => false,
         _ if !says => false,
@@ -1183,6 +1184,7 @@ mod tests {
                 words(ui, rect, own(&glyph.name), ink);
                 words(ui, rect, unsorted(&glyph.note), ink);
                 words(ui, rect, fill!("Delete {name}", name = glyph.name), ink);
+                words(ui, rect, fill!("{at} of {all}", at, all), ink);
                 words(ui, rect, count!(n, "{n} point", "{n} points"), ink);
                 ui.painter().text(at, side, t("Stop"), font, ink);
                 ui.painter().text(at, side, "Pause", font, ink);
@@ -1202,7 +1204,10 @@ mod tests {
             .filter(|f| f.kind == Kind::Name)
             .map(|f| (if f.context == Context::Plural { "count" } else { "" }, f.source.as_str()))
             .collect();
-        assert_eq!(rows, [("", "Side"), ("", "Delete {name}"), ("count", "{n} point|{n} points"), ("", "Stop"), ("", "Width")]);
+        assert_eq!(
+            rows,
+            [("", "Side"), ("", "Delete {name}"), ("", "{at} of {all}"), ("count", "{n} point|{n} points"), ("", "Stop"), ("", "Width")]
+        );
         let drawn: Vec<(How, &str)> = found.drawn.iter().map(|d| (d.how, d.text.as_str())).collect();
         assert_eq!(drawn, [(How::Unsorted, "& glyph . note"), (How::Untranslated, "Pause"), (How::Untranslated, "Width {n}"), (How::Value, "hint")]);
     }

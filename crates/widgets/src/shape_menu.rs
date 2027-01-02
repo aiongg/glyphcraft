@@ -22,7 +22,8 @@ use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, menu_row_why, menu_valued, submenu};
 use glyphcraft_kit::state::PictureAt;
-use glyphcraft_kit::{Cx, Fit, Front, NOT_IN_MASK, Tool, Value, json, plain, unsorted};
+use glyphcraft_kit::tongue::{self, Label};
+use glyphcraft_kit::{Cx, Fit, Front, NOT_IN_MASK, Tool, Value, fill, json, plain};
 use glyphcraft_tools::guide_drag::italic_guide_angle;
 use glyphcraft_tools::{Selection, side_view};
 
@@ -179,17 +180,17 @@ pub enum Act {
     Own(&'static str),
 }
 
-/// A row of the menu.
+/// A row of the menu. It is made anew in each frame.
 pub struct Line {
-    pub label: String,
+    pub label: Label<'static>,
     /// `None`: gray.
     pub act: Option<Act>,
     pub checked: Option<bool>,
-    /// Why it is gray.
+    /// Why it is gray, in English.
     pub why: Option<&'static str>,
 }
 
-pub fn line(label: impl Into<String>, act: Option<Act>) -> Option<Line> {
+pub fn line(label: impl Into<Label<'static>>, act: Option<Act>) -> Option<Line> {
     Some(Line { label: label.into(), act, checked: None, why: None })
 }
 
@@ -277,7 +278,7 @@ fn steps(item: &Value) -> Option<Act> {
 }
 
 /// The first of `commands` that can be used here, under its own label or the row's.
-fn offered(right: &Right, label: &str, commands: &[(&str, &str)]) -> Option<Line> {
+fn offered(right: &Right, label: &'static str, commands: &[(&str, &'static str)]) -> Option<Line> {
     let (act, own) = commands.iter().find_map(|(command, own)| Some((right.item(command).and_then(steps)?, *own)))?;
     line(if own.is_empty() { label } else { own }, Some(act))
 }
@@ -305,7 +306,7 @@ fn everywhere(font: &Font, right: &Right, line: Line) -> Line {
     let layers: Vec<&Layer> = std::iter::once(own).chain(glyph.layers.iter().filter(same).filter(|layer| layer.id != own.id)).collect();
     // What is locked in one master is locked for all.
     let locked = command == "component.decompose" && layers.iter().any(|layer| named.iter().any(|at| part(layer, *at).is_some_and(|part| part.1)));
-    let label = format!("{} in All Masters", line.label);
+    let label = fill!("{row} in All Masters", row = line.label);
     let steps: Vec<Value> = layers
         .iter()
         .map(|layer| {
@@ -316,12 +317,12 @@ fn everywhere(font: &Font, right: &Right, line: Line) -> Line {
             json!({ "command": command, "params": params })
         })
         .collect();
-    let act = (!locked).then(|| Act::Run("command.batch", json!({ "label": label, "steps": steps })));
+    let act = (!locked).then(|| Act::Run("command.batch", json!({ "label": label.english(), "steps": steps })));
     Line { label, act, checked: None, why: None }
 }
 
 /// The row for a guide through the spot at the italic angle, only in a letter that leans; with ⌥ a global one.
-fn italic_guide(font: &Font, right: &Right, label: &str, alt: bool) -> Option<Line> {
+fn italic_guide(font: &Font, right: &Right, label: &'static str, alt: bool) -> Option<Line> {
     let master = font.master(&right.master).ok()?;
     let slant = glyph_slant(font, master, font.glyph(&right.glyph).map(|glyph| &**glyph), None);
     if slant == 0.0 {
@@ -334,6 +335,11 @@ fn italic_guide(font: &Font, right: &Right, label: &str, alt: bool) -> Option<Li
         step.get_mut("params")?.as_object_mut()?.insert("angle".to_owned(), json!(italic_guide_angle(slant)));
     }
     line(label, Some(Act::Steps(steps)))
+}
+
+/// The row `label` for every master.
+fn in_all_masters(label: &'static str) -> Label<'static> {
+    fill!("{row} in All Masters", row = Label::from(label))
 }
 
 /// The rows of the menu about something in the open letter. `alt`: ⌥ is held.
@@ -361,7 +367,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         |right: &Right| right.items.get("selection").and_then(|selection| selection.get("points")?.as_array()).is_some_and(|points| points.len() > 1);
     if let Some((_, commands, every)) = COMMANDS.iter().find(|(own, ..)| *own == slug) {
         if let Some(item) = every.filter(|_| alt).and_then(|every| right.item(every)) {
-            let label = if slug == "add-guide" { "Add Global Guide".to_owned() } else { format!("{} in All Masters", row.label) };
+            let label = if slug == "add-guide" { "Add Global Guide".into() } else { in_all_masters(row.label) };
             return line(label, steps(item));
         }
         // The engine offers it for a path without a stroke, too, and then refuses it.
@@ -399,7 +405,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         "paste" => line(row.label, wish("edit.paste")),
         "select-all" => line(row.label, wish("edit.select-all")),
         "delete" if alt && right.number == "21.2.3" => {
-            line(format!("{} in All Masters", row.label), (!fixed(right)).then(|| Act::Run("edit.deleteInAllMasters", right.targets(None))))
+            line(in_all_masters(row.label), (!fixed(right)).then(|| Act::Run("edit.deleteInAllMasters", right.targets(None))))
         }
         "delete" => line(row.label, wish("edit.delete").filter(|_| !fixed(right))),
         "smooth-between-masters" => {
@@ -416,7 +422,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             };
             match alt {
                 _ if ends.is_empty() => None,
-                true => line(format!("{} in All Masters", row.label), act("path.reconnectNodesInAllMasters", &[])),
+                true => line(in_all_masters(row.label), act("path.reconnectNodesInAllMasters", &[])),
                 false => line(row.label, act("path.setCorner", &[("kind", json!("sharp"))])),
             }
         }
@@ -435,7 +441,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let linked = Linked::of(font, own, &layer, right.side, to)?;
             let act = linked.why.is_none().then(|| linked.turn(glyph, &right.layer, right.side)).map(|(command, params)| Act::Run(command, params));
             let label = if linked.is_linked() { "Unlink Nodes" } else { row.label };
-            Some(Line { label: label.to_owned(), act, checked: None, why: linked.why })
+            Some(Line { label: label.into(), act, checked: None, why: linked.why })
         }
         "link-nodes-in-all-glyphs" => {
             let to = right.line?;
@@ -444,7 +450,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let linked = Linked::of(font, own, &layer, right.side, to)?;
             let why = linked.all_glyphs()?;
             let act = why.is_none().then(|| linked.link_all(glyph, &right.layer)).map(|(command, params)| Act::Run(command, params));
-            Some(Line { label: row.label.to_owned(), act, checked: None, why })
+            Some(Line { label: row.label.into(), act, checked: None, why })
         }
         "unlink-nodes-in-all-glyphs" => {
             let to = right.line?;
@@ -453,7 +459,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let linked = Linked::of(font, own, &layer, right.side, to)?;
             let why = linked.unlinking_all()?;
             let act = why.is_none().then(|| linked.unlink_all(glyph, &right.layer)).map(|(command, params)| Act::Run(command, params));
-            Some(Line { label: row.label.to_owned(), act, checked: None, why })
+            Some(Line { label: row.label.into(), act, checked: None, why })
         }
         "add-guides-on-all-stems" => {
             let act = has_stems_to_guide(font, right).then(|| Act::Run("guide.addPowerGuides", json!({ "glyph": glyph, "layer": right.layer })));
@@ -471,7 +477,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let at = right.picture();
             let kept = files_in::traced_image(font, &at).is_some();
             let act = kept.then_some(Act::TracedPage(at));
-            Some(Line { label: row.label.to_owned(), act, checked: None, why: (!kept).then_some("Not traced in Trace Pages") })
+            Some(Line { label: row.label.into(), act, checked: None, why: (!kept).then_some("Not traced in Trace Pages") })
         }
         "show-in-links" => line(row.label, Some(Act::Links(right.picture()))),
         "relink" => line(row.label, Some(Act::Relink(right.picture()))),
@@ -557,19 +563,19 @@ fn is_locked(font: &Font, glyph: &str) -> bool {
 }
 
 /// The rows about the whole glyph.
-pub fn whole(font: &Font, names: &[String], label: &str, slug: &str) -> Option<Line> {
+pub fn whole(font: &Font, names: &[String], label: &'static str, slug: &str) -> Option<Line> {
     let glyph = font.glyph(names.first()?)?;
     let (act, checked) = match slug {
         "export" => (Act::Run("glyph.setExport", json!({ "glyphs": names, "export": !glyph.export })), Some(glyph.export)),
         "lock" => (Act::Run("glyph.toggleLocked", json!({ "glyphs": names, "locked": !glyph.info.locked })), Some(glyph.info.locked)),
         _ => (Act::Colors(names.to_vec()), None),
     };
-    Some(Line { label: label.to_owned(), act: Some(act), checked, why: None })
+    Some(Line { label: label.into(), act: Some(act), checked, why: None })
 }
 
 /// The submenu of the font's corner components, brushes and so on. The one chosen goes onto every master, and a corner is turned to fit its
 /// corner.
-fn parts(right: &Right, label: &str, command: &'static str, starts: &'static str, key: &'static str) -> Option<Line> {
+fn parts(right: &Right, label: &'static str, command: &'static str, starts: &'static str, key: &'static str) -> Option<Line> {
     let item = right.item(command).filter(|item| item.get("enabled").and_then(Value::as_bool) == Some(true))?;
     let mut params = right.of_layer(item.get("params").cloned().unwrap_or_default());
     if let Some(params) = params.as_object_mut() {
@@ -633,16 +639,16 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
             continue;
         };
         match &line.act {
-            Some(Act::Rows(rows)) => submenu(ui, unsorted(&line.label), |ui| own = draw(ui, cx, right, rows).or(own)),
-            Some(Act::Colors(names)) => submenu(ui, unsorted(&line.label), |ui| color_rows(ui, cx, names, Some(&right.layer))),
-            Some(Act::Parts(command, params, starts, key)) => submenu(ui, unsorted(&line.label), |ui| {
+            Some(Act::Rows(rows)) => submenu(ui, &line.label, |ui| own = draw(ui, cx, right, rows).or(own)),
+            Some(Act::Colors(names)) => submenu(ui, &line.label, |ui| color_rows(ui, cx, names, Some(&right.layer))),
+            Some(Act::Parts(command, params, starts, key)) => submenu(ui, &line.label, |ui| {
                 let names = cx.font().into_iter().flat_map(|font| font.glyphs.iter()).map(|glyph| glyph.name.to_string());
                 let names: Vec<String> = names.filter(|name| name.strip_prefix(starts).is_some_and(|rest| !rest.is_empty())).take(PARTS).collect();
                 if names.is_empty() {
-                    menu_row(ui, glyphcraft_kit::fill!("No glyph starts with {starts}", starts), false);
+                    menu_row(ui, fill!("No glyph starts with {starts}", starts), false);
                 }
                 for name in names {
-                    if menu_drawing(ui, unsorted(&name), drawing(cx, &name, &right.master)) {
+                    if menu_drawing(ui, tongue::own(&name), drawing(cx, &name, &right.master)) {
                         let mut params = params.clone();
                         if let Some(map) = params.as_object_mut() {
                             map.insert((*key).to_owned(), json!(name));
@@ -658,14 +664,15 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                 }
             }),
             Some(act @ Act::Form(_, count, made)) => {
-                if menu_valued(ui, unsorted(&line.label), *made, unsorted(&count.to_string())) {
+                let count = tongue::with(|tongue| tongue.count(usize::try_from(*count).unwrap_or(usize::MAX)));
+                if menu_valued(ui, &line.label, *made, tongue::own(count)) {
                     carry_out(cx, right, act);
                 }
             }
             act => {
                 let picked = match line.checked {
-                    Some(on) => menu_check(ui, unsorted(&line.label), Some(on)),
-                    None => menu_row_why(ui, unsorted(&line.label), act.is_some(), line.why.unwrap_or_default()),
+                    Some(on) => menu_check(ui, &line.label, Some(on)),
+                    None => menu_row_why(ui, &line.label, act.is_some(), line.why.unwrap_or_default()),
                 };
                 match act.as_ref().filter(|_| picked) {
                     Some(Act::Own(id)) => own = Some(*id),

@@ -19,7 +19,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, text_shaper};
 use glyphcraft_kit::state::Features;
-use glyphcraft_kit::{Cx, Direction as Way, FilePick, Part, Room, Value, gap, json, plain};
+use glyphcraft_kit::{Cx, Direction as Way, FilePick, Part, Room, Value, gap, json, plain, t};
 use glyphcraft_textlayout::layout::{LENGTH_RANGE, Options, layout};
 use glyphcraft_textlayout::preview::base_is_rtl;
 use glyphcraft_textlayout::{Direction, Item, MAX_PREVIEW_ITEMS, Shaping, Text, tag};
@@ -707,8 +707,8 @@ fn set_line(session: &mut Session, set: &Set, one_sheet: bool) -> Result<Value, 
 }
 
 fn choose(cx: &Cx<'_>, other: Rc<RefCell<Option<PathBuf>>>) {
-    let kinds = vec![("Fonts".to_owned(), vec!["glyphcraft", "glyphs", "ufo", "designspace", "ttf", "otf"])];
-    let pick = FilePick { saves: false, title: "Choose Font".to_owned(), kinds, name: None };
+    let kinds = vec![(t("Fonts").to_owned(), vec!["glyphcraft", "glyphs", "ufo", "designspace", "ttf", "otf"])];
+    let pick = FilePick { saves: false, title: t("Choose Font").to_owned(), kinds, name: None };
     cx.pick(pick, move |_, path| {
         *other.borrow_mut() = Some(path.to_path_buf());
         None
@@ -771,8 +771,8 @@ fn several(session: &mut Session, request: &Value, version: u64) -> Result<(Vec<
 /// `line` makes an SVG of the current line: all of it on one sheet.
 fn save(cx: &Cx<'_>, said: Rc<RefCell<String>>, mut request: Value, line: Option<Set>) {
     let kind = if line.is_some() { "svg" } else { "pdf" };
-    let pick =
-        FilePick { saves: true, title: "Save Proof".to_owned(), kinds: vec![(kind.to_uppercase(), vec![kind])], name: Some(format!("proof.{kind}")) };
+    let kinds = vec![(kind.to_uppercase(), vec![kind])];
+    let pick = FilePick { saves: true, title: t("Save Proof").to_owned(), kinds, name: Some(format!("proof.{kind}")) };
     cx.pick(pick, move |session, path| {
         if let Some(map) = request.as_object_mut() {
             map.insert("output".to_owned(), json!(path));

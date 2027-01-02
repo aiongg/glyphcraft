@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Stroke, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::{Look, Ui, gap, size};
+use glyphcraft_kit::{Look, Ui, Way, gap, size};
 use kurbo::Shape as _;
 
 use super::OneSize;
@@ -45,7 +45,7 @@ pub fn then_now(ui: &mut Ui, letters: &[ThenNow], one: OneSize) {
             let wide = line.width() / columns as f32;
             let (scale, foot) = one.stand(wide - gap::s(), room);
             for (column, letter) in letters.iter().skip(row.saturating_mul(columns)).take(columns).enumerate() {
-                let cell = Rect::from_min_size(pos2(line.left() + column as f32 * wide, line.top()), vec2(wide, height));
+                let cell = Way::of(line).rect(Rect::from_min_size(pos2(line.left() + column as f32 * wide, line.top()), vec2(wide, height)));
                 let width = letter.then.iter().chain(&letter.now).map(|drawing| drawing.1).fold(1.0, f64::max);
                 let at = pos2(cell.center().x - width as f32 * scale / 2.0, cell.top() + foot);
                 let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));

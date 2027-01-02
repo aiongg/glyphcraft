@@ -81,7 +81,7 @@ impl Number {
         let num = match now {
             Shared::None => Num::maybe(self.name, None).from_empty(0.0),
             Shared::One(one) => Num::maybe(self.name, Some(one)),
-            Shared::Range(..) => Num::shared(self.name, None).range(&range),
+            Shared::Range(..) => Num::shared(self.name, None).range(glyphcraft_kit::own(&range)),
         };
         let enabled = shows.enabled && now != Shared::None;
         let num =

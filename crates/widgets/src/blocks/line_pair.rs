@@ -1,7 +1,7 @@
 //! Two lines of text one under the other, as the line spacing of a font sets them; each on the ground of its own height.
 
 use egui::{Pos2, Rect, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, gap, size, t};
 
 const WIDE: f32 = 150.0;
 const PADDING: f32 = 8.0;
@@ -29,7 +29,7 @@ pub fn line_pair(ui: &mut Ui, spacing: Spacing, widest: f64, line: &dyn Fn(usize
     }
     let shown = if usable { all as f32 * scale } else { TALL };
     let (whole, response) = ui.allocate_exact_size(vec2(WIDE, shown + 2.0 * PADDING), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Two lines with this line spacing"));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, t("Two lines with this line spacing")));
     let look = Look::of(ui);
     ui.painter().rect(whole, size::RADIUS_MENU, look.paper, look.rule(), egui::StrokeKind::Inside);
     if !usable {

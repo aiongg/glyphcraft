@@ -2,7 +2,7 @@
 //! there is room.
 
 use egui::{Color32, Role, Sense, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, fill, gap, size};
 
 use super::{Drawn, edge, letter_at};
 
@@ -40,7 +40,7 @@ impl<'a> TextPreview<'a> {
         ui.painter().rect_filled(rect, size::RADIUS, look.paper);
         edge(ui, rect, false);
         let said: Vec<&str> = self.letters.iter().map(|letter| letter.name.as_str()).collect();
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("Preview: {}", said.join(" "))));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, fill!("Preview: {letters}", letters = said.join(" ")).shown()));
         let Some(drawn) = drawn else { return };
         let long = |stand: fn(&Letter) -> Stand| self.letters.iter().map(|letter| stand(letter).width).sum::<f64>();
         let (was, then) = (long(|letter| letter.was), long(|letter| letter.then));

@@ -1,9 +1,10 @@
 //! What is wrong, one thing in each row: its sign, the glyph, its name and a few words, a button that settles it, and › where a
 //! click leads to the place.
 
-use egui::{Align, Align2, FontId, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align, Align2, FontId, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, button, fresh, words, words_in};
-use glyphcraft_kit::{Look, gap, icons, size, unsorted};
+use glyphcraft_kit::tongue::{own, told, told_as};
+use glyphcraft_kit::{Look, Way, gap, icons, size, way};
 
 use super::{Drawn, Paper, edge, glyph, wide};
 
@@ -25,8 +26,11 @@ pub struct ProblemRow {
     pub glyph: Option<String>,
     /// What stands in the place of its picture while it has none.
     pub letter: String,
-    /// What it is about when that is no glyph.
+    /// What it is about when that is no glyph: a name out of the font.
     pub name: String,
+    /// `name` is a text of the app in English instead, such as `12 glyphs`.
+    pub named_by_app: bool,
+    /// In English, as the next one.
     pub words: String,
     /// All of it, under the pointer.
     pub full: String,
@@ -78,12 +82,17 @@ impl<'a> ProblemRows<'a> {
 }
 
 fn row(ui: &mut Ui, at: usize, rect: Rect, one: &ProblemRow, drawn: Option<Drawn<'_>>) -> Option<ProblemHit> {
-    let look = Look::of(ui);
+    let (look, way) = (Look::of(ui), Way::of(rect));
     let mut hit = None;
-    let about = one.glyph.as_deref().unwrap_or(&one.name);
+    let about = match &one.glyph {
+        Some(glyph) => own(glyph),
+        None if one.named_by_app => told_as(&one.name),
+        None => own(&one.name),
+    };
+    let said = told_as(&one.words);
     let response = ui.interact(rect, ui.scope_id().with(("problem", at)), if one.leads { Sense::click() } else { Sense::hover() });
     let role = if one.leads { Role::Button } else { Role::Label };
-    response.widget_info(|| WidgetInfo::labeled(role, true, format!("{about} {}", one.words).trim().to_owned()));
+    response.widget_info(|| WidgetInfo::labeled(role, true, format!("{about} {said}").trim().to_owned()));
     if one.leads && response.hovered() {
         ui.painter().rect_filled(rect.shrink(1.0), size::RADIUS - 1.0, look.hover);
     }
@@ -93,40 +102,41 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &ProblemRow, drawn: Option<Drawn
     let inner = rect.shrink2(vec2(gap::m(), 0.0));
     let (sign, ink) = if one.bad { ("error", look.bad) } else { ("warning", look.warn) };
     if !one.bare {
-        icons::paint(ui.painter(), pos2(inner.left() + size::ICON / 2.0, inner.center().y), sign, size::ICON, ink);
+        icons::paint(ui.painter(), way.pos(pos2(inner.left() + size::ICON / 2.0, inner.center().y)), sign, size::ICON, ink);
     }
     let mut left = inner.left() + size::ICON + gap::m();
     if let Some(name) = &one.glyph {
         // A letter stands in its place with half an em around it.
         let place =
             Rect::from_center_size(pos2(left + GLYPH / 2.0, inner.center().y), vec2(GLYPH + 2.0 * gap::xs(), size::row(PROBLEM_ROW) - gap::xs()));
-        glyph(ui, place, drawn, name, &one.letter, look.ink);
+        glyph(ui, way.rect(place), drawn, name, &one.letter, look.ink);
         left += GLYPH + gap::m();
     }
     let mut right = inner.right();
     if one.leads {
-        icons::paint(ui.painter(), pos2(right - size::ICON / 2.0, inner.center().y), "chevron-right", size::ICON, look.quiet);
+        let sign = pos2(right - size::ICON / 2.0, inner.center().y);
+        icons::paint(ui.painter(), way.pos(sign), "chevron-right", size::ICON, look.quiet);
         right -= size::ICON + gap::s();
     }
     if let Some(label) = one.button {
         let place = Rect::from_min_max(pos2(right - BUTTON, inner.top()), pos2(right, inner.bottom()));
-        let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("button", at)).layout(Layout::right_to_left(Align::Center)));
-        if button(&mut cell, unsorted(label)) && fresh(ui) {
+        let mut cell = ui.new_child(UiBuilder::new().max_rect(way.rect(place)).id_salt(("button", at)).layout(way::from_end(Align::Center)));
+        if button(&mut cell, label) && fresh(ui) {
             hit = Some(ProblemHit::Button(at));
         }
-        right = cell.min_rect().left() - gap::m();
+        right = way.rect(cell.min_rect()).left() - gap::m();
     }
     let room = Rect::from_min_max(pos2(left, inner.top()), pos2(right.max(left), inner.bottom()));
     let mut from = left;
     if !about.is_empty() {
-        let own = wide(ui, about, Face::Plain, size::WORDS).min(room.width() * 0.6);
-        words(ui, room.with_max_x(left + own + 1.0), unsorted(about), look.text);
-        from += own + gap::m();
+        let long = wide(ui, &about, Face::Plain, size::WORDS).min(room.width() * 0.6);
+        words(ui, way.rect(room.with_max_x(left + long + 1.0)), &about, look.text);
+        from += long + gap::m();
     }
-    words_in(ui, room.with_min_x(from), unsorted(&one.words), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+    words_in(ui, way.rect(room.with_min_x(from)), &said, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
     let clicked = response.clicked();
     if !one.full.is_empty() && one.full != one.words {
-        response.on_hover_text(&one.full);
+        response.on_hover_text(told(&one.full));
     }
     if hit.is_none() && clicked && fresh(ui) {
         hit = Some(ProblemHit::Open(at));

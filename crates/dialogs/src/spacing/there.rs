@@ -2,7 +2,7 @@
 
 use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, json, own, plain};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_widgets::blocks::{Drawn, Kern, PairRow, PairRows, headline_quiet};
 use glyphcraft_widgets::kern_pairs::paste_with;
@@ -89,7 +89,7 @@ impl Part for There {
         PairRows::new(&found.rows).unnamed().bare().show(ui, Drawn::of(cx));
         let more = found.count.saturating_sub(found.rows.len() as u64);
         if more > 0 {
-            headline_quiet(ui, &format!("+{more}"));
+            headline_quiet(ui, own(format!("+{more}")));
         }
     }
 

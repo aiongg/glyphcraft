@@ -1,6 +1,7 @@
 //! The small triangle of 7.2.1: glyphs were added, renamed or deleted since the features were last updated.
 
 use egui::{Sense, vec2};
+use glyphcraft_kit::tongue::told;
 use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, size};
 
 use crate::Asked;
@@ -13,7 +14,7 @@ const SHOWN: usize = 12;
 pub struct ChangedGlyphs(Asked);
 
 impl ChangedGlyphs {
-    /// What to say about the changed glyphs, a line for each kind of change; `None` when none changed or no feature is written
+    /// What to say about the changed glyphs, in English, a line for each kind of change; `None` when none changed or no feature is written
     /// by the app.
     pub fn words(&self, ui: &Ui, cx: &Cx<'_>) -> Option<String> {
         let answer = self.0.get(ui, cx, "font.features.changedGlyphs", &json!({"limit": SHOWN}))?;
@@ -39,10 +40,11 @@ fn name(value: &Value) -> Option<String> {
     }
 }
 
-/// The triangle, as high as a control; pointing at it shows `words`.
+/// The triangle, as high as a control; pointing at it shows `words`, which are in English.
 pub fn changed_sign(ui: &mut Ui, words: &str) {
+    let words = told(words);
     let (place, sign) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
     icons::paint(ui.painter(), place.center(), "warning", size::ICON, Look::of(ui).warn);
-    sign.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, words));
+    sign.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &words));
     sign.on_hover_text(words);
 }

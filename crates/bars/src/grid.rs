@@ -3,9 +3,9 @@
 
 use craft::ui::contract::{Bind, ShowContainer as _};
 use craft::ui::popover::Popover;
-use egui::{Align, Layout, Rect, Sense, UiBuilder, pos2, vec2};
+use egui::{Align, Rect, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::icon_control;
-use glyphcraft_kit::{Look, Ui, gap, size};
+use glyphcraft_kit::{Look, Ui, gap, size, t, way};
 
 /// Between two columns, and between the rows.
 fn apart() -> f32 {
@@ -92,7 +92,7 @@ pub fn show<F: Copy>(ui: &mut Ui, groups: &[&Group<F>], fit: Fit, more: &mut boo
     if button.clicked() {
         *more = !*more;
     }
-    let _ = Popover::new("More Fields", Bind::bound(more)).opened_by(&button.response).show(ui, |ui, _| {
+    let _ = Popover::new(t("More Fields"), Bind::bound(more)).opened_by(&button.response).show(ui, |ui, _| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             row(ui, hidden, shown.len(), fit, &mut draw);
@@ -126,7 +126,7 @@ fn row<F: Copy>(ui: &mut Ui, groups: &[&Group<F>], first: usize, fit: Fit, draw:
 
 /// `salt` tells two fields with the same words apart.
 fn cell<F>(ui: &mut Ui, rect: Rect, salt: ((usize, usize), u8), field: F, draw: &mut impl FnMut(&mut Ui, F)) {
-    let mut cell = ui.new_child(UiBuilder::new().id_salt(salt).max_rect(rect).layout(Layout::left_to_right(Align::Center)));
+    let mut cell = ui.new_child(UiBuilder::new().id_salt(salt).max_rect(rect).layout(way::from_start(Align::Center)));
     cell.spacing_mut().item_spacing.x = 0.0;
     draw(&mut cell, field);
 }

@@ -3,7 +3,7 @@
 # chooses the features of shared libraries by the packages of a command, and with other features it
 # compiles every engine crate again.
 app = "build -p glyphcraft -p glyphcraft-cli --bin glyphcraft"
-i18n-report-build = "build -p glyphcraft -p glyphcraft-cli -p glyphcraft-i18n-report --bin i18n-report"
+i18n-report = "run --quiet --package glyphcraft-i18n-report --bin i18n-report --"
 cli = "build -p glyphcraft -p glyphcraft-cli --bin glyphcraft-cli"
 engine-test = "test -p glyphcraft -p glyphcraft-cli -p glyphcraft-engine --test engine"
 xtask = "run --quiet --package xtask --"

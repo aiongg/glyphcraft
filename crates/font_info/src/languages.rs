@@ -1,5 +1,6 @@
 //! The languages a name can have in the exported font, by the tags the font file knows them by.
 
+use glyphcraft_kit::t;
 use glyphcraft_widgets::finder::Choice;
 
 /// Tag and name, by name.
@@ -91,7 +92,7 @@ const NAMES: &[(&str, &str)] = &[
     ("WEL", "Welsh"),
 ];
 
-/// The language a tag stands for; the tag itself where it is unknown.
+/// The language a tag stands for, in English; the tag itself where it is unknown.
 pub fn name(tag: &str) -> &str {
     NAMES.iter().find(|(known, _)| *known == tag).map_or(tag, |(_, name)| name)
 }
@@ -99,5 +100,5 @@ pub fn name(tag: &str) -> &str {
 /// The languages that are not in `taken`, for the search behind a **+**.
 pub fn choices(taken: &[&str]) -> Vec<Choice> {
     let free = NAMES.iter().filter(|(tag, _)| !taken.contains(tag));
-    free.map(|(tag, name)| Choice { key: (*tag).to_owned(), name: (*name).to_owned(), also: (*tag).to_owned(), what: String::new() }).collect()
+    free.map(|(tag, name)| Choice { key: (*tag).to_owned(), name: t(name).to_owned(), also: format!("{tag} {name}"), what: String::new() }).collect()
 }

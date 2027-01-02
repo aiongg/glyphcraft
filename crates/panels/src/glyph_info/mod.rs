@@ -9,7 +9,7 @@ use egui::{Align2, FontId, Rect, ScrollArea, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, words_in};
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::state::Direction;
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, message, plain, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Ui, Value, gap, json, message, own, plain, size};
 use glyphcraft_widgets::blocks::{Tabs, line};
 use glyphcraft_widgets::fields::{Combo, Cursor, Line, SEVERAL, SEVERAL_SHORT, page_height};
 use glyphcraft_widgets::{Asked, Entered, Keyed, acting};
@@ -334,15 +334,15 @@ fn note(ui: &mut Ui, here: &Here<'_, '_>) {
 }
 
 /// A field with a menu for a value the app has one of its own for. `Some(None)` when it was emptied.
-fn menu(ui: &mut Ui, name: &str, known: &Known, usual: &[&str], width: f32) -> Option<Option<String>> {
+fn menu(ui: &mut Ui, name: &'static str, known: &Known, usual: &[&str], width: f32) -> Option<Option<String>> {
     let usual: Vec<String> = usual.iter().map(|words| (*words).to_owned()).collect();
-    let own = if known.own && !known.mixed { known.text.as_str() } else { "" };
-    let gray = match (known.mixed, known.text.is_empty()) {
-        (true, _) if width < MENU + wide(ui, SEVERAL) => SEVERAL_SHORT,
-        (true, _) => SEVERAL,
-        (false, true) => "None",
-        (false, false) => known.text.as_str(),
+    let gray: Label<'_> = match (known.mixed, known.text.is_empty()) {
+        (true, _) if width < MENU + wide(ui, SEVERAL) => SEVERAL_SHORT.into(),
+        (true, _) => SEVERAL.into(),
+        (false, true) => "None".into(),
+        (false, false) => own(&known.text),
     };
+    let own = if known.own && !known.mixed { known.text.as_str() } else { "" };
     let entered = Combo::new(name, Some(own), &usual).gray(gray).show(ui, width)?;
     let entered = entered.trim();
     (entered != own).then(|| (!entered.is_empty()).then(|| entered.to_owned()))
@@ -450,11 +450,11 @@ fn letter(ui: &Ui, at: usize, place: Rect, ink: egui::Color32) {
 }
 
 /// A name the app makes from the glyph's own.
-fn name(ui: &mut Ui, here: &Here<'_, '_>, icon: &str, label: &str, key: &str, command: &'static str) {
+fn name(ui: &mut Ui, here: &Here<'_, '_>, icon: &str, label: &'static str, key: &str, command: &'static str) {
     let known = here.known(key);
-    let own = if known.own { known.text.as_str() } else { "" };
     // Without a name to sort by, the glyph is sorted by its own.
-    let gray = if known.text.is_empty() { here.names.first().map_or(label, String::as_str) } else { known.text.as_str() };
+    let gray = if known.text.is_empty() { here.names.first().map_or_else(|| label.into(), own) } else { own(&known.text) };
+    let own = if known.own { known.text.as_str() } else { "" };
     let set = |value: Option<&str>| here.set(command, crate::target::with(json!({}), Value::from_iter([(key.to_owned(), json!(value))])));
     row(ui, icon, label, |ui| {
         let width = ui.available_width() - arrow(known.own);

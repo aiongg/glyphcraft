@@ -13,6 +13,8 @@ use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_engine::model::Font;
 use glyphcraft_engine::window_commands::{self, WINDOW_COMMANDS};
 
+use crate::english::BATCH;
+pub use crate::english::{QUOTED, for_a_person};
 use crate::tongue::Tongue;
 
 /// The name of the command `id`.
@@ -137,65 +139,6 @@ fn with_capital<'t>(shown: Cow<'t, str>, english: &str, font: Option<&Font>) -> 
     Cow::Owned(capital.into_iter().flatten().chain(letters).collect())
 }
 
-/// The first place in `text` that names a parameter to give: what stands before it, and what follows it.
-fn parameter(text: &str) -> Option<(&str, &str)> {
-    text.match_indices("pass ").find_map(|(at, word)| {
-        let (before, rest) = text.split_at_checked(at)?;
-        let before = [", or ", "; ", ": ", ", "].iter().find_map(|link| before.strip_suffix(*link))?;
-        let given = rest.strip_prefix(word)?;
-        let value = given.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
-        let after = value.strip_prefix(": true").filter(|_| value.len() < given.len())?;
-        Some((before, after.split_once("; ").map_or("", |(_, next)| next)))
-    })
-}
-
-/// `text` without the parameters a request can give, which a person cannot: `save it first, or pass discard: true`
-/// reads `save it first`.
-fn without_parameters(text: &str) -> Cow<'_, str> {
-    if parameter(text).is_none() {
-        return Cow::Borrowed(text);
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((before, next)) = parameter(rest) {
-        out.push_str(before);
-        if !next.is_empty() {
-            out.push_str("; ");
-        }
-        rest = next;
-    }
-    out.push_str(rest);
-    Cow::Owned(out)
-}
-
-/// What a failed `command.batch` begins its message with.
-const BATCH: &str = "command.batch: ";
-
-/// The first step of a batch that `text` names: what stands before it, the command of the step, and what went wrong.
-fn failed_step(text: &str) -> Option<(&str, &str, &str)> {
-    text.match_indices(BATCH).find_map(|(at, _)| {
-        let (before, rest) = text.split_at_checked(at)?;
-        let rest = rest.strip_prefix(BATCH)?.strip_prefix("step ")?;
-        let (id, why) = rest.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(" (`")?.split_once("`) failed: ")?;
-        Some((before, id, why))
-    })
-}
-
-/// `text` without the steps of a batch, which the person who pressed its button did not count: what went wrong follows the
-/// name of the batch, or of the command that failed where the batch has none.
-fn without_steps(text: &str) -> Cow<'_, str> {
-    let mut text = Cow::Borrowed(text);
-    while let Some((before, id, why)) = failed_step(&text) {
-        let before = before.trim_end_matches(BATCH);
-        let own = format!("{id}: ");
-        let why = why.trim_start_matches(own.as_str());
-        // A batch in the batch tells of its own step next.
-        let named = if before.is_empty() || own == BATCH { own.as_str() } else { "" };
-        text = Cow::Owned(format!("{before}{named}{why}"));
-    }
-    text
-}
-
 /// `text` with the drawings of `font` by name: a layer or a master stands in the messages of commands by its id, as in
 /// layer `m01`.
 pub fn with_names<'t>(text: &'t str, font: &Font) -> Cow<'t, str> {
@@ -224,15 +167,6 @@ fn replace_ids<'t>(text: &'t str, font: &Font, shown: impl Fn(&str) -> String) -
     }
     out.push_str(rest);
     if changed { Cow::Owned(out) } else { Cow::Borrowed(text) }
-}
-
-/// `text` as the functions below go on with it: without what only a request can use. The list of texts to translate
-/// takes its templates through this too.
-pub fn for_a_person(text: &str) -> Cow<'_, str> {
-    match without_steps(text) {
-        Cow::Borrowed(text) => without_parameters(text),
-        Cow::Owned(text) => Cow::Owned(without_parameters(&text).into_owned()),
-    }
 }
 
 /// Whether `text` says that there is no such command: `toolOpacity.one: unknown command`.
@@ -290,9 +224,6 @@ fn held_names<'t>(text: &'t str, font: Option<&Font>) -> Cow<'t, str> {
     // A backtick in the name would end it there.
     replace_ids(text, font, |name| format!("`{NAMED}{}`", name.replace('`', "'")))
 }
-
-/// The quotation marks of a language, as the row of its catalog has them.
-pub const QUOTED: &str = "“{name}”";
 
 /// `name` in the quotation marks of the language of `t`.
 fn in_marks(t: &Tongue, name: &str) -> String {

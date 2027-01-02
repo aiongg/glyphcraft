@@ -8,7 +8,7 @@ use egui::{Pos2, Rect, ScrollArea, Sense, Shape, Stroke, pos2, vec2};
 use glyphcraft_glyphquery::{closeness, hex_code_point};
 use glyphcraft_kit::controls::search;
 use glyphcraft_kit::letters::{BezPath, fill, flatten};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size, t};
 use glyphcraft_widgets::files_in;
 use kurbo::{Affine, Shape as _};
 use unicode_normalization::UnicodeNormalization as _;
@@ -54,11 +54,11 @@ fn state(cx: &Cx<'_>) -> RowState {
 fn choose_files(cx: &Cx<'_>) {
     // A font gives its outlines to letters that are chosen first.
     let kinds = if letters(cx).is_empty() {
-        vec![("Pictures".to_owned(), files_in::PICTURES.to_vec())]
+        vec![(t("Pictures").to_owned(), files_in::PICTURES.to_vec())]
     } else {
-        vec![("Fonts and pictures".to_owned(), files_in::FONTS.into_iter().chain(files_in::PICTURES).collect())]
+        vec![(t("Fonts and pictures").to_owned(), files_in::FONTS.into_iter().chain(files_in::PICTURES).collect())]
     };
-    cx.pick_files(FilePick { title: "Background from File".to_owned(), kinds, ..FilePick::default() }, |cx, files| {
+    cx.pick_files(FilePick { title: t("Background from File").to_owned(), kinds, ..FilePick::default() }, |cx, files| {
         // Several pictures alone go to the glyphs they are named after.
         let by_name = files.len() > 1 && !files.iter().any(|file| files_in::is_font(file));
         let glyphs = Some(letters(cx)).filter(|glyphs| !by_name && !glyphs.is_empty());

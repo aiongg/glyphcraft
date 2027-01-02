@@ -25,7 +25,7 @@ use glyphcraft_kit::controls::{or_return, words};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION, Role};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Part, Value, fill, gap, json, own, plain, size, unsorted};
 use glyphcraft_widgets::blocks::{from_to, ring_part, turning};
 use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs};
@@ -256,11 +256,11 @@ impl Export {
             let buttons = vec![Button::new("Install Anyway", Role::Aside), Button::action("Cancel")];
             let title = format!("{} is already installed", font.family_name);
             let from = installed.clone().unwrap_or_else(|| "?".to_owned());
-            let to = format!("{} Test", version(font.version_major, font.version_minor));
+            let to = fill!("{number} Test", number = version(font.version_major, font.version_minor));
             let more = elsewhere.len().saturating_sub(1);
             let told = if more > 0 { format!("{first} +{more}") } else { first.clone() };
-            answer = match cx.dialog(ui, &Dialog::question("testInstalled", unsorted(title), QUESTION, buttons), |ui| from_to(ui, &from, &to, &told))
-            {
+            let asked = Dialog::question("testInstalled", unsorted(title), QUESTION, buttons);
+            answer = match cx.dialog(ui, &asked, |ui| from_to(ui, own(&from), &to, own(&told))) {
                 Given::Button(at) => Some(at == 0),
                 Given::Closed => Some(false),
                 Given::Nothing => None,

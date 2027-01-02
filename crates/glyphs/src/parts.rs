@@ -3,11 +3,12 @@
 use std::rc::Rc;
 
 use glyphcraft_kit::controls::list_row;
-use glyphcraft_kit::{Cx, Ui, Value, json, size};
+use glyphcraft_kit::tongue::{Label, ours, own};
+use glyphcraft_kit::{Cx, Ui, Value, count, fill, json, size};
 use glyphcraft_widgets::Asked;
 
 use crate::shown::capital;
-use crate::sidebar::name_and_count;
+use crate::sidebar::{name_and_count, number};
 
 /// How far the components stand in under their kind.
 const INDENT: f32 = 26.0;
@@ -23,7 +24,6 @@ pub(crate) struct Part {
 pub(crate) struct Group {
     /// As the engine names it.
     pub kind: String,
-    pub label: String,
     pub parts: Vec<Part>,
 }
 
@@ -53,12 +53,13 @@ pub(crate) fn names<'a>(answer: &'a Value, kind: &'a str) -> impl Iterator<Item 
     own.flat_map(|(_, glyphs)| glyphs).filter_map(|glyph| glyph.get("glyph")?.as_str())
 }
 
-fn label(kind: &str) -> String {
+/// What a kind is called in the sidebar.
+pub(crate) fn label(kind: &str) -> Label<'static> {
     match kind {
-        "serifs" => "Corner Components".to_owned(),
-        "strokeEnds" => "Cap Components".to_owned(),
-        "characters" => "Parts of Characters".to_owned(),
-        kind => capital(kind),
+        "serifs" => "Corner Components".into(),
+        "strokeEnds" => "Cap Components".into(),
+        "characters" => "Parts of Characters".into(),
+        kind => ours(capital(kind)),
     }
 }
 
@@ -91,18 +92,14 @@ impl Parts {
             return;
         };
         if self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer)) {
-            let group = |(kind, glyphs): (&str, &Vec<Value>)| Group {
-                kind: kind.to_owned(),
-                label: label(kind),
-                parts: glyphs.iter().filter_map(part).collect(),
-            };
+            let group = |(kind, glyphs): (&str, &Vec<Value>)| Group { kind: kind.to_owned(), parts: glyphs.iter().filter_map(part).collect() };
             self.groups = groups(&answer).map(group).collect();
             self.from = Some(answer);
         }
         if let Some(kind) = &cx.stand.overview.components
             && self.groups.iter().all(|group| group.kind != *kind)
         {
-            self.groups.push(Group { kind: kind.clone(), label: label(kind), parts: Vec::new() });
+            self.groups.push(Group { kind: kind.clone(), parts: Vec::new() });
         }
     }
 
@@ -134,13 +131,17 @@ pub(crate) fn row(ui: &mut Ui, cx: &Cx<'_>, kind: &str, part: &Part) {
         return;
     }
     let (rect, response) = list_row(ui, ("component", &part.name), cx.stand.picked.contains(&part.name), size::control());
-    name_and_count(ui, rect, rect.left() + INDENT, &part.name, &part.needed.to_string());
+    name_and_count(ui, rect, rect.left() + INDENT, &own(&part.name), &number(part.needed));
     let needed = match part.needed {
-        0 => "no glyph needs it".to_owned(),
-        1 => "1 glyph needs it".to_owned(),
-        many => format!("{many} glyphs need it"),
+        0 => Label::from("no glyph needs it"),
+        many => count!(usize::try_from(many).unwrap_or(usize::MAX), "{n} glyph needs it", "{n} glyphs need it"),
     };
-    let response = response.on_hover_text(format!("{}: {needed}{}", part.name, if part.drawn { "" } else { ", not drawn yet" }));
+    let told = if part.drawn {
+        fill!("{name}: {needed}", name = part.name, needed)
+    } else {
+        fill!("{name}: {needed}, not drawn yet", name = part.name, needed)
+    };
+    let response = response.on_hover_text(told.shown());
     if response.clicked() {
         let (kind, name) = (kind.to_owned(), part.name.clone());
         cx.desk(move |_, stand| {

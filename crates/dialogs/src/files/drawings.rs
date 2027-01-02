@@ -7,15 +7,15 @@ use std::rc::Rc;
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
-use glyphcraft_kit::{Cx, FilePick, Label, Part, Room, RowDef, RowState, Ui, Value, json, size};
+use glyphcraft_kit::{Cx, FilePick, Label, Part, Room, RowDef, RowState, Ui, Value, json, size, t};
 use glyphcraft_widgets::blocks::{Cell, CellGrid, Drawn};
 use glyphcraft_widgets::files_in::{self, bring_in};
 
 pub const IMPORT: RowDef = RowDef::new("file.import.outlines", import).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF });
 
 fn import(cx: &Cx<'_>) {
-    let pick =
-        FilePick { title: "Import Outlines".to_owned(), kinds: vec![("Drawings".to_owned(), vec!["svg", "pdf", "eps"])], ..FilePick::default() };
+    let kinds = vec![(t("Drawings").to_owned(), vec!["svg", "pdf", "eps"])];
+    let pick = FilePick { title: t("Import Outlines").to_owned(), kinds, ..FilePick::default() };
     cx.pick_files(pick, |cx, files| files_in::outlines(cx, files, None));
 }
 

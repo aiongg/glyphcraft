@@ -6,7 +6,8 @@ use std::sync::Arc;
 use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::letters::{BezPath, fill};
-use glyphcraft_kit::{Look, gap, icons, own, size};
+use glyphcraft_kit::tongue::{Label, own};
+use glyphcraft_kit::{Look, Way, fill, gap, icons, size};
 
 const HIGH: f32 = 50.0;
 /// The em of the letters, in points.
@@ -133,6 +134,7 @@ impl RuleExamples<'_> {
         out
     }
 
+    /// The letters before and those after change sides with the window; within a side they stand as the font sets them.
     fn card(&self, ui: &mut Ui, at: usize, example: &Example, wide: f32) -> bool {
         let (rect, _) = ui.allocate_exact_size(vec2(wide, HIGH), Sense::hover());
         if !ui.is_rect_visible(rect) {
@@ -148,16 +150,18 @@ impl RuleExamples<'_> {
         };
         ui.painter().rect(rect, size::RADIUS, ground, Stroke::new(1.0, line), StrokeKind::Inside);
         let foot = rect.center().y + 0.27 * EM;
-        let mut x = rect.left() + SIDE;
-        x = self.letters(ui, &example.from, APART * EM, pos2(x, foot));
-        let arrow = Rect::from_center_size(pos2(x + gap::s() + ARROW / 2.0, rect.center().y + 3.0), vec2(ARROW, ARROW));
-        icons::paint(ui.painter(), arrow.center(), "becomes", ARROW, look.quiet);
-        self.letters(ui, &example.to, 0.0, pos2(arrow.right() + gap::s(), foot));
+        let way = Way::of(rect);
+        let before = Rect::from_min_size(pos2(rect.left() + SIDE, foot), vec2(self.side(&example.from, APART * EM), 0.0));
+        self.letters(ui, &example.from, APART * EM, way.rect(before).min);
+        let arrow = Rect::from_center_size(pos2(before.right() + gap::s() + ARROW / 2.0, rect.center().y + 3.0), vec2(ARROW, ARROW));
+        icons::paint(ui.painter(), way.pos(arrow.center()), "becomes", ARROW, look.quiet);
+        let after = Rect::from_min_size(pos2(arrow.right() + gap::s(), foot), vec2(self.side(&example.to, 0.0), 0.0));
+        self.letters(ui, &example.to, 0.0, way.rect(after).min);
         response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&example.told).clicked()
     }
 
-    /// Paints them from `at` on the baseline; gives where they end.
-    fn letters(&self, ui: &Ui, pieces: &[Piece], apart: f32, at: egui::Pos2) -> f32 {
+    /// Paints them from `at` on the baseline.
+    fn letters(&self, ui: &Ui, pieces: &[Piece], apart: f32, at: egui::Pos2) {
         let look = Look::of(ui);
         let mut x = at.x;
         for (place, piece) in pieces.iter().enumerate() {
@@ -175,7 +179,6 @@ impl RuleExamples<'_> {
             }
             x += wide;
         }
-        x
     }
 }
 
@@ -187,11 +190,11 @@ fn turn(ui: &mut Ui, more: Option<usize>) -> bool {
         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
     }
     ui.painter().rect_stroke(rect, size::RADIUS, Stroke::new(1.0, look.edge), StrokeKind::Inside);
-    let told = more.map_or_else(|| "Show one line".to_owned(), |more| format!("{more} more"));
+    let told: Label<'_> = more.map_or_else(|| "Show one line".into(), |more| fill!("{more} more", more));
     match more {
         Some(more) => words_in(ui, rect, own(format!("+{more}")), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER),
         None => icons::paint(ui.painter(), rect.center(), "chevron-up", size::ICON, look.quiet),
     }
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &told));
-    response.on_hover_text(told).clicked()
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, told.shown()));
+    response.on_hover_text(told.shown()).clicked()
 }

@@ -5,7 +5,7 @@
 use egui::{Ui, vec2};
 use glyphcraft_interp::{mapping::check_points, params};
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Part, Room, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Part, Room, Value, all_own, gap, json, size};
 use glyphcraft_widgets::blocks::{AxisMap, MapHand, MapPoint as Point, MapRows, Mapped, Tabs, map_rows_wide, warning};
 use glyphcraft_widgets::form::room_for;
 
@@ -52,7 +52,7 @@ impl Part for AxisMappings {
         }
         self.axis = self.axis.min(font.axes.len().saturating_sub(1));
         let names: Vec<&str> = font.axes.iter().map(|axis| crate::axes::shown_name(&axis.tag, &axis.name)).collect();
-        if let Some(chosen) = Tabs::new("Axis", &names, self.axis).or_menu().show(ui) {
+        if let Some(chosen) = Tabs::new("Axis", &all_own(&names), self.axis).or_menu().show(ui) {
             (self.axis, self.hand, self.turned) = (chosen, MapHand::default(), false);
         }
         let Some(axis) = font.axes.get(self.axis) else { return };

@@ -2,7 +2,7 @@
 
 use egui::{Align2, Color32, FontId, Role, Sense, Ui, WidgetInfo, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::{Look, gap, own, size, told, way};
 
 use super::{CUT, rows};
 
@@ -21,7 +21,7 @@ impl<'a> CodeText<'a> {
         CodeText { name, lines, remarks: &[] }
     }
 
-    /// What the pointer over each line tells.
+    /// What the pointer over each line tells: sentences of the app, kept in English.
     pub fn remarks(self, remarks: &'a [String]) -> CodeText<'a> {
         CodeText { remarks, ..self }
     }
@@ -34,14 +34,15 @@ impl<'a> CodeText<'a> {
             let place = rect.shrink2(vec2(gap::m(), 0.0));
             let font = FontId::monospace(size::WORDS);
             let long = ui.painter().layout_no_wrap(text.clone(), font.clone(), Color32::PLACEHOLDER).size().x;
-            words_in(ui, place, unsorted(text), font, Look::of(ui).ink, Align2::LEFT_CENTER);
+            // Code begins at the left in every language.
+            way::as_it_is(|| words_in(ui, place, own(text), font, Look::of(ui).ink, Align2::LEFT_CENTER));
             let response = ui.interact(rect, ui.scope_id().with((self.name, at)), Sense::HOVER);
             response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, text));
-            let remark = self.remarks.get(at).map(String::as_str).filter(|remark| !remark.is_empty());
+            let remark = self.remarks.get(at).filter(|remark| !remark.is_empty()).map(|remark| told(remark));
             let cut = Some(text.as_str()).filter(|_| long > place.width());
-            let told: Vec<&str> = cut.into_iter().chain(remark).collect();
-            if !told.is_empty() {
-                response.on_hover_text(told.join("\n"));
+            let lines: Vec<&str> = cut.into_iter().chain(remark.as_deref()).collect();
+            if !lines.is_empty() {
+                response.on_hover_text(lines.join("\n"));
             }
         });
     }

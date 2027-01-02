@@ -10,7 +10,7 @@ use glyphcraft_kit::controls::{button, icon_button, pick, words, words_in};
 use glyphcraft_kit::engine::model::cid::{NO_ROS, Ros};
 use glyphcraft_kit::menu::{menu_button, menu_check, menu_line, menu_row, menu_valued, menu_words};
 use glyphcraft_kit::state::ListOf;
-use glyphcraft_kit::{Cx, FilePick, Front, Look, Value, all_unsorted, gap, json, own, size, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Front, Look, Value, all_unsorted, gap, json, own, size, t, unsorted, way};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::{Height, height_lines, stem_marks};
 use glyphcraft_widgets::fields::{Num, SEVERAL};
@@ -171,7 +171,7 @@ impl CharacterList {
                     if own { menu_valued(ui, "CMap File…", true, unsorted(list.unwrap_or_default())) } else { menu_row(ui, "CMap File…", true) };
                 if file {
                     let (hand, targets) = (hand.clone(), targets.clone());
-                    let pick = FilePick { saves: false, title: "CMap File".to_owned(), kinds: Vec::new(), name: None };
+                    let pick = FilePick { saves: false, title: t("CMap File").to_owned(), kinds: Vec::new(), name: None };
                     cx.pick_files(pick, move |cx, paths| {
                         let Some(path) = paths.first() else { return };
                         let mut params = json!({"file": path.to_string_lossy()});
@@ -374,7 +374,7 @@ fn zone_rows(ui: &mut Ui, zones: &[[f64; 2]], edited: bool, change: &dyn Fn(&[(&
     let place = Rect::from_min_max(pos2(from.x + left, from.y), pos2(from.x + WIDTH, low));
     let ink = Look::of(ui).ink;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(place));
-    height_lines(ui, place, &drawn, reach, width, None, &|at, scale| draw(&painter, at, scale, ink));
+    way::as_it_is(|| height_lines(ui, place, &drawn, reach, width, None, &|at, scale| draw(&painter, at, scale, ink)));
     ui.add_space((low - ui.cursor().top()).max(0.0));
     if let Some(at) = gone.filter(|at| *at < all.len()) {
         all.remove(at);

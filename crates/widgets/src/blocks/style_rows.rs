@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
-use egui::{Align, Align2, Color32, FontId, Layout, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align, Align2, Color32, FontId, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, check_box, fresh, words_as_in, words_in};
 use glyphcraft_kit::letters::fill;
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::tongue::{Label, own};
+use glyphcraft_kit::{Look, Way, gap, size, way};
 
 use super::{Paper, Sample, edge};
 
@@ -23,12 +24,12 @@ const CUT: f32 = 0.4;
 const END: f32 = 84.0;
 
 pub struct StyleRow<'a> {
-    pub name: String,
+    pub name: Label<'a>,
     /// The name set in the style; without it the name is in the letters of the window.
     pub word: Option<&'a Sample>,
     /// Whether it is ticked; `None` for a row without a box.
     pub on: Option<bool>,
-    /// What stands at the end: a short name at the left, a value at the right.
+    /// What stands at the end: a short name, and a value at the other side of its room. Both show as they are.
     pub ends: Vec<[String; 2]>,
 }
 
@@ -41,6 +42,7 @@ pub struct StyleRows<'a> {
 }
 
 impl<'a> StyleRows<'a> {
+    /// `name` is for its ids.
     pub fn new(name: &'a str, rows: &'a [StyleRow<'a>]) -> StyleRows<'a> {
         StyleRows { name, rows, letters: &[], seen: SEEN, inked: false }
     }
@@ -102,22 +104,22 @@ impl<'a> StyleRows<'a> {
 }
 
 fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>, inked: bool) -> bool {
-    let look = Look::of(ui);
+    let (look, way) = (Look::of(ui), Way::of(rect));
     let inner = rect.shrink2(vec2(gap::m(), 0.0));
     let mut left = inner.left();
     let mut clicked = false;
     if let Some(on) = one.on {
         let place = Rect::from_min_size(inner.min, vec2(size::ICON + gap::xs(), inner.height()));
-        let mut cell = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("box", at)).layout(Layout::left_to_right(Align::Center)));
-        clicked = check_box(&mut cell, unsorted(&one.name), on).is_some() && fresh(ui);
+        let mut cell = ui.new_child(UiBuilder::new().max_rect(way.rect(place)).id_salt(("box", at)).layout(way::from_start(Align::Center)));
+        clicked = check_box(&mut cell, &one.name, on).is_some() && fresh(ui);
         left = place.right() + gap::s() - 2.0;
     }
     let right = inner.right() - one.ends.len() as f32 * END - one.ends.len().saturating_sub(1) as f32 * gap::l();
-    let name = Rect::from_min_max(pos2(left, inner.top()), pos2((right - gap::s()).max(left), inner.bottom()));
+    let name = way.rect(Rect::from_min_max(pos2(left, inner.top()), pos2((right - gap::s()).max(left), inner.bottom())));
     let ink = if one.on == Some(false) && !inked { look.pale } else { look.ink };
     match one.word.filter(|word| word.width > 0.0 && word.em > 0.0) {
         Some(word) => set(ui, name, word, NAME, ink),
-        None => words_in(ui, name, unsorted(&one.name), FontId::proportional(size::TITLE), ink, Align2::LEFT_CENTER),
+        None => words_in(ui, name, &one.name, FontId::proportional(size::TITLE), ink, Align2::LEFT_CENTER),
     }
     let sense = if one.on.is_some() { Sense::CLICK } else { Sense::HOVER };
     let response = ui.interact(name, ui.scope_id().with(("style", at)), sense);
@@ -126,20 +128,21 @@ fn row(ui: &mut Ui, at: usize, rect: Rect, one: &StyleRow<'_>, inked: bool) -> b
     clicked |= response.clicked();
     let mut from = right;
     for [what, value] in &one.ends {
-        let place = Rect::from_min_size(pos2(from, inner.top()), vec2(END, inner.height()));
-        words_as_in(ui, place, unsorted(what), Face::Plain, size::WORDS, look.quiet, Align2::LEFT_CENTER);
-        words_as_in(ui, place, unsorted(value), Face::Plain, size::WORDS, look.quiet, Align2::RIGHT_CENTER);
+        let place = way.rect(Rect::from_min_size(pos2(from, inner.top()), vec2(END, inner.height())));
+        words_as_in(ui, place, own(what), Face::Plain, size::WORDS, look.quiet, Align2::LEFT_CENTER);
+        words_as_in(ui, place, own(value), Face::Plain, size::WORDS, look.quiet, Align2::RIGHT_CENTER);
         from += END + gap::l();
     }
     clicked
 }
 
-/// A word from the left of `place`, smaller where it doesn't fit.
+/// A word at the start of `place`, smaller where it doesn't fit.
 pub(super) fn set(ui: &Ui, place: Rect, word: &Sample, em: f32, ink: Color32) {
     let scale = (f64::from(em) / word.em).min(f64::from(place.width()) / word.width.max(1.0)) as f32;
     let foot = place.center().y + em * 0.3;
+    let left = Way::of(place).rect(place.with_max_x(place.left() + word.width as f32 * scale)).left();
     for (x, path) in &word.letters {
-        fill(ui.painter(), path, pos2(place.left() + *x as f32 * scale, foot), scale, ink);
+        fill(ui.painter(), path, pos2(left + *x as f32 * scale, foot), scale, ink);
     }
 }
 

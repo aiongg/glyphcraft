@@ -5,15 +5,19 @@ use std::collections::HashMap;
 use egui::{Align2, FontId, Rect, ScrollArea, Sense, UiBuilder, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::glyph_order_sections;
 use glyphcraft_kit::engine::model::glyphdata::han_parts;
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::state::Picked;
-use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size, unsorted};
+use glyphcraft_kit::tongue::{Label, ours, own};
+use glyphcraft_kit::way::Way;
+use glyphcraft_kit::{Cx, Look, Ui, Value, count, fill, gap, json, size};
+use glyphcraft_widgets::blocks::grouped;
 use glyphcraft_widgets::missing_cell::MissingCell;
 use glyphcraft_widgets::{GlyphCell, Signs};
 
 use crate::flow::{Flow, HEAD, Line};
-use crate::shown::{List, capital};
+use crate::shown::{self, List};
 use crate::{Glyphs, Show, add_missing};
 
 /// From this side on a cell has its name.
@@ -21,17 +25,12 @@ const NAMED: f32 = 56.0;
 /// How many lines the second view adds under the name.
 const MORE: usize = 2;
 
-/// A count with a comma before every three digits.
-fn thousands(count: u64) -> String {
-    let digits = count.to_string();
-    let mut out = String::new();
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(digit);
+/// A heading the engine made of a category and a script.
+fn of_kind(title: &str) -> Label<'_> {
+    match title.split_once(", ") {
+        Some((kind, script)) => fill!("{kind}, {script}", kind = ours(kind), script = ours(script)),
+        None => ours(title),
     }
-    out
 }
 
 impl Glyphs {
@@ -41,23 +40,41 @@ impl Glyphs {
         let mut page = page.shrink2(vec2(gap::s(), 0.0));
         // The head of a set in the order to draw it: its name, and how far the font is with it.
         let head = list.set.components.as_ref().map(|of| {
-            let counts = format!(
-                "{} of {} drawn, enough for {} of {} {}",
-                thousands(of.drawn),
-                thousands(of.total),
-                thousands(of.enough_for),
-                thousands(of.characters),
-                if of.syllables { "syllables" } else { "characters" }
-            );
-            (if of.syllables { "Components" } else { "Components, most useful first" }, counts)
+            let all = usize::try_from(of.characters).unwrap_or(usize::MAX);
+            let (drawn, total) = (grouped(of.drawn), grouped(of.total));
+            let (enough, n) = (grouped(of.enough_for), grouped(of.characters));
+            if of.syllables {
+                let counts = count!(
+                    all,
+                    "{drawn} of {total} drawn, enough for {enough} of {n} syllable",
+                    "{drawn} of {total} drawn, enough for {enough} of {n} syllables",
+                    drawn,
+                    total,
+                    enough,
+                    n
+                );
+                ("Components", counts)
+            } else {
+                let counts = count!(
+                    all,
+                    "{drawn} of {total} drawn, enough for {enough} of {n} character",
+                    "{drawn} of {total} drawn, enough for {enough} of {n} characters",
+                    drawn,
+                    total,
+                    enough,
+                    n
+                );
+                ("Components, most useful first", counts)
+            }
         });
-        if let Some((title, counts)) = head.or_else(|| list.set.strokes.map(|(drawn, total)| ("Strokes", format!("{drawn} of {total} drawn")))) {
+        let strokes = || list.set.strokes.map(|(drawn, total)| ("Strokes", fill!("{drawn} of {total} drawn", drawn, total)));
+        if let Some((title, counts)) = head.or_else(strokes) {
             let (head, rest) = page.split_top_bottom_at_y(page.top() + size::row(HEAD));
             page = rest;
             let look = Look::of(ui);
             let head = head.shrink2(vec2(gap::s(), 0.0));
-            words_in(ui, head, unsorted(title), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-            words_in(ui, head, unsorted(&counts), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+            words_in(ui, head, title, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+            words_in(ui, head, counts, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         }
         let pointer = self.pinch(ui, page);
         let details = self.show == Show::Details;
@@ -88,13 +105,16 @@ impl Glyphs {
             area = area.vertical_scroll_offset(scroll);
         }
 
+        // The font can have headings of its own.
+        let own_titles = !list.groups.is_empty() && !glyph_order_sections(&doc.font).is_empty();
         let mut inner = ui.new_child(UiBuilder::new().max_rect(page).id_salt("grid"));
         inner.spacing_mut().item_spacing = egui::Vec2::ZERO;
-        let mut origin = None;
+        let mut cells = None;
         let output = area.show_viewport(&mut inner, |ui, view| {
             let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), flow.height), Sense::hover());
             // A drag over the cells is measured from here.
-            origin = Some(all.min);
+            cells = Some(all);
+            let way = Way::of(all);
             let seen: Vec<&Line> = flow.lines.iter().skip(flow.from(view.top())).take_while(|line| line.top < view.bottom()).collect();
             let names: Vec<&str> = seen
                 .iter()
@@ -108,10 +128,11 @@ impl Glyphs {
                 let at = all.min + vec2(0.0, line.top);
                 if let Some((title, _)) = line.group.and_then(|group| list.groups.get(group)) {
                     let head = Rect::from_min_size(at + vec2(gap::xs(), 0.0), vec2(all.width(), line.height));
-                    words_in(ui, head, unsorted(title), FontId::proportional(size::WORDS * 1.25), Look::of(ui).text, Align2::LEFT_CENTER);
+                    let title = if own_titles { own(title) } else { of_kind(title) };
+                    words_in(ui, way.rect(head), title, FontId::proportional(size::WORDS * 1.25), Look::of(ui).text, Align2::LEFT_CENTER);
                 }
                 for (column, name) in list.names.iter().skip(line.first).take(line.count).enumerate() {
-                    let own = Rect::from_min_size(at + vec2(column as f32 * cell.x, 0.0), cell);
+                    let own = way.rect(Rect::from_min_size(at + vec2(column as f32 * cell.x, 0.0), cell));
                     let mark = marks.get(name.as_str());
                     let more_lines = lines.get(name.as_str()).map_or(&[] as &[String], Vec::as_slice);
                     self.cell(ui, own, cx, doc, master, list, name, mark, named, more_lines, more);
@@ -120,12 +141,12 @@ impl Glyphs {
         });
         self.offset = output.state.clamped_offset().y;
         self.flow = flow;
-        if let Some(origin) = origin {
-            self.drag(ui, cx, list, origin, page);
+        if let Some(all) = cells {
+            self.drag(ui, cx, list, all, page);
         }
     }
 
-    /// Unicode, script and category under each name, in the second view.
+    /// Unicode, script and category under each name as they show, in the second view.
     fn details(&mut self, ui: &Ui, cx: &Cx<'_>, names: &[&str], master: &str) -> HashMap<String, Vec<String>> {
         if names.is_empty() {
             return HashMap::new();
@@ -136,7 +157,8 @@ impl Glyphs {
         let row = |row: &Value| {
             let cells: Vec<&str> = row.get("cells")?.as_array()?.iter().map(|cell| cell.as_str().unwrap_or("")).collect();
             let [unicode, script, category] = cells.as_slice() else { return None };
-            let kind = [&*capital(script), *category].into_iter().filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" · ");
+            let kind = [shown::script(script), ours(*category)];
+            let kind = kind.iter().map(Label::shown).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" · ");
             Some((row.get("glyph")?.as_str()?.to_owned(), vec![(*unicode).to_owned(), kind]))
         };
         rows.into_iter().flatten().filter_map(row).collect()
@@ -158,11 +180,11 @@ impl Glyphs {
         more: usize,
     ) {
         // What a set says under a cell in place of the glyph's name.
-        let uses = list.set.components.as_ref().and_then(|of| of.uses.get(name)).map(|count| format!("in {}", thousands(*count)));
-        let stroke = |code: Option<u32>| code.filter(|_| list.set.strokes.is_some()).and_then(han_parts::stroke_name).map(str::to_owned);
+        let uses = list.set.components.as_ref().and_then(|of| of.uses.get(name)).map(|count| fill!("in {count}", count = grouped(*count)));
+        let stroke = |code: Option<u32>| code.filter(|_| list.set.strokes.is_some()).and_then(han_parts::stroke_name).map(ours);
         let Some(glyph) = doc.font.glyph(name) else {
             let uses = uses.or_else(|| stroke(list.set.missing.get(name).copied().flatten()));
-            self.missing_cell(ui, rect, cx, list, name, named.then(|| uses.as_deref().unwrap_or(name)));
+            self.missing_cell(ui, rect, cx, list, name, named.then(|| uses.unwrap_or_else(|| own(name))));
             return;
         };
         let uses = uses.or_else(|| stroke(glyph.unicodes.first().copied()));
@@ -181,10 +203,10 @@ impl Glyphs {
         };
         let response = cell.show(ui, rect, cx, master);
         let name_at = GlyphCell::name_rect(rect, more);
-        if let Some(uses) = uses.as_deref().filter(|_| named && !renaming) {
+        if let Some(uses) = uses.filter(|_| named && !renaming) {
             let look = Look::of(ui);
             let color = if chosen { look.hold } else { look.quiet };
-            words_in(ui, name_at, unsorted(uses), FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
+            words_in(ui, name_at, uses, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
         }
         if renaming {
             self.rename_field(ui, name_at, cx);
@@ -214,7 +236,7 @@ impl Glyphs {
     }
 
     /// The pale cell of a glyph the font lacks. A double click adds it and opens it.
-    fn missing_cell(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, list: &List, name: &str, words: Option<&str>) {
+    fn missing_cell(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, list: &List, name: &str, words: Option<Label<'_>>) {
         let Some(&code_point) = list.set.missing.get(name) else { return };
         let chosen = self.is_picked(cx, name);
         let cell = MissingCell {
@@ -256,7 +278,7 @@ impl Glyphs {
 
     /// A drag over the cells selects from the cell it began on to the one under the pointer.
     #[allow(clippy::too_many_arguments)]
-    fn drag(&mut self, ui: &Ui, cx: &Cx<'_>, list: &List, origin: egui::Pos2, page: Rect) {
+    fn drag(&mut self, ui: &Ui, cx: &Cx<'_>, list: &List, all: Rect, page: Rect) {
         if self.dragged.is_none() {
             return;
         }
@@ -265,8 +287,8 @@ impl Glyphs {
             self.dragged = None;
             return;
         };
-        let column = ((at.x - origin.x) / self.flow.cell.x).floor().max(0.0) as usize;
-        let place = self.flow.at(at.y - origin.y, column.min(self.flow.columns.saturating_sub(1)));
+        let column = ((Way::of(all).x(at.x) - all.left()) / self.flow.cell.x).floor().max(0.0) as usize;
+        let place = self.flow.at(at.y - all.top(), column.min(self.flow.columns.saturating_sub(1)));
         let Some(under) = list.names.get(place) else { return };
         let Some(from) = self.anchor.as_deref().and_then(|name| list.place(name)) else { return };
         let mut picked = self.dragged.clone().unwrap_or_default();

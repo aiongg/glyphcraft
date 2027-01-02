@@ -108,19 +108,24 @@ commands:
                   as .glyphs files with a README (default DIR: plan/local/testfonts/)
 ";
 
-/// `cargo xtask i18n-report`: a package of its own, built with the packages of the app, so that it takes the crates as the app
-/// has them. It never fails: nothing waits for a translation.
+/// `cargo xtask i18n-report`: the command line tool, built with the packages of the app, writes what the engine knows into a file, and
+/// the report, a package of its own without the engine, reads it. It never fails: nothing waits for a translation.
 fn i18n_report(args: &[&str]) {
-    let built = {
-        let mut c = cargo();
-        c.arg("i18n-report-build");
-        run(c, "cargo i18n-report-build")
+    let made = || {
+        let mut tool = cargo();
+        tool.arg("cli");
+        run(tool, "cargo cli")?;
+        // Both stand beside this program, in the target folder of the build.
+        let beside = std::env::current_exe().map_err(|e| e.to_string())?;
+        let tables = beside.with_file_name("i18n-tables.json");
+        let mut writer = Command::new(beside.with_file_name(format!("glyphcraft-cli{}", std::env::consts::EXE_SUFFIX)));
+        writer.arg("i18n-tables").arg(&tables);
+        run(writer, "glyphcraft-cli i18n-tables")?;
+        let mut report = cargo();
+        report.args(["run", "--quiet", "--package", "glyphcraft-i18n-report", "--bin", "i18n-report", "--", "--tables"]).arg(&tables).args(args);
+        run(report, "i18n-report")
     };
-    let made = built.and_then(|()| {
-        let report = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(format!("i18n-report{}", std::env::consts::EXE_SUFFIX));
-        Command::new(report).args(args).current_dir(root()).status().map_err(|e| e.to_string())
-    });
-    if let Err(e) = made {
+    if let Err(e) = made() {
         println!("i18n-report: no report: {e}");
     }
 }

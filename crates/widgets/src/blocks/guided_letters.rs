@@ -5,7 +5,7 @@ use egui::{Rect, Stroke, Ui, pos2, vec2};
 use glyphcraft_geom::Shape as _;
 use glyphcraft_kit::engine::model::Guide;
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
-use glyphcraft_kit::{Look, gap, icons, size};
+use glyphcraft_kit::{Look, Way, gap, icons, size};
 
 use super::glyph_strip::{of_line, say};
 use super::{Drawn, Paper, Sign, advance, shows};
@@ -65,6 +65,7 @@ impl<'a> GuidedLetters<'a> {
                 let Some(sign) = self.signs.get(at) else { continue };
                 let (left, top) = (edge() + (at % columns) as f32 * cell, gap::xs() / 2.0 + (at / columns) as f32 * ROW);
                 let place = Rect::from_min_size(pos2(paper.left() + left, all.top() + top), vec2(cell - BETWEEN, ROW));
+                let place = Way::of(paper).rect(place);
                 self.letter(ui, place, sign, drawn);
                 say(ui, place, at, sign);
             }

@@ -11,7 +11,7 @@ use craft::theme::Srgba;
 use craft::ui::contract::Bind;
 use egui::{Color32, Event, Key, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Value, size};
+use glyphcraft_kit::{Ask, Cx, Value, size, t};
 
 use crate::fields::Line;
 
@@ -67,7 +67,8 @@ impl Picker {
         let now = self.dragged.or(kept).unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
         // From what the window system sent: a field of the picker takes the key out of the events.
         let entered = ui.input(|input| input.raw.events.iter().any(|event| matches!(event, Event::Key { key: Key::Enter, pressed: true, .. })));
-        let mut popover = ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(open));
+        let mut popover =
+            ColorPopover::new(t("Change Color"), Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(open));
         popover = fitted(ui, swatch, popover);
         if let Some(name) = name {
             popover = popover.below(move |ui| {

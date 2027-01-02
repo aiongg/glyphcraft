@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use egui::{Align2, FontId, Key, Modifiers, Rangef, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, fresh, name_in, words_as_in};
-use glyphcraft_kit::{Look, gap, icons, size, unsorted};
+use glyphcraft_kit::{Look, Way, gap, icons, own, size, t, way};
 
 use super::{Drawn, GlyphState, Paper, edge, glyph, grouped};
 use crate::form::room_for;
@@ -159,6 +159,7 @@ impl CellGrid {
         let (mut clicked, mut turned) = (None, None);
         let keys = paper.show(ui, |ui, all, seen| {
             let cell = (all.width() - 2.0 * gap::s() + gap::xs()) / columns as f32 - gap::xs();
+            let way = Way::of(all);
             let first = lines.partition_point(|line| line.top + size::CELL < seen.min);
             for line in lines.iter().skip(first).take_while(|line| line.top < seen.max) {
                 let top = all.top() + line.top;
@@ -174,7 +175,7 @@ impl CellGrid {
                 };
                 for (column, at) in range.enumerate() {
                     let left = all.left() + gap::s() + column as f32 * (cell + gap::xs());
-                    let place = Rect::from_min_size(pos2(left, top), vec2(cell, size::CELL));
+                    let place = way.rect(Rect::from_min_size(pos2(left, top), vec2(cell, size::CELL)));
                     if self.cell(ui, id, at, place, drawn, ring && at == self.now) {
                         clicked = Some(at);
                     }
@@ -218,8 +219,8 @@ impl CellGrid {
         let mut to = self.now;
         let mut space = false;
         ui.input(|input| {
-            to = (0..input.num_presses(Key::ArrowRight)).fold(to, |to, _| to.saturating_add(1).min(last));
-            to = (0..input.num_presses(Key::ArrowLeft)).fold(to, |to, _| to.saturating_sub(1));
+            to = (0..input.num_presses(way::key(Key::ArrowRight))).fold(to, |to, _| to.saturating_add(1).min(last));
+            to = (0..input.num_presses(way::key(Key::ArrowLeft))).fold(to, |to, _| to.saturating_sub(1));
             to = (0..input.num_presses(Key::ArrowDown)).fold(to, |to, _| beside(to, true));
             to = (0..input.num_presses(Key::ArrowUp)).fold(to, |to, _| beside(to, false));
             if input.key_pressed(Key::Home) {
@@ -248,12 +249,14 @@ impl CellGrid {
     /// What becomes of a group, and how many it has; `true` after a click, which takes all of it in or leaves it out.
     fn heading(&self, ui: &Ui, id: egui::Id, place: Rect, state: GlyphState, range: &Range<usize>) -> bool {
         let look = Look::of(ui);
-        let words = format!("{} · {}", state.name(), grouped(range.len() as u64));
+        let way = Way::of(place);
+        let words = format!("{} · {}", t(state.name()), grouped(range.len() as u64));
         let response = ui.interact(place, id.with(("heading", range.start)), Sense::CLICK);
         response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, range.clone().all(|at| !self.out.contains(&at)), &words));
         let ink = if response.hovered() { look.text } else { look.quiet };
-        icons::paint(ui.painter(), pos2(place.left() + size::ICON / 2.0 + 1.0, place.center().y), state.icon(), size::ICON, ink);
-        words_as_in(ui, place.with_min_x(place.left() + size::ICON + gap::s()), unsorted(&words), Face::Bold, size::SMALL, ink, Align2::LEFT_CENTER);
+        icons::paint(ui.painter(), way.pos(pos2(place.left() + size::ICON / 2.0 + 1.0, place.center().y)), state.icon(), size::ICON, ink);
+        let room = way.rect(place.with_min_x(place.left() + size::ICON + gap::s()));
+        words_as_in(ui, room, own(&words), Face::Bold, size::SMALL, ink, Align2::LEFT_CENTER);
         response.clicked()
     }
 

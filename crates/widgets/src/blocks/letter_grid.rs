@@ -6,7 +6,9 @@ use std::collections::{BTreeSet, HashMap};
 use egui::{Align2, FontId, Key, Rangef, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::menu::context_menu;
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::tongue::own;
+use glyphcraft_kit::way::{self, Way};
+use glyphcraft_kit::{Look, gap, size};
 
 use super::letter_overlay::{Edge, kept, letter_with_edge};
 use super::{Drawn, Paper};
@@ -28,7 +30,7 @@ pub enum GridSaid {
 
 pub struct LetterGrid<'a> {
     pub names: &'a [String],
-    /// The word under a letter.
+    /// The word under a letter: a name, such as that of its group.
     pub tags: &'a HashMap<String, String>,
     pub picked: &'a BTreeSet<String>,
     /// Whether `picked` means these letters.
@@ -62,9 +64,10 @@ impl LetterGrid<'_> {
         let mut hand = inner.data(|data| data.get_temp::<usize>(hand_id)).unwrap_or(0).min(count.saturating_sub(1));
         if has && fresh(&inner) && count > 0 {
             let before = hand;
+            let (next, last) = (way::key(Key::ArrowRight), way::key(Key::ArrowLeft));
             let space = inner.input(|input| {
-                hand = hand.saturating_add(input.num_presses(Key::ArrowRight) + columns * input.num_presses(Key::ArrowDown));
-                hand = hand.saturating_sub(input.num_presses(Key::ArrowLeft) + columns * input.num_presses(Key::ArrowUp)).min(count - 1);
+                hand = hand.saturating_add(input.num_presses(next) + columns * input.num_presses(Key::ArrowDown));
+                hand = hand.saturating_sub(input.num_presses(last) + columns * input.num_presses(Key::ArrowUp)).min(count - 1);
                 input.key_pressed(Key::Space)
             });
             if space && let Some(name) = self.names.get(hand) {
@@ -84,7 +87,7 @@ impl LetterGrid<'_> {
             for at in first.saturating_mul(columns)..last.saturating_mul(columns).min(count) {
                 let Some(name) = self.names.get(at) else { break };
                 let origin = pos2(all.left() + gap::s() + (at % columns) as f32 * wide, all.top() + gap::s() + (at / columns) as f32 * CELL);
-                let cell = Rect::from_min_size(origin, vec2(wide, CELL));
+                let cell = Way::of(all).rect(Rect::from_min_size(origin, vec2(wide, CELL)));
                 let response = ui.interact(cell, id.with(name), Sense::click_and_drag());
                 let picked = self.here && self.picked.contains(name);
                 response.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, name.as_str()));
@@ -110,7 +113,7 @@ impl LetterGrid<'_> {
                     words_in(
                         ui,
                         cell.with_max_y(cell.top() + high).shrink2(vec2(2.0, 0.0)),
-                        unsorted(name),
+                        own(name),
                         FontId::proportional(size::SMALL),
                         look.quiet,
                         Align2::CENTER_CENTER,
@@ -118,7 +121,7 @@ impl LetterGrid<'_> {
                 }
                 if let Some(tag) = tag {
                     let under = cell.with_min_y(cell.bottom() - 15.0).shrink2(vec2(2.0, 0.0));
-                    words_in(ui, under, unsorted(tag), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
+                    words_in(ui, under, own(tag), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
                 }
                 if response.clicked() {
                     said.push(GridSaid::Clicked(name.clone()));

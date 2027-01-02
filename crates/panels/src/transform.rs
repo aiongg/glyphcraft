@@ -15,7 +15,7 @@ use glyphcraft_kit::engine::cmd::transform::{Measured, MetricPoint, stroke_facts
 use glyphcraft_kit::engine::model::{Anchor, Font, Glyph, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::menu::{menu_icon_words, menu_line, menu_method, menu_valued, menu_words};
-use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, plain, sentence, size, unsorted};
+use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, fill, gap, json, own, plain, sentence, size, t, told, unsorted};
 
 use glyphcraft_engine_core::field_text::parse_number;
 use glyphcraft_tools::image::ImageGeom;
@@ -497,17 +497,17 @@ impl Transform {
             _ => None,
         }
         .filter(|base| *base > 0.0);
-        let mut tip = name.to_owned();
+        let mut tip = t(name).to_owned();
         if let Some(base) = base {
-            tip = format!("{name}: {} → {}", trimmed(base, 0), trimmed(base * shown / 100.0, 0));
+            tip = format!("{tip}: {} → {}", trimmed(base, 0), trimmed(base * shown / 100.0, 0));
         }
         if let Some(gray) = gray {
-            tip = format!("{name}. {gray}");
+            tip = format!("{}. {}", t(name), told(gray));
         } else if let Some(last) = self.last.get(at).copied().flatten() {
-            tip = format!("{tip}\nAgain: {}{unit}", trimmed(last, 2));
+            tip = format!("{tip}\n{}", fill!("Again: {number}", number = format!("{}{unit}", trimmed(last, 2))));
         }
         let again = Cell::new(false);
-        let mut field = Num::new(name, shown).icon(icon).decimals(2).tip(&tip).enabled(on).again(&again);
+        let mut field = Num::new(name, shown).icon(icon).decimals(2).tip(own(&tip)).enabled(on).again(&again);
         if !unit.is_empty() {
             field = field.unit(unit);
         }

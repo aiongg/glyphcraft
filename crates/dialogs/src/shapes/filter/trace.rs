@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::model::{Font, Layer, Shape};
 use glyphcraft_kit::engine::traced_letter::{self, AssetStore, Bench, Known, Shared as OnBench, Source};
 use glyphcraft_kit::engine::{BaseSession, EngineError, work};
 use glyphcraft_kit::state::TracedOver;
-use glyphcraft_kit::{Cx, Ui, Value, json, plain, sentence};
+use glyphcraft_kit::{Cx, Label, Ui, Value, json, plain, sentence};
 use glyphcraft_widgets::blocks::{Tabs, line, turning_in_row};
 use glyphcraft_widgets::fields::Cursor;
 use glyphcraft_widgets::form;
@@ -282,9 +282,10 @@ impl Trial {
     pub fn rows(&self, ui: &mut Ui, values: &mut Values, font: &Font, about: &About, all: bool, cursor: &Cursor) {
         let (seen, before) = (self.seen.as_ref(), self.before.as_ref().filter(|_| self.seen.is_none()));
         if (seen.is_some_and(|seen| seen.averaged) || before.is_some_and(|before| before.averaged)) && self.prints != Some(1) {
-            let average = self.prints.map_or_else(|| "Average".to_owned(), |prints| format!("Average of {prints}"));
+            let average = self.prints.map_or_else(|| Label::from("Average"), |prints| glyphcraft_kit::fill!("Average of {prints}", prints));
+            let names = [average, Label::from("This Image")];
             let now = usize::from(values.contains_key(FROM));
-            if let Some(at) = form::row(ui, "From", |ui| Tabs::new("From", &[&average, "This Image"], now).fitted().show(ui)) {
+            if let Some(at) = form::row(ui, "From", |ui| Tabs::new("From", &names, now).fitted().show(ui)) {
                 // The average is what Trace Pages made, and needs no word.
                 if at == 1 {
                     values.insert(FROM, json!(IMAGE))

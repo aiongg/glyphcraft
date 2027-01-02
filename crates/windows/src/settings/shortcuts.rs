@@ -11,7 +11,7 @@ use glyphcraft_kit::controls::{icon_button, search, words, words_in};
 use glyphcraft_kit::dialog::{Button, Dialog, Given, QUESTION};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::menu::{menu_row, menu_words};
-use glyphcraft_kit::{Cx, FilePick, Look, Value, gap, json, key_sets, plain, size, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Label, Look, Value, fill, gap, json, key_sets, ours, own, plain, size, t, unsorted};
 use glyphcraft_widgets::blocks::{moved_keys, segments};
 use glyphcraft_widgets::{Asked, asked};
 
@@ -32,7 +32,7 @@ struct Taken {
     command: String,
     params: Value,
     shortcut: String,
-    others: String,
+    others: Vec<String>,
     /// The name of the command that gets them.
     name: String,
 }
@@ -153,8 +153,7 @@ impl Shortcuts {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap::s();
             search(ui, "Find command", &mut self.find, false, if narrow { 110.0 } else { 180.0 });
-            let count = format!("Clashes  {clashes}");
-            let names = ["All", "Changed", count.as_str()];
+            let names: [Label<'_>; 3] = ["All".into(), "Changed".into(), fill!("Clashes  {count}", count = clashes)];
             if let Some(at) = segments(ui, "Show", self.shown, &names, 228.0) {
                 self.shown = at;
             }
@@ -301,7 +300,7 @@ impl Shortcuts {
             match session.execute(command, &params) {
                 Ok(reply) => {
                     if reply.get("conflicts").and_then(Value::as_array).is_some_and(|all| !all.is_empty()) && command == "settings.resetShortcut" {
-                        told.borrow_mut().words = format!("Not reset: {} has these keys now.", names(&reply));
+                        told.borrow_mut().words = format!("Not reset: {} has these keys now.", names(&reply).join(", "));
                     }
                 }
                 Err(e) => told.borrow_mut().words = plain(&e),
@@ -352,12 +351,12 @@ impl Shortcuts {
         }
     }
 
-    fn pick(&self, cx: &Cx<'_>, saves: bool, title: &str, command: &'static str) {
+    fn pick(&self, cx: &Cx<'_>, saves: bool, title: &'static str, command: &'static str) {
         let told = Rc::clone(&self.told);
         let pick = FilePick {
             saves,
-            title: title.to_owned(),
-            kinds: vec![("Shortcuts".to_owned(), vec!["json"])],
+            title: t(title).to_owned(),
+            kinds: vec![(t("Shortcuts").to_owned(), vec!["json"])],
             name: saves.then(|| "shortcuts.json".to_owned()),
         };
         cx.pick(pick, move |session, path| {
@@ -381,7 +380,8 @@ impl Shortcuts {
         let keys = spoken(&taken.shortcut);
         let title = format!("{keys} is already in use");
         let given = cx.dialog(ui, &Dialog::question("shortcutInUse", unsorted(title), IN_USE, buttons), |ui| {
-            moved_keys(ui, &keys, &taken.others, &taken.name);
+            let others: Vec<String> = taken.others.iter().map(|name| ours(name).shown().to_owned()).collect();
+            moved_keys(ui, &keys, own(others.join(", ")), ours(&taken.name));
         });
         if given == Given::Nothing {
             return;
@@ -412,7 +412,7 @@ fn give(cx: &Cx<'_>, told: Rc<RefCell<Told>>, (command, params, name): (String, 
                 if let Some(reason) = reply.get("system").and_then(Value::as_str) {
                     told.words = format!("{} is taken by the system: {reason}", spoken(&shortcut));
                 } else if fixed {
-                    told.words = format!("{} is a fixed key of {}.", spoken(&shortcut), names(&reply));
+                    told.words = format!("{} is a fixed key of {}.", spoken(&shortcut), names(&reply).join(", "));
                 } else {
                     told.taken = Some(Taken { command, params, shortcut, others: names(&reply), name });
                 }
@@ -424,10 +424,10 @@ fn give(cx: &Cx<'_>, told: Rc<RefCell<Told>>, (command, params, name): (String, 
 }
 
 /// The commands a reply names as having the keys.
-fn names(reply: &Value) -> String {
+fn names(reply: &Value) -> Vec<String> {
     let all = reply.get("conflicts").and_then(Value::as_array);
     let labels = all.into_iter().flatten().filter_map(|one| one.get("label").and_then(Value::as_str));
-    labels.map(|label| label.trim_end_matches('…')).collect::<Vec<_>>().join(", ")
+    labels.map(|label| label.trim_end_matches('…').to_owned()).collect()
 }
 
 /// A combination as this computer's keys are called.

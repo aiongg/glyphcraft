@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use glyphcraft_kit::engine::model::{Font, Instance};
-use glyphcraft_kit::{Cx, Label, Look, Part, Room, Ui, Value, json, plain, size};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Ui, Value, json, own, plain, size};
 use glyphcraft_widgets::blocks::{StyleRow, StyleRows, Tabs, headline_quiet};
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::sample_word::StyleWords;
@@ -79,9 +79,9 @@ impl Part for AtExport {
             self.words.ask(ui, cx, font, &at.to_string(), &instance.name, &Value::Object(location));
         }
         let keys: Vec<String> = (0..count).map(|at| at.to_string()).collect();
-        let all = StyleRow { name: "All".to_owned(), word: None, on: Some(self.ticked.len() == count), ends: Vec::new() };
+        let all = StyleRow { name: "All".into(), word: None, on: Some(self.ticked.len() == count), ends: Vec::new() };
         let style = |((at, instance), key): ((usize, &Instance), &String)| StyleRow {
-            name: instance.name.clone(),
+            name: own(instance.name.clone()),
             word: self.words.word(key),
             on: Some(self.ticked.contains(&at)),
             ends: Vec::new(),
@@ -100,10 +100,11 @@ impl Part for AtExport {
             ui.ctx().request_repaint();
         }
         ui.add_space(glyphcraft_kit::gap::s());
-        let selected = format!("Selected {}", handed.letters.len());
+        let selected = glyphcraft_kit::fill!("Selected {count}", count = handed.letters.len());
         let off: &[usize] = if handed.letters.is_empty() { &[1] } else { &[] };
         let only = self.only;
-        if let Some(at) = form::row(ui, "Glyphs", |ui| Tabs::new("Glyphs", &["All", &selected], usize::from(only)).off(off).fitted().show(ui)) {
+        let names = [Label::from("All"), selected];
+        if let Some(at) = form::row(ui, "Glyphs", |ui| Tabs::new("Glyphs", &names, usize::from(only)).off(off).fitted().show(ui)) {
             self.only = at == 1;
             ui.ctx().request_repaint();
         }

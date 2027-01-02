@@ -3428,8 +3428,10 @@ dependencies = [
 name = "glyphcraft-cli"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "glyphcraft-audit",
  "glyphcraft-decompile",
  "glyphcraft-engine",
+ "glyphcraft-glyphquery",
  "glyphcraft-host",
  "glyphcraft-mcp",
  "glyphcraft-net",
@@ -3437,6 +3439,7 @@ dependencies = [
  "glyphcraft-plugins",
  "glyphcraft-tables",
  "glyphcraft-testkit",
+ "glyphcraft-tools",
  "log",
  "serde_json",
  "toml",
@@ -4210,17 +4213,16 @@ name = "glyphcraft-i18n-report"
 version = "0.0.0"
 dependencies = [
  "craft",
- "glyphcraft-audit",
- "glyphcraft-engine",
+ "craft-i18n",
  "glyphcraft-features-check",
  "glyphcraft-i18n",
- "glyphcraft-kit",
- "glyphcraft-pathops",
- "glyphcraft-tools",
+ "log",
  "proc-macro2",
  "quote",
+ "serde",
  "serde_json",
  "syn 2.0.119",
+ "toml",
 ]
 
 [[package]]

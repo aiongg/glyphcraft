@@ -3,7 +3,7 @@
 use glyphcraft_kit::engine::links::{Spot, image_at};
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::state::PictureAt;
-use glyphcraft_kit::{Cx, FilePick, Value, json, plain};
+use glyphcraft_kit::{Cx, FilePick, Value, fill, json, plain, t};
 
 /// The window.
 pub const WINDOW: &str = "22.2.20";
@@ -51,8 +51,8 @@ pub fn relink_picture(cx: &Cx<'_>, at: PictureAt) {
 /// Asks for the new place of a file and links all its pictures to it. `done` gets the path the font has for it then, `None` when it was refused, with what is to be said, and gives what the
 /// main window says.
 pub fn relink(cx: &Cx<'_>, which: Which, name: &str, done: impl FnOnce(Option<String>, Option<String>) -> Option<String> + 'static) {
-    let kinds = vec![("Pictures".to_owned(), KINDS.to_vec())];
-    let pick = FilePick { saves: false, title: format!("Relink {name}"), kinds, name: None };
+    let kinds = vec![(t("Pictures").to_owned(), KINDS.to_vec())];
+    let pick = FilePick { saves: false, title: fill!("Relink {name}", name).shown().to_owned(), kinds, name: None };
     cx.pick(pick, move |session, file| {
         let Some(link) = which.id(session) else { return done(None, Some("The picture is not there any more".to_owned())) };
         let (reply, words) = run(session, "links.relink", &json!({ "link": link, "to": file }));

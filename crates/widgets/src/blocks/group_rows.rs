@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use egui::{Align2, FontId, Key, Rangef, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, rename_field, words_in};
 use glyphcraft_kit::menu::context_menu;
-use glyphcraft_kit::{Look, gap, own, size, unsorted};
+use glyphcraft_kit::tongue;
+use glyphcraft_kit::{Look, Way, fill, gap, own, size, way};
 
 use super::letter_overlay::{Edge, FLOWING, INSET, LAID, Over, Shapes, column, em_in, kept, laid_over, letter_with_edge};
 use super::{Drawn, Paper};
@@ -22,7 +23,7 @@ const LARGE: f32 = 46.0;
 const SMALL: f32 = 32.0;
 /// Where the letters stand in a row, from its top.
 const FOOT: f32 = 0.7;
-/// From the left edge: ›, the name, the room of the laid letters and the first letter one by one.
+/// From the edge where a row begins, the left one in English: ›, the name, the room of the laid letters and the first letter one by one.
 const TURN: f32 = 10.0;
 const NAME: f32 = 26.0;
 const LAID_FROM: f32 = 118.0;
@@ -60,7 +61,7 @@ pub enum RowSaid {
 pub struct GroupRows<'a> {
     pub rows: &'a [GroupRow],
     /// The heading over the numbers.
-    pub heading: &'a str,
+    pub heading: &'static str,
     /// The edge of the letters that meets the neighbor.
     pub edge: Edge,
     /// The rows that a person folded.
@@ -115,6 +116,11 @@ impl Laid<'_> {
         let under = if self.lines.len() > 1 { gap::s() } else { 0.0 };
         self.lines.last().map_or(size::row(ROW), |band| band.top + band.high + under)
     }
+}
+
+/// A count as the language of the window writes it.
+fn number(count: usize) -> String {
+    tongue::with(|tongue| tongue.count(count))
 }
 
 fn chip_width(ui: &Ui, drawn: Option<Drawn<'_>>, shapes: &mut Shapes, name: &str, small: f32) -> f32 {
@@ -217,7 +223,7 @@ impl GroupRows<'_> {
         let mut over = None;
         ui.painter().rect_filled(rect, 0.0, look.paper);
         let heading = rect.with_max_y(rect.top() + size::row(HEADING));
-        words_in(ui, heading.shrink2(vec2(14.0, 0.0)), unsorted(self.heading), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, heading.shrink2(vec2(14.0, 0.0)), self.heading, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
         ui.painter().hline(rect.x_range(), heading.bottom(), Stroke::new(1.0, look.line));
         let list = rect.with_min_y(heading.bottom() + 1.0);
 
@@ -251,7 +257,7 @@ impl GroupRows<'_> {
             let (space, open, close) = inner.input(|input| {
                 hand = hand.saturating_add(input.num_presses(Key::ArrowDown));
                 hand = hand.saturating_sub(input.num_presses(Key::ArrowUp)).min(count - 1);
-                (input.key_pressed(Key::Space), input.key_pressed(Key::ArrowRight), input.key_pressed(Key::ArrowLeft))
+                (input.key_pressed(Key::Space), input.key_pressed(way::key(Key::ArrowRight)), input.key_pressed(way::key(Key::ArrowLeft)))
             });
             if space {
                 said.push(RowSaid::Chosen(hand));
@@ -283,6 +289,7 @@ impl GroupRows<'_> {
                     break;
                 }
                 let place = Rect::from_min_max(pos2(all.left(), all.top() + top), pos2(all.right(), all.top() + end));
+                let way = Way::of(place);
                 let open = !self.closed.contains(&row.name);
                 let laid = lay(ui, row, open, width, columns, drawn, &mut shapes);
                 let foot = laid.lines.first().map_or(size::row(ROW) * FOOT, |band| band.foot);
@@ -305,11 +312,15 @@ impl GroupRows<'_> {
 
                 let first_line = place.with_max_y(place.top() + laid.first());
                 if laid.folds {
-                    let turn = Rect::from_center_size(pos2(place.left() + TURN + 2.0, first_line.center().y), vec2(20.0, 32.0));
+                    let turn = Rect::from_center_size(way.pos(pos2(place.left() + TURN + 2.0, first_line.center().y)), vec2(20.0, 32.0));
                     let response = ui.interact(turn, row_id.with("turn"), Sense::CLICK);
-                    response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, format!("Open @{}", row.name)));
-                    let mark = if open { "⌄" } else { "›" };
-                    words_in(ui, turn, mark, FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
+                    response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, fill!("Open @{name}", name = row.name).shown()));
+                    let mark = match (open, way.turns()) {
+                        (true, _) => "⌄",
+                        (false, false) => "›",
+                        (false, true) => "‹",
+                    };
+                    words_in(ui, turn, own(mark), FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER);
                     if response.clicked() {
                         said.push(RowSaid::Open(at, !open));
                     }
@@ -318,6 +329,7 @@ impl GroupRows<'_> {
                     pos2(place.left() + NAME, first_line.center().y - size::control() / 2.0),
                     pos2(place.left() + LAID_FROM - gap::xs(), first_line.center().y + size::control() / 2.0),
                 );
+                let name = way.rect(name);
                 match renaming.as_mut().filter(|renaming| renaming.0 == row.name) {
                     Some((_, typed)) => {
                         if let Some(keep) = rename_field(ui, name, typed) {
@@ -344,13 +356,16 @@ impl GroupRows<'_> {
                     let Some(band) = laid.lines.get(chip.line) else { continue };
                     let inset = if chip.line == 0 { gap::s() } else { 0.0 };
                     let (top, high) = (band.top + inset, band.high - 2.0 * inset);
-                    let room = Rect::from_min_size(pos2(place.left() + LETTERS + chip.x, place.top() + top), vec2(chip.wide, high));
+                    let room = way.rect(Rect::from_min_size(pos2(place.left() + LETTERS + chip.x, place.top() + top), vec2(chip.wide, high)));
                     if !ui.is_rect_visible(room) {
                         continue;
                     }
                     let response = ui.interact(room, row_id.with(("letter", chip.name)), Sense::click_and_drag());
                     let picked = self.picked_in == Some(row.name.as_str()) && self.picked.contains(chip.name);
-                    response.widget_info(|| WidgetInfo::selected(Role::Button, true, picked, format!("{} in @{}", chip.name, row.name)));
+                    response.widget_info(|| {
+                        let name = fill!("{glyph} in @{group}", glyph = chip.name, group = row.name);
+                        WidgetInfo::selected(Role::Button, true, picked, name.shown())
+                    });
                     if picked {
                         painter.rect_filled(room, size::RADIUS, look.soft);
                     }
@@ -377,7 +392,7 @@ impl GroupRows<'_> {
                         )
                     });
                     if !drew {
-                        words_in(ui, room, unsorted(chip.name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
+                        words_in(ui, room, own(chip.name), FontId::proportional(size::SMALL), look.quiet, Align2::CENTER_CENTER);
                     }
                     if response.clicked() {
                         said.push(RowSaid::Clicked(at, chip.name.to_owned()));
@@ -397,20 +412,22 @@ impl GroupRows<'_> {
                         pos2(place.left() + LETTERS + x, first_line.center().y - size::control() / 2.0),
                         vec2(MORE, size::control()),
                     );
+                    let count = way.rect(count);
                     let response = ui.interact(count, row_id.with("more"), Sense::CLICK);
-                    words_in(ui, count, own(format!("+{more}")), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+                    words_in(ui, count, own(format!("+{}", number(more))), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
                     if response.clicked() {
                         said.push(RowSaid::Open(at, !open));
                     }
                 }
                 if let Some(drawn) = drawn {
                     let names: Vec<&str> = row.shown.iter().take(LAID).map(String::as_str).collect();
-                    let at = place.left()
-                        + match self.edge {
-                            Edge::Right => LAID_TO - 13.0,
-                            Edge::Left => LAID_FROM + 13.0,
-                            Edge::Top | Edge::Bottom => (LAID_FROM + LAID_TO) / 2.0,
-                        };
+                    // The room turns with the row; the edge in it is that side of the letters in every language.
+                    let room = way.rect(place.with_max_x(place.left() + LAID_TO).with_min_x(place.left() + LAID_FROM));
+                    let at = match self.edge {
+                        Edge::Right => room.right() - 13.0,
+                        Edge::Left => room.left() + 13.0,
+                        Edge::Top | Edge::Bottom => room.center().x,
+                    };
                     let over = Over {
                         names: &names,
                         front: pointed,
@@ -423,8 +440,8 @@ impl GroupRows<'_> {
                     };
                     laid_over(&painter, &mut shapes, drawn, &look, &over);
                 }
-                let number = first_line.with_min_x(first_line.right() - END).with_max_x(first_line.right() - 14.0);
-                words_in(ui, number, unsorted(&row.number.to_string()), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+                let end = way.rect(first_line.with_min_x(first_line.right() - END).with_max_x(first_line.right() - 14.0));
+                words_in(ui, end, own(number(row.number)), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
                 ui.painter().hline(place.x_range(), place.bottom(), Stroke::new(1.0, look.line));
                 if under {
                     ui.painter().rect_stroke(place, size::RADIUS, Stroke::new(2.0, look.hold), StrokeKind::Inside);

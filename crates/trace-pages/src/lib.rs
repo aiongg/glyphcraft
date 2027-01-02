@@ -16,7 +16,7 @@ mod rows;
 mod window;
 mod work;
 
-use glyphcraft_kit::{Cx, FilePick, PartDef, RowDef, RowState};
+use glyphcraft_kit::{Cx, FilePick, PartDef, RowDef, RowState, t};
 use glyphcraft_widgets::files_in::{self, SCANS};
 
 pub const WINDOW: &str = files_in::TRACE_PAGES;
@@ -27,6 +27,6 @@ pub const ROWS: &[RowDef] =
     &[RowDef::new("file.import.trace-pages", choose).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF })];
 
 fn choose(cx: &Cx<'_>) {
-    let kinds = vec![("Scans".to_owned(), SCANS.to_vec())];
-    cx.pick_files(FilePick { title: "Trace Pages".to_owned(), kinds, ..FilePick::default() }, files_in::trace);
+    let kinds = vec![(t("Scans").to_owned(), SCANS.to_vec())];
+    cx.pick_files(FilePick { title: t("Trace Pages").to_owned(), kinds, ..FilePick::default() }, files_in::trace);
 }

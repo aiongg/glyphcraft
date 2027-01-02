@@ -11,7 +11,7 @@ use egui::{Align, Align2, FontId, Layout, Rect, RichText, ScrollArea, Ui, UiBuil
 use glyphcraft_kit::controls::{Face, button, icon_button, icon_toggle, list_row, search, words_as_in, words_in};
 use glyphcraft_kit::engine::LastExport;
 use glyphcraft_kit::menu::{menu_line, menu_row, menu_words};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, own, size, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, own, size, t, unsorted};
 
 mod asked;
 mod names;
@@ -380,8 +380,8 @@ fn dropped(ui: &Ui, files: &RefCell<Files>) {
 }
 
 fn choose(cx: &Cx<'_>, files: Rc<RefCell<Files>>, second: bool) {
-    let kinds = vec![("Fonts".to_owned(), vec!["ttf", "otf", "ttc", "otc", "woff", "woff2"])];
-    let pick = FilePick { saves: false, title: "Choose Font".to_owned(), kinds, name: None };
+    let kinds = vec![(t("Fonts").to_owned(), vec!["ttf", "otf", "ttc", "otc", "woff", "woff2"])];
+    let pick = FilePick { saves: false, title: t("Choose Font").to_owned(), kinds, name: None };
     cx.pick(pick, move |_, path| {
         set(&files, second, path);
         None

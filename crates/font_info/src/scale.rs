@@ -2,7 +2,7 @@
 
 use egui::Ui;
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::{Cx, Part, Room, Value, json, size};
+use glyphcraft_kit::{Cx, Part, Room, Value, json, own, size};
 use glyphcraft_widgets::blocks::{headline_quiet, ringed, warning};
 use glyphcraft_widgets::fields::{Num, trimmed};
 use glyphcraft_widgets::form::row;
@@ -35,13 +35,13 @@ impl Part for Scale {
         let now = f64::from(font.units_per_em);
         let units = self.units.unwrap_or(now);
         row(ui, "Units per Em", |ui| {
-            headline_quiet(ui, &format!("{now} →"));
+            headline_quiet(ui, own(format!("{now} →")));
             let bad = self.units.is_some() && self.new_units().is_none();
             if let Some(units) = ringed(ui, bad, |ui| Num::new("Units per Em", units).live(ui, size::FIELD)) {
                 self.units = Some(units);
             }
             if !bad {
-                headline_quiet(ui, &format!("{} %", trimmed(units.round() / now.max(1.0) * 100.0, 1)));
+                headline_quiet(ui, own(format!("{} %", trimmed(units.round() / now.max(1.0) * 100.0, 1))));
             }
             if units > USUAL_MOST {
                 warning(ui, "Some programs take 3000 at most");

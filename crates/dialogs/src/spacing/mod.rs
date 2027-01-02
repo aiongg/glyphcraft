@@ -13,7 +13,7 @@ pub mod suggest;
 pub mod there;
 pub mod transform;
 
-use glyphcraft_kit::{Cx, RowDef, Ui};
+use glyphcraft_kit::{Cx, RowDef, Ui, told_as};
 use glyphcraft_widgets::blocks::{AllMasters, warning};
 use glyphcraft_widgets::form;
 
@@ -40,6 +40,6 @@ fn masters_row(ui: &mut Ui, cx: &Cx<'_>, top: f32, all: &mut bool, said: &[Strin
             ui.ctx().request_repaint();
         }
     } else if let Some(sign) = sign {
-        form::row(ui, "", |ui| warning(ui, sign));
+        form::row(ui, "", |ui| warning(ui, told_as(sign)));
     }
 }

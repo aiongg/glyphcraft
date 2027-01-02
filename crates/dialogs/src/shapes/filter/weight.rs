@@ -138,7 +138,7 @@ pub fn show(ui: &mut Ui, values: &mut Values, measured: Measured, all: bool, flo
             }
             if let Some(floor) = floor.filter(|floor| value.is_some_and(|value| value <= *floor)) {
                 let minus = if floor < 0.0 { "\u{2212}" } else { "" };
-                warning(ui, &format!("Lowest: {minus}{}", floor.abs()));
+                warning(ui, glyphcraft_kit::fill!("Lowest: {number}", number = format!("{minus}{}", floor.abs())));
             }
             entered
         });

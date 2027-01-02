@@ -8,12 +8,15 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use egui::{Align, Layout, Rect, Sense, UiBuilder, pos2, vec2};
+use egui::{Align, Rect, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_glyphquery::{GroupKind, Property, QueryError, Rule, RuleOp, RuleTree, RuleValue};
 use glyphcraft_kit::controls::{fresh, icon_button, words};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::engine::model::glyphdata::Category;
+use glyphcraft_kit::labels;
+use glyphcraft_kit::tongue::{Label, ours, own, t};
+use glyphcraft_kit::way::{self, Way};
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
 
 use crate::acting::path;
@@ -69,7 +72,7 @@ pub struct Rules {
     fitted: bool,
 }
 
-/// Why the engine refuses a name, a text or a rule.
+/// Why the engine refuses a name, a text or a rule, in English.
 pub fn sentence(error: &QueryError) -> String {
     let words = error.to_string();
     let mut letters = words.chars();
@@ -82,13 +85,17 @@ pub enum Problem {
     None,
     /// A typed condition or a list still has no text.
     Waiting,
+    /// Why the engine refuses them, in English.
     Wrong(String),
 }
 
-/// A value of a rule and how it is shown.
+/// A value of a rule and what it is called.
 #[derive(Clone)]
 struct Choice {
+    /// A tag as the font has it, else a word of the app in English.
     name: String,
+    /// The category that holds it, if any.
+    within: Option<String>,
     value: String,
 }
 
@@ -109,7 +116,7 @@ impl Choices {
             let name = entry.get("label").and_then(Value::as_str)?.to_owned();
             let kind = entry.get("kind").and_then(Value::as_str)?;
             let value = path(entry).strip_prefix(section)?.to_owned();
-            ["category", "subcategory", "case", "script"].contains(&kind).then_some(Choice { name, value })
+            ["category", "subcategory", "case", "script"].contains(&kind).then_some(Choice { name, within: None, value })
         };
         let mut categories: Vec<Choice> = Vec::new();
         let mut scripts = Vec::new();
@@ -119,7 +126,7 @@ impl Choices {
                     for entry in under(section) {
                         let Some(own) = named(&entry, "categories/") else { continue };
                         let children = under(&entry).iter().filter_map(|child| named(child, "categories/")).collect::<Vec<_>>();
-                        let children = children.into_iter().map(|child| Choice { name: format!("{} › {}", own.name, child.name), ..child });
+                        let children = children.into_iter().map(|child| Choice { within: Some(own.name.clone()), ..child });
                         categories.extend(std::iter::once(own.clone()).chain(children));
                     }
                 }
@@ -129,12 +136,12 @@ impl Choices {
         }
         for category in Category::ALL {
             if !categories.iter().any(|choice| choice.value == category.as_str()) {
-                categories.push(Choice { name: category.as_str().to_owned(), value: category.as_str().to_owned() });
+                categories.push(Choice { name: category.as_str().to_owned(), within: None, value: category.as_str().to_owned() });
             }
         }
         let tags: BTreeSet<String> =
             session.font().map(|font| font.glyphs.iter().flat_map(|glyph| glyph.info.tags.iter().cloned()).collect()).unwrap_or_default();
-        Choices { categories, scripts, tags: tags.into_iter().map(|tag| Choice { name: tag.clone(), value: tag }).collect() }
+        Choices { categories, scripts, tags: tags.into_iter().map(|tag| Choice { name: tag.clone(), within: None, value: tag }).collect() }
     }
 
     /// The values of a property that has some; empty for one that is typed.
@@ -203,14 +210,14 @@ impl Rules {
         let matching = self.matching;
         let mut change = form::row(ui, if matching { "Match" } else { "Rules" }, |ui| {
             let room = ui.available_rect_before_wrap();
-            let mut end = ui.new_child(UiBuilder::new().max_rect(room).layout(Layout::right_to_left(Align::Center)));
+            let mut end = ui.new_child(UiBuilder::new().max_rect(room).layout(way::from_end(Align::Center)));
             end.spacing_mut().item_spacing.x = gap::xs();
             let added = adders(&mut end, None, takes_rule, takes_group);
             let rest = end.available_rect_before_wrap();
             if self.lines.lines.is_empty() {
                 words(ui, rest, "Every letter", Look::of(ui).quiet);
             } else {
-                let mut row = ui.new_child(UiBuilder::new().max_rect(rest).layout(Layout::left_to_right(Align::Center)));
+                let mut row = ui.new_child(UiBuilder::new().max_rect(rest).layout(way::from_start(Align::Center)));
                 if matching {
                     let now = JOINS.iter().position(|one| *one == self.lines.join);
                     if let Some(join) = Tabs::new("Match", &["All", "Any", "None"], now).fitted().show(&mut row).and_then(|at| JOINS.get(at)) {
@@ -291,13 +298,14 @@ impl Rules {
                 let (goes, takes_group) = (self.lines.lets_go(at), self.lines.takes_group(Some(at)));
                 let Some(line) = self.lines.lines.get_mut(at) else { continue };
                 let level = line.depth.min(LEVELS);
-                // A line at the left of the rules that are in a group.
+                let way = Way::of(rect);
+                // A line at the start of the rules that are in a group.
                 for level in 0..level {
                     let x = rect.left() + level as f32 * INDENT + INDENT / 2.0;
-                    ui.painter().vline(x, rect.y_range(), egui::Stroke::new(1.0, Look::of(ui).line));
+                    ui.painter().vline(way.x(x), rect.y_range(), egui::Stroke::new(1.0, Look::of(ui).line));
                 }
                 let own = Rect::from_min_max(pos2(rect.left() + level as f32 * INDENT, rect.top()), rect.max);
-                let mut row = ui.new_child(UiBuilder::new().max_rect(own).layout(Layout::right_to_left(Align::Center)).id_salt(line.id));
+                let mut row = ui.new_child(UiBuilder::new().max_rect(way.rect(own)).layout(way::from_end(Align::Center)).id_salt(line.id));
                 row.spacing_mut().item_spacing.x = gap::xs();
                 match &mut line.what {
                     What::Rule(rule) => {
@@ -308,7 +316,7 @@ impl Rules {
                             change = Some(Change::Remove(at));
                         }
                         let room = row.available_rect_before_wrap();
-                        let mut row = row.new_child(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)));
+                        let mut row = row.new_child(UiBuilder::new().max_rect(room).layout(way::from_start(Align::Center)));
                         row.spacing_mut().item_spacing.x = gap::xs();
                         rule_row(&mut row, offered, rule, &choices, widths);
                     }
@@ -320,7 +328,7 @@ impl Rules {
                             change = Some(added);
                         }
                         let room = row.available_rect_before_wrap();
-                        let mut row = row.new_child(UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)));
+                        let mut row = row.new_child(UiBuilder::new().max_rect(room).layout(way::from_start(Align::Center)));
                         join(&mut row, kind);
                     }
                 }
@@ -334,15 +342,14 @@ impl Rules {
 fn join(ui: &mut Ui, kind: &mut GroupKind) {
     ui.spacing_mut().item_spacing.x = gap::s();
     let now = JOINS.iter().position(|one| one == kind).unwrap_or(0);
-    let names = ["All", "Any", "None"].map(str::to_owned);
-    if let Some(join) = menu(ui, "Join", now, &names, JOIN).and_then(|at| JOINS.get(at)) {
+    if let Some(join) = menu(ui, "Join", now, &["All", "Any", "None"], JOIN).and_then(|at| JOINS.get(at)) {
         *kind = *join;
     }
     let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
     words(ui, rect, "of these", Look::of(ui).quiet);
 }
 
-/// The buttons that add to the group at `at`, from the right.
+/// The buttons that add to the group at `at`, from the end.
 fn adders(ui: &mut Ui, at: Option<usize>, rule: bool, group: bool) -> Option<Change> {
     let group = icon_button(ui, "folder", "Add Group", group).then_some(Change::Group(at));
     let rule = icon_button(ui, "plus", "Add Rule", rule).then_some(Change::Rule(at));
@@ -351,7 +358,7 @@ fn adders(ui: &mut Ui, at: Option<usize>, rule: bool, group: bool) -> Option<Cha
 
 fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices, (asks, compare): (f32, f32)) {
     let now = about(offered, rule);
-    let names: Vec<String> = offered.iter().map(|about| about.name.to_owned()).collect();
+    let names: Vec<&'static str> = offered.iter().map(|about| about.name).collect();
     let picked = menu(ui, "Property", now, &names, asks.min(ui.available_width() * 0.45)).filter(|at| *at != now);
     if let Some(About { reads, .. }) = picked.and_then(|at| offered.get(at)) {
         *rule = choices.first(*reads);
@@ -359,8 +366,7 @@ fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices, 
     }
     let Some(About { reads, .. }) = offered.get(now) else { return };
     if let Some(answer) = reads.answer(rule) {
-        let names = ["Yes", "No"].map(str::to_owned);
-        if let Some(at) = menu(ui, "Value", usize::from(!answer), &names, compare) {
+        if let Some(at) = menu(ui, "Value", usize::from(!answer), &["Yes", "No"], compare) {
             *rule = reads.answered(at == 0);
         }
         return;
@@ -368,7 +374,7 @@ fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices, 
     if rule.property == Property::Custom {
         if let RuleValue::Text(text) = &mut rule.value {
             let width = ui.available_width();
-            fields::typing(ui, "Value", text, "name beginswith \"a\"", MOST, None, width);
+            fields::typing(ui, "Value", text, own("name beginswith \"a\""), MOST, None, width);
         }
         return;
     }
@@ -380,7 +386,7 @@ fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices, 
 
 /// The comparison of a rule; gives another one that was chosen.
 fn compares(ui: &mut Ui, now: RuleOp, ops: &[RuleOp], width: f32) -> Option<RuleOp> {
-    let names: Vec<String> = ops.iter().map(|op| op.label().to_owned()).collect();
+    let names: Vec<&'static str> = ops.iter().map(|op| op.label()).collect();
     let at = ops.iter().position(|op| *op == now).unwrap_or(0);
     menu(ui, "Comparison", at, &names, width).and_then(|at| ops.get(at).copied())
 }
@@ -395,7 +401,8 @@ fn value(ui: &mut Ui, rule: &mut Rule, choices: &Choices) {
     let kind = rule.property.value_kind();
     let whole = matches!(rule.op, RuleOp::Is | RuleOp::IsNot);
     let list = takes_list(rule);
-    let given = choices.of(rule.property);
+    let property = rule.property;
+    let given = choices.of(property);
     match &mut rule.value {
         RuleValue::Number(number) if kind == "number" => {
             if let Some(entered) = Num::new("Value", *number).show(ui, width) {
@@ -407,12 +414,12 @@ fn value(ui: &mut Ui, rule: &mut Rule, choices: &Choices) {
                 RuleValue::Number(index) => (index.max(0.0) as usize).saturating_add(1),
                 _ => 0,
             };
-            let row = |name: &str| Row { name: name.to_owned(), ..Row::default() };
-            let names = glyphcraft_kit::labels::names(ui.ctx());
-            let rows: Vec<Row> = std::iter::once("No Color").chain(names.iter().map(String::as_str)).map(row).collect();
+            let names = labels::names(ui.ctx());
+            let names = names.iter().map(|name| labels::shown(name).shown().to_owned());
+            let rows: Vec<Row> = std::iter::once(t("No Color").to_owned()).chain(names).map(|name| Row { name, ..Row::default() }).collect();
             let paint = |painter: &egui::Painter, at: usize, rect: Rect| {
                 if let Some(index) = at.checked_sub(1).and_then(|index| u8::try_from(index).ok()) {
-                    glyphcraft_kit::labels::paint(painter, rect.center(), label_color(ColorLabel::Index(index)));
+                    labels::paint(painter, rect.center(), label_color(ColorLabel::Index(index)));
                 }
             };
             if let Some(at) = choose_label(ui, "Value", now, &rows, width, &paint) {
@@ -420,10 +427,11 @@ fn value(ui: &mut Ui, rule: &mut Rule, choices: &Choices) {
             }
         }
         RuleValue::Text(text) if kind == "case" => {
-            let cases: Vec<Choice> = CASES.iter().map(|(name, value)| Choice { name: (*name).to_owned(), value: (*value).to_owned() }).collect();
-            one_of(ui, text, &cases, width);
+            let case = |(name, value): &(&str, &str)| Choice { name: (*name).to_owned(), within: None, value: (*value).to_owned() };
+            let cases: Vec<Choice> = CASES.iter().map(case).collect();
+            one_of(ui, text, &cases, false, width);
         }
-        RuleValue::Text(text) if kind == "category" || whole && !given.is_empty() => one_of(ui, text, given, width),
+        RuleValue::Text(text) if kind == "category" || whole && !given.is_empty() => one_of(ui, text, given, property == Property::Tags, width),
         RuleValue::Text(text) => {
             let gray = match kind {
                 "glyph" => "Name of a glyph",
@@ -436,11 +444,16 @@ fn value(ui: &mut Ui, rule: &mut Rule, choices: &Choices) {
     }
 }
 
-/// A menu of the values the font has; one it hasn't stays in it while it counts.
-fn one_of(ui: &mut Ui, value: &mut String, choices: &[Choice], width: f32) {
+/// A menu of the values the font has; one it hasn't stays in it while it counts. `tags`: they are names out of the font.
+fn one_of(ui: &mut Ui, value: &mut String, choices: &[Choice], tags: bool, width: f32) {
     let at = choices.iter().position(|choice| choice.value == *value);
-    let own = at.is_none().then(|| value.clone());
-    let names: Vec<String> = choices.iter().map(|choice| choice.name.clone()).chain(own).collect();
+    let other = at.is_none().then(|| own(value.clone()));
+    let named = |choice: &Choice| match &choice.within {
+        _ if tags => own(choice.name.clone()),
+        Some(within) => own(format!("{} › {}", ours(within), ours(&choice.name))),
+        None => ours(choice.name.clone()),
+    };
+    let names: Vec<Label<'_>> = choices.iter().map(named).chain(other).collect();
     if let Some(choice) = menu(ui, "Value", at.unwrap_or(choices.len()), &names, width).and_then(|at| choices.get(at)) {
         choice.value.clone_into(value);
     }

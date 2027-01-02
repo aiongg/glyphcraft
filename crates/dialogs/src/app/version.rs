@@ -191,7 +191,8 @@ impl Part for NewVersion {
             Found::NoReleases => say(&format!("There are no releases yet. You have version {}.", env!("CARGO_PKG_VERSION"))),
             Found::Failed(words) => say(words),
             Found::New(version) => {
-                app_head(ui, &format!("GlyphCraft {}", version.name), &format!("You have {}", env!("CARGO_PKG_VERSION")), size::row(HEAD));
+                let here = glyphcraft_kit::fill!("You have {version}", version = env!("CARGO_PKG_VERSION"));
+                app_head(ui, own(format!("GlyphCraft {}", version.name)), here, size::row(HEAD));
                 ui.add_space(gap::m());
                 note_rows(ui, &version.notes, NOTES);
                 return;

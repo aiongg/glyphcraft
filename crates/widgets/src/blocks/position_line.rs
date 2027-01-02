@@ -1,9 +1,9 @@
 //! A place on an axis, set by dragging: a gray dot for each master, a small line for each other style, and the place
-//! itself as a dot in color with a letter above it.
+//! itself as a dot in color with a letter above it. An axis goes from the left to the right in every language, and so do the arrows.
 
 use egui::{Key, Painter, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::fresh;
-use glyphcraft_kit::{Look, Now, several, size, unsorted};
+use glyphcraft_kit::{Look, Now, own, several, size};
 
 use super::stop;
 
@@ -21,6 +21,7 @@ pub struct Spread<'a> {
 }
 
 pub struct PositionLine<'a> {
+    /// The name of the axis.
     pub name: &'a str,
     pub low: f64,
     pub high: f64,
@@ -40,7 +41,7 @@ impl PositionLine<'_> {
         let at = self.now.one();
         let said = match (at, self.now.several()) {
             (Some(at), _) => format!("{}: {at:.0}", self.name),
-            (None, Some(several)) => several::hint(unsorted(self.name), several, 0, ""),
+            (None, Some(several)) => several::hint(own(self.name), several, 0, ""),
             (None, None) => self.name.to_owned(),
         };
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, &said));

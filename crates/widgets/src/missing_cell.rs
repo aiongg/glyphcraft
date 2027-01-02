@@ -5,7 +5,8 @@ use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::model::glyphdata::han_parts;
 use glyphcraft_kit::faces::stand_in;
-use glyphcraft_kit::{Look, size, unsorted};
+use glyphcraft_kit::tongue::{Label, own};
+use glyphcraft_kit::{Look, size};
 
 use crate::glyph_cell::{GlyphCell, LINE, name_and_codes};
 
@@ -19,7 +20,7 @@ pub struct MissingCell<'a> {
     pub chosen: bool,
     pub current: bool,
     /// The line under the drawing; small cells have none.
-    pub words: Option<&'a str>,
+    pub words: Option<Label<'a>>,
 }
 
 impl MissingCell<'_> {
@@ -51,15 +52,15 @@ impl MissingCell<'_> {
                     stand_in(ui, letter, letter.height() * 0.75, character, pale, self.font);
                 }
                 None => {
-                    words_in(ui, letter, unsorted(self.name), FontId::proportional(size::SMALL), pale, Align2::CENTER_CENTER);
+                    words_in(ui, letter, own(self.name), FontId::proportional(size::SMALL), pale, Align2::CENTER_CENTER);
                 }
             }
         }
-        if let Some(words) = self.words {
+        if let Some(words) = &self.words {
             let line = Rect::from_min_size(below.min + vec2(3.0, 0.0), vec2(below.width() - 6.0, LINE));
             // Paler than under a glyph the font has.
             let color = if self.chosen { look.hold } else { look.quiet.gamma_multiply(0.6) };
-            words_in(ui, line, unsorted(words), FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
+            words_in(ui, line, words, FontId::proportional(size::SMALL), color, Align2::CENTER_CENTER);
         }
         response.on_hover_text(name_and_codes(self.name, self.code_point.into_iter()))
     }

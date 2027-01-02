@@ -2,6 +2,7 @@
 
 use egui::{Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2};
 use glyphcraft_kit::controls::fresh;
+use glyphcraft_kit::tongue::t;
 use glyphcraft_kit::{Look, size};
 
 /// Their words in the engine and their names, row by row.
@@ -22,7 +23,7 @@ const POINT: f32 = 5.0;
 const CHOSEN: f32 = 9.0;
 const APART: f32 = 11.0;
 
-/// The box with its points, `now` the chosen one; gives the one that was clicked.
+/// The box with its points, `now` the chosen one; gives the one that was clicked. Left is the left of the drawing in every language.
 pub fn nine_points(ui: &mut Ui, now: Option<&str>, enabled: bool) -> Option<&'static str> {
     let (square, _) = ui.allocate_exact_size(vec2(NINE, NINE), Sense::hover());
     let look = Look::of(ui);
@@ -33,7 +34,7 @@ pub fn nine_points(ui: &mut Ui, now: Option<&str>, enabled: bool) -> Option<&'st
         let place = Rect::from_center_size(middle, vec2(APART, APART));
         let response = ui.interact(place, ui.scope_id().with(("nine", point)), if enabled { Sense::click() } else { Sense::hover() });
         let on = enabled && now == Some(*point);
-        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, on, *name));
+        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, on, t(name)));
         let colour = match (on, enabled, response.hovered()) {
             (true, ..) => look.hold,
             (_, false, _) => look.edge,
@@ -45,7 +46,7 @@ pub fn nine_points(ui: &mut Ui, now: Option<&str>, enabled: bool) -> Option<&'st
         if response.clicked() && fresh(ui) {
             clicked = Some(*point);
         }
-        response.on_hover_text(*name);
+        response.on_hover_text(t(name));
     }
     clicked
 }

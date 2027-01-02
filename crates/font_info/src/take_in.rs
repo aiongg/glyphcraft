@@ -10,7 +10,7 @@ use egui::{Context, Ui, ViewportId};
 use glyphcraft_kit::dialog::QUESTION;
 use glyphcraft_kit::engine::{BaseSession, Session};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, FilePick, Label, Part, Room, Value, gap, json, plain, sentence, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Label, Part, Room, Value, gap, json, plain, sentence, t, unsorted};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::blocks::{CodeText, Count, Drawn, Kern, PairRow, PairRows, Side, grouped, headline};
@@ -71,7 +71,7 @@ impl TakeIn {
     /// Asks for a file. `drawn` is told to draw again once the code is in: a dialog has a window of its own, which is drawn
     /// anew only when it is asked for.
     pub fn import(&self, cx: &Cx<'_>, hand: &Hand, drawn: (Context, ViewportId)) {
-        let pick = FilePick { saves: false, title: "Import".to_owned(), kinds: vec![(TITLE.to_owned(), ENDINGS.to_vec())], name: None };
+        let pick = FilePick { saves: false, title: t("Import").to_owned(), kinds: vec![(t(TITLE).to_owned(), ENDINGS.to_vec())], name: None };
         let (waits, hand) = (Rc::clone(&self.0), hand.clone());
         cx.pick(pick, move |session, path| {
             begin(session, Source::File(path.to_owned()), &waits, &hand);
@@ -97,8 +97,8 @@ pub fn export(cx: &Cx<'_>, hand: &Hand, kerning: bool) {
     let shown = font.masters.iter().find(|m| Some(m.id.as_str()) == master.as_deref()).map(|m| m.name.as_str()).unwrap_or_default();
     let name = [font.family_name.trim(), shown.trim()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-");
     let name = if name.is_empty() { "Features".to_owned() } else { name.replace(['/', '\\', ':'], "-") };
-    let pick =
-        FilePick { saves: true, title: "Export".to_owned(), kinds: vec![(TITLE.to_owned(), ENDINGS.to_vec())], name: Some(format!("{name}.fea")) };
+    let kinds = vec![(t(TITLE).to_owned(), ENDINGS.to_vec())];
+    let pick = FilePick { saves: true, title: t("Export").to_owned(), kinds, name: Some(format!("{name}.fea")) };
     let hand = hand.clone();
     cx.pick(pick, move |session, path| {
         let mut params = json!({"path": path, "kerning": kerning});

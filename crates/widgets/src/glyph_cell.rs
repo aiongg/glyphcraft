@@ -9,7 +9,8 @@ use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::{ColorLabel, Font, Glyph, Shape as Drawn};
 use glyphcraft_kit::engine::{DocState, same_but_cuts, same_but_last_change};
 use glyphcraft_kit::faces::stand_in;
-use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, labels, size, unsorted};
+use glyphcraft_kit::tongue::{own, t, told};
+use glyphcraft_kit::{Cx, Look, Ui, Value, Way, fill, icons, json, labels, size};
 
 use crate::{Asked, color_letters};
 
@@ -69,7 +70,7 @@ impl Signs {
             note: !glyph.info.note.trim().is_empty(),
             to_review: false,
             code: (!glyph.unicodes.is_empty()).then(String::new),
-            wrong: missing_part(&doc.font, glyph).map(|name| Cow::Owned(format!("The component {name} is missing"))),
+            wrong: missing_part(&doc.font, glyph).map(|name| Cow::Owned(fill!("The component {name} is missing", name).shown().to_owned())),
         }
     }
 
@@ -79,14 +80,14 @@ impl Signs {
         let Some(mark) = mark else { return self };
         let says = |key: &str, word: &str| mark.get(key).and_then(Value::as_str) == Some(word);
         self.mismatch = says("compat", "differs");
-        self.unlike = mark.get("reason").and_then(Value::as_str).map(str::to_owned);
+        self.unlike = mark.get("reason").and_then(Value::as_str).map(told);
         self.to_review = says("review", "toReview");
         if let Some(text) = mark.get("unicode").and_then(|code| code.get("text")).and_then(Value::as_str) {
             self.code = Some(text.to_owned());
         }
         let mut badges = mark.get("badges").and_then(Value::as_array).into_iter().flatten();
         if self.wrong.is_none() && badges.any(|badge| badge.as_str() == Some("outOfSyncMetrics")) {
-            self.wrong = Some(Cow::Borrowed("A sidebearing link is out of date"));
+            self.wrong = Some(Cow::Borrowed(t("A sidebearing link is out of date")));
         }
         self
     }
@@ -185,7 +186,7 @@ pub struct GlyphCell<'a> {
     pub current: bool,
     /// The line of the name; small cells have none.
     pub named: bool,
-    /// Lines under the name.
+    /// Lines under the name, as they show.
     pub more: &'a [String],
     /// The name is left out while a field stands in its place.
     pub nameless: bool,
@@ -259,7 +260,7 @@ impl GlyphCell<'_> {
         for (nth, (words, color)) in lines.enumerate() {
             let line = Rect::from_min_size(below.min + vec2(3.0, LINE * nth as f32), vec2(below.width() - 6.0, LINE));
             if !(self.nameless && self.named && nth == 0) {
-                words_in(ui, line, unsorted(words), small.clone(), color, Align2::CENTER_CENTER);
+                words_in(ui, line, own(words), small.clone(), color, Align2::CENTER_CENTER);
             }
         }
         let said = self.paint_signs(ui, drawing, &look);
@@ -277,6 +278,8 @@ impl GlyphCell<'_> {
     /// Where each sign stands, and what it says under the pointer.
     fn paint_signs(&self, ui: &Ui, drawing: Rect, look: &Look) -> Vec<(Rect, String)> {
         let painter = ui.painter();
+        // The signs turn, the letter and the line through it don't.
+        let way = Way::of(drawing);
         let mut said: Vec<(Rect, String)> = Vec::new();
         let small = |at: Pos2| Rect::from_center_size(at, vec2(10.0, 12.0));
         let signs = &self.signs;
@@ -285,10 +288,10 @@ impl GlyphCell<'_> {
         }
         if signs.mismatch {
             let corner = drawing.right_top();
-            let points = vec![corner + vec2(-11.0, 0.0), corner, corner + vec2(0.0, 11.0)];
+            let points = [corner + vec2(-11.0, 0.0), corner, corner + vec2(0.0, 11.0)].map(|at| way.pos(at)).to_vec();
             painter.add(Shape::convex_polygon(points, look.bad, Stroke::NONE));
-            let why = self.signs.unlike.as_deref().unwrap_or("The masters don\u{2019}t match");
-            said.push((Rect::from_min_max(corner + vec2(-12.0, 0.0), corner + vec2(0.0, 12.0)), why.to_owned()));
+            let why = self.signs.unlike.as_deref().unwrap_or(t("The masters don\u{2019}t match"));
+            said.push((way.rect(Rect::from_min_max(corner + vec2(-12.0, 0.0), corner + vec2(0.0, 12.0))), why.to_owned()));
         }
         if self.named {
             let mut at = drawing.left_top() + vec2(SIGN * 0.5 + 1.0, SIGN * 0.5 + 1.0);
@@ -297,14 +300,14 @@ impl GlyphCell<'_> {
                 if cut.len() < note.len() { format!("{cut}\u{2026}") } else { cut }
             });
             let rows = [
-                (signs.locked.then(|| "Locked".to_owned()), "lock", look.quiet),
+                (signs.locked.then(|| t("Locked").to_owned()), "lock", look.quiet),
                 (note, "tool-note", look.quiet),
                 (signs.wrong.as_ref().map(ToString::to_string), "warning", look.warn),
             ];
             for (words, icon, color) in rows {
                 let Some(words) = words else { continue };
-                icons::paint(painter, at, icon, SIGN, color);
-                said.push((Rect::from_center_size(at, vec2(SIGN + 2.0, SIGN)), words));
+                icons::paint(painter, way.pos(at), icon, SIGN, color);
+                said.push((Rect::from_center_size(way.pos(at), vec2(SIGN + 2.0, SIGN)), words));
                 at.x += SIGN + 2.0;
             }
         }
@@ -312,26 +315,26 @@ impl GlyphCell<'_> {
         if let Some(code) = signs.code.as_deref().filter(|_| self.named && !self.nameless) {
             let at = drawing.left_bottom() + vec2(5.0, -6.0);
             if code.is_empty() {
-                painter.circle_filled(at, 1.5, look.quiet);
-                said.push((small(at), "Has a Unicode value".to_owned()));
+                painter.circle_filled(way.pos(at), 1.5, look.quiet);
+                said.push((small(way.pos(at)), t("Has a Unicode value").to_owned()));
             } else {
-                painter.text(at + vec2(-2.0, 2.0), Align2::LEFT_CENTER, code, FontId::proportional(size::SMALL), look.quiet);
+                painter.text(way.pos(at + vec2(-2.0, 2.0)), way.anchor(Align2::LEFT_CENTER), code, FontId::proportional(size::SMALL), look.quiet);
             }
         }
         let mut at = drawing.right_bottom() + vec2(-5.0, -6.0);
         if signs.changed {
-            painter.circle_filled(at, 3.0, look.hold);
-            said.push((small(at), "Changed since the last save".to_owned()));
+            painter.circle_filled(way.pos(at), 3.0, look.hold);
+            said.push((small(way.pos(at)), t("Changed since the last save").to_owned()));
             at.x -= 10.0;
         }
         if signs.to_review {
-            review_ring(painter, at, look);
-            said.push((small(at), TO_REVIEW.to_owned()));
+            review_ring(painter, way.pos(at), look);
+            said.push((small(way.pos(at)), t(TO_REVIEW).to_owned()));
             at.x -= 10.0;
         }
         // The label of the layer's own color, after the other marks of this corner.
         if let Some(color) = signs.layer_color {
-            labels::paint(painter, at - vec2(1.0, 0.0), label_color(color));
+            labels::paint(painter, way.pos(at - vec2(1.0, 0.0)), label_color(color));
         }
         said
     }

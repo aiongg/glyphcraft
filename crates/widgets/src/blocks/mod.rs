@@ -134,7 +134,9 @@ use glyphcraft_kit::dialog::pass_on;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::faces::{self, stand_in};
 use glyphcraft_kit::letters::{Letters, fill};
-use glyphcraft_kit::{Cx, Look, gap, icons, own, size, unsorted};
+use glyphcraft_kit::tongue::{self, Label, own};
+use glyphcraft_kit::way::{self, Way};
+use glyphcraft_kit::{Cx, Look, gap, icons, size};
 
 use crate::fields::trimmed;
 
@@ -202,44 +204,53 @@ fn number(number: f64) -> String {
     trimmed(number, 1).replace('-', "−")
 }
 
-/// A number, or what it was in gray, an arrow and what it becomes, at the right of `place`.
+/// A number, or what it was in gray, an arrow and what it becomes, at the right of `place`. As all that is made of numbers, it is
+/// written from the left in every language.
 fn before_after(ui: &Ui, place: Rect, was: Option<f64>, then: f64) {
     let look = Look::of(ui);
     let font = FontId::proportional(size::WORDS);
     let then = number(then);
     let was = was.map(number).filter(|was| *was != then);
-    words_in(ui, place, unsorted(&then), font.clone(), look.text, Align2::RIGHT_CENTER);
-    if let Some(was) = was {
-        let rest = place.with_max_x(place.right() - wide(ui, &then, Face::Plain, size::WORDS) - gap::xs());
-        words_in(ui, rest, own(format!("{was} →")), font, look.quiet, Align2::RIGHT_CENTER);
-    }
+    way::as_it_is(|| {
+        words_in(ui, place, own(&then), font.clone(), look.text, Align2::RIGHT_CENTER);
+        if let Some(was) = was {
+            let rest = place.with_max_x(place.right() - wide(ui, &then, Face::Plain, size::WORDS) - gap::xs());
+            words_in(ui, rest, own(format!("{was} →")), font, look.quiet, Align2::RIGHT_CENTER);
+        }
+    });
+}
+
+/// The arrow from what was to what comes of it, for words and pictures that stand one after the other as the window reads.
+fn onward() -> Label<'static> {
+    own(if way::from_right() { "←" } else { "→" })
 }
 
 /// The name of what a dialog is about, and how much of it there is at the end of the line, or ✓ when nothing is missing.
-pub fn headline(ui: &mut Ui, name: &str, count: &Count) {
-    let look = Look::of(ui);
+pub fn headline<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, count: &Count) {
+    let (look, name, words) = (Look::of(ui), name.into(), count.words());
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
+    let way = Way::of(rect);
     let mut right = rect.right();
     if count.is_complete() {
-        icons::paint(ui.painter(), pos2(right - size::ICON / 2.0, rect.center().y), "check", size::ICON, look.quiet);
+        icons::paint(ui.painter(), way.pos(pos2(right - size::ICON / 2.0, rect.center().y)), "check", size::ICON, look.quiet);
         right -= size::ICON;
     } else {
-        let (words, font) = (count.words(), FontId::proportional(size::WORDS));
-        let wide = ui.painter().layout_no_wrap(words.clone(), font.clone(), look.quiet).size().x.ceil();
+        let font = FontId::proportional(size::WORDS);
+        let wide = ui.painter().layout_no_wrap(words.shown().to_owned(), font.clone(), look.quiet).size().x.ceil();
         right -= wide;
-        words_in(ui, rect.with_min_x(right), unsorted(&words), font, look.quiet, Align2::RIGHT_CENTER);
+        words_in(ui, way.rect(rect.with_min_x(right)), &words, font, look.quiet, Align2::RIGHT_CENTER);
     }
-    words_as_in(ui, rect.with_max_x(right - gap::s()), unsorted(name), Face::Bold, size::WORDS, look.text, Align2::LEFT_CENTER);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name} {}", count.words())));
+    words_as_in(ui, way.rect(rect.with_max_x(right - gap::s())), &name, Face::Bold, size::WORDS, look.text, Align2::LEFT_CENTER);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{name} {words}")));
 }
 
 /// A few quiet words, only as wide as they are: a number beside the buttons of a dialog.
-pub fn headline_quiet(ui: &mut Ui, words: &str) {
-    let look = Look::of(ui);
-    let width = wide(ui, words, Face::Plain, size::WORDS);
+pub fn headline_quiet<'l>(ui: &mut Ui, words: impl Into<Label<'l>>) {
+    let (look, words) = (Look::of(ui), words.into());
+    let width = wide(ui, &words, Face::Plain, size::WORDS);
     let (rect, response) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
-    words_in(ui, rect, unsorted(words), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    words_in(ui, rect, &words, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words.shown()));
 }
 
 /// How wide a line of words is.
@@ -247,8 +258,13 @@ fn wide(ui: &Ui, words: &str, face: Face, high: f32) -> f32 {
     ui.painter().layout_no_wrap(words.to_owned(), font_as(ui, face, high), Color32::PLACEHOLDER).size().x.ceil()
 }
 
-/// A number as it is read: `2,179`.
+/// A number as it is read: `2,179` in English, and as the language of the window writes it in any other.
 pub fn grouped(number: u64) -> String {
+    let count = usize::try_from(number).ok();
+    let elsewhere = tongue::with(|tongue| count.filter(|_| !tongue.is_english()).map(|count| tongue.count(count)));
+    if let Some(shown) = elsewhere {
+        return shown;
+    }
     let digits = number.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (at, digit) in digits.chars().enumerate() {
@@ -312,6 +328,7 @@ impl Stop {
 /// A sheet of paper with something on it that scrolls when it is higher than the sheet.
 #[derive(Default)]
 struct Paper<'a> {
+    /// What its ids are made of: English, whatever the language of the window is.
     name: &'a str,
     height: f32,
     /// How high what lies on it is.
@@ -390,7 +407,7 @@ impl Paper<'_> {
     }
 }
 
-/// `count` rows on paper, each `row` high, with `pad` above and under them. Only those that are seen are drawn.
+/// `count` rows on the [`Paper`] `name`, each `row` high, with `pad` above and under them. Only those that are seen are drawn.
 fn rows(ui: &mut Ui, name: &str, height: f32, pad: f32, row: f32, count: usize, mut draw: impl FnMut(&mut Ui, usize, Rect)) {
     let total = count as f32 * row + 2.0 * pad;
     Paper { name, height, total, step: Some(row), ..Paper::default() }.show(ui, |ui, all, seen| {
@@ -409,11 +426,13 @@ fn whole_rows(height: f32, pad: f32, row: f32) -> f32 {
 }
 
 /// The yellow sign of something that is not as it should be; what that is stands under the pointer.
-pub fn warning(ui: &mut Ui, what: &str) {
+pub fn warning<'l>(ui: &mut Ui, what: impl Into<Label<'l>>) {
+    let what = what.into();
     let (rect, _) = ui.allocate_exact_size(vec2(size::ICON, size::control()), Sense::hover());
-    warning_at(ui, rect, ui.scope_id().with(("warning", what)), what);
+    warning_at(ui, rect, ui.scope_id().with(("warning", what.english())), what.shown());
 }
 
+/// The same in `rect`; `what` is in the language of the window already.
 fn warning_at(ui: &Ui, rect: Rect, id: Id, what: &str) {
     icons::paint(ui.painter(), rect.center(), "warning", size::ICON, Look::of(ui).warn);
     let response = ui.interact(rect, id, Sense::HOVER);

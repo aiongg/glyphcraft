@@ -9,7 +9,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::shown_metrics::italic_angle;
 use glyphcraft_kit::engine::model::{self, Master, axes};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Look, Now, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Now, Value, gap, json, own, size, t, unsorted};
 use glyphcraft_widgets::blocks::{MapCell, Spacing, master_map};
 use glyphcraft_widgets::fields::{Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
@@ -210,7 +210,10 @@ impl Masters {
             self.other.open(ui);
         }
         if self.other.is_open() {
-            let choices: Vec<Choice> = self.other_masters.iter().map(|(choice, _)| choice.clone()).collect();
+            let what = t(
+                "It comes with its name, numbers, drawings, heights and kerning. If that font has more glyphs, you can choose which of them come along.",
+            );
+            let choices: Vec<Choice> = self.other_masters.iter().map(|(choice, _)| Choice { what: what.to_owned(), ..choice.clone() }).collect();
             if let Some(key) = self.other.show(ui, "From Other Font", &choices)
                 && let Some((_, offer)) = self.other_masters.iter().find(|(choice, _)| choice.key == key)
             {
@@ -263,8 +266,8 @@ impl Masters {
             for number in &stated {
                 crate::masters::cells(ui, |ui| {
                     let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::control()), Sense::hover());
-                    words(ui, place, unsorted(number.text("name")), Look::of(ui).text);
-                    if let Some(value) = Num::now(number.text("name"), number.now("value")).show(ui, FIELD) {
+                    words(ui, place, own(number.text("name")), Look::of(ui).text);
+                    if let Some(value) = Num::now(own(number.text("name")), number.now("value")).show(ui, FIELD) {
                         hand.run(cx, "font.master.setNumber", json!({"masters": of, "number": number.number("index"), "value": value}));
                     }
                 });
@@ -565,7 +568,7 @@ fn other_masters(cx: &Cx<'_>, hand: &Hand, others: &Others) {
                     key: format!("{at} {}", master.id),
                     name: format!("{title}  {}", doc.font.master_name(master)),
                     also: String::new(),
-                    what: "It comes with its name, numbers, drawings, heights and kerning. If that font has more glyphs, you can choose which of them come along.".to_owned(),
+                    what: String::new(),
                 };
                 found.push((choice, Offer::new(doc, std::slice::from_ref(&master.id), own)));
             }

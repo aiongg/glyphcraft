@@ -4,11 +4,11 @@
 use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_geom::Shape as _;
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, Way, gap, size};
 
-use super::Drawn;
 use super::letter_overlay::{FLOWING, column, em_in};
 use super::side_mark::side_mark;
+use super::{Drawn, onward};
 
 /// The room of the mark of the side.
 const MARK: f32 = size::LABEL / 2.0;
@@ -66,11 +66,12 @@ impl<'a> Joined<'a> {
         let response = area.show(ui, |ui| {
             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), total), Sense::hover());
             let look = Look::of(ui);
+            let way = Way::of(rect);
             if let Some(second) = self.second {
-                side_mark(ui, Rect::from_min_size(rect.min, vec2(MARK, line)), second);
+                side_mark(ui, way.rect(Rect::from_min_size(rect.min, vec2(MARK, line))), second);
             }
             for (item, x, row, wide) in places {
-                let place = Rect::from_min_size(pos2(rect.left() + start + x, rect.top() + row * line), vec2(wide, line));
+                let place = way.rect(Rect::from_min_size(pos2(rect.left() + start + x, rect.top() + row * line), vec2(wide, line)));
                 if !ui.is_rect_visible(place) {
                     continue;
                 }
@@ -82,7 +83,7 @@ impl<'a> Joined<'a> {
                             drawn.letters.paint_middle(ui.painter(), drawn.doc, name, drawn.master, place, em, look.ink);
                         }
                     }
-                    Item::Arrow => words_in(ui, place, "→", FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER),
+                    Item::Arrow => words_in(ui, place, onward(), FontId::proportional(size::TITLE), look.quiet, Align2::CENTER_CENTER),
                 }
             }
             response

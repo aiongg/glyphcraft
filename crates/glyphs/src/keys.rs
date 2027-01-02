@@ -55,7 +55,7 @@ impl Glyphs {
         let page = columns.saturating_mul(self.page_rows.max(1));
         let last = list.len().saturating_sub(1);
         let now = self.place(cx, list);
-        let to = match key {
+        let to = match if table { key } else { glyphcraft_kit::way::key(key) } {
             Key::ArrowLeft => now.map(|at| at.saturating_sub(1)),
             Key::ArrowRight => now.map(|at| at.saturating_add(1)),
             Key::ArrowUp => now.map(|at| if table { at.saturating_sub(1) } else { self.flow.step(at, false) }),

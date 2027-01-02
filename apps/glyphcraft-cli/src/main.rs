@@ -161,6 +161,8 @@ fn dispatch(args: &[String]) -> io::Outcome {
         Some("-h") => print_summary(),
         Some("--help") | None => print_usage(),
         Some("help") => help(tail),
+        // Before the names are completed: no prefix of it stands for it.
+        Some(sub::i18n_tables::NAME) => sub::i18n_tables::run(tail),
         Some(name) => {
             let full = sub::full_name(name, &["help"])?;
             match full.map(|f| (f, sub::find(f))) {

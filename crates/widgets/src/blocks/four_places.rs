@@ -3,7 +3,7 @@
 
 use egui::{Align2, Color32, FontId, Painter, Rect, Sense, Shape, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
-use glyphcraft_kit::{Look, gap, size, unsorted};
+use glyphcraft_kit::{Look, gap, size, t};
 
 const TILE: egui::Vec2 = egui::vec2(88.0, 66.0);
 const NAMES: [&str; 4] = ["Regular", "Bold", "Italic", "Bold Italic"];
@@ -20,6 +20,7 @@ pub fn four_places_wide() -> f32 {
 }
 
 /// `letter` draws the letter of a filled place. Gives the filled place that was clicked.
+/// Bold is at the right of Regular in every language, as on the map of the masters.
 pub fn four_places(ui: &mut Ui, places: [FamilyPlace; 4], letter: &dyn Fn(&Painter, usize, Rect, Color32)) -> Option<usize> {
     let (whole, _) = ui.allocate_exact_size(vec2(four_places_wide(), 2.0 * TILE.y + gap::s()), Sense::hover());
     let look = Look::of(ui);
@@ -28,7 +29,7 @@ pub fn four_places(ui: &mut Ui, places: [FamilyPlace; 4], letter: &dyn Fn(&Paint
         let corner = whole.min + vec2((TILE.x + gap::s()) * (at % 2) as f32, (TILE.y + gap::s()) * (at / 2) as f32);
         let tile = Rect::from_min_size(corner, TILE);
         let response = ui.interact(tile, ui.scope_id().with(("family", at)), if place.filled { Sense::click() } else { Sense::hover() });
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, place.filled, place.chosen, name));
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, place.filled, place.chosen, t(name)));
         if place.filled {
             let ground = if place.chosen { look.edge } else { look.paper };
             ui.painter().rect(tile, size::RADIUS_MENU, ground, look.rule(), egui::StrokeKind::Inside);
@@ -42,7 +43,7 @@ pub fn four_places(ui: &mut Ui, places: [FamilyPlace; 4], letter: &dyn Fn(&Paint
             ui.painter().extend(Shape::dashed_line(&round, egui::Stroke::new(1.0, look.pale), 4.0, 3.0));
         }
         let under = Rect::from_min_max(pos2(tile.left(), tile.bottom() - 20.0), tile.max);
-        words_in(ui, under, unsorted(name), FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
+        words_in(ui, under, name, FontId::proportional(size::WORDS), look.quiet, Align2::CENTER_CENTER);
         if response.clicked() {
             clicked = Some(at);
         }

@@ -10,7 +10,8 @@ use glyphcraft_geom::Several;
 use glyphcraft_kit::field::{self, Holds, INSET};
 use glyphcraft_kit::scrub::{self, Count, Drag};
 use glyphcraft_kit::several;
-use glyphcraft_kit::{Now, Value, gap, size, unsorted};
+use glyphcraft_kit::tongue::{Label, t, told};
+use glyphcraft_kit::{Now, Value, fill, gap, size, way};
 
 use crate::fields::{EXACT, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};
 
@@ -83,7 +84,7 @@ impl Keyed {
         let number = self.now.value.map(|value| trimmed(value, decimals)).unwrap_or_default();
         let link = match &self.now.key {
             Some(key) => key.clone(),
-            None if self.now.derived => "auto".to_owned(),
+            None if self.now.derived => t("auto").to_owned(),
             None => return (number.clone(), number),
         };
         let whole = if number.is_empty() { link.clone() } else { format!("{link} ({number})") };
@@ -108,12 +109,13 @@ impl Keyed {
 
     /// The field. ↑, ↓ and its arrows change a number by 1, with ⇧ by 10, and a drag on the icon by as much as it is long. `of` names the letters it is about: what was typed for them
     /// is given before others are shown.
-    pub fn show(&self, ui: &mut Ui, name: &str, of: &str, enabled: bool, width: f32) -> Option<Entered> {
+    pub fn show<'l>(&self, ui: &mut Ui, name: impl Into<Label<'l>>, of: &str, enabled: bool, width: f32) -> Option<Entered> {
+        let name = name.into();
         let holds = self.mixed || self.now.value.is_some() || self.now.key.is_some() || self.now.derived;
         let (link, exact) = self.shown(EXACT);
         let (_, short) = self.shown(1);
-        let rest = Rest::of(ui, name);
-        let (id, drag) = (ui.scope_id().with((name, "drag")), self.drag(enabled));
+        let rest = Rest::of(ui, name.english());
+        let (id, drag) = (ui.scope_id().with((name.english(), "drag")), self.drag(enabled));
         let steps = self.steps(enabled);
         // Several letters each change by what the arrows count; a drag on the icon sets them all.
         let by_step = self.several && ui.data(|data| data.get_temp::<bool>(id.with("by"))).unwrap_or(false);
@@ -125,19 +127,24 @@ impl Keyed {
         });
         let shown = held.as_ref().unwrap_or(if rest.edited(ui) { &exact } else { &short });
         let tip = match &self.message {
-            Some(message) => format!("{name}: {message}"),
-            None if self.mixed => self.range.map_or_else(|| format!("{name}: {SEVERAL}"), |range| several::hint(unsorted(name), range, EXACT, "")),
-            None if self.now.key.is_some() || self.now.derived || short != exact => format!("{name}: {exact}"),
-            None => name.to_owned(),
+            Some(message) => fill!("{name}: {text}", name, text = told(message)).shown().to_owned(),
+            None if self.mixed => match self.range {
+                Some(range) => several::hint(&name, range, EXACT, ""),
+                None => fill!("{name}: {text}", name, text = Label::from(SEVERAL)).shown().to_owned(),
+            },
+            None if self.now.key.is_some() || self.now.derived || short != exact => {
+                fill!("{name}: {numbers}", name, numbers = exact).shown().to_owned()
+            }
+            None => name.shown().to_owned(),
         };
-        let mut field = TextField::new(name.to_owned(), Bind::given(shown.clone()))
+        let mut field = TextField::new(name.shown().to_owned(), Bind::given(shown.clone()))
             .enabled(enabled && holds)
             .sizing(Sizing::FillWidth)
             .select_on_focus()
             .limit(MOST)
             .edit_target(of)
             .tooltip(tip.clone())
-            .id_salt(name.to_owned());
+            .id_salt(name.english().to_owned());
         field = field.prefix(scrub::ROOM_WORDS.to_owned());
         if (self.waits || self.gray) && !rest.edited(ui) {
             let ink = if self.waits { RangeInk::Warn } else { RangeInk::Muted };
@@ -146,14 +153,14 @@ impl Keyed {
         if self.mixed {
             let room = width - self.icon.map_or(0.0, |_| size::ICON + gap::xs()) - ROOM_WIDE - 2.0 * INSET;
             let range = self.range.map(|range| several::in_field(ui, range, 1, "", room));
-            field = field.placeholder(range.unwrap_or_else(|| SEVERAL_SHORT.to_owned()));
+            field = field.placeholder(range.unwrap_or_else(|| t(SEVERAL_SHORT).to_owned()));
         }
         let (mark, frame, edit) = room(ui, width, size::control(), |ui| {
             let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
             let mark = self.icon.map(|icon| scrub::mark(ui, Some(icon), None, enabled && holds));
             ui.spacing_mut().item_spacing.x = spacing;
             let width = width - mark.map_or(0.0, |mark| mark.width());
-            let frame = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width.max(1.0), size::control()));
+            let frame = egui::Rect::from_min_size(way::next(ui), egui::vec2(width.max(1.0), size::control()));
             (mark, frame, room(ui, width, size::control(), |ui| field.show(ui)))
         });
         rest.keep(ui, &edit.response);

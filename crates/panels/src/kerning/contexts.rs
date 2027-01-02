@@ -7,12 +7,12 @@ use egui::{Align2, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, count, gap, icons, json, own, size, unsorted};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::kerning::pairs::PairTerm;
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
-use glyphcraft_widgets::kern_pairs::{self, pairs_of};
+use glyphcraft_widgets::kern_pairs;
 
 use super::line;
 use super::{Columns, Letters, OWN_KEYS, Shown, number, picture, take_keys};
@@ -348,12 +348,13 @@ impl Contexts {
         ui.horizontal(|ui| {
             let room = (ui.available_width() - size::control() - gap::xs()).max(0.0);
             let (rect, _) = ui.allocate_exact_size(vec2(room, size::control()), Sense::hover());
-            let all = pairs_of(self.rows.len() as u64);
-            let mut count = if seen == self.rows.len() { all } else { format!("{seen} of {all}") };
+            let all = self.rows.len();
+            let mut count =
+                if seen == all { count!(all, "{n} pair", "{n} pairs") } else { count!(all, "{seen} of {n} pair", "{seen} of {n} pairs", seen) };
             if self.unread > 0 {
-                count.push_str(&format!(", {} not readable", self.unread));
+                count = own(format!("{count}, {}", count!(self.unread, "{n} not readable", "{n} not readable")));
             }
-            words(ui, rect.with_min_x(rect.left() + gap::s()), unsorted(&count), Look::of(ui).quiet);
+            words(ui, rect.with_min_x(rect.left() + gap::s()), &count, Look::of(ui).quiet);
             if icon_button(ui, "trash", "Delete", self.chosen.is_some() && self.follows.is_none()) {
                 self.delete(cx, ui.input(|input| input.modifiers.alt));
             }

@@ -2,7 +2,7 @@
 
 use egui::{Align2, FontId, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::letters::BezPath;
-use glyphcraft_kit::{Look, size};
+use glyphcraft_kit::{Label, Look, size};
 
 use super::{drawn_word, drawn_word_width};
 
@@ -38,11 +38,13 @@ pub struct Arranged {
     pub floating: usize,
 }
 
-/// `letters` with the units per em of their font are set on the page; without them they are pale letters of the app.
-pub fn arrangement(ui: &mut Ui, name: &str, arranged: &Arranged, letters: Option<(&[(&BezPath, f64)], u16)>) {
+/// `letters` with the units per em of their font are set on the page; without them they are pale letters of the app. The tools
+/// are at the left in every language.
+pub fn arrangement<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, arranged: &Arranged, letters: Option<(&[(&BezPath, f64)], u16)>) {
+    let name = name.into();
     let look = Look::of(ui);
     let (whole, response) = ui.allocate_exact_size(SIZE, Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, name));
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, name.shown()));
     let painter = ui.painter();
     let line = Stroke::new(1.0, look.split);
     painter.rect_filled(whole, size::RADIUS, look.paper);

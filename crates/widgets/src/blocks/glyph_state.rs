@@ -3,7 +3,7 @@
 
 use egui::{Role, Sense, Ui, WidgetInfo, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Look, gap, icons, size, unsorted};
+use glyphcraft_kit::{Look, Way, gap, icons, own, size, t};
 
 use super::grouped;
 
@@ -26,7 +26,7 @@ impl GlyphState {
         }
     }
 
-    /// Its name, under the pointer and for those who can't see the sign.
+    /// Its name in English. It stands under the pointer and is told to those who can't see the sign.
     pub fn name(self) -> &'static str {
         match self {
             GlyphState::FromComponents => "From components",
@@ -55,15 +55,17 @@ impl GlyphState {
             count.as_ref().map_or(0.0, |count| gap::xs() + ui.painter().layout_no_wrap(count.clone(), font.clone(), look.quiet).size().x.ceil());
         let (rect, response) = ui.allocate_exact_size(vec2(size::ICON + wide, size::control()), Sense::hover());
         let (sign, number) = rect.split_left_right_at_x(rect.left() + size::ICON);
-        icons::paint(ui.painter(), sign.center(), self.icon(), size::ICON, look.quiet);
+        let way = Way::of(rect);
+        icons::paint(ui.painter(), way.rect(sign).center(), self.icon(), size::ICON, look.quiet);
         let name = match &count {
             Some(count) => {
-                words_in(ui, number.with_min_x(number.left() + gap::xs()), unsorted(count), font, look.quiet, egui::Align2::LEFT_CENTER);
-                format!("{}: {count}", self.name())
+                let place = way.rect(number.with_min_x(number.left() + gap::xs()));
+                words_in(ui, place, own(count), font, look.quiet, egui::Align2::LEFT_CENTER);
+                format!("{}: {count}", t(self.name()))
             }
-            None => self.name().to_owned(),
+            None => t(self.name()).to_owned(),
         };
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
-        response.on_hover_text(self.name());
+        response.on_hover_text(t(self.name()));
     }
 }

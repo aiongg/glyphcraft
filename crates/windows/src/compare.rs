@@ -12,7 +12,7 @@ use std::time::Duration;
 use egui::{Rect, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, t};
 
 mod body;
 mod data;
@@ -490,8 +490,8 @@ impl Compare {
     fn choose_file(&self, cx: &Cx<'_>, column: Option<usize>) {
         let pick = FilePick {
             saves: false,
-            title: "Choose File".to_owned(),
-            kinds: vec![("Fonts".to_owned(), vec!["glyphcraft", "glyphs", "glyphspackage", "ufo", "designspace", "sfd", "ttf", "otf"])],
+            title: t("Choose File").to_owned(),
+            kinds: vec![(t("Fonts").to_owned(), vec!["glyphcraft", "glyphs", "glyphspackage", "ufo", "designspace", "sfd", "ttf", "otf"])],
             name: None,
         };
         let (files, picked, words) = (Rc::clone(&self.files), Rc::clone(&self.picked), Rc::clone(&self.words));
@@ -564,8 +564,8 @@ impl Compare {
         let on = self.on;
         let pick = FilePick {
             saves: true,
-            title: "Save Report".to_owned(),
-            kinds: vec![("Report".to_owned(), vec!["html", "md", "txt"])],
+            title: t("Save Report").to_owned(),
+            kinds: vec![(t("Report").to_owned(), vec!["html", "md", "txt"])],
             name: Some("differences.html".to_owned()),
         };
         let words = Rc::clone(&self.words);

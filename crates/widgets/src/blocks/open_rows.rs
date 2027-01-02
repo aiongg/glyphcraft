@@ -1,17 +1,20 @@
 //! Rows that open: a name, a few words at its end, and under the open one its text. One stop for Tab: ↑ and ↓ go through the
 //! rows, Space or Return opens and closes one.
 
-use egui::{Align2, FontId, Key, Label, RichText, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, FontId, Key, RichText, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
-use glyphcraft_kit::{Look, gap, icons, size, unsorted};
+use glyphcraft_kit::{Look, Way, gap, icons, own, size, t};
 
 use super::{edge, stop};
 
 const ROW: f32 = 34.0;
 
 pub struct OpenRow<'a> {
-    pub name: &'a str,
+    /// A text of the app.
+    pub name: &'static str,
+    /// A name or a number.
     pub end: &'a str,
+    /// Texts of others, such as licenses: they show as they are.
     pub text: &'a [String],
 }
 
@@ -50,7 +53,7 @@ pub fn open_rows(ui: &mut Ui, rows: &[OpenRow<'_>], state: &mut Opened, height: 
             for (at, row) in rows.iter().enumerate() {
                 let (rect, response) = ui.allocate_exact_size(vec2(width, size::row(ROW)), Sense::CLICK);
                 let open = state.open == Some(at);
-                response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, open, format!("{}, {}", row.name, row.end)));
+                response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, open, format!("{}, {}", t(row.name), row.end)));
                 if at > 0 {
                     ui.painter().hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, look.line));
                 }
@@ -62,14 +65,15 @@ pub fn open_rows(ui: &mut Ui, rows: &[OpenRow<'_>], state: &mut Opened, height: 
                 if reveal && state.at == at {
                     ui.scroll_to_rect(rect, None);
                 }
+                let way = Way::of(rect);
                 let inner = rect.shrink2(vec2(gap::m(), 0.0));
                 let turn = if open { "chevron-down" } else { "chevron-right" };
-                icons::paint(ui.painter(), pos2(inner.right() - size::ICON / 2.0, inner.center().y), turn, size::ICON, look.quiet);
+                icons::paint(ui.painter(), way.pos(pos2(inner.right() - size::ICON / 2.0, inner.center().y)), turn, size::ICON, look.quiet);
                 let ends = inner.with_max_x(inner.right() - size::ICON - gap::s());
-                words_in(ui, ends, unsorted(row.end), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+                words_in(ui, way.rect(ends), own(row.end), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
                 let end = ui.painter().layout_no_wrap(row.end.to_owned(), FontId::proportional(size::SMALL), look.quiet).size().x;
                 let name = inner.with_max_x(ends.right() - end - gap::m());
-                words_in(ui, name, unsorted(row.name), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+                words_in(ui, way.rect(name), row.name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
                 if response.clicked() {
                     keys.take(ui, false);
                     state.at = at;
@@ -79,7 +83,7 @@ pub fn open_rows(ui: &mut Ui, rows: &[OpenRow<'_>], state: &mut Opened, height: 
                     egui::Frame::new().inner_margin(egui::Margin::symmetric(gap::m() as i8, gap::s() as i8)).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = gap::s();
                         for words in row.text {
-                            ui.add(Label::new(RichText::new(words).size(size::SMALL).color(look.quiet)).wrap());
+                            ui.add(egui::Label::new(RichText::new(words).size(size::SMALL).color(look.quiet)).wrap());
                         }
                     });
                 }

@@ -14,7 +14,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::text_focused;
-use egui::{Align, Color32, FontId, Id, Key, Layout, Rect, Response, Sense, Ui, vec2};
+use egui::{Align, Color32, FontId, Id, Key, Rect, Response, Sense, Ui, vec2};
 use glyphcraft_engine_core::field_text::parse_number;
 use glyphcraft_geom::Several;
 use glyphcraft_kit::controls::{given_by, holds_nothing, wheel_over};
@@ -23,7 +23,8 @@ use glyphcraft_kit::field::{self, Holds, INSET};
 use glyphcraft_kit::scrub::{self, Count, Drag};
 use glyphcraft_kit::several;
 pub use glyphcraft_kit::several::{EXACT, trimmed};
-use glyphcraft_kit::{Cx, Now, gap, icons, size, unsorted};
+use glyphcraft_kit::tongue::{Label, t};
+use glyphcraft_kit::{Cx, Now, fill, gap, icons, size, way};
 
 /// What stands in a field for words whose masters or exports have different ones.
 pub const SEVERAL: &str = "Multiple Values";
@@ -46,9 +47,9 @@ impl Cursor {
     }
 }
 
-/// Room of `width` for a field that fills it.
+/// Room of `width` for a field that fills it, and for what stands before it.
 pub(crate) fn room<R>(ui: &mut Ui, width: f32, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.allocate_ui_with_layout(vec2(width.max(1.0), height), Layout::left_to_right(Align::Min), |ui| {
+    ui.allocate_ui_with_layout(vec2(width.max(1.0), height), way::from_start(Align::Min), |ui| {
         ui.set_width(width.max(1.0));
         add(ui)
     })
@@ -84,16 +85,16 @@ impl Rest {
 
 /// A field for words.
 pub struct Line<'a> {
-    name: &'a str,
+    name: Label<'a>,
     value: Option<&'a str>,
-    gray: Option<&'a str>,
+    gray: Option<Label<'a>>,
     lines: usize,
     most: usize,
     enabled: bool,
     mono: bool,
     cursor: Option<Cursor>,
     of: Option<&'a str>,
-    tip: Option<&'a str>,
+    tip: Option<Label<'a>>,
     icon: Option<&'a str>,
     sign: Option<&'a str>,
     group: bool,
@@ -103,9 +104,9 @@ pub struct Line<'a> {
 
 impl<'a> Line<'a> {
     /// `None` as `value` says that the things it stands for have different ones.
-    pub fn new(name: &'a str, value: Option<&'a str>) -> Line<'a> {
+    pub fn new(name: impl Into<Label<'a>>, value: Option<&'a str>) -> Line<'a> {
         Line {
-            name,
+            name: name.into(),
             value,
             gray: None,
             lines: 1,
@@ -124,8 +125,8 @@ impl<'a> Line<'a> {
     }
 
     /// What counts while the field is empty, shown in gray.
-    pub fn gray(self, gray: &'a str) -> Self {
-        Line { gray: Some(gray), ..self }
+    pub fn gray(self, gray: impl Into<Label<'a>>) -> Self {
+        Line { gray: Some(gray.into()), ..self }
     }
 
     /// Several lines.
@@ -157,8 +158,8 @@ impl<'a> Line<'a> {
     }
 
     /// What the pointer finds out over it.
-    pub fn tip(self, tip: &'a str) -> Self {
-        Line { tip: Some(tip), ..self }
+    pub fn tip(self, tip: impl Into<Label<'a>>) -> Self {
+        Line { tip: Some(tip.into()), ..self }
     }
 
     /// Begins where a field with an icon before it does, in a column with such fields.
@@ -183,7 +184,7 @@ impl<'a> Line<'a> {
 
     /// The name of a kerning group: `@o` in the color of groups, without the sign while it is edited. Empty, it says *Group*.
     pub fn group(self) -> Self {
-        Line { group: true, gray: Some("Group"), ..self }
+        Line { group: true, gray: Some("Group".into()), ..self }
     }
 
     /// The height it takes.
@@ -197,18 +198,18 @@ impl<'a> Line<'a> {
 
     /// [`Line::show`], with what the field answers to the pointer, for a menu on it.
     pub fn shown(self, ui: &mut Ui, width: f32) -> (Option<String>, egui::Response) {
-        let rest = self.group.then(|| Rest::of(ui, self.name));
+        let rest = self.group.then(|| Rest::of(ui, self.name.english()));
         let marked = rest.as_ref().is_some_and(|rest| !rest.edited(ui));
         let shown = |value: &str| if marked && !value.is_empty() { format!("@{value}") } else { value.to_owned() };
         let value = self.value.map_or(Mixed::Mixed, |value| Mixed::Same(shown(value)));
-        let gray = if self.value.is_none() { SEVERAL } else { self.gray.unwrap_or("") };
+        let gray = if self.value.is_none() { t(SEVERAL) } else { self.gray.as_deref().unwrap_or("") };
         let height = self.height();
-        let mut field = TextField::new(self.name.to_owned(), Bind::given(value))
+        let mut field = TextField::new(self.name.shown().to_owned(), Bind::given(value))
             .enabled(self.enabled)
             .sizing(Sizing::FillWidth)
             .limit(self.most)
             .placeholder(gray.to_owned())
-            .id_salt(self.name.to_owned());
+            .id_salt(self.name.english().to_owned());
         if self.lines > 1 {
             field = field.lines(self.lines).max_lines(self.lines);
         }
@@ -218,8 +219,8 @@ impl<'a> Line<'a> {
         if let Some(of) = self.of {
             field = field.edit_target(of);
         }
-        if let Some(tip) = self.tip {
-            field = field.tooltip(tip.to_owned());
+        if let Some(tip) = &self.tip {
+            field = field.tooltip(tip.shown().to_owned());
         }
         if let Some(sign) = self.sign {
             field = field.prefix(sign.to_owned());
@@ -239,7 +240,8 @@ impl<'a> Line<'a> {
                 let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
                 let mark = scrub::mark(ui, self.icon, None, self.enabled);
                 if self.icon.is_some() {
-                    ui.interact(mark, ui.scope_id().with((self.name, "hint")), Sense::hover()).on_hover_text(self.tip.unwrap_or(self.name));
+                    ui.interact(mark, ui.scope_id().with((self.name.english(), "hint")), Sense::hover())
+                        .on_hover_text(self.tip.as_deref().unwrap_or(self.name.shown()));
                 }
                 ui.spacing_mut().item_spacing.x = spacing;
                 room(ui, width - mark.width(), height, |ui| field.show(ui))
@@ -280,8 +282,8 @@ pub(crate) fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
 
 /// A field whose words are read while they are typed, such as what a dialog shows results for. It has the magnifier of a
 /// search, and `gray` stands in it while it is empty. Unlike a search field it leaves Esc to its dialog.
-pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
-    let field = live(name, words, gray, MOST).leading(IconSpec::svg(icons::id("search")));
+pub fn finding<'n, 'g>(ui: &mut Ui, name: impl Into<Label<'n>>, words: &mut String, gray: impl Into<Label<'g>>, cursor: &Cursor, width: f32) {
+    let field = live(&name.into(), words, &gray.into(), MOST).leading(IconSpec::svg(icons::id("search")));
     let out = room(ui, width, size::control(), |ui| field.show(ui));
     holds_nothing(ui, out.response.id);
     grant(ui, cursor, &out.response);
@@ -289,9 +291,10 @@ pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: 
 
 /// A search through a list, with the magnifier and a × while something is typed. Esc empties it first; when it is empty, Esc is
 /// the dialog's.
-pub fn searching(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
-    let field = TextField::search(name.to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(MOST);
-    let field = field.placeholder(gray.to_owned()).id_salt(name.to_owned());
+pub fn searching<'n, 'g>(ui: &mut Ui, name: impl Into<Label<'n>>, words: &mut String, gray: impl Into<Label<'g>>, cursor: &Cursor, width: f32) {
+    let (name, gray) = (name.into(), gray.into());
+    let field = TextField::search(name.shown().to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(MOST);
+    let field = field.placeholder(gray.shown().to_owned()).id_salt(name.english().to_owned());
     let out = room(ui, width, size::control(), |ui| field.show(ui));
     holds_nothing(ui, out.response.id);
     grant(ui, cursor, &out.response);
@@ -299,8 +302,16 @@ pub fn searching(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor
 }
 
 /// The same as [`finding`] without the magnifier and for at most `most` letters. The cursor goes into it if there is a wish for it.
-pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usize, cursor: Option<&Cursor>, width: f32) {
-    let field = live(name, words, gray, most);
+pub fn typing<'n, 'g>(
+    ui: &mut Ui,
+    name: impl Into<Label<'n>>,
+    words: &mut String,
+    gray: impl Into<Label<'g>>,
+    most: usize,
+    cursor: Option<&Cursor>,
+    width: f32,
+) {
+    let field = live(&name.into(), words, &gray.into(), most);
     let out = room(ui, width, size::control(), |ui| field.show(ui));
     if let Some(cursor) = cursor {
         grant(ui, cursor, &out.response);
@@ -310,15 +321,15 @@ pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usi
 }
 
 /// The same for a text of `lines` lines, which scrolls inside when it is longer.
-pub fn page(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usize, lines: usize, width: f32) {
+pub fn page<'n, 'g>(ui: &mut Ui, name: impl Into<Label<'n>>, words: &mut String, gray: impl Into<Label<'g>>, most: usize, lines: usize, width: f32) {
     let lines = lines.max(1);
-    let field = live(name, words, gray, most).lines(lines).max_lines(lines);
+    let field = live(&name.into(), words, &gray.into(), most).lines(lines).max_lines(lines);
     let out = room(ui, width, page_height(lines), |ui| field.show(ui));
     holds_nothing(ui, out.response.id);
 }
 
 /// [`page`] for a text of glyph names, of which those in `wrong` are red.
-pub fn names_page(ui: &mut Ui, name: &str, words: &mut String, lines: usize, most: usize, wrong: HashSet<String>, width: f32) {
+pub fn names_page<'n>(ui: &mut Ui, name: impl Into<Label<'n>>, words: &mut String, lines: usize, most: usize, wrong: HashSet<String>, width: f32) {
     let lines = lines.max(1);
     let ranges = move |text: &str| {
         let mut ranges = Vec::new();
@@ -329,15 +340,23 @@ pub fn names_page(ui: &mut Ui, name: &str, words: &mut String, lines: usize, mos
         }
         ranges
     };
-    let field = live(name, words, "", most).lines(lines).max_lines(lines).color_ranges(ranges);
+    let field = live(&name.into(), words, &"".into(), most).lines(lines).max_lines(lines).color_ranges(ranges);
     let out = room(ui, width, page_height(lines), |ui| field.show(ui));
     holds_nothing(ui, out.response.id);
 }
 
 /// The same as [`typing`] for a text of `lines` lines in which Return stays with the dialog; ⇧Return begins a new line.
-pub fn typing_lines(ui: &mut Ui, name: &str, words: &mut String, gray: &str, lines: usize, cursor: &Cursor, width: f32) {
+pub fn typing_lines<'n, 'g>(
+    ui: &mut Ui,
+    name: impl Into<Label<'n>>,
+    words: &mut String,
+    gray: impl Into<Label<'g>>,
+    lines: usize,
+    cursor: &Cursor,
+    width: f32,
+) {
     let lines = lines.max(1);
-    let field = live(name, words, gray, MOST).lines(lines).max_lines(lines).submits().submit_key(SubmitKey::Enter);
+    let field = live(&name.into(), words, &gray.into(), MOST).lines(lines).max_lines(lines).submits().submit_key(SubmitKey::Enter);
     let out = room(ui, width, page_height(lines), |ui| field.show(ui));
     holds_nothing(ui, out.response.id);
     grant(ui, cursor, &out.response);
@@ -351,8 +370,9 @@ pub fn page_height(lines: usize) -> f32 {
     size::control() + LINE * lines.saturating_sub(1) as f32
 }
 
-fn live<'a>(name: &str, words: &'a mut String, gray: &str, most: usize) -> TextField<'a> {
-    TextField::new(name.to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(most).placeholder(gray.to_owned()).id_salt(name.to_owned())
+fn live<'a>(name: &Label<'_>, words: &'a mut String, gray: &Label<'_>, most: usize) -> TextField<'a> {
+    let field = TextField::new(name.shown().to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(most);
+    field.placeholder(gray.shown().to_owned()).id_salt(name.english().to_owned())
 }
 
 /// Where a number is held to drag it.
@@ -370,7 +390,7 @@ enum Hold {
 /// A field for a number, with two arrows that step it. One with an icon, a sign or another place to hold is dragged there;
 /// over the number there is the text cursor.
 pub struct Num<'a> {
-    name: &'a str,
+    name: Label<'a>,
     value: Mixed<Option<f64>>,
     enabled: bool,
     auto: bool,
@@ -397,11 +417,11 @@ pub struct Num<'a> {
     live: bool,
     signed: bool,
     cursor: Option<Cursor>,
-    tip: Option<&'a str>,
+    tip: Option<Label<'a>>,
     hands_back: bool,
     again: Option<&'a Cell<bool>>,
     words: Option<Words>,
-    range: Option<&'a str>,
+    range: Option<Label<'a>>,
     several: Option<Several>,
 }
 
@@ -409,17 +429,17 @@ pub struct Num<'a> {
 type Words = Arc<dyn Fn(&str) -> Option<f64> + Send + Sync>;
 
 impl<'a> Num<'a> {
-    pub fn new(name: &'a str, value: f64) -> Num<'a> {
+    pub fn new(name: impl Into<Label<'a>>, value: f64) -> Num<'a> {
         Num::with(name, Mixed::Same(Some(value)))
     }
 
     /// `None` says that the things it stands for have different ones.
-    pub fn shared(name: &'a str, value: Option<f64>) -> Num<'a> {
+    pub fn shared(name: impl Into<Label<'a>>, value: Option<f64>) -> Num<'a> {
         Num::with(name, value.map_or(Mixed::Mixed, |value| Mixed::Same(Some(value))))
     }
 
     /// The number all things have that the field stands for, or how far apart theirs are.
-    pub fn now(name: &'a str, now: Now) -> Num<'a> {
+    pub fn now(name: impl Into<Label<'a>>, now: Now) -> Num<'a> {
         match now {
             Now::One(number) => Num::maybe(name, number),
             Now::Several(several) => Num { several: Some(several), ..Num::with(name, Mixed::Mixed) },
@@ -427,13 +447,13 @@ impl<'a> Num<'a> {
     }
 
     /// An empty field that says *Auto*: the app works the number out.
-    pub fn auto(name: &'a str) -> Num<'a> {
+    pub fn auto(name: impl Into<Label<'a>>) -> Num<'a> {
         Num { auto: true, ..Num::with(name, Mixed::Same(None)) }
     }
 
-    fn with(name: &'a str, value: Mixed<Option<f64>>) -> Num<'a> {
+    fn with(name: impl Into<Label<'a>>, value: Mixed<Option<f64>>) -> Num<'a> {
         Num {
-            name,
+            name: name.into(),
             value,
             enabled: true,
             auto: false,
@@ -469,7 +489,7 @@ impl<'a> Num<'a> {
     }
 
     /// `None` leaves the field empty.
-    pub fn maybe(name: &'a str, value: Option<f64>) -> Num<'a> {
+    pub fn maybe(name: impl Into<Label<'a>>, value: Option<f64>) -> Num<'a> {
         Num::with(name, Mixed::Same(value))
     }
 
@@ -549,8 +569,8 @@ impl<'a> Num<'a> {
     }
 
     /// What a field for different numbers shows in gray, such as the least and the largest.
-    pub fn range(self, range: &'a str) -> Self {
-        Num { range: Some(range), ..self }
+    pub fn range(self, range: impl Into<Label<'a>>) -> Self {
+        Num { range: Some(range.into()), ..self }
     }
 
     /// The number comes from elsewhere, and stands in parentheses until one is entered here.
@@ -578,8 +598,8 @@ impl<'a> Num<'a> {
     }
 
     /// What the pointer over the field tells, in place of its name.
-    pub fn tip(self, tip: &'a str) -> Self {
-        Num { tip: Some(tip), ..self }
+    pub fn tip(self, tip: impl Into<Label<'a>>) -> Self {
+        Num { tip: Some(tip.into()), ..self }
     }
 
     /// A click on the icon or the sign sets `clicked`, in place of putting the cursor into the field.
@@ -609,7 +629,7 @@ impl<'a> Num<'a> {
 
     /// What was entered; `Some(None)` when the field was emptied.
     pub fn entered(mut self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
-        let (id, drag, steps) = (Num::id(ui, self.name), self.drag(), self.steps());
+        let (id, drag, steps) = (Num::id(ui, self.name.english()), self.drag(), self.steps());
         let (shown, dragged) = scrub::moved(ui, id, drag.or(steps));
         if shown.is_some() {
             self.value = Mixed::Same(shown);
@@ -623,7 +643,8 @@ impl<'a> Num<'a> {
                 Hold::Unit => self.unit_place(ui, inner),
                 Hold::At(sign) => sign,
             };
-            let clicked = scrub::grip(ui, hold, id, self.tip.unwrap_or(self.name), drag, Some(text).filter(|_| self.again.is_none()));
+            let tip = self.tip.as_deref().unwrap_or(self.name.shown());
+            let clicked = scrub::grip(ui, hold, id, tip, drag, Some(text).filter(|_| self.again.is_none()));
             if let Some(again) = self.again.filter(|_| clicked) {
                 again.set(true);
             }
@@ -634,7 +655,7 @@ impl<'a> Num<'a> {
         dragged.map(Some).or(entered)
     }
 
-    /// Whether the field `name`, shown in this `ui`, is dragged: a part that shows another field for several numbers keeps this one
+    /// Whether the field `name`, in English, shown in this `ui`, is dragged: a part that shows another field for several numbers keeps this one
     /// until the drag is over.
     pub fn dragged(ui: &Ui, name: &str) -> bool {
         scrub::holds(ui, Num::id(ui, name))
@@ -679,6 +700,11 @@ impl<'a> Num<'a> {
         };
         let decimals = self.decimals.unwrap_or(EXACT);
         let number = |value: f64| format!("{}{unit}", trimmed(value, decimals));
+        if way::from_right() {
+            // The number begins at the other end there, after the arrows.
+            let end = field.right().min(self.frame.get().right() - scrub::ARROWS) - INSET;
+            return Rect::from_x_y_ranges((end - wide(unit) - gap::xs() / 2.0).max(field.left())..=end + gap::xs(), field.y_range());
+        }
         let end = match self.value {
             // craft writes the unit right behind the number, from the start of the field.
             Mixed::Same(Some(value)) => field.left().max(self.frame.get().left() + scrub::ARROWS) + INSET + wide(&number(value)),
@@ -711,7 +737,7 @@ impl<'a> Num<'a> {
         // craft may run the body more than once; only one run reads the input.
         let mut entered = None;
         // At a place of its own: in a pop-up, which fits its content, craft would measure the field by its longest number.
-        let field = Field::new(self.name.to_owned()).side(side).id_salt(self.name.to_owned()).enabled(self.enabled);
+        let field = Field::new(self.name.shown().to_owned()).side(side).id_salt(self.name.english().to_owned()).enabled(self.enabled);
         let _ = field.show_at_taking_room(ui, self.frame.get(), |ui, _| {
             entered = self.field(ui).or(entered);
         });
@@ -727,19 +753,20 @@ impl<'a> Num<'a> {
                 let decimals = self.rest.or(self.decimals).unwrap_or(RANGE_DECIMALS);
                 let exact = self.decimals.unwrap_or(EXACT);
                 let room = self.frame.get().width() - 2.0 * INSET;
-                (several::in_field(ui, several, decimals, unit, room), several::hint(unsorted(self.name), several, exact, unit))
+                (several::in_field(ui, several, decimals, unit, room), several::hint(&self.name, several, exact, unit))
             }
             None => {
-                let tip = self.tip.map_or_else(|| format!("{}: {SEVERAL}", self.name), str::to_owned);
-                (self.range.unwrap_or("\u{2014}").to_owned(), tip)
+                let named = || fill!("{name}: {text}", name = self.name, text = Label::from(SEVERAL)).shown().to_owned();
+                let tip = self.tip.as_deref().map_or_else(named, str::to_owned);
+                (self.range.as_deref().unwrap_or("\u{2014}").to_owned(), tip)
             }
         };
-        let mut field = TextField::new(self.name.to_owned(), Bind::given(String::new()))
+        let mut field = TextField::new(self.name.shown().to_owned(), Bind::given(String::new()))
             .enabled(self.enabled)
             .sizing(Sizing::FillWidth)
             .placeholder(range)
             .tooltip(tip)
-            .id_salt(self.name.to_owned());
+            .id_salt(self.name.english().to_owned());
         if let Some(of) = self.of {
             field = field.edit_target(of);
         }
@@ -760,14 +787,14 @@ impl<'a> Num<'a> {
             return self.several(ui);
         }
         let digits = self.digits;
-        let mut field = NumberField::new(self.name.to_owned(), Bind::given(self.value.clone()))
+        let mut field = NumberField::new(self.name.shown().to_owned(), Bind::given(self.value.clone()))
             .enabled(self.enabled)
             .automatic(self.auto)
             .derived(self.follows)
             .sizing(Sizing::FillWidth)
             .label_scrub_only()
-            .id_salt(self.name.to_owned());
-        let rest = Rest::of(ui, self.name);
+            .id_salt(self.name.english().to_owned());
+        let rest = Rest::of(ui, self.name.english());
         let decimals = if self.rest.is_some() && !rest.edited(ui) { self.rest } else { self.decimals.or(self.rest.map(|_| EXACT)) };
         if let Some(decimals) = decimals {
             field = field.display_max_decimals(decimals);
@@ -775,12 +802,13 @@ impl<'a> Num<'a> {
         if let (Some(short), Mixed::Same(Some(value))) = (self.rest, &self.value) {
             let (short, exact) = (trimmed(*value, short), trimmed(*value, EXACT));
             let unit = self.unit.unwrap_or("");
-            field = field.tooltip(if short == exact { self.name.to_owned() } else { format!("{}: {exact}{unit}", self.name) });
+            let whole = || fill!("{name}: {numbers}", name = self.name, numbers = format!("{exact}{unit}")).shown().to_owned();
+            field = field.tooltip(if short == exact { self.name.shown().to_owned() } else { whole() });
         } else if self.rest.is_some() {
-            field = field.tooltip(self.name.to_owned());
+            field = field.tooltip(self.name.shown().to_owned());
         }
-        if let Some(tip) = self.tip {
-            field = field.tooltip(tip.to_owned());
+        if let Some(tip) = &self.tip {
+            field = field.tooltip(tip.shown().to_owned());
         }
         if let Some(read) = &self.words {
             let read = Arc::clone(read);
@@ -843,9 +871,9 @@ pub fn not_zero(cx: &Cx<'_>, name: &str, entered: Option<f64>) -> Option<f64> {
 
 /// A field for words with a menu of the usual ones.
 pub struct Combo<'a> {
-    name: &'a str,
+    name: Label<'a>,
     value: Option<&'a str>,
-    gray: &'a str,
+    gray: Option<Label<'a>>,
     several: Option<Several>,
     usual: &'a [String],
     hands_back: bool,
@@ -853,8 +881,8 @@ pub struct Combo<'a> {
 
 impl<'a> Combo<'a> {
     /// `None` as `value` says that the things it stands for have different ones.
-    pub fn new(name: &'a str, value: Option<&'a str>, usual: &'a [String]) -> Combo<'a> {
-        Combo { name, value, gray: "", several: None, usual, hands_back: false }
+    pub fn new(name: impl Into<Label<'a>>, value: Option<&'a str>, usual: &'a [String]) -> Combo<'a> {
+        Combo { name: name.into(), value, gray: None, several: None, usual, hands_back: false }
     }
 
     /// As [`Num::hands_back`].
@@ -863,8 +891,8 @@ impl<'a> Combo<'a> {
     }
 
     /// What counts while the field is empty, shown in gray.
-    pub fn gray(self, gray: &'a str) -> Self {
-        Combo { gray, ..self }
+    pub fn gray(self, gray: impl Into<Label<'a>>) -> Self {
+        Combo { gray: Some(gray.into()), ..self }
     }
 
     /// How far apart the numbers are, for a field whose words stand for one.
@@ -875,15 +903,15 @@ impl<'a> Combo<'a> {
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<String> {
         let entries: Vec<Entry<String>> = self.usual.iter().map(|words| Entry::new(words.clone(), words.clone())).collect();
         let gray = match (self.value, self.several) {
-            (Some(_), _) => self.gray.to_owned(),
-            (None, None) => SEVERAL.to_owned(),
+            (Some(_), _) => self.gray.as_deref().unwrap_or_default().to_owned(),
+            (None, None) => t(SEVERAL).to_owned(),
             // The button of the menu stands at the end.
             (None, Some(several)) => several::in_field(ui, several, 0, "", width - 2.0 * INSET - size::control()),
         };
-        let field = ComboBox::new(self.name.to_owned(), Bind::given(self.value.unwrap_or_default().to_owned()), &entries)
+        let field = ComboBox::new(self.name.shown().to_owned(), Bind::given(self.value.unwrap_or_default().to_owned()), &entries)
             .placeholder(gray)
             .sizing(Sizing::FillWidth)
-            .id_salt(self.name.to_owned());
+            .id_salt(self.name.english().to_owned());
         let enter = self.hands_back && ui.input(|input| input.key_pressed(Key::Enter));
         let out = room(ui, width, size::control(), |ui| {
             let frame = Rect::from_min_size(ui.max_rect().min, vec2(width.max(1.0), size::control()));

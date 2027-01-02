@@ -14,7 +14,7 @@ use glyphcraft_kit::controls::{check, clip_free, fresh, icon_button, no_cut, pic
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::beside::About;
 use glyphcraft_kit::message::sign_at;
-use glyphcraft_kit::{Cx, Look, Now, Stand, Value, all_unsorted, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Now, Stand, Value, all_unsorted, gap, json, ours, own, size, t, unsorted};
 use glyphcraft_widgets::fields::{Cursor, Line, Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form::{LABEL, note, row, tall_row, warn};
@@ -561,8 +561,8 @@ impl Sheet {
         let mut entered = None;
         let (mut remove, mut speak) = (false, false);
         ui.push_id(field.key(), |ui| {
-            let line = Line::new(label, text.as_deref()).lines(lines).cursor(cursor);
-            tall_row(ui, label, line.height(), |ui| {
+            let line = Line::new(ours(label), text.as_deref()).lines(lines).cursor(cursor);
+            tall_row(ui, ours(label), line.height(), |ui| {
                 let width = ui.available_width() - 2.0 * (size::control() + gap::s());
                 entered = line.show(ui, width);
                 if owner.is_some() {
@@ -597,15 +597,15 @@ impl Sheet {
     /// A row for each further language of the field `more`.
     pub fn language_rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>, more: Row<'_>) {
         for (tag, text) in more.languages().iter().filter(|(tag, _)| *tag != MAIN) {
-            let name = languages::name(tag);
+            let name = ours(languages::name(tag));
             let cursor = self.cursor(&format!("{}/{tag}", more.key()));
             let (mut entered, mut remove) = (None, false);
             ui.push_id((more.key(), *tag), |ui| {
                 row(ui, "", |ui| {
                     let (place, _) = ui.allocate_exact_size(vec2(110.0, size::control()), Sense::hover());
-                    words(ui, place, unsorted(name), Look::of(ui).quiet);
+                    words(ui, place, &name, Look::of(ui).quiet);
                     let width = ui.available_width() - 2.0 * (size::control() + gap::s());
-                    entered = Line::new(name, Some(text)).cursor(cursor).show(ui, width);
+                    entered = Line::new(&name, Some(text)).cursor(cursor).show(ui, width);
                     ui.allocate_exact_size(vec2(size::control(), size::control()), Sense::hover());
                     remove = icon_button(ui, "minus", "Remove this language", true);
                 });
@@ -637,11 +637,11 @@ impl Sheet {
         width: f32,
         lines: usize,
         icon: Option<&str>,
-        gray: Option<&str>,
+        gray: Option<&'static str>,
     ) {
         let speaks = field.editor_kind() == "languages";
         let text = main_text(field);
-        let mut line = Line::new(field.label(), text.as_deref()).lines(lines).cursor(self.cursor(field.key()));
+        let mut line = Line::new(ours(field.label()), text.as_deref()).lines(lines).cursor(self.cursor(field.key()));
         if let Some(icon) = icon {
             line = line.icon(icon);
         }
@@ -726,7 +726,14 @@ impl Sheet {
 
     /// Shows the open search and adds what was taken. `switches` are entries that are settings of the font, by the key of
     /// the setting; the one taken is given back.
-    pub fn finder(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>, switches: &[(&str, &str, &str)]) -> Option<String> {
+    pub fn finder(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Cx<'_>,
+        hand: &Hand,
+        about: &Rc<Value>,
+        switches: &[(&str, &'static str, &'static str)],
+    ) -> Option<String> {
         self.keys(ui, cx, hand, about);
         match self.adding.take()? {
             Adding::Field => {
@@ -746,9 +753,9 @@ impl Sheet {
                 let mut choices = entries::fields(offered.as_deref());
                 choices.extend(switches.iter().map(|(key, name, what)| Choice {
                     key: format!("switch:{key}"),
-                    name: (*name).to_owned(),
-                    also: String::new(),
-                    what: (*what).to_owned(),
+                    name: t(name).to_owned(),
+                    also: (*name).to_owned(),
+                    what: t(what).to_owned(),
                 }));
                 choices.extend(entries::entries(described.as_deref()));
                 if let Some(key) = self.finder.show(ui, "Add an entry", &choices) {
@@ -825,10 +832,10 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
         "number" => {
             let number = shown.and_then(as_number);
             let field = match (shown, entry.now("value")) {
-                (Some(_), _) => Num::new(name, number.unwrap_or(0.0)),
-                (None, now @ Now::Several(_)) => Num::now(name, now),
+                (Some(_), _) => Num::new(own(name), number.unwrap_or(0.0)),
+                (None, now @ Now::Several(_)) => Num::now(own(name), now),
                 // Texts among them are no numbers.
-                (None, Now::One(_)) => Num::shared(name, None),
+                (None, Now::One(_)) => Num::shared(own(name), None),
             };
             field.show(ui, width.min(110.0)).map(|number| set(json!(number))).unwrap_or_default()
         }
@@ -865,7 +872,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
             let mut edits = Vec::new();
             for (key, value) in shown.and_then(Value::as_object).into_iter().flatten() {
                 part(ui, key, |ui, width| {
-                    if let Some(text) = Line::new(key, Some(&plain(value))).show(ui, width) {
+                    if let Some(text) = Line::new(own(key), Some(&plain(value))).show(ui, width) {
                         edits.push(json!({"kind": "value", "entry": key, "value": text}));
                     }
                 });
@@ -876,7 +883,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
             let mut edits = Vec::new();
             for (tag, text) in entry.languages() {
                 part(ui, if tag == MAIN { "All languages" } else { languages::name(tag) }, |ui, width| {
-                    if let Some(text) = Line::new(tag, Some(text)).cursor(cursor.clone().filter(|_| tag == MAIN)).show(ui, width) {
+                    if let Some(text) = Line::new(own(tag), Some(text)).cursor(cursor.clone().filter(|_| tag == MAIN)).show(ui, width) {
                         edits.push(json!({"kind": "value", "language": tag, "value": text}));
                     }
                 });
@@ -888,7 +895,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Ve
                 Value::Array(items) => items.iter().map(plain).collect::<Vec<_>>().join("\n"),
                 other => plain(other),
             });
-            let mut line = Line::new(name, text.as_deref()).lines(lines_of(entry)).cursor(cursor);
+            let mut line = Line::new(own(name), text.as_deref()).lines(lines_of(entry)).cursor(cursor);
             if entry.editor_kind() == "code" {
                 line = line.mono();
             }

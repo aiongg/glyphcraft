@@ -4,10 +4,11 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Align2, FontId, Key, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, FontId, Key, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, fresh, words, words_as_in, words_in};
 use glyphcraft_kit::engine::language_list::folded;
-use glyphcraft_kit::{Look, gap, icons, size, unsorted};
+use glyphcraft_kit::tongue::{self, Label, ours, own, t, told, told_as};
+use glyphcraft_kit::{Look, Way, gap, icons, size};
 
 use super::{Stop, Tabs, edge, grouped, shows, stop};
 use crate::fields::{self, Cursor};
@@ -27,16 +28,17 @@ pub enum Count {
     /// How many there are of how many: `71/77`, or ✓ for all.
     Of(u64, u64),
     Number(u64),
+    /// A text of the app in English; with [`PickList::plain_end`] a name out of a font.
     Words(String),
 }
 
 impl Count {
-    pub fn words(&self) -> String {
+    pub fn words(&self) -> Label<'static> {
         match self {
-            Count::None => String::new(),
-            Count::Of(has, of) => format!("{}/{}", grouped(*has), grouped(*of)),
-            Count::Number(number) => grouped(*number),
-            Count::Words(words) => words.clone(),
+            Count::None => own(""),
+            Count::Of(has, of) => own(format!("{}/{}", grouped(*has), grouped(*of))),
+            Count::Number(number) => own(grouped(*number)),
+            Count::Words(words) => told_as(words),
         }
     }
 
@@ -49,19 +51,20 @@ impl Count {
 #[derive(Clone, Debug, Default)]
 pub struct Entry {
     pub id: String,
+    /// A name out of a font, a time; or a text of the app in English, in a list that is [`PickList::named_by_app`].
     pub name: String,
-    /// What stands after the name, in gray.
+    /// What stands after the name, in gray: of the same kind.
     pub note: String,
     /// What the search looks through, as `folded` gives it; the name when it is empty.
     pub find: String,
     /// The place of its tab.
     pub tab: usize,
-    /// The heading it stands under while nothing is searched for.
+    /// The heading it stands under while nothing is searched for: a text of the app in English.
     pub group: String,
     pub count: Count,
     /// It is there already: ticked in gray, for good.
     pub fixed: bool,
-    /// Why it can't be ticked: it is gray, and this stands under the pointer. Empty when it can.
+    /// Why it can't be ticked, in English: it is gray, and this stands under the pointer. Empty when it can.
     pub lacks: String,
 }
 
@@ -69,6 +72,21 @@ impl Entry {
     /// Whether a person ticks it.
     fn free(&self) -> bool {
         !self.fixed && self.lacks.is_empty()
+    }
+
+    /// Its name as a text of the app, for a list that is [`PickList::named_by_app`]. `Serbian (Latin)` is made of two.
+    pub fn app_name(&self) -> Label<'_> {
+        let whole = ours(&self.name);
+        let parts = self.name.strip_suffix(')').and_then(|name| name.split_once(" (")).filter(|_| whole.shown() == whole.english());
+        parts.map_or(whole, |(name, more)| own(format!("{} ({})", ours(name), ours(more))))
+    }
+
+    /// What stands at its end, where `plain` says that words there are its name.
+    fn end(&self, plain: bool) -> Label<'_> {
+        match &self.count {
+            Count::Words(name) if plain => own(name),
+            count => count.words(),
+        }
     }
 }
 
@@ -116,6 +134,7 @@ pub struct PickList {
     row_ticks: bool,
     by_keys: bool,
     plain_end: bool,
+    app_names: bool,
     /// Only as high as its rows, with this much left under it.
     leaving: Option<f32>,
     tab: usize,
@@ -157,6 +176,7 @@ impl PickList {
             row_ticks: false,
             by_keys: false,
             plain_end: false,
+            app_names: false,
             leaving: None,
             tab: 0,
             find: String::new(),
@@ -196,6 +216,11 @@ impl PickList {
     /// What stands at the end of a row is its name, in the words of the window.
     pub fn plain_end(self) -> PickList {
         PickList { plain_end: true, ..self }
+    }
+
+    /// The names and notes are texts of the app, kept in English, such as the names of languages.
+    pub fn named_by_app(self) -> PickList {
+        PickList { app_names: true, ..self }
     }
 
     /// Takes the keys when it is first shown: for a list that comes after its dialog has opened.
@@ -278,6 +303,10 @@ impl PickList {
         typed
     }
 
+    fn name_of<'e>(&self, entry: &'e Entry) -> Label<'e> {
+        if self.app_names { entry.app_name() } else { own(&entry.name) }
+    }
+
     fn lines(&self) -> Vec<Line<'_>> {
         let find = folded(self.find.trim());
         let mut lines = Vec::new();
@@ -292,11 +321,14 @@ impl PickList {
             }
             return lines;
         }
-        // In each tab the exact name comes first, then those that begin with it.
+        // In each tab the exact name comes first, then those that begin with it. A name is found as it shows too.
+        let translated = self.app_names && !tongue::with(|tongue| tongue.is_english());
         let mut found: Vec<(usize, u8, usize)> = Vec::new();
         for (at, (entry, name)) in self.entries.iter().zip(&self.names).enumerate() {
-            if name.contains(&find) || entry.find.contains(&find) {
-                found.push((entry.tab, glyphcraft_glyphquery::closeness(name, &find), at));
+            let shown = translated.then(|| folded(&entry.app_name())).filter(|shown| shown.contains(&find));
+            if shown.is_some() || name.contains(&find) || entry.find.contains(&find) {
+                let close = |name: &str| glyphcraft_glyphquery::closeness(name, &find);
+                found.push((entry.tab, shown.map_or(close(name), |shown| close(&shown).min(close(name))), at));
             }
         }
         found.sort_unstable();
@@ -361,17 +393,18 @@ impl PickList {
 
         let Fill { beside, picture } = fill;
         let share = size::PICKED / (size::PICKED + size::BESIDE);
+        let way = Way::of(whole);
         let split = match beside {
             Some(_) if self.narrow => whole.left() + size::DATES,
             Some(_) => whole.left() + (whole.width() * share).round(),
             None => whole.right(),
         };
-        let place = Rect::from_min_max(whole.min, pos2(split, whole.bottom())).shrink(gap::xs());
+        let place = way.rect(Rect::from_min_max(whole.min, pos2(split, whole.bottom())).shrink(gap::xs()));
         let mut list = ui.new_child(UiBuilder::new().max_rect(place).id_salt("rows"));
         self.list(&mut list, &keys, row, picture);
         if let Some(beside) = beside {
-            ui.painter().vline(split, whole.y_range(), look.rule());
-            let place = Rect::from_min_max(pos2(split, whole.top()), whole.max).shrink2(vec2(gap::l(), gap::m()));
+            ui.painter().vline(way.x(split), whole.y_range(), look.rule());
+            let place = way.rect(Rect::from_min_max(pos2(split, whole.top()), whole.max).shrink2(vec2(gap::l(), gap::m())));
             let mut inner = ui.new_child(UiBuilder::new().max_rect(place).id_salt("beside"));
             inner.set_clip_rect(place.expand2(vec2(gap::m(), 0.0)).intersect(ui.clip_rect()));
             if let Some(entry) = self.now() {
@@ -393,7 +426,7 @@ impl PickList {
             }
             return;
         }
-        let spoken = self.now().map(|entry| format!("{} {}", entry.name, entry.count.words()));
+        let spoken = self.now().map(|entry| format!("{} {}", self.name_of(entry), entry.end(self.plain_end)));
         ui.interact(Rect::NOTHING, keys.id.with("spoken"), Sense::HOVER)
             .widget_info(|| WidgetInfo::labeled(Role::Label, true, spoken.clone().unwrap_or_default()));
         let places: Vec<usize> = rows.iter().filter_map(|row| *row).collect();
@@ -464,21 +497,23 @@ impl PickList {
             for line in lines.get(seen).unwrap_or_default() {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
                 let inner = rect.shrink2(vec2(gap::s(), 0.0));
+                let way = Way::of(rect);
                 let at = match line {
                     Line::Heading(name) => {
                         let low = inner.with_min_y(inner.top() + gap::xs());
-                        words_as_in(ui, low, unsorted(*name), Face::Bold, size::SMALL, look.quiet, Align2::LEFT_CENTER);
+                        words_as_in(ui, low, told_as(name), Face::Bold, size::SMALL, look.quiet, Align2::LEFT_CENTER);
                         continue;
                     }
                     Line::Row(at) => *at,
                 };
                 let Some(entry) = self.entries.get(at) else { continue };
+                let (named, end) = (self.name_of(entry), entry.end(self.plain_end));
                 let on = entry.fixed || self.ticked.contains(&entry.id);
                 let response = ui.interact(rect, keys.id.with(at), Sense::CLICK);
                 response.widget_info(|| {
                     let role = if self.ticks { Role::CheckBox } else { Role::ListItem };
-                    let said = if entry.count.is_complete() { "complete".to_owned() } else { entry.count.words() };
-                    WidgetInfo::selected(role, entry.free(), on, format!("{} {said}", entry.name))
+                    let said = if entry.count.is_complete() { t("complete") } else { end.shown() };
+                    WidgetInfo::selected(role, entry.free(), on, format!("{named} {said}"))
                 });
                 if self.now == Some(at) && (keys.ring || !self.by_keys) {
                     ui.painter().rect_filled(rect, size::RADIUS, look.chosen);
@@ -487,17 +522,17 @@ impl PickList {
                 }
                 let mut left = inner.left();
                 if self.ticks {
-                    tick(ui, Rect::from_center_size(pos2(left + BOX / 2.0, rect.center().y), vec2(BOX, BOX)), on, !entry.free());
+                    tick(ui, Rect::from_center_size(way.pos(pos2(left + BOX / 2.0, rect.center().y)), vec2(BOX, BOX)), on, !entry.free());
                     left += BOX + gap::s();
-                    if response.clicked() && (self.row_ticks || response.interact_pointer_pos().is_some_and(|pointer| pointer.x < left)) {
+                    if response.clicked() && (self.row_ticks || response.interact_pointer_pos().is_some_and(|pointer| way.x(pointer.x) < left)) {
                         ticked = Some(at);
                     }
                 }
                 if response.clicked() {
                     taken = Some(at);
                 }
-                let right = end(ui, inner, entry, self.plain_end);
-                let place = Rect::from_min_max(pos2(left, rect.top()), pos2((right - gap::s()).max(left), rect.bottom()));
+                let right = at_end(ui, inner, entry, &end, self.plain_end);
+                let place = way.rect(Rect::from_min_max(pos2(left, rect.top()), pos2((right - gap::s()).max(left), rect.bottom())));
                 match &mut picture {
                     Some(picture) => {
                         let mut own = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("picture", at)));
@@ -505,15 +540,12 @@ impl PickList {
                         picture(&mut own, entry);
                     }
                     None => {
-                        let cut = name(ui, place, entry);
+                        let note = if self.app_names { told_as(&entry.note) } else { own(&entry.note) };
+                        let cut = name(ui, place, &named, &note, if entry.lacks.is_empty() { look.text } else { look.pale });
                         if !entry.lacks.is_empty() {
-                            response.on_hover_text(&entry.lacks);
+                            response.on_hover_text(told(&entry.lacks));
                         } else if cut {
-                            response.on_hover_text(if entry.note.is_empty() {
-                                entry.name.clone()
-                            } else {
-                                format!("{}\n{}", entry.name, entry.note)
-                            });
+                            response.on_hover_text(if note.is_empty() { named.shown().to_owned() } else { format!("{named}\n{note}") });
                         }
                     }
                 }
@@ -535,39 +567,40 @@ impl PickList {
     }
 }
 
-/// The name and the note of a row; `true` when they had to be cut. A note in a script the app has no letters for is left out.
-fn name(ui: &Ui, place: Rect, entry: &Entry) -> bool {
+/// The name, in `ink`, and the note of a row; `true` when they had to be cut. A note in a script the app has no letters for is left
+/// out.
+fn name(ui: &Ui, place: Rect, name: &Label<'_>, note: &Label<'_>, ink: Color32) -> bool {
     let look = Look::of(ui);
     let font = FontId::proportional(size::WORDS);
     let wide = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), look.text).size().x;
-    let own = wide(&entry.name);
-    words(ui, place, unsorted(&entry.name), if entry.lacks.is_empty() { look.text } else { look.pale });
-    let rest = place.with_min_x((place.left() + own + gap::s()).min(place.right()));
-    if entry.note.is_empty() || !shows(ui, rest, &entry.note) {
-        return own > place.width();
+    let long = wide(name);
+    words(ui, place, name, ink);
+    let rest = Way::of(place).rect(place.with_min_x((place.left() + long + gap::s()).min(place.right())));
+    if note.is_empty() || !shows(ui, rest, note) {
+        return long > place.width();
     }
     if rest.width() > gap::l() {
-        words(ui, rest, unsorted(&entry.note), look.quiet);
+        words(ui, rest, note, look.quiet);
     }
-    own + gap::s() + wide(&entry.note) > place.width()
+    long + gap::s() + wide(note) > place.width()
 }
 
-/// What stands at the end of a row; gives where it begins.
-fn end(ui: &Ui, inner: Rect, entry: &Entry, plain: bool) -> f32 {
+/// What stands at the end of a row; gives where it begins, counted from the left.
+fn at_end(ui: &Ui, inner: Rect, entry: &Entry, words: &Label<'_>, plain: bool) -> f32 {
     let look = Look::of(ui);
+    let way = Way::of(inner);
     if entry.count.is_complete() {
         let sign = Rect::from_min_max(pos2(inner.right() - size::ICON, inner.top()), inner.max);
-        icons::paint(ui.painter(), sign.center(), "check", size::ICON, look.quiet);
+        icons::paint(ui.painter(), way.pos(sign.center()), "check", size::ICON, look.quiet);
         return sign.left();
     }
-    let words = entry.count.words();
     if words.is_empty() {
         return inner.right();
     }
     let (font, ink) = if plain { (FontId::proportional(size::WORDS), look.text) } else { (FontId::proportional(size::SMALL), look.quiet) };
-    let wide = ui.painter().layout_no_wrap(words.clone(), font.clone(), ink).size().x.ceil().min(inner.width() * 0.5);
+    let wide = ui.painter().layout_no_wrap(words.shown().to_owned(), font.clone(), ink).size().x.ceil().min(inner.width() * 0.5);
     let place = inner.with_min_x(inner.right() - wide);
-    words_in(ui, place, unsorted(&words), font, ink, Align2::RIGHT_CENTER);
+    words_in(ui, way.rect(place), words, font, ink, Align2::RIGHT_CENTER);
     place.left()
 }
 
@@ -585,13 +618,14 @@ pub(super) fn tick(ui: &Ui, place: Rect, on: bool, fixed: bool) {
 }
 
 /// The head of what stands beside a list: a name, and a line about it.
-pub fn head(ui: &mut Ui, name: &str, note: &str) {
+pub fn head<'l, 'm>(ui: &mut Ui, name: impl Into<Label<'l>>, note: impl Into<Label<'m>>) {
+    let name = name.into();
     ui.spacing_mut().item_spacing.y = 0.0;
     let look = Look::of(ui);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::control()), Sense::hover());
-    words_as_in(ui, rect, unsorted(name), Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
-    response.on_hover_text(name);
+    words_as_in(ui, rect, &name, Face::Bold, size::TITLE, look.text, Align2::LEFT_CENTER);
+    response.on_hover_text(name.shown());
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::ICON), Sense::hover());
-    words(ui, rect, unsorted(note), look.quiet);
+    words(ui, rect, note, look.quiet);
     ui.add_space(gap::m());
 }

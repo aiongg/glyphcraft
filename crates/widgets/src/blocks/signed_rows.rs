@@ -1,8 +1,10 @@
 //! Rows of a sign and a few words on paper: what a file doesn't have, or only in part. More words go on in the next line.
 
-use egui::{Align2, FontId, Galley, Rect, Sense, WidgetInfo, pos2, vec2};
+use egui::text::LayoutJob;
+use egui::{Align, Align2, FontId, Galley, Rect, Sense, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Look, Ui, gap, icons, size, unsorted};
+use glyphcraft_kit::tongue::{own, t, told};
+use glyphcraft_kit::{Look, Ui, Way, gap, icons, size, way};
 use std::sync::Arc;
 
 use super::Paper;
@@ -19,11 +21,12 @@ pub enum Has {
 }
 
 impl Has {
+    /// The sign, and what it says in the language of the window.
     fn icon(self) -> (&'static str, &'static str) {
         match self {
-            Has::No => ("gone", "Missing"),
-            Has::Partly => ("partly", "Partly"),
-            Has::All => ("check", "Complete"),
+            Has::No => ("gone", t("Missing")),
+            Has::Partly => ("partly", t("Partly")),
+            Has::All => ("check", t("Complete")),
         }
     }
 }
@@ -31,8 +34,9 @@ impl Has {
 #[derive(Clone, Debug, Default)]
 pub struct SignedRow {
     pub has: Has,
+    /// A text of the app in English.
     pub words: String,
-    /// In gray at the end of the row, such as an example.
+    /// In gray at the end of the row, such as an example or a number. It shows as it is.
     pub note: String,
 }
 
@@ -41,8 +45,8 @@ pub fn signed_rows(ui: &mut Ui, rows: &[SignedRow], height: f32) {
     signed_rows_told(ui, rows, &[], height);
 }
 
-/// The same, with what the pointer finds out over each row.
-pub fn signed_rows_told(ui: &mut Ui, rows: &[SignedRow], told: &[String], height: f32) {
+/// The same, with what the pointer finds out over each row, in English.
+pub fn signed_rows_told(ui: &mut Ui, rows: &[SignedRow], tips: &[String], height: f32) {
     let look = Look::of(ui);
     let font = FontId::proportional(size::WORDS);
     let before = gap::m() + size::ICON + gap::m();
@@ -52,7 +56,9 @@ pub fn signed_rows_told(ui: &mut Ui, rows: &[SignedRow], told: &[String], height
         .map(|row| {
             let note = ui.painter().layout_no_wrap(row.note.clone(), font.clone(), look.quiet).size().x.ceil().min(width * 0.5);
             let wide = if row.note.is_empty() { width } else { width - note - gap::m() };
-            let words = ui.painter().layout(row.words.clone(), font.clone(), look.text, wide.max(1.0));
+            let mut job = LayoutJob::simple(told(&row.words), font.clone(), look.text, wide.max(1.0));
+            job.halign = if way::from_right() { Align::Max } else { Align::Min };
+            let words = ui.fonts_mut(|fonts| fonts.layout_job(job));
             ((words.size().y + 2.0 * gap::s()).max(size::glyph_row()), note, words)
         })
         .collect();
@@ -67,18 +73,21 @@ pub fn signed_rows_told(ui: &mut Ui, rows: &[SignedRow], told: &[String], height
             if !shown {
                 continue;
             }
+            let way = Way::of(place);
             let (icon, said) = row.has.icon();
             let first = place.top() + size::glyph_row() / 2.0;
-            icons::paint(ui.painter(), pos2(place.left() + gap::m() + size::ICON / 2.0, first), icon, size::ICON, look.quiet);
-            ui.painter().galley(pos2(place.left() + before, place.center().y - words.size().y / 2.0), Arc::clone(words), look.text);
+            icons::paint(ui.painter(), way.pos(pos2(place.left() + gap::m() + size::ICON / 2.0, first)), icon, size::ICON, look.quiet);
+            // The lines hang on the side they begin at.
+            let start = way.pos(pos2(place.left() + before, place.center().y - words.size().y / 2.0));
+            ui.painter().galley(start, Arc::clone(words), look.text);
             if !row.note.is_empty() {
                 let end = Rect::from_min_max(pos2(place.right() - gap::m() - note, place.top()), pos2(place.right() - gap::m(), place.bottom()));
-                words_in(ui, end, unsorted(&row.note), font.clone(), look.quiet, Align2::RIGHT_CENTER);
+                words_in(ui, way.rect(end), own(&row.note), font.clone(), look.quiet, Align2::RIGHT_CENTER);
             }
             let read = ui.interact(place, ui.scope_id().with(("signed row", at)), Sense::hover());
-            read.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("{said}: {} {}", row.words, row.note)));
-            if let Some(told) = told.get(at).filter(|told| !told.is_empty()) {
-                read.on_hover_text(told);
+            read.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, format!("{said}: {} {}", told(&row.words), row.note)));
+            if let Some(tip) = tips.get(at).filter(|tip| !tip.is_empty()) {
+                read.on_hover_text(told(tip));
             }
         }
     });

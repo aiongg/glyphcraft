@@ -2,7 +2,7 @@
 
 use egui::{FontId, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words_in};
-use glyphcraft_kit::{Look, gap, icons, size, unsorted};
+use glyphcraft_kit::{Look, Way, gap, icons, own, size};
 
 use super::{Drawn, glyph, lines_seen, rows, wide};
 
@@ -42,32 +42,34 @@ impl<'a> BuiltFrom<'a> {
     }
 }
 
+/// Counted from the left of `rect`.
 fn row(ui: &Ui, at: usize, rect: Rect, one: &Built, before: Option<Drawn<'_>>, after: Option<Drawn<'_>>, alone: bool) {
     let look = Look::of(ui);
+    let way = Way::of(rect);
     let id = ui.scope_id().with(("built", at));
     let width = |drawn: Option<Drawn<'_>>, name: &str| {
         drawn.map_or(0.0, |drawn| drawn.letters.drawn_width(drawn.doc, name, drawn.master, size::LETTER_ASKED))
     };
     // The arrows of several stand under each other.
     let least = if alone { size::ICON } else { size::LETTER_CELL };
-    let own = Rect::from_min_size(rect.min, vec2(width(before, &one.name).max(least), rect.height()));
+    let whole = Rect::from_min_size(rect.min, vec2(width(before, &one.name).max(least), rect.height()));
     match before.filter(|before| before.has(&one.name)) {
         Some(drawn) => {
-            drawn.letters.paint_middle(ui.painter(), drawn.doc, &one.name, drawn.master, own, size::LETTER_ASKED, look.ink);
+            drawn.letters.paint_middle(ui.painter(), drawn.doc, &one.name, drawn.master, way.rect(whole), size::LETTER_ASKED, look.ink);
         }
         None => {
-            glyph(ui, own, before, &one.name, &one.character.map(String::from).unwrap_or_default(), look.ink);
+            glyph(ui, way.rect(whole), before, &one.name, &one.character.map(String::from).unwrap_or_default(), look.ink);
         }
     }
     let said = if one.parts.is_empty() { one.name.clone() } else { format!("{}: {}", one.name, one.parts.join(" + ")) };
-    let response = ui.interact(own, id, Sense::HOVER);
+    let response = ui.interact(way.rect(whole), id, Sense::HOVER);
     response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, &said));
     response.on_hover_text(&one.name);
     if one.parts.is_empty() {
         return;
     }
-    let mut left = own.right() + gap::l();
-    icons::paint(ui.painter(), pos2(left + size::ICON / 2.0, rect.center().y), "becomes", size::ICON, look.quiet);
+    let mut left = whole.right() + gap::l();
+    icons::paint(ui.painter(), way.pos(pos2(left + size::ICON / 2.0, rect.center().y)), "becomes", size::ICON, look.quiet);
     left += size::ICON + gap::l();
     for (nth, part) in one.parts.iter().enumerate() {
         let drawing = after.filter(|after| after.has(part));
@@ -79,21 +81,22 @@ fn row(ui: &Ui, at: usize, rect: Rect, one: &Built, before: Option<Drawn<'_>>, a
         if place.right() > rect.right() {
             words_in(
                 ui,
-                rect.with_min_x(left.min(rect.right() - gap::l())),
+                way.rect(rect.with_min_x(left.min(rect.right() - gap::l()))),
                 "…",
                 FontId::proportional(size::WORDS),
                 look.quiet,
                 egui::Align2::LEFT_CENTER,
             );
-            ui.interact(rect.with_min_x(left), id.with(nth), Sense::HOVER).on_hover_text(&said);
+            ui.interact(way.rect(rect.with_min_x(left)), id.with(nth), Sense::HOVER).on_hover_text(&said);
             return;
         }
+        left = place.right() + gap::s();
+        let place = way.rect(place);
         ui.painter().rect_stroke(place, size::RADIUS, Stroke::new(1.0, look.quiet), StrokeKind::Inside);
         match drawing {
             Some(drawn) => drawn.letters.paint_middle(ui.painter(), drawn.doc, part, drawn.master, place, size::LETTER_ASKED, look.ink),
-            None => words_in(ui, place.shrink(gap::xs()), unsorted(part), FontId::proportional(size::SMALL), look.text, egui::Align2::CENTER_CENTER),
+            None => words_in(ui, place.shrink(gap::xs()), own(part), FontId::proportional(size::SMALL), look.text, egui::Align2::CENTER_CENTER),
         }
         ui.interact(place, id.with(nth), Sense::HOVER).on_hover_text(part);
-        left = place.right() + gap::s();
     }
 }

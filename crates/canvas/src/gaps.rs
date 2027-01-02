@@ -10,7 +10,7 @@ use glyphcraft_kit::controls::{Face, font_as};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::link::with_linked_metrics;
 use glyphcraft_kit::state::{Camera, Mode, Tab};
-use glyphcraft_kit::{Caret, Cx, Place, TWO_MASTERS, TabId, gap, icons, json, scrub, size, spell};
+use glyphcraft_kit::{Caret, Cx, Label, Place, TWO_MASTERS, TabId, fill, gap, icons, json, scrub, size, spell};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Lock, Locks, Side as OfKerning, locked_pair, locks};
 use glyphcraft_spacing::{Field, Scope, derives_metrics_with, effective_key, glyph_metric, in_sync_with, outline_sidebearings};
 use glyphcraft_widgets::fields::{Cursor, Num, trimmed};
@@ -68,7 +68,7 @@ struct Cell {
     link: Option<String>,
     value: Option<f64>,
     hold: Hold,
-    name: String,
+    name: Label<'static>,
     /// The letter whose side it is.
     of: Option<Place>,
     /// The kerning field was emptied: the pair or the context to delete.
@@ -285,6 +285,15 @@ fn name_of(field: Field) -> &'static str {
     }
 }
 
+fn of_several(field: Field) -> &'static str {
+    match field {
+        Field::Left => "Left Sides of the Selected Letters",
+        Field::Top => "Top Sides of the Selected Letters",
+        Field::Bottom => "Bottom Sides of the Selected Letters",
+        _ => "Right Sides of the Selected Letters",
+    }
+}
+
 fn side_cell(page: &Page<'_>, doc: &DocState, letter: &Letter, part: Part) -> Option<Cell> {
     let field = facing(letter, part == Part::Before);
     // The features put another glyph at that edge.
@@ -308,7 +317,7 @@ fn side_cell(page: &Page<'_>, doc: &DocState, letter: &Letter, part: Part) -> Op
         link,
         value: Some(if field == start { left } else { right }),
         hold,
-        name: format!("{} of {}", name_of(field), letter.glyph),
+        name: fill!("{side} of {glyph}", side = Label::from(name_of(field)), glyph = letter.glyph),
         of: Some(letter.at),
         empties: None,
     })
@@ -326,7 +335,7 @@ fn kerning_cell(page: &Page<'_>, tab: &Tab, (before, after): (&Letter, &Letter),
         link: None,
         value: None,
         hold: Hold::Off(TWO_MASTERS),
-        name: format!("Kerning of {} {}", before.glyph, after.glyph),
+        name: fill!("Kerning of {before} {after}", before = before.glyph, after = after.glyph),
         of: None,
         empties: None,
     };
@@ -575,7 +584,7 @@ impl Gaps {
             let is_held = held.is_some_and(|(part, ..)| part == cell.part);
             let free = matches!(cell.hold, Hold::Free(_));
             let response = ui.interact(place, id.with(cell.part), Sense::click_and_drag());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, free, &cell.name));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, free, cell.name.shown()));
             let resize = if pill.beside.is_some() { CursorIcon::ResizeVertical } else { CursorIcon::ResizeHorizontal };
             let response = response.on_hover_cursor(if free { resize } else { CursorIcon::Default });
             let response = match &cell.hold {
@@ -761,7 +770,7 @@ impl Gaps {
         let room = Rect::from_min_size(pos2(place.left() + INSET + ICON + gap::xs(), place.top()), vec2(FIELD, HIGH));
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("gap number"));
         let name = cell.name.clone();
-        let field = Num::maybe(&name, cell.value).plain().rest(1).of(&name).cursor(Some(typing.cursor.clone())).hands_back();
+        let field = Num::maybe(&name, cell.value).plain().rest(1).of(name.english()).cursor(Some(typing.cursor.clone())).hands_back();
         let entered = field.entered(&mut inner, FIELD);
         let focused = ui.ctx().memory(|memory| memory.focused());
         if typing.cursor.granted() && typing.field.is_none() {
@@ -977,7 +986,7 @@ fn selected(page: &Page<'_>, doc: &DocState, tab: &Tab) -> Vec<Pill> {
             link: None,
             value: None,
             hold: Hold::Free(Target::Several(several)),
-            name: format!("{}s of the Selected Letters", name_of(field)),
+            name: of_several(field).into(),
             of: None,
             empties: None,
         })

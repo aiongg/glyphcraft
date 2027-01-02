@@ -80,7 +80,7 @@ pub fn square(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, first: &Master)
         hand.run(cx, "font.info.editRow", json!({"scope": "master", "targets": of, "row": {"kind": "param", "key": key}, "edit": edit}));
     };
     let free = |key: &str| stated(font, first, key) <= 1;
-    let field = |ui: &mut Ui, name: &str, key: &str, value: f64, unit: Option<&str>| {
+    let field = |ui: &mut Ui, name: &'static str, key: &str, value: f64, unit: Option<&str>| {
         let field = Num::shared(name, Some(value)).enabled(free(key));
         let field = match unit {
             Some(unit) => field.unit(unit),

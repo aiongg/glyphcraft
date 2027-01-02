@@ -9,7 +9,7 @@ use craft::ui::popover::Popover;
 use egui::{Pos2, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, check, icon_button, pick, words};
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, all_unsorted, gap, json, ours, own, size, unsorted};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::{Line, Num, SEVERAL};
 
@@ -254,12 +254,12 @@ fn table(ui: &mut Ui, editor: &Value) -> Option<Value> {
                         "number" => {
                             let (place, _) = ui.allocate_exact_size(vec2(64.0, size::control()), Sense::hover());
                             words(ui, place, unsorted(label), Look::of(ui).quiet);
-                            Num::new(label, now.parse().unwrap_or(0.0)).show(ui, NUMBER).map(|number| json!(number.round() as i64))
+                            Num::new(ours(label), now.parse().unwrap_or(0.0)).show(ui, NUMBER).map(|number| json!(number.round() as i64))
                         }
                         _ => {
                             let narrow = column.get("narrow").and_then(Value::as_bool) == Some(true);
                             let width = if narrow { NARROW } else { (ui.available_width() - size::control() - gap::s()).max(80.0) };
-                            Line::new(label, Some(&now)).gray(label).show(ui, width).map(|text| json!(text))
+                            Line::new(ours(label), Some(&now)).gray(ours(label)).show(ui, width).map(|text| json!(text))
                         }
                     };
                     if let (Some(new), Some(row)) = (new, row.as_object_mut()) {
@@ -306,7 +306,7 @@ fn place(ui: &mut Ui, font: &Font, shown: Option<&Value>) -> Option<Change> {
     for axis in font.axes.iter() {
         let number = now.iter().find(|(name, _)| *name == axis.name).map(|(_, number)| *number);
         line(ui, axis.id, &axis.name, |ui| {
-            if let Some(new) = Num::maybe(&axis.name, number).entered(ui, NUMBER) {
+            if let Some(new) = Num::maybe(own(&axis.name), number).entered(ui, NUMBER) {
                 let others = font.axes.iter().filter_map(|other| {
                     let number = if other.id == axis.id { new } else { now.iter().find(|(name, _)| *name == other.name).map(|(_, number)| *number) };
                     Some(json!({"Axis": other.name, "Location": number?}))

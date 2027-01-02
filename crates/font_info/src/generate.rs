@@ -6,7 +6,7 @@ use std::rc::Rc;
 use egui::Ui;
 use glyphcraft_kit::dialog::rows_apart;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Label, Part, Room, Value, json, plain, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Value, json, plain, size, t};
 use glyphcraft_widgets::blocks::{Count, Drawn, Entry, Fill, GlyphStrip, PickList, Rows, Sample, Sign, headline, headline_quiet, sample};
 use glyphcraft_widgets::{Asked, sample_word};
 
@@ -60,7 +60,7 @@ fn signs(font: &Font, names: &[&str]) -> Vec<Sign> {
     let sign = |name: &&str| {
         let letter = font.glyph(name).and_then(|glyph| glyph.unicodes.first()).and_then(|code| char::from_u32(*code));
         let letter = letter.filter(|letter| !letter.is_control() && !letter.is_whitespace()).map(String::from).unwrap_or_default();
-        Sign { letter, name: (*name).to_owned(), there: true, note: "Masters don’t match".to_owned(), bad: true }
+        Sign { letter, name: (*name).to_owned(), there: true, note: t("Masters don’t match").to_owned(), bad: true }
     };
     names.iter().map(sign).collect()
 }

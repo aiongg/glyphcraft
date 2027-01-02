@@ -18,7 +18,7 @@ use glyphcraft_kit::engine::model::{Features as Entries, Font, Snippet};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
 use glyphcraft_kit::scrub::row_drag_given_up;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, gap, icons, json, size, unsorted};
+use glyphcraft_kit::{Cx, Label, Look, Part, Room, Value, gap, icons, json, ours, size, t, unsorted};
 use glyphcraft_widgets::blocks::{CodeText, RuleExamples, Tabs};
 use glyphcraft_widgets::code_place::{CodePlace, RuleAsked, show_rule};
 use glyphcraft_widgets::fields::{Cursor, Line};
@@ -959,9 +959,9 @@ impl Features {
             .filter(|known| !all.features.iter().any(|entry| entry.name == known.tag))
             .map(|known| Choice {
                 key: known.tag.to_owned(),
-                name: format!("{}  {}", known.tag, known.name),
+                name: format!("{}  {}", known.tag, ours(known.name)),
                 also: known.name.to_owned(),
-                what: if can(known.tag) { "The app writes its rules from the names of the glyphs." } else { "You write its code." }.to_owned(),
+                what: if can(known.tag) { t("The app writes its rules from the names of the glyphs.") } else { t("You write its code.") }.to_owned(),
             })
             .collect();
         // Those the font has glyphs for come first.
@@ -969,7 +969,7 @@ impl Features {
         let own = self.adding.query().trim();
         let is_tag = own.len() == 4 && own.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
         if is_tag && registry::lookup(own).is_none() && !all.features.iter().any(|entry| entry.name == own) {
-            let what = "A feature of your own. You write its code.".to_owned();
+            let what = t("A feature of your own. You write its code.").to_owned();
             choices.push(Choice { key: own.to_owned(), name: own.to_owned(), also: String::new(), what });
         }
         if let Some(tag) = self.adding.show(ui, "Add Feature", &choices) {

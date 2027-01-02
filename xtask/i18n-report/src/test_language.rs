@@ -1,7 +1,7 @@
 //! A catalog in a language nobody speaks: every text accented, about a third longer and in brackets. What shows without
 //! brackets in the window is not translatable yet, and a message without them has no template.
 
-use craft::i18n::{Direction, catalog::escape, direction, plural_forms};
+use craft_i18n::{Direction, catalog::escape, direction, plural_forms};
 
 use super::Entry;
 use super::sources::Context;
@@ -106,7 +106,7 @@ mod tests {
         ];
         for code in ["ja", "de", "ar"] {
             let text = catalog(&entries, code);
-            let (rows, problems) = craft::i18n::catalog::parse(&text, plural_forms(code));
+            let (rows, problems) = craft_i18n::catalog::parse(&text, plural_forms(code));
             assert_eq!((rows.len(), problems), (entries.len() + 1, Vec::new()), "{code}");
         }
     }

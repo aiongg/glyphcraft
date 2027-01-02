@@ -11,6 +11,7 @@ use egui::{Color32, Context, Id, Painter, Pos2};
 
 use crate::icons;
 use crate::look::size;
+use crate::tongue::{Label, ours, own};
 
 /// The names of the twelve labels, in the order of their numbers.
 pub type Names = Arc<[String; 12]>;
@@ -25,6 +26,11 @@ pub fn set(ctx: &Context, names: [String; 12]) {
 pub fn names(ctx: &Context) -> Names {
     let kept = ctx.data(|data| data.get_temp::<Names>(Id::unique(KEPT)));
     kept.unwrap_or_else(|| Arc::new(glyphcraft_engine::settings::COLOR_LABELS.map(str::to_owned)))
+}
+
+/// A name out of [`names`] as it shows: the color's own in the language of the window, a person's as it was typed.
+pub fn shown(name: &str) -> Label<'_> {
+    if glyphcraft_engine::settings::COLOR_LABELS.contains(&name) { ours(name) } else { own(name) }
 }
 
 /// The circle of a label in `colour`, for craft's menus and lists.

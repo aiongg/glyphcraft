@@ -69,7 +69,9 @@ impl Glyphs {
                 let selected = self.cursor.as_deref().filter(|name| cx.stand.picked.contains(*name)).and_then(|name| list.place(name));
                 let in_sight = selected.filter(|place| top(*place) + old.cell.y > 0.0 && top(*place) < page.height());
                 let (place, height) = match (pointer, in_sight) {
-                    (Some(pointer), _) => (at(pointer.x - page.left(), pointer.y - page.top()), pointer.y - page.top()),
+                    (Some(pointer), _) => {
+                        (at(glyphcraft_kit::way::Way::of(page).x(pointer.x) - page.left(), pointer.y - page.top()), pointer.y - page.top())
+                    }
                     (None, Some(place)) => (place, top(place) + old.cell.y / 2.0),
                     (None, None) => (at(page.width() / 2.0, page.height() / 2.0), page.height() / 2.0),
                 };

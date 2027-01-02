@@ -8,7 +8,7 @@ use glyphcraft_kit::controls::{check, icon_button};
 use glyphcraft_kit::engine::model::nib::{self, Kind};
 use glyphcraft_kit::engine::model::node_width::{self, Pen};
 use glyphcraft_kit::engine::model::{Dimension, Family, Layer, Path, Shape, ShapeAttrs, width_points};
-use glyphcraft_kit::{Cx, Now, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Now, Ui, Value, gap, json, size, way};
 use glyphcraft_tools::node_facts::between_lines;
 use glyphcraft_widgets::blocks::{Tabs, line as rule};
 use glyphcraft_widgets::fields::Num;
@@ -230,7 +230,7 @@ fn shape(ui: &mut Ui, paths: &[&Path], whole: bool, set: &dyn Fn(&'static str, V
     plain_row(ui, size::control(), |ui| {
         let now = position.one().and_then(|now| SHARES.iter().position(|share| (share - now).abs() < 0.5));
         let tabs = Tabs::new("Position", &POSITIONS, now).icons(&POSITION_ICONS).each(SEGMENT);
-        if let Some(share) = tabs.show(ui).and_then(|at| SHARES.get(at)) {
+        if let Some(share) = way::as_it_is(|| tabs.show(ui)).and_then(|at| SHARES.get(at)) {
             set("path.setStroke", json!({"position": share}));
         }
         if let Some(new) = Num::now("Position", position).decimals(0).unit("%").by_unit().between(-100.0, 100.0).tip("Position").show(ui, NUMBER) {
@@ -313,7 +313,7 @@ pub(super) fn sides(ui: &mut Ui, now: [Now; 2]) -> Option<(&'static str, f64)> {
 }
 
 /// A field for a size: empty without one.
-fn field(name: &str, now: Now) -> Num<'_> {
+fn field(name: &'static str, now: Now) -> Num<'static> {
     Num::now(name, now).between(0.0, f64::MAX).tip(name)
 }
 

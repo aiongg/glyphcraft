@@ -6,7 +6,7 @@ use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::engine::features::variant_names::{self, Field, MAX_FORMS};
 use glyphcraft_kit::engine::model::Snippet;
 use glyphcraft_kit::menu::{menu_button, menu_row};
-use glyphcraft_kit::{Value, gap, json, size};
+use glyphcraft_kit::{Label, Value, fill, gap, json, ours, own, size};
 use glyphcraft_widgets::fields::{Cursor, Line};
 use glyphcraft_widgets::finder::Finder;
 use glyphcraft_widgets::form::row;
@@ -48,7 +48,7 @@ impl Names {
         let mut run = None;
         if is_set(&key.name) {
             let all: Vec<(&str, &str)> = entry.labels.iter().map(|label| (label.language.as_str(), label.value.as_str())).collect();
-            self.text(ui, key, What::Set, "Name", &all, &mut run);
+            self.text(ui, key, What::Set, &"Name".into(), &all, &mut run);
         } else if variant_names::is_variant(&key.name) {
             self.variant(ui, key, &entry.code, &mut run);
         } else {
@@ -63,11 +63,11 @@ impl Names {
         let (_, sample, forms) = self.open.clone().unwrap_or_else(|| (key.clone(), false, 0));
         let names = variant_names::read(code);
         let forms = forms.max(names.forms.len());
-        let mut fields = vec![(Field::Name, "Name".to_owned())];
+        let mut fields: Vec<(Field, Label<'static>)> = vec![(Field::Name, "Name".into())];
         if sample || !names.sample.is_empty() {
-            fields.push((Field::Sample, "Sample Text".to_owned()));
+            fields.push((Field::Sample, "Sample Text".into()));
         }
-        fields.extend((0..forms).map(|form| (Field::Form(form), format!("Form {}", form + 1))));
+        fields.extend((0..forms).map(|form| (Field::Form(form), fill!("Form {number}", number = form + 1))));
         for (field, label) in &fields {
             let all: Vec<(&str, &str)> = names.of(*field).iter().map(|name| (name.language.as_str(), name.text.as_str())).collect();
             self.text(ui, key, What::Variant(*field), label, &all, run);
@@ -90,12 +90,12 @@ impl Names {
     }
 
     /// One text: a row for all languages, and a row for each language of its own.
-    fn text(&mut self, ui: &mut Ui, key: &Key, what: What, label: &str, all: &[(&str, &str)], run: &mut Option<Run>) {
+    fn text(&mut self, ui: &mut Ui, key: &Key, what: What, label: &Label<'_>, all: &[(&str, &str)], run: &mut Option<Run>) {
         let main = all.iter().find(|(tag, _)| *tag == MAIN).map(|(_, text)| *text).unwrap_or_default();
         self.cursor.take_if(|(_, cursor)| cursor.granted());
         let cursor = self.cursor.as_ref().filter(|(field, _)| what == What::Variant(*field)).map(|(_, cursor)| cursor.clone());
         let mut speak = false;
-        ui.push_id(label, |ui| {
+        ui.push_id(label.english(), |ui| {
             row(ui, label, |ui| {
                 let width = ui.available_width() - size::control() - gap::s();
                 if let Some(text) = Line::new(label, Some(main)).cursor(cursor).show(ui, width).filter(|text| text != main) {
@@ -105,11 +105,11 @@ impl Names {
             });
         });
         for (tag, text) in all.iter().filter(|(tag, _)| *tag != MAIN) {
-            let language = languages::name(tag);
-            ui.push_id((label, *tag), |ui| {
-                row(ui, &format!("    {language}"), |ui| {
+            let language = ours(languages::name(tag));
+            ui.push_id((label.english(), *tag), |ui| {
+                row(ui, own(format!("    {language}")), |ui| {
                     let width = ui.available_width() - size::control() - gap::s();
-                    let typed = Line::new(language, Some(text)).show(ui, width).filter(|typed| !typed.trim().is_empty());
+                    let typed = Line::new(&language, Some(text)).show(ui, width).filter(|typed| !typed.trim().is_empty());
                     if let Some(typed) = typed {
                         *run = set(key, what, tag, typed.trim());
                     }

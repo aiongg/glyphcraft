@@ -6,7 +6,7 @@ use glyphcraft_kit::controls::{check_box, icon_control, words};
 use glyphcraft_kit::engine::model::axes;
 use glyphcraft_kit::letters::fill;
 use glyphcraft_kit::message::sign_at;
-use glyphcraft_kit::{Cx, Look, Value, gap, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Value, gap, json, own, size, t, unsorted};
 use glyphcraft_widgets::blocks::FindHere;
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::finder::Choice;
@@ -147,8 +147,17 @@ impl Parameters {
     }
 
     #[expect(clippy::too_many_arguments, reason = "the answer and the group")]
-    fn group(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, name: &str, members: &[(&str, &str, f64)], entries: &[Row<'_>]) {
-        let rows: Vec<(&str, Row<'_>)> = members
+    fn group(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Cx<'_>,
+        hand: &Hand,
+        answer: &Answer,
+        name: &'static str,
+        members: &[(&str, &'static str, f64)],
+        entries: &[Row<'_>],
+    ) {
+        let rows: Vec<(&'static str, Row<'_>)> = members
             .iter()
             .filter_map(|(key, word, _)| entries.iter().find(|row| row.key() == *key && row.occurrence() == 0).map(|row| (*word, *row)))
             .collect();
@@ -169,7 +178,7 @@ impl Parameters {
                         let (place, _) = ui.allocate_exact_size(vec2(wide, size::control()), Sense::hover());
                         words(ui, place, unsorted(*word), Look::of(ui).text);
                     }
-                    let field = format!("{name} {word}");
+                    let field = own(format!("{} {}", t(name), t(word)));
                     if let Some(number) = Num::new(&field, row.value().and_then(as_number).unwrap_or(0.0))
                         .tip(&field)
                         .show(ui, if rows.len() > 2 { SMALL_NUMBER } else { NUMBER })
@@ -209,14 +218,19 @@ impl Parameters {
         for &(name, members) in GROUPS {
             if members.iter().any(|(key, ..)| !entries.iter().any(|row| row.key() == *key)) {
                 let also: Vec<&str> = members.iter().map(|(key, ..)| *key).collect();
-                choices.push(Choice { key: format!("group:{name}"), name: name.to_owned(), also: also.join(" "), what: group_says(name).to_owned() });
+                choices.push(Choice {
+                    key: format!("group:{name}"),
+                    name: t(name).to_owned(),
+                    also: format!("{name} {}", also.join(" ")),
+                    what: t(group_says(name)).to_owned(),
+                });
             }
         }
         choices.extend(SWITCHES.iter().filter(|(key, ..)| !on(key)).map(|(key, name, what)| Choice {
             key: format!("switch:{key}"),
-            name: (*name).to_owned(),
-            also: String::new(),
-            what: (*what).to_owned(),
+            name: t(name).to_owned(),
+            also: (*name).to_owned(),
+            what: t(what).to_owned(),
         }));
         choices.extend(
             entries::entries(described.as_deref())
@@ -297,7 +311,7 @@ fn virtual_master(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, edits: &mut Vec<Valu
     ui.horizontal_wrapped(|ui| {
         for axis in font.axes.iter() {
             ui.label(egui::RichText::new(&axis.name).size(size::WORDS).color(Look::of(ui).text));
-            if let Some(new) = Num::maybe(&axis.name, number_of(&axis.name)).entered(ui, NUMBER) {
+            if let Some(new) = Num::maybe(own(&axis.name), number_of(&axis.name)).entered(ui, NUMBER) {
                 let places = font.axes.iter().filter_map(|other| {
                     let number = if other.id == axis.id { new } else { number_of(&other.name) };
                     Some(json!({"Axis": other.name, "Location": number?}))

@@ -3,7 +3,9 @@
 
 use egui::{Align2, Color32, Key, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, font_as, fresh, pick, words, words_as_in};
-use glyphcraft_kit::{Look, all_unsorted, gap, icons, size, unsorted};
+use glyphcraft_kit::tongue::{Label, own};
+use glyphcraft_kit::way::{self, Way};
+use glyphcraft_kit::{Look, gap, icons, size};
 
 use super::{Drawn, advance, edge, letter_at, stop, wide};
 
@@ -11,13 +13,13 @@ use super::{Drawn, advance, edge, letter_at, stop, wide};
 const TRACK: f32 = 2.0;
 
 /// [`Tabs`] that share `width`; gives the place of the one picked.
-pub fn segments(ui: &mut Ui, name: &str, now: usize, choices: &[&str], width: f32) -> Option<usize> {
+pub fn segments<'l>(ui: &mut Ui, name: impl Into<Label<'l>>, now: usize, choices: &[impl Clone + Into<Label<'l>>], width: f32) -> Option<usize> {
     ui.allocate_ui(vec2(width, size::control()), |ui| Tabs::new(name, choices, now).show(ui)).inner
 }
 
 pub struct Tabs<'a> {
-    name: &'a str,
-    names: &'a [&'a str],
+    name: Label<'a>,
+    names: Vec<Label<'a>>,
     now: Option<usize>,
     fitted: bool,
     menu: bool,
@@ -33,11 +35,12 @@ pub struct Tabs<'a> {
 pub type Segment<'a> = dyn Fn(&Ui, usize, Rect, Color32) + 'a;
 
 impl<'a> Tabs<'a> {
-    /// `name` says what they choose, to those who can't see them. They share the width there is.
-    pub fn new(name: &'a str, names: &'a [&'a str], now: impl Into<Option<usize>>) -> Tabs<'a> {
+    /// `name` says what they choose, to those who can't see them. They share the width there is. Sides of a letter keep their order
+    /// in every language: those are shown in [`way::as_it_is`].
+    pub fn new(name: impl Into<Label<'a>>, names: &[impl Clone + Into<Label<'a>>], now: impl Into<Option<usize>>) -> Tabs<'a> {
         Tabs {
-            name,
-            names,
+            name: name.into(),
+            names: names.iter().map(|name| name.clone().into()).collect(),
             now: now.into(),
             fitted: false,
             menu: false,
@@ -107,7 +110,8 @@ impl<'a> Tabs<'a> {
         let bold = font_as(ui, Face::Bold, size::WORDS);
         let mut widths: Vec<f32> = Vec::with_capacity(count);
         if self.fitted {
-            let word = |name: &&str| ui.painter().layout_no_wrap((*name).to_owned(), bold.clone(), look.text).size().x.ceil() + 2.0 * gap::m();
+            let word =
+                |name: &Label<'_>| ui.painter().layout_no_wrap(name.shown().to_owned(), bold.clone(), look.text).size().x.ceil() + 2.0 * gap::m();
             match self.pictured() {
                 true => widths.resize(count, self.each.unwrap_or(size::ICON + 2.0 * gap::s())),
                 false => widths.extend(self.names.iter().enumerate().map(|(at, name)| match self.letters_of(at) {
@@ -118,24 +122,24 @@ impl<'a> Tabs<'a> {
         }
         let width = if self.fitted { widths.iter().sum::<f32>() + 2.0 * TRACK } else { ui.available_width() };
         if self.menu && width > ui.available_width() {
-            let names: Vec<String> = self.names.iter().map(|name| (*name).to_owned()).collect();
-            return pick(ui, unsorted(self.name), self.now.unwrap_or(0), &all_unsorted(&names), size::STATE).filter(|at| self.now != Some(*at));
+            return pick(ui, self.name, self.now.unwrap_or(0), &self.names, size::STATE).filter(|at| self.now != Some(*at));
         }
         let (track, _) = ui.allocate_exact_size(vec2(width, size::control()), Sense::hover());
         if !self.fitted {
             widths.resize(count, (track.width() - 2.0 * TRACK) / count as f32);
         }
-        let keys = stop(ui, ui.scope_id().with(("tabs", self.name)), track);
+        let keys = stop(ui, ui.scope_id().with(("tabs", self.name.english())), track);
         ui.painter().rect_filled(track, size::RADIUS, look.band);
         let (mut taken, mut own) = (None, None);
+        let way = Way::of(track);
         let mut left = track.left() + TRACK;
         for (at, (name, width)) in self.names.iter().zip(widths).enumerate() {
-            let place = Rect::from_min_max(pos2(left, track.top() + TRACK), pos2(left + width, track.bottom() - TRACK));
+            let place = way.rect(Rect::from_min_max(pos2(left, track.top() + TRACK), pos2(left + width, track.bottom() - TRACK)));
             left += width;
             let on = self.now == Some(at);
             let off = self.off.contains(&at);
             let tab = ui.interact(place, keys.id.with(at), if off { Sense::HOVER } else { Sense::CLICK });
-            tab.widget_info(|| WidgetInfo::selected(Role::Tab, !off, on, *name));
+            tab.widget_info(|| WidgetInfo::selected(Role::Tab, !off, on, name.shown()));
             if on {
                 ui.painter().rect(place, size::RADIUS - TRACK, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
             }
@@ -155,9 +159,9 @@ impl<'a> Tabs<'a> {
             } else if let Some((drawn, letters)) = self.letters_of(at) {
                 set(ui, Some(place.shrink2(vec2(gap::m(), 0.0))), drawn, letters, ink);
             } else {
-                words_as_in(ui, place, unsorted(*name), if on { Face::Bold } else { Face::Plain }, size::WORDS, ink, Align2::CENTER_CENTER);
+                words_as_in(ui, place, name, if on { Face::Bold } else { Face::Plain }, size::WORDS, ink, Align2::CENTER_CENTER);
             }
-            let tab = if self.pictured() || self.letters_of(at).is_some() { tab.on_hover_text(*name) } else { tab };
+            let tab = if self.pictured() || self.letters_of(at).is_some() { tab.on_hover_text(name.shown()) } else { tab };
             if tab.clicked() {
                 own = own.or((self.derived && on).then_some(at));
                 taken = Some(at);
@@ -167,7 +171,8 @@ impl<'a> Tabs<'a> {
             edge(ui, track, true);
         }
         if keys.has && fresh(ui) {
-            let (back, on) = ui.input(|input| (input.key_pressed(Key::ArrowLeft), input.key_pressed(Key::ArrowRight)));
+            let (back, on) = (way::key(Key::ArrowLeft), way::key(Key::ArrowRight));
+            let (back, on) = ui.input(|input| (input.key_pressed(back), input.key_pressed(on)));
             let free = |at: &usize| !self.off.contains(at);
             taken = match self.now {
                 Some(now) if on => (now.saturating_add(1)..self.names.len()).find(free),
@@ -196,7 +201,7 @@ fn set(ui: &Ui, place: Option<Rect>, drawn: Drawn<'_>, letters: &[&str], ink: Co
             x += width as f32 * part;
         } else {
             if let Some(place) = place {
-                words(ui, place.with_min_x(place.left() + x), unsorted(*letter), Look::of(ui).pale);
+                way::as_it_is(|| words(ui, place.with_min_x(place.left() + x), own(*letter), Look::of(ui).pale));
             }
             x += wide(ui, letter, Face::Plain, size::WORDS);
         }

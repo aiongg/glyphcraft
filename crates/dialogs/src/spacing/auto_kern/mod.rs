@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use glyphcraft_kit::engine::cmd::autokern_default_round;
-use glyphcraft_kit::{Cx, Label, Part, Room, Slow, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Slow, Ui, Value, gap, json, own, size, told_as};
 use glyphcraft_widgets::blocks::{Drawn, PairRows, Tabs, Turned, grouped, ringed, warning};
 use glyphcraft_widgets::fields::{self, Cursor, Num};
 use glyphcraft_widgets::{Beside, acting, form, kern_pairs};
@@ -146,14 +146,14 @@ impl AutoKern {
                 ui.ctx().request_repaint();
             }
             if !said.is_empty() {
-                warning(ui, said);
+                warning(ui, told_as(said));
             }
         });
         if source == TEXT {
             let gray = text_of_tab(cx);
             form::row(ui, "", |ui| {
                 let width = ui.available_width();
-                fields::typing(ui, "Text", &mut self.text, &gray, MOST_LETTERS, Some(&self.cursor), width);
+                fields::typing(ui, "Text", &mut self.text, own(&gray), MOST_LETTERS, Some(&self.cursor), width);
             });
         }
         masters_row(ui, cx, top, &mut self.every_master, &[]);

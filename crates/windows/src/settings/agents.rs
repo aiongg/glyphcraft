@@ -6,7 +6,7 @@ use std::path::Path;
 use egui::{CornerRadius, RichText, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::agents::{self, Change, Closed, Shown};
 use glyphcraft_kit::controls::{button, check, pick, words};
-use glyphcraft_kit::{Cx, Look, all_unsorted, gap, icons, size, unsorted};
+use glyphcraft_kit::{Cx, Look, all_unsorted, gap, icons, size, t, unsorted};
 
 use super::{NAMES, row};
 
@@ -36,7 +36,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
     let choose = |ui: &mut Ui| {
         if button(ui, "Choose…") {
             let ctx = ctx.clone();
-            cx.pick_folder_then("Folder for AI Agents", move |_, path| agents::post(&ctx, Change::Folder(path)));
+            cx.pick_folder_then(t("Folder for AI Agents"), move |_, path| agents::post(&ctx, Change::Folder(path)));
         }
     };
     row(ui, "Folder", size::control(), |ui| {

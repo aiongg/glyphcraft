@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::cmd::add_traced::glyph_of;
 use glyphcraft_kit::engine::model::PageWork;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::page_work::{self, Numbers};
-use glyphcraft_kit::{Cx, FilePick, Front, Label, Look, Part, all_unsorted, gap, icons, size, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Front, Label, Look, Part, all_unsorted, gap, icons, size, t, unsorted};
 use glyphcraft_scan::Kind;
 use glyphcraft_scan::scripts::Script;
 use glyphcraft_widgets::blocks::{Tabs, turning};
@@ -244,8 +244,8 @@ impl TracePages {
     }
 
     fn pick_scans(cx: &Cx<'_>) {
-        let kinds = vec![("Scans".to_owned(), SCANS.to_vec())];
-        cx.pick_files(FilePick { title: "Add Pages".to_owned(), kinds, ..FilePick::default() }, files_in::trace);
+        let kinds = vec![(t("Scans").to_owned(), SCANS.to_vec())];
+        cx.pick_files(FilePick { title: t("Add Pages").to_owned(), kinds, ..FilePick::default() }, files_in::trace);
     }
 
     fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, rect: Rect) {

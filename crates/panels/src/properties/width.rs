@@ -94,7 +94,7 @@ pub(super) fn width(ui: &mut Ui, id: Id, now: [Now; 2], set: &dyn Fn(Value), end
 }
 
 /// The angle's field, after its icon. The nib's and that of a place on the path show together, so each has its own `name`.
-pub(super) fn angle(ui: &mut Ui, name: &str, now: Now, set: &dyn Fn(Value)) {
+pub(super) fn angle(ui: &mut Ui, name: &'static str, now: Now, set: &dyn Fn(Value)) {
     let field = Num::now(name, now).decimals(1).unit("°").between(-MAX_ANGLE, MAX_ANGLE).tip(name);
     if let Some(new) = field.show(ui, NUMBER) {
         set(json!({"angle": new.clamp(-MAX_ANGLE, MAX_ANGLE)}));

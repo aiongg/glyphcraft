@@ -3,7 +3,7 @@
 
 use egui::{Align2, FontId, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_kit::controls::{Face, words, words_in};
-use glyphcraft_kit::{Look, gap, icons, size, unsorted};
+use glyphcraft_kit::{Look, Way, gap, icons, own, size};
 
 use super::{rows, whole_rows, wide};
 use crate::form::room_for;
@@ -25,7 +25,7 @@ pub struct NameGrid<'a> {
 }
 
 impl<'a> NameGrid<'a> {
-    /// `name` says what the names are, to those who can't see them.
+    /// `name` is for its ids.
     pub fn new(name: &'a str, names: &'a [Named]) -> NameGrid<'a> {
         NameGrid { name, names, columns: 0 }
     }
@@ -45,22 +45,23 @@ impl<'a> NameGrid<'a> {
         let (row, pad) = (size::control(), gap::xs());
         let height = whole_rows(room_for(ui, lines.clamp(1, SEEN) as f32 * row + 2.0 * pad), pad, row);
         rows(ui, self.name, height, pad, row, lines, |ui, line, rect| {
-            let look = Look::of(ui);
+            let (look, way) = (Look::of(ui), Way::of(rect));
             let each = (rect.width() - 2.0 * gap::m()) / columns as f32;
             let first = line.saturating_mul(columns);
             for (at, one) in self.names.iter().enumerate().skip(first).take(columns) {
                 let left = rect.left() + gap::m() + (at - first) as f32 * each;
                 let place = egui::Rect::from_min_size(pos2(left, rect.top()), vec2(each - gap::s(), row));
-                ui.interact(place, ui.scope_id().with((self.name, at)), Sense::HOVER)
+                ui.interact(way.rect(place), ui.scope_id().with((self.name, at)), Sense::HOVER)
                     .widget_info(|| WidgetInfo::selected(Role::ListItem, true, one.there, &one.name));
                 if !one.there {
-                    words(ui, place, unsorted(&one.name), look.text);
+                    words(ui, way.rect(place), own(&one.name), look.text);
                     continue;
                 }
-                let own = place.with_max_x(place.right() - size::ICON - gap::xs());
-                words_in(ui, own, unsorted(&one.name), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
-                let end = own.left() + wide(ui, &one.name, Face::Plain, size::WORDS).min(own.width());
-                icons::paint(ui.painter(), pos2(end + gap::xs() + size::ICON / 2.0, place.center().y), "check", size::ICON, look.quiet);
+                let name = place.with_max_x(place.right() - size::ICON - gap::xs());
+                words_in(ui, way.rect(name), own(&one.name), FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
+                let end = name.left() + wide(ui, &one.name, Face::Plain, size::WORDS).min(name.width());
+                let sign = pos2(end + gap::xs() + size::ICON / 2.0, place.center().y);
+                icons::paint(ui.painter(), way.pos(sign), "check", size::ICON, look.quiet);
             }
         });
     }

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use egui::{Align, Layout, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, button_if, check, icon_button, number, text};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, t, unsorted};
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::side_list::{self, Did, Item};
 
@@ -106,9 +106,9 @@ fn with_file(cx: &Cx<'_>, view: &Rc<RefCell<View>>, pick: FilePick, command: &'s
     });
 }
 
-fn project_file(saves: bool, title: &str) -> FilePick {
-    let kinds = vec![("Export Project".to_owned(), vec!["glyphcraftproject"])];
-    FilePick { saves, title: title.to_owned(), kinds, name: saves.then(|| "Export.glyphcraftproject".to_owned()) }
+fn project_file(saves: bool, title: &'static str) -> FilePick {
+    let kinds = vec![(t("Export Project").to_owned(), vec!["glyphcraftproject"])];
+    FilePick { saves, title: t(title).to_owned(), kinds, name: saves.then(|| "Export.glyphcraftproject".to_owned()) }
 }
 
 impl Part for ExportProject {
@@ -174,12 +174,12 @@ impl ExportProject {
                 ui.push_id(command, |ui| {
                     if button(ui, "Choose…") {
                         if command == "project.linkFont" {
-                            let kinds = vec![("Fonts".to_owned(), vec!["glyphcraft", "glyphs", "ufo", "designspace"])];
-                            let pick = FilePick { saves: false, title: "Choose Font".to_owned(), kinds, name: None };
+                            let kinds = vec![(t("Fonts").to_owned(), vec!["glyphcraft", "glyphs", "ufo", "designspace"])];
+                            let pick = FilePick { saves: false, title: t("Choose Font").to_owned(), kinds, name: None };
                             with_file(cx, &self.view, pick, command, "font");
                         } else {
                             let view = Rc::clone(&self.view);
-                            cx.pick_folder("Export Folder", move |session, path| {
+                            cx.pick_folder(t("Export Folder"), move |session, path| {
                                 let result = session.execute("project.setExportDestination", &json!({ "folder": path }));
                                 let mut view = view.borrow_mut();
                                 view.failed = result.is_err();

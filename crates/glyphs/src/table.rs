@@ -1,7 +1,6 @@
 //! 18.2 The table of the Glyphs view (10.2.5): a row for each glyph, its numbers and names in columns that sort, and
 //! cells that are edited in place. 21.2.20 is the menu of its headings.
 
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -11,13 +10,15 @@ use egui::{Align2, FontId, Painter, Rect, ScrollArea, Sense, UiBuilder, pos2, ve
 use glyphcraft_kit::controls::{Typed, field_in_place, pick, words_in};
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::menu::{context_menu, menu_check};
-use glyphcraft_kit::{Cx, Look, Ui, Value, all_unsorted, icons, json, size, unsorted};
+use glyphcraft_kit::tongue::{Label, ours, own, t};
+use glyphcraft_kit::way::{self, Way};
+use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, labels, size};
 use glyphcraft_widgets::acting;
 use glyphcraft_widgets::choose::{Row, choose_label};
 use glyphcraft_widgets::glyph_cell::{TO_REVIEW, label_color, review_ring};
 use glyphcraft_widgets::{Asked, color_letters};
 
-use crate::shown::{List, capital, query};
+use crate::shown::{List, query, script};
 use crate::{Glyphs, review};
 
 /// Beside the words of a cell. The columns are as wide in every density.
@@ -106,8 +107,20 @@ pub(crate) struct Table {
     edit: Option<Edit>,
     /// The cell Tab goes on to, once the engine has said which.
     next: Rc<RefCell<Option<(String, String)>>>,
-    /// How far the table is scrolled sideways.
+    /// How far the table is scrolled sideways, from its first column on.
     side: f32,
+    /// How far it can be scrolled, in a window that reads from the right: the first column stands at the end of the way there.
+    way_back: Option<f32>,
+}
+
+/// The text of a cell of `column` as it shows: what comes from the glyph data in the language of the window.
+fn cell_words<'a>(column: &str, text: &'a str) -> Label<'a> {
+    match column {
+        "script" => script(text),
+        "category" | "subCategory" | "case" | "direction" | "export" => ours(text),
+        "color" => labels::shown(text),
+        _ => own(text),
+    }
 }
 
 /// The columns that stay at the left while the table scrolls sideways: the picture and the name of the row.
@@ -234,12 +247,13 @@ impl Table {
         let look = Look::of(ui);
         ui.painter().rect_filled(rect, 0.0, look.frame);
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
+        let way = Way::of(rect);
         let mut left = rect.left() - self.side;
         let mut switch = None;
         let mut sort = None;
         // Where the dragged heading would stand: the edge, and the column that follows.
         let mut target = (f32::INFINITY, None, 0.0);
-        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let pointer = ui.input(|input| input.pointer.interact_pos()).map(|at| way.pos(at));
         let mut let_go = false;
         let clip = ui.clip_rect().intersect(rect);
         let mut inner = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("headings"));
@@ -247,7 +261,8 @@ impl Table {
         let columns: Vec<&'static Column> = self.shown().collect();
         left += columns.iter().map(|column| column.width).sum::<f32>();
         for (column, at, over) in placed(&columns, rect.left() - self.side, rect.left()) {
-            let own = Rect::from_min_size(pos2(at, rect.top()), vec2(column.width, rect.height()));
+            let counted = Rect::from_min_size(pos2(at, rect.top()), vec2(column.width, rect.height()));
+            let own = way.rect(counted);
             if over {
                 inner.painter().rect_filled(own, 0.0, look.frame);
             }
@@ -256,29 +271,29 @@ impl Table {
                 self.dragged = Some(column.id);
             }
             let_go |= response.drag_stopped();
-            let far = pointer.map_or(f32::INFINITY, |at| (at.x - own.left()).abs());
+            let far = pointer.map_or(f32::INFINITY, |at| (at.x - counted.left()).abs());
             if far < target.0 {
-                target = (far, Some(column.id), own.left());
+                target = (far, Some(column.id), counted.left());
             }
             if response.hovered() || self.dragged == Some(column.id) {
                 inner.painter().rect_filled(own, 0.0, look.hover);
             }
             let sorted = self.sort.filter(|(by, _)| *by == column.id);
             let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
-            let mut words = own.shrink2(vec2(PAD, 0.0));
+            let mut words = counted.shrink2(vec2(PAD, 0.0));
             if let Some((_, ascending)) = sorted {
-                let at = pos2(own.right() - 7.0, own.center().y);
-                icons::paint(inner.painter(), at, if ascending { "chevron-up" } else { "chevron-down" }, 9.0, look.text);
+                let at = pos2(counted.right() - 7.0, counted.center().y);
+                icons::paint(inner.painter(), way.pos(at), if ascending { "chevron-up" } else { "chevron-down" }, 9.0, look.text);
                 words.set_right(words.right() - 12.0);
             }
             let color = if sorted.is_some() { look.text } else { look.quiet };
-            words_in(&inner, words, unsorted(column.label), FontId::proportional(size::SMALL), color, align);
+            words_in(&inner, way.rect(words), column.label, FontId::proportional(size::SMALL), color, align);
             if response.clicked() {
                 sort = Some(column.id);
             }
             context_menu(&mut inner, &response, "Heading of a table", |ui| {
                 for column in self.columns() {
-                    if menu_check(ui, unsorted(column.label), Some(self.shows(column))) {
+                    if menu_check(ui, column.label, Some(self.shows(column))) {
                         switch = Some(column.id);
                     }
                 }
@@ -288,7 +303,7 @@ impl Table {
             target = (0.0, None, left);
         }
         if let Some(dragged) = self.dragged {
-            inner.painter().vline(target.2, rect.y_range(), egui::Stroke::new(2.0, look.hold));
+            inner.painter().vline(way.x(target.2), rect.y_range(), egui::Stroke::new(2.0, look.hold));
             if let_go || !inner.input(|input| input.pointer.primary_down()) {
                 self.dragged = None;
                 if let_go && target.1 != Some(dragged) {
@@ -320,6 +335,11 @@ impl Glyphs {
         self.page_rows = ((body.height() / size::row(ROW)).floor() as usize).max(1);
 
         let mut area = ScrollArea::both().auto_shrink(false);
+        let way_back = way::from_right().then(|| (width - body.width()).max(0.0));
+        if way_back != self.table.way_back {
+            self.table.way_back = way_back;
+            area = area.horizontal_scroll_offset(way_back.map_or(self.table.side, |all| (all - self.table.side).max(0.0)));
+        }
         if let Some(place) = self.place_to_reveal(cx, list) {
             let top = place as f32 * size::row(ROW);
             if top < self.offset {
@@ -328,7 +348,9 @@ impl Glyphs {
                 area = area.vertical_scroll_offset((top + size::row(ROW) - body.height()).max(0.0));
             }
         }
-        let mut inner = ui.new_child(UiBuilder::new().max_rect(body).id_salt("table"));
+        // What is wider than the page grows to the right, where the scroll area counts it; each row turns by itself.
+        let across = egui::Layout::top_down(egui::Align::Min);
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(body).id_salt("table").layout(across));
         inner.spacing_mut().item_spacing = egui::Vec2::ZERO;
         let output = area.show_rows(&mut inner, size::row(ROW), list.len(), |ui, seen| {
             let names: Vec<&str> =
@@ -342,7 +364,8 @@ impl Glyphs {
             }
         });
         self.offset = output.state.clamped_offset().y;
-        self.table.side = output.state.clamped_offset().x;
+        let side = output.state.clamped_offset().x;
+        self.table.side = way_back.map_or(side, |all| all - side);
         self.table.headings(ui, head);
     }
 
@@ -364,8 +387,10 @@ impl Glyphs {
         let mut picture = Rect::NOTHING;
         let mut on_ring = false;
         let columns: Vec<&'static Column> = self.table.shown().collect();
-        for (column, at, over) in placed(&columns, rect.left(), ui.clip_rect().left()) {
-            let own = Rect::from_min_size(pos2(at, rect.top()), vec2(column.width, rect.height()));
+        let way = Way::of(rect);
+        for (column, at, over) in placed(&columns, rect.left(), way.rect(ui.clip_rect()).left()) {
+            let counted = Rect::from_min_size(pos2(at, rect.top()), vec2(column.width, rect.height()));
+            let own = way.rect(counted);
             // It covers what has scrolled under it.
             if over {
                 ui.painter().rect_filled(own, 0.0, look.paper);
@@ -385,7 +410,7 @@ impl Glyphs {
                     cx.letters.paint_in(ui.painter(), doc, name, master, place, look.ink);
                 }
                 if to_review {
-                    let at = own.right_bottom() + vec2(-6.0, -6.0);
+                    let at = way.pos(counted.right_bottom() + vec2(-6.0, -6.0));
                     review_ring(ui.painter(), at, &look);
                     on_ring = ui.rect_contains_pointer(Rect::from_center_size(at, vec2(12.0, 12.0)));
                 }
@@ -396,16 +421,13 @@ impl Glyphs {
                 continue;
             }
             let Some(line) = line else { continue };
-            let mut text = Cow::Borrowed(line.cells.get(column.id).map_or("", String::as_str));
-            if column.id == "script" {
-                text = Cow::Owned(capital(&text));
-            }
+            let text = cell_words(column.id, line.cells.get(column.id).map_or("", String::as_str));
             let derived = line.derived.iter().any(|id| id == column.id);
             let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
             let color = if derived { look.quiet } else { look.text };
-            words_in(ui, own.shrink2(vec2(PAD, 0.0)), unsorted(text), FontId::proportional(size::WORDS), color, align);
+            words_in(ui, own.shrink2(vec2(PAD, 0.0)), text, FontId::proportional(size::WORDS), color, align);
         }
-        let response = if on_ring { response.on_hover_text(TO_REVIEW) } else { response };
+        let response = if on_ring { response.on_hover_text(t(TO_REVIEW)) } else { response };
         if response.double_clicked() && pointer.is_some_and(|at| picture.contains(at)) {
             self.table.edit = None;
             self.open(name, cx, list);
@@ -465,11 +487,16 @@ impl Glyphs {
                     .filter_map(|choice| Some((choice.get("value")?.as_str()?, choice.get("label")?.as_str()?.to_owned())))
                     .collect();
                 let now = choices.iter().position(|(value, _)| *value == current).unwrap_or(0);
-                let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
+                // The choice for no color is the app's.
+                let shown = |(value, label): &(&str, String)| {
+                    let word = if column == "color" && value.parse::<u8>().is_err() { ours(label) } else { cell_words(column, label) };
+                    word.whole()
+                };
+                let labels: Vec<Label<'static>> = choices.iter().map(shown).collect();
                 let mut cell = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("cell.choice"));
                 // A color's value is its number; the choice for none has no circle.
                 let at = if column == "color" {
-                    let rows: Vec<Row> = labels.iter().map(|label| Row { name: label.clone(), ..Row::default() }).collect();
+                    let rows: Vec<Row> = labels.iter().map(|label| Row { name: label.shown().to_owned(), ..Row::default() }).collect();
                     let paint = |painter: &Painter, at: usize, place: Rect| {
                         if let Some(index) = choices.get(at).and_then(|(value, _)| value.parse().ok()) {
                             glyphcraft_kit::labels::paint(painter, place.center(), label_color(ColorLabel::Index(index)));
@@ -477,7 +504,7 @@ impl Glyphs {
                     };
                     choose_label(&mut cell, "Color", now, &rows, rect.width(), &paint)
                 } else {
-                    pick(&mut cell, "glyphs.choice", now, &all_unsorted(&labels), rect.width())
+                    pick(&mut cell, "glyphs.choice", now, &labels, rect.width())
                 };
                 if let Some(at) = at {
                     if let Some((value, _)) = choices.get(at) {

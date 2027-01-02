@@ -528,7 +528,7 @@ fn several_row(cx: &Cx<'_>, right: &Right, several: &[String], row: &'static lis
 
 /// Guides on the stems of the letters, in the master of the line. Gray when none of them can get one: all are locked or
 /// have no closed path.
-fn stem_guides(font: &Font, right: &Right, glyphs: &[String], label: &str) -> Option<Line> {
+fn stem_guides(font: &Font, right: &Right, glyphs: &[String], label: &'static str) -> Option<Line> {
     let can = |name: &String| {
         let glyph = font.glyph(name).filter(|glyph| !glyph.info.locked);
         let layer = glyph.and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == right.layer));

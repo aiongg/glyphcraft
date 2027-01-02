@@ -194,6 +194,7 @@ pub fn row(font: &Font, bad: bool, glyph: Option<&str>, name: &str, words: &str,
         letter: glyph.map(|glyph| letter(font, glyph)).unwrap_or_default(),
         glyph: glyph.map(str::to_owned),
         name: name.to_owned(),
+        named_by_app: false,
         words: words.to_owned(),
         full: full.to_owned(),
         button: None,
@@ -223,7 +224,7 @@ fn glyphs(count: usize) -> String {
 /// One row about several glyphs that leads to their list; `kind` stands before "glyphs" and ends in a space, or is empty.
 fn several(font: &Font, bad: bool, kind: &str, words: &str, names: Vec<String>) -> Problem {
     let count = glyphs(names.len()).replacen(' ', &format!(" {kind}"), 1);
-    let row = ProblemRow { leads: true, ..row(font, bad, None, &count, words, "") };
+    let row = ProblemRow { leads: true, named_by_app: true, ..row(font, bad, None, &count, words, "") };
     Problem { leads: Leads::Glyphs(format!("{count}: {words}"), names), row, settles: Settles::Nothing }
 }
 
@@ -367,6 +368,7 @@ impl Export {
             }
             if let Some(words) = words {
                 let mut row = row(font, false, None, "Features", "Older than the glyphs", &words);
+                row.named_by_app = true;
                 row.button = Some("Update");
                 out.problems.push(Problem { row, leads: Leads::Nowhere, settles: Settles::Updating });
             }

@@ -1,14 +1,12 @@
 //! 15.6 Letters as the pixels of a small size, with the hints an export writes: a font of these letters alone is compiled beside
 //! the window, and every letter of it drawn once in each size, onto one sheet.
 
-use glyphcraft_kit::unsorted;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::{Color32, ColorImage, Mesh, Pos2, Rect, TextureHandle, TextureOptions, Ui, pos2, vec2};
 use glyphcraft_engine_base::cmd::compile::{self, Container, Dest, FontSource, Job, Report, Request, Sink};
-use glyphcraft_kit::Cx;
 use glyphcraft_kit::controls::icon_toggle;
 use glyphcraft_kit::engine::compile::{Flavour, HintingOptions, Options};
 use glyphcraft_kit::engine::hinting::imported::{self, ImportedProgram};
@@ -16,6 +14,7 @@ use glyphcraft_kit::engine::hinting::tt::has_tt_instructions;
 use glyphcraft_kit::engine::model::{Font, Glyph, GlyphTable, Instance, MAX_COMPONENT_DEPTH, Shape, Target, corner};
 use glyphcraft_kit::engine::{Session, external_autohint};
 use glyphcraft_kit::menu::{menu_check, menu_line, menu_words};
+use glyphcraft_kit::{Cx, own, t};
 use glyphcraft_render::hinted::{HintedRenderer, Intent};
 
 use crate::beside::Beside;
@@ -67,9 +66,9 @@ const WAYS: [(Intent, &str); 3] = [(Intent::Grayscale, "Grayscale"), (Intent::Gd
 const LARGER: [(u8, &str); 3] = [(1, "1×"), (2, "2×"), (4, "4×")];
 
 /// The rows of one group of the menu.
-fn group<T: Copy + PartialEq>(ui: &mut Ui, choices: &[(T, &str)], now: &mut T) {
+fn group<T: Copy + PartialEq>(ui: &mut Ui, choices: &[(T, &'static str)], now: &mut T) {
     for (choice, name) in choices {
-        if menu_check(ui, unsorted(*name), Some(*choice == *now)) {
+        if menu_check(ui, *name, Some(*choice == *now)) {
             *now = *choice;
         }
     }
@@ -85,8 +84,8 @@ impl Grid {
         fn name<T: PartialEq>(choices: &[(T, &'static str)], now: &T) -> &'static str {
             choices.iter().find(|(choice, _)| choice == now).map_or("", |(_, name)| name)
         }
-        let words = format!("{}, {}", name(&HINTS, &self.hints), name(&WAYS, &self.way));
-        menu_words(ui, "Hints and Display Mode", unsorted(&words), width, |ui| {
+        let words = format!("{}, {}", t(name(&HINTS, &self.hints)), t(name(&WAYS, &self.way)));
+        menu_words(ui, "Hints and Display Mode", own(words), width, |ui| {
             group(ui, &HINTS, &mut self.hints);
             menu_line(ui);
             group(ui, &WAYS, &mut self.way);

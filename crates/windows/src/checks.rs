@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use egui::{Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::dialog::{Button, Dialog, Given};
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, unsorted};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size, t, unsorted};
 use glyphcraft_widgets::blocks::{PickedGlyph, glyph_choice, marked_pair, warning};
 use glyphcraft_widgets::code_place::{show_code, show_exports, show_master, show_metrics, show_name, show_names};
 use glyphcraft_widgets::fields::{Cursor, typing_lines};
@@ -772,8 +772,8 @@ fn planned(reply: &Value, report: Option<&Value>) -> Vec<(String, Vec<String>)> 
 fn save(cx: &Cx<'_>, state: Rc<RefCell<State>>, report: Rc<Value>) {
     let pick = FilePick {
         saves: true,
-        title: "Save Report".to_owned(),
-        kinds: vec![("Report".to_owned(), vec!["html", "md", "txt", "json"])],
+        title: t("Save Report").to_owned(),
+        kinds: vec![(t("Report").to_owned(), vec!["html", "md", "txt", "json"])],
         name: Some("checks.html".to_owned()),
     };
     cx.pick(pick, move |session, path| {

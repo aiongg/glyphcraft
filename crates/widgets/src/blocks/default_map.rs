@@ -3,7 +3,7 @@
 
 use egui::{Color32, Painter, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::fresh;
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Look, fill, gap, own, size};
 
 const CELL: egui::Vec2 = egui::vec2(46.0, 36.0);
 
@@ -16,6 +16,7 @@ pub struct DefaultMaster<'a> {
 }
 
 /// `letter` draws the letter of a master in its place. Gives the master that was clicked; the default one takes no click.
+/// The columns go from the left in every language, as on the map of the masters.
 pub fn default_map(ui: &mut Ui, masters: &[DefaultMaster<'_>], letter: &dyn Fn(&Painter, usize, Rect, Color32)) -> Option<usize> {
     let columns = masters.iter().map(|master| master.column).max()?.saturating_add(1);
     let rows = masters.iter().map(|master| master.row).max()?.saturating_add(1);
@@ -40,13 +41,13 @@ pub fn default_map(ui: &mut Ui, masters: &[DefaultMaster<'_>], letter: &dyn Fn(&
             clicked = Some(at);
         }
         let tip = if master.default {
-            format!("{}: the default", master.name)
+            fill!("{name}: the default", name = master.name)
         } else if master.left_out {
-            format!("{}: left out", master.name)
+            fill!("{name}: left out", name = master.name)
         } else {
-            master.name.to_owned()
+            own(master.name)
         };
-        response.on_hover_text(tip);
+        response.on_hover_text(tip.shown());
     }
     clicked.filter(|_| fresh(ui))
 }

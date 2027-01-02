@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, controls, is_code_name, json, plain, sentence, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Ui, Value, controls, is_code_name, json, plain, sentence, size, t};
 use glyphcraft_widgets::blocks::{Has, SignedRow, signed_rows_told};
 use glyphcraft_widgets::form;
 
@@ -82,7 +82,7 @@ impl Lost {
         let mut rows: Vec<SignedRow> = warnings.iter().map(|words| row(Has::Partly, short(words), "")).collect();
         if finished(cx) {
             rows.extend(self.coded().map(|name| row(Has::Partly, "Glyph names", name)));
-            rows.extend(NOT_KNOWN.map(|words| row(Has::No, words, "Not known")));
+            rows.extend(NOT_KNOWN.map(|words| row(Has::No, words, t("Not known"))));
         }
         if rows.is_empty() {
             rows.push(row(Has::All, "Nothing missing", ""));

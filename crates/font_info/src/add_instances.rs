@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use egui::Ui;
 use glyphcraft_kit::engine::model::{Font, axes};
-use glyphcraft_kit::{Cx, Label, Part, Room, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Label, Part, Room, Value, gap, json, own, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::blocks::{NameGrid, Named, Tabs, axis_line, warning};
 use glyphcraft_widgets::fields::Num;
@@ -91,8 +91,8 @@ impl Part for AddInstances {
         for (at, axis) in font.axes.iter().enumerate() {
             ui.push_id(axis.id, |ui| {
                 let name = crate::axes::shown_name(&axis.tag, &axis.name);
-                row(ui, name, |ui| {
-                    if let Some(count) = Num::new(name, self.count(font, at) as f64).show(ui, size::FIELD) {
+                row(ui, own(name), |ui| {
+                    if let Some(count) = Num::new(own(name), self.count(font, at) as f64).show(ui, size::FIELD) {
                         self.counts.insert(axis.tag.clone(), count.round().clamp(1.0, MOST as f64) as usize);
                         ui.ctx().request_repaint();
                     }
@@ -131,7 +131,7 @@ impl Part for AddInstances {
 
     fn options(&mut self, ui: &mut Ui, _: &Cx<'_>) {
         if self.more {
-            warning(ui, &format!("At most {MOST} at once"));
+            warning(ui, glyphcraft_kit::fill!("At most {most} at once", most = MOST));
         }
     }
 

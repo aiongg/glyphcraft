@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::words;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{Adjustment, AdjustmentKind, Glyph, GlyphTable, Image, LayerSide, MOST_TILT, ScanPage};
 use glyphcraft_kit::state::{AdjustmentAt, PictureAt};
-use glyphcraft_kit::{Cx, Look, Ui, Value, json, size, unsorted};
+use glyphcraft_kit::{Cx, Look, Ui, Value, fill, json, size, unsorted};
 use glyphcraft_widgets::adjustments::{of, picture, sign};
 use glyphcraft_widgets::blocks::line as rule;
 use glyphcraft_widgets::blocks::tabs::Tabs;
@@ -95,7 +95,7 @@ impl Adjustments {
         match chosen.one.kind {
             AdjustmentKind::Levels { black, white } => {
                 let (black, white) = (black * 100.0, white * 100.0);
-                let level = |ui: &mut Ui, name: &str, now: f64, least: f64, most: f64| {
+                let level = |ui: &mut Ui, name: &'static str, now: f64, least: f64, most: f64| {
                     row(ui, name, |ui, word| {
                         let field = Num::new(name, now).unit("%").decimals(1).held(word).between(least, most);
                         field.show(ui, FIELD).map(|new| new.clamp(least, most))
@@ -147,8 +147,8 @@ impl Adjustments {
         if count < 2 && !own {
             return;
         }
-        let all = format!("All {count}");
-        let taken = row(ui, "Glyphs", |ui, _| Tabs::new("Glyphs", &[&all, &chosen.at.glyph], usize::from(own)).or_menu().show(ui));
+        let choices = [fill!("All {count}", count), glyphcraft_kit::own(&chosen.at.glyph)];
+        let taken = row(ui, "Glyphs", |ui, _| Tabs::new("Glyphs", &choices, usize::from(own)).or_menu().show(ui));
         if let Some(taken) = taken {
             chosen.set(cx, json!({ "onlyThis": taken == 1 }));
         }

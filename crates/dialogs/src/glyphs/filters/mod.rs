@@ -14,7 +14,7 @@ use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, font_filters, stored_filters};
 use glyphcraft_kit::{Cx, Ui, Value, gap, json};
-use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign, grouped};
+use glyphcraft_widgets::blocks::{Drawn, GlyphStrip, Sign};
 use glyphcraft_widgets::fields::{self, Cursor};
 use glyphcraft_widgets::rules::{Line, Problem, Rules, What, sentence};
 use glyphcraft_widgets::{Asked, asked, form};
@@ -172,8 +172,8 @@ pub struct Found {
     pub signs: Vec<Sign>,
     /// How many there are; `None` while it isn't known.
     pub number: Option<u64>,
-    /// `12 of 1,240`, or nothing while it isn't known.
-    pub count: String,
+    /// The same, and how many glyphs the font has.
+    pub count: Option<(u64, u64)>,
 }
 
 impl Found {
@@ -200,7 +200,7 @@ impl Found {
                     if !self.of.as_ref().is_some_and(|of| Rc::ptr_eq(of, &answer.value)) {
                         let number = |key: &str| answer.get(key).and_then(Value::as_u64).unwrap_or(0);
                         self.number = Some(number("count"));
-                        self.count = format!("{} of {}", grouped(number("count")), grouped(number("total")));
+                        self.count = Some((number("count"), number("total")));
                         let names = answer.get("glyphs").and_then(Value::as_array).into_iter().flatten();
                         self.signs = signs(cx, names.filter_map(Value::as_str));
                         self.of = Some(answer.value);
@@ -211,7 +211,7 @@ impl Found {
             }
         }
         if wrong.is_some() {
-            self.count.clear();
+            self.count = None;
             self.number = None;
         }
         wrong

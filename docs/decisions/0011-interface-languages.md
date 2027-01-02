@@ -134,8 +134,10 @@ Search finds a thing by its name in the language of the window and by its Englis
 
 ### The list of texts
 
-`cargo xtask i18n-report` makes the list from the sources (`words!`, `#[error]`, the literals of messages) and from the
-tables at run time (commands, tools, settings …). It names each placeholder after the expression in the code, calls a
+`cargo xtask i18n-report` makes the list from the sources (`words!`, `#[error]`, the literals of messages), from the
+feature list and from the tables at run time (commands, tools, settings, glyph data …). `glyphcraft-cli i18n-tables FILE`,
+which no help lists, writes those tables into a file, and the report (`xtask/i18n-report`) reads it, so that it compiles
+without the engine. It names each placeholder after the expression in the code, calls a
 count `{n}`, writes a sentence whose plural is made of pieces (`error{s}`) as both sentences, and puts templates through
 `plain_text` as the window does. It says which texts only the window with panels uses and which placeholders have no
 kind, and lists per language what has no row. For each crate of the window it lists the
@@ -167,8 +169,8 @@ be pressed. In a window from the left `Way` gives back what it was given, to the
 - A line is set from the right when it has words that are written so. A number, a name out of the font and code are set from
   the left, or a minus sign would come to stand after its number.
 - `way::key` changes Left and Right in lists and rows of choices, where the next one stands to the left.
-- `icons::TURN` names the icons that point along the way one reads or show the window: the closed fold, "becomes", the
-  panes, lists. Every other icon stays as it is: undo and redo, tools, sidebearings, alignment.
+- `icons::TURNS` names the icons that point along the way one reads: the closed fold and "becomes". Every other icon stays as it is: undo
+  and redo, tools, sidebearings, alignment.
 - `way::as_it_is` draws a part from the left in every language.
 - A part nests its areas in the same way in both directions. Otherwise its controls get other ids, and a field loses the
   keyboard when the language is changed while one types in it.

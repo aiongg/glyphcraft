@@ -26,7 +26,8 @@ use egui::Rect;
 use glyphcraft_glyphquery::{closeness, exact_glyph};
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
-use glyphcraft_kit::{Cx, Desk, Fit, Front, Look, Part, Stand, Ui, json, plain, size, unsorted};
+use glyphcraft_kit::tongue::{Label, t, told, told_as};
+use glyphcraft_kit::{Cx, Desk, Fit, Front, Look, Part, Stand, Ui, json, plain, size};
 use glyphcraft_widgets::ending::ending_note;
 use glyphcraft_widgets::{Asked, Marks, Offer, acting, offer};
 
@@ -140,21 +141,21 @@ impl Glyphs {
         const FROM_TOP: f32 = 0.3;
         let overview = &cx.stand.overview;
         let words = match &self.lister.problem {
-            Some(problem) => problem.to_string(),
+            Some(problem) => told_as(problem),
             None if overview.search.is_empty() && overview.shows_all() => return,
-            None => "No glyphs".to_owned(),
+            None => Label::from("No glyphs"),
         };
         // An expression, and words of a note, name no glyph.
         let names = self.lister.problem.is_none() && !overview.regex && overview.field != Some("note") && !overview.search.trim().is_empty();
         if !names {
             let line = Rect::from_center_size(page.center(), egui::vec2(page.width() * 0.8, size::control()));
-            words_in(ui, line, unsorted(&words), egui::FontId::proportional(size::WORDS), Look::of(ui).quiet, egui::Align2::CENTER_CENTER);
+            words_in(ui, line, words, egui::FontId::proportional(size::WORDS), Look::of(ui).quiet, egui::Align2::CENTER_CENTER);
             return;
         }
         let width = WIDTH.min(page.width() * 0.9);
         let top = page.top() + page.height() * FROM_TOP;
         let room = Rect::from_min_max(egui::pos2(page.center().x - width / 2.0, top), egui::pos2(page.center().x + width / 2.0, page.bottom()));
-        match self.offer.show(ui, cx, room, &overview.search, &shown::search(overview), &words) {
+        match self.offer.show(ui, cx, room, &overview.search, &shown::search(overview), words) {
             Some(offer::Taken::Add(name)) => add(name, cx),
             Some(offer::Taken::Show(name)) => cx.desk(move |_, stand| {
                 stand.picked = Picked::from_iter([name]);
@@ -340,7 +341,7 @@ impl Glyphs {
             .flatten()
             .filter(|answer| answer.asked.get("names").and_then(|names| names.get(0)).and_then(|name| name.as_str()) == Some(new.trim()))
             .and_then(|answer| ending_note(&answer));
-        if let Some(said) = if taken { Some("This name is taken".to_owned()) } else { ending } {
+        if let Some(said) = if taken { Some(t("This name is taken").to_owned()) } else { ending.map(|note| told(&note)) } {
             let look = Look::of(ui);
             let ink = if taken { look.bad } else { look.warn };
             let under = rect.translate(egui::vec2(0.0, rect.height() + 3.0));

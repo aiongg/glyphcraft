@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
 use craft::host::{AppInfo, Host};
-use craft::i18n::{Digits, Region};
+use craft_i18n::{Digits, Region};
 use glyphcraft_i18n::plain_text;
-use glyphcraft_i18n::tongue::{Extra, OF_COMMAND, Tongue, catalogs};
+use glyphcraft_i18n::tongue::{Extra, Tongue, catalogs};
 
 use super::*;
+use english::{OF_COMMAND, QUOTED};
+use tables::Named;
 
 const IDENTITY: AppInfo = AppInfo { id: "glyphcraft", name: "GlyphCraft", version: "0" };
 
@@ -22,12 +24,17 @@ fn crates(names: &[String]) -> Vec<(String, std::path::PathBuf)> {
     names.iter().map(|name| (format!("glyphcraft-{name}"), crate::root().join("crates").join(name))).collect()
 }
 
-/// The texts of the crates the messages below come from.
+/// Tables with the one name `text`.
+fn table(text: &str, place: &str) -> Tables {
+    Tables { names: vec![Named { text: text.into(), place: place.into() }], ..Tables::default() }
+}
+
+/// The texts of the crates the messages below come from, and the name of the command they stand behind.
 fn list() -> List {
     let root = crate::root();
     let mut names: Vec<String> = ["audit", "color", "container", "fontinfo", "glyphquery", "interp", "model"].map(String::from).to_vec();
     names.extend(engine());
-    List::read(&root, &crates(&names))
+    List::read(&root, &crates(&names), &table("Make Arc", "command path.makeArc"))
 }
 
 fn tongue(list: &List, code: &str) -> Tongue {
@@ -61,7 +68,7 @@ fn a_template_is_filled_around_its_own_braces() {
 
 /// `text` with what stands in backticks in the quotation marks of the test language.
 fn quoted(text: &str) -> String {
-    let marks = test_language::marked(plain_text::QUOTED, false, None);
+    let marks = test_language::marked(QUOTED, false, None);
     text.split('`').enumerate().map(|(at, part)| if at % 2 == 1 { filled(&marks, &[part]) } else { part.to_owned() }).collect()
 }
 
@@ -126,7 +133,7 @@ fn messages_of_the_engine_show_in_the_test_language() {
                 wrong.push(format!("{text}\n  shows     {said}\n  should be {expected}"));
             }
         }
-        let said = craft::i18n::strip_isolates(&plain_text::said(&six_forms, message, None)).to_string();
+        let said = craft_i18n::strip_isolates(&plain_text::said(&six_forms, message, None)).to_string();
         if !(said.starts_with("[نص ") && said.ends_with(']') && values.iter().all(|value| said.contains(value))) {
             wrong.push(format!("from the right: {message}\n  shows     {said}"));
         }
@@ -144,11 +151,23 @@ fn a_region_has_the_rows_of_its_language() {
     }
 }
 
-/// What a person asks the list: is a text of each table in it, is a kept one not, does a row hold only what craft reads.
+/// What a person asks the list: is a text of the tables and of the feature list in it, is a kept one not, does a row hold only
+/// what craft reads.
 #[test]
 fn the_list_has_the_tables_and_no_kept_text() {
+    let file = r#"{
+        "names": [
+            {"text": "Select", "place": "tool select"},
+            {"text": "Offset Curve…", "place": "command filter.offsetCurve"},
+            {"text": "smallCaps", "place": "glyph case"}
+        ],
+        "commands": ["filter.offsetCurve"]
+    }"#;
+    let tables: Tables = serde_json::from_str(file).expect("tables");
+    assert!(names_a_parameter("`points` must be a list", &tables.commands));
+    assert!(!names_a_parameter("`filter.offsetCurve` needs a glyph", &tables.commands));
     let mut rows = Rows::default();
-    for name in tables::read() {
+    for name in tables.all_names() {
         rows.add(Kind::Name, Context::Plain(String::new()), name.text, name.place);
     }
     rows.add(Kind::Message, Context::Message, "{a}{b} is not there".into(), "a.rs:1".into());
@@ -158,12 +177,12 @@ fn the_list_has_the_tables_and_no_kept_text() {
     rows.add(Kind::Message, Context::Message, "Select".into(), "a.rs:5".into());
     let list = rows.finish();
     let by_source = by_source(&list);
-    for text in ["Select", "File", "Remove Overlap", "Language", "Vendor ID", "Standard Ligatures", "Hausa", "Small letters", "flat", OF_COMMAND] {
+    for text in ["Select", "Offset Curve", "File", OF_COMMAND, QUOTED] {
         assert_eq!(by_source.get(text).map(|entry| entry.is_message()), Some(false), "{text}");
     }
     let locked = by_source.get("{glyph} is locked").expect("the name most places have");
     assert_eq!((locked.kind, locked.places.len()), (Kind::Error, 3));
-    assert!(!list.entries.iter().any(|entry| entry.source.ends_with('…') || tongue::kept(&entry.source)));
+    assert!(!list.entries.iter().any(|entry| entry.source.ends_with('…') || english::kept(&entry.source)));
     assert_eq!(list.without.len(), 1, "a text craft cannot tell apart is listed by itself");
     let text = list.catalog();
     assert!(text.lines().filter(|line| !line.starts_with('#') && !line.is_empty()).all(|line| line.split('\t').count() == 3));
@@ -175,9 +194,10 @@ fn every_exception_is_a_row() {
     let root = crate::root();
     let list = List::read(
         &root,
-        &super::crates(&glyphcraft_features_check::layers::metadata(&root).expect("the workspace"), super::APP).expect("the crates of the app"),
+        &super::crates(&layers::metadata(&root).expect("the workspace"), super::APP).expect("the crates of the app"),
+        &Tables::default(),
     );
     let rows: std::collections::HashSet<&str> = list.entries.iter().flat_map(|entry| entry.source.split('|')).collect();
-    let gone: Vec<&str> = tongue::EXCEPTIONS.iter().map(|(template, ..)| *template).filter(|template| !rows.contains(template)).collect();
+    let gone: Vec<&str> = english::EXCEPTIONS.iter().map(|(template, ..)| *template).filter(|template| !rows.contains(template)).collect();
     assert!(gone.is_empty(), "{gone:?}");
 }

@@ -1,6 +1,7 @@
 //! The languages of the interface (docs/decisions/0011-interface-languages.md), without a UI toolkit: [`tongue`] holds
 //! the catalogs and finds the translation of an English text, [`plain_text`] writes a message of the engine for a person.
 
+mod english;
 pub mod plain_text;
 pub mod tongue;
 

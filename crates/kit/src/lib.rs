@@ -59,8 +59,8 @@ pub mod way;
 pub mod whose;
 
 pub use cx::{
-    Ask, Cx, FilePick, Held, NOT_IN_BACKGROUND, NOT_IN_MASK, Said, Slow, TWO_MASTERS, apart, give, hold, is_code_name, plain, sentence, take_said,
-    why_not,
+    Ask, Cx, FilePick, Held, NOT_IN_BACKGROUND, NOT_IN_MASK, Said, Slow, TWO_MASTERS, apart, give, hold, is_code_name, plain, quoted, sentence,
+    take_said, why_not,
 };
 
 /// A line that is dragged by the left edge of the page onto another tab: the tab it is in, and its place there.
