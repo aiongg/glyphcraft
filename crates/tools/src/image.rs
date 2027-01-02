@@ -67,7 +67,12 @@ impl Parts {
                 if !sx.is_finite() || sx <= 0.0 || (a * c + b * d).abs() > 1e-9 * size * size {
                     return None;
                 }
-                Some(Parts { pos: Point::new(dx, dy), scale: (sx, (a * d - b * c) / sx), angle: b.atan2(a).to_degrees(), slant: (0.0, 0.0) })
+                let (across, up, angle) = (sx, (a * d - b * c) / sx, b.atan2(a).to_degrees());
+                // A mirrored image can be read in two ways. The one that is turned less is meant: an image at 30° that was
+                // flipped left to right is at -30°, and not at 150° and flipped top to bottom.
+                let (scale, angle) =
+                    if up < 0.0 && angle.abs() > 90.0 { ((-across, -up), angle - 180.0_f64.copysign(angle)) } else { ((across, up), angle) };
+                Some(Parts { pos: Point::new(dx, dy), scale, angle, slant: (0.0, 0.0) })
             }
         }
     }
@@ -540,6 +545,19 @@ mod tests {
         assert_eq!(missing.entered(Entered::Size { width: Some(5.0), height: None }, BoxPoint::Center, &target()), None);
         let (_, p) = params(missing.entered(Entered::Angle(10.0), BoxPoint::Center, &target()));
         assert_eq!(p, json!({"glyph": "A", "rotation": 10.0, "x": 30.0, "y": -70.0}));
+    }
+
+    #[test]
+    fn a_turned_image_that_was_flipped_is_turned_the_other_way() {
+        let placed = Parts { pos: Point::new(30.0, -70.0), scale: (2.0, 1.5), angle: 30.0, slant: (0.0, 0.0) };
+        let Parts { pos, scale, angle, slant } = placed;
+        let affine = Transform::Decomposed { pos: (pos.x, pos.y), scale, angle, slant }.affine();
+        for (flip, wanted) in [((-1.0, 1.0), (-2.0, 1.5)), ((1.0, -1.0), (2.0, -1.5))] {
+            let flipped = Transform::Matrix((Affine::scale_non_uniform(flip.0, flip.1) * affine).as_coeffs());
+            let parts = Parts::of(&flipped).unwrap();
+            assert!((parts.angle + 30.0).abs() < 1e-9, "{}", parts.angle);
+            assert!((parts.scale.0 - wanted.0).abs() < 1e-9 && (parts.scale.1 - wanted.1).abs() < 1e-9, "{:?}", parts.scale);
+        }
     }
 
     #[test]

@@ -183,7 +183,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Transform Again",
             ["Path", "Transform"],
             Some("Cmd+D"),
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} runs the last flip, turn, scaling or slant of the session (transform.mirrorHorizontal to transform.slantUp, by itself or as a step of command.batch) again, by the same amount and about the same origin, on these targets, and on one master alone when that one was kept to it with `matchLayers: false` A mirror of `corners` or `caps` in place is passed over → that command's result with {repeated: {command, params}}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, matchLayers?: bool} runs the last flip, turn, scaling or slant of the session (transform.mirrorHorizontal to transform.slantUp, by itself or as a step of command.batch) again, by the same amount and about the same origin, on these targets, and on one master alone when that one was kept to it with `matchLayers: false` A mirror of `corners` or `caps` in place is passed over → that command's result with {repeated: {command, params}}",
             can_turn_again,
             again
         )

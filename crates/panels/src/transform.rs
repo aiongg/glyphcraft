@@ -1,5 +1,5 @@
 //! 20.1.9 Transform: change the selection by exact numbers. With nothing selected the whole letter is changed, in the
-//! Glyphs view every selected glyph.
+//! Glyphs view every selected glyph. A selected picture is changed alone, in the open drawing; it has no slant and no strokes.
 //!
 //! Each number says how the drawing differs from how it was when it was selected ([`Run`]), and every change is worked out
 //! from there, as one step of Undo.
@@ -18,6 +18,7 @@ use glyphcraft_kit::menu::{menu_icon_words, menu_line, menu_method, menu_valued,
 use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, plain, sentence, size};
 
 use glyphcraft_engine_core::field_text::parse_number;
+use glyphcraft_tools::image::ImageGeom;
 use glyphcraft_widgets::fields::{Num, not_zero, trimmed};
 
 use crate::target::{Target, side, with};
@@ -184,6 +185,8 @@ pub struct Transform {
     shares: Option<[f64; 4]>,
     /// Whether the lock of the strokes is open, and that of the serifs closed.
     turned: Cell<[bool; 2]>,
+    /// The picture whose width and height were let go of each other: selected, a picture keeps its proportions.
+    stretched: RefCell<Option<String>>,
     /// The number entered last in each field, which a click on its icon does once more.
     last: [Option<f64>; COUNT],
     run: Rc<RefCell<Option<Run>>>,
@@ -213,6 +216,9 @@ impl Part for Transform {
             _ => settings.origin_param(),
         };
         self.placed(cx, settings.point);
+        if !cx.stand.picture {
+            self.stretched.take();
+        }
         ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(1.0, gap::s());
             let wide = (ui.available_width() - 2.0 * EDGE).max(0.0);
@@ -255,15 +261,15 @@ impl Part for Transform {
 }
 
 impl Transform {
-    /// Whether what is done now changes all masters: the button, or ⌥.
-    fn every(&self, ui: &Ui) -> bool {
-        self.all || ui.input(|input| input.modifiers.alt)
+    /// Whether what is done now changes all masters: the button, or ⌥. A picture belongs to one drawing.
+    fn every(&self, ui: &Ui, target: &Target<'_>) -> bool {
+        !matches!(target, Target::Picture { .. }) && (self.all || ui.input(|input| input.modifiers.alt))
     }
 
     /// Runs a command of the engine on the target, about the chosen center.
     fn turn(&self, ui: &Ui, cx: &Cx<'_>, target: Option<&Target<'_>>, origin: &Value, command: &'static str, more: Value) {
         let Some(target) = target else { return };
-        let more = if self.every(ui) { with(more, json!({"matchLayers": true})) } else { more };
+        let more = if self.every(ui, target) { with(more, json!({"matchLayers": true})) } else { more };
         // An aligned component stays on its anchor.
         let more = with(more, json!({"origin": origin, "keepAlignment": only_components(cx, target)}));
         cx.run(command, with(target.params(cx), more));
@@ -318,15 +324,21 @@ impl Transform {
                 _ => Method::Scale,
             };
         }
+        let picture = match target {
+            Some(Target::Picture { glyph, master, .. }) => Some(format!("{glyph} {master} {}", side(cx))),
+            _ => None,
+        };
         let medial = self.method == Method::Medial;
-        let kept = self.method != Method::Scale;
+        let kept = self.method != Method::Scale && picture.is_none();
         let [strokes_apart, serifs_joined] = self.turned.get();
+        let locked = if picture.is_some() { *self.stretched.borrow() != picture } else { locked };
         let linked = [locked, !strokes_apart, serifs_joined];
         // A row of one or two numbers, with a lock between them where they can go together.
         let mut row = |this: &Self, ui: &mut Ui, one: usize, other: Option<usize>, lock: Option<usize>| {
             let fields = [Some(one), other];
             let mut field = |ui: &mut Ui, at: usize| {
                 let gray = match at {
+                    SLANT | RISE | UPRIGHT..=THICKNESS if picture.is_some() => Some("Not for a picture"),
                     UPRIGHT | LEVEL if !kept => Some("Scale Strokes: the strokes go with the size"),
                     LENGTH | THICKNESS if !serifs => Some("No serifs"),
                     LENGTH | THICKNESS if !kept => Some("Scale Strokes: the serifs go with the size"),
@@ -349,7 +361,7 @@ impl Transform {
                     field(ui, one);
                     ui.add_space(BESIDE);
                     match lock {
-                        Some(pair) => this.lock(ui, cx, pair, linked, on),
+                        Some(pair) => this.lock(ui, cx, pair, linked, on, picture.as_deref()),
                         None => ui.add_space(LOCK),
                     }
                     ui.add_space(BESIDE);
@@ -379,7 +391,7 @@ impl Transform {
             });
         }
         let mut picked = None;
-        line(ui, size::control(), |ui| picked = self.method_menu(ui, cx, target, wide));
+        line(ui, size::control(), |ui| picked = self.method_menu(ui, cx, target, wide, picture.is_none()));
         row(self, ui, UPRIGHT, Some(LEVEL), Some(1));
         row(self, ui, LENGTH, Some(THICKNESS), Some(2));
 
@@ -461,10 +473,11 @@ impl Transform {
             }
         }
         let (glyphs, master): (Vec<String>, &str) = match target {
-            Target::Letter { glyph, master, .. } => (vec![(*glyph).to_owned()], master),
+            Target::Letter { glyph, master, .. } | Target::Picture { glyph, master, .. } => (vec![(*glyph).to_owned()], master),
             Target::Glyphs { glyphs, master } => (glyphs.iter().cloned().collect(), master),
         };
-        let mut facts = glyphs.iter().take(LOOKED).map(|glyph| stroke_facts(font, glyph, master, cx.side()));
+        let looked = if matches!(target, Target::Picture { .. }) { 0 } else { LOOKED };
+        let mut facts = glyphs.iter().take(looked).map(|glyph| stroke_facts(font, glyph, master, cx.side()));
         let first = facts.next().unwrap_or_default();
         let serifs = first.serif.is_some() || facts.any(|facts| facts.serif.is_some());
         let known = vec![(drawings(font, &glyphs), rest, false)];
@@ -522,23 +535,26 @@ impl Transform {
     /// Puts the drawings back as they were when the run began, and changes them by `values`.
     fn apply(&self, ui: &Ui, cx: &Cx<'_>, target: &Target<'_>, origin: &Value, values: Values, scaled: bool) {
         let Some(base) = self.run.borrow().as_ref().map(|run| run.base) else { return };
-        let every = self.every(ui);
+        let every = self.every(ui, target);
         // An aligned component stays on its anchor.
         let shared = json!({"origin": origin, "keepAlignment": only_components(cx, target), "matchLayers": every});
         let named = with(target.params(cx), shared);
         let glyphs: Vec<String> = match target {
-            Target::Letter { glyph, .. } => vec![(*glyph).to_owned()],
+            Target::Letter { glyph, .. } | Target::Picture { glyph, .. } => vec![(*glyph).to_owned()],
             Target::Glyphs { glyphs, .. } => glyphs.iter().cloned().collect(),
         };
         let mut ops: Vec<(&'static str, Value)> = Vec::new();
         let sized = values[WIDE] != 100.0 || values[HIGH] != 100.0;
+        let picture = matches!(target, Target::Picture { .. });
         let strokes = match &self.method {
+            _ if picture => None,
             Method::Scale => None,
             Method::Medial => Some(json!({"method": "medialAxis", "upright": values[UPRIGHT] / 100.0, "level": values[LEVEL] / 100.0,
                 "serifLength": values[LENGTH] / 100.0, "serifThickness": values[THICKNESS] / 100.0})),
             Method::With(id) => Some(json!({"method": "master", "master": id, "upright": values[UPRIGHT] / 100.0, "level": values[LEVEL] / 100.0})),
         };
         let thinner = match self.method {
+            _ if picture => false,
             Method::Scale => false,
             Method::Medial => values[UPRIGHT..].iter().any(|share| *share != 100.0),
             Method::With(_) => values[UPRIGHT] != 100.0 || values[LEVEL] != 100.0,
@@ -549,7 +565,12 @@ impl Transform {
             if let Some(strokes) = strokes {
                 params = with(params, json!({"strokes": strokes}));
             }
+            // A turned picture is sized along its own sides: across them it would lean.
+            let turned = self.turned_picture(target).filter(|_| values[WIDE] != values[HIGH]);
+            let turn = |command| turned.map(|angle| (command, with(named.clone(), json!({"angle": angle}))));
+            ops.extend(turn("transform.rotateClockwise"));
             ops.push(("transform.scale", params));
+            ops.extend(turn("transform.rotateCounterclockwise"));
         }
         for (at, command) in [(SLANT, "transform.slantRight"), (RISE, "transform.slantUp"), (TURN, "transform.rotateClockwise")] {
             if values[at] != 0.0 {
@@ -602,11 +623,21 @@ impl Transform {
         });
     }
 
+    /// How far the picture was turned when the run began, if that was not straight.
+    fn turned_picture(&self, target: &Target<'_>) -> Option<f64> {
+        let Target::Picture { master, side, .. } = target else { return None };
+        let run = self.run.borrow();
+        let (glyphs, ..) = run.as_ref()?.known.first()?;
+        let layer = glyphs.first()?.as_ref()?.layers.iter().find(|layer| layer.id == *master)?;
+        ImageGeom::new(layer.image_on(*side)?, None).angle().filter(|angle| *angle != 0.0)
+    }
+
     /// The menu of how the strokes go with the size. Gives the row picked.
-    fn method_menu(&self, ui: &mut Ui, cx: &Cx<'_>, target: Option<&Target<'_>>, wide: f32) -> Option<Method> {
+    fn method_menu(&self, ui: &mut Ui, cx: &Cx<'_>, target: Option<&Target<'_>>, wide: f32, on: bool) -> Option<Method> {
         let here = cx.master();
         let others: Vec<_> = cx.font().map(|font| font.masters.iter().filter(|m| Some(m.id.as_str()) != here).collect()).unwrap_or_default();
         let (icon, words) = match &self.method {
+            _ if !on => ("scale-up", "Scale Strokes".to_owned()),
             Method::Scale => ("scale-up", "Scale Strokes".to_owned()),
             Method::Medial => ("medial-axis", "Medial Axis".to_owned()),
             Method::With(id) => {
@@ -616,7 +647,7 @@ impl Transform {
         };
         let picked = Cell::new(None);
         let rows = Cell::new(0);
-        menu_icon_words(ui, "Strokes", icon, &words, wide, |ui| {
+        menu_icon_words(ui, "Strokes", icon, &words, wide, on, |ui| {
             rows.set(rows.get() + 1);
             if menu_method(ui, "scale-up", "Scale Strokes", self.method == Method::Scale, None) {
                 picked.set(Some(0));
@@ -639,8 +670,10 @@ impl Transform {
         }
     }
 
-    /// The narrow button between two numbers that can go together: 0 the sizes, 1 the strokes, 2 the serifs.
-    fn lock(&self, ui: &mut Ui, cx: &Cx<'_>, pair: usize, linked: [bool; 3], on: bool) {
+    /// The narrow button between two numbers that can go together: 0 the sizes, 1 the strokes, 2 the serifs. A `picture` has
+    /// only the sizes, and a state of its own.
+    fn lock(&self, ui: &mut Ui, cx: &Cx<'_>, pair: usize, linked: [bool; 3], on: bool, picture: Option<&str>) {
+        let on = on && (pair == 0 || picture.is_none());
         let locked = linked.get(pair).copied().unwrap_or(false);
         let tip = if locked { "Unlink" } else { "Link" };
         let (icon, name) = (if locked { "link" } else { "link-broken" }, ["Size", "Strokes", "Serifs"].get(pair).copied().unwrap_or(""));
@@ -653,6 +686,7 @@ impl Transform {
         glyphcraft_kit::icons::paint(ui.painter(), rect.center(), icon, size::ICON, if on { look.icon } else { look.edge });
         if on && response.clicked() && fresh(ui) {
             match pair {
+                0 if picture.is_some() => *self.stretched.borrow_mut() = picture.filter(|_| locked).map(str::to_owned),
                 0 => cx.run("transform.setScaleLock", json!({"locked": !locked})),
                 _ => {
                     let mut turned = self.turned.get();
@@ -803,6 +837,7 @@ fn moves(cx: &Cx<'_>, target: &Target<'_>, every: bool, dx: f64, dy: f64) -> Vec
             }
             vec![params]
         }
+        Target::Picture { .. } => vec![with(target.params(cx), json!({"dx": dx, "dy": dy}))],
         // Whole glyphs need not match: with all masters each of their drawings is moved by itself.
         Target::Glyphs { glyphs, master } => glyphs
             .iter()
@@ -845,7 +880,7 @@ fn left_out(reply: &Value) -> Option<String> {
 fn unmatched(cx: &Cx<'_>, target: Option<&Target<'_>>, other: &str) -> Option<String> {
     let (font, target) = (cx.font()?, target?);
     let (glyphs, master): (Vec<&str>, &str) = match target {
-        Target::Letter { glyph, master, .. } => (vec![glyph], master),
+        Target::Letter { glyph, master, .. } | Target::Picture { glyph, master, .. } => (vec![glyph], master),
         Target::Glyphs { glyphs, master } => (glyphs.iter().map(String::as_str).collect(), master),
     };
     let matches = |name: &&str| {

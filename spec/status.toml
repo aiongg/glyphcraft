@@ -61,7 +61,7 @@
 "1.4.4" = { engine = "complete", window = "complete" }
 "1.4.5" = { engine = "mostly", window = "mostly", missing = "A width point does not turn a flat nib; a flat nib with width points is refused in a variable font; the handles of a width point stand at the width of the nib, not at the edge" }
 "1.5.1" = { engine = "complete", window = "complete" }
-"1.5.2" = { engine = "complete", window = "mostly", missing = "Trace… in the menu of the picture; the outline over the picture while there are several steps" }
+"1.5.2" = { engine = "complete", window = "mostly", missing = "The outline over the picture while there are several steps" }
 "1.5.3" = { engine = "complete", window = "complete" }
 "1.5.4" = { engine = "mostly", window = "mostly", missing = "Joined letters are cut wrongly where a stroke lies over its neighbor; one script for all pages; on a page with both dark and light letters one kind is read at a time" }
 "1.5.5" = { engine = "complete", window = "complete" }

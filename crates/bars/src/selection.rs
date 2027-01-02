@@ -128,6 +128,8 @@ pub struct Selection {
     finder: RefCell<NameButton>,
     /// Width and height keep their proportions.
     lock: bool,
+    /// The picture whose width and height were let go of each other: selected, a picture keeps its proportions.
+    stretched: Option<String>,
     more: bool,
     /// The session's values for scaling and turning, as they were after the last frame: the panel Transform shows the same.
     settings: Rc<RefCell<TransformSettings>>,
@@ -362,8 +364,16 @@ impl Part for Selection {
             Kind::Guide(_) => &GUIDE,
             _ => &NAMED,
         };
-        let lock = &mut self.lock;
-        grid::show(ui, groups, Fit::default(), &mut self.more, |ui, field| shown.field(ui, field, lock));
+        if !cx.stand.picture {
+            self.stretched = None;
+        }
+        let own = shown.picture.is_some().then(|| shown.of.clone());
+        let mut closed = if own.is_some() { self.stretched != own } else { self.lock };
+        grid::show(ui, groups, Fit::default(), &mut self.more, |ui, field| shown.field(ui, field, &mut closed));
+        match own {
+            Some(own) => self.stretched = (!closed).then_some(own),
+            None => self.lock = closed,
+        }
 
         // Read after what was asked above, so a point chosen now is seen in the next frame.
         let (seen, ctx) = (Rc::clone(&self.settings), ui.ctx().clone());
@@ -437,8 +447,8 @@ impl Shown<'_> {
             }
             Angle => self.turn(ui, "angle", "Angle", "rotation", "transform.rotateCounterclockwise"),
             Slant => self.turn(ui, "skew", "Slant", "slant", "transform.slantRight"),
-            FlipH => self.press(ui, ("flip-horizontal", "Flip Horizontally", "transform.mirrorHorizontal"), self.flip()),
-            FlipV => self.press(ui, ("flip-vertical", "Flip Vertically", "transform.mirrorVertical"), self.flip()),
+            FlipH => self.flip(ui, ("flip-horizontal", "Flip Horizontally", "transform.mirrorHorizontal")),
+            FlipV => self.flip(ui, ("flip-vertical", "Flip Vertically", "transform.mirrorVertical")),
             Across => self.align(ui, ACROSS),
             Upright => self.align(ui, UPRIGHT),
             Subtract => self.combine(ui, "pf-subtract", "Subtract", "transform.booleanSubtract"),
@@ -636,9 +646,17 @@ impl Shown<'_> {
         }
     }
 
-    /// An aligned component that is flipped stays on its anchor.
-    fn flip(&self) -> Value {
-        json!({ "origin": self.origin, "keepAlignment": matches!(self.kind, Kind::Components(_)) })
+    fn flip(&self, ui: &mut Ui, button: Press) {
+        if let Some(picture) = &self.picture {
+            let (icon, tip, command) = button;
+            if icon_button(ui, icon, tip, picture.open) {
+                let more = json!({ "image": true, "origin": self.origin });
+                run(self.cx, command, adjustments::of(&picture.at, json!({})), more);
+            }
+            return;
+        }
+        // An aligned component stays on its anchor.
+        self.press(ui, button, json!({ "origin": self.origin, "keepAlignment": matches!(self.kind, Kind::Components(_)) }));
     }
 
     fn press(&self, ui: &mut Ui, (icon, tip, command): Press, more: Value) {

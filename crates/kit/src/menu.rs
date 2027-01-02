@@ -59,20 +59,23 @@ pub fn menu_words(ui: &mut Ui, name: &str, words: &str, width: f32, mut rows: im
 }
 
 /// [`menu_words`] with an icon before the words.
-pub fn menu_icon_words(ui: &mut Ui, name: &str, icon: &str, words: &str, width: f32, mut rows: impl FnMut(&mut Ui)) {
-    let (rect, button) = ui.allocate_exact_size(vec2(width, size::control()), Sense::click());
-    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+pub fn menu_icon_words(ui: &mut Ui, name: &str, icon: &str, words: &str, width: f32, on: bool, mut rows: impl FnMut(&mut Ui)) {
+    let (rect, button) = ui.allocate_exact_size(vec2(width, size::control()), if on { Sense::click() } else { Sense::hover() });
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, name));
     let look = Look::of(ui);
-    let ground = if button.hovered() { look.hover } else { look.paper };
+    let ground = if on && button.hovered() { look.hover } else { look.paper };
+    let (drawn, text) = if on { (look.icon, look.text) } else { (look.edge, look.quiet) };
     ui.painter().rect(rect, size::RADIUS, ground, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     let mark = pos2(rect.left() + gap::s() + size::ICON / 2.0, rect.center().y);
-    crate::icons::paint(ui.painter(), mark, icon, size::ICON, look.icon);
+    crate::icons::paint(ui.painter(), mark, icon, size::ICON, drawn);
     let arrow = pos2(rect.right() - gap::s() - 4.0, rect.center().y);
-    crate::icons::paint(ui.painter(), arrow, "chevron-down", 12.0, look.icon);
+    crate::icons::paint(ui.painter(), arrow, "chevron-down", 12.0, drawn);
     let room = Rect::from_min_max(pos2(mark.x + size::ICON / 2.0 + gap::s(), rect.top()), pos2(arrow.x - gap::s(), rect.bottom()));
-    crate::controls::words_in(ui, room, words, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+    crate::controls::words_in(ui, room, words, FontId::proportional(size::WORDS), text, Align2::LEFT_CENTER);
     let button = button.on_hover_text(name);
-    let _ = Menu::new(name.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));
+    if on {
+        let _ = Menu::new(name.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));
+    }
 }
 
 /// A row with an icon and a check mark while `on`; gray with `why` in its hint when `why` is given. `true` when picked.

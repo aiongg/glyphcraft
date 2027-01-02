@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Shape};
+use glyphcraft_engine::model::{Anchor, Component, Image, Shape};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -533,6 +533,23 @@ fn a_ring_keeps_its_hole_when_it_is_aligned() {
     let mut s = two_rings();
     run(&mut s, "transform.alignLeft", json!({"glyph": "A", "shapes": [2, 3], "to": "glyph"}));
     assert_eq!(corners(&mut s, "A"), left);
+}
+
+#[test]
+fn transform_again_on_a_placed_image_leaves_the_letter_alone() {
+    let mut s = two_rects();
+    s.edit("place an image", |font| {
+        font.glyph_mut("A")?.layers[0].info.image = Some(Image { path: Some("A.png".into()), ..Default::default() });
+        Ok(())
+    })
+    .unwrap();
+    let origin = json!([0, 0]);
+    run(&mut s, "transform.rotateCounterclockwise", json!({"glyph": "A", "shapes": [0], "angle": 30, "origin": origin}));
+    let before = nodes(&mut s, "A");
+    run(&mut s, "transform.again", json!({"glyph": "A", "image": true}));
+    assert_eq!(nodes(&mut s, "A"), before);
+    let info = s.query("image.getInfo", &json!({"glyph": "A"})).unwrap();
+    assert!((info["image"]["rotation"].as_f64().unwrap() - 30.0).abs() < 1e-6, "{info}");
 }
 
 #[test]

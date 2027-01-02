@@ -53,7 +53,7 @@ static ROWS: &[Commanded] = &[
     or("path.tidy-up-paths", "path.tidyUpPaths", "path.tidyUpPathsForAllMasters"),
     or("path.round-coordinates", "path.roundCoordinates", "path.roundCoordinatesForAllMasters"),
     or("path.align-selection", "path.alignSelection", "path.alignSelectionInAllMasters"),
-    on("path.transform-again", "transform.again"),
+    on("path.transform-again", AGAIN),
     on("path.move-along-slant", "path.toggleMoveAlongSlant"),
     or("path.clear-layer", "path.clearLayer", "path.clearLayerForAllMasters"),
     on("path.convert-to-cubic", "path.convertToCubic"),
@@ -65,6 +65,8 @@ static ROWS: &[Commanded] = &[
 
 const TO_BACKGROUND: [&str; 2] = ["path.selectionToBackground", "path.addSelectionToBackground"];
 const NOTHING_TO_COPY: &str = "Nothing to copy";
+const AGAIN: &str = "transform.again";
+const PICTURE_LOCKED: &str = "This picture is locked";
 /// Change drawings in front only: a background has no anchors, and no composite.
 const IN_FRONT: [&str; 6] = [
     "glyph.createComposite",
@@ -112,6 +114,8 @@ struct Chosen {
     /// The master of the open letter has no layer of it.
     undrawn: bool,
     selection: Selection,
+    /// The selected picture behind the letter: whether it is locked.
+    picture: Option<bool>,
 }
 
 impl Chosen {
@@ -131,6 +135,7 @@ impl Chosen {
                 glyph.zip(cx.layer()).is_some_and(|(glyph, id)| glyph.layers.iter().all(|layer| layer.id != id))
             }),
             selection: tab.map(|tab| tab.selection.clone()).unwrap_or_default(),
+            picture: picture(cx),
         }
     }
 
@@ -146,6 +151,11 @@ impl Chosen {
             return Some(NOT_IN_MASK);
         }
         (in_front && !self.side.is_outline()).then_some(NOT_IN_BACKGROUND)
+    }
+
+    /// Why `command` can't change the picture that is selected.
+    fn held(&self, command: &str) -> Option<&'static str> {
+        (command == AGAIN && self.picture == Some(true)).then_some(PICTURE_LOCKED)
     }
 
     /// Whether `command` needs a layer that the open letter doesn't have.
@@ -170,6 +180,9 @@ impl Chosen {
             if let (Some(anchor), false) = (self.selection.anchors.first(), self.overview) {
                 map.insert("anchors".to_owned(), json!([anchor]));
             }
+            if self.picture.is_some() {
+                map.insert("image".to_owned(), json!(true));
+            }
         }
         let ids: BTreeSet<&str> = commands().collect();
         json!({ "ids": ids, "view": if self.overview { "fontView" } else { "edit" }, "targets": targets })
@@ -186,6 +199,9 @@ impl Chosen {
         if let Some(map) = asked.as_object_mut() {
             if self.overview {
                 map.insert("glyphs".to_owned(), json!(self.picked));
+            }
+            if self.picture.is_some() {
+                map.insert("image".to_owned(), json!(true));
             }
             for (key, value) in [("editedGlyph", &self.letter), ("master", &self.master), ("layer", &self.layer)] {
                 if let Some(value) = value {
@@ -215,6 +231,14 @@ impl Chosen {
             _ => Some(json!({ "glyphs": glyphs, "allMasters": true })),
         }
     }
+}
+
+/// Whether the picture behind the open letter is locked, where it is what is selected.
+fn picture(cx: &Cx<'_>) -> Option<bool> {
+    let tab = cx.tab().filter(|tab| cx.stand.picture && tab.selection.is_empty() && !cx.in_mask())?;
+    let id = cx.layer()?;
+    let layer = cx.font()?.glyph(tab.open_letter()?)?.layers.iter().find(|layer| layer.id == id)?;
+    Some(layer.image_on(cx.side())?.locked)
 }
 
 /// Whether the layer of the open letter has a shape or an anchor.
@@ -286,7 +310,7 @@ impl App {
         let mut refused: HashMap<String, String> =
             list("commands").filter_map(|entry| Some((id(entry), entry.get("reason")?.as_str()?.to_owned()))).collect();
         for command in commands() {
-            if let Some(words) = about.2.not_here(command) {
+            if let Some(words) = about.2.not_here(command).or_else(|| about.2.held(command)) {
                 refused.insert(command.to_owned(), words.to_owned());
             }
         }
@@ -329,7 +353,7 @@ impl App {
     fn run_on_chosen(&mut self, command: &str) -> Result<(), String> {
         let chosen = self.read(Chosen::of);
         // A key runs its row without looking whether it is gray.
-        if let Some(words) = chosen.not_here(command) {
+        if let Some(words) = chosen.not_here(command).or_else(|| chosen.held(command)) {
             return Err(words.to_owned());
         }
         if TO_BACKGROUND.contains(&command) && self.nothing_to_copy(&chosen) {

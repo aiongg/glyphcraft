@@ -1,10 +1,10 @@
-//! What the commands of a panel act on: what is selected in the open letter, that letter when nothing is selected, or the
-//! glyphs selected in the Glyphs view. Nothing while a locked picture is selected.
+//! What the commands of a panel act on: what is selected in the open letter, the picture behind it, that letter when nothing is
+//! selected, or the glyphs selected in the Glyphs view. Nothing while a locked picture is selected.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use glyphcraft_kit::engine::model::Layer;
+use glyphcraft_kit::engine::model::{Layer, LayerSide};
 use glyphcraft_kit::{Cx, Value, json};
 
 pub enum Target<'a> {
@@ -15,6 +15,12 @@ pub enum Target<'a> {
         layer: &'a Layer,
         /// Whether something in it is selected.
         chosen: bool,
+    },
+    /// The selected picture behind the letter, and nothing of the letter.
+    Picture {
+        glyph: &'a str,
+        master: &'a str,
+        side: LayerSide,
     },
     Glyphs {
         glyphs: Cow<'a, BTreeSet<String>>,
@@ -46,10 +52,16 @@ impl<'a> Target<'a> {
             && selection.anchors.is_empty()
             && selection.guides.is_empty()
             && selection.annotations.is_empty());
-        let locked = cx.stand.picture && !cx.in_mask() && layer.image_on(cx.side()).is_some_and(|image| image.locked);
-        // Hints alone and a locked picture are nothing these commands move, and without a list they would take the whole letter.
-        if !chosen && (locked || !selection.hints.is_empty()) {
+        // Hints alone are nothing these commands move, and without a list they would take the whole letter.
+        if !chosen && !selection.hints.is_empty() {
             return None;
+        }
+        if !chosen
+            && cx.stand.picture
+            && !cx.in_mask()
+            && let Some(image) = layer.image_on(cx.side())
+        {
+            return (!image.locked && !glyph.info.locked).then_some(Target::Picture { glyph: &glyph.name, master, side: cx.side() });
         }
         Some(Target::Letter { glyph: &glyph.name, master, layer, chosen })
     }
@@ -58,6 +70,8 @@ impl<'a> Target<'a> {
     pub fn params(&self, cx: &Cx<'_>) -> Value {
         match self {
             Target::Glyphs { glyphs, master } => json!({"glyphs": glyphs, "layer": master}),
+            // Without lists that is the picture alone.
+            Target::Picture { glyph, master, .. } => json!({"glyph": glyph, "layer": master, "side": side(cx), "image": true}),
             Target::Letter { glyph, master, chosen, .. } => {
                 let mut params = json!({"glyph": glyph, "layer": master, "side": side(cx)});
                 if *chosen && let Some((tab, map)) = cx.tab().zip(params.as_object_mut()) {

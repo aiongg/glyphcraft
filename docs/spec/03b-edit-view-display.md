@@ -524,7 +524,12 @@ then, and the Transform panel, the Rotate tool and the Scale tool leave the lett
 
 **Numbers (ours).** The control bar is about the frame around the part that shows: X and Y are the place of the chosen one of the
 nine points, W and H run along the image's own sides, and the angle is the one the image has. A new size or angle leaves the chosen
-point in its place.
+point in its place. W and H keep their proportions until their lock is opened, which is so again for every image that gets selected.
+
+**Flip and Transform (ours).** With an image selected the flips of the control bar, the Transform panel and Transform Again change the
+image alone, in the open drawing, about the chosen center. The panel sizes a turned image along its own sides, so that it does not
+lean; Transform Again after that repeats only the last turn of it. Slant, strokes and serifs are gray. An image at 30° that is flipped
+either way is at −30°.
 
 **Mask (ours).** What of an image shows is a mask: closed paths in font units, edited with the commands for outlines and
 `side: "mask"` (`"backgroundMask"` for the image in the background). `image.addMask` makes a rectangle as large as the letter's

@@ -247,7 +247,12 @@ impl Parts {
                 if sx.is_nan() || sx <= 0.0 || sx.is_infinite() || (a * c + b * d).abs() > 1e-9 * size * size {
                     return None;
                 }
-                Some(Parts { pos: (dx, dy), scale: (sx, (a * d - b * c) / sx), angle: b.atan2(a).to_degrees(), slant: (0.0, 0.0) })
+                let (across, up, angle) = (sx, (a * d - b * c) / sx, b.atan2(a).to_degrees());
+                // A mirrored image can be read in two ways. The one that is turned less is meant: an image at 30° that was
+                // flipped left to right is at -30°, and not at 150° and flipped top to bottom.
+                let (scale, angle) =
+                    if up < 0.0 && angle.abs() > 90.0 { ((-across, -up), angle - 180.0_f64.copysign(angle)) } else { ((across, up), angle) };
+                Some(Parts { pos: (dx, dy), scale, angle, slant: (0.0, 0.0) })
             }
         }
     }
@@ -857,6 +862,10 @@ mod tests {
         let back = Parts::of(&Transform::Matrix(m)).unwrap();
         assert!((back.angle - 30.0).abs() < 1e-9 && (back.scale.0 - 0.5).abs() < 1e-9 && (back.scale.1 + 2.0).abs() < 1e-9);
         assert_eq!(back.pos, (10.0, -5.0));
+        // Flipped left to right, an image at 30° is at -30°.
+        let flipped = Parts { scale: (-0.5, 2.0), angle: -30.0, ..parts };
+        let back = Parts::of(&Transform::Matrix(flipped.transform().affine().as_coeffs())).unwrap();
+        assert!((back.angle + 30.0).abs() < 1e-9 && (back.scale.0 + 0.5).abs() < 1e-9 && (back.scale.1 - 2.0).abs() < 1e-9);
         // Shear has no such form.
         assert!(Parts::of(&Transform::Matrix([1.0, 0.0, 0.5, 1.0, 0.0, 0.0])).is_none());
     }
