@@ -1,4 +1,4 @@
-//! Macros: `.fcmacro` files of command steps, macro recording, and reading the Macros folder.
+//! Macros: `.gcmacro` files of command steps, macro recording, and reading the Macros folder.
 //! Plan: `docs/plans/M13.md` § 3 (decision D8, running and recording), § 4 › M13.7.
 //!
 //! Format (JSON, at most [`MAX_MACRO_BYTES`]):
@@ -82,7 +82,7 @@ pub const CHOSEN_WORDS: &[&str] = &[
 /// Most bytes (as JSON) of step results one top-level macro run copies into later steps.
 pub const MAX_REFERENCED_BYTES: usize = 64 << 20;
 /// The file name extension of macros (without the dot).
-pub const MACRO_EXTENSION: &str = "fcmacro";
+pub const MACRO_EXTENSION: &str = "gcmacro";
 /// Largest macro file, in bytes.
 pub const MAX_MACRO_BYTES: usize = 4 << 20;
 /// Most steps in one macro (the same limit as `command.batch`).
@@ -209,7 +209,7 @@ pub struct Step {
     pub params: Value,
 }
 
-/// A macro as read from a `.fcmacro` file.
+/// A macro as read from a `.gcmacro` file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Macro {
     /// The Script menu label; empty: the file name.
@@ -1067,7 +1067,7 @@ fn json_size(value: &Value) -> usize {
     }
 }
 
-/// Whether a file name ends in `.fcmacro`, in any case.
+/// Whether a file name ends in `.gcmacro`, in any case.
 pub fn is_macro_file(name: &str) -> bool {
     Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(MACRO_EXTENSION))
 }

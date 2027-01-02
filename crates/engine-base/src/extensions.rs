@@ -68,7 +68,7 @@ const MAX_MODULE_ERROR_CHARS: usize = 1_000;
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MacroEntry {
-    /// Path relative to the Macros folder, `/`-separated (`Spacing/Tighten.fcmacro`); the folders
+    /// Path relative to the Macros folder, `/`-separated (`Spacing/Tighten.gcmacro`); the folders
     /// become submenus of the Script menu.
     pub path: String,
     /// The menu label: the macro's title, or the file name without extension.
@@ -759,7 +759,7 @@ impl ExtensionState {
         self.macro_run.loaded.retain(|_, m| m.key != key);
     }
 
-    /// The macro of the Macros folder that `name` names: its path (`Tools/Tighten.fcmacro`), its
+    /// The macro of the Macros folder that `name` names: its path (`Tools/Tighten.gcmacro`), its
     /// path without the extension, or its menu title (the first in menu order).
     pub fn find_macro(&self, name: &str) -> Option<(&str, &Macro)> {
         let by_path = |p: &str| self.macro_files.get_key_value(p).map(|(k, m)| (k.as_str(), m));

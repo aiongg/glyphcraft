@@ -45,7 +45,7 @@ fn open_asks_for_many_files_with_the_fonts_filter() {
     let extensions: Vec<&str> = fonts["extensions"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     assert!(["glyphs", "ufo", "ttf", "otf", "pcf", "gz"].iter().all(|e| extensions.contains(e)), "{extensions:?}");
     let all = &filters[0]["extensions"];
-    assert!(all.as_array().unwrap().iter().any(|e| e == "fcmacro"), "the first filter offers macros too: {all}");
+    assert!(all.as_array().unwrap().iter().any(|e| e == "gcmacro"), "the first filter offers macros too: {all}");
 
     // A command that never asks for a file needs no picker.
     assert!(picker(&mut s, "glyph.newGlyph").is_null());
@@ -63,7 +63,7 @@ fn classify_path_says_what_opening_a_file_does() {
     assert_eq!(r["opensAs"], "extension", "{r}");
     let r = classify("z.svg");
     assert_eq!(r["opensAs"], "image", "{r}");
-    let r = classify("Tighten.FCMACRO");
+    let r = classify("Tighten.GCMACRO");
     assert_eq!(r["opensAs"], "macro", "{r}");
     let r = classify("/tex/cmr10.600pk");
     assert_eq!((&r["opensAs"], &r["format"]), (&json!("font"), &json!("pk")), "{r}");

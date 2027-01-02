@@ -85,7 +85,7 @@ as a user, or in a container, that can reach only those files.
   - `file.changedOnDisk` leaves out a font of which any file lies outside, and `file.save` of such a font always needs
     `force`, without saying whether anything changed.
   - `file.listVersions` and `file.revertTo` are refused for a font whose file lies outside.
-- While a root is set, a request installs no macro (`plugin.installFromFile` of a `.fcmacro` file, or one from an index): a
+- While a root is set, a request installs no macro (`plugin.installFromFile` of a `.gcmacro` file, or one from an index): a
   person would run it as their own. A script module can be installed. An index that a request names, or gives the content of
   (`fetched`), lists no macros.
 - A link in an open document that points outside the read root is treated as a missing file when

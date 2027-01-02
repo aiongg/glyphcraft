@@ -70,7 +70,7 @@ fn folder(tag: &str) -> PathBuf {
 fn settings_and_macros_of_the_folder_apply_and_changes_are_kept() {
     let dir = folder("settings");
     std::fs::write(
-        dir.join("Macros/One.fcmacro"),
+        dir.join("Macros/One.gcmacro"),
         r#"{"format": "glyphcraft.macro", "version": 1, "title": "One",
         "steps": [{"command": "glyph.newGlyph", "params": {"name": "A.macro"}}]}"#,
     )
@@ -80,7 +80,7 @@ fn settings_and_macros_of_the_folder_apply_and_changes_are_kept() {
     drop(server);
     let mut server = Server::start(&dir, &[]);
     assert_eq!(server.run("settings.get", json!({"id": "start.showAtLaunch"}))["value"], false);
-    server.run("script.run", json!({"macro": "One.fcmacro"}));
+    server.run("script.run", json!({"macro": "One.gcmacro"}));
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }

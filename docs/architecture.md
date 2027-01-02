@@ -351,7 +351,7 @@ labels.
 
 No embedded Python ([decision 0005](decisions/0005-extensions.md)). The scripting surface is the
 command registry itself: CLI `run --script`, `command.batch`, the control channel, MCP and macros.
-A macro is a `.fcmacro` JSON file of command steps with arguments, run as one transaction and one
+A macro is a `.gcmacro` JSON file of command steps with arguments, run as one transaction and one
 undo step; the Script menu mirrors the macros folder, and recording writes a macro.
 
 Plug-ins are WebAssembly modules run in a sandbox (the `plugins` crate), with the manifest and

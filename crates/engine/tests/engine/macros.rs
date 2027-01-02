@@ -70,10 +70,10 @@ fn script_run_refuses_self_reference_and_deep_nesting() {
     let mut s = Session::with_document();
     let start = s.font().unwrap().clone();
     let mut files = vec![(
-        "Self.fcmacro",
+        "Self.gcmacro",
         json!({"format": "glyphcraft.macro", "version": 1, "steps": [{"command": "script.run", "params": {"macro": "Self"}}]}),
     )];
-    let names: Vec<String> = (1..=9).map(|i| format!("M{i}.fcmacro")).collect();
+    let names: Vec<String> = (1..=9).map(|i| format!("M{i}.gcmacro")).collect();
     for i in 1..=9 {
         let step = if i < 9 {
             json!({"command": "script.run", "params": {"macro": format!("M{}", i + 1)}})
@@ -92,7 +92,7 @@ fn script_run_refuses_self_reference_and_deep_nesting() {
     run(&mut s, "script.run", json!({"macro": "M2"}));
     assert!(s.font().unwrap().glyph("deep").is_some());
     assert_eq!(undo_labels(&s), ["M2"]);
-    assert!(matches!(&s.extensions().last_run, Some(LastRun::Macro { path: Some(p), .. }) if p == "M2.fcmacro"));
+    assert!(matches!(&s.extensions().last_run, Some(LastRun::Macro { path: Some(p), .. }) if p == "M2.gcmacro"));
 }
 
 #[test]
@@ -100,10 +100,10 @@ fn nested_macros_share_one_step_budget() {
     let mut s = Session::with_document();
     let start = s.font().unwrap().clone();
     let leaf = json!({"command": "colorPalette.list", "params": {}});
-    let mut files = vec![("L4.fcmacro".to_string(), json!({"format": "glyphcraft.macro", "version": 1, "steps": vec![leaf; 1000]}))];
+    let mut files = vec![("L4.gcmacro".to_string(), json!({"format": "glyphcraft.macro", "version": 1, "steps": vec![leaf; 1000]}))];
     for i in 1..=3 {
         let step = json!({"command": "script.run", "params": {"macro": format!("L{}", i + 1)}});
-        files.push((format!("L{i}.fcmacro"), json!({"format": "glyphcraft.macro", "version": 1, "steps": vec![step; 100]})));
+        files.push((format!("L{i}.gcmacro"), json!({"format": "glyphcraft.macro", "version": 1, "steps": vec![step; 100]})));
     }
     let files: Vec<(&str, Value)> = files.iter().map(|(p, m)| (p.as_str(), m.clone())).collect();
     with_macros(&mut s, &files);
@@ -211,7 +211,7 @@ fn rerun_last_runs_the_same_macro_on_a_new_selection() {
     assert!(s.execute("script.rerunLast", &json!({})).is_err(), "nothing has run yet");
     let set = json!({"format": "glyphcraft.macro", "version": 1, "title": "Set 610",
         "steps": [{"command": "spacing.setWidth", "params": {"glyphs": {"$arg": "glyphs"}, "value": 610}}]});
-    with_macros(&mut s, &[("Spacing/Set 610.fcmacro", set)]);
+    with_macros(&mut s, &[("Spacing/Set 610.gcmacro", set)]);
     run(&mut s, "script.run", json!({"macro": "Set 610", "glyphs": ["A"]}));
     run(&mut s, "script.repeatLastAction", json!({"glyphs": ["B"]}));
     let font = s.font().unwrap();
@@ -254,10 +254,10 @@ fn a_macro_written_by_a_run_that_fails_is_gone_from_the_list() {
         assert_eq!(s.extensions().find_macro("Made").unwrap().1, &kept);
         assert!(s.font().unwrap().glyph("a.two").is_none());
     }
-    std::fs::remove_file(dir.join("Made.fcmacro")).unwrap();
+    std::fs::remove_file(dir.join("Made.gcmacro")).unwrap();
     glyphcraft_engine::macros::poll(s.extensions_mut());
     assert!(s.execute("command.batch", &json!({"steps": [save(json!([])), {"command": "glyph.newGlyph", "params": {"name": "a.one"}}]})).is_err());
-    assert!(s.extensions().find_macro("Made").is_none() && !dir.join("Made.fcmacro").exists());
+    assert!(s.extensions().find_macro("Made").is_none() && !dir.join("Made.gcmacro").exists());
 }
 
 /// A macro that is saved anew while another one runs it is run as it was saved, by its name and by its file, whichever way it
@@ -269,12 +269,12 @@ fn a_macro_saved_during_a_run_is_run_as_saved() {
     s.extensions_mut().macros_dir = Some(dir.join("Macros"));
     run(&mut s, "script.openScriptsFolder", json!({}));
     std::fs::create_dir_all(dir.join("Macros/Tools")).unwrap();
-    let [beside, inside, deeper] = ["Beside", "Macros/Inside", "Macros/Tools/Deeper"].map(|file| dir.join(format!("{file}.fcmacro")));
-    let [own, linked] = ["Own", "Linked"].map(|name| dir.join(format!("Macros/{name}.fcmacro")));
+    let [beside, inside, deeper] = ["Beside", "Macros/Inside", "Macros/Tools/Deeper"].map(|file| dir.join(format!("{file}.gcmacro")));
+    let [own, linked] = ["Own", "Linked"].map(|name| dir.join(format!("Macros/{name}.gcmacro")));
     // One of the folder is a link to a file elsewhere.
     #[cfg(unix)]
     {
-        let away = dir.join("Away.fcmacro");
+        let away = dir.join("Away.gcmacro");
         std::fs::write(&away, json!({"format": "glyphcraft.macro", "version": 1, "title": "Linked", "steps": []}).to_string()).unwrap();
         std::os::unix::fs::symlink(&away, &linked).unwrap();
     }
@@ -320,11 +320,11 @@ fn the_macros_folder_is_listed_saved_to_and_run_from() {
         let m = json!({"format": "glyphcraft.macro", "version": 1, "title": title, "steps": [{"command": "glyph.newGlyph", "params": {"name": path.replace(['/', '.'], "_")}}]});
         std::fs::write(dir.join(path), m.to_string()).unwrap();
     };
-    write("b.fcmacro", "Alpha");
-    write("a.fcmacro", "Zulu");
-    write("c.fcmacro", "");
-    write("Tools/t.fcmacro", "Tool");
-    std::fs::write(dir.join("broken.fcmacro"), "{").unwrap();
+    write("b.gcmacro", "Alpha");
+    write("a.gcmacro", "Zulu");
+    write("c.gcmacro", "");
+    write("Tools/t.gcmacro", "Tool");
+    std::fs::write(dir.join("broken.gcmacro"), "{").unwrap();
     std::fs::write(dir.join("notes.txt"), "not a macro").unwrap();
     let out = run(&mut s, "script.reloadScripts", json!({}));
     assert_eq!(out["changed"], true);
@@ -333,22 +333,22 @@ fn the_macros_folder_is_listed_saved_to_and_run_from() {
     assert!(out["macros"][2]["error"].is_string());
     assert!(!glyphcraft_engine::macros::poll(s.extensions_mut()), "nothing changed since");
 
-    run(&mut s, "script.run", json!({"macro": "Tools/t.fcmacro"}));
-    assert!(s.font().unwrap().glyph("Tools_t_fcmacro").is_some());
+    run(&mut s, "script.run", json!({"macro": "Tools/t.gcmacro"}));
+    assert!(s.font().unwrap().glyph("Tools_t_gcmacro").is_some());
 
     let saved = run(&mut s, "script.saveActionSet", json!({"name": "Make x", "steps": [{"command": "glyph.newGlyph", "params": {"name": "x.alt"}}]}));
-    assert!(dir.join("Make x.fcmacro").is_file(), "{saved}");
+    assert!(dir.join("Make x.gcmacro").is_file(), "{saved}");
     assert!(s.extensions().find_macro("Make x").is_some());
     assert!(s.execute("script.saveActionSet", &json!({"name": "Make x", "steps": []})).is_err(), "an existing file needs replace");
     assert!(s.execute("script.saveActionSet", &json!({"name": "Bad", "steps": [{"command": "no.such"}]})).is_err());
-    assert!(!dir.join("Bad.fcmacro").exists(), "a refused set writes nothing");
+    assert!(!dir.join("Bad.gcmacro").exists(), "a refused set writes nothing");
     run(&mut s, "script.runActionSet", json!({"set": "Make x"}));
     assert!(s.font().unwrap().glyph("x.alt").is_some());
 
     run(&mut s, "script.recordMacro", json!({"action": "start"}));
     run(&mut s, "glyph.newGlyph", json!({"name": "rec"}));
     run(&mut s, "script.recordMacro", json!({"action": "stop", "name": "Recorded"}));
-    let file = std::fs::read(dir.join("Recorded.fcmacro")).unwrap();
+    let file = std::fs::read(dir.join("Recorded.gcmacro")).unwrap();
     let m = glyphcraft_engine::macros::Macro::parse(&file).unwrap();
     assert_eq!(m.steps.len(), 1);
     assert_eq!(m.title, "Recorded");

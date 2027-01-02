@@ -386,15 +386,15 @@ mod tests {
         let index = shelf.join("index.json");
         let offer = |version: &str, title: &str| {
             let bytes = text(title);
-            std::fs::write(shelf.join("tighten.fcmacro"), &bytes).unwrap();
-            let mut e = entry(version, "tighten.fcmacro", &bytes);
+            std::fs::write(shelf.join("tighten.gcmacro"), &bytes).unwrap();
+            let mut e = entry(version, "tighten.gcmacro", &bytes);
             e["id"] = json!("tighten");
             e["kind"] = json!("macro");
             write_index(&index, vec![e]);
         };
         let (dir, idx) = (settings.display().to_string(), index.display().to_string());
         let args = |first: &[&str]| s(&[first, &["--index", &idx, "--settings-dir", &dir, "-q"]].concat());
-        let file = settings.join("Macros").join("tighten.fcmacro");
+        let file = settings.join("Macros").join("tighten.gcmacro");
 
         offer("1", "One");
         run_with(&args(&["install", "tighten"]), &no_network).unwrap();
