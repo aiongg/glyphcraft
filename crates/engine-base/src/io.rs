@@ -1972,24 +1972,26 @@ fn check_single_native(path: &Path) -> Result<()> {
 
 /// The files of kerning and feature code in the folder `path`: what is the font's there and what the user's.
 fn folder_texts(path: &Path) -> folder::Texts {
+    let names = |at: &str| -> Vec<String> {
+        let names = std::fs::read_dir(path.join(at)).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok());
+        names.map(|name| format!("{at}/{name}")).collect()
+    };
     // The names alone, of whatever kind: what is there is not to be written over, and no more is told of it.
-    crate::file_access::unguarded(|| {
+    let (main, there, works) = crate::file_access::unguarded(|| {
         let mut there: BTreeSet<String> = glyphcraft_format::output::held_under(path).into_keys().collect();
         there.retain(|file| file.split_once('/').is_some_and(|(at, _)| folder::TEXT_FOLDERS.contains(&at)));
         for at in folder::TEXT_FOLDERS {
-            let names = std::fs::read_dir(path.join(at)).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok());
-            there.extend(names.map(|name| format!("{at}/{name}")));
+            there.extend(names(at));
         }
-        let main = read_file(&path.join(FOLDER_MAIN)).unwrap_or_default();
-        let works = std::fs::read_dir(path.join(folder::WORK_FOLDER)).into_iter().flatten().flatten();
-        let works = works.filter_map(|entry| Some((format!("{}/{}", folder::WORK_FOLDER, entry.file_name().into_string().ok()?), entry.path())));
-        let mut works: UfoFiles =
-            works.filter(|(name, _)| folder::reads(name)).map(|(name, file)| (name, read_file(&file).unwrap_or_default())).collect();
-        works.extend(
-            glyphcraft_format::output::held_under(path).into_iter().filter(|(name, _)| name.starts_with(folder::WORK_FOLDER) && folder::reads(name)),
-        );
-        folder::Texts::new(&main, there).with_work(&main, &works)
-    })
+        (read_file(&path.join(FOLDER_MAIN)).unwrap_or_default(), there, names(folder::WORK_FOLDER))
+    });
+    // One that may not be read counts as one that can't be: it stays as it is.
+    let works = works.into_iter().filter(|name| folder::reads(name));
+    let mut works: UfoFiles = works.map(|name| (read_file(&path.join(&name)).unwrap_or_default(), name)).map(|(text, name)| (name, text)).collect();
+    works.extend(
+        glyphcraft_format::output::held_under(path).into_iter().filter(|(name, _)| name.starts_with(folder::WORK_FOLDER) && folder::reads(name)),
+    );
+    folder::Texts::new(&main, there).with_work(&main, &works)
 }
 
 /// What gives the native font at the folder `path` its files. The main file, which names others, goes last into a font and

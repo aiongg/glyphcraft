@@ -454,19 +454,25 @@ impl Records {
 
     /// The record of the same page in this state of the font: the one of that id, else of that file and page, else the only one of a scan
     /// with the same bytes. An id can be of another page where that one is gone.
-    fn of_page(&self, page: &ScanPage, at: &Option<PageOf>) -> Option<&ScanPage> {
+    fn of_page(&self, page: &ScanPage, at: &Option<PageOf>) -> Option<&(ScanPage, Option<PageOf>)> {
         fn sum(page: &ScanPage) -> Option<&str> {
             page.work.as_ref()?.sum.as_deref()
         }
         let number = |at: &Option<PageOf>| at.as_ref().map_or(1, |(_, number)| *number);
-        let other = |one: &ScanPage| sum(one).zip(sum(page)).is_some_and(|(one, page)| one != page);
-        let by_id = self.0.iter().find(|(one, there)| one.id == page.id && (there == at || !other(one)));
+        let by_id = self.0.iter().find(|(one, there)| one.id == page.id && (there == at || !one.other_bytes(page)));
         let by_file = || self.0.iter().find(|(_, there)| at.is_some() && there == at);
         let by_bytes = || {
             let mut same = self.0.iter().filter(|(one, there)| sum(page).is_some() && sum(one) == sum(page) && number(there) == number(at));
             same.next().filter(|_| same.next().is_none())
         };
-        by_id.or_else(by_file).or_else(by_bytes).map(|(one, _)| one)
+        by_id.or_else(by_file).or_else(by_bytes)
+    }
+
+    /// [`Records::of_page`], else what this state has of the record of that page in `base`, which both states come from: the scan can have
+    /// been linked anew in one of them, and the page have a new id in the other.
+    fn since(&self, base: &Records, page: &ScanPage, at: &Option<PageOf>) -> Option<&ScanPage> {
+        let through = || base.of_page(page, at).and_then(|(page, at)| self.of_page(page, at));
+        self.of_page(page, at).or_else(through).map(|(one, _)| one)
     }
 }
 
@@ -488,7 +494,7 @@ pub fn merge_work(next: &mut Font, cur: &Font, disk: &Font, base: &Font) -> Vec<
     // The labels of sets that the file changed, by the ones here.
     let mut labels: HashMap<String, String> = HashMap::new();
     let mut merged = |page: &ScanPage, at: &Option<PageOf>| -> ScanPage {
-        let [own, theirs, before] = [&own, &theirs, &before].map(|all| all.of_page(page, at));
+        let [own, theirs, before] = [&own, &theirs, &before].map(|all| all.since(&before, page, at));
         let [here, file, base] = [own, theirs, before].map(work);
         let now = newer(here.as_ref(), file.as_ref(), base.as_ref());
         if here.is_some() && here != base && here != now {
@@ -513,7 +519,7 @@ pub fn merge_work(next: &mut Font, cur: &Font, disk: &Font, base: &Font) -> Vec<
     let mut all = Records(Records::of(next).0.iter().map(|(page, at)| (merged(page, at), at.clone())).collect());
     for from in [&own, &theirs] {
         for (page, at) in from.0.iter().filter(|(page, _)| page.resting && page.file.is_some()) {
-            if all.of_page(page, at).is_some() {
+            if all.since(&before, page, at).is_some() {
                 continue;
             }
             let mut page = merged(page, at);
@@ -594,10 +600,21 @@ impl Session {
         out
     }
 
-    /// The whole paths of the images of copied `layers` that are files on disk, by the paths they have in the active document.
-    pub fn copied_paths<'l>(&self, layers: impl Iterator<Item = &'l glyphcraft_model::Layer>) -> BTreeMap<String, String> {
+    /// The files of copied `layers` and `pages` ([`Session::copied_scans`]), by the paths they have in `font`, the one of the active
+    /// document: of an image on disk its whole path, of a scan that the font holds itself its checksum.
+    pub fn copied_paths<'l>(
+        &self,
+        font: &Font,
+        pages: &[ScanPage],
+        layers: impl Iterator<Item = &'l glyphcraft_model::Layer>,
+    ) -> BTreeMap<String, String> {
         let store = self.assets();
         let mut out = BTreeMap::new();
+        for file in pages.iter().filter_map(|page| page.file.as_ref()).filter(|file| file.starts_with(crate::links::PACKED)) {
+            if let Some(bytes) = font.files.0.get(file).filter(|_| !out.contains_key(file)) {
+                out.insert(file.clone(), crate::links::sum_of(bytes));
+            }
+        }
         for layer in layers {
             for path in crate::assets::images_of(layer).into_iter().filter_map(|image| image.path.as_deref()) {
                 // One that lies in the font goes another way ([`Session::bring_packed`], [`crate::image_carry`]).
@@ -612,7 +629,7 @@ impl Session {
         out
     }
 
-    /// Before the copied `layers` come into the font of the active document: tells their files on disk, `paths`
+    /// Before the copied `layers` come into the font of the active document: tells their files on disk, which `paths` has
     /// ([`Session::copied_paths`]), and those of their `pages` ([`Session::copied_scans`]) as it does, and gives those pages an id of
     /// their own whose id another page has here. A scan that the other font holds itself goes into `held`, as the files of images do in
     /// [`Session::bring_packed`], and into the font with [`crate::image_carry::settle`].
@@ -626,15 +643,17 @@ impl Session {
         let Ok(font) = self.font() else { return };
         let mut layers: Vec<&mut glyphcraft_model::Layer> = layers.collect();
         // As the font names them already.
-        let here: HashMap<String, &str> = if paths.is_empty() && pages.iter().all(|page| page.file.is_none()) {
-            HashMap::new()
-        } else {
-            crate::links::named_files(font).into_iter().filter_map(|own| Some((self.whole_path(own)?, own))).collect()
-        };
+        let named =
+            if paths.is_empty() && pages.iter().all(|page| page.file.is_none()) { Default::default() } else { crate::links::named_files(font) };
+        let here: HashMap<String, &str> = named.iter().filter_map(|own| Some((self.whole_path(own)?, *own))).collect();
         let tell = |full: &str| here.get(full).map(|own| (*own).to_owned()).or_else(|| self.stored_image_path(full));
         for image in layers.iter_mut().flat_map(|layer| crate::assets::images_mut(layer)) {
-            let Some((path, full)) = image.path.as_ref().and_then(|path| Some((path, paths.get(path)?))) else { continue };
-            if self.whole_path(path).as_ref() != Some(full)
+            let on_disk = image.path.as_ref().filter(|path| !path.starts_with(crate::links::PACKED));
+            let Some((path, full)) = on_disk.and_then(|path| Some((path, paths.get(path)?))) else { continue };
+            // A path that leads to the file here too stays, unless this font tells the file in another way: then the image would lie on
+            // another page than those here.
+            let told_so = named.contains(path.as_str()) || (!here.contains_key(full) && !Path::new(path).is_absolute());
+            if !(told_so && self.whole_path(path).as_ref() == Some(full))
                 && let Some(told) = tell(full)
             {
                 image.path = Some(told);
@@ -649,8 +668,12 @@ impl Session {
                 continue;
             }
             let all = self.held_at(&file);
-            let sum = page.work.as_ref().and_then(|work| work.sum.as_deref());
-            let bytes = if all.len() > 1 { all.iter().find(|(_, one)| Some(one.as_str()) == sum) } else { all.first() };
+            // What the work was done on is asked only where nobody noted what was held: the scan can have been replaced since.
+            let sum = paths.get(&file).or_else(|| page.work.as_ref().filter(|_| all.len() > 1).and_then(|work| work.sum.as_ref()));
+            let bytes = match sum {
+                Some(sum) => all.iter().find(|(_, one)| one == sum),
+                None => all.first().filter(|_| all.len() == 1),
+            };
             let bytes = bytes.map(|(bytes, _)| bytes);
             if bytes.is_some() && bytes == font.files.0.get(&file) {
                 continue;

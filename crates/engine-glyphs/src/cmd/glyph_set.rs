@@ -597,7 +597,8 @@ pub(super) struct GlyphClip {
     /// The pages with adjustments that the images of all of them lie on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scans: Vec<ScanPage>,
-    /// The whole paths of the files those images name, for a paste into a font in another folder.
+    /// The whole paths of the files those images name, for a paste into a font in another folder, and the checksums of the scans that the
+    /// font holds itself ([`Session::copied_paths`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     files: BTreeMap<String, String>,
 }
@@ -836,7 +837,8 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
     let all = || glyphs.iter().chain(&parts).flat_map(|copied| &copied.glyph.layers);
     let images = all().flat_map(|layer| [LayerSide::Foreground, LayerSide::Background].into_iter().filter_map(|side| layer.image_on(side)));
     let on: HashSet<&str> = images.filter_map(|image| image.scan.as_deref()).collect();
-    let (scans, files) = (s.copied_scans(font, &on), s.copied_paths(all()));
+    let scans = s.copied_scans(font, &on);
+    let files = s.copied_paths(font, &scans, all());
     let clip = GlyphClip {
         format: GLYPHS_FORMAT.into(),
         version: GLYPHS_VERSION,

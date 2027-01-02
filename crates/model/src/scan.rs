@@ -182,6 +182,13 @@ impl ScanPage {
         sum(self).is_some_and(|own| sum(other) == Some(own))
     }
 
+    /// Whether the work on both is known to be done on scans with other bytes. Where two states of one font have a record of one id, only
+    /// this tells that it is of another page: an id can be used again once its page is gone.
+    pub fn other_bytes(&self, other: &ScanPage) -> bool {
+        let sum = |page: &ScanPage| page.work.as_ref().and_then(|work| work.sum.clone());
+        sum(self).zip(sum(other)).is_some_and(|(own, other)| own != other)
+    }
+
     /// Whether both name one page of a scan that was linked anew or copied since.
     fn same_scan(&self, other: &ScanPage) -> bool {
         let name = |page: &ScanPage| page.file.as_deref().and_then(|file| file.rsplit(['/', '\\']).next()).map(str::to_owned);
@@ -434,9 +441,9 @@ impl Font {
         }
     }
 
-    /// The ids that the records `from` of another font need here, where a record of another page has theirs: that of the one this font has
-    /// of their page with the same adjustments, else a free one. `of` are the pages of `from`. One that `base`, the font both come from,
-    /// has under the same id is the same record.
+    /// The ids that the records `from` of another font need here, so that no page gets a second record with the same adjustments: that of
+    /// the one this font has of their page, and a free one where a record of another page has theirs. `of` are the pages of `from`. One
+    /// that `base`, the font both come from, has under the same id is the same record.
     fn ids_apart(&self, from: &[ScanPage], of: &[Option<PageOf>], base: Option<&Font>) -> HashMap<String, String> {
         let own = self.scanned();
         let own: Vec<(&ScanPage, &Option<PageOf>)> = self.scans.iter().zip(&own).collect();
@@ -444,19 +451,31 @@ impl Font {
         let before: HashMap<&str, &PageOf> =
             base.iter().flat_map(|base| base.scans.iter()).zip(&before).filter_map(|(page, at)| Some((page.id.as_str(), at.as_ref()?))).collect();
         let mut taken: HashSet<String> = self.scans.iter().chain(from).map(|page| page.id.clone()).collect();
+        let with_id = |page: &ScanPage| own.iter().find(|(one, _)| one.id == page.id);
+        // The record of its id here is of the same page, also where two states of one font have its scan in two places.
+        let stays = |page: &ScanPage, at: &PageOf| {
+            with_id(page).is_some_and(|(one, there)| {
+                there.as_ref().is_none_or(|there| there == at)
+                    || before.get(page.id.as_str()) == Some(&at)
+                    || (base.is_some() && one.same_bytes(page))
+            })
+        };
+        let (kept, others): (Vec<_>, Vec<_>) =
+            from.iter().zip(of).filter_map(|(page, at)| Some((page, at.as_ref()?))).partition(|(page, at)| stays(page, at));
+        let mut given: HashSet<&str> = kept.iter().map(|(page, _)| page.id.as_str()).collect();
         let mut out = HashMap::new();
-        for (page, at) in from.iter().zip(of) {
-            let Some(at) = at else { continue };
-            // Two states of one font: the scan was linked anew in one of them.
-            let moved = |one: &ScanPage| base.is_some() && one.same_bytes(page);
-            let clashes = own.iter().any(|(one, there)| one.id == page.id && there.as_ref().is_some_and(|there| there != at) && !moved(one));
-            if !clashes || before.get(page.id.as_str()) == Some(&at) {
-                continue;
-            }
+        for (page, at) in others {
             // A finished picture has its adjustments in it, and is on no page of the scan itself.
             let alike = |one: &ScanPage| one.adjustments == page.adjustments && (one.resting || one.file.is_some() == page.file.is_some());
-            let known = own.iter().find(|(one, there)| there.as_ref() == Some(at) && alike(one)).map(|(one, _)| one.id.clone());
-            let id = known.or_else(|| (2..).map(|n| format!("{}-{n}", page.id)).find(|id| !taken.contains(id))).unwrap_or_default();
+            let known = own.iter().find(|(one, there)| there.as_ref() == Some(at) && alike(one) && !given.contains(one.id.as_str()));
+            let id = if let Some((one, _)) = known {
+                given.insert(one.id.as_str());
+                one.id.clone()
+            } else if with_id(page).is_some() {
+                (2..).map(|n| format!("{}-{n}", page.id)).find(|id| !taken.contains(id)).unwrap_or_default()
+            } else {
+                continue;
+            };
             taken.insert(id.clone());
             out.insert(page.id.clone(), id);
         }
@@ -576,7 +595,8 @@ impl Font {
         let mut taken: HashSet<String> = self.scans.iter().map(|page| page.id.clone()).collect();
         let mut new = Vec::new();
         for page in from.pages_at_rest().filter(|page| page.set.as_deref().is_some_and(|set| sets.contains(set))) {
-            if !self.scans.iter().any(|own| own.same_scan(page)) && page.named_page().is_some_and(|at| there.insert(at)) {
+            let same = |own: &ScanPage| own.same_scan(page) || (own.id == page.id && !own.other_bytes(page));
+            if !self.scans.iter().any(same) && page.named_page().is_some_and(|at| there.insert(at)) {
                 let ids = std::iter::once(page.id.clone()).chain((2..).map(|n| format!("{}-{n}", page.id)));
                 let id = ids.into_iter().find(|id| !taken.contains(id)).unwrap_or_default();
                 taken.insert(id.clone());

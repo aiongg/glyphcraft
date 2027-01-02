@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use glyphcraft_engine::Session;
 use glyphcraft_engine_base::kept_pages;
 use glyphcraft_imagery::{Rgba8, to_png};
+use glyphcraft_model::{PageOf, ScanPage};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
@@ -110,7 +111,8 @@ fn open(path: &Path) -> (Session, Value) {
     (s, reply)
 }
 
-/// The font keeps the work of these pages and of no other, once each, and finds the scan of each.
+/// The font keeps the work of these pages and of no other, once each, and finds the scan of each. No page has two records with the same
+/// adjustments.
 fn check(s: &Session, want: &[usize], why: &str) {
     let font = s.font().unwrap();
     let mut found = kept_pages::all(font);
@@ -122,6 +124,12 @@ fn check(s: &Session, want: &[usize], why: &str) {
         let read = s.assets().read(&page.file).unwrap_or_else(|e| panic!("{why}: {}: {e}", page.file));
         assert!(read[..] == scans[*at][..], "{why}: {} is another file", page.file);
         assert_eq!((page.page, glyphs.is_empty()), (SCANS[*at].1, *at == 1), "{why}: {} {glyphs:?}", page.file);
+    }
+    for (at, (page, of)) in font.scans.iter().zip(font.scanned()).enumerate() {
+        let again = |(other, there): (&ScanPage, Option<PageOf>)| {
+            there == of && other.file.is_some() == page.file.is_some() && other.adjustments == page.adjustments
+        };
+        assert!(!font.scans.iter().zip(font.scanned()).skip(at + 1).any(again), "{why}: two records of {of:?}: {:?}", font.scans);
     }
     assert_eq!(font.pages_at_rest().filter(|page| page.work.is_some()).count(), usize::from(want.contains(&1)), "{why}");
 }
@@ -300,7 +308,8 @@ fn without_work(path: &Path) {
     for page in file["font"]["scans"].as_array_mut().unwrap() {
         assert!(page.as_object_mut().unwrap().remove("work").is_some());
     }
-    std::fs::write(path, serde_json::to_string_pretty(&file).unwrap()).unwrap();
+    // A file says its format first.
+    std::fs::write(path, format!("{{\"format\": \"glyphcraft\", \"version\": {}, \"font\": {}}}", file["version"], file["font"])).unwrap();
 }
 
 /// A font with the three pages that is open, and its folder; another program can change its file.

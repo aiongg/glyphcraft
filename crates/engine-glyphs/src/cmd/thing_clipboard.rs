@@ -4,7 +4,7 @@
 //! adjustments and how it is placed, not the file's content. `edit.paste` of that text adds the notes to the layer, or puts the picture behind it in the
 //! place of the one that is there. In a font with other units per em both keep their size on the em.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use glyphcraft_model::{Annotation, Font, Image, Layer, LayerSide, MAX_ANNOTATIONS, ScanPage, Transform};
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,9 @@ struct Clip {
     /// The picture's file on disk, for a paste into a font in another folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<String>,
+    /// The checksum of the scan of `scan`, when the font holds it itself ([`Session::copied_paths`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    files: BTreeMap<String, String>,
 }
 
 /// Whether the targets are notes and nothing else.
@@ -69,12 +72,14 @@ pub(super) fn copy(s: &Session, p: &Params) -> Result<Option<Value>> {
         picture: None,
         scan: None,
         file: None,
+        files: BTreeMap::new(),
     };
     if picture {
         let image = image_of(r.layer, t.side).ok_or_else(|| super::image::no_image(p, &t))?;
         clip.format = PICTURE_FORMAT.into();
         let on: HashSet<&str> = image.scan.as_deref().into_iter().collect();
         clip.scan = s.copied_scans(font, &on).pop();
+        clip.files = s.copied_paths(font, clip.scan.as_slice(), std::iter::empty());
         clip.file = super::image::file_of(s, &t)?.and_then(|stored| s.asset_file(&stored)).map(|file| file.to_string_lossy().into_owned());
         let mut carrier = Layer::new("", 0.0);
         carrier.info.image = Some(image.clone());
@@ -207,7 +212,7 @@ pub(super) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
     carrier.info.image = picture;
     let mut files = s.bring_packed(std::iter::once(&mut carrier));
     let mut pages: Vec<ScanPage> = clip.scan.into_iter().collect();
-    s.bring_scans(&mut pages, &mut files, &Default::default(), std::iter::once(&mut carrier));
+    s.bring_scans(&mut pages, &mut files, &clip.files, std::iter::once(&mut carrier));
     let picture = carrier.info.image.take();
     let earlier = s.state_with_resting(&pages);
     let (pasted, left) = s.edit("Paste", |font| {
