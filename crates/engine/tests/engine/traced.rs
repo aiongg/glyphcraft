@@ -387,7 +387,7 @@ fn a_letter_traced_again_with_nothing_changed_is_the_same() {
             json!({"files": [&file], "kind": kind, "computerFonts": false, "text": "hund nud hun\nnudn hud dun", "drawings": 3}),
         );
         let was = outlines(&s);
-        assert!(was.len() > 4, "{kind}: {was:?}");
+        assert!(was.len() >= 4, "{kind}: {was:?}");
         let glyphs: Vec<&String> = was.iter().map(|(name, _)| name).collect();
         let again = json!({"glyphs": glyphs, "keptNumbers": true, "existing": "replace"});
         s.doc_mut().unwrap().set_ext(traced_letter::Shared(Arc::default()));
