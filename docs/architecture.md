@@ -238,6 +238,10 @@ to its file (the format it is read from, what each master states), and that is n
 two fonts of their own (`crates/engine-base/src/own_fonts.rs`). A font of the history is never changed to another format. Undo past
 the save gives the old one back as it was, and the next save converts it.
 
+A save that puts the files of images into the font, or takes them out, names them anew in every glyph. A step beside it that changed a
+glyph with an image has no fonts of its own (`HistoryEntry::moved_files`): it is taken back with all that the save changed, or not at
+all, and so every glyph names its files as the font holds them.
+
 Undo in a letter and in Font Info is a view of that one history (`crates/engine/src/cmd/edit_letter.rs`): `edit.undo` and
 `edit.redo` with `glyph` or `scope` take one of its steps back out of turn, as a new entry on top. A letter has
 

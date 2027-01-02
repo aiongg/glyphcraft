@@ -122,6 +122,7 @@ pub(super) fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut 
             takes_back: step.takes_back,
             made_in: step.made_in,
             own: step.own,
+            moved_files: step.moved_files,
             font: current,
             path: doc.image_base(),
             revision: doc.revision,

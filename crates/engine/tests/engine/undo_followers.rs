@@ -3,12 +3,14 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_engine::color::AssetStore as _;
 use glyphcraft_engine::components::metrics::realign_glyphs;
 use glyphcraft_engine::model::fc_keys::SPACED;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Anchor, Component, Font, Glyph, Layer, Shape, Transform};
 use glyphcraft_engine::save_beside::SaveRun;
 use glyphcraft_engine::{Session, same_but_last_change};
+use glyphcraft_imagery::{Rgba8, to_png};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -332,6 +334,85 @@ fn a_save_is_no_part_of_a_step() {
                         }
                     }
                 }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// What the font shows for the image in the first layer of `glyph`.
+fn image_of(s: &Session, glyph: &str) -> Option<Vec<u8>> {
+    let layer = &s.font().ok()?.glyph(glyph)?.layers[0];
+    let file = s.assets().on_layer(&layer.master, layer.info.image.as_ref()?.path.as_deref()?);
+    s.assets().read(&file).ok().map(|bytes| bytes.to_vec())
+}
+
+/// A save puts the files of images into a UFO, or takes them out, and names them anew in every glyph. Undo of a step past it, and Redo,
+/// in one letter or in the Glyphs view, leave every glyph its image: in the open font, in the saved one, and in that opened again.
+#[test]
+fn every_glyph_keeps_its_image_when_a_step_goes_back_past_a_save() {
+    let dir = temp("images");
+    let picture = |red| to_png(&Rgba8 { width: 2, height: 1, pixels: vec![red, 0, 0, 255, 0, 128, 255, 64] }).unwrap();
+    let pictures = [("E", picture(10)), ("O", picture(20))];
+    for (glyph, bytes) in &pictures {
+        std::fs::write(dir.join(format!("{glyph}.png")), bytes).unwrap();
+    }
+    let ways: [(&str, &dyn Fn(&mut Session), &[Value]); 3] = [
+        ("alone", &|s| draw(s, "E", 800.0), &[json!({"glyph": "E"})]),
+        ("with the open letter", &|s| note(s, Some("Eacute"), &["E", "Eacute"], "new"), &[json!({"glyph": "Eacute"})]),
+        (
+            "in the Glyphs view",
+            &|s| {
+                draw(s, "n", 800.0);
+                draw(s, "E", 800.0);
+            },
+            &[json!({"glyph": "n"}), json!({})],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (from, to) in [("ufo", "ufo"), ("glyphcraft", "ufo"), ("glyphs", "designspace"), ("ufo", "glyphcraft")] {
+        for (i, (way, steps, undos)) in ways.iter().enumerate() {
+            for saved_before in [false, true] {
+                let folder = dir.join(format!("{from}-{to}-{i}-{saved_before}"));
+                std::fs::create_dir_all(&folder).unwrap();
+                let mut s = opened(&folder.join(format!("from.{from}")));
+                for (glyph, _) in &pictures {
+                    run(&mut s, "glyph.addImage", json!({"files": [dir.join(format!("{glyph}.png"))], "glyphs": [glyph]}));
+                }
+                let state = |s: &Session| (drawn(s), font(s).glyphs.iter().map(|g| g.info.note.clone()).collect::<Vec<_>>());
+                let first = state(&s);
+                steps(&mut s);
+                let last = state(&s);
+                let name = format!("{from} to {to}, {way}, saved before {saved_before}");
+                let path = if from == to { folder.join(format!("from.{from}")) } else { folder.join(format!("saved.{to}")) };
+                let mut check = |s: &Session, when: &str| {
+                    let lost: Vec<&str> = pictures.iter().filter(|(glyph, bytes)| image_of(s, glyph).as_ref() != Some(bytes)).map(|p| p.0).collect();
+                    if !lost.is_empty() {
+                        wrong.push(format!("{name}: {when}, no image in {lost:?}"));
+                    }
+                };
+                if saved_before {
+                    run(&mut s, "file.save", json!({}));
+                }
+                run(&mut s, "file.saveAs", json!({"path": path, "force": true}));
+                check(&s, "saved");
+                for of in *undos {
+                    run(&mut s, "edit.undo", of.clone());
+                }
+                assert!(state(&s) == first, "{name}: Undo");
+                check(&s, "Undo");
+                run(&mut s, "file.save", json!({}));
+                check(&s, "Undo, saved");
+                check(&opened(&path), "Undo, opened again");
+                for of in undos.iter().rev() {
+                    run(&mut s, "edit.redo", of.clone());
+                }
+                assert!(state(&s) == last, "{name}: Redo");
+                check(&s, "Redo");
+                run(&mut s, "file.save", json!({}));
+                check(&s, "Redo, saved");
+                check(&opened(&path), "Redo, opened again");
             }
         }
     }

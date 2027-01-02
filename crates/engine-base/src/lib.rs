@@ -353,6 +353,7 @@ fn push_numbered(
         takes_back: None,
         made_in,
         own: None,
+        moved_files: false,
     });
     doc.steps.note(StepChange::Made(step));
     if doc.history.undo.len() > UNDO_LIMIT {
@@ -461,6 +462,10 @@ pub struct HistoryEntry {
     pub made_in: Option<String>,
     /// The fonts from before and after the step, where one that stands beside it in the history was changed since without a step.
     pub own: Option<Arc<own_fonts::OwnFonts>>,
+    /// The step changed a glyph with an image, and a save beside it put the files of images into the font or took them out. The
+    /// glyphs of each font name these files as that font has them, so the step is taken back with all that differs between the fonts
+    /// beside it, in no glyph alone. Such a step has no fonts of its own.
+    pub moved_files: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1409,10 +1414,11 @@ impl Session {
         let mut includes = include_files::IncludeTexts::default();
         let mut filters: Option<filter_steps::FilterChange> = None;
         let mut direct = std::collections::BTreeSet::new();
-        let mut whole = false;
+        let (mut whole, mut moved_files) = (false, false);
         for step in doc.history.undo.iter().skip(keep.saturating_sub(1)) {
             direct.extend(step.direct.iter().cloned());
             whole |= step.whole;
+            moved_files |= step.moved_files;
             renames.add(&step.renames);
             include_files::keep_first(&mut includes, &step.includes);
             filters = match (filters.take(), step.filters.clone()) {
@@ -1424,6 +1430,7 @@ impl Session {
         doc.history.undo.truncate(keep);
         if let Some(step) = doc.history.undo.last_mut() {
             step.own = own.map(Arc::new);
+            step.moved_files = moved_files;
             step.renames = renames.pairs();
             step.one_edit = false;
             step.includes = includes;

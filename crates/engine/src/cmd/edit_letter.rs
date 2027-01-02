@@ -296,6 +296,13 @@ impl<'a> Reading<'a> {
         Ok((here(self.doc, before.0, before.1), here(self.doc, after.0, after.1)))
     }
 
+    /// Whether the event at `at` is a step that goes with the files a save moved ([`HistoryEntry::moved_files`]), or takes one back.
+    fn moved_files(&self, at: usize) -> Result<bool> {
+        let event = self.event(at)?;
+        let takes = |one: &Event| one.is_step() && Some(one.entry.step) == event.takes() && one.entry.moved_files;
+        Ok(event.entry.moved_files || self.events.iter().any(takes))
+    }
+
     /// The renames of the events from `at` on, as one.
     fn renames_from(&self, at: usize) -> Arc<[Renamed]> {
         self.renames_to_end(at, &[])
@@ -569,8 +576,17 @@ fn parts_in(doc: &DocState, e: &HistoryEntry, letter: &str, changed: bool, older
 /// not among them: each of them counts alone ([`reapply_pages`]).
 macro_rules! each_part {
     ($plain:ident, $shared:ident) => {
-        $plain!(source, family_name, units_per_em, version_major, version_minor, axes, metrics, stems, numbers, note);
-        $shared!(masters, instances, info, kerning, features, groups, display_strings, files, bitmap_strikes, extra);
+        $plain!(source);
+        $shared!(files);
+        each_part_of_any_format!($plain, $shared);
+    };
+}
+
+/// [`each_part`] without the format and the files that come with it, which every glyph with an image counts on.
+macro_rules! each_part_of_any_format {
+    ($plain:ident, $shared:ident) => {
+        $plain!(family_name, units_per_em, version_major, version_minor, axes, metrics, stems, numbers, note);
+        $shared!(masters, instances, info, kerning, features, groups, display_strings, bitmap_strikes, extra);
     };
 }
 
@@ -804,6 +820,9 @@ fn gone() -> EngineError {
 /// Whether the event at `index` is taken back for `of` with all it changed, not as the glyph's drawing alone. For an
 /// entry that took a step back this is how it did, so that Redo goes the same way.
 fn goes_whole(reading: &Reading, of: Of, index: usize) -> Result<bool> {
+    if reading.moved_files(index)? {
+        return Ok(true);
+    }
     let entry = reading.event(index)?.entry;
     let source = match &entry.takes_back {
         // Taken back for the whole font, a glyph that brings it back takes its own part.
@@ -832,14 +851,20 @@ fn restored(reading: &Reading, of: Of, own: &Own, index: usize) -> Result<Option
             let before = &own.seen.get(index).ok_or_else(gone)?.before;
             // A step that names no glyph is this one's only when no glyph's drawing changed. Redo was allowed when the
             // step was taken back.
-            let allowed = event.back
-                || entry.takes_back.is_some()
-                || same_names(want, had)
-                    && entry.made_in.as_ref().is_none_or(|g| g == before)
-                    && entry.direct.iter().all(|d| d == glyph)
-                    && (!entry.direct.is_empty() || same_glyphs(want, had))
-                    && entry.includes.is_empty()
-                    && entry.filters.is_none();
+            let taken_for_all = event.back || entry.takes_back.as_ref().is_some_and(|t| t.glyph.is_none());
+            let allowed = if taken_for_all && reading.moved_files(index)? {
+                // What the step changed in other glyphs would come along.
+                event.takes().and_then(|step| reading.ledger().steps.get(&step).map(Vec::len)).is_none_or(|glyphs| glyphs <= 1)
+            } else {
+                event.back
+                    || entry.takes_back.is_some()
+                    || same_names(want, had)
+                        && entry.made_in.as_ref().is_none_or(|g| g == before)
+                        && entry.direct.iter().all(|d| d == glyph)
+                        && (!entry.direct.is_empty() || same_glyphs(want, had))
+                        && entry.includes.is_empty()
+                        && entry.filters.is_none()
+            };
             let alone = allowed && reading.renames_from(index).is_empty();
             if alone { reapply(current, want, had, true) } else { None }
         }
@@ -852,7 +877,7 @@ fn restored(reading: &Reading, of: Of, own: &Own, index: usize) -> Result<Option
 /// `None` as for [`restored`].
 fn restored_glyphs<S: AsRef<str>>(reading: &Reading, glyphs: &[S], index: usize) -> Result<Option<Font>> {
     let (want, had) = (reading.was(index)?, reading.after(index)?);
-    if !same_names(&want, &had) {
+    if reading.moved_files(index)? || !same_names(&want, &had) {
         let (want, had) = reading.beside(index)?;
         return Ok(reapply(&reading.doc.font, &want, &had, true));
     }
@@ -934,7 +959,8 @@ fn with_links_to(out: &mut Font, glyph: &str, want: &Font, had: &Font) -> Result
     Ok(())
 }
 
-/// Gives `out` the parts besides glyphs that differ between `had` and `want` as `want` has them, where `out` has them as in `had`.
+/// Gives `out` the parts besides glyphs that differ between `had` and `want` as `want` has them, where `out` has them as in `had`. The
+/// format and its files stay: the glyphs that are not put back count on them.
 fn with_parts_of(out: &mut Font, want: &Font, had: &Font) {
     if !same(&out.masters, &had.masters) && !same(&want.masters, &had.masters) {
         let of = |font: &Font, id: &str| font.masters.iter().find(|master| master.id == id).cloned();
@@ -970,7 +996,7 @@ fn with_parts_of(out: &mut Font, want: &Font, had: &Font) {
             }
         )*};
     }
-    each_part!(plain, shared);
+    each_part_of_any_format!(plain, shared);
     if let Some(scans) = reapply_pages(out, want, had, true) {
         out.scans = scans;
     }
@@ -1001,8 +1027,11 @@ fn keep_redo(s: &mut Session, at: usize) -> Result<()> {
         let take = TakeBackStep { label: e.label.clone(), of, renames, includes, filters };
         // The very font from before, nothing to follow.
         s.push_exact_take_back(at, take, Arc::clone(&before))?;
-        if let (Some(own), Some(entry)) = (&e.own, s.docs_mut().get_mut(at).and_then(|doc| doc.history.undo.last_mut())) {
-            entry.set_own(own.reversed());
+        if let Some(entry) = s.docs_mut().get_mut(at).and_then(|doc| doc.history.undo.last_mut()) {
+            entry.moved_files = e.moved_files;
+            if let Some(own) = &e.own {
+                entry.set_own(own.reversed());
+            }
         }
     }
     Ok(())
@@ -1528,7 +1557,7 @@ fn before_wide(reading: &Reading, index: usize, now: &Ledger, back: &[Renamed]) 
     let then = Ledger::read(doc.history.undo.iter().take(index)).away_before(step);
     let changed: Vec<Key> = then.symmetric_difference(&now.away_before(step)).copied().collect();
     let steps: HashSet<u64> = changed.iter().map(|key| key.0).collect();
-    let mut restored = Font::clone(&*reading.was(index)?);
+    let mut restored = Font::clone(&*reading.beside(index)?.0);
     // What entries above did to older steps besides single glyphs' drawings.
     for (above, event) in reading.events.iter().enumerate().skip(index + 1) {
         let Some(t) = event.entry.takes_back.as_ref().filter(|t| steps.contains(&t.step)) else { continue };
