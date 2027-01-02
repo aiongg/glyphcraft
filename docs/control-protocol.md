@@ -141,8 +141,8 @@ undone steps or over text typed in a field the person has not left.
 in feature code or in a custom parameter that holds code, no Import Font or Import Master source, whether its row is on or
 off. This holds for links inside the folder too, and for a Save As into another folder that would make a link lead
 somewhere else. The person adds links. An agent can't open, import or copy from a font whose links lead outside the
-folder. Nor does it write a file that includes one outside it (an absolute path there, or one that climbs with `..`),
-unless the file at that place already has that include. Files a refused command already wrote stay; a refused batch
+folder. Nor does it write a file with an include that the file at that place doesn't have yet, wherever the include leads:
+so a Save As, a copy or a conversion of a font with includes is refused where it makes new files that would have them. Files a refused command already wrote stay; a refused batch
 puts its files back.
 
 Links are judged after every command, and after every step of a batch. Somebody who can already put symlinks into the

@@ -2,7 +2,7 @@
 //! ([`Session::set_for_agent`]): add or re-aim a link of a font, lose unsaved
 //! work without `discard`, or change what is kept for the person.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -232,9 +232,6 @@ fn choices(settings: &UserSettings) -> BTreeMap<String, Value> {
     stored
 }
 
-/// The custom parameters whose value is a name, `;` and feature code.
-const CODE_PARAMS: [&str; 6] = ["Add Class", "Add Prefix", "Add Feature", "Replace Class", "Replace Prefix", "Replace Feature"];
-
 /// Every place of a font or project that can name a file: a path, or feature code that may include one. A new place is
 /// added here and both checks of links see it.
 #[derive(Default)]
@@ -271,7 +268,7 @@ impl<'a> Places<'a> {
     /// Rows that are off count too: the person ticks them without reading a path.
     fn params(&mut self, params: &'a Params) {
         for param in &params.0 {
-            if CODE_PARAMS.contains(&param.name.as_str()) {
+            if glyphcraft_format::includes::CODE_PARAMS.contains(&param.name.as_str()) {
                 self.code.extend(param.value.as_str().map(|v| v.split_once(';').map_or(v, |(_, code)| code)));
             } else {
                 self.paths.extend(crate::linked::source_path(&param.name, &param.value));
@@ -297,6 +294,15 @@ impl<'a> Places<'a> {
         }
         files.into_iter().map(followed).collect()
     }
+
+    /// The includes of the code, by what is written: two can lead to one file. Code with too much in its includes to tell
+    /// them apart counts whole.
+    fn includes(&self) -> BTreeSet<String> {
+        let of = |code: &str| {
+            glyphcraft_fea::included_paths(code).map_or_else(|| vec![code.to_string()], |paths| paths.into_iter().map(str::to_string).collect())
+        };
+        self.code.iter().flat_map(|code| of(code)).collect()
+    }
 }
 
 /// A font or a project, by its id.
@@ -306,22 +312,30 @@ pub(crate) enum Owner {
     Project(u64),
 }
 
-/// What each of them links to.
-pub(crate) type Links = HashMap<Owner, HashSet<PathBuf>>;
+/// What a font or a project links to.
+pub(crate) struct Linked {
+    files: HashSet<PathBuf>,
+    includes: BTreeSet<String>,
+}
 
-fn font_links(doc: &DocState) -> HashSet<PathBuf> {
+/// What each of them links to.
+pub(crate) type Links = HashMap<Owner, Linked>;
+
+fn font_links(doc: &DocState) -> Linked {
     let path = doc.path.as_deref().and_then(|p| std::path::absolute(p).ok());
     let base = doc.image_base().and_then(|p| std::path::absolute(p).ok());
     let folder = path.as_deref().and_then(Path::parent);
     let pictures = base.as_deref().and_then(Path::parent);
     let dir = path.as_deref().and_then(crate::cmd::source_feature_dir);
-    Places::of_font(&doc.font).files(folder, pictures, dir, doc.changed_includes())
+    let places = Places::of_font(&doc.font);
+    Linked { files: places.files(folder, pictures, dir, doc.changed_includes()), includes: places.includes() }
 }
 
-fn project_links(project: &ProjectDoc) -> HashSet<PathBuf> {
+fn project_links(project: &ProjectDoc) -> Linked {
     let file = project.data.font.as_deref().or(project.path.as_deref());
     let dir = project.data.font.as_deref().and_then(crate::cmd::source_feature_dir);
-    Places::of_project(&project.data).files(file.and_then(Path::parent), None, dir, &Default::default())
+    let places = Places::of_project(&project.data);
+    Linked { files: places.files(file.and_then(Path::parent), None, dir, &Default::default()), includes: places.includes() }
 }
 
 /// The links of every open font and project that `of` picks.
@@ -331,19 +345,18 @@ pub(crate) fn links(s: &Session, of: impl Fn(Owner) -> bool) -> Links {
     fonts.chain(projects).collect()
 }
 
-/// Refuses a link added or re-aimed since `had`, and one outside the folders in what the request opened.
+/// Refuses a link or an include added or re-aimed since `had`, and one outside the folders in what the request opened.
 pub(crate) fn judge_links(s: &Session, had: &Links, id: &str, stays: &str) -> Result<()> {
-    for (owner, mut now) in links(s, |_| true) {
+    for (owner, now) in links(s, |_| true) {
         // What the request opened counts from when it was opened, also inside a batch.
         let opened = s.opened_links.get(&owner);
         let allowed = |link: &PathBuf| link.is_absolute() && file_access::check_read(link).is_ok();
         if let Some(had) = had.get(&owner).or(opened) {
-            now.retain(|link| !had.contains(link));
-            if !now.is_empty() {
+            if !now.files.is_subset(&had.files) || !now.includes.is_subset(&had.includes) {
                 return Err(refused(id, format!("an agent adds no link to a file and changes none: the person does{stays}")));
             }
         }
-        if !had.contains_key(&owner) && !opened.unwrap_or(&now).iter().all(allowed) {
+        if !had.contains_key(&owner) && !opened.unwrap_or(&now).files.iter().all(allowed) {
             return Err(refused(id, "a font would link to a file outside the folder agents may read"));
         }
     }

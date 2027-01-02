@@ -79,7 +79,7 @@ pub(crate) const PARTS_KEY: &str = "parts";
 /// The key in a file of [`SCANS`] for the id of the page it is about.
 const PAGE_KEY: &str = "id";
 /// The key of a text in lines.
-const LINES: &str = "lines";
+pub(crate) const LINES: &str = "lines";
 /// Largest `font.glyphcraft`: it is made into a tree, which takes many times the memory of its text.
 const MAX_MAIN: usize = 128 << 20;
 /// Most files one warning names.
@@ -645,29 +645,6 @@ fn joined(value: Value) -> Value {
         Value::Object(fields) => Value::Object(fields.into_iter().map(|(key, value)| (key, joined(value))).collect()),
         other => other,
     }
-}
-
-/// Every string in the main file `bytes` as the font has it, for one who looks for something in them. `None` when these are
-/// the bytes of something else; an error when a part of it cannot be read, since a reader may get by without that part.
-pub(crate) fn strings(bytes: &[u8]) -> Option<Result<Vec<String>, FormatError>> {
-    let (header, _) = crate::header(without_mark(bytes)).ok().filter(|(header, _)| crate::is_folder_header(header))?;
-    let mut strings = Vec::new();
-    // One by one, as the reader takes them.
-    for (key, value) in &header.0 {
-        let mut left = match serde_json::from_str(value.get()) {
-            Ok(value) => vec![joined(value)],
-            Err(e) => return Some(Err(bad(MAIN, format!("{key}: {e}")))),
-        };
-        while let Some(value) = left.pop() {
-            match value {
-                Value::String(text) => strings.push(text),
-                Value::Array(items) => left.extend(items),
-                Value::Object(fields) => left.extend(fields.into_iter().map(|(_, value)| value)),
-                _ => {}
-            }
-        }
-    }
-    Some(Ok(strings))
 }
 
 // ── what is no part of the font ────────────────────────────────────────────────────────────────

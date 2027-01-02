@@ -1787,7 +1787,6 @@ impl PreparedSave {
                     files.insert(ignore.into(), text.into());
                 }
                 let bytes = files.values().map(Vec::len).sum();
-                glyphcraft_format::includes::check_folder(path, &files).map_err(|e| io_err("write", path, e))?;
                 if is_file(path) {
                     folder_save::replace_file(path, &files, keep)?;
                     return Ok(Saved { bytes, files_written: files.len(), files_removed: 1, losses, left: LeftFiles::default() });

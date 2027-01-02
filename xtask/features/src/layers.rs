@@ -152,7 +152,8 @@ pub const TABLE: &[(&str, Class)] = &[
 /// sidebearings of text tokens through it; `audit` runs the metrics-key
 /// scan of `spacing` and asks `interp` which masters the variable fonts start from; `textlayout` shapes through
 /// `shaping` and joins letters by the anchors `components` passes on; `features` evaluates glyph predicates through `glyphquery` and overlays condition
-/// regions through `interp`; `compile` reads an instance's `public.fontInfo` through `io-ufo`; `hinting` reads TT zone
+/// regions through `interp`; `compile` reads an instance's `public.fontInfo` through `io-ufo`, and `format` looks into the
+/// archives an agent writes through it; `hinting` reads TT zone
 /// and stem filters through `glyphquery`. `tables` uses the glyph encoders of `compile` and the
 /// decoders of `decompile`; `proof` draws through `render` and reads `tables`; `oracle` compares
 /// layout tables through the decompiler of `tables` and runs charstrings through the reader of `decompile`. `engine` builds on the session-free parts in
@@ -173,6 +174,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["glyphquery", "features"],
     &["interp", "features"],
     &["io-ufo", "compile"],
+    &["io-ufo", "format"],
     &["glyphquery", "hinting"],
     &["compile", "tables", "proof"],
     &["decompile", "tables", "proof"],

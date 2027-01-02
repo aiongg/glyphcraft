@@ -36,9 +36,7 @@ struct Staged {
 }
 
 impl<'a> Batch<'a> {
-    /// Takes `bytes` for `path`, whose folder is there. Refuses what [`write_atomic`](crate::write_atomic) refuses. A new
-    /// font's main file comes first, before the folders of its other files are made: an agent may write it only into a
-    /// folder with nothing in it. Not for a path [`diverted`](crate::output::diverted) from the disk.
+    /// Takes `bytes` for `path`, whose folder is there. Refuses what [`write_atomic`](crate::write_atomic) refuses. Not for a path [`diverted`](crate::output::diverted) from the disk.
     pub fn plan(&mut self, path: PathBuf, bytes: &'a [u8]) -> Result<(), FormatError> {
         // Here, as the threads that write don't know what this one may write.
         crate::output::check_clobber(&path)?;

@@ -476,14 +476,14 @@ fn a_save_elsewhere_does_not_tell_of_a_folder_outside() {
             std::fs::create_dir_all(dir.parent().unwrap().join("away")).unwrap();
         }
         let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap().unwrap();
-        // The new file would include one by a path that climbs, which an agent does not write.
+        // The new file would have an include, which an agent does not add.
         let reply = confine(Some(&roots), || s.execute("file.saveAs", &json!({"path": dir.join("next/Font.glyphcraft")})));
         assert!(!dir.join("next/Font.glyphcraft").exists());
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
         reply.unwrap_err().to_string()
     };
     let without = saved(false);
-    assert!(without.contains("include one outside the folder"), "{without}");
+    assert!(without.contains("adds no include"), "{without}");
     assert_eq!(saved(true), without);
 }
 
@@ -520,7 +520,7 @@ fn a_save_elsewhere_does_not_tell_what_became_of_the_folder_the_font_was_in() {
         reply
     };
     let before = saved("folder");
-    assert!(before.1.contains("include one outside the folder: ../moved/rules.fea"), "{before:?}");
+    assert!(before.1.contains("no include(../moved/rules.fea)"), "{before:?}");
     for state in ["nothing", "file", "link", "link to nothing"] {
         assert_eq!(saved(state), before, "{state}");
     }
