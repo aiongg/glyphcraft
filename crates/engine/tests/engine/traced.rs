@@ -716,15 +716,16 @@ fn accepted_work_of_another_program_stays_after_saving() {
 fn a_pasted_letter_keeps_its_own_page() {
     let dir = temp_dir("traced-work").join("pasted");
     let _ = std::fs::remove_dir_all(&dir);
-    // Two scans of one name in two folders, each with a font beside it. Only `there` has a glyph of the second name.
-    let [mut here, mut there] = [("one", "a"), ("two", "b.scan")].map(|(folder, name)| {
+    // Two scans of one name in two folders, each with a font beside it.
+    let [mut here, mut there] = [("one", "a"), ("two", "b")].map(|(folder, name)| {
         let dir = dir.join(folder);
         std::fs::create_dir_all(&dir).unwrap();
         let (mut params, _) = with_work(&dir);
         params["drawings"][0]["name"] = json!(name);
         params["pages"][0]["work"]["lines"][0]["typed"] = json!(folder);
         let mut s = Session::with_document();
-        run(&mut s, "glyph.addTraced", params);
+        let reply = run(&mut s, "glyph.addTraced", params);
+        assert_eq!(reply["count"], 1, "{reply}");
         run(&mut s, "file.saveAs", json!({"path": dir.join("Font.glyphs")}));
         let mut s = Session::new();
         run(&mut s, "file.open", json!({"path": dir.join("Font.glyphs")}));
@@ -734,18 +735,19 @@ fn a_pasted_letter_keeps_its_own_page() {
         let font = s.font().unwrap();
         font.glyph(glyph).unwrap().layers.iter().find(|l| l.info.image.is_some()).map(|l| l.id.clone()).unwrap()
     };
-    let from = layer(&there, "b.scan");
-    let copied = run(&mut there, "edit.copy", json!({"glyphs": ["b.scan"]}))["json"].clone();
-    run(&mut here, "edit.paste", json!({"json": copied}));
+    let from = layer(&there, "b");
+    let copied = run(&mut there, "edit.copy", json!({"glyphs": ["b"]}))["json"].clone();
+    let reply = run(&mut here, "edit.paste", json!({"json": copied}));
+    let pasted = reply["glyphs"][0].as_str().unwrap();
     let of = |s: &mut Session, glyph: &str| {
         let page = traced_page(s, glyph);
         let file = std::fs::canonicalize(page["resolved"].as_str().unwrap()).unwrap();
         (page["work"]["lines"][0]["typed"].clone(), file)
     };
     let scan = |folder: &str| (json!(folder), std::fs::canonicalize(dir.join(folder).join("page.png")).unwrap());
-    assert_eq!((of(&mut here, "a"), of(&mut here, "b.scan")), (scan("one"), scan("two")));
+    assert_eq!((of(&mut here, "a"), of(&mut here, pasted)), (scan("one"), scan("two")));
 
-    let picture = run(&mut there, "edit.copy", json!({"glyph": "b.scan", "layer": from, "image": true}))["json"].clone();
+    let picture = run(&mut there, "edit.copy", json!({"glyph": "b", "layer": from, "image": true}))["json"].clone();
     let onto = layer(&here, "a");
     run(&mut here, "image.unlock", json!({"glyph": "a", "layer": onto}));
     run(&mut here, "edit.paste", json!({"glyph": "a", "layer": onto, "json": picture}));

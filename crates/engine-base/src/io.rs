@@ -1626,7 +1626,7 @@ pub fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: SaveForm
     let files_from = if format == SaveFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
     let converted = if format.is_ufo() { ufo_images_as_png(font, files_from) } else { None };
     let font: &Font = converted.as_ref().unwrap_or(font);
-    let kept = if format.is_native() { None } else { crate::kept_pages::for_file(&own, font) };
+    let (kept, left_out) = if format.is_native() { None } else { crate::kept_pages::for_file(&own, font) }.unzip();
     let font: &Font = kept.as_ref().unwrap_or(font);
     let stated = if format.is_ufo() { crate::stated_placement::as_stated(font, data) } else { None };
     let font: &Font = stated.as_ref().unwrap_or(font);
@@ -1651,6 +1651,7 @@ pub fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: SaveForm
     let mut losses = loss_report(font, format);
     losses.extend(changed);
     losses.extend(dropped.unwrap_or_default());
+    losses.extend(left_out.flatten());
     losses.extend(if format.is_native() { None } else { crate::scan_view::unfinished(font) });
     let ufo = || -> Result<BTreeMap<String, Vec<u8>>> {
         let mut files = glyphcraft_io_ufo::ufo::write(font)?;

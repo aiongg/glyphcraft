@@ -230,10 +230,12 @@ fn damaged(way: &str, dir: &Path, path: &Path) {
 fn to_another_font_and_back(way: &str, dir: &Path, path: &Path) {
     let (mut s, _) = open(path);
     let text = run(&mut s, "edit.copy", json!({"glyphs": ["a"]}))["json"].clone();
-    let mut other = Session::with_document();
-    run(&mut other, "edit.paste", json!({"json": text}));
-    check(&other, &[0], &format!("{way}: in another font"));
-    let text = run(&mut other, "edit.copy", json!({"glyphs": ["a"]}))["json"].clone();
+    run(&mut s, "file.new", json!({}));
+    let pasted = run(&mut s, "edit.paste", json!({"json": text}))["glyphs"].clone();
+    check(&s, &[0], &format!("{way}: in another font"));
+    let text = run(&mut s, "edit.copy", json!({"glyphs": pasted}))["json"].clone();
+    // That it is open already brings it to the front.
+    run(&mut s, "file.open", json!({"path": path}));
     let glyphs = s.font().unwrap().glyphs.len();
     run(&mut s, "edit.paste", json!({"json": text}));
     assert_eq!(s.font().unwrap().glyphs.len(), glyphs + 1, "{way}");
@@ -242,10 +244,10 @@ fn to_another_font_and_back(way: &str, dir: &Path, path: &Path) {
 
 fn changed_by_another_program(way: &str, dir: &Path, path: &Path) {
     let ((mut here, _), (mut there, _)) = (open(path), open(path));
-    run(&mut there, "glyph.newGlyph", json!({"name": "x"}));
+    run(&mut there, "glyph.newGlyph", json!({"name": "zz.new"}));
     run(&mut there, "file.save", json!({}));
     run(&mut here, "file.reviewExternalChanges", json!({"accept": "all"}));
-    assert!(here.font().unwrap().glyph("x").is_some(), "{way}");
+    assert!(here.font().unwrap().glyph("zz.new").is_some(), "{way}");
     check_saved(here, dir, path, &[0, 1, 2], &format!("{way}: a glyph of another program accepted"));
 }
 
@@ -294,38 +296,140 @@ fn without_work(path: &Path) {
         rewrite(path.parent().unwrap(), kept_pages::KEY, "com.example.other");
         return;
     }
-    let mut font: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    for page in font["scans"].as_array_mut().unwrap() {
+    let mut file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    for page in file["font"]["scans"].as_array_mut().unwrap() {
         assert!(page.as_object_mut().unwrap().remove("work").is_some());
     }
-    std::fs::write(path, serde_json::to_string_pretty(&font).unwrap()).unwrap();
+    std::fs::write(path, serde_json::to_string_pretty(&file).unwrap()).unwrap();
 }
 
-/// If this breaks, work on a page that was deleted in the file comes back with the next save, or work that was changed here since is
-/// lost without a word.
+/// A font with the three pages that is open, and its folder; another program can change its file.
+fn shared(test: &str, name: &str) -> (Session, PathBuf, PathBuf) {
+    let dir = empty(&format!("{test}-{}", name.replace('.', "-")));
+    let path = dir.join(name);
+    write_scans(&dir.join("scans"));
+    drop(made(&dir.join("scans"), &path, false));
+    (open(&path).0, dir, path)
+}
+
+/// Types something else on the first two pages.
+fn type_on(s: &mut Session, dir: &Path, text: &str) {
+    let mut params = adding(&dir.join("scans"), &[("a", 0)], &[0, 1]);
+    for page in 0..2 {
+        params["pages"][page]["work"]["lines"][0]["typed"] = json!(text);
+    }
+    run(s, "glyph.addTraced", params);
+}
+
+/// What was typed on each page, in the order of the pages, and where the scans are.
+fn typed(s: &Session) -> Vec<(String, String)> {
+    let mut all: Vec<_> = kept_pages::all(s.font().unwrap()).into_iter().map(|(page, _)| page).collect();
+    all.sort_by(|a, b| a.work.threshold.partial_cmp(&b.work.threshold).unwrap());
+    all.into_iter().map(|page| (page.work.lines[0].typed.clone().unwrap(), page.file)).collect()
+}
+
+const SHARED: [&str; 2] = ["Font.glyphcraft", "Font.glyphs"];
+
+/// If this breaks, accepting the changes of another program deletes what was typed and corrected here because its file has it no longer,
+/// has it damaged, or has no letter of that page.
 #[test]
-fn work_deleted_in_the_file_goes_here_unless_it_was_changed_here() {
-    for name in ["Font.glyphcraft", "Font.glyphs"] {
-        for changed in [false, true] {
-            let dir = empty(&format!("gone-{}-{changed}", name.replace('.', "-")));
-            let path = dir.join(name);
-            write_scans(&dir.join("scans"));
-            drop(made(&dir.join("scans"), &path, false));
-            let (mut here, _) = open(&path);
-            let mut later = adding(&dir.join("scans"), &[("a", 0)], &[0]);
-            later["pages"][0]["work"]["lines"][0]["typed"] = json!("changed here");
-            if changed {
-                run(&mut here, "glyph.addTraced", later);
+fn work_that_the_file_lacks_stays_here() {
+    for name in SHARED {
+        for what in ["work", "damaged", "letters"] {
+            let (mut here, dir, path) = shared(&format!("lacks-{what}"), name);
+            match what {
+                "work" => without_work(&path),
+                "damaged" => _ = rewrite(&dir, &MARKS[0].to_string(), "-5"),
+                _ => {
+                    let (mut there, _) = open(&path);
+                    run(&mut there, "glyph.removeGlyph", json!({"glyphs": ["a", "b"]}));
+                    run(&mut there, "file.save", json!({}));
+                }
             }
-            without_work(&path);
-            let reply = run(&mut here, "file.reviewExternalChanges", json!({"accept": "all"}));
-            let typed: Vec<_> = kept_pages::all(here.font().unwrap()).iter().map(|(page, _)| page.work.lines[0].typed.clone()).collect();
-            let told = reply["warnings"].to_string().contains("stays here");
-            assert_eq!((typed.len(), told), (usize::from(changed), changed), "{name}: {typed:?} {reply}");
-            assert!(!changed || serde_json::to_value(&typed[0]).unwrap() == "changed here", "{name}: {typed:?}");
-            assert!(here.font().unwrap().glyph("a").is_some(), "{name}");
+            // All but the letters that were deleted there.
+            let changes = run(&mut here, "file.reviewExternalChanges", json!({}));
+            let parts: Vec<Value> = changes["parts"].as_array().unwrap().iter().map(|one| json!({"part": one["part"]})).collect();
+            run(&mut here, "file.reviewExternalChanges", json!({"accept": parts}));
+            check(&here, &[0, 1, 2], &format!("{name}, {what}"));
+            run(&mut here, "file.save", json!({"force": true}));
+            check(&open(&path).0, &[0, 1, 2], &format!("{name}, {what}, saved"));
         }
     }
+}
+
+/// If this breaks, newer work in the file is not taken, lands on the old place of a scan that was linked anew here, or writes over what was
+/// typed here without a word.
+#[test]
+fn newer_work_in_the_file_is_taken() {
+    for name in SHARED {
+        for linked_anew in [true, false] {
+            let (mut here, dir, path) = shared(&format!("newer-{linked_anew}"), name);
+            if linked_anew {
+                write_scans(&dir.join("moved"));
+                for scan in ["one.png", "two.pdf"] {
+                    run(&mut here, "links.relink", json!({"link": scan, "to": dir.join("moved").join(scan)}));
+                }
+            } else {
+                type_on(&mut here, &dir, "typed here");
+            }
+            let (mut there, _) = open(&path);
+            type_on(&mut there, &dir, "typed there");
+            run(&mut there, "file.save", json!({}));
+            let reply = run(&mut here, "file.reviewExternalChanges", json!({"accept": "all"}));
+            let now = typed(&here);
+            let texts: Vec<&str> = now.iter().map(|(text, _)| text.as_str()).collect();
+            assert_eq!(texts, ["typed there", "typed there", "page 2"], "{name} {linked_anew}: {reply}");
+            assert!(now[..2].iter().all(|(_, file)| file.contains("moved") == linked_anew), "{name}: {now:?}");
+            let told = reply["warnings"].to_string().matches("changed here and in the file").count();
+            assert_eq!(told, if linked_anew { 0 } else { 2 }, "{name}: {reply}");
+        }
+    }
+}
+
+/// If this breaks, the work on a page without a letter is gone when the last letter of the pages it was read with is cut and pasted again.
+#[test]
+fn a_page_at_rest_comes_back_with_a_letter_that_was_cut() {
+    for name in SHARED {
+        let (mut s, _, _) = shared("cut", name);
+        let layer = |s: &Session, glyph: &str| {
+            let layers = &s.font().unwrap().glyph(glyph).unwrap().layers;
+            layers.iter().find(|layer| layer.info.image.is_some()).unwrap().id.clone()
+        };
+        let (from, onto) = (layer(&s, "b"), layer(&s, "c"));
+        let picture = run(&mut s, "edit.copy", json!({"glyph": "b", "layer": from, "image": true}))["json"].clone();
+        let letter = run(&mut s, "edit.copy", json!({"glyphs": ["b"]}))["json"].clone();
+        run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["a", "b"]}));
+        check(&s, &[2], &format!("{name}: cut"));
+        run(&mut s, "edit.paste", json!({"json": letter}));
+        check(&s, &[0, 1, 2], &format!("{name}: pasted"));
+        // The picture alone, in the place of that of another page.
+        run(&mut s, "edit.undo", json!({}));
+        run(&mut s, "image.unlock", json!({"glyph": "c", "layer": onto}));
+        run(&mut s, "edit.paste", json!({"glyph": "c", "layer": onto, "json": picture}));
+        check(&s, &[0, 1], &format!("{name}: the picture pasted"));
+    }
+}
+
+/// If this breaks, a letter copied from a font that holds its scans comes without its own, or shows another one of that name.
+#[test]
+fn a_scan_the_font_holds_goes_along_with_a_copied_letter() {
+    let (mut s, dir, _) = shared("held-copy", "Font.glyphs");
+    // The letters lie on finished pictures: only the records of the pages name the scans.
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Single.glyphcraft"), "format": "glyphcraft"}));
+    run(&mut s, "links.copyToFontFolder", json!({}));
+    std::fs::remove_dir_all(dir.join("scans")).unwrap();
+    let text = run(&mut s, "edit.copy", json!({"glyphs": ["a"]}))["json"].clone();
+
+    // The other font holds another scan of the same name.
+    run(&mut s, "file.new", json!({}));
+    let mut params = adding(&dir, &[("c", 0)], &[2]);
+    std::fs::write(dir.join("one.png"), picture(210)).unwrap();
+    params["pages"][0]["file"] = json!(dir.join("one.png"));
+    run(&mut s, "glyph.addTraced", params);
+    run(&mut s, "links.copyToFontFolder", json!({}));
+    run(&mut s, "edit.paste", json!({"json": text}));
+    check(&s, &[0, 2], "pasted");
+    assert!(kept_pages::all(s.font().unwrap()).iter().all(|(page, _)| page.file.starts_with("packed images/")));
 }
 
 /// If this breaks, a page whose adjustments were changed here has two records after changes of another program were accepted, and the next
@@ -341,10 +445,10 @@ fn a_page_changed_here_alone_has_one_record_after_accepting() {
     let layer = layers.iter().find(|layer| layer.info.image.is_some()).unwrap().id.clone();
     run(&mut here, "image.addAdjustment", json!({"glyph": "a", "layer": layer, "kind": "invert"}));
     let scans = here.font().unwrap().scans.clone();
-    run(&mut there, "glyph.newGlyph", json!({"name": "x"}));
+    run(&mut there, "glyph.newGlyph", json!({"name": "zz.new"}));
     run(&mut there, "file.save", json!({}));
     run(&mut here, "file.reviewExternalChanges", json!({"accept": "all"}));
-    assert!(here.font().unwrap().glyph("x").is_some());
+    assert!(here.font().unwrap().glyph("zz.new").is_some());
     assert_eq!(here.font().unwrap().scans, scans);
 }
 

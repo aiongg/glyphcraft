@@ -176,6 +176,18 @@ impl ScanPage {
         self.adjustments.is_empty() && self.work.is_none() && self.set.is_none()
     }
 
+    /// Whether the work on both was done on scans with the same bytes.
+    fn same_bytes(&self, other: &ScanPage) -> bool {
+        let sum = |page: &ScanPage| page.work.as_ref().and_then(|work| work.sum.clone());
+        sum(self).is_some_and(|own| sum(other) == Some(own))
+    }
+
+    /// Whether both name one page of a scan that was linked anew or copied since.
+    fn same_scan(&self, other: &ScanPage) -> bool {
+        let name = |page: &ScanPage| page.file.as_deref().and_then(|file| file.rsplit(['/', '\\']).next()).map(str::to_owned);
+        self.same_bytes(other) && name(self) == name(other) && self.page.unwrap_or(1) == other.page.unwrap_or(1)
+    }
+
     pub fn adjustment(&self, id: u32) -> Option<&Adjustment> {
         self.adjustments.iter().find(|one| one.id == id)
     }
@@ -435,7 +447,9 @@ impl Font {
         let mut out = HashMap::new();
         for (page, at) in from.iter().zip(of) {
             let Some(at) = at else { continue };
-            let clashes = own.iter().any(|(one, there)| one.id == page.id && there.as_ref().is_some_and(|there| there != at));
+            // Two states of one font: the scan was linked anew in one of them.
+            let moved = |one: &ScanPage| base.is_some() && one.same_bytes(page);
+            let clashes = own.iter().any(|(one, there)| one.id == page.id && there.as_ref().is_some_and(|there| there != at) && !moved(one));
             if !clashes || before.get(page.id.as_str()) == Some(&at) {
                 continue;
             }
@@ -549,7 +563,7 @@ impl Font {
     }
 
     /// Takes the pages at rest of `from`, another state of this font, that were read together with one an image lies on here, and that
-    /// this font has no record of. Gives the places of their records.
+    /// this font has no record of, also where their scan lies elsewhere by now. Gives the places of their records.
     pub fn take_resting(&mut self, from: &Font) -> std::ops::Range<usize> {
         let end = self.scans.len();
         if from.pages_at_rest().next().is_none() {
@@ -562,7 +576,7 @@ impl Font {
         let mut taken: HashSet<String> = self.scans.iter().map(|page| page.id.clone()).collect();
         let mut new = Vec::new();
         for page in from.pages_at_rest().filter(|page| page.set.as_deref().is_some_and(|set| sets.contains(set))) {
-            if page.named_page().is_some_and(|at| there.insert(at)) {
+            if !self.scans.iter().any(|own| own.same_scan(page)) && page.named_page().is_some_and(|at| there.insert(at)) {
                 let ids = std::iter::once(page.id.clone()).chain((2..).map(|n| format!("{}-{n}", page.id)));
                 let id = ids.into_iter().find(|id| !taken.contains(id)).unwrap_or_default();
                 taken.insert(id.clone());

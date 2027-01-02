@@ -205,10 +205,11 @@ pub(super) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
     // A file the font it was copied in holds itself comes along.
     let mut carrier = Layer::new("", 0.0);
     carrier.info.image = picture;
-    let files = s.bring_packed(std::iter::once(&mut carrier));
+    let mut files = s.bring_packed(std::iter::once(&mut carrier));
     let mut pages: Vec<ScanPage> = clip.scan.into_iter().collect();
-    s.bring_scans(&mut pages, &Default::default(), std::iter::once(&mut carrier));
+    s.bring_scans(&mut pages, &mut files, &Default::default(), std::iter::once(&mut carrier));
     let picture = carrier.info.image.take();
+    let earlier = s.state_with_resting(&pages);
     let (pasted, left) = s.edit("Paste", |font| {
         let pasted = t.edit_layer(font, |l| {
             if let Some(image) = picture {
@@ -223,6 +224,7 @@ pub(super) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
             Ok((before..l.info.annotations.len()).collect())
         })?;
         font.take_scans(&pages);
+        earlier.iter().for_each(|earlier| crate::kept_pages::bring_resting(font, earlier));
         Ok((pasted, crate::image_carry::settle(font, &files)))
     })?;
     if let Some(map) = selection.as_object_mut()

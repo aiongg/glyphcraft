@@ -183,7 +183,7 @@ thread_local! {
 
 fn kept_as(session: &Session, page: KeptPage) -> Kept {
     let held = session.font().ok().filter(|font| is_packed(&font.files, &page.file)).and_then(|font| font.files.0.get(&page.file).cloned());
-    let file = session.asset_file(&page.file).filter(|_| held.is_none());
+    let file = session.asset_file(&session.stored_scan(&page.file)).filter(|_| held.is_none());
     let there = held.is_some() || file.as_deref().is_some_and(Path::is_file);
     Kept { file: file.unwrap_or_else(|| page.file.into()), held, index: page.page.saturating_sub(1) as usize, set: page.set, work: page.work, there }
 }

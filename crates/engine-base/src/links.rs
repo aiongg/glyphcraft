@@ -362,8 +362,7 @@ impl Session {
             }
         }
         for path in font.scans.iter().filter_map(|page| page.file.as_deref()).collect::<BTreeSet<_>>() {
-            // No file of a UFO's own: those have a glyph each.
-            let stored = if is_packed(&font.files, path) { format!("{KEYED}{path}") } else { path.to_owned() };
+            let stored = if is_packed(&font.files, path) { format!("{KEYED}{path}") } else { self.stored_scan(path) };
             let link = link_of(path, stored);
             found.entry(link.id.clone()).or_insert(link).records.push(path.to_owned());
         }
@@ -477,7 +476,7 @@ impl Session {
     }
 
     /// The files open documents hold at `path`, now or in a step of Undo, with their checksums.
-    fn held_at(&self, path: &str) -> Vec<(Arc<[u8]>, String)> {
+    pub(crate) fn held_at(&self, path: &str) -> Vec<(Arc<[u8]>, String)> {
         let mut found: Vec<Arc<[u8]>> = Vec::new();
         for doc in self.documents() {
             let steps = doc.history.undo.iter().rev().chain(&doc.history.redo).map(|step| &step.font);

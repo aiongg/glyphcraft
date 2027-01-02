@@ -1152,9 +1152,9 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
         other => return Err(p.bad(format!("`onExisting` must be \"copy\" or \"keep\", got \"{other}\""))),
     };
     let mut clip = decode(p, text)?;
-    let images = s.bring_packed(clip.all_mut().flat_map(|c| &mut c.glyph.layers));
+    let mut images = s.bring_packed(clip.all_mut().flat_map(|c| &mut c.glyph.layers));
     let (mut scans, files) = (std::mem::take(&mut clip.scans), std::mem::take(&mut clip.files));
-    s.bring_scans(&mut scans, &files, clip.all_mut().flat_map(|c| &mut c.glyph.layers));
+    s.bring_scans(&mut scans, &mut images, &files, clip.all_mut().flat_map(|c| &mut c.glyph.layers));
     clip.scans = scans;
     let font = s.font()?;
     let mut kept: Vec<String> = Vec::new();
@@ -1238,9 +1238,11 @@ pub(crate) fn add_pasted_glyphs(
             }
         }
     }
+    let earlier = s.state_with_resting(scans);
     warnings.extend(s.edit("Paste", |font| {
         insert_by_sort_key(font, &data, glyphs)?;
         font.take_scans(scans);
+        earlier.iter().for_each(|earlier| crate::kept_pages::bring_resting(font, earlier));
         Ok(crate::image_carry::settle(font, images))
     })?);
     let mut out = json!({"pasted": names.len(), "flavour": flavour, "glyphs": names, "renamed": renamed, "baseGlyphs": added});
@@ -1635,9 +1637,9 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     let background = p.bool_or("background", true)?;
     let text = glyphs_text(&p)?.ok_or_else(|| p.bad("give the copied glyphs (what edit.copy returns for `glyphs`) as `json` or `text`"))?;
     let mut clip = decode(&p, text)?;
-    let images = s.bring_packed(clip.all_mut().flat_map(|c| &mut c.glyph.layers));
+    let mut images = s.bring_packed(clip.all_mut().flat_map(|c| &mut c.glyph.layers));
     let (mut scans, files) = (std::mem::take(&mut clip.scans), std::mem::take(&mut clip.files));
-    s.bring_scans(&mut scans, &files, clip.all_mut().flat_map(|c| &mut c.glyph.layers));
+    s.bring_scans(&mut scans, &mut images, &files, clip.all_mut().flat_map(|c| &mut c.glyph.layers));
     clip.scans = scans;
     let data = s.glyph_data()?;
     let font = s.font()?;
@@ -1795,6 +1797,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     warnings.extend(leave_taken_codes(font, &mut new_glyphs));
     warnings.extend(undrawn(font, copied_layers(&parts, &writes).chain(new_glyphs.iter().flat_map(|g| &g.layers)), &new_glyphs));
     // The hints and guides of a pasted layer come with its drawing, so they are on their nodes as they are.
+    let earlier = s.state_with_resting(&clip.scans);
     let (notes, left) = s.edit_told("Paste Special", |font, told| {
         let before = font.clone();
         let mut notes = Vec::new();
@@ -1816,6 +1819,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
         insert_by_sort_key(font, &data, new_glyphs)?;
         keep_all_own_values(p.command(), font, &before, &Along::Nothing)?;
         font.take_scans(&clip.scans);
+        earlier.iter().for_each(|earlier| crate::kept_pages::bring_resting(font, earlier));
         Ok((notes, crate::image_carry::settle(font, &images)))
     })?;
     skipped.extend(notes);
