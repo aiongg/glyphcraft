@@ -366,6 +366,35 @@ fn a_letter_traced_again_stays_on_its_scan_and_its_numbers_go_to_its_page() {
     }
 }
 
+/// If this breaks, tracing a letter again with nothing changed gives another outline than the one Trace Pages made: the average of other
+/// prints, a neighbour's ink, or handwriting that is not tidied.
+#[test]
+fn a_letter_traced_again_with_nothing_changed_is_the_same() {
+    let outlines = |s: &Session| -> Vec<(String, Vec<String>)> {
+        let svg = |shape: &Shape| if let Shape::Path(path) = shape { Some(path.to_bez().ok()?.to_svg()) } else { None };
+        let front = |glyph: &glyphcraft_engine::model::Glyph| (glyph.name.clone(), glyph.layers[0].shapes.iter().filter_map(svg).collect());
+        s.font().unwrap().glyphs.iter().map(front).filter(|(_, paths): &(String, Vec<String>)| !paths.is_empty()).collect()
+    };
+    for kind in ["print", "handwriting"] {
+        let dir = temp_dir("traced-work").join(format!("the-same-{kind}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = printed(&dir, 235);
+        let mut s = Session::with_document();
+        run(
+            &mut s,
+            "file.tracePages",
+            json!({"files": [&file], "kind": kind, "computerFonts": false, "text": "hund nud hun\nnudn hud dun", "drawings": 3}),
+        );
+        let was = outlines(&s);
+        assert!(was.len() > 4, "{kind}: {was:?}");
+        let glyphs: Vec<&String> = was.iter().map(|(name, _)| name).collect();
+        let answer = run(&mut s, "glyph.autotraceImage", json!({"glyphs": glyphs, "keptNumbers": true, "existing": "replace"}));
+        assert_eq!(answer["skipped"], json!([]), "{kind}");
+        assert_eq!(outlines(&s), was, "{kind}");
+    }
+}
+
 /// Turns red when a text that somebody else wrote or that was cut short keeps a font from opening, or is dropped without a word.
 #[test]
 fn damaged_work_in_another_format_is_left_out_and_told() {

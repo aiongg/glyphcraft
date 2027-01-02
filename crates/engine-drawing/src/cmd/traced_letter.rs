@@ -4,32 +4,35 @@
 //! | From | How |
 //! |---|---|
 //! | the image | what of it shows, through its mask and with its adjustments ([`scan_view`]) |
-//! | the average of all prints of the letter | the pages Trace Pages keeps the work on ([`kept_pages`]) are read again, as they were left there |
+//! | its page | the pages Trace Pages keeps the work on ([`kept_pages`]) are read again, as they were left there, and the letter is drawn from them as there: the average of all its prints, or the one print or example that was taken, handwriting tidied |
+//!
+//! With the numbers that were kept this gives the outline Trace Pages made. A letter that is no average is traced from the image where
+//! its page is missing, or where its mask or an adjustment is another one than Trace Pages gave it.
 //!
 //! Reading pages takes long and tracing does not, so a [`Bench`] holds what was read and drawn. The numbers are units of the font
 //! either way.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::Duration;
 
 pub use glyphcraft_color::AssetStore;
-use glyphcraft_geom::{Affine, Point, Vec2};
+use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
 use glyphcraft_imagery::MAX_PIXELS;
 use glyphcraft_model::{At, Font, Glyph, Image, Layer, Metrics, OutlineNumbers, OwnOutline, PageOf, PageWork, Path, Traced, metric, plain_path};
 use glyphcraft_pathops::contours_from_bez;
 use glyphcraft_pathops::trace::{self, TraceOptions};
 use glyphcraft_scan::adjust::Step;
-use glyphcraft_scan::drawn::{self, Choice};
+use glyphcraft_scan::drawn::{self, Choice, Drawn};
 use glyphcraft_scan::outline::{self, Scale, Settings, Stem};
-use glyphcraft_scan::reading::{Place, Reading, TYPE_PER_X};
+use glyphcraft_scan::reading::{Place, Reading};
 use glyphcraft_scan::{Kind, Picture, forms};
 use serde_json::{Map, Value};
 
 use super::add_traced::LIGATURES;
 use super::autotrace::{ID, TRACE_SMOOTHNESS, TRACE_THRESHOLD, to_path};
 use super::common::{grid, master_metrics};
-use super::trace_pages::{self, Given, kept_numbers, numbers_of};
+use super::trace_pages::{self, Earlier, Given, Hand, kept_numbers, numbers_of};
 use crate::Result;
 use crate::compare_fonts;
 use crate::kept_pages::{self, KeptPage};
@@ -50,6 +53,9 @@ const MOST_HELD: usize = 256 << 20;
 const WAIT: Duration = Duration::from_millis(20);
 /// Ink from which on a pixel counts for the middle of a letter.
 const INKED: u8 = 128;
+/// A mask is the one Trace Pages made when its sides are off by less than this many steps of the grid, and its area by less than a strip
+/// of this width around it: it was rounded to the grid.
+const MASK_OFF: f64 = 2.0;
 
 // ── what is asked for ───────────────────────────────────────────────────────────────────────────
 
@@ -170,7 +176,7 @@ struct Basis {
     steps: Vec<Step>,
     cap_height: f64,
     grid: f64,
-    /// Of an average: the page and the place of the letter.
+    /// Of a letter that is drawn from its page: the page and the place there.
     page: Option<(ReadAs, Option<At>)>,
 }
 
@@ -200,7 +206,7 @@ struct Inked {
     pixel: f64,
     /// How many prints it is the average of.
     prints: Option<usize>,
-    /// The name of the letter on its page, where the page was read.
+    /// The name of the letter on its page, where it was drawn from that.
     name: Option<String>,
 }
 
@@ -209,8 +215,49 @@ struct Read {
     master: String,
     /// With their numbers in the reading, none for an empty one, and the size of a pixel in units of the file.
     pages: Vec<(ReadAs, Option<usize>, f64)>,
+    /// Pages of the same book whose file is not there, with the reason.
+    missing: Vec<(ReadAs, Untraced)>,
     reading: Reading,
+    /// What was taken of the letters.
+    taken: Earlier,
+    hand: OnceLock<Hand>,
 }
+
+impl Read {
+    fn hand(&self, cancel: &dyn Fn() -> bool) -> Tried<Hand> {
+        if let Some(hand) = self.hand.get() {
+            return Ok(*hand);
+        }
+        let taken: Vec<Choice> = self.taken.choices.values().cloned().collect();
+        let hand = Hand::of(&self.reading, &taken, drawn::joined(&self.reading), cancel).map_err(unreadable)?;
+        Ok(*self.hand.get_or_init(|| hand))
+    }
+}
+
+/// A letter on a page that was read again.
+struct Seat {
+    read: Arc<Read>,
+    scan: usize,
+    /// Of the scan in pixels.
+    size: (u32, u32),
+    /// The size of a pixel in units of the file.
+    unit: f64,
+    /// On the straight page.
+    at: Point,
+}
+
+impl Seat {
+    fn bounds(&self, place: &Place) -> Option<Rect> {
+        self.read.reading.lines(place.0).get(place.1)?.letters.get(place.2).map(|letter| letter.bounds)
+    }
+
+    fn is_at(&self, place: &Place) -> bool {
+        place.0 == self.scan && self.bounds(place).is_some_and(|bounds| bounds.contains(self.at))
+    }
+}
+
+/// How the scan lies under a drawing: from the scan to pixels of the drawing, its anchor there and the height of its type.
+type Under = (Affine, Point, f64);
 
 fn hold<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -320,27 +367,21 @@ impl Inked {
     /// The average of the prints of the letter at a place of `page`, where `image` shows it.
     fn average(source: &Source<'_>, image: &Image, master: &str, on: &OnPage) -> Tried<Inked> {
         let cancel: &dyn Fn() -> bool = &crate::work::cancelled;
-        let read = source.bench.read(source, master, &on.page, on.name.as_deref())?;
-        let reading = &read.reading;
-        let lost = || unreadable("the letter is not found on its page any more");
-        let here = ReadAs(on.page.clone());
-        let (scan, unit) = read.pages.iter().find(|(page, ..)| *page == here).and_then(|(_, scan, unit)| Some(((*scan)?, *unit))).ok_or_else(lost)?;
-        let (Some(size), Some(page), Some(at)) = (reading.size(scan), reading.page(scan), on.at) else { return Err(lost()) };
-        let (lines, at) = (reading.lines(scan), page.from_scan(page_work::place(at, size)));
-        let bounds = |place: &Place| lines.get(place.1).and_then(|line| line.letters.get(place.2)).map(|letter| letter.bounds);
+        let seat = source.bench.seat(source, master, on, on.name.as_deref())?;
+        let (reading, scan) = (&seat.read.reading, seat.scan);
         let examples = reading.examples();
-        let holds = |place: &&Place| place.0 == scan && bounds(place).is_some_and(|bounds| bounds.contains(at));
-        let mut found: Vec<(&String, Place)> = examples.iter().filter_map(|(name, all)| Some((name, *all.iter().find(holds)?))).collect();
+        let mut found: Vec<(&String, Place)> =
+            examples.iter().filter_map(|(name, all)| Some((name, *all.iter().find(|place| seat.is_at(place))?))).collect();
         // Boxes of neighbours can lie over each other.
         found.sort_by_key(|(name, _)| on.name.as_ref() != Some(*name));
         let (name, place) = found.into_iter().next().ok_or_else(lost)?;
-        let pivot = bounds(&place).map(|bounds| page.to_scan(bounds.center())).ok_or_else(lost)?;
+        let pivot = reading.page(scan).zip(seat.bounds(&place)).map(|(page, bounds)| page.to_scan(bounds.center())).ok_or_else(lost)?;
         let prints = drawn::prints(reading, name).len();
         let choice = Choice { name: name.clone(), average: true, examples: Vec::new() };
         let drawn = drawn::draw(reading, &choice, None, &[], cancel).map_err(unreadable)?.into_iter().next().ok_or_else(lost)?;
         // The average lies over its best print. When the image shows another one, it goes where that one stands.
         let best = drawn.behind.as_ref().filter(|best| best.scan == scan && (best.pivot - pivot).hypot() < SAME_PIXEL);
-        let (from_scan, anchor, type_px) = match best {
+        let under = match best {
             Some(best) => (best.place, drawn.anchor, drawn.type_px),
             None => {
                 let cut = reading.cut(place, reading.x_height().clamp(40.0, 400.0)).map_err(unreadable)?;
@@ -348,17 +389,54 @@ impl Inked {
                 (behind.place, cut.anchor, cut.type_px)
             }
         };
+        let inked = Inked::drawn(source, image, master, on, (&seat, drawn, under))?;
+        Ok(Inked { prints: Some(prints), name: Some(name.clone()), ..inked })
+    }
+
+    /// The print or the example that was taken for the letter, drawn as Trace Pages draws it. `None` where it was not taken from this
+    /// place, or where the image no longer shows it as it was put there.
+    fn example(source: &Source<'_>, image: &Image, master: &str, on: &OnPage) -> Tried<Option<Inked>> {
+        let cancel: &dyn Fn() -> bool = &crate::work::cancelled;
+        let Some(name) = on.name.as_deref() else { return Ok(None) };
+        let seat = source.bench.seat(source, master, on, None)?;
+        let (reading, taken) = (&seat.read.reading, &seat.read.taken);
+        let Some(choice) = taken.choices.get(name) else { return Ok(None) };
+        let Some(nth) = choice.examples.iter().position(|place| seat.is_at(place)) else { return Ok(None) };
+        let usual = numbers_of(&on.page.work.outlines.all).1;
+        let tidied: Vec<f64> = choice.examples.iter().map(|place| taken.tidied(name, *place, usual)).collect();
+        let choice = Choice { average: false, ..choice.clone() };
+        let pictures = trace_pages::pictures(reading, &choice, seat.read.hand(cancel)?, &tidied, cancel).map_err(unreadable)?;
+        let Some(drawn) = pictures.into_iter().nth(nth) else { return Ok(None) };
+        let Some(behind) = drawn.behind.clone() else { return Ok(None) };
+        let (anchor, type_px) = (drawn.anchor, drawn.type_px);
+        let inked = Inked::drawn(source, image, master, on, (&seat, drawn, (behind.place, anchor, type_px)))?;
+        if is_of_scan(image, on) {
+            let in_font = inked.to_font * Affine::scale(inked.scale.type_units / type_px) * Affine::translate(-anchor.to_vec2());
+            let is_as_put = image.shown_outline().is_some_and(|mask| is_same_mask(&mask, &(in_font * behind.mask), grid(source.font)));
+            if !is_as_put || scan_view::steps(source.font, image) != reading.steps(seat.scan) {
+                return Ok(None);
+            }
+        }
+        Ok(Some(Inked { name: Some(name.to_owned()), ..inked }))
+    }
+
+    /// A drawing of Trace Pages where `image` shows its letter.
+    fn drawn(
+        source: &Source<'_>,
+        image: &Image,
+        master: &str,
+        on: &OnPage,
+        (seat, drawn, (from_scan, anchor, type_px)): (&Seat, Drawn, Under),
+    ) -> Tried<Inked> {
         // Of a letter one unit high: the units of a pixel of the scan, and the place of its lower left corner.
-        let high = f64::from(size.1);
+        let high = f64::from(seat.size.1);
         let per_pixel = from_scan.determinant().abs().sqrt() / type_px;
         let corner = (from_scan * Point::new(0.0, high) - anchor) / type_px;
         if !(per_pixel.is_finite() && per_pixel > 0.0) {
             return Err(lost());
         }
-        let of_scan =
-            image.path.as_deref().is_some_and(|path| plain_path(path) == plain_path(&on.page.file)) && image.page.unwrap_or(1) == on.page.page;
-        let (to_font, pixel) = if of_scan {
-            let look = scan_view::look(source.font, image, size, unit).map_err(unreadable)?;
+        let (to_font, pixel) = if is_of_scan(image, on) {
+            let look = scan_view::look(source.font, image, seat.size, seat.unit).map_err(unreadable)?;
             let to_letter = Affine::new([per_pixel, 0.0, 0.0, -per_pixel, corner.x, corner.y + per_pixel * high]);
             (look.to_font * to_letter.inverse(), look.to_font.determinant().abs())
         } else {
@@ -379,8 +457,8 @@ impl Inked {
             scale: Scale { type_px: drawn.type_px, type_units, origin: drawn.anchor },
             to_font: to_font * Affine::scale(type_units.recip()),
             pixel,
-            prints: Some(prints),
-            name: Some(name.clone()),
+            prints: None,
+            name: None,
         })
     }
 
@@ -399,6 +477,22 @@ impl Inked {
         }
         Ok((out, traced.stems))
     }
+}
+
+fn lost() -> Untraced {
+    unreadable("the letter is not found on its page any more")
+}
+
+/// Whether the image is the scan itself, and no finished picture of the letter.
+fn is_of_scan(image: &Image, on: &OnPage) -> bool {
+    image.path.as_deref().is_some_and(|path| plain_path(path) == plain_path(&on.page.file)) && image.page.unwrap_or(1) == on.page.page
+}
+
+fn is_same_mask(one: &BezPath, other: &BezPath, step: f64) -> bool {
+    let off = MASK_OFF * step.max(1.0);
+    let (a, b) = (one.bounding_box(), other.bounding_box());
+    let sides = [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1];
+    sides.iter().all(|by| by.abs() < off) && (one.area().abs() - other.area().abs()).abs() < off * 2.0 * (b.width() + b.height())
 }
 
 /// The middle of the ink, in pixels from the bottom left.
@@ -435,37 +529,67 @@ impl Bench {
         }
     }
 
-    /// Reads `page` and the pages it was read together with, as far as a letter called `name` can be on them.
+    /// The letter on its page, which is read again with those it was read together with. A page that is missing is refused when it is
+    /// that of the letter, or when one called `name` can be on it.
+    fn seat(&self, source: &Source<'_>, master: &str, on: &OnPage, name: Option<&str>) -> Tried<Seat> {
+        let read = self.read(source, master, &on.page, name)?;
+        let here = ReadAs(on.page.clone());
+        let (scan, unit) = read.pages.iter().find(|(page, ..)| *page == here).and_then(|(_, scan, unit)| Some(((*scan)?, *unit))).ok_or_else(lost)?;
+        let (Some(size), Some(page), Some(at)) = (read.reading.size(scan), read.reading.page(scan), on.at) else { return Err(lost()) };
+        let at = page.from_scan(page_work::place(at, size));
+        Ok(Seat { scan, size, unit, at, read })
+    }
+
     fn read(&self, source: &Source<'_>, master: &str, page: &KeptPage, name: Option<&str>) -> Tried<Arc<Read>> {
         let kind = page_work::kind_of(&page.work);
-        let beside = |one: &KeptPage| {
-            page.set.is_some() && one.set == page.set && page_work::kind_of(&one.work) == kind && name.is_none_or(|name| mentions(&one.work, name))
-        };
-        let every: Vec<ReadAs> = kept_pages::all(source.font).into_iter().map(|(one, _)| ReadAs(one)).collect();
-        let needed = |one: &ReadAs| one.0.is_same(page) || beside(&one.0);
-        let mut held = self.held()?;
-        let has = |read: &Read, one: &ReadAs| read.pages.iter().any(|(own, ..)| own == one);
-        let before = held.as_ref().filter(|read| read.master == master);
-        if let Some(read) = before.filter(|read| every.iter().filter(|one| needed(one)).all(|one| has(read, one))) {
-            return Ok(Arc::clone(read));
-        }
-        // The pages of the same book that were read for other letters stay, for the next one.
-        let stays = |one: &ReadAs| page.set.is_some() && one.0.set == page.set && before.is_some_and(|read| has(read, one));
-        let mut all: Vec<(ReadAs, Arc<[u8]>)> = Vec::new();
-        for one in every.iter().filter(|one| needed(one) || stays(one)) {
-            // A file that is missing is told of before any page is read.
+        let needs = |one: &ReadAs| one.0.is_same(page) || name.is_some_and(|name| mentions(&one.0.work, name));
+        // The sizes of the letters and the pen are those of the whole book.
+        let beside = |one: &KeptPage| one.is_same(page) || page.set.is_some() && one.set == page.set && page_work::kind_of(&one.work) == kind;
+        let mut every: Vec<ReadAs> = kept_pages::all(source.font).into_iter().map(|(one, _)| one).filter(beside).map(ReadAs).collect();
+        every.sort_by(|ReadAs(a), ReadAs(b)| (&a.file, a.page).cmp(&(&b.file, b.page)));
+        let bytes_of = |one: &ReadAs| {
             let file = &one.0.file;
-            let bytes = source.store.read(&source.store.on_layer(master, file)).map_err(|e| unreadable(format!("{}: {e}", called(file))))?;
-            all.push((one.clone(), bytes));
+            source.store.read(&source.store.on_layer(master, file)).map_err(|e| unreadable(format!("{}: {e}", called(file))))
+        };
+
+        let mut held = self.held()?;
+        let has =
+            |read: &Read, one: &ReadAs| read.pages.iter().map(|(own, ..)| own).chain(read.missing.iter().map(|(own, _)| own)).any(|own| own == one);
+        if let Some(read) = held.as_ref().filter(|read| read.master == master && every.iter().all(|one| has(read, one)))
+            && read.missing.iter().all(|(one, _)| bytes_of(one).is_err())
+        {
+            return match read.missing.iter().find(|(one, _)| needs(one)) {
+                Some((_, why)) => Err(why.clone()),
+                None => Ok(Arc::clone(read)),
+            };
         }
-        all.sort_by(|(ReadAs(a), _), (ReadAs(b), _)| (&a.file, a.page).cmp(&(&b.file, b.page)));
+        // Every page of a PDF is in the same file.
+        let mut files: HashMap<String, Arc<[u8]>> = HashMap::new();
+        let (mut all, mut missing) = (Vec::new(), Vec::new());
+        for one in every {
+            let bytes = match files.get(&one.0.file) {
+                Some(bytes) => Ok(Arc::clone(bytes)),
+                None => bytes_of(&one),
+            };
+            match bytes {
+                Ok(bytes) => {
+                    files.insert(one.0.file.clone(), Arc::clone(&bytes));
+                    all.push((one, bytes));
+                }
+                // It is told of before any page is read.
+                Err(why) if needs(&one) => return Err(why),
+                Err(why) => missing.push((one, why)),
+            }
+        }
+        drop(files);
         // Two books do not fit into memory side by side.
         *held = None;
         let cancel: &dyn Fn() -> bool = &crate::work::cancelled;
         let mut reading = Reading::new(kind);
         let script = page_work::script_of(&page.work.script).unwrap_or(glyphcraft_scan::scripts::Script::Latin);
-        // Only lines nobody named and no letter of was kept are compared with anything.
-        compare_fonts::hand_to(&mut reading, compare_fonts::of_font(source.font, master, script).iter());
+        // The names are kept, but which ink belongs to a letter is found with the fonts that are compared: the same as in Trace Pages.
+        let others = compare_fonts::on_computer(script, kind, cancel);
+        compare_fonts::hand_to(&mut reading, compare_fonts::of_font(source.font, master, script).iter().chain(others.iter()));
         if let Some((x_height, capitals)) = compare_fonts::heights(source.font, master) {
             reading.for_font(x_height, capitals);
         }
@@ -494,7 +618,10 @@ impl Bench {
             }
         }
         crate::work::check().map_err(unreadable)?;
-        let read = Arc::new(Read { master: master.to_owned(), pages, reading });
+        let works: Vec<Option<Arc<PageWork>>> =
+            pages.iter().filter(|(_, scan, _)| scan.is_some()).map(|(one, ..)| Some(Arc::clone(&one.0.work))).collect();
+        let taken = Earlier::of(&reading, &works, kind, &reading.examples());
+        let read = Arc::new(Read { master: master.to_owned(), pages, missing, reading, taken, hand: OnceLock::new() });
         *held = Some(Arc::clone(&read));
         Ok(read)
     }
@@ -571,7 +698,7 @@ fn known(font: &Font, glyph: &Glyph, layer: &Layer, image: &Image, wanted: &Want
     let mut numbers = wanted.given.over(kept.map_or_else(Settings::default, |kept| numbers_of(&kept).0));
     let set = on.as_ref().and_then(|on| on.page.work.outlines.x_height).filter(|height| trace_pages::X_HEIGHT.contains(height));
     let x_height = set.or_else(|| Some(master_metrics(font, font.master(&layer.master).ok()?).x_height)).filter(|height| *height >= 1.0);
-    let usual = (outline::TOLERANCE_SHARE * TYPE_PER_X * x_height.unwrap_or(500.0)).round().max(1.0);
+    let usual = outline::usual_tolerance(x_height.unwrap_or(500.0));
     let smoothness = wanted.options.smoothness;
     if wanted.kept {
         numbers.tolerance = numbers.tolerance.or(Some(usual));
@@ -600,23 +727,36 @@ pub fn trace(source: &Source<'_>, glyph: &Glyph, layer: &Layer, picture: &Layer,
         if average && !averaged {
             return Err(unreadable("it was not made from the average of several prints"));
         }
+        // What was traced in Trace Pages is drawn from its page again, unless the image is asked for.
+        let from_page = on.as_ref().filter(|_| average || wanted.kept && wanted.average.is_none());
         let basis = Basis {
             image: image.clone(),
             steps: scan_view::steps(font, image),
             cap_height: cap_height(font, &layer.master),
             grid: grid(font),
-            page: on.as_ref().filter(|_| average).map(|on| (ReadAs(on.page.clone()), on.at)),
+            page: from_page.map(|on| (ReadAs(on.page.clone()), on.at)),
         };
         let key = (glyph.name.clone(), layer.id.clone(), average);
         let step = basis.grid;
-        let inked = source.bench.inked(&key, basis, || match on.as_ref().filter(|_| average) {
-            Some(on) => Inked::average(source, image, &layer.master, on),
-            None => Inked::of_image(source, image, &layer.master),
+        let inked = source.bench.inked(&key, basis, || {
+            if let Some(on) = from_page {
+                if average {
+                    return Inked::average(source, image, &layer.master, on);
+                }
+                let taken = Inked::example(source, image, &layer.master, on);
+                crate::work::check().map_err(unreadable)?;
+                if let Ok(Some(inked)) = taken {
+                    return Ok(inked);
+                }
+            }
+            Inked::of_image(source, image, &layer.master)
         })?;
         // Reading a large picture takes a while, and tracing it a while more.
         crate::work::check().map_err(unreadable)?;
         let mut settings = numbers;
-        settings.speck = Some(wanted.options.speck * inked.pixel);
+        // A drawing from the page leaves out what it leaves out in Trace Pages, where nobody says something else.
+        settings.speck =
+            Some(wanted.options.speck).filter(|speck| inked.name.is_none() || *speck != trace::DEFAULT_SPECK).map(|speck| speck * inked.pixel);
         if settings.tolerance.is_none() && smoothness != trace::DEFAULT_SMOOTHNESS {
             let per_pixel = inked.scale.type_units / inked.scale.type_px;
             settings.tolerance = Some((outline::TOLERANCE_SHARE * inked.scale.type_px).max(0.45) * (0.5 + 2.0 * smoothness) * per_pixel);

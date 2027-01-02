@@ -7,8 +7,7 @@ use glyphcraft_geom::{Affine, Point};
 use glyphcraft_kit::engine::model::{OutlineNumbers, OutlineWork, OwnOutline, PageWork, Shape};
 use glyphcraft_kit::engine::page_work;
 use glyphcraft_scan::Kind;
-use glyphcraft_scan::outline::{DEFAULT_CORNERS, Settings, TOLERANCE_SHARE};
-use glyphcraft_scan::reading::TYPE_PER_X;
+use glyphcraft_scan::outline::{DEFAULT_CORNERS, Settings, usual_tolerance};
 use glyphcraft_scan::tidy;
 
 /// How far handwritten letters are brought to one height, one foot and one pen, in percent.
@@ -86,7 +85,7 @@ impl Numbers {
     }
 
     pub fn tolerance_at(&self, x_height: f64) -> f64 {
-        self.tolerance.unwrap_or_else(|| (TOLERANCE_SHARE * TYPE_PER_X * x_height).round().max(1.0))
+        self.tolerance.unwrap_or_else(|| usual_tolerance(x_height))
     }
 
     pub fn settings(&self, x_height: f64) -> Settings {
