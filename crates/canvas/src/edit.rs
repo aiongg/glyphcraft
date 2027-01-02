@@ -14,7 +14,9 @@ pub const ROWS: [RowDef; 8] = [
     RowDef::new("edit.copy", |cx| wish(cx, "edit.copy")).when(|cx| if typing(cx) { taken(cx) } else { in_letter(cx) }),
     RowDef::new("edit.paste", |cx| wish(cx, "edit.paste")).when(in_either),
     RowDef::new("edit.paste-after", |cx| wish(cx, "edit.paste-after")).when(in_letter),
-    RowDef::new("edit.duplicate", |cx| wish(cx, "edit.duplicate")).when(|cx| if typing(cx) { RowState::OFF } else { selected(cx) }),
+    // A drawing has one picture, so there is no second one to make of it.
+    RowDef::new("edit.duplicate", |cx| wish(cx, "edit.duplicate"))
+        .when(|cx| if typing(cx) || cx.stand.picture { RowState::OFF } else { selected(cx) }),
     RowDef::new("edit.delete", |cx| wish(cx, "edit.delete")).when(|cx| if typing(cx) { taken(cx) } else { in_letter(cx) }),
     RowDef::new("edit.select-all", |cx| wish(cx, "edit.select-all")).when(in_either),
     RowDef::new("edit.deselect-all", |cx| wish(cx, "edit.deselect-all")).when(taken),

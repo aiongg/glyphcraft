@@ -481,7 +481,7 @@ impl ToolSession {
         self.handles.select_width(place);
     }
 
-    /// Selects the image of the edited layer and nothing else. One that is locked or hidden stays out.
+    /// Selects the image of the edited layer and nothing else. One that is hidden stays out.
     pub fn select_image(&mut self, session: &mut Session) {
         self.set_selection(session, Selection::new());
         self.handles.select_image();

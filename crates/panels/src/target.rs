@@ -1,5 +1,5 @@
 //! What the commands of a panel act on: what is selected in the open letter, that letter when nothing is selected, or the
-//! glyphs selected in the Glyphs view.
+//! glyphs selected in the Glyphs view. Nothing while a locked picture is selected.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -46,8 +46,9 @@ impl<'a> Target<'a> {
             && selection.anchors.is_empty()
             && selection.guides.is_empty()
             && selection.annotations.is_empty());
-        // Hints alone are nothing these commands move, and without a list they would take the whole letter.
-        if !chosen && !selection.hints.is_empty() {
+        let locked = cx.stand.picture && !cx.in_mask() && layer.image_on(cx.side()).is_some_and(|image| image.locked);
+        // Hints alone and a locked picture are nothing these commands move, and without a list they would take the whole letter.
+        if !chosen && (locked || !selection.hints.is_empty()) {
             return None;
         }
         Some(Target::Letter { glyph: &glyph.name, master, layer, chosen })

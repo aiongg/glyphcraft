@@ -136,7 +136,10 @@ fn a_locked_image_that_was_selected_by_its_row_takes_no_change() {
     for key in [Key::Delete, Key::Left] {
         assert!(shell.with(|handles, cx| handles.key(cx, "select", &KeyEvent::press(key, NONE), false)).is_none());
     }
-    shell.drag("rotate", (350.0, 50.0), (370.0, 90.0), NONE);
+    for tool in ["rotate", "scale"] {
+        assert!(shell.pointer(tool, Down, 350.0, 50.0, NONE).is_some(), "the toolbox would take the whole letter");
+        shell.pointer(tool, Up, 370.0, 90.0, NONE);
+    }
     shell.drag("select", (500.0, 100.0), (550.0, 100.0), NONE);
     assert_eq!(shell.last_preview(), None, "{:?}", shell.actions);
     assert!(!shell.handles.image_selected(), "a click with the Select tool lets go of it");

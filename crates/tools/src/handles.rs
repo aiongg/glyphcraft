@@ -587,6 +587,8 @@ impl Handles {
                 self.start(cx, kind, ev.pos, geom.clone());
                 Some(Output::handled())
             }
+            // With nothing in the selection these tools take the whole letter, which isn't what is selected.
+            "rotate" | "scale" if self.image_selected && cx.selection.is_empty() => Some(Output::handled()),
             _ => None,
         }
     }

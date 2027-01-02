@@ -519,7 +519,8 @@ is turned as its orientation tag says, so its size, crop and pixels are those of
 Rotate tool; the Transformations palette also applies. Info box (`infoBox.image`): X, Y, width,
 height, rotation (`image.setTransform`), reveal file (`image.revealFile`), lock (`image.lock`).
 Locking makes an image unselectable on the canvas; unlock from its context menu (`image.unlock`). Its row in Layers still
-selects it, to read its numbers. How strongly it is drawn is set with `image.setOpacity`, also while it is locked.
+selects it, to read its numbers. How strongly it is drawn is set with `image.setOpacity`, also while it is locked. Nothing else changes it
+then, and the Transform panel, the Rotate tool and the Scale tool leave the letter alone while it is selected.
 
 **Numbers (ours).** The control bar is about the frame around the part that shows: X and Y are the place of the chosen one of the
 nine points, W and H run along the image's own sides, and the angle is the one the image has. A new size or angle leaves the chosen
