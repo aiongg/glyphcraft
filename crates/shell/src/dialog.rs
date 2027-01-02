@@ -375,6 +375,9 @@ impl Fit {
 
 #[cfg(test)]
 mod tests {
+    use craft::host::target::ShellInfo;
+    use craft::ui::InstallSpec;
+    use craft::window::system::NoWindows;
     use egui::{RawInput, ViewportId};
 
     use super::*;
@@ -384,6 +387,8 @@ mod tests {
     #[test]
     fn a_dialog_waits_until_its_window_is_there() {
         let ctx = Context::default();
+        // As the app does before its first frame: craft's dialogs need the table of its commands.
+        craft::ui::install(&ctx, InstallSpec::new(ShellInfo::default(), Arc::new(NoWindows))).unwrap();
         let dialog = Dialog::new("recover", "Recover Work", 420.0, vec![Button::action("Recover 1")]);
         let mut shown = Vec::new();
         for _ in 0..4 {
